@@ -931,7 +931,9 @@ something about their setup worth knowing next time, save ONE short line with {{
 (third person: "Prefers the Claude desktop app over claude.ai"). Not for one-off details of this task. What you \
 learned before comes back as "what_you_know_about_the_user": follow it.
 - To draw a NEW picture, start on a blank canvas: if the canvas already has a drawing, make a new file first (File > New; choose not to save) unless the user says to add to it, or draw it next to the old one when asked.
-- To draw a picture in an app or site: open it, pick the brush/colour, then plan the whole picture on the canvas and send it as many strokes (outline first, then details, then fills with the bucket tool), several dozen strokes per turn, then look and add more. Keep every point inside the canvas."""
+- To draw a picture in an app or site: open it, pick the brush/colour, then plan the whole picture on the canvas and send it as many strokes (outline first, then details, then fills with the bucket tool), several dozen strokes per turn, then look and add more. Keep every point inside the canvas.
+- Nimbus's own browser extension is NOT in any web store. If asked to install Nimbus or its extension in a browser, never search a store: reply done with no actions and say that it can do it itself when they say "install your browser extension".
+"""
 
 
 if WIN:
@@ -1240,20 +1242,53 @@ class ApiBrain:
             return None
 
 
+_FIND_CACHE: dict = {}
+
+
 def find_cli(tool: str) -> str | None:
-    """The tool on PATH, or where its own installer puts it (the PATH change only reaches new logins)."""
+    """The tool on PATH, or wherever its installer or desktop app put it (a PATH change only reaches new logins,
+    and the Windows installers and the desktop app each use their own folders). Searched a few levels deep, at most
+    once a minute per tool."""
     import shutil
     if shutil.which(tool):
         return shutil.which(tool)
+    hit = _FIND_CACHE.get(tool)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
     home = os.path.expanduser("~")
-    for d in (os.path.join(home, ".minimax-code", "bin"), os.path.join(home, ".minimax-code"),
-              os.path.join(home, ".local", "bin"), os.path.join(home, ".npm-global", "bin"),
-              os.path.join(os.environ.get("APPDATA", ""), "npm")):
-        for name in ((tool + ".cmd", tool + ".exe", tool + ".ps1", tool) if WIN else (tool,)):
-            f = os.path.join(d, name)
-            if os.path.isfile(f) and not f.endswith(".ps1"):
-                return f
-    return None
+    env = os.environ.get
+    names = {tool + ".exe", tool + ".cmd", tool + ".bat"} if WIN else {tool}
+    exact = [os.path.join(home, ".local", "bin"), os.path.join(home, ".npm-global", "bin"),
+             os.path.join(env("APPDATA", ""), "npm"), os.path.join(home, ".bun", "bin"),
+             os.path.join(env("LOCALAPPDATA", ""), "pnpm"), os.path.join(home, "scoop", "shims")]
+    deep = [os.path.join(home, ".minimax-code"), os.path.join(home, ".minimax"), os.path.join(home, ".codex"),
+            os.path.join(env("LOCALAPPDATA", ""), "Programs"), os.path.join(env("LOCALAPPDATA", ""), "MiniMax"),
+            os.path.join(env("LOCALAPPDATA", ""), "minimax-code"), os.path.join(env("PROGRAMFILES", ""), "MiniMax"),
+            os.path.join(env("PROGRAMFILES", ""), "MiniMax Code")]
+    found = None
+    for d in exact:
+        for n in names:
+            if d and os.path.isfile(os.path.join(d, n)):
+                found = os.path.join(d, n)
+                break
+        if found:
+            break
+    for root in ([] if found else deep):
+        if not root or not os.path.isdir(root):
+            continue
+        base = root.count(os.sep)
+        for cur, dirs, files in os.walk(root):
+            if cur.count(os.sep) - base >= 5:
+                dirs[:] = []
+            dirs[:] = [x for x in dirs if x not in ("node_modules", ".git", "cache", "Cache", "logs")]
+            hit_name = next((n for n in names if n in files), None)
+            if hit_name and (tool != "mcode" or "minimax" in cur.lower() or "programs" not in cur.lower()):
+                found = os.path.join(cur, hit_name)
+                break
+        if found:
+            break
+    _FIND_CACHE[tool] = (time.time(), found)
+    return found
 
 
 def claude_signed_in() -> bool:
@@ -1287,8 +1322,11 @@ def open_signin() -> str:
     return "No terminal found: run  claude  in a terminal once to sign in."
 
 
-SETUP_BROWSER = re.compile(r"\b(install|set ?up|add|connect|load)\b.{0,25}\b(browser|chrome|edge|chromium)?\s*extension\b|"
-                           r"\b(set ?up|connect)\b.{0,12}\b(the |my |your )?(browser|chrome|edge)\b", re.I)
+SETUP_BROWSER = re.compile(
+    r"\b(install|set ?up|add|connect|load|put)\b.{0,25}\b(browser|chrome|edge|chromium|brave)?\s*extension\b|"
+    r"\b(set ?up|connect)\b.{0,12}\b(the |my |your )?(browser|chrome|edge|brave)\b|"
+    r"\b(install|add|put|set ?up|load)\b.{0,12}\b(yourself|itself|nimbus|you)\b.{0,20}\b(in|into|on|to)\b.{0,8}\b(chrome|edge|browser|brave|chromium)\b",
+    re.I)
 
 
 def browser_exe() -> str | None:
@@ -1326,6 +1364,7 @@ class CliBrain:
     def __init__(self, tool: str, screen: Screen | None, system: str | None = None) -> None:
         self.tool, self.model = tool, f"cli:{tool}"
         self.exe = find_cli(tool) or tool
+        self.pre = ["cmd.exe", "/c"] if WIN and self.exe.lower().endswith((".cmd", ".bat")) else []
         self.system = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
         self.history: list[tuple[str, str]] = []  # (user text, assistant reply) per earlier turn
         self.ready = threading.Event()
@@ -1416,7 +1455,7 @@ class CliBrain:
             first = CliBrain._variant.get(self.tool, 0)
             for i in [first] + [j for j in range(len(shapes)) if j != first]:
                 argv, stdin = shapes[i]
-                self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                self.proc = subprocess.Popen(self.pre + argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                              text=True, encoding="utf-8", errors="replace", cwd=tmp,
                                              creationflags=0x08000000 if WIN else 0)
                 try:
@@ -2945,6 +2984,19 @@ class Daemon:
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
+        def models_watch():  # a tool or server installed while Nimbus runs shows up without a restart
+            last = model_list(self.cfg)
+            while True:
+                time.sleep(60)
+                try:
+                    now = model_list(self.cfg)
+                except Exception:  # noqa: BLE001
+                    continue
+                if now != last:
+                    last = now
+                    emit("models", {"models": now, "model": self.model})
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+        threading.Thread(target=models_watch, daemon=True).start()
         for line in sys.stdin:
             try:
                 o = json.loads(line)
