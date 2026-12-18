@@ -18,6 +18,10 @@
 [CmdletBinding()]
 param([switch]$NoVoice, [switch]$Cuda, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
       [switch]$DryRun)
+# Switches can also come from the environment (the setup passes none): NIMBUS_NO_VOICE, NIMBUS_NO_CLAUDE, NIMBUS_NO_LAUNCH.
+if ($env:NIMBUS_NO_VOICE) { $NoVoice = $true }
+if ($env:NIMBUS_NO_CLAUDE) { $NoClaude = $true }
+if ($env:NIMBUS_NO_LAUNCH) { $Launch = $false }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is many times slower with its progress bar
 $ErrorActionPreference = 'Stop'

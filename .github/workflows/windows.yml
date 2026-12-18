@@ -93,15 +93,25 @@ jobs:
       - name: Test the setup (silent install, then uninstall)
         shell: pwsh
         run: |
-          Start-Process -Wait dist\Nimbus-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          # Wait for the setup process only: Start-Process -Wait would also wait for Nimbus, which the setup starts
+          # and which keeps running. No Claude Code here (its sign-in window would stay open).
+          $env:NIMBUS_NO_CLAUDE = '1'
+          $p = Start-Process dist\Nimbus-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $p.WaitForExit(900000)) { throw 'setup took over 15 minutes' }
+          if ($p.ExitCode -ne 0) { throw "setup exit code $($p.ExitCode)" }
           $app = Join-Path $env:LOCALAPPDATA 'Nimbus\app'
           if (-not (Test-Path "$app\nimbusd.py")) { throw 'setup did not put the app down' }
           if ((Get-Content "$app\.version") -ne '${{ github.sha }}') { throw '.version is wrong' }
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Nimbus.lnk'))) { throw 'no Start menu shortcut' }
           Write-Host 'setup ok'
-          Start-Sleep 5
+          Start-Sleep 8
+          $running = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$app*bar.py*" }
+          if (-not $running) { throw 'Nimbus did not start after setup' }
+          Write-Host 'Nimbus started after setup'
           Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$app*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-          Start-Process -Wait "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
+          $u = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -PassThru
+          $u.WaitForExit(300000) | Out-Null
+          Start-Sleep 3   # the uninstaller hands off to a copy of itself in TEMP that finishes the job
           if (Test-Path "$app\nimbusd.py") { throw 'uninstall left the app behind' }
           Write-Host 'uninstall ok'
 
