@@ -1421,6 +1421,268 @@ def browser_exe() -> str | None:
     return None
 
 
+def acp_workdir() -> str:
+    d = os.path.join(os.path.dirname(LOG), "nimbus-agent")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+class AcpAgent:
+    """MiniMax Code kept running as an Agent Client Protocol server (`mcode acp`: JSON-RPC over stdio). One process
+    and one chat per system prompt, reused across messages and tasks: no start-up per turn, the chat history lives in
+    the agent (only the new turn is sent), the reply streams in so actions start early, and it lists its models."""
+
+    _all: dict = {}
+    _lock = threading.Lock()
+
+    @classmethod
+    def get(cls, tool: str) -> "AcpAgent":
+        with cls._lock:
+            a = cls._all.get(tool)
+            if not a or not a.alive():
+                a = cls._all[tool] = AcpAgent(tool)
+            return a
+
+    def __init__(self, tool: str) -> None:
+        self.tool = tool
+        exe = find_cli(tool) or tool
+        pre = ["cmd.exe", "/c"] if WIN and exe.lower().endswith((".cmd", ".bat")) else []
+        self.p = subprocess.Popen(pre + [exe, "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                  cwd=acp_workdir(), creationflags=0x08000000 if WIN else 0,
+                                  env={**os.environ, "MCODE_DISABLE_TELEMETRY": "1"})
+        _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
+        self.n = 0
+        self.waiting: dict = {}
+        self.updates: dict = {}  # session id -> queue of session/update payloads
+        self.wlock = threading.Lock()
+        self.turn = threading.Lock()
+        self.sessions: dict = {}  # system prompt hash -> [session id, prompts sent]
+        self.err_tail = ""
+        self.models: list = []
+        self.image_ok = False
+        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._drain, daemon=True).start()
+        r = self.call("initialize", {"protocolVersion": 1, "clientCapabilities": {
+            "fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}, 30)
+        self.image_ok = bool(((r or {}).get("agentCapabilities") or {}).get("promptCapabilities", {}).get("image"))
+
+    def alive(self) -> bool:
+        return self.p.poll() is None
+
+    def _drain(self) -> None:
+        try:
+            for line in self.p.stderr:
+                self.err_tail = (self.err_tail + line)[-3000:]
+        except (OSError, ValueError):
+            pass
+
+    def _write(self, o: dict) -> None:
+        with self.wlock:
+            self.p.stdin.write(json.dumps(o) + "\n")
+            self.p.stdin.flush()
+
+    def _read(self) -> None:
+        for line in self.p.stdout:
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if "method" in m and "id" in m:  # the agent asks us something: we offer no files, terminal or approvals
+                if m["method"] == "session/request_permission":
+                    self._write({"jsonrpc": "2.0", "id": m["id"], "result": {"outcome": {"outcome": "cancelled"}}})
+                else:
+                    self._write({"jsonrpc": "2.0", "id": m["id"],
+                                 "error": {"code": -32601, "message": "not available in Nimbus"}})
+            elif m.get("method") == "session/update":
+                prm = m.get("params") or {}
+                q = self.updates.get(prm.get("sessionId"))
+                if q is not None:
+                    q.put(prm.get("update") or {})
+            elif "id" in m and m["id"] in self.waiting:
+                ev, box = self.waiting[m["id"]]
+                box.append(m)
+                ev.set()
+        for ev, box in list(self.waiting.values()):
+            box.append({"error": {"message": "MiniMax Code stopped: " + (self.err_tail.strip()[-200:] or "no reason given")}})
+            ev.set()
+        for q in self.updates.values():
+            q.put(None)
+
+    def call(self, method: str, params: dict, timeout: float = 30):
+        self.n += 1
+        rid = self.n
+        ev, box = threading.Event(), []
+        self.waiting[rid] = (ev, box)
+        try:
+            self._write({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+            if not ev.wait(timeout):
+                raise TimeoutError(f"MiniMax Code did not answer {method}")
+        finally:
+            self.waiting.pop(rid, None)
+        m = box[0]
+        if m.get("error"):
+            raise RuntimeError(str(m["error"].get("message") or m["error"]))
+        return m.get("result")
+
+    def session(self, system: str, model: str = "") -> tuple[str, bool]:
+        """(session id, first prompt in it?) for this system prompt; a fresh chat after 40 prompts."""
+        key = hashlib.sha1(system.encode()).hexdigest()
+        cur = self.sessions.get(key)
+        if cur and cur[1] < 40 and cur[2] == model:
+            cur[1] += 1
+            return cur[0], cur[1] == 1
+        r = self.call("session/new", {"cwd": acp_workdir(), "mcpServers": []}, 60) or {}
+        sid = r["sessionId"]
+        self.updates[sid] = queue.Queue()
+        ms = (r.get("models") or {}).get("availableModels") or []
+        if ms:
+            self.models = [(m.get("modelId"), m.get("name") or m.get("modelId")) for m in ms if m.get("modelId")]
+            _CLI_MODELS["mcode"] = (time.time() + 86400, self.models[:12])
+        if model:
+            try:
+                self.call("session/set_model", {"sessionId": sid, "modelId": model}, 15)
+            except Exception as e:  # noqa: BLE001
+                log_line(f"acp: could not pick model {model}: {e}")
+        self.sessions[key] = [sid, 1, model]
+        return sid, True
+
+    def prompt(self, sid: str, blocks: list, on_text) -> str:
+        """Send one turn; on_text gets the reply as it streams. Returns the whole reply text."""
+        q = self.updates[sid]
+        while not q.empty():
+            q.get_nowait()
+        box: list = []
+        done = threading.Event()
+
+        def go():
+            try:
+                box.append(self.call("session/prompt", {"sessionId": sid, "prompt": blocks}, TURN_TIMEOUT * 2))
+            except Exception as e:  # noqa: BLE001
+                box.append(e)
+            done.set()
+            q.put(None)
+        threading.Thread(target=go, daemon=True).start()
+        text = ""
+        while True:
+            try:
+                u = q.get(timeout=TURN_TIMEOUT * 2)
+            except queue.Empty:
+                break
+            if u is None:
+                if done.is_set():
+                    break
+                continue
+            if u.get("sessionUpdate") == "agent_message_chunk":
+                c = u.get("content") or {}
+                if c.get("type") == "text" and c.get("text"):
+                    text += c["text"]
+                    on_text(c["text"])
+        done.wait(5)
+        if box and isinstance(box[0], Exception):
+            raise box[0]
+        return text
+
+    def cancel(self, sid: str) -> None:
+        try:
+            self._write({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}})
+        except (OSError, ValueError):
+            pass
+
+
+class AcpBrain:
+    """A Nimbus brain on a kept-alive MiniMax Code (see AcpAgent). Falls back to `mcode exec` if ACP fails."""
+
+    def __init__(self, tool: str, screen: Screen | None, system: str | None = None) -> None:
+        self.fallback = CliBrain(tool, screen, system)
+        self.tool, self.choice, self.model = self.fallback.tool, self.fallback.choice, self.fallback.model
+        self.system = self.fallback.system
+        self.ready = threading.Event()
+        self.closed = False
+        self.sid = ""
+        threading.Thread(target=self._warm, daemon=True).start()
+
+    broken: dict = {}  # tool -> time ACP last failed (try exec for a while)
+
+    def _warm(self) -> None:
+        try:
+            if time.time() - AcpBrain.broken.get(self.tool, 0) > 600:
+                AcpAgent.get(self.tool)  # start the process and handshake now, not at the first question
+        except Exception as e:  # noqa: BLE001
+            AcpBrain.broken[self.tool] = time.time()
+            log_line(f"acp: {self.tool} acp unavailable, using exec: {e}")
+        self.ready.set()
+
+    def alive(self) -> bool:
+        return not self.closed
+
+    def close(self) -> None:
+        self.closed = True
+        if self.sid:
+            try:
+                AcpAgent.get(self.tool).cancel(self.sid)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def ask(self, content: list, on_action=None) -> dict:
+        self.ready.wait(60)
+        if time.time() - AcpBrain.broken.get(self.tool, 0) < 600:
+            return self.fallback.ask(content, on_action)
+        try:
+            return self._ask(content, on_action)
+        except (ValueError, KeyError) as e:
+            raise ValueError(f"{CliBrain.TOOLS[self.tool]['name']} did not answer with an action plan, try again") from e
+        except Exception as e:  # noqa: BLE001
+            if self.closed:
+                raise RuntimeError("stopped") from None
+            AcpBrain.broken[self.tool] = time.time()
+            log_line(f"acp: {self.tool} failed, using exec: {e}")
+            return self.fallback.ask(content, on_action)
+
+    def _ask(self, content: list, on_action=None) -> dict:
+        ag = AcpAgent.get(self.tool)
+        with ag.turn:
+            sid, first = ag.session(self.system, self.choice)
+            self.sid = sid
+            blocks, files = [], []
+            text = "\n".join(c.get("text", "") for c in content if c.get("type") != "image")
+            if first:
+                text = f"{self.system}\n\n# Now\n{text}"
+            for c in content:
+                if c.get("type") == "image":
+                    if ag.image_ok:
+                        blocks.append({"type": "image", "mimeType": c["source"]["media_type"], "data": c["source"]["data"]})
+                    else:
+                        f = os.path.join(acp_workdir(), "screen.jpg")
+                        with open(f, "wb") as fh:
+                            fh.write(base64.b64decode(c["source"]["data"]))
+                        files.append(f)
+            if files:
+                text += f"\n\nThe current screenshot is the image file {files[0]} (look at it)."
+            blocks.insert(0, {"type": "text", "text": text + "\n\nReply with the JSON object only, as your instructions say."})
+            stream, state = ActionStream(), {"think": False}
+
+            def on_text(piece: str) -> None:
+                if self.closed:
+                    return
+                if "<think>" in piece:
+                    state["think"] = True
+                if state["think"]:
+                    if "</think>" not in piece:
+                        return
+                    state["think"], piece = False, piece.split("</think>", 1)[1]
+                if on_action:
+                    for a in stream.feed(piece):
+                        on_action(a)
+            reply = ag.prompt(sid, blocks, on_text)
+        reply = re.sub(r"<think>.*?</think>", "", reply, flags=re.S)
+        m = re.search(r"\{.*\}", reply, re.S)
+        r = json.loads(m.group(0)) if m else None
+        if not isinstance(r, dict):
+            raise ValueError("no JSON")
+        return r
+
+
 class CliBrain:
     """A subscription used through its vendor's own command-line agent, the way Brain uses Claude Code: whoever is
     signed in to MiniMax Code (`mcode login`) or Codex (`codex login`, a ChatGPT plan) pays nothing extra.
@@ -1456,6 +1718,8 @@ class CliBrain:
             p.kill()
 
     _variant: dict = {}  # tool -> index of the call shape that worked
+    _session: dict = {}  # tool -> the chat (session id) Nimbus keeps using, instead of a new chat per message
+    _turns: dict = {}
 
     def _variants(self, files: list[str], prompt: str) -> list[tuple[list[str], str]]:
         """(argv, stdin) shapes to try, best first. Only the first is from the docs' examples; the rest are
@@ -1463,7 +1727,12 @@ class CliBrain:
         if self.tool != "mcode":
             return [(self._argv(files), prompt)]
         att = [x for f in files for x in ("--file", f)] + (["--model", self.choice] if self.choice else [])
+        work = ["--cwd", acp_workdir()]  # an empty folder: nothing to scan, no project context loaded
+        sess = ["--session", CliBrain._session[self.tool]] if CliBrain._session.get(self.tool) else []
         return [
+            # the documented call (code.minimax.io/docs/cli/automation): JSON in and out, one chat kept across runs
+            ([self.exe, "exec", "--input", "-", "--input-format", "json", "--output-format", "json", *work, *sess, *att],
+             json.dumps({"prompt": prompt})),
             # lightweight: no workspace tools or project context, just the model
             ([self.exe, "exec", "--mode", "lightweight", "--output-format", "json", "--input", "-",
               "--input-format", "json", *att], json.dumps({"prompt": prompt})),
@@ -1523,9 +1792,14 @@ class CliBrain:
                 else:
                     texts.append(c.get("text", ""))
             user = "\n".join(texts)
-            past = "".join(f"\n\n[user]\n{u}\n\n[you]\n{a}" for u, a in self.history[-6:])
-            prompt = (f"{self.system}\n\n# Conversation so far{past or ' (none)'}\n\n# Now\n{user}\n\n"
-                      "Reply with the JSON object only.")
+            if CliBrain._turns.get(self.tool, 0) >= 30:  # a long chat gets slow: start a fresh one now and then
+                CliBrain._session.pop(self.tool, None)
+            if CliBrain._session.get(self.tool) and self.tool == "mcode":
+                prompt = f"{user}\n\nReply with the JSON object only, as your instructions say."
+            else:
+                past = "".join(f"\n\n[user]\n{u}\n\n[you]\n{a}" for u, a in self.history[-6:])
+                prompt = (f"{self.system}\n\n# Conversation so far{past or ' (none)'}\n\n# Now\n{user}\n\n"
+                          "Reply with the JSON object only.")
             if files:
                 prompt += " The attached image is the current screenshot."
             shapes = self._variants(files, prompt)
@@ -1557,6 +1831,18 @@ class CliBrain:
         finally:
             shutil_rm = __import__("shutil").rmtree
             shutil_rm(tmp, ignore_errors=True)
+        if self.tool == "mcode":
+            try:
+                res = json.loads(out.strip().splitlines()[-1])
+                if res.get("sessionId") and res.get("status", "succeeded") == "succeeded":
+                    if CliBrain._session.get(self.tool) != res["sessionId"]:
+                        CliBrain._turns[self.tool] = 0
+                    CliBrain._session[self.tool] = res["sessionId"]
+                    CliBrain._turns[self.tool] = CliBrain._turns.get(self.tool, 0) + 1
+                if (res.get("model") or {}).get("modelId"):
+                    remember_cli_model("mcode", res["model"])
+            except (ValueError, IndexError, AttributeError):
+                pass
         text = re.sub(r"<think>.*?</think>", "", self._answer_text(out, self.tool), flags=re.S)
         m = re.search(r"\{.*\}", text, re.S)
         try:
@@ -1688,6 +1974,23 @@ def providers(cfg: dict) -> list:
 
 
 _CLI_MODELS: dict = {}
+_SEEN_MODELS = os.path.join(os.path.dirname(CONFIG), "cli-models.json")
+
+
+def remember_cli_model(tool: str, model: dict) -> None:
+    """A model a run reported ({providerId, modelId}): keep it so the bar can offer it."""
+    try:
+        seen = json.load(open(_SEEN_MODELS, encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = {}
+    mid = f"{model.get('providerId')}/{model['modelId']}" if model.get("providerId") else model["modelId"]
+    if mid not in seen.get(tool, []):
+        seen.setdefault(tool, []).append(mid)
+        try:
+            os.makedirs(os.path.dirname(_SEEN_MODELS), exist_ok=True)
+            json.dump(seen, open(_SEEN_MODELS, "w", encoding="utf-8"))
+        except OSError:
+            pass
 
 
 def cli_models(tool: str) -> list[tuple[str, str]]:
@@ -1715,7 +2018,7 @@ def _cli_models(tool: str) -> list[tuple[str, str]]:
             exe = find_cli(tool)
             pre = ["cmd.exe", "/c"] if WIN and exe and exe.lower().endswith((".cmd", ".bat")) else []
             text = ""
-            for args in (["models"], ["model", "list"], ["exec", "--help"], ["--help"]):
+            for args in (["provider", "list", "--json"], ["exec", "--help"]):
                 try:
                     r = subprocess.run(pre + [exe, *args], capture_output=True, text=True, timeout=6, encoding="utf-8",
                                        errors="replace", **({"creationflags": 0x08000000} if WIN else {}))
@@ -1724,6 +2027,19 @@ def _cli_models(tool: str) -> list[tuple[str, str]]:
                     pass
             names = dict.fromkeys(re.findall(r"\bMiniMax-[A-Za-z0-9][\w.-]*", text))
             out = [(n, n) for n in names if not n.endswith(("-", "."))][:8]
+            try:
+                seen = json.load(open(_SEEN_MODELS, encoding="utf-8")).get("mcode", [])
+            except (OSError, ValueError):
+                seen = []
+            out = [(m, m.split("/")[-1]) for m in seen] + [x for x in out if x[0] not in seen]
+            try:  # its default model, from ~/.minimax/config.yaml
+                data = os.environ.get("MINIMAX_DATA_DIR") or os.path.join(os.path.expanduser("~"), ".minimax")
+                dm = re.search(r"^defaultModel:\s*[\"']?([^\"'\s]+)", open(os.path.join(data, "config.yaml"),
+                                                                       encoding="utf-8").read(), re.M)
+                if dm and all(dm.group(1) != x[0] for x in out):
+                    out.insert(0, (dm.group(1), dm.group(1).split("/")[-1]))
+            except OSError:
+                pass
     except (OSError, ValueError, KeyError, TypeError):
         out = []
     _CLI_MODELS[tool] = (time.time(), out)
@@ -1749,6 +2065,8 @@ def model_list(cfg: dict) -> list:
 
 
 def make_brain(cfg: dict, model: str, screen: Screen | None, system: str | None = None):
+    if model.startswith("cli:mcode"):
+        return AcpBrain(model[4:], screen, system)
     if model.startswith("cli:"):
         return CliBrain(model[4:], screen, system)
     prov = next((p for p in providers(cfg) if p["id"] == model), None)
@@ -3009,7 +3327,7 @@ class Daemon:
     def warm(self, model: str) -> None:
         def go():
             b = make_brain(self.cfg, model, self.screen)
-            if isinstance(b, (ApiBrain, CliBrain)):  # nothing to warm: an HTTP call, or a CLI started per turn
+            if isinstance(b, (ApiBrain, CliBrain, AcpBrain)):  # an HTTP call, a CLI per turn, or ACP (warms itself)
                 with self.spare_lock:
                     old, self.spare = self.spare, b
                 if old:
