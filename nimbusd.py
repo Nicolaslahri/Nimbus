@@ -1427,6 +1427,9 @@ def acp_workdir() -> str:
     return d
 
 
+MODELS_CHANGED = None  # set by the daemon: re-sends the model list to the bar
+
+
 class AcpAgent:
     """MiniMax Code kept running as an Agent Client Protocol server (`mcode acp`: JSON-RPC over stdio). One process
     and one chat per system prompt, reused across messages and tasks: no start-up per turn, the chat history lives in
@@ -1460,6 +1463,7 @@ class AcpAgent:
         self.sessions: dict = {}  # system prompt hash -> [session id, prompts sent]
         self.err_tail = ""
         self.models: list = []
+        self.default_model = ""
         self.image_ok = False
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._drain, daemon=True).start()
@@ -1525,26 +1529,37 @@ class AcpAgent:
             raise RuntimeError(str(m["error"].get("message") or m["error"]))
         return m.get("result")
 
-    def session(self, system: str, model: str = "") -> tuple[str, bool]:
-        """(session id, first prompt in it?) for this system prompt; a fresh chat after 40 prompts."""
+    def session(self, system: str, model: str = "", peek: bool = False) -> tuple[str, bool]:
+        """(session id, first prompt in it?) for this system prompt; a fresh chat after 40 prompts.
+        peek: only make sure the chat exists (at start-up), without counting a prompt."""
         key = hashlib.sha1(system.encode()).hexdigest()
         cur = self.sessions.get(key)
+        if cur and cur[1] < 40 and cur[2] != model:
+            try:
+                self.call("session/set_model", {"sessionId": cur[0], "modelId": model or self.default_model}, 15)
+                cur[2] = model
+            except Exception:  # noqa: BLE001
+                pass
         if cur and cur[1] < 40 and cur[2] == model:
-            cur[1] += 1
+            if not peek:
+                cur[1] += 1
             return cur[0], cur[1] == 1
         r = self.call("session/new", {"cwd": acp_workdir(), "mcpServers": []}, 60) or {}
         sid = r["sessionId"]
         self.updates[sid] = queue.Queue()
         ms = (r.get("models") or {}).get("availableModels") or []
+        self.default_model = self.default_model or (r.get("models") or {}).get("currentModelId") or ""
         if ms:
             self.models = [(m.get("modelId"), m.get("name") or m.get("modelId")) for m in ms if m.get("modelId")]
             _CLI_MODELS["mcode"] = (time.time() + 86400, self.models[:12])
+            if MODELS_CHANGED:
+                MODELS_CHANGED()  # show them in the bar now, not at the next minute's check
         if model:
             try:
                 self.call("session/set_model", {"sessionId": sid, "modelId": model}, 15)
             except Exception as e:  # noqa: BLE001
                 log_line(f"acp: could not pick model {model}: {e}")
-        self.sessions[key] = [sid, 1, model]
+        self.sessions[key] = [sid, 0 if peek else 1, model]
         return sid, True
 
     def prompt(self, sid: str, blocks: list, on_text) -> str:
@@ -1607,7 +1622,11 @@ class AcpBrain:
     def _warm(self) -> None:
         try:
             if time.time() - AcpBrain.broken.get(self.tool, 0) > 600:
-                AcpAgent.get(self.tool)  # start the process and handshake now, not at the first question
+                # start the process, handshake and open the chat now, not at the first question; the chat brings
+                # the model list with it
+                ag = AcpAgent.get(self.tool)
+                with ag.turn:
+                    ag.session(self.system, self.choice, peek=True)
         except Exception as e:  # noqa: BLE001
             AcpBrain.broken[self.tool] = time.time()
             log_line(f"acp: {self.tool} acp unavailable, using exec: {e}")
@@ -3556,6 +3575,12 @@ class Daemon:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
         self._announce_version()
+        if find_cli("mcode") and not self.model.startswith("cli:mcode"):
+            # MiniMax Code installed but not chosen: start it in the background anyway, so its models are in the
+            # menu to choose from (the chat it opens is the one the first MiniMax task then uses)
+            threading.Timer(8, lambda: setattr(self, "_mcode_lister", make_brain(self.cfg, "cli:mcode", self.screen))).start()
+        global MODELS_CHANGED
+        MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up)})
