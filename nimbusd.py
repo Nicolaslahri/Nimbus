@@ -1188,8 +1188,14 @@ class ApiBrain:
                 pass
         elif prov.get("key_env"):
             self.key = os.environ.get(prov["key_env"], "")
-        self.messages = [{"role": "system", "content": system or SYSTEM.format(
-            os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())}]
+        sysmsg = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+        if re.search(r"qwen", str(prov.get("model", "")), re.I):
+            sysmsg += "\n/no_think"  # Qwen's own switch: answer straight away
+        self.messages = [{"role": "system", "content": sysmsg}]
+        # Reasoning models (Qwen 3, DeepSeek R1, gpt-oss...) think for many seconds before the first action unless
+        # told not to; each server spells it differently. Servers that reject the fields get them dropped (see _ask).
+        self.no_think = {} if prov.get("think") else {
+            "chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none", "think": False}
         self.ready = threading.Event()
         self.ready.set()
         self.closed = False
@@ -1229,7 +1235,7 @@ class ApiBrain:
                     {"type": "text", "text": "(old screenshot removed)"}]
         self.messages.append({"role": "user", "content": self._content(content)})
         body = {"model": self.prov["model"], "messages": self.messages, "stream": True, "temperature": 0.2,
-                "max_tokens": self.prov.get("max_tokens", 1500), **self.prov.get("extra", {})}
+                "max_tokens": self.prov.get("max_tokens", 1500), **self.no_think, **self.prov.get("extra", {})}
         req = urllib.request.Request(self.prov["url"].rstrip("/") + "/chat/completions",
                                      data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json",
@@ -1268,6 +1274,10 @@ class ApiBrain:
             # A server that refuses images (400/415/422 on a turn with a screenshot): this model cannot see. Remember
             # that and answer from text, instead of failing every task.
             code = getattr(e, "code", 0)
+            if code in (400, 422) and self.no_think:  # the server does not know the no-thinking fields
+                self.no_think = {}
+                self.messages.pop()
+                return self._ask(content, on_action)
             if code in (400, 415, 422) and self.prov.get("vision", True) and \
                     any(c.get("type") == "image_url" for c in (self.messages[-1].get("content") or []) if isinstance(c, dict)):
                 self.prov["vision"] = False
@@ -1403,7 +1413,8 @@ class CliBrain:
     }
 
     def __init__(self, tool: str, screen: Screen | None, system: str | None = None) -> None:
-        self.tool, self.model = tool, f"cli:{tool}"
+        tool, _, self.choice = tool.partition("#")  # "codex#gpt-6.1-sol": a model picked in the bar
+        self.tool, self.model = tool, f"cli:{tool}" + (f"#{self.choice}" if self.choice else "")
         self.exe = find_cli(tool) or tool
         self.pre = ["cmd.exe", "/c"] if WIN and self.exe.lower().endswith((".cmd", ".bat")) else []
         self.system = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
@@ -1429,7 +1440,7 @@ class CliBrain:
         fallbacks for older or newer versions (the docs cannot be checked against an install here)."""
         if self.tool != "mcode":
             return [(self._argv(files), prompt)]
-        att = [x for f in files for x in ("--file", f)]
+        att = [x for f in files for x in ("--file", f)] + (["--model", self.choice] if self.choice else [])
         return [
             # lightweight: no workspace tools or project context, just the model
             ([self.exe, "exec", "--mode", "lightweight", "--output-format", "json", "--input", "-",
@@ -1437,10 +1448,13 @@ class CliBrain:
             ([self.exe, "exec", "--output-format", "json", "--input", "-", *att], prompt),
             ([self.exe, "exec", "--input", "-", *att], prompt),
             ([self.exe, "exec", *att, prompt[-30000:]], ""),  # prompt as an argument (Windows caps it near 32k)
-        ]
+        ] + ([([self.exe, "exec", "--input", "-", *[x for f in files for x in ("--file", f)]], prompt)]
+             if self.choice else [])  # this version has no --model: the plan's default model
 
     def _argv(self, files: list[str]) -> list[str]:
-        a = [self.exe, "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only"]
+        # Low reasoning effort: the default thinks for seconds before every step.
+        a = [self.exe, "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only",
+             "-c", 'model_reasoning_effort="low"'] + (["-m", self.choice] if self.choice else [])
         for f in files:
             a += ["-i", f]
         return a + ["-"]  # the prompt from stdin
@@ -1651,6 +1665,52 @@ def providers(cfg: dict) -> list:
     return out + found_providers(cfg)
 
 
+_CLI_MODELS: dict = {}
+
+
+def cli_models(tool: str) -> list[tuple[str, str]]:
+    """(model id, shown name) the tool offers, for the bar's model menu. Codex keeps its list in
+    ~/.codex/models_cache.json; MiniMax Code's names are read from its help text (cached for 10 minutes)."""
+    hit = _CLI_MODELS.get(tool)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    if tool == "mcode" and not hit:  # running the tool takes seconds: look in the background, show it next time
+        _CLI_MODELS[tool] = (time.time() - 590, [])
+        threading.Thread(target=lambda: (_CLI_MODELS.pop(tool, None), cli_models.__wrapped__(tool)), daemon=True).start()
+        return []
+    return cli_models.__wrapped__(tool)
+
+
+def _cli_models(tool: str) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    try:
+        if tool == "codex":
+            home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+            ms = json.load(open(os.path.join(home, "models_cache.json"), encoding="utf-8")).get("models", [])
+            out = [(m["slug"], m.get("display_name") or m["slug"]) for m in sorted(ms, key=lambda m: m.get("priority", 99))
+                   if m.get("visibility", "list") == "list" and m.get("slug")][:8]
+        elif tool == "mcode":
+            exe = find_cli(tool)
+            pre = ["cmd.exe", "/c"] if WIN and exe and exe.lower().endswith((".cmd", ".bat")) else []
+            text = ""
+            for args in (["models"], ["model", "list"], ["exec", "--help"], ["--help"]):
+                try:
+                    r = subprocess.run(pre + [exe, *args], capture_output=True, text=True, timeout=6, encoding="utf-8",
+                                       errors="replace", **({"creationflags": 0x08000000} if WIN else {}))
+                    text += r.stdout + r.stderr
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            names = dict.fromkeys(re.findall(r"\bMiniMax-[A-Za-z0-9][\w.-]*", text))
+            out = [(n, n) for n in names if not n.endswith(("-", "."))][:8]
+    except (OSError, ValueError, KeyError, TypeError):
+        out = []
+    _CLI_MODELS[tool] = (time.time(), out)
+    return out
+
+
+cli_models.__wrapped__ = _cli_models
+
+
 def model_list(cfg: dict) -> list:
     """[id, icon, name] for the bar: Claude (through the claude CLI) plus every configured provider."""
     import shutil
@@ -1658,6 +1718,9 @@ def model_list(cfg: dict) -> list:
     for tool, t in CliBrain.TOOLS.items():  # MiniMax Code / Codex, when installed: the user's own plan
         if find_cli(tool):
             out.append([f"cli:{tool}", "account_circle", t["name"]])
+            plan = t["name"].split(" (")[0]
+            for mid, shown in cli_models(tool):
+                out.append([f"cli:{tool}#{mid}", "account_circle", f"{shown} · {plan} plan"])
     for p in providers(cfg):
         out.append([p["id"], p.get("icon", "dns"), p.get("name", p["id"])])
     return out
