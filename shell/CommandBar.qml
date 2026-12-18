@@ -7,6 +7,7 @@ Rectangle {
     required property var ui
     property alias field: editor
     readonly property bool recording: ui.listening || ui.transcribing
+    readonly property bool autoListening: ui.alwaysOn && ui.listening && !ui.transcribing
     readonly property bool working: recording || ui.busy
     readonly property bool driving: ui.mode === "drive"
     readonly property bool drafted: editor.text.trim() !== ""
@@ -34,6 +35,36 @@ Rectangle {
         if (closing) editor.forceActiveFocus()
     }
 
+    // Only a heartbeat from actual microphone frames marks the mic as live.
+    property string lastFilter: ""
+    property int speechCount: 0
+    property int decodedCount: 0
+    property int acceptedCount: 0
+    readonly property bool micLive: ui.alwaysOn && ui.voiceReady && heartbeat.running
+    readonly property bool paused: ui.profileState === "unavailable"
+    readonly property string micLabel: !ui.alwaysOn ? "Mic off" : paused ? "Profile unavailable"
+        : !ui.voiceReady ? "Starting voice" : !micLive ? "No mic signal"
+        : ui.profileState === "recording" ? "Enrolling" : ui.hearing ? "Hearing speech"
+        : micCheck.running ? "I can hear you" : feedback.running ? lastFilter : ui.status === "Listening…" ? "Ready for request" : "Listening"
+    function meter(speech) {
+        if (!ui.alwaysOn) return
+        if (speech && !ui.hearing) { speechCount++; feedback.stop() }
+        ui.hearing = speech
+        heartbeat.restart()
+    }
+    function confirmMic() { feedback.stop(); micCheck.restart() }
+    Timer { id: micCheck; interval: 3200 }
+    function filtered(reason) {
+        // Ordinary conversation should settle back to Listening without an alert.
+        if (reason === "intent") { feedback.stop(); lastFilter = ""; return }
+        lastFilter = ({ speaker: "Voice mismatch", unclear: "Unclear speech", call: "Call detected",
+                        media: "Media playing", busy: "Task in progress",
+                        error: "Voice error" })[reason] || "Try again"
+        feedback.restart()
+    }
+    Timer { id: heartbeat; interval: 1600; onTriggered: { bar.ui.hearing = false; bar.ui.level = 0 } }
+    Timer { id: feedback; interval: 3200 }
+
     // Soft light behind the avatar, with a stronger edge while listening.
     Rectangle {
         x: 14; y: 9; width: 50; height: 50; radius: 25
@@ -48,9 +79,25 @@ Rectangle {
         id: wave
         ui: bar.ui
         anchors.right: parent.right; anchors.rightMargin: 65
-        y: 2; height: 64; width: 152
+        y: 3; height: 42; width: 152
         opacity: bar.drafted || editor.inputMethodComposing ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: 180 } }
+    }
+    Row {
+        anchors.horizontalCenter: wave.horizontalCenter
+        y: 43; spacing: 6; opacity: wave.opacity
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 7; height: 7; radius: 4
+            color: !bar.ui.alwaysOn ? bar.ui.dim : !bar.micLive || bar.paused || feedback.running
+                   ? "#ffc083" : bar.ui.hearing ? bar.ui.cyan : "#65e6b2"
+            Behavior on color { ColorAnimation { duration: 110 } }
+        }
+        Text {
+            text: bar.micLabel
+            font.family: bar.ui.sans; font.pixelSize: 12; font.weight: Font.Medium
+            color: bar.ui.hearing ? bar.ui.cyan : "#d3d5e9"
+        }
     }
     // The host draws its draggable avatar in the left inset.
     Item {
@@ -69,7 +116,7 @@ Rectangle {
             selectionColor: bar.ui.violet
             selectedTextColor: "#131527"
             placeholderTextColor: bar.ui.dim
-            placeholderText: bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady
+            placeholderText: bar.ui.status === "Listening…" ? "Listening…" : bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady
                              || bar.ui.status === "Didn't catch that" ? bar.ui.status : "Ask Nimbus anything…"
             Accessible.name: "Ask Nimbus"
             onAccepted: bar.ui.send(text)
@@ -108,9 +155,9 @@ Rectangle {
         }
         enabled: !bar.blocked && !ui.transcribing
         accent: ui.busy ? ui.danger : bar.drafted || bar.recording ? ui.cyan : ui.violet
-        symbol: ui.busy ? "stop" : ui.transcribing ? "hourglass_top" : bar.drafted || bar.recording ? "arrow_upward" : "mic"
-        fallback: ui.busy ? "■" : ui.transcribing ? "…" : bar.drafted || bar.recording ? "↑" : "◉"
-        hint: ui.busy ? "Stop task" : ui.transcribing ? "Transcribing" : bar.recording ? "Send recording" : bar.drafted ? "Send request" : "Start speaking"
+        symbol: ui.busy || bar.autoListening ? "stop" : ui.transcribing ? "hourglass_top" : bar.drafted || bar.recording ? "arrow_upward" : "mic"
+        fallback: ui.busy || bar.autoListening ? "■" : ui.transcribing ? "…" : bar.drafted || bar.recording ? "↑" : "◉"
+        hint: ui.busy ? "Stop task" : bar.autoListening ? "Cancel listening" : ui.transcribing ? "Transcribing" : bar.recording ? "Send recording" : bar.drafted ? "Send request" : "Start speaking"
         onClicked: {
             if (ui.busy) ui.stop()
             else if (bar.recording || !bar.drafted) ui.talkDown()

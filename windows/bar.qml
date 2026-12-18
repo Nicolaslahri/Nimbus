@@ -41,6 +41,7 @@ Item {
     }
     function setAlwaysOn(on) {
         alwaysOn = on
+        if (!on) { root.hearing = false; root.level = 0 }
         toVoice(on ? "auto on" : "auto off")
         saveSettings()
     }
@@ -50,6 +51,8 @@ Item {
     property bool busy: false
     property bool listening: false
     property bool voiceReady: false
+    property string profileState: "off"
+    property int profileProgress: 0
     property bool transcribing: false
     property bool hearing: false
     property real level: 0
@@ -196,11 +199,23 @@ Item {
                 steps.setProperty(i, "st", d.ok ? "ok" : "fail")
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
+        } else if (o.ev === "voiceSkip") {
+            composer.filtered(d)
         } else if (o.ev === "heard") {
-            if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
-            if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }
-            else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
-            else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
+            composer.acceptedCount++
+            if (!root.alwaysOn || root.askConsent || root.confirm || root.listening || root.transcribing) return
+            if (d.how === "mic check") {
+                root.expanded = true
+                composer.confirmMic()
+                return
+            }
+            if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 5000; heardClear.restart(); return }
+            if (d.addressed && d.request && root.busy) {
+                if (d.how === "wake word" || d.how === "after wake word") { root.queued = d.request; root.stop() }
+            } else if (d.addressed && d.request) {
+                root.expanded = true
+                root.send(d.request)
+            }
         } else if (o.ev === "debug") {
             root.showSettings = false
             root.expanded = true
@@ -214,6 +229,7 @@ Item {
         } else if (o.ev === "bridge") {
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ready") {
+            toClient({cmd: "attention", enabled: root.voiceReady && root.alwaysOn})
             if (d && d.models && d.models.length) root.models = d.models
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
         } else if (o.ev === "confirm") {
@@ -245,16 +261,37 @@ Item {
         if (o.ready) {
             root.voiceReady = true
             if (root.alwaysOn) toVoice("auto on")
-            root.status = root.alwaysOn ? "Ready: just say “Nimbus, …”" : "Ready: Ctrl+Alt+Space to talk"
+            root.status = root.alwaysOn ? "Ready for hands-free commands" : "Ready: Ctrl+Alt+Space to talk"
             heardClear.interval = 6000; heardClear.restart()
         }
-        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
-        if (o.heard !== undefined) { toClient({ cmd: "heard", text: o.heard }); return }
+        if (o.auto !== undefined) toClient({cmd: "attention", enabled: root.alwaysOn && o.auto})
+        if (o.profile !== undefined) {
+            root.profileState = o.profile
+            root.profileProgress = o.progress || 0
+        }
+        if (o.speaking !== undefined) composer.meter(o.speaking)
+        if (o.skipped) composer.filtered(o.skipped)
+        if (o.heard !== undefined) {
+            composer.decodedCount++
+            if (root.alwaysOn && !root.askConsent && !root.confirm && !root.listening && !root.transcribing)
+                toClient({ cmd: "heard", text: o.heard, latency_ms: o.latency_ms, matched: o.matched === true })
+            return
+        }
         if (o.status !== undefined) { root.status = o.status; return }
         if (o.level !== undefined) root.level = o.level
-        if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
+        if (o.listening !== undefined) {
+            root.listening = o.listening
+            if (!o.listening) {
+                root.level = 0
+                if (root.status === "Listening…") root.status = ""
+            }
+        }
         if (o.partial !== undefined) root.partial = o.partial
-        if (o.error) { root.transcribing = false; root.listening = false; root.errorText = o.error }
+        if (o.error) {
+            composer.filtered("error")
+            root.transcribing = false; root.listening = false; root.errorText = o.error
+            if (root.status === "Listening…" || root.status === "Transcribing…") root.status = ""
+        }
         if (o.final !== undefined) {
             root.transcribing = false
             const t = o.final.trim()
@@ -264,10 +301,11 @@ Item {
         }
     }
 
-    // Tap to start, tap again to send.
+    // Hands-free taps finish on silence. Manual recordings need a second tap.
     function talkDown() {
         root.expanded = true
         if (root.transcribing) return
+        if (root.listening && root.alwaysOn) { root.stop(); return }
         if (root.listening) { toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"; return }
         if (root.busy) return
         if (!root.voiceReady) { root.status = "Loading speech model…"; return }
@@ -276,7 +314,7 @@ Item {
         root.status = "Listening…"
     }
 
-    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…") root.status = "" }
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Ready") || root.status === "Listening…") root.status = "" }
     Timer {
         id: cardFade; interval: 14000
         onTriggered: if (resultCard.hovered) restart(); else root.card = null

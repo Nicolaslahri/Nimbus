@@ -37,12 +37,6 @@ ShellRoot {
     property bool dragGhost: false   // while the orb is dragged, a copy follows the cursor; the bar moves on release
     property real ghostX: 0
     property real ghostY: 0
-    // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
-    property bool orbHovered: false
-    property bool idleHidden: false
-    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || askConsent || orbHovered || dragGhost
-    onOrbActiveChanged: { if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
-    Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
     property string dockPos: "top"     // where running things sit: top | top-right | bottom-right
     property bool hearing: false              // always-on: someone is speaking right now
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
@@ -53,6 +47,8 @@ ShellRoot {
     property bool busy: false
     property bool listening: false
     property bool voiceReady: false
+    property string profileState: "off"
+    property int profileProgress: 0
     property bool transcribing: false
     property real level: 0
     property string partial: ""
@@ -98,6 +94,7 @@ ShellRoot {
                 root.driveConsent = s.driveConsent === true
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
+                if (root.voiceReady) toVoice(root.alwaysOn ? "auto on" : "auto off")
                 root.askDeletes = s.askDeletes === true
                 root.setupHidden = s.setupHidden === true
                 if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
@@ -140,6 +137,11 @@ ShellRoot {
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
+        function voiceStatus(): string {
+            return JSON.stringify({ live: composer.micLive, profile: root.profileState, speech: composer.speechCount,
+                decoded: composer.decodedCount, accepted: composer.acceptedCount, lastFilter: composer.lastFilter,
+                expanded: root.expanded, label: composer.micLabel, level: root.level })
+        }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
     }
 
@@ -181,7 +183,7 @@ ShellRoot {
         command: ["sh", "-c", 'for p in "$NIMBUS_VENV" "$HOME/.local/share/nimbus/venv" "$HOME/AI/caller/.venv"; do [ -n "$p" ] && [ -x "$p/bin/python" ] && exec "$p/bin/python" "$0"; done; exec python3 "$0"', root.shellDir + "/../voice/listen.py"]
         stdout: SplitParser { onRead: data => root.onVoice(data) }
         stderr: SplitParser { onRead: data => {} }
-        onExited: (code, status) => { root.voiceReady = false; root.listening = false; voiceRestart.start() }
+        onExited: (code, status) => { root.voiceReady = false; root.listening = false; root.transcribing = false; root.status = ""; voiceRestart.start() }
     }
     Timer { id: voiceRestart; interval: 3000; onTriggered: voice.running = true }
 
@@ -189,12 +191,34 @@ ShellRoot {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         if (o.ready) { root.voiceReady = true; if (root.alwaysOn) voice.write("auto on\n") }
-        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
-        if (o.heard !== undefined) { client.write(JSON.stringify({ cmd: "heard", text: o.heard }) + "\n"); return }
+        if (o.auto !== undefined) toClient({cmd: "attention", enabled: root.alwaysOn && o.auto})
+        if (o.profile !== undefined) {
+            root.profileState = o.profile
+            root.profileProgress = o.progress || 0
+        }
+        if (o.speaking !== undefined) composer.meter(o.speaking)
+        if (o.skipped) composer.filtered(o.skipped)
+        if (o.heard !== undefined) {
+            composer.decodedCount++
+            if (root.alwaysOn && !root.askConsent && !root.confirm && !root.listening && !root.transcribing)
+                toClient({ cmd: "heard", text: o.heard, latency_ms: o.latency_ms, matched: o.matched === true })
+            return
+        }
+        if (o.status !== undefined) { root.status = o.status; return }
         if (o.level !== undefined) root.level = o.level
-        if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
+        if (o.listening !== undefined) {
+            root.listening = o.listening
+            if (!o.listening) {
+                root.level = 0
+                if (root.status === "Listening…") root.status = ""
+            }
+        }
         if (o.partial !== undefined) root.partial = o.partial
-        if (o.error) { root.transcribing = false; root.listening = false; root.errorText = o.error }
+        if (o.error) {
+            composer.filtered("error")
+            root.transcribing = false; root.listening = false; root.errorText = o.error
+            if (root.status === "Listening…" || root.status === "Transcribing…") root.status = ""
+        }
         if (o.final !== undefined) {
             root.transcribing = false
             const t = o.final.trim()
@@ -207,7 +231,7 @@ ShellRoot {
     function talkDown() {
         root.expanded = true
         if (root.transcribing) return
-        if (root.listening) { finishTalk(); return }
+        if (root.listening) { if (root.alwaysOn) root.stop(); else finishTalk(); return }
         if (root.busy) return
         if (!root.voiceReady) { root.status = "Loading speech model…"; return }
         root.errorText = ""; root.sayText = ""; root.partial = ""
@@ -218,7 +242,7 @@ ShellRoot {
     }
     function talkUp() {
         // Held longer than a tap: release sends (push-to-talk). A tap keeps listening until the next tap.
-        if (root.listening && Date.now() - root.talkDownAt > 600) finishTalk()
+        if (!root.alwaysOn && root.listening && Date.now() - root.talkDownAt > 600) finishTalk()
     }
     function finishTalk() {
         voice.write("stop\n")
@@ -243,7 +267,7 @@ ShellRoot {
     Timer { id: restartClient; interval: 1500; onTriggered: client.running = true }
     property bool bridgeUp: false
     property string queued: ""   // said while a task ran: runs as soon as that task has stopped
-    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status === "Listening…") root.status = "" }
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status === "Listening…") root.status = "" }
 
     function finishRun(st) {
         {
@@ -322,7 +346,7 @@ ShellRoot {
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
             cardFade.interval = d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
-            cardFade.restart(); foldTimer.restart()
+            cardFade.restart()
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
             steps.append({ cid: d.id, label: d.label, icon: d.icon, st: "running", detail: "" })
@@ -341,11 +365,23 @@ ShellRoot {
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
             pointerHide.restart()
+        } else if (o.ev === "voiceSkip") {
+            composer.filtered(d)
         } else if (o.ev === "heard") {
-            if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
-            if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
-            else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
-            else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
+            composer.acceptedCount++
+            if (!root.alwaysOn || root.askConsent || root.confirm || root.listening || root.transcribing) return
+            if (d.how === "mic check") {
+                root.expanded = true
+                composer.confirmMic()
+                return
+            }
+            if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 5000; heardClear.restart(); return }
+            if (d.addressed && d.request && root.busy) {
+                if (d.how === "wake word" || d.how === "after wake word") { root.queued = d.request; root.stop() }
+            } else if (d.addressed && d.request) {
+                root.expanded = true
+                root.send(d.request)
+            }
         } else if (o.ev === "draw") {
             if (d.clear) drawings.clear()
             else drawings.append({ did: d.id, json: JSON.stringify(d) })
@@ -361,7 +397,7 @@ ShellRoot {
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
-            if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) root.models = o.data.models
+            if (o.ev === "ready") { toClient({cmd: "attention", enabled: root.voiceReady && root.alwaysOn}); barReport.restart(); if (o.data && o.data.models && o.data.models.length) root.models = o.data.models
                                     if (d.setup) root.setup = d.setup }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
@@ -432,7 +468,6 @@ ShellRoot {
     property int page: 0
     readonly property var input: composer.field
     readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
-    onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
     }
@@ -453,7 +488,7 @@ ShellRoot {
     readonly property color dim: "#b0b4ce"
     readonly property color danger: "#ff899c"
 
-    // Steps and replies fade away a few seconds after a task ends; the bar folds back to the orb when idle.
+    // Steps and replies fade after a task. Only an explicit user action collapses the bar.
     property bool trayShown: true
     property var card: null      // result card from an instant command (ResultCard.qml)
     // Running things (timers, reminders, now playing) move from the centre into the island after a moment.
@@ -500,11 +535,10 @@ ShellRoot {
         cardFade.restart()
     }
     Timer { id: trayFade; interval: 4500; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) root.trayShown = false }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
-    onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { trayFade.restart(); foldTimer.restart() } }
+    onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop() } else trayFade.restart() }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) trayFade.restart() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; trayFade.interval = 8000; trayFade.restart() }
-    onExpandedChanged: { if (!expanded) showSettings = false; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
+    onExpandedChanged: { if (!expanded) showSettings = false; barReport.restart() }
 
     PanelWindow {
         id: barWin
@@ -598,12 +632,6 @@ ShellRoot {
                     anchors.centerIn: parent
                     width: root.expanded ? 640 : 60
                     height: parent.height
-                    opacity: root.idleHidden ? 0 : 1
-                    scale: root.idleHidden ? 0.7 : 1
-                    Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                    Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                    HoverHandler { onHoveredChanged: root.orbHovered = hovered }
-
                     Rectangle {
                         anchors.centerIn: parent; width: 60; height: 60; radius: 30
                         color: root.glass; border.color: root.hairline
@@ -682,8 +710,10 @@ ShellRoot {
     Connections { target: barWin; function onWinYChanged() { barReport.restart() } }
     onOrbCXChanged: barReport.restart()
 
+    function toVoice(message) { voice.write(message + "\n") }
     function setAlwaysOn(on) {
         root.alwaysOn = on
+        if (!on) { root.hearing = false; root.level = 0 }
         saveSettings()
         voice.write(on ? "auto on\n" : "auto off\n")
     }
@@ -740,6 +770,13 @@ ShellRoot {
                 smooth: true; mipmap: true
                 sourceSize: Qt.size(256, 256)
             }
+        }
+        Rectangle {
+            visible: !root.expanded && root.alwaysOn
+            x: co.size - 10; y: co.size - 10
+            width: 12; height: 12; radius: 6
+            border.width: 2; border.color: "#171829"
+            color: !composer.micLive || composer.paused ? "#ffc083" : root.hearing ? root.cyan : "#65e6b2"
         }
         // working: a violet arc spinning around her
         Shape {

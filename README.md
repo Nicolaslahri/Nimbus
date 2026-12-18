@@ -41,7 +41,7 @@ How:
 | Everyday commands | **Instant** (9 ms), no AI call | Every request goes through the model: seconds |
 | Doing a task | **Acts while the AI is still writing** | Waits for the full reply, then one step at a time |
 | Cost | **The plan you already have**: Claude, ChatGPT, MiniMax, or a free local model | Another subscription, or pay per use |
-| Voice | **Always listening, on your PC**, wake word "Nimbus" | Push to talk, speech sent to a cloud |
+| Voice | **Always listening, on your PC**, optional wake word "Nimbus" | Push to talk, speech sent to a cloud |
 | See before it acts | **Dry run** points at what it would click | Trust it blind |
 | Platforms | **Windows and Linux** (Wayland) | Usually one OS |
 | Install | **One click**, updates itself | Setup guides, API keys |
@@ -56,6 +56,33 @@ How:
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
+
+### Hands-free voice
+
+Enable **Always listening** in Settings. Try “Open YouTube tab”, “Volume down” or “Set a ten minute timer”.
+With your voice profile, try “How do I fix this error?” or “Explain this spreadsheet”, followed by
+“Make it shorter” within 20 seconds. Saying the name is optional. You can also say “Nimbus” and give
+one request within five seconds. A mic tap while Always listening is on uses the same stream,
+submits the next recognized phrase automatically and times out after ten seconds. Tap again to cancel.
+Say “Stop” to interrupt a running task.
+
+Nimbus checks speech locally using command patterns and recent context. During a detected call or a
+running task, use “Nimbus” for new requests. During media playback, direct media controls still work.
+A matching voice profile also enables the usual hands-free commands during playback.
+A green dot means microphone frames are arriving. The wave reacts to sound, and a cyan ring
+appears when Nimbus detects speech. A short message explains when a filter skips a request.
+Call detection uses window titles and can miss calls. A conversation that sounds exactly like a command
+can still trigger it. Unaddressed command patterns are primarily English.
+
+The microphone stays open while enabled. Nearby speech can be transcribed locally to decide whether
+to respond. Rejected turns stay out of task history, voice logs and remote AI requests. Accepted tasks
+use your usual AI and history settings.
+
+For shared spaces, choose **Voice profile → Download & enroll**. This downloads the local Chatterbox
+voice encoder and, if needed, the PyTorch CPU runtime into the voice environment. Speak alone for
+16 seconds of speech while the progress bar fills. Hands-free commands pause during enrollment.
+Only a numerical profile is saved in the Nimbus state folder as `speaker.npy`. **Forget voice**
+removes it. Voice matching can make mistakes and is unsuitable for authentication.
 
 ### Answers as cards, in milliseconds
 
@@ -210,7 +237,7 @@ on Developer mode, **Load unpacked**, and choose `%LOCALAPPDATA%\Nimbus\app\exte
 **Developers** can run `windows\install.ps1` from a checkout (`-NoVoice` for typing only, `-Cuda` for NVIDIA voice).
 
 **Use:** run `windows\bar.py` with the venv's `pythonw` (the shortcut does), then **Ctrl+Space** opens the bar,
-**Ctrl+Alt+Space** taps to talk (tap again to send), and the tray icon quits. The bar hides itself from the screenshots
+**Ctrl+Alt+Space** taps to talk (tap again to send when Always listening is off), and the tray icon quits. The bar hides itself from the screenshots
 the model sees. `windows\bar.py` loads `windows\bar.qml` plus the same `shell\ResultCard.qml` the Linux bar uses.
 
 **What works:** the bar, typed and spoken requests, result cards, steps, confirmation prompts, screenshots (several

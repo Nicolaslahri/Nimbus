@@ -4,15 +4,15 @@ import QtQuick
 Canvas {
     id: wave
     required property var ui
-    property real amplitude: ui.listening || ui.hearing ? 5 + Math.min(1, ui.level * 2) * 17 : ui.busy ? 12 : 8
+    property real amplitude: ui.listening || ui.hearing ? 5 + Math.min(1, ui.level * 2) * 9 : ui.busy ? 10 : ui.alwaysOn ? 2 + Math.min(1, ui.level * 2) * 8 : 0
     Behavior on amplitude { NumberAnimation { duration: 100 } }
     property real phase: 0
     Timer {
-        interval: wave.ui.listening || wave.ui.busy ? 32 : 50
+        interval: wave.ui.listening || wave.ui.hearing || wave.ui.busy ? 32 : 50
         running: wave.visible && wave.opacity > 0
         repeat: true
         onTriggered: {
-            wave.phase = (wave.phase + (wave.ui.busy ? 0.13 : wave.ui.listening ? 0.09 : 0.035)) % (Math.PI * 4)
+            wave.phase = (wave.phase + (wave.ui.busy ? 0.13 : wave.ui.listening || wave.ui.hearing ? 0.09 : 0.035)) % (Math.PI * 4)
             wave.requestPaint()
         }
     }

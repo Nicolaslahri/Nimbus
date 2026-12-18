@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import quick  # noqa: E402
+from voice import attention  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -84,7 +85,8 @@ def emit(ev: str, data) -> None:
     with _out:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
-    log_line(line)
+    if ev not in ("heard", "voiceSkip"):
+        log_line(line)
 
 
 def _key_path(path: str) -> str:
@@ -580,10 +582,16 @@ def video_command(low: str) -> tuple[str, list[dict]] | None:
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "") -> tuple[str, list[dict]] | None:
     t = text.strip().rstrip(".!?").strip()
     low = t.lower()
+    url = attention.site_url(low)
+    if url:
+        action = {"do": "web_go", "url": url, "new_tab": True} if bridge.up else {"do": "open", "target": url}
+        return f"Opening {url.removeprefix('https://').removeprefix('www.')}", [action]
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
     qm = quick.match(fix_names(text.strip()))
+    if not qm and text.rstrip().endswith("?"):
+        qm = quick.match(fix_names(t))
     if qm and qm[1]["do"] == "media_extra" and qm[1]["what"] in ("seek", "restart") and bridge.up:
         player = quick._active_player() or ""
         if re.search(r"chrom|firefox|brave|edge|vivaldi", player, re.I):  # browsers seek only 5 s over MPRIS
@@ -2557,10 +2565,7 @@ class Task:
 
 # ================================================================ always-on: is the user talking to Nimbus?
 
-WAKE = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)\s+)?nimbus\b[\s,.:!?-]*", re.I)
 HINT_WORDS = {"nimbus", "claude", "chatgpt", "chat", "gpt", "discord", "spotify"}  # voice/listen.py's hotwords
-STOP_WORDS = re.compile(r"^\W*(?:nimbus\W+)?(?:stop|cancel|wait|hold on|never ?mind|ruko|bas)\W*$", re.I)
-# Sentences that start like a computer command: no need to ask a model.
 # Speech recognition hears app names wrong; fix them where they follow "in", "ask", "tell", "to", "open".
 _MISHEARD = [(r"clod|clawed?|claud|cloud|lord|clued|claw", "Claude"), (r"chat ?g ?p ?t|chad gpt|chat gbt|chatty pt", "ChatGPT"),
              (r"this cord|discourd|dis cord", "Discord"), (r"spotty fly|spot if i", "Spotify")]
@@ -2576,111 +2581,31 @@ def fix_names(t: str) -> str:
     return t
 
 
-COMMAND = re.compile(r"^\W*(?:also\s+|and\s+|now\s+|then\s+)?(?:(?:can|could|would|will) you\b|what(?:'s| is) (?:on|this|that)\b|"
-                     r"tell (?:me|claude|chatgpt|gpt|it|him|her|them)\b|ask (?:claude|chatgpt|gpt|it)\b|message\b|text\b|dm\b|"
-                     r"(?:please\s+)?(?:make|set|change|move|put|hide|show|open|close|launch|start|quit|minimi[sz]e|maximi[sz]e|"
-                     r"scroll|click|double.click|type|search|google|find|look up|go (?:to|back|forward)|navigate|play|pause|"
-                     r"resume|skip|mute|unmute|volume|turn (?:up|down|on|off)|switch to|show me|take a screenshot|zoom|"
-                     r"refresh|reload|draw|write|select|copy|paste|undo|redo|save|download|upload|delete|remove|send|"
-                     r"reply|new tab|next tab|full ?screen|stop|shift|bring|take|back to|minimi[sz]e|maximi[sz]e|clear|erase|"
-                     r"increase|decrease|lower|raise|enable|disable|install|uninstall|rename|create|add|run|check|"
-                     r"read|explain|summari[sz]e|translate|answer|reply|call|join|leave)\b)", re.I)
-CALL_APPS = re.compile(r"zoom|meet\.google|google meet|teams|discord|slack.*huddle|whatsapp.*call|skype|webex", re.I)
-
-INTENT_PROMPT = """The microphone of a voice assistant called Nimbus picked up a sentence. The user sits alone at \
-their computer most of the time and talks to Nimbus without saying its name. Sometimes they talk to someone in the room \
-or on a call, sing along, or a video is playing.
-Is this sentence CLEARLY not meant for the assistant? That means: obviously talking to another person ("mom I'm \
-coming", "I'll be there by eight"), a reaction or filler ("haha no way", "okay okay"), song lyrics, or lines that sound \
-like a video, a stream or a call. Requests, commands and questions of any kind are meant for the assistant, and so \
-are short answers or fragments said right after the assistant acted (a number, "the second one", "yes do it"). \
-When unsure, answer assistant: being ignored annoys the user much more than an occasional wrong guess.
-Answer with one word: other (clearly not for the assistant) or assistant."""
+# Activity is sampled outside the audio/command path. Never send window titles to a classifier.
+CALL_WINDOW = re.compile(r"meet\.google|google meet|zoom meeting|microsoft teams.*(?:meeting|call)|"
+                         r"(?:meeting|call).*teams|huddle|voice connected|(?:whatsapp|discord).*call|webex meeting", re.I)
 
 
-class _NoBridge:
-    up = False
+class AttentionContext:
+    def __init__(self):
+        self.enabled = threading.Event()
+        self.state = (True, False)  # conservative until the first snapshot
+        threading.Thread(target=self._watch, daemon=True).start()
 
-
-class Intent:
-    def __init__(self, cfg: dict) -> None:
-        self.cfg = cfg.get("intent") or {}
-        self.recent: list[str] = []
-        self.gate: Brain | None = None
-        self.lock = threading.Lock()
-
-    def _ask_http(self, msg: str) -> str:
-        import urllib.request
-        c = self.cfg
-        key = ""
-        if c.get("key_file"):
+    def _watch(self):
+        while True:
+            self.enabled.wait()
             try:
-                key = open(_key_path(c["key_file"]), encoding="utf-8").read().strip()
-            except OSError:
-                pass
-        body = json.dumps({"model": c.get("model", ""), "max_tokens": 3, "temperature": 0,
-                           "chat_template_kwargs": {"enable_thinking": False},
-                           "messages": [{"role": "system", "content": INTENT_PROMPT},
-                                        {"role": "user", "content": msg}]}).encode()
-        req = urllib.request.Request(c["url"].rstrip("/") + "/chat/completions", body,
-                                     {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})})
-        with urllib.request.urlopen(req, timeout=3) as r:
-            return json.load(r)["choices"][0]["message"]["content"]
-
-    def _ask_claude(self, msg: str) -> str:
-        with self.lock:
-            if not self.gate or not self.gate.alive():
-                self.gate = Brain("claude-haiku-5-5", None, system=INTENT_PROMPT + "\nReply as JSON {\"to_nimbus\": true|false}.")
-            return json.dumps(self.gate.ask([{"type": "text", "text": msg}]))
-
-    def check(self, text: str, windows: list[dict], since_task: float) -> tuple[bool, str, str]:
-        """(addressed, the request without the wake word, why)"""
-        t = fix_names(text.strip())
-        self.recent = (self.recent + [t])[-4:]
-        m = WAKE.match(t)
-        if m:
-            rest = t[m.end():].strip()
-            return bool(rest), rest, "wake word"
-        # Something Nimbus can do instantly ("workspace 1", "pause", "next song"): clearly a command.
-        try:
-            if fast_path(t, _NoBridge()):
-                return True, t, "instant command"
-        except Exception:  # noqa: BLE001
-            pass
-        # "..., ask Claude" / "... tell Claude": the words before it are meant for Claude.
-        m = re.match(r"^(.+?)[\s,.;:-]+(?:ask|tell|type (?:it )?in(?:to)?|send (?:it )?to)\s+(claude|chatgpt)\W*$", t, re.I)
-        if m and len(m.group(1).split()) >= 1:
-            return True, f"type in {m.group(2)}: {m.group(1).strip()}", "for " + m.group(2)
-        # With music or a video playing, the mic hears singing and dialogue: only the wake word or a short, clear
-        # command counts then (no follow-up window, no guessing).
-        if any(p["status"] == "Playing" for p in mpris_players()):
-            if COMMAND.match(t) and len(t.split()) <= 25:
-                return True, t, "command"
-            if True:  # the model decides, warned that lyrics are likely
-                ok = self.ask(json.dumps({"sentence": t, "said_before": self.recent[:-1], "music_or_video_playing": True,
-                                          "seconds_since_nimbus_last_acted": round(since_task) if since_task < 1e8 else None,
-                                          "note": "song lyrics and video dialogue are picked up too; only say "
-                                                  "assistant when it sounds like the user giving an instruction or a "
-                                                  "question to a computer assistant"}))
-                return ok, t, "media playing, " + self.how
-            return False, t, "media playing"
-        if COMMAND.match(t):
-            return True, t, "command"
-        if since_task < 25:  # a follow-up right after Nimbus did something
-            return True, t, "follow-up"
-        calls = [w["title"] for w in windows if CALL_APPS.search(w["app"] + " " + w["title"])]
-        return self.ask(json.dumps({"sentence": t, "said_before": self.recent[:-1],
-                                    "seconds_since_nimbus_last_acted": round(since_task) if since_task < 1e8 else None,
-                                    "call_or_chat_apps_open": calls[:3]}, ensure_ascii=False)), t, self.how
-
-    def ask(self, msg: str) -> bool:
-        """The model's verdict on one sentence (JSON in msg): is it for the assistant?"""
-        try:
-            ans = self._ask_http(msg) if self.cfg.get("url") else self._ask_claude(msg)
-            self.how = "local model" if self.cfg.get("url") else "claude"
-        except Exception:  # noqa: BLE001
-            ans, self.how = self._ask_claude(msg), "claude"
-        return not re.search(r"\bother\b|false", ans, re.I)
+                call = any(CALL_WINDOW.search(w.get("class", "") + " " + w.get("title", ""))
+                           for w in desktop.list_windows())
+            except Exception:
+                call = False
+            try:
+                playing = any(p["status"] == "Playing" for p in mpris_players())
+            except Exception:
+                playing = False
+            self.state = (call, playing)
+            time.sleep(1.5)
 
 
 # ================================================================ debug report
@@ -2733,7 +2658,8 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
             for f in (LOG + ".1", LOG):
                 if os.path.exists(f):
                     lines += open(f, errors="replace", encoding="utf-8").read().splitlines()
-            z.writestr("nimbus.log", redact("\n".join(lines[-4000:])))
+            # Older installations also logged ignored conversations as heard events.
+            z.writestr("nimbus.log", redact("\n".join(line for line in lines[-4000:] if '"ev": "heard"' not in line)))
         except OSError:
             pass
         try:
@@ -2744,9 +2670,6 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
         if os.path.isdir(notes):
             for f in os.listdir(notes):
                 z.write(os.path.join(notes, f), f"app-notes/{f}")
-        vl = os.path.join(os.path.dirname(LOG), "nimbus-voice.log")
-        if os.path.exists(vl):
-            z.writestr("voice.log", redact("\n".join(open(vl, errors="replace", encoding="utf-8").read().splitlines()[-1500:])))
         if not WIN:
             qslog = cmd("sh", "-c", "qs -p " + os.path.join(here, "shell") + " log 2>&1 | tail -200")
             z.writestr("shell.log", redact(qslog))
@@ -2768,7 +2691,7 @@ class Daemon:
         self.spare: Brain | None = None
         self.spare_lock = threading.Lock()
         self.model = self.cfg["model"]
-        self.intent = Intent(self.cfg)
+        self.attention = AttentionContext()
         self.last_task_end = 0.0
         self.history: list[dict] = []  # recent requests and what came of them, so follow-ups make sense
         self.armed_until = 0.0    # after a bare "Nimbus", the next thing said is for Nimbus until then
@@ -2922,34 +2845,37 @@ class Daemon:
         text = str(o.get("text", "")).strip()
         t = self.task
         running = bool(t and getattr(t, "_running", False))
-        if STOP_WORDS.match(text) and quick.cancel_power():
-            emit("say", "Cancelled")
+        if attention.STOP.fullmatch(text):
+            if quick.cancel_power():
+                emit("card", {"type": "cancelled", "id": ""})
+                emit("say", "Cancelled")
+                return
+            if running:
+                t.stop("you said stop")
+                return
+        words = re.findall(r"\w+", text.lower())
+        if not words or (len(words) >= 2 and all(w in HINT_WORDS for w in words)):
             return
-        if running and STOP_WORDS.match(text):
-            t.stop("you said stop")
-            return
-        # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
-        words = re.findall(r"[a-z]+", text.lower())
-        if words and len(words) >= 2 and all(w in HINT_WORDS for w in words):
-            return
-        t0 = time.time()
-        try:
-            windows = Task(self, "", True).windows()
-        except Exception:  # noqa: BLE001
-            windows = []
-        since = time.time() - self.last_task_end if self.last_task_end else 1e9
-        if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
-            yes, request, how = True, text, "after wake word"
-        elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8:
-            yes, request, how = True, re.sub(r"^\W*nimbus\W*", "", text, flags=re.I), "answer"
-        else:
-            yes, request, how = self.intent.check(text, windows, since)
+        now = time.time()
+        recent = self.history[-1]["request"] if self.history and now - self.last_task_end < (20 if o.get("matched") else 6) else ""
+        pending = self.pending if self.pending and now < self.pending["until"] else None
+        call, playing = self.attention.state
+        armed = now < self.armed_until
         self.armed_until = 0.0
-        if how == "wake word" and not request:  # "Nimbus" alone: listen for what comes next
-            self.armed_until = time.time() + 10
-            how = "wake"
-        emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
-                       "how": how, "ms": round((time.time() - t0) * 1000)})
+        decision = attention.classify(fix_names(text), quick.match, call=call, playing=playing,
+                                      pending=pending, recent=recent, busy=running, armed=armed,
+                                      matched=o.get("matched") is True)
+        if decision is None:
+            emit("voiceSkip", "busy" if running else "call" if call else "media" if playing and not o.get("matched") else "intent")
+            return
+        request, how = decision
+        if how == "wake":
+            self.armed_until = now + 5
+        elif pending and how != "city answer":
+            # A new command must never be saved as the answer to a previous question.
+            self.pending = None
+        emit("heard", {"addressed": bool(request), "running": running, "request": request, "how": how,
+                       "ms": round((time.time() - now) * 1000)})
 
     def _card_action(self, o: dict) -> None:
         try:
@@ -3032,8 +2958,18 @@ class Daemon:
                 img = base64.b64decode(self.screen.shot())
                 open(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), "wb").write(img)
                 emit("snap", {"rects": desktop.OWN_RECTS})
+            elif cmd == "attention":
+                if o.get("enabled"):
+                    self.attention.enabled.set()
+                else:
+                    self.attention.enabled.clear()
+                    self.armed_until = 0.0
             elif cmd == "heard":
-                threading.Thread(target=self.heard, args=(o,), daemon=True).start()
+                # Keep wake/answer turns ordered. Classification only does local string matching.
+                try:
+                    self.heard(o)
+                except Exception:
+                    log_error("voice intent")
             elif cmd == "model":
                 self.model = o.get("model") or self.model
                 self.warm(self.model)

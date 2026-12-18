@@ -120,9 +120,58 @@ Rectangle {
             }
             Preference {
                 label: "Always listening"
-                description: "Listen for requests addressed to Nimbus"
+                description: "Ask naturally. Your voice profile helps filter background conversations."
                 active: panel.ui.alwaysOn
                 onToggle: panel.ui.setAlwaysOn(!active)
+            }
+            RowLayout {
+                id: speaker
+                visible: panel.ui.alwaysOn
+                readonly property string stateName: panel.ui.profileState
+                readonly property bool active: stateName === "active" || stateName === "unavailable"
+                readonly property bool collecting: ["recording", "loading", "saving"].includes(stateName)
+                readonly property bool inSettings: panel.enabled && panel.ui.page === 0
+                onInSettingsChanged: if (!inSettings && collecting) panel.ui.toVoice("profile cancel")
+                Layout.fillWidth: true
+                ColumnLayout {
+                    spacing: 3
+                    Layout.fillWidth: true
+                    Caption { text: "Voice profile"; font.weight: Font.Medium }
+                    Caption {
+                        Layout.fillWidth: true; font.pixelSize: 12; wrapMode: Text.Wrap
+                        color: speaker.collecting ? panel.ui.cyan : panel.ui.dim
+                        text: ({
+                            "active": "Matching your voice locally. Only the profile is saved.",
+                            "loading": "Preparing the local voice filter…",
+                            "recording": "Speak naturally by yourself for 16 seconds · " + panel.ui.profileProgress + "%",
+                            "saving": "Saving your voice profile on this device…",
+                            "unavailable": "Profile unavailable. Hands-free commands are paused.",
+                            "setup": "Voice filter setup failed. Check the voice installation.",
+                            "download failed": "Download failed. Check your connection and try again.",
+                            "save failed": "Could not save your profile. Try again."
+                        })[speaker.stateName] || "Optional download. Match your voice on this device."
+                    }
+                    Rectangle {
+                        visible: speaker.stateName === "recording"
+                        Layout.fillWidth: true; implicitHeight: 4; radius: 2; color: panel.ui.hairline
+                        Rectangle {
+                            height: 4; radius: 2; color: panel.ui.cyan
+                            width: parent.width * panel.ui.profileProgress / 100
+                            Behavior on width { NumberAnimation { duration: 240 } }
+                        }
+                    }
+                }
+                Action {
+                    enabled: ui.voiceReady
+                    selected: true
+                    text: speaker.collecting ? "Cancel" : speaker.active ? "Forget voice" : "Download & enroll"
+                    hint: speaker.active ? "Remove the saved voice profile" : "Voice recognition runs locally"
+                    onClicked: {
+                        const cmd = speaker.collecting ? "cancel" : speaker.active ? "forget" : "enroll"
+                        if (cmd === "enroll") ui.profileState = "loading"
+                        ui.toVoice("profile " + cmd)
+                    }
+                }
             }
             Preference {
                 label: "Ask before deleting"
