@@ -39,14 +39,30 @@ state = {"rec": None, "buf": bytearray(), "gen": 0, "last_partial": ""}
 buf_lock = threading.Lock()
 
 
+LANGS = [l.strip() for l in os.environ.get("NIMBUS_LANGS", "en,hi").split(",") if l.strip()]
+
+
 def text_of(audio, final):
-    # Hindi and English: let Whisper detect, but never translate.
+    # Only the user's languages (default English and Hindi): on short clips Whisper's own guess wanders
+    # (it once heard "Nimbus" as Japanese). Never translate. "Nimbus" is a hot word.
+    lang = None
+    if len(LANGS) == 1:
+        lang = LANGS[0]
+    else:
+        try:
+            _, probs = model.detect_language(audio)
+            probs = dict(probs) if not isinstance(probs, dict) else probs
+            lang = max(LANGS, key=lambda l: probs.get(l, 0.0))
+        except Exception:  # noqa: BLE001
+            lang = LANGS[0]
     segs, _ = model.transcribe(
         audio,
+        language=lang,
         beam_size=5 if final else 1,
         vad_filter=True,
         condition_on_previous_text=False,
         task="transcribe",
+        hotwords="Nimbus",
     )
     return " ".join(s.text.strip() for s in segs).strip()
 

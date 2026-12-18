@@ -1010,22 +1010,21 @@ class Task:
 WAKE = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)\s+)?nimbus\b[\s,.:!?-]*", re.I)
 STOP_WORDS = re.compile(r"^\W*(?:nimbus\W+)?(?:stop|cancel|wait|hold on|never ?mind|ruko|bas)\W*$", re.I)
 # Sentences that start like a computer command: no need to ask a model.
-COMMAND = re.compile(r"^\W*(?:(?:can|could|would) you\s+|please\s+)?(?:open|close|launch|start|quit|minimi[sz]e|maximi[sz]e|"
+COMMAND = re.compile(r"^\W*(?:(?:can|could|would|will) you\b|what(?:'s| is) (?:on|this|that)\b|tell me\b|"
+                     r"(?:please\s+)?(?:make|set|change|move|put|hide|show|open|close|launch|start|quit|minimi[sz]e|maximi[sz]e|"
                      r"scroll|click|double.click|type|search|google|find|look up|go (?:to|back|forward)|navigate|play|pause|"
                      r"resume|skip|mute|unmute|volume|turn (?:up|down|on|off)|switch to|show me|take a screenshot|zoom|"
                      r"refresh|reload|draw|write|select|copy|paste|undo|redo|save|download|upload|delete|remove|send|"
-                     r"reply|new tab|next tab|full ?screen)\b", re.I)
+                     r"reply|new tab|next tab|full ?screen)\b)", re.I)
 CALL_APPS = re.compile(r"zoom|meet\.google|google meet|teams|discord|slack.*huddle|whatsapp.*call|skype|webex", re.I)
 
-INTENT_PROMPT = """You decide whether a sentence the microphone picked up was said TO Nimbus, the voice assistant \
-that controls this computer (opens apps and sites, closes things, clicks, types, scrolls, plays and pauses media, \
-searches, draws on screen, answers questions). The user is alone at the desk most of the time, but sometimes talks to \
-people in the room or on a call, sings, or a video is playing.
-Say "yes" for any command or request that makes sense for a computer, even short ones without the name: "close this \
-pop-up", "open Discord", "scroll down", "go back", "pause", "what's on my screen", "search for cheap flights". \
-Say "no" for chatter with other people ("I'll be there by eight", "mom I'm coming"), reactions ("haha no way"), \
-song lyrics, and lines that sound like a video or a call.
-Answer with one word: yes or no."""
+INTENT_PROMPT = """The microphone of a voice assistant called Nimbus picked up a sentence. The user sits alone at \
+their computer most of the time and talks to Nimbus without saying its name. Sometimes they talk to someone in the room \
+or on a call, sing along, or a video is playing.
+Is this sentence CLEARLY not meant for the assistant? That means: obviously talking to another person ("mom I'm \
+coming", "I'll be there by eight"), a reaction or filler ("haha no way", "okay okay"), song lyrics, or lines that sound \
+like a video, a stream or a call. Requests, commands and questions of any kind are meant for the assistant.
+Answer with one word: other (clearly not for the assistant) or assistant."""
 
 
 class Intent:
@@ -1069,6 +1068,8 @@ class Intent:
             return bool(rest), rest, "wake word"
         if COMMAND.match(t):
             return True, t, "command"
+        if since_task < 25:  # a follow-up right after Nimbus did something
+            return True, t, "follow-up"
         calls = [w["title"] for w in windows if CALL_APPS.search(w["app"] + " " + w["title"])]
         msg = json.dumps({"sentence": t, "said_before": self.recent[:-1],
                           "seconds_since_nimbus_last_acted": round(since_task) if since_task < 1e8 else None,
@@ -1078,7 +1079,7 @@ class Intent:
             how = "local model" if self.cfg.get("url") else "claude"
         except Exception:  # noqa: BLE001
             ans, how = self._ask_claude(msg), "claude"
-        yes = bool(re.search(r"\byes\b|true", ans, re.I))
+        yes = not re.search(r"\bother\b|false", ans, re.I)
         return yes, t, how
 
 
