@@ -530,6 +530,16 @@ class Brain:
         return self.p.poll() is None
 
     def ask(self, content: list, on_action=None) -> dict:
+        """One turn; if the reply is not the JSON object (it sometimes writes a stray tool call), ask once more."""
+        r = self._ask(content, on_action)
+        if r is None:
+            r = self._ask([{"type": "text", "text": "That was not valid. Reply with the JSON object only, as the "
+                                                    "system prompt says; you have no tools."}], on_action)
+        if r is None:
+            raise ValueError("Claude did not answer with an action plan, try again")
+        return r
+
+    def _ask(self, content: list, on_action=None) -> dict | None:
         """Send one turn. Each action is handed to on_action the moment Claude finishes writing it,
         so the hands move while the rest of the reply is still being written."""
         self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n")
@@ -551,9 +561,10 @@ class Brain:
                     raise RuntimeError(o.get("result") or "Claude error")
                 text = o.get("result") or ""
                 m = re.search(r"\{.*\}", text, re.S)
-                if not m:
-                    raise ValueError(f"Claude answered without JSON: {text[:160]}")
-                return json.loads(m.group(0))
+                try:
+                    return json.loads(m.group(0)) if m else None
+                except ValueError:
+                    return None
         err = self.p.stderr.read()[-400:] if self.p.stderr else ""
         if "login" in err.lower() or "auth" in err.lower():
             raise RuntimeError("Claude is not signed in: run `claude` once in a terminal and log in")
