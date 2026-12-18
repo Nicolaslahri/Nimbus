@@ -8,7 +8,11 @@
 import ctypes, glob, json, os, subprocess, sys, threading, time
 import numpy as np
 
-base = os.path.expanduser("~/AI/caller/.venv/lib")
+# The venv the installer made (CUDA libraries for faster-whisper live in it); an older location as fallback.
+base = next((os.path.join(v, "lib") for v in (os.environ.get("NIMBUS_VENV", ""),
+                                               os.path.expanduser("~/.local/share/nimbus/venv"),
+                                               os.path.expanduser("~/AI/caller/.venv")) if v and os.path.isdir(v)),
+            sys.prefix + "/lib")
 for pat in ("*/site-packages/nvidia/cublas/lib/libcublasLt.so.12", "*/site-packages/nvidia/cublas/lib/libcublas.so.12",
             "*/site-packages/nvidia/cudnn/lib/libcudnn*.so.9"):
     for f in sorted(glob.glob(os.path.join(base, pat))):

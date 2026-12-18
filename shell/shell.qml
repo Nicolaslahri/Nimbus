@@ -153,7 +153,7 @@ ShellRoot {
         id: voice
         running: true
         stdinEnabled: true
-        command: [root.home + "/AI/caller/.venv/bin/python", root.shellDir + "/../voice/listen.py"]
+        command: ["sh", "-c", 'for p in "$NIMBUS_VENV" "$HOME/.local/share/nimbus/venv" "$HOME/AI/caller/.venv"; do [ -n "$p" ] && [ -x "$p/bin/python" ] && exec "$p/bin/python" "$0"; done; exec python3 "$0"', root.shellDir + "/../voice/listen.py"]
         stdout: SplitParser { onRead: data => root.onVoice(data) }
         stderr: SplitParser { onRead: data => {} }
         onExited: (code, status) => { root.voiceReady = false; root.listening = false; voiceRestart.start() }
