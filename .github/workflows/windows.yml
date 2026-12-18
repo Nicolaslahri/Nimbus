@@ -5,6 +5,7 @@ name: Windows
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'design/**', '.gitignore']   # docs-only pushes need no new installer
   workflow_dispatch:
 
 permissions:
@@ -20,6 +21,18 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+
+      # Python, uv and the venv (PySide6 alone is ~200 MB) come back from the cache unless the package lists or the
+      # installer changed, which turns the slowest step from minutes into seconds.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\nimbus\uv
+            ~\AppData\Local\nimbus\python
+            ~\AppData\Local\nimbus\venv
+            ~\AppData\Local\uv\cache
+          key: nimbus-win-${{ hashFiles('windows/requirements*.txt', 'windows/install.ps1') }}
+          restore-keys: nimbus-win-
 
       - name: Install with windows\install.ps1 (typing only, no Claude Code, no shortcuts)
         shell: pwsh
@@ -71,8 +84,9 @@ jobs:
       - name: Build Nimbus-Setup.exe
         shell: pwsh
         run: |
-          choco install innosetup -y --no-progress
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DNimbusVersion=${{ github.sha }}" windows\nimbus.iss
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }   # usually preinstalled
+          & $iscc "/DNimbusVersion=${{ github.sha }}" windows\nimbus.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-Item dist\Nimbus-Setup.exe
 
@@ -102,7 +116,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --cleanup-tag --yes 2>$null
-          gh release create latest dist/Nimbus-Setup.exe --target ${{ github.sha }} --latest `
-            --title "Nimbus (latest)" `
-            --notes "Built from ${{ github.sha }}. Run Nimbus-Setup.exe: it sets everything up and starts Nimbus, which then keeps itself up to date."
+          # Replace the file inside the existing release: the download link never goes missing, not even for a second.
+          $notes = "Built from ${{ github.sha }}. Run Nimbus-Setup.exe: it sets everything up and starts Nimbus, which then keeps itself up to date."
+          gh release view latest *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload latest dist/Nimbus-Setup.exe --clobber
+            gh release edit latest --notes $notes --latest
+          } else {
+            gh release create latest dist/Nimbus-Setup.exe --target ${{ github.sha }} --latest --title "Nimbus (latest)" --notes $notes
+          }

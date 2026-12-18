@@ -1,7 +1,7 @@
 """Keeps an installed Nimbus up to date with the GitHub repository.
 
 An installed copy (made by windows/setup or windows/get.ps1) has a `.version` file holding the commit it came from.
-Every few hours the daemon asks GitHub for the newest commit on the branch; when it differs, the new files are
+Every hour the daemon asks GitHub for the newest commit on the branch; when it differs, the new files are
 downloaded and copied over the old ones, packages are synced if the package list changed, and the daemon restarts
 when it is idle (the bar host restarts it; Quickshell reloads changed QML by itself, the Windows bar restarts itself).
 

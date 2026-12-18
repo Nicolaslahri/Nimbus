@@ -2422,10 +2422,10 @@ class Daemon:
             log_error("card action")
 
     def _updates(self) -> None:
-        """Installed copies follow the GitHub repository (see updater.py): check an hour after start, then every 6 h;
+        """Installed copies follow the GitHub repository (see updater.py): check 2 min after start, then hourly;
         after an update, restart once idle so the new code runs (the bar restarts the daemon when it exits)."""
         import updater
-        time.sleep(float(os.environ.get("NIMBUS_UPDATE_DELAY", 3600)))
+        time.sleep(float(os.environ.get("NIMBUS_UPDATE_DELAY", 120)))
         while True:
             try:
                 new = updater.check_and_apply(self.cfg)
@@ -2437,7 +2437,7 @@ class Daemon:
                     time.sleep(5)
                 time.sleep(2)
                 os._exit(0)
-            time.sleep(6 * 3600)
+            time.sleep(3600)
 
     def loop(self) -> None:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()

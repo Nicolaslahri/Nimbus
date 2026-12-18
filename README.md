@@ -118,7 +118,7 @@ Or from PowerShell, same result:
 irm https://raw.githubusercontent.com/Nicolaslahri/Nimbus/main/windows/get.ps1 | iex
 ```
 
-**Updates are automatic.** An installed Nimbus checks GitHub an hour after it starts and then every 6 hours; when
+**Updates are automatic.** An installed Nimbus checks GitHub 2 minutes after it starts and then every hour; when
 there is a newer commit on `main` it downloads it, syncs packages if the list changed, and restarts itself once it is
 idle. Turn this off with `"auto_update": false` in the config. A git checkout is never updated unless you set
 `"auto_update": true`, and then only a clean checkout is fast-forwarded.
