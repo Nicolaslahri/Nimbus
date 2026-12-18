@@ -36,6 +36,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
+import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -449,6 +450,9 @@ SEARCH_APPS = {"claude": "claude", "chatgpt": "chatgpt", "discord": "discord", "
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "") -> tuple[str, list[dict]] | None:
     t = text.strip().rstrip(".!?").strip()
     low = t.lower()
+    qm = quick.match(fix_names(text.strip()))
+    if qm:
+        return qm[0], [{"do": "quick", "args": qm[1]}]
     if re.match(r"^(?:save|make|create|send)\s+(?:a\s+)?(?:debug|bug)\s+(?:report|log|logs)$", low):
         return "Saving a debug report", [{"do": "debug_report"}]
     t2 = fix_names(text.strip())
@@ -1014,6 +1018,23 @@ def make_brain(cfg: dict, model: str, screen: Screen | None, system: str | None 
     return Brain(model, screen, system)
 
 
+# Questions that can be answered without looking at the screen.
+QUESTION = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:what|who|whom|whose|when|why|which|how (?!do i\b|can i\b|to\b)|"
+                      r"is|are|was|were|does|did|can (?!you (?:open|close|click|play|pause|go|move|type|scroll|show))|"
+                      r"should|define|explain|translate|tell me (?:about|a|how|why|what|who)|"
+                      r"summari[sz]e (?:what i copied|my clipboard|the clipboard)|give me (?:a|an|some|ideas)|"
+                      r"write (?:me )?(?:a|an) (?:short )?(?:poem|joke|haiku|story|reply|caption)|"
+                      r"what(?:'s| is) the (?:meaning|definition|difference))\b", re.I)
+SCREENISH = re.compile(r"\b(this|that|these|those|here|screen|page|site|website|window|tab|video|picture|image|"
+                       r"photo|popup|pop-up|button|menu|error|selected|highlighted|open|it says|on my)\b", re.I)
+ANSWER_PROMPT = """You are Nimbus, a voice assistant on the user's desktop. You get a question as JSON (maybe with \
+the clipboard text, the current time and the recent conversation). Answer it directly and briefly: one to three short \
+sentences, plain text, no markdown, no preamble. Longer only when they ask for something long (a poem, a list, a \
+summary). Answer in the language the question is in. If answering needs looking at their screen or doing something on \
+the computer, do not answer: set needs_screen.
+Reply with ONE JSON object: {"answer": "...", "needs_screen": false}"""
+
+
 # ================================================================ one task
 
 DESTRUCTIVE = re.compile(r"\b(delet|remov|trash|uninstall|erase|wipe|empty|discard|rm -)", re.I)
@@ -1022,7 +1043,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "open_chat": "chat", "draw": "draw", "clear_drawing": "ink_eraser"}
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "open_chat": "chat", "quick": "bolt", "draw": "draw", "clear_drawing": "ink_eraser"}
 
 
 class Task:
@@ -1115,6 +1136,8 @@ class Task:
             return f"Workspace {a.get('n')}"
         if do == "spotify":
             return f"Spotify: {a.get('query', '')}"
+        if do == "quick":
+            return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
         if do == "open_chat":
             return f"Open “{a.get('name', '')}” in {a.get('app', '')}"
         if do == "discord":
@@ -1207,6 +1230,8 @@ class Task:
             return desktop.switch_workspace(int(a.get("n", 1)))
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
+        if do == "quick":
+            return quick.run(a["args"], emit)
         if do == "debug_report":
             path = debug_report(self.d)
             emit("debug", {"path": path})
@@ -1633,7 +1658,8 @@ class Task:
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "")
         if fp:
             say, actions = fp
-            emit("say", say)
+            if actions[0].get("do") != "quick":  # quick commands say their own result
+                emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
             if self.stopped:
@@ -1645,7 +1671,36 @@ class Task:
             else:
                 emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return
+        if QUESTION.match(self.text) and not SCREENISH.search(self.text):
+            if self.answer(model, t0):
+                return
         self.claude(model, self.text)
+
+    def answer(self, model: str, t0: float) -> bool:
+        """A general question (facts, maths in words, translation, writing): answered with text only, no screenshot.
+        Returns False when the model says it needs to see the screen or act, and the normal route takes over."""
+        emit("status", "Thinking…")
+        note = {"question": self.text, "time": time.strftime("%A %d %B %Y, %H:%M")}
+        if re.search(r"\b(clipboard|copied|i copied|what i copied)\b", self.text, re.I):
+            note["clipboard"] = quick.clipboard()[:6000]
+        recent = [h for h in self.d.history if time.time() - h["at"] < 900][-4:]
+        if recent:
+            note["recent_conversation"] = [{"user": h["request"], "you": h["said"]} for h in recent]
+        brain = self.d.take_answerer(model)
+        try:
+            r = brain.ask([{"type": "text", "text": json.dumps(note, ensure_ascii=False)}])
+        except Exception:  # noqa: BLE001
+            log_error("answer")
+            return False
+        finally:
+            brain.close()
+        if r.get("needs_screen") or not r.get("answer"):
+            return False
+        self.said = r["answer"]
+        emit("card", {"type": "answer", "q": self.text, "text": r["answer"]})
+        emit("say", r["answer"])
+        emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+        return True
 
     def claude(self, model: str, text: str) -> None:
         t0 = time.time()
@@ -1974,6 +2029,29 @@ class Daemon:
                 old.close()
         threading.Thread(target=go, daemon=True).start()
 
+    def take_answerer(self, model: str):
+        """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
+        with self.spare_lock:
+            b, self.spare_answer = getattr(self, "spare_answer", None), None
+        if not b or b.model != model or not b.alive():
+            if b:
+                b.close()
+            b = make_brain(self.cfg, model, None, ANSWER_PROMPT)
+        threading.Thread(target=self._warm_answerer, args=(model,), daemon=True).start()
+        return b
+
+    def _warm_answerer(self, model: str) -> None:
+        b = make_brain(self.cfg, model, None, ANSWER_PROMPT)
+        if isinstance(b, Brain):
+            try:
+                b.ask([{"type": "text", "text": '{"question": "warmup: reply {\\"answer\\": \\"ok\\"}"}'}])
+            except Exception:  # noqa: BLE001
+                pass
+        with self.spare_lock:
+            old, self.spare_answer = getattr(self, "spare_answer", None), b
+        if old:
+            old.close()
+
     def take_brain(self, model: str) -> Brain:
         with self.spare_lock:
             b, self.spare = self.spare, None
@@ -2021,6 +2099,9 @@ class Daemon:
         text = str(o.get("text", "")).strip()
         t = self.task
         running = bool(t and getattr(t, "_running", False))
+        if STOP_WORDS.match(text) and quick.cancel_power():
+            emit("say", "Cancelled")
+            return
         if running and STOP_WORDS.match(text):
             t.stop("you said stop")
             return
@@ -2042,6 +2123,8 @@ class Daemon:
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
     def loop(self) -> None:
+        threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
+        quick.TIMERS.emit = emit
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg)})
         for line in sys.stdin:
             try:
@@ -2053,6 +2136,8 @@ class Daemon:
                 self.start(o)
             elif cmd == "stop" and t:
                 t.stop("stopped")
+            elif cmd == "esc" and quick.cancel_power():
+                emit("say", "Cancelled")
             elif cmd == "esc" and t and getattr(t, "_running", False):
                 t.esc()
             elif cmd == "confirm" and t:
