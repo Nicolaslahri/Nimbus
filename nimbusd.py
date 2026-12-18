@@ -328,6 +328,29 @@ def spotify_installed() -> bool:
 _sp_token: dict = {}
 
 
+def spotify_token(c: dict, timeout: float = 10) -> None:
+    import urllib.request
+    auth = base64.b64encode(f"{c['client_id']}:{c['client_secret']}".encode()).decode()
+    r = json.load(urllib.request.urlopen(urllib.request.Request(
+        "https://accounts.spotify.com/api/token", data=b"grant_type=client_credentials",
+        headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"}), timeout=timeout))
+    _sp_token.update(token=r["access_token"], until=time.time() + r.get("expires_in", 3600) - 60)
+
+
+def spotify_token_keeper() -> None:
+    """Fetch Spotify's search token ahead of time and renew it before it runs out: its login server can take seconds
+    to answer on a poor connection, which used to happen in the middle of "play X"."""
+    while True:
+        c = load_config().get("spotify") or {}
+        if c.get("client_id") and c.get("client_secret") and _sp_token.get("until", 0) - time.time() < 600:
+            try:
+                spotify_token(c, timeout=20)
+            except Exception:  # noqa: BLE001
+                time.sleep(60)
+                continue
+        time.sleep(300)
+
+
 def spotify_api_find(query: str) -> str | None:
     """Spotify's own search, if the user put a (free) developer app's client id and secret in the config
     ("spotify": {"client_id": ..., "client_secret": ...}). Reliable and ~0.3 s."""
@@ -338,12 +361,7 @@ def spotify_api_find(query: str) -> str | None:
         return None
     try:
         if _sp_token.get("until", 0) < time.time():
-            auth = base64.b64encode(f"{c['client_id']}:{c['client_secret']}".encode()).decode()
-            r = json.load(urllib.request.urlopen(urllib.request.Request(
-                "https://accounts.spotify.com/api/token", data=b"grant_type=client_credentials",
-                headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"}),
-                timeout=6))
-            _sp_token.update(token=r["access_token"], until=time.time() + r.get("expires_in", 3600) - 60)
+            spotify_token(c, timeout=6)
         low = query.lower()
         kind = next((k for k in ("playlist", "album", "artist") if re.search(rf"\b{k}\b", low)), "track")
         qq = re.sub(r"\b(playlist|album|artist|song|track)\b", "", low).strip()
@@ -353,7 +371,7 @@ def spotify_api_find(query: str) -> str | None:
         qq = re.sub(r"\s+", " ", qq)
         r = json.load(urllib.request.urlopen(urllib.request.Request(
             "https://api.spotify.com/v1/search?" + urllib.parse.urlencode({"q": qq, "type": kind, "limit": 1}),
-            headers={"Authorization": f"Bearer {_sp_token['token']}"}), timeout=6))
+            headers={"Authorization": f"Bearer {_sp_token['token']}"}), timeout=4))
         items = (r.get(kind + "s") or {}).get("items") or []
         items = [i for i in items if i]
         return items[0]["uri"] if items else None
@@ -3173,6 +3191,21 @@ class Presence:
         self.headset = False  # the microphone is a headset's: media from the speakers hardly reaches it
         self.running = False
 
+    _track = ""
+
+    def _music(self, was_playing: bool) -> None:
+        """Music started, or the next song began: put the music widget in the island (quietly, no card popping up)."""
+        try:
+            c = quick.now_playing()["card"]
+        except Exception:  # noqa: BLE001
+            return
+        track = f"{c.get('title', '')}|{c.get('artist', '')}"
+        if was_playing and track == self._track:
+            return
+        self._track = track
+        c["quiet"] = True
+        emit("card", c)
+
     def start(self, daemon: "Daemon") -> None:
         if self.running:
             return
@@ -3185,7 +3218,10 @@ class Presence:
                 except Exception:  # noqa: BLE001
                     pass
                 try:
-                    self.playing = any(p["status"] == "Playing" for p in mpris_players())
+                    players = mpris_players()
+                    was, self.playing = self.playing, any(p["status"] == "Playing" for p in players)
+                    if self.playing:
+                        self._music(was)
                 except Exception:  # noqa: BLE001
                     pass
                 try:
@@ -3608,6 +3644,8 @@ class Daemon:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
         self._announce_version()
+        PRESENCE.start(self)  # also shows the music widget when music starts
+        threading.Thread(target=spotify_token_keeper, daemon=True).start()
         if find_cli("mcode") and not self.model.startswith("cli:mcode"):
             # MiniMax Code installed but not chosen: start it in the background anyway, so its models are in the
             # menu to choose from (the chat it opens is the one the first MiniMax task then uses)
