@@ -166,7 +166,25 @@ class Bridge(QObject):
     @Slot(str)
     @Slot()
     def startMove(self) -> None:
-        self.view.startSystemMove()  # the OS drags the window with the cursor; position_changed saves where it lands
+        """Follow the cursor until the left button is let go. Not startSystemMove: Windows keeps a dragged window's
+        top on screen, and the bar sits at the bottom of a tall see-through window, so the orb stopped halfway up."""
+        from PySide6.QtGui import QCursor
+        import ctypes
+        v = self.view
+        start, origin = QCursor.pos(), v.position()
+        timer = QTimer(self)
+        timer.setInterval(10)
+
+        def step():
+            p = QCursor.pos()
+            v.setPosition(origin.x() + p.x() - start.x(), origin.y() + p.y() - start.y())
+            if not (ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000):  # left button released
+                timer.stop()
+                timer.deleteLater()
+                place(v, (v.x(), v.y()))  # pulled back if the bar was dropped off every screen
+                save_position(v)
+        timer.timeout.connect(step)
+        timer.start()
 
     @Slot()
     def resetPosition(self) -> None:
