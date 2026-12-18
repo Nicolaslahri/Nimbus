@@ -752,6 +752,20 @@ class Task:
             if cmd.startswith("xdg-open 'http") and br.up:
                 url = re.search(r"'(.+)'", cmd).group(1)
                 return self.act({"do": "web_go", "url": url, "new_tab": True}, windows)
+            if cmd.startswith("gtk-launch"):
+                # Already running? Bring its window up (even from a hidden scratchpad) instead of launching again.
+                w = self.app_window(target, cmd)
+                if w:
+                    dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
+                    return f"brought {w['class']} to the front"
+                hypr_exec(cmd)
+                for _ in range(40):  # wait for its window, then make sure it is in front
+                    time.sleep(0.2)
+                    w = self.app_window(target, cmd)
+                    if w:
+                        dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
+                        return f"opened {w['class']}"
+                return f"launched {target}, but no window appeared yet"
             hypr_exec(cmd)
             time.sleep(0.8)
             return f"ok ({cmd})"
@@ -831,6 +845,25 @@ class Task:
         else:
             raise ValueError(f"unknown shape {shape!r}")
         return d
+
+    @staticmethod
+    def app_window(target: str, cmd: str) -> dict | None:
+        """A mapped window that belongs to the app `target` (launched by `cmd`, a gtk-launch line)."""
+        stem = re.search(r"gtk-launch '([^']+)'", cmd)
+        keys = {target.lower().strip()}
+        if stem:
+            keys |= {stem.group(1).lower(), stem.group(1).split(".")[-1].lower()}
+        keys = {k for k in keys if len(k) >= 3}
+        best = None
+        for c in hypr("clients"):
+            if not c.get("mapped"):
+                continue
+            names = {c.get("class", "").lower(), c.get("initialClass", "").lower()}
+            names |= {n.split(".")[-1] for n in names}
+            if keys & names or any(k in n for k in keys for n in names if n):
+                if best is None or c.get("focusHistoryID", 99) < best.get("focusHistoryID", 99):
+                    best = c
+        return best
 
     def raise_browser(self, windows: list[dict]) -> None:
         w = browser_window(windows or self.windows())
