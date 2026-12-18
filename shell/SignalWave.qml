@@ -8,8 +8,11 @@ Canvas {
     Behavior on amplitude { NumberAnimation { duration: 100 } }
     property real phase: 0
     Timer {
-        interval: wave.ui.listening || wave.ui.busy ? 32 : 50
-        running: wave.visible && wave.opacity > 0
+        // Animates only while listening, hearing or working; idle it is drawn once and stays still (a Canvas is
+        // painted on the CPU, and repainting it 20 times a second for nothing made the Windows bar sluggish).
+        readonly property bool live: wave.ui.listening || wave.ui.hearing || wave.ui.busy
+        interval: live ? 33 : 50
+        running: wave.visible && wave.opacity > 0 && live
         repeat: true
         onTriggered: {
             wave.phase = (wave.phase + (wave.ui.busy ? 0.13 : wave.ui.listening ? 0.09 : 0.035)) % (Math.PI * 4)
@@ -30,7 +33,7 @@ Canvas {
             ctx.beginPath()
             ctx.lineWidth = j === 0 || j === 8 ? 1.35 : 0.8
             ctx.globalAlpha = j === 0 || j === 8 ? 0.92 : 0.38
-            for (let x = 0; x <= width; x += 2) {
+            for (let x = 0; x <= width; x += 3) {
                 const t = x / width
                 const a = Math.sin(Math.PI * t)
                 const y = height / 2 + amplitude * a * a * (Math.sin(16 * t + phase + j * 0.39)
@@ -41,4 +44,7 @@ Canvas {
             ctx.stroke()
         }
     }
+    onAmplitudeChanged: if (!visible || opacity === 0) return; else if (!(ui.listening || ui.hearing || ui.busy)) requestPaint()
+    Component.onCompleted: requestPaint()
+    onWidthChanged: requestPaint()
 }

@@ -230,9 +230,19 @@ async def _describe(s, current: bool, art: bool) -> dict:
     return d
 
 
+_MGR: list = []
+
+
+async def _manager():
+    """Windows' media session manager, asked for once: requesting it takes tens of milliseconds every time."""
+    if not _MGR:
+        from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Mgr
+        _MGR.append(await Mgr.request_async())
+    return _MGR[0]
+
+
 async def _sessions_async(art: bool) -> list[dict]:
-    from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Mgr
-    mgr = await Mgr.request_async()
+    mgr = await _manager()
     cur = mgr.get_current_session()
     cur_id = cur.source_app_user_model_id if cur else None
     out = []
@@ -247,8 +257,7 @@ def media_sessions(art: bool = False) -> list[dict]:
 
 
 async def _command_async(sid: str, what: str, arg) -> bool:
-    from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Mgr
-    mgr = await Mgr.request_async()
+    mgr = await _manager()
     s = next((x for x in mgr.get_sessions() if x.source_app_user_model_id == sid), None) if sid else mgr.get_current_session()
     if s is None:
         return False

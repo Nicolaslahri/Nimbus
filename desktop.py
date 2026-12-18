@@ -601,9 +601,21 @@ def _win_cursor() -> tuple[int, int]:
 
 
 def _win_focused_monitor() -> tuple[str, int, int, int, int]:
-    """The monitor under the pointer (the closest thing to "focused"), else the primary one."""
+    """The monitor of the window in front (where the user works), unless that is Nimbus's own bar: then the one under
+    the pointer (they just clicked or spoke to the bar there). Else the primary one."""
     mons = _win_monitors()
     cx, cy = _win_cursor()
+    try:
+        W = _win()
+        fg = W.u.GetForegroundWindow()
+        pid = W.wintypes.DWORD()
+        W.u.GetWindowThreadProcessId(fg, W.ctypes.byref(pid))
+        if fg and pid.value not in (os.getpid(), os.getppid()):
+            r = W.wintypes.RECT()
+            W.u.GetWindowRect(fg, W.ctypes.byref(r))
+            cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+    except Exception:  # noqa: BLE001
+        pass
     for m in mons:
         if m[1] <= cx < m[1] + m[3] and m[2] <= cy < m[2] + m[4]:
             return m[:5]

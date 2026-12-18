@@ -2228,6 +2228,48 @@ class Task:
                     best = c
         return best
 
+    def follow_monitor(self, turn: int) -> str:
+        """With several monitors: if the window in front is now on another monitor (the user moved, or an action
+        focused or opened something there), look at that one from now on. Returns a note for the model, or ""."""
+        try:
+            s = Screen()
+        except Exception:  # noqa: BLE001
+            return ""
+        if s.name == self.screen.name and (s.w, s.h) == (self.screen.w, self.screen.h):
+            return ""
+        self.screen = self.d.screen = s
+        if turn == 0:
+            return ""
+        return (f"Now showing monitor {s.name}, where the active window is. This screenshot is {s.iw}x{s.ih} px; "
+                f"use its coordinates. {s.layout_desc() if s.split else ''}").strip()
+
+    def other_monitors(self) -> list[str]:
+        """One line per monitor not in the screenshot, with the windows on it (they can be focused by id)."""
+        try:
+            if WIN:
+                mons = [(*m[:5], "") for m in desktop._win_monitors()]
+            else:
+                mons = [(m["name"], m["x"], m["y"], round(m["width"] / m["scale"]), round(m["height"] / m["scale"]),
+                         m.get("activeWorkspace", {}).get("name", "")) for m in hypr("monitors")]
+        except Exception:  # noqa: BLE001
+            return []
+        if len(mons) < 2:
+            return []
+        out = []
+        try:
+            wins = desktop.list_windows()
+        except Exception:  # noqa: BLE001
+            wins = []
+        for name, x, y, w, h, ws in mons:
+            if name == self.screen.name:
+                continue
+            on = [f"{v['class']}: {v['title'][:50]} (id {v['address']})" for v in wins
+                  if (not ws or str(v.get("workspace")) == ws)  # Hyprland: only the workspace shown there
+                  and x <= v["at"][0] + v["size"][0] // 2 < x + w and y <= v["at"][1] + v["size"][1] // 2 < y + h][:6]
+            out.append(f"{name} ({w}x{h}): " + ("; ".join(on) if on else "no windows") +
+                       ". Not in the screenshot; focus a window there to see and use it.")
+        return out
+
     def raise_browser(self, windows: list[dict]) -> None:
         w = browser_window(windows or self.windows())
         if w and not w["focused"]:
@@ -2604,6 +2646,8 @@ class Task:
             for turn in range(self.d.cfg["max_turns"]):
                 if self.stopped:
                     break
+                moved = self.follow_monitor(turn)
+                t_look = time.time()
                 shot_box: list = []   # the screenshot is taken while the windows and the page are read
                 shooter = threading.Thread(target=lambda: shot_box.append(self.screen.shot()), daemon=True)
                 shooter.start()
@@ -2614,6 +2658,11 @@ class Task:
                               "windows": [{k: w[k] for k in ("id", "app", "title", "box", "workspace", "focused")}
                                           for w in windows],
                               "pointer": self.screen.to_image(cur["x"], cur["y"])}
+                if moved:
+                    note["screen_changed"] = moved
+                others = self.other_monitors()
+                if others:
+                    note["other_monitors"] = others
                 focused = next((w for w in windows if w["focused"]), None)
                 if focused and load_notes(focused["app"]):
                     note["app_notes"] = load_notes(focused["app"])
@@ -2640,6 +2689,7 @@ class Task:
                 else:
                     note["last_actions"] = results
                 ts = time.time()
+                look_ms = round((ts - t_look) * 1000)
                 emit("status", "Thinking…")
                 results = []
                 self.probes = []
@@ -2658,7 +2708,7 @@ class Task:
                                                  "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}},
                     {"type": "text", "text": json.dumps(note, ensure_ascii=False)}], on_action)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
-                               "see": reply.get("see", "")})
+                               "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", "")})
                 if self.stopped:
                     break
                 if reply.get("say"):
@@ -2959,7 +3009,7 @@ class Daemon:
     def warm(self, model: str) -> None:
         def go():
             b = make_brain(self.cfg, model, self.screen)
-            if isinstance(b, ApiBrain):  # nothing to warm: a plain HTTP call
+            if isinstance(b, (ApiBrain, CliBrain)):  # nothing to warm: an HTTP call, or a CLI started per turn
                 with self.spare_lock:
                     old, self.spare = self.spare, b
                 if old:

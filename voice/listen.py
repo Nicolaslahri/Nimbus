@@ -310,7 +310,8 @@ def auto_loop(gen):
                 say(speaking=True)
         else:
             seg.extend(data)
-            say(level=round(min(1.0, rms * 6), 3))
+            if len(seg) % (RATE // 10 * 2) < len(data):  # every ~50 ms of audio, not every 20 ms chunk
+                say(level=round(min(1.0, rms * 6), 3))
             quiet = quiet + 1 if not loud else 0
             if quiet >= 55 or len(seg) > RATE * 2 * 12:  # 1.1 s of quiet (people pause mid-sentence), or 12 s
                 talking = False
