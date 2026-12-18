@@ -1,6 +1,9 @@
 # Push-to-talk daemon for the Nimbus bar (Quickshell). Keeps faster-whisper loaded on the GPU.
-# stdin commands, one per line: start | stop | cancel | quit
+# stdin commands, one per line: start | stop | cancel | auto on | auto off | quit
 # stdout JSON lines: {"ready":true} {"level":0..1} {"partial":"..."} {"final":"..."} {"error":"..."}
+#   always-on mode ("auto on"): the mic stays open, speech is cut into utterances by loudness, and each one is
+#   transcribed and sent as {"heard":"...","secs":1.8}; {"speaking":true|false} marks an utterance in progress.
+#   Push-to-talk still works and pauses always-on while it runs.
 # Audio: parec from the default PipeWire source, 16 kHz mono s16le.
 import ctypes, glob, json, os, subprocess, sys, threading, time
 import numpy as np
@@ -129,10 +132,88 @@ def stop(final=True):
     say(final=t)
 
 
+# ---------------------------------------------------------------- always-on
+auto = {"on": False, "proc": None, "gen": 0}
+JUNK = {"", "you", "thank you.", "thanks for watching!", "thank you for watching.", "bye.", ".", "uh", "um", "hmm"}
+
+
+def auto_loop(gen):
+    frame = RATE // 50  # 20 ms
+    proc = subprocess.Popen(
+        ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", "--latency-msec=40"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    auto["proc"] = proc
+    floor = 0.004          # running noise floor (rms)
+    pre = []               # 300 ms kept before speech starts
+    seg = bytearray()
+    voiced = 0
+    quiet = 0
+    talking = False
+    while auto["gen"] == gen:
+        data = proc.stdout.read(frame * 2)
+        if not data:
+            break
+        if state["rec"] is not None:  # push-to-talk owns the mic for now
+            pre, seg, talking, voiced, quiet = [], bytearray(), False, 0, 0
+            continue
+        a = np.frombuffer(data, np.int16).astype(np.float32) / 32768
+        rms = float(np.sqrt(np.mean(a * a))) if a.size else 0.0
+        loud = rms > max(floor * 3.2, 0.012)
+        if not talking:
+            floor = floor * 0.995 + rms * 0.005 if not loud else floor
+            pre.append(data)
+            pre = pre[-15:]
+            voiced = voiced + 1 if loud else 0
+            if voiced >= 4:  # 80 ms of voice
+                talking, quiet = True, 0
+                seg = bytearray(b"".join(pre))
+                say(speaking=True)
+        else:
+            seg.extend(data)
+            say(level=round(min(1.0, rms * 6), 3))
+            quiet = quiet + 1 if not loud else 0
+            if quiet >= 40 or len(seg) > RATE * 2 * 20:  # 800 ms of quiet, or 20 s
+                talking = False
+                say(speaking=False, level=0)
+                audio = np.frombuffer(bytes(seg), np.int16).astype(np.float32) / 32768
+                pre, seg, voiced = [], bytearray(), 0
+                secs = audio.size / RATE
+                if secs < 0.5:
+                    continue
+                threading.Thread(target=hear, args=(audio, secs), daemon=True).start()
+    proc.terminate()
+
+
+def hear(audio, secs):
+    with model_lock:
+        t = text_of(audio, final=True)
+    if t.strip().lower() in JUNK:
+        return
+    say(heard=t, secs=round(secs, 1))
+
+
+def set_auto(on):
+    if on and not auto["on"]:
+        auto["on"] = True
+        auto["gen"] += 1
+        threading.Thread(target=auto_loop, args=(auto["gen"],), daemon=True).start()
+        say(auto=True)
+    elif not on and auto["on"]:
+        auto["on"] = False
+        auto["gen"] += 1
+        if auto["proc"]:
+            auto["proc"].terminate()
+        say(auto=False)
+
+
 say(ready=True)
 for line in sys.stdin:
     cmd = line.strip()
-    if cmd == "start":
+    if cmd == "auto on":
+        set_auto(True)
+    elif cmd == "auto off":
+        set_auto(False)
+    elif cmd == "start":
         start()
     elif cmd == "stop":
         threading.Thread(target=stop, daemon=True).start()

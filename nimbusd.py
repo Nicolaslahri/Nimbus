@@ -434,7 +434,7 @@ class ActionStream:
 class Brain:
     """One Claude conversation (one task), started ahead of time so the first answer is quick."""
 
-    def __init__(self, model: str, screen: Screen) -> None:
+    def __init__(self, model: str, screen: Screen | None, system: str | None = None) -> None:
         self.model = model
         self.p = subprocess.Popen(
             ["claude", "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json",
@@ -443,7 +443,7 @@ class Brain:
              # (Each of these cost seconds per turn: Claude would think or call a tool before answering.)
              "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
              "--setting-sources", "", "--settings", '{"alwaysThinkingEnabled":false}',
-             "--system-prompt", SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih)],
+             "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             cwd=os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
             env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
@@ -932,6 +932,72 @@ class Task:
             brain.close()
 
 
+# ================================================================ always-on: is the user talking to Nimbus?
+
+WAKE = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)\s+)?nimbus\b[\s,.:!?-]*", re.I)
+STOP_WORDS = re.compile(r"^\W*(?:nimbus\W+)?(?:stop|cancel|wait|hold on|never ?mind|ruko|bas)\W*$", re.I)
+CALL_APPS = re.compile(r"zoom|meet\.google|google meet|teams|discord|slack.*huddle|whatsapp.*call|skype|webex", re.I)
+
+INTENT_PROMPT = """You decide whether a sentence the microphone picked up was said TO Nimbus, a voice assistant that \
+controls this computer (opens apps and sites, clicks, types, plays music, searches, draws on screen, answers questions \
+about the screen). The user also talks to people in the room, on calls, sings, reads aloud, and videos play sound.
+Say "yes" only when the sentence is a request, command or question meant for the computer assistant. Say "no" for \
+chatter with other people, thinking aloud, half sentences, song lyrics, video or call audio, and anything unclear.
+Answer with one word: yes or no."""
+
+
+class Intent:
+    def __init__(self, cfg: dict) -> None:
+        self.cfg = cfg.get("intent") or {}
+        self.recent: list[str] = []
+        self.gate: Brain | None = None
+        self.lock = threading.Lock()
+
+    def _ask_http(self, msg: str) -> str:
+        import urllib.request
+        c = self.cfg
+        key = ""
+        if c.get("key_file"):
+            try:
+                key = open(os.path.expanduser(c["key_file"])).read().strip()
+            except OSError:
+                pass
+        body = json.dumps({"model": c.get("model", ""), "max_tokens": 3, "temperature": 0,
+                           "chat_template_kwargs": {"enable_thinking": False},
+                           "messages": [{"role": "system", "content": INTENT_PROMPT},
+                                        {"role": "user", "content": msg}]}).encode()
+        req = urllib.request.Request(c["url"].rstrip("/") + "/chat/completions", body,
+                                     {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return json.load(r)["choices"][0]["message"]["content"]
+
+    def _ask_claude(self, msg: str) -> str:
+        with self.lock:
+            if not self.gate or not self.gate.alive():
+                self.gate = Brain("claude-haiku-5-5", None, system=INTENT_PROMPT + "\nReply as JSON {\"to_nimbus\": true|false}.")
+            return json.dumps(self.gate.ask([{"type": "text", "text": msg}]))
+
+    def check(self, text: str, windows: list[dict], since_task: float) -> tuple[bool, str, str]:
+        """(addressed, the request without the wake word, why)"""
+        t = text.strip()
+        self.recent = (self.recent + [t])[-4:]
+        m = WAKE.match(t)
+        if m:
+            rest = t[m.end():].strip()
+            return bool(rest), rest, "wake word"
+        calls = [w["title"] for w in windows if CALL_APPS.search(w["app"] + " " + w["title"])]
+        msg = json.dumps({"sentence": t, "said_before": self.recent[:-1],
+                          "seconds_since_nimbus_last_acted": round(since_task) if since_task < 1e8 else None,
+                          "call_or_chat_apps_open": calls[:3]}, ensure_ascii=False)
+        try:
+            ans = self._ask_http(msg) if self.cfg.get("url") else self._ask_claude(msg)
+            how = "local model" if self.cfg.get("url") else "claude"
+        except Exception:  # noqa: BLE001
+            ans, how = self._ask_claude(msg), "claude"
+        yes = bool(re.search(r"\byes\b|true", ans, re.I))
+        return yes, t, how
+
+
 # ================================================================ the daemon
 
 class Daemon:
@@ -943,6 +1009,8 @@ class Daemon:
         self.spare: Brain | None = None
         self.spare_lock = threading.Lock()
         self.model = self.cfg["model"]
+        self.intent = Intent(self.cfg)
+        self.last_task_end = 0.0
         self.warm(self.model)
 
     def warm(self, model: str) -> None:
@@ -989,7 +1057,26 @@ class Daemon:
             finally:
                 t._running = False
                 t.hands.release()
+                self.last_task_end = time.time()
         threading.Thread(target=go, daemon=True).start()
+
+    def heard(self, o: dict) -> None:
+        """Always-on listening: run what was said if it was said to Nimbus."""
+        text = str(o.get("text", "")).strip()
+        t = self.task
+        running = bool(t and getattr(t, "_running", False))
+        if running and STOP_WORDS.match(text):
+            t.stop("you said stop")
+            return
+        t0 = time.time()
+        try:
+            windows = Task(self, "", True).windows()
+        except Exception:  # noqa: BLE001
+            windows = []
+        since = time.time() - self.last_task_end if self.last_task_end else 1e9
+        yes, request, how = self.intent.check(text, windows, since)
+        emit("heard", {"text": text, "addressed": yes and not running, "request": request,
+                       "how": how, "ms": round((time.time() - t0) * 1000)})
 
     def loop(self) -> None:
         emit("ready", {"bridge": self.bridge.up, "model": self.model})
@@ -1007,6 +1094,8 @@ class Daemon:
                 t.esc()
             elif cmd == "confirm" and t:
                 t.answer(str(o.get("id", "")), o.get("ok") is True)
+            elif cmd == "heard":
+                threading.Thread(target=self.heard, args=(o,), daemon=True).start()
             elif cmd == "model":
                 self.model = o.get("model") or self.model
                 self.warm(self.model)

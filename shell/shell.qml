@@ -7,6 +7,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import Quickshell.Widgets
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
@@ -24,6 +25,8 @@ ShellRoot {
     property string mode: "dry-run"          // "dry-run" | "drive"
     property bool driveConsent: false
     property string model: "claude-sonnet-5-5"
+    property bool alwaysOn: false
+    property bool hearing: false              // always-on: someone is speaking right now
     readonly property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
     property bool expanded: false
 
@@ -75,12 +78,13 @@ ShellRoot {
                 root.mode = s.mode === "drive" ? "drive" : "dry-run"
                 root.driveConsent = s.driveConsent === true
                 if (s.model) root.model = s.model
+                root.alwaysOn = s.alwaysOn === true
             } catch (e) {}
         }
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn }))
     }
     Process { id: mkdir }
 
@@ -155,7 +159,9 @@ ShellRoot {
     function onVoice(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
-        if (o.ready) root.voiceReady = true
+        if (o.ready) { root.voiceReady = true; if (root.alwaysOn) voice.write("auto on\n") }
+        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
+        if (o.heard !== undefined) { client.write(JSON.stringify({ cmd: "heard", text: o.heard }) + "\n"); return }
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
@@ -284,6 +290,8 @@ ShellRoot {
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
             pointerHide.restart()
+        } else if (o.ev === "heard") {
+            if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
         } else if (o.ev === "draw") {
             if (d.clear) drawings.clear()
             else drawings.append({ did: d.id, json: JSON.stringify(d) })
@@ -490,8 +498,8 @@ ShellRoot {
     readonly property string sans: sansFont.status === FontLoader.Ready ? sansFont.font.family : "Rubik"
     property bool showSettings: false
     // Nimbus palette: deep navy glass, cyan to violet accent.
-    readonly property color glass: Qt.rgba(0.055, 0.07, 0.125, 0.80)
-    readonly property color glassHi: Qt.rgba(0.10, 0.12, 0.20, 0.85)
+    readonly property color glass: Qt.rgba(0.06, 0.08, 0.14, 0.42)
+    readonly property color glassHi: Qt.rgba(0.08, 0.10, 0.17, 0.58)
     readonly property color hairline: Qt.rgba(1, 1, 1, 0.09)
     readonly property color cyan: "#5fe3ff"
     readonly property color violet: "#a78bfa"
@@ -513,7 +521,7 @@ ShellRoot {
         anchors { bottom: true }
         margins { bottom: 22 }
         implicitWidth: 760
-        implicitHeight: Math.max(panel.implicitHeight, settingsCard.visible ? settingsCard.height + 72 : 0) + 50
+        implicitHeight: 620   // fixed: resizing the layer made everything jump; the mask keeps clicks going through
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
@@ -603,7 +611,7 @@ ShellRoot {
                 Rectangle { id: bubbleBg; anchors.fill: parent; radius: 20; color: root.glass; border.color: root.hairline; border.width: 1 }
                 Text {
                     x: 16; y: 13
-                    text: root.errorText !== "" ? "error" : "cloud"
+                    text: root.errorText !== "" ? "error" : "auto_awesome"
                     font.family: "Material Symbols Rounded"; font.pixelSize: 18
                     color: root.errorText !== "" ? root.danger : root.cyan
                 }
@@ -696,15 +704,6 @@ ShellRoot {
                         border.width: 1
                         border.color: root.listening ? Qt.alpha(root.cyan, 0.65) : root.busy ? Qt.alpha(root.violet, 0.45) : root.hairline
                         Behavior on border.color { ColorAnimation { duration: 220 } }
-                        // a faint top highlight: frosted glass
-                        Rectangle {
-                            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }
-                            height: parent.height / 2; radius: 29
-                            gradient: Gradient {
-                                GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0.06) }
-                                GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) }
-                            }
-                        }
                     }
 
                     CloudOrb {
@@ -843,6 +842,27 @@ ShellRoot {
                     Gradient { id: onGrad; orientation: Gradient.Horizontal
                         GradientStop { position: 0; color: root.cyan } GradientStop { position: 1; color: Qt.lighter(root.violet, 1.15) } }
                 }
+                // Always listening
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 1
+                        Text { text: "Always listening"; font.family: root.sans; font.pixelSize: 13; color: root.ink }
+                        Text { text: "Acts only when you talk to it"; font.family: root.sans; font.pixelSize: 11; color: root.dim }
+                    }
+                    Rectangle {
+                        width: 42; height: 24; radius: 12
+                        color: root.alwaysOn ? root.cyan : Qt.rgba(1, 1, 1, 0.12)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+                        Rectangle {
+                            width: 18; height: 18; radius: 9; y: 3
+                            x: root.alwaysOn ? parent.width - width - 3 : 3
+                            color: root.alwaysOn ? "#06212b" : root.ink
+                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.setAlwaysOn(!root.alwaysOn) }
+                    }
+                }
                 Text { text: "Model"; font.family: root.sans; font.pixelSize: 12; color: root.dim }
                 Rectangle {
                     Layout.fillWidth: true
@@ -872,6 +892,12 @@ ShellRoot {
                 }
             }
         }
+    }
+
+    function setAlwaysOn(on) {
+        root.alwaysOn = on
+        saveSettings()
+        voice.write(on ? "auto on\n" : "auto off\n")
     }
 
     function modelLabel() {
@@ -978,83 +1004,55 @@ ShellRoot {
         MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.clicked() }
     }
 
-    // The Nimbus orb: a soft glowing cloud. Breathes when idle, swells with your voice, a ring spins while it works.
+    // The Nimbus orb: her face in a circle. Breathes when idle; a cyan ring swells with your voice; a violet arc spins
+    // while she works.
     component CloudOrb: Item {
         id: co
         property real size: 44
         property bool big: false
         width: size; height: size
         readonly property real voice: Math.min(1, root.level * 1.8)
-        Rectangle {   // the dark well behind the small orb
-            visible: !co.big
-            anchors.fill: parent; radius: width / 2
-            color: Qt.rgba(1, 1, 1, 0.05); border.color: root.hairline; border.width: 1
-        }
-        Item {
-            id: cloudBox
+        // glow behind the face
+        Rectangle {
             anchors.centerIn: parent
-            width: co.size * (co.big ? 0.95 : 0.66); height: width * 0.68
-            scale: (co.big ? 1 : 0.96) + 0.06 * co.voice + breathe.v
-            Behavior on scale { NumberAnimation { duration: 90 } }
+            width: co.size + 10 + 10 * co.voice; height: width; radius: width / 2
+            color: "transparent"
+            border.color: root.cyan; border.width: 2
+            opacity: root.listening || root.hearing ? 0.35 + 0.65 * co.voice : 0
+            Behavior on opacity { NumberAnimation { duration: 120 } }
+            Behavior on width { NumberAnimation { duration: 90 } }
+        }
+        ClippingRectangle {
+            id: face
+            anchors.centerIn: parent
+            width: co.size; height: co.size; radius: co.size / 2
+            color: "#0b1020"
+            border.color: root.listening ? root.cyan : Qt.rgba(1, 1, 1, 0.18); border.width: 1
+            scale: 1 + breathe.v
             QtObject { id: breathe; property real v: 0
                 SequentialAnimation on v { loops: Animation.Infinite; running: true
-                    NumberAnimation { from: 0; to: 0.04; duration: root.busy ? 500 : 1600; easing.type: Easing.InOutSine }
-                    NumberAnimation { from: 0.04; to: 0; duration: root.busy ? 500 : 1600; easing.type: Easing.InOutSine } } }
-            Shape {
-                id: cloudShape
+                    NumberAnimation { from: 0; to: 0.025; duration: 1800; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 0.025; to: 0; duration: 1800; easing.type: Easing.InOutSine } } }
+            Image {
                 anchors.fill: parent
-                visible: false
-                layer.enabled: true; layer.samples: 8
-                ShapePath {
-                    strokeWidth: 0; strokeColor: "transparent"
-                    fillGradient: LinearGradient {
-                        x1: 0; y1: 0; x2: cloudBox.width; y2: cloudBox.height
-                        GradientStop { position: 0; color: "#c9f6ff" }
-                        GradientStop { position: 0.45; color: root.cyan }
-                        GradientStop { position: 1; color: root.violet }
-                    }
-                    PathSvg {
-                        // a cloud in a 100 x 68 box, scaled to the item
-                        path: {
-                            const w = cloudBox.width / 100, h = cloudBox.height / 68
-                            const X = v => (v * w).toFixed(2), Y = v => (v * h).toFixed(2)
-                            return `M ${X(22)} ${Y(66)} C ${X(8)} ${Y(66)} ${X(0)} ${Y(56)} ${X(2)} ${Y(45)} C ${X(4)} ${Y(34)} ${X(14)} ${Y(28)} ${X(24)} ${Y(31)} ` +
-                                   `C ${X(26)} ${Y(14)} ${X(40)} ${Y(2)} ${X(56)} ${Y(4)} C ${X(70)} ${Y(6)} ${X(79)} ${Y(17)} ${X(80)} ${Y(28)} ` +
-                                   `C ${X(92)} ${Y(28)} ${X(100)} ${Y(38)} ${X(99)} ${Y(48)} C ${X(98)} ${Y(59)} ${X(89)} ${Y(66)} ${X(78)} ${Y(66)} Z`
-                        }
-                    }
-                }
-            }
-            MultiEffect {
-                source: cloudShape
-                anchors.fill: cloudShape
-                shadowEnabled: true
-                shadowColor: root.cyan
-                shadowBlur: 1.0
-                shadowOpacity: 0.55 + 0.45 * co.voice
-                shadowHorizontalOffset: 0; shadowVerticalOffset: 0
-                shadowScale: 1.05
-                autoPaddingEnabled: true
+                source: Qt.resolvedUrl("assets/avatar.png")
+                fillMode: Image.PreserveAspectCrop
+                smooth: true; mipmap: true
+                sourceSize: Qt.size(256, 256)
             }
         }
-        // working: a thin gradient ring spinning around the orb
+        // working: a violet arc spinning around her
         Shape {
-            visible: root.busy && !co.big
-            anchors.fill: parent
+            visible: root.busy
+            anchors.centerIn: parent
+            width: co.size + 8; height: width
             layer.enabled: true; layer.samples: 4
             RotationAnimation on rotation { running: root.busy; loops: Animation.Infinite; from: 0; to: 360; duration: 1100 }
             ShapePath {
                 strokeWidth: 2.5; fillColor: "transparent"; capStyle: ShapePath.RoundCap
                 strokeColor: root.violet
-                PathAngleArc { centerX: co.width / 2; centerY: co.height / 2; radiusX: co.width / 2 - 2; radiusY: co.height / 2 - 2; startAngle: 0; sweepAngle: 110 }
+                PathAngleArc { centerX: (co.size + 8) / 2; centerY: (co.size + 8) / 2; radiusX: (co.size + 8) / 2 - 1.5; radiusY: radiusX; startAngle: 0; sweepAngle: 120 }
             }
-        }
-        // listening (small orb): a cyan ring
-        Rectangle {
-            visible: root.listening && !co.big
-            anchors.fill: parent; radius: width / 2
-            color: "transparent"; border.color: root.cyan; border.width: 2
-            opacity: 0.5 + 0.5 * co.voice
         }
     }
 }
