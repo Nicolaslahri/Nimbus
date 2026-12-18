@@ -28,7 +28,8 @@ ShellRoot {
     property bool alwaysOn: false
     property bool askDeletes: false
     property bool hearing: false              // always-on: someone is speaking right now
-    readonly property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
+    // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
+    property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
     property bool expanded: false
 
     // ---- live state
@@ -304,7 +305,7 @@ ShellRoot {
             if (d.clear) drawings.clear()
             else drawings.append({ did: d.id, json: JSON.stringify(d) })
         } else if (o.ev === "ready" || o.ev === "bridge") {
-            if (o.ev === "ready") barReport.restart()
+            if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) root.models = o.data.models }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "confirm") {

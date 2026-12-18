@@ -42,8 +42,8 @@ HOME = os.path.expanduser("~")
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
 LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
 DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
-FLY = 0.22
-TURN_TIMEOUT = 40  # seconds one Claude turn may take before it counts as stuck  # the pointer's flight in the bar before input lands
+FLY = 0.22  # the pointer's flight in the bar before input lands
+TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
 _out = threading.Lock()
 
@@ -676,6 +676,118 @@ class Brain:
             self.p.terminate()
         except Exception:  # noqa: BLE001
             pass
+
+
+class ApiBrain:
+    """The same job as Brain, on any OpenAI-compatible server: a local model (llama.cpp, Ollama, LM Studio, vLLM),
+    OpenRouter, OpenAI, Groq, Gemini's OpenAI endpoint... The provider comes from the config's "providers" list."""
+
+    def __init__(self, prov: dict, screen: Screen | None, system: str | None = None) -> None:
+        self.model, self.prov = prov["id"], prov
+        self.key = ""
+        if prov.get("key_file"):
+            try:
+                self.key = open(os.path.expanduser(prov["key_file"])).read().strip()
+            except OSError:
+                pass
+        elif prov.get("key_env"):
+            self.key = os.environ.get(prov["key_env"], "")
+        self.messages = [{"role": "system", "content": system or SYSTEM.format(
+            os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())}]
+        self.ready = threading.Event()
+        self.ready.set()
+        self.closed = False
+
+    def alive(self) -> bool:
+        return not self.closed
+
+    def close(self) -> None:
+        self.closed = True
+
+    def _content(self, content: list) -> list:
+        out = []
+        for c in content:
+            if c.get("type") == "image":
+                if self.prov.get("vision", True):
+                    src = c["source"]
+                    out.append({"type": "image_url",
+                                "image_url": {"url": f"data:{src['media_type']};base64,{src['data']}"}})
+            else:
+                out.append({"type": "text", "text": c.get("text", "")})
+        return out
+
+    def ask(self, content: list, on_action=None) -> dict:
+        r = self._ask(content, on_action)
+        if r is None:
+            r = self._ask([{"type": "text", "text": "That was not valid. Reply with the JSON object only."}], on_action)
+        if r is None:
+            raise ValueError(f"{self.prov.get('name', self.model)} did not answer with an action plan, try again")
+        return r
+
+    def _ask(self, content: list, on_action=None) -> dict | None:
+        import urllib.request
+        # Only the newest screenshot is kept: older ones cost time and context and are out of date anyway.
+        for m in self.messages:
+            if isinstance(m.get("content"), list):
+                m["content"] = [c for c in m["content"] if c.get("type") != "image_url"] or [
+                    {"type": "text", "text": "(old screenshot removed)"}]
+        self.messages.append({"role": "user", "content": self._content(content)})
+        body = {"model": self.prov["model"], "messages": self.messages, "stream": True, "temperature": 0.2,
+                "max_tokens": self.prov.get("max_tokens", 1500), **self.prov.get("extra", {})}
+        req = urllib.request.Request(self.prov["url"].rstrip("/") + "/chat/completions",
+                                     data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json",
+                                              **({"Authorization": f"Bearer {self.key}"} if self.key else {})})
+        stream, text = ActionStream(), ""
+        try:
+            with urllib.request.urlopen(req, timeout=TURN_TIMEOUT) as r:
+                for raw in r:
+                    if self.closed:
+                        raise RuntimeError("stopped")
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        d = json.loads(data)["choices"][0].get("delta") or {}
+                    except (ValueError, KeyError, IndexError):
+                        continue
+                    piece = d.get("content") or ""
+                    text += piece
+                    if piece and on_action:
+                        for a in stream.feed(piece):
+                            on_action(a)
+        except OSError as e:
+            raise RuntimeError(f"{self.prov.get('name', self.model)}: {e}") from None
+        self.messages.append({"role": "assistant", "content": text})
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+        m = re.search(r"\{.*\}", text, re.S)
+        try:
+            return json.loads(m.group(0)) if m else None
+        except ValueError:
+            return None
+
+
+CLAUDE_MODELS = [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"],
+                 ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
+
+
+def model_list(cfg: dict) -> list:
+    """[id, icon, name] for the bar: Claude (through the claude CLI) plus every configured provider."""
+    import shutil
+    out = CLAUDE_MODELS[:] if shutil.which("claude") else []
+    for p in cfg.get("providers", []):
+        out.append([p["id"], p.get("icon", "dns"), p.get("name", p["id"])])
+    return out
+
+
+def make_brain(cfg: dict, model: str, screen: Screen | None, system: str | None = None):
+    prov = next((p for p in cfg.get("providers", []) if p["id"] == model), None)
+    if prov:
+        return ApiBrain(prov, screen, system)
+    return Brain(model, screen, system)
 
 
 # ================================================================ one task
@@ -1316,7 +1428,13 @@ class Daemon:
 
     def warm(self, model: str) -> None:
         def go():
-            b = Brain(model, self.screen)
+            b = make_brain(self.cfg, model, self.screen)
+            if isinstance(b, ApiBrain):  # nothing to warm: a plain HTTP call
+                with self.spare_lock:
+                    old, self.spare = self.spare, b
+                if old:
+                    old.close()
+                return
             try:  # one tiny turn: loads the model and caches the system prompt, so the real first turn is quick
                 b.ask([{"type": "text", "text": '{"warmup": true, "task": "nothing yet: answer {\\"see\\":\\"ready\\",\\"actions\\":[],\\"done\\":true}"}'}])
             except Exception:  # noqa: BLE001
@@ -1334,7 +1452,7 @@ class Daemon:
         if not b or b.model != model or not b.alive():
             if b:
                 b.close()
-            b = Brain(model, self.screen)
+            b = make_brain(self.cfg, model, self.screen)
         self.warm(model)  # the next task's
         return b
 
@@ -1387,7 +1505,7 @@ class Daemon:
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
     def loop(self) -> None:
-        emit("ready", {"bridge": self.bridge.up, "model": self.model})
+        emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg)})
         for line in sys.stdin:
             try:
                 o = json.loads(line)
@@ -1414,7 +1532,7 @@ class Daemon:
                 self.model = o.get("model") or self.model
                 self.warm(self.model)
             elif cmd == "status":
-                emit("ready", {"bridge": self.bridge.up, "model": self.model})
+                emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg)})
             elif cmd == "quit":
                 break
         if self.task:
