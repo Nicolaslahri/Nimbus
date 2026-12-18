@@ -6,6 +6,8 @@ import io
 import json
 import os
 import re
+import shutil
+import sys
 import subprocess
 import time
 
@@ -352,3 +354,98 @@ def switch_workspace(n: int) -> str:
     else:
         return f"FAILED: no way to switch workspaces found on this desktop"
     return "ok" if r.returncode == 0 else f"FAILED: {(r.stdout + r.stderr).strip()[:200]}"
+
+
+# ---------------------------------------------------------------- windows, any desktop
+# One shape for every desktop: {"address", "class", "title", "at": [x, y], "size": [w, h], "workspace", "recent"}
+# (recent: 0 = the focused window, higher = longer ago). New code uses these instead of hyprctl directly.
+
+def _session() -> str:
+    if sys.platform.startswith("win"):
+        return "windows"
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return "hyprland"
+    if os.environ.get("SWAYSOCK"):
+        return "sway"
+    if os.environ.get("DISPLAY") and shutil.which("wmctrl"):
+        return "x11"
+    return "unknown"
+
+
+SESSION = _session()
+
+
+def list_windows() -> list[dict]:
+    if SESSION == "hyprland":
+        return [{"address": c["address"], "class": c.get("class", ""), "title": c.get("title", ""), "at": c["at"],
+                 "size": c["size"], "workspace": c["workspace"]["name"], "recent": c.get("focusHistoryID", 99)}
+                for c in hypr("clients") if c.get("mapped")]
+    if SESSION == "sway":
+        tree = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout)
+        out = []
+
+        def walk(n, ws=""):
+            if n.get("type") == "workspace":
+                ws = n.get("name", "")
+            if n.get("pid") and n.get("rect"):
+                r = n["rect"]
+                out.append({"address": str(n["id"]), "class": n.get("app_id") or (n.get("window_properties") or {}).get("class", ""),
+                            "title": n.get("name") or "", "at": [r["x"], r["y"]], "size": [r["width"], r["height"]],
+                            "workspace": ws, "recent": 0 if n.get("focused") else 50})
+            for k in n.get("nodes", []) + n.get("floating_nodes", []):
+                walk(k, ws)
+        walk(tree)
+        return out
+    if SESSION == "x11":
+        active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True).stdout.strip() \
+            if shutil.which("xdotool") else ""
+        out = []
+        for line in subprocess.run(["wmctrl", "-lGx"], capture_output=True, text=True).stdout.splitlines():
+            p = line.split(None, 8)
+            if len(p) < 8:
+                continue
+            wid, ws, x, y, w, h, cls = p[0], p[1], *map(int, p[2:6]), p[6]
+            out.append({"address": wid, "class": cls.split(".")[-1], "title": p[8] if len(p) > 8 else "", "at": [x, y],
+                        "size": [w, h], "workspace": ws, "recent": 0 if active and int(wid, 16) == int(active) else 50})
+        return out
+    if SESSION == "windows":
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        fg, out = u.GetForegroundWindow(), []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        def cb(hwnd, _):
+            if u.IsWindowVisible(hwnd) and u.GetWindowTextLengthW(hwnd):
+                t = ctypes.create_unicode_buffer(512)
+                u.GetWindowTextW(hwnd, t, 512)
+                c = ctypes.create_unicode_buffer(256)
+                u.GetClassNameW(hwnd, c, 256)
+                r = wintypes.RECT()
+                u.GetWindowRect(hwnd, ctypes.byref(r))
+                out.append({"address": str(hwnd), "class": c.value, "title": t.value, "at": [r.left, r.top],
+                            "size": [r.right - r.left, r.bottom - r.top], "workspace": "",
+                            "recent": 0 if hwnd == fg else 50})
+            return True
+        u.EnumWindows(cb, 0)
+        return out
+    return []
+
+
+def focus_window(address: str) -> None:
+    if SESSION == "hyprland":
+        dispatch(f'hl.dsp.focus({{window="address:{address}"}})')
+    elif SESSION == "sway":
+        subprocess.run(["swaymsg", f"[con_id={address}]", "focus"], capture_output=True)
+    elif SESSION == "x11":
+        subprocess.run(["wmctrl", "-ia", address], capture_output=True)
+    elif SESSION == "windows":
+        import ctypes
+        u = ctypes.windll.user32
+        u.ShowWindow(int(address), 9)  # SW_RESTORE
+        u.SetForegroundWindow(int(address))
+
+
+def active_window() -> dict | None:
+    ws = list_windows()
+    return min(ws, key=lambda w: w["recent"]) if ws else None

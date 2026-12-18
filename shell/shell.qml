@@ -116,6 +116,7 @@ ShellRoot {
         function esc(): void { root.pressEsc() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
         function setMode(m: string): void { root.setMode(m) }
+        function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
     }
 
@@ -305,6 +306,10 @@ ShellRoot {
         } else if (o.ev === "draw") {
             if (d.clear) drawings.clear()
             else drawings.append({ did: d.id, json: JSON.stringify(d) })
+        } else if (o.ev === "debug") {
+            root.expanded = true
+            root.sayText = o.data.error ? "Debug report failed: " + o.data.error
+                                      : "Debug report saved: " + o.data.path
         } else if (o.ev === "ready" || o.ev === "bridge") {
             if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) root.models = o.data.models }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
@@ -892,6 +897,19 @@ ShellRoot {
                             Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.askDeletes = !root.askDeletes; saveSettings() } }
+                    }
+                }
+                Rectangle {
+                    Layout.fillWidth: true; implicitHeight: 34; radius: 10
+                    color: dbgMa.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
+                    Text {
+                        anchors.centerIn: parent
+                        text: "Save debug report"
+                        font.family: root.sans; font.pixelSize: 13; color: root.ink
+                    }
+                    MouseArea {
+                        id: dbgMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: client.write(JSON.stringify({ cmd: "debug" }) + "\n")
                     }
                 }
                 Text { text: "Model"; font.family: root.sans; font.pixelSize: 12; color: root.dim }

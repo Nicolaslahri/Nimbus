@@ -56,3 +56,10 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 - `voice/listen.py`: always-on listening and push to talk
 - `extension/`: the browser extension
 - Logs: `~/.cache/nimbus.log`
+
+## Something not working?
+
+Open the bar's settings and press **Save debug report** (or say "save a debug report"). It writes
+`~/nimbus-debug-<date>.zip` with system info, the recent log with full error tracebacks, the config and app notes.
+Keys, tokens and other secrets are blanked, but the log holds what you asked Nimbus and what it typed: look through
+it before you send it. The log itself is `~/.cache/nimbus.log` (rotated at 5 MB).

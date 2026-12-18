@@ -62,11 +62,24 @@ def emit(ev: str, data) -> None:
     with _out:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
-        try:
-            with open(LOG, "a") as f:
-                f.write(f"{time.strftime('%H:%M:%S')} {line}\n")
-        except OSError:
-            pass
+    log_line(line)
+
+
+def log_line(line: str) -> None:
+    """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping one old file."""
+    try:
+        if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
+            os.replace(LOG, LOG + ".1")
+        with open(LOG, "a") as f:
+            f.write(f"{time.strftime('%m-%d %H:%M:%S')} {line}\n")
+    except OSError:
+        pass
+
+
+def log_error(where: str) -> None:
+    """The full traceback of the exception being handled, for debug reports (the user only sees one line)."""
+    import traceback
+    log_line(json.dumps({"ev": "traceback", "data": {"where": where, "trace": traceback.format_exc()[-3000:]}}))
 
 
 # ================================================================ browser bridge (Nimbus Hands)
@@ -363,9 +376,7 @@ def find_app_window(app: str) -> dict | None:
                "files": ("nautilus", "thunar", "dolphin", "nemo"), "code": ("code", "vscodium", "cursor")}
     wants = (want,) + aliases.get(want, ())
     best = None
-    for c in hypr("clients"):
-        if not c.get("mapped"):
-            continue
+    for c in desktop.list_windows():
         cls = re.sub(r"[^a-z0-9]", "", c.get("class", "").lower())
         title = re.sub(r"[^a-z0-9]", "", c.get("title", "").lower())
         if any(w in cls for w in wants):
@@ -374,8 +385,8 @@ def find_app_window(app: str) -> dict | None:
             score = 1
         else:
             continue
-        if not best or (score, -c.get("focusHistoryID", 99)) > best[0]:
-            best = ((score, -c.get("focusHistoryID", 99)), c)
+        if not best or (score, -c.get("recent", 99)) > best[0]:
+            best = ((score, -c.get("recent", 99)), c)
     return best[1] if best else None
 
 
@@ -432,9 +443,14 @@ WORDNUM = {w: str(i) for i, w in enumerate(
     "zero one two three four five six seven eight nine ten".split())}
 
 
-def fast_path(text: str, bridge: Bridge, overlay: bool = False) -> tuple[str, list[dict]] | None:
+SEARCH_APPS = {"claude": "claude", "chatgpt": "chatgpt", "discord": "discord", "slack": "slack"}  # Ctrl+K finds a chat
+
+
+def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "") -> tuple[str, list[dict]] | None:
     t = text.strip().rstrip(".!?").strip()
     low = t.lower()
+    if re.match(r"^(?:save|make|create|send)\s+(?:a\s+)?(?:debug|bug)\s+(?:report|log|logs)$", low):
+        return "Saving a debug report", [{"do": "debug_report"}]
     t2 = fix_names(text.strip())
     send_said = bool(re.search(r"\s*,?\s*(?:and\s+)?(?:send it|press enter|hit enter|run it|send)\.?$", t2, re.I))
     t2 = re.sub(r"\s*,?\s*(?:and\s+)?(?:send it|press enter|hit enter|run it)\.?$", "", t2, flags=re.I)
@@ -449,6 +465,28 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False) -> tuple[str, li
     m = m or re.match(lead + r"(?:ask|tell)\s+(claude|chatgpt)\s*[,:]?\s+(?:to\s+)?(.+)$", t2, re.I)
     if m and not app_text:
         app_text = (m.group(1), m.group(2))
+    # "open Claude and go to the Freefall chat (and ask it to ...)", "go to the general channel in Discord"
+    m = (re.match(lead + r"(?:open|go to|switch to)\s+(claude|chatgpt|discord|slack)\s*[,]?\s*(?:and\s+)?(?:then\s+)?"
+                  r"(?:go|navigate|switch|jump)\s+(?:to|into)\s+(?:the\s+|my\s+)?(.+?)"
+                  r"(?:\s+(?:chat|conversation|session|channel|dm|thread))?"
+                  r"(?:\s*[,.]?\s*(?:and\s+)?(?:then\s+)?(?:ask|tell)\s+(?:it|him|her|them)\s+(?:to\s+)?(.+))?$", t2, re.I)
+         or re.match(lead + r"(?:go|navigate|switch|jump)\s+to\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:chat|conversation|session|channel|dm))?"
+                     r"\s+(?:in|on)\s+(claude|chatgpt|discord|slack)"
+                     r"(?:\s*[,.]?\s*(?:and\s+)?(?:then\s+)?(?:ask|tell)\s+(?:it|him|her|them)\s+(?:to\s+)?(.+))?$", t2, re.I))
+    if m:
+        a, b, ask = m.group(1), m.group(2), m.group(3)
+        app, name = (a, b) if a.lower() in SEARCH_APPS else (b, a)
+        acts = [{"do": "open_chat", "app": app.lower(), "name": name.strip()}]
+        if ask:
+            ask = ask.strip()
+            acts.append({"do": "type_in", "app": app.lower(), "text": ask[0].upper() + ask[1:], "send": True})
+        return f"Opening {name.strip()} in {app}", acts
+    # "ask it to ...", "tell it ...", "type ... there": the app the last request ended in
+    m = re.match(lead + r"(?:ask|tell)\s+(?:it|him|her|them)\s+(?:to\s+)?(.+)$", t2, re.I)
+    if m and last_app and re.search(CHAT_APPS, last_app, re.I) and find_app_window(last_app):
+        x = m.group(1).strip()
+        return f"Typing in {last_app}", [{"do": "type_in", "app": last_app, "text": x[0].upper() + x[1:], "send": True}]
+
     # Discord: "message Rahul on Discord hey are you coming", "tell Rahul on discord ..."
     m = re.match(lead + r"(?:message|dm|text|tell|send)\s+(?:a message to\s+)?(.+?)\s+(?:on|in)\s+discord\s*[,:]?\s+(?:that\s+)?(.+)$", t2, re.I)
     if m:
@@ -676,6 +714,7 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"stroke","points":[[x,y],[x,y],...],"label":"helmet outline"}}   hold the mouse button down along a path: draw in paint apps or sites, sign, sketch. Use many points for curves; send many strokes in one turn
   {{"do":"spotify","query":"blinding lights the weeknd"}}   play a song/album/playlist/artist in Spotify directly \
 (far faster than clicking through Spotify)
+  {{"do":"open_chat","app":"claude","name":"freefall"}}   jump to a chat/conversation/channel by name in Claude, ChatGPT, Discord or Slack (their Ctrl+K search)
   {{"do":"discord","to":"rahul","text":"coming?"}}   send a Discord message (DM or channel name) directly
   {{"do":"type_in","app":"claude","text":"...","send":true}}   type into an app's message box (chat apps, terminals)
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
@@ -983,7 +1022,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "draw": "draw", "clear_drawing": "ink_eraser"}
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "open_chat": "chat", "draw": "draw", "clear_drawing": "ink_eraser"}
 
 
 class Task:
@@ -1076,6 +1115,8 @@ class Task:
             return f"Workspace {a.get('n')}"
         if do == "spotify":
             return f"Spotify: {a.get('query', '')}"
+        if do == "open_chat":
+            return f"Open “{a.get('name', '')}” in {a.get('app', '')}"
         if do == "discord":
             return f"Discord → {a.get('to', '')}: “{str(a.get('text', ''))[:50]}”"
         if do == "type_in":
@@ -1166,6 +1207,12 @@ class Task:
             return desktop.switch_workspace(int(a.get("n", 1)))
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
+        if do == "debug_report":
+            path = debug_report(self.d)
+            emit("debug", {"path": path})
+            return f"saved {path}"
+        if do == "open_chat":
+            return self.open_chat(str(a.get("app", "")), str(a.get("name", "")))
         if do == "discord":
             return self.discord_message(str(a.get("to", "")), str(a.get("text", "")))
         if do == "type_in":
@@ -1393,6 +1440,38 @@ class Task:
                 return False
         return True
 
+    def ensure_app(self, app: str) -> dict | None:
+        """The app's window, opened if it is not running, brought to the front and settled."""
+        w = find_app_window(app)
+        if not w:
+            target = {"chatgpt": "https://chatgpt.com"}.get(app.lower(), app)
+            self.act({"do": "open", "target": target}, [])
+            for _ in range(60):
+                time.sleep(0.25)
+                w = find_app_window(app)
+                if w:
+                    break
+            if not w:
+                return None
+            time.sleep(1.5)  # apps finish loading after their window appears
+        desktop.focus_window(w["address"])
+        self.wait_window(w["address"])
+        return w
+
+    def open_chat(self, app: str, name: str) -> str:
+        """Jump to a chat / conversation / channel by name with the app's own search (Ctrl+K in Claude, ChatGPT,
+        Discord, Slack)."""
+        if not self.ensure_app(app):
+            return f"FAILED: could not open {app}"
+        h = self.hands
+        h.keys("ctrl+k")
+        time.sleep(0.4)
+        h.type(name)
+        time.sleep(0.9)  # results filter as you type
+        h.keys("enter")
+        time.sleep(0.5)
+        return "ok"
+
     def discord_message(self, to: str, text: str) -> str:
         """Send a Discord message with its quick switcher (Ctrl+K): no hunting through the channel list."""
         w = find_app_window("discord")
@@ -1406,7 +1485,7 @@ class Task:
             if not w:
                 return "FAILED: Discord did not open"
             time.sleep(2.5)  # it loads after the window appears
-        dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
+        desktop.focus_window(w["address"])
         self.wait_window(w["address"])
         h = self.hands
         h.keys("ctrl+k")
@@ -1426,7 +1505,7 @@ class Task:
         w = find_app_window(app)
         if not w:
             return f"FAILED: no open {app} window"
-        dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
+        desktop.focus_window(w["address"])
         self.wait_window(w["address"])
         w = find_app_window(app) or w
         x0, y0 = w["at"]
@@ -1461,12 +1540,12 @@ class Task:
         end, last = time.time() + cap, None
         while time.time() < end:
             try:
-                w = hypr("activewindow")
+                w = desktop.active_window() or {}
             except Exception:  # noqa: BLE001
                 break
             cur = (w.get("address"), tuple(w.get("at", ())), tuple(w.get("size", ())))
             if cur[0] == addr and cur == last:
-                if str(w.get("workspace", {}).get("name", "")).startswith("special"):
+                if str(w.get("workspace", "")).startswith("special"):
                     time.sleep(0.3)  # the slide-in animation runs after the geometry is final
                 return
             last = cur
@@ -1521,6 +1600,7 @@ class Task:
                 results.append(f"{self.label(a)}: the user said no")
                 break
             except Exception as e:  # noqa: BLE001
+                log_error(f"action {a.get('do')}")
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: FAILED {e}")
                 break
@@ -1549,7 +1629,8 @@ class Task:
 
     def go(self, model: str) -> None:
         t0 = time.time()
-        fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until)
+        fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
+                       self.d.last_app if time.time() - self.d.last_task_end < 600 else "")
         if fp:
             say, actions = fp
             emit("say", say)
@@ -1648,6 +1729,7 @@ class Task:
                     self.settle()
             emit("exit", {"ok": False, "error": self.why or f"gave up after {self.d.cfg['max_turns']} turns"})
         except Exception as e:  # noqa: BLE001
+            log_error("task")
             emit("exit", {"ok": False, "error": self.why or str(e)})
         finally:
             brain.close()
@@ -1761,6 +1843,74 @@ class Intent:
         return not re.search(r"\bother\b|false", ans, re.I)
 
 
+# ================================================================ debug report
+
+SECRET = re.compile(r"(?i)(\b(?:key|secret|token|password|passwd|api[_-]?key|client_secret)\b[\"':= ]+)([^\s\"',}]+)"
+                    r"|\b[A-Za-z0-9_\-]{28,}\b")
+
+
+def redact(text: str) -> str:
+    return SECRET.sub(lambda m: (m.group(1) + "***") if m.group(1) else "***", text)
+
+
+def debug_report(d: "Daemon", screenshot: bool = False) -> str:
+    """A zip with what is needed to fix a problem someone else has: system info, the recent log, the config and
+    app notes. Secrets (keys, tokens, long random strings) are blanked. Returns its path."""
+    import platform
+    import shutil
+    import zipfile
+
+    def cmd(*a: str) -> str:
+        try:
+            return subprocess.run(a, capture_output=True, text=True, timeout=5).stdout.strip()[:300]
+        except Exception as e:  # noqa: BLE001
+            return f"({e.__class__.__name__})"
+    here = os.path.dirname(os.path.abspath(__file__))
+    sc = d.screen
+    info = {
+        "nimbus_commit": cmd("git", "-C", here, "rev-parse", "--short", "HEAD"),
+        "os": os_name(), "kernel": platform.release(), "python": platform.python_version(),
+        "session": desktop.SESSION, "desktop": os.environ.get("XDG_CURRENT_DESKTOP", ""),
+        "session_type": os.environ.get("XDG_SESSION_TYPE", ""),
+        "screen": {"w": sc.w, "h": sc.h, "split": sc.split, "image": [sc.iw, sc.ih]},
+        "model": d.model, "providers": [p.get("name", p["id"]) for p in d.cfg.get("providers", [])],
+        "browser_extension_connected": d.bridge.up,
+        "versions": {t: cmd(t, "--version") for t in ("claude", "qs", "grim", "ydotool") if shutil.which(t)},
+        "hyprland": cmd("hyprctl", "version", "-j")[:200] if shutil.which("hyprctl") else None,
+        "ydotoold_running": bool(cmd("pgrep", "-x", "ydotoold")),
+        "uinput_writable": os.access("/dev/uinput", os.W_OK),
+        "gpu": cmd("nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader") if shutil.which("nvidia-smi") else None,
+        "desktop_notes": DESKTOP_NOTES,
+        "windows": [{"class": w["class"], "size": w["size"]} for w in desktop.list_windows()][:20],
+    }
+    out = os.path.join(HOME, f"nimbus-debug-{time.strftime('%Y%m%d-%H%M%S')}.zip")
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("system.json", redact(json.dumps(info, indent=2, ensure_ascii=False)))
+        try:
+            lines = []
+            for f in (LOG + ".1", LOG):
+                if os.path.exists(f):
+                    lines += open(f, errors="replace").read().splitlines()
+            z.writestr("nimbus.log", redact("\n".join(lines[-4000:])))
+        except OSError:
+            pass
+        try:
+            z.writestr("config.json", redact(open(CONFIG).read()))
+        except OSError:
+            pass
+        notes = os.path.join(os.path.dirname(CONFIG), "app-notes")
+        if os.path.isdir(notes):
+            for f in os.listdir(notes):
+                z.write(os.path.join(notes, f), f"app-notes/{f}")
+        qslog = cmd("sh", "-c", "qs -p " + os.path.join(here, "shell") + " log 2>&1 | tail -200")
+        z.writestr("shell.log", redact(qslog))
+        if screenshot:
+            z.writestr("screen.jpg", base64.b64decode(sc.shot()))
+        z.writestr("README.txt", "Nimbus debug report. Secrets were blanked, but the log holds what you asked Nimbus "
+                                 "and what it typed: look through nimbus.log before sharing it.\n")
+    return out
+
+
 # ================================================================ the daemon
 
 class Daemon:
@@ -1778,6 +1928,7 @@ class Daemon:
         self.armed_until = 0.0    # after a bare "Nimbus", the next thing said is for Nimbus until then
         self.overlay_until = 0.0  # Nimbus's own drawings stay on screen until then
         self.overlay: list[str] = []
+        self.last_app = ""      # its app (class), for "ask it to ..."
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
 
@@ -1836,7 +1987,9 @@ class Daemon:
                 t.hands.release()
                 self.last_task_end = time.time()
                 try:
-                    self.last_window = hypr("activewindow").get("address", "") or self.last_window
+                    aw = desktop.active_window() or {}
+                    self.last_window = aw.get("address", "") or self.last_window
+                    self.last_app = aw.get("class", "") or self.last_app
                 except Exception:  # noqa: BLE001
                     pass
         threading.Thread(target=go, daemon=True).start()
@@ -1884,6 +2037,12 @@ class Daemon:
                 t.answer(str(o.get("id", "")), o.get("ok") is True)
             elif cmd == "bar":
                 desktop.OWN_RECTS = [r for r in o.get("rects", []) if r.get("w", 0) > 0 and r.get("h", 0) > 0]
+            elif cmd == "debug":
+                try:
+                    emit("debug", {"path": debug_report(self, bool(o.get("screenshot")))})
+                except Exception as e:  # noqa: BLE001
+                    log_error("debug report")
+                    emit("debug", {"error": str(e)})
             elif cmd == "snap":  # debug: save what the model would see
                 img = base64.b64decode(self.screen.shot())
                 open(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), "wb").write(img)
