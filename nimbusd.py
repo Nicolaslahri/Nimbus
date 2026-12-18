@@ -243,6 +243,109 @@ def mpris_players() -> list[dict]:
     return players
 
 
+def spotify_installed() -> bool:
+    import shutil
+    return bool(shutil.which("spotify") or shutil.which("flatpak") and
+                subprocess.run(["flatpak", "info", "com.spotify.Client"], capture_output=True).returncode == 0
+                or any(p["bus"].endswith(".spotify") for p in mpris_players()))
+
+
+_sp_token: dict = {}
+
+
+def spotify_api_find(query: str) -> str | None:
+    """Spotify's own search, if the user put a (free) developer app's client id and secret in the config
+    ("spotify": {"client_id": ..., "client_secret": ...}). Reliable and ~0.3 s."""
+    import urllib.parse
+    import urllib.request
+    c = load_config().get("spotify") or {}
+    if not (c.get("client_id") and c.get("client_secret")):
+        return None
+    try:
+        if _sp_token.get("until", 0) < time.time():
+            auth = base64.b64encode(f"{c['client_id']}:{c['client_secret']}".encode()).decode()
+            r = json.load(urllib.request.urlopen(urllib.request.Request(
+                "https://accounts.spotify.com/api/token", data=b"grant_type=client_credentials",
+                headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"}),
+                timeout=6))
+            _sp_token.update(token=r["access_token"], until=time.time() + r.get("expires_in", 3600) - 60)
+        low = query.lower()
+        kind = next((k for k in ("playlist", "album", "artist") if re.search(rf"\b{k}\b", low)), "track")
+        qq = re.sub(r"\b(playlist|album|artist|song|track)\b", "", low).replace(" by ", " ").strip()
+        r = json.load(urllib.request.urlopen(urllib.request.Request(
+            "https://api.spotify.com/v1/search?" + urllib.parse.urlencode({"q": qq, "type": kind, "limit": 1}),
+            headers={"Authorization": f"Bearer {_sp_token['token']}"}), timeout=6))
+        items = (r.get(kind + "s") or {}).get("items") or []
+        items = [i for i in items if i]
+        return items[0]["uri"] if items else None
+    except Exception as e:  # noqa: BLE001
+        emit("status", f"Spotify search failed: {e}")
+        return None
+
+
+def spotify_find(query: str) -> str | None:
+    """A spotify: URI for a song/album/playlist/artist, found with a web search (no Spotify account or key needed)."""
+    import urllib.parse
+    import urllib.request
+    kinds = "track|album|playlist|artist"
+    api = spotify_api_find(query)
+    if api:
+        return api
+    ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+    for qq, base in ((f"spotify track {query}", "https://search.brave.com/search?q="),
+                     (f"spotify {query}", "https://search.brave.com/search?q="),
+                     (f"spotify {query}", "https://html.duckduckgo.com/html/?q=")):
+        url = base + urllib.parse.quote_plus(qq)
+        req = urllib.request.Request(url, headers={"User-Agent": ua})
+        try:
+            html = urllib.request.urlopen(req, timeout=6).read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        html = urllib.parse.unquote(html)
+        m = re.search(rf"open\.spotify\.com/(?:intl-\w+/)?({kinds})/([A-Za-z0-9]{{22}})", html)
+        if m:
+            return f"spotify:{m.group(1)}:{m.group(2)}"
+    return None
+
+
+def spotify_play(query: str) -> str:
+    bus = next((p["bus"] for p in mpris_players() if p["bus"].endswith(".spotify")), None)
+    box: dict = {}
+
+    def look():
+        box["uri"] = spotify_find(query)
+    found = threading.Thread(target=look)
+    found.start()  # search while Spotify starts
+    if not bus:
+        hypr_exec("spotify")
+        for _ in range(60):
+            time.sleep(0.25)
+            bus = next((p["bus"] for p in mpris_players() if p["bus"].endswith(".spotify")), None)
+            if bus:
+                break
+        if not bus:
+            raise RuntimeError("Spotify did not start")
+        time.sleep(1.0)
+    found.join()
+    uri = box.get("uri")
+    if not uri:
+        run("dbus-send", "--session", "--type=method_call", f"--dest={bus}", "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player.OpenUri", f"string:spotify:search:{query}")
+        return (f"FAILED: could not look up {query!r}; Spotify now shows its search for it: click the top result's "
+                f"play button (or double-click the first song)")
+    for p in mpris_players():  # one thing at a time
+        if p["bus"] != bus and p["status"] == "Playing":
+            run("dbus-send", "--session", "--type=method_call", f"--dest={p['bus']}", "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2.Player.Pause")
+    run("dbus-send", "--session", "--type=method_call", f"--dest={bus}", "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player.OpenUri", f"string:{uri}")
+    if not uri.startswith("spotify:track:"):  # albums, playlists and artists open; start them
+        time.sleep(1.2)
+        run("dbus-send", "--session", "--type=method_call", f"--dest={bus}", "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player.Play")
+    return f"playing {uri}"
+
+
 def media_control(action: str, hint: str = "") -> str:
     """Pause / play / toggle / next / previous on the player the user means.
     hint: words from the request ("video", "youtube", "music", "spotify"...)."""
@@ -326,6 +429,13 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False) -> tuple[str, li
     if m:
         act = "next" if m.group(1) in ("next", "skip") else "previous"
         return act.capitalize(), [{"do": "media", "action": act, "hint": m.group(2) or ""}]
+
+    m = (re.match(r"^(?:play|put on)\s+(.+?)\s+(?:on|in|from)\s+spotify$", low)
+         or re.match(r"^spotify\s+play\s+(.+)$", low)
+         or re.match(r"^(?:play|put on)\s+(?:the\s+)?(?:song|track|album|playlist|artist)\s+(.+)$", low)
+         or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|music\b|video\b|my\b)(.+?\s+by\s+.+)$", low))
+    if m and spotify_installed():
+        return f"Playing {m.group(1)} on Spotify", [{"do": "spotify", "query": m.group(1)}]
 
     m = re.match(r"^play\s+(.+?)\s+on\s+youtube$", low) or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|music\b|video\b|spotify\b|my\b)(.+)$", low)
     if m and bridge.up:
@@ -496,6 +606,8 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"type","text":"..."}}   {{"do":"key","keys":"ctrl+l"}}   {{"do":"scroll","x":X,"y":Y,"notches":5}}
   {{"do":"drag","x":X,"y":Y,"x2":X2,"y2":Y2,"label":"..."}}
   {{"do":"stroke","points":[[x,y],[x,y],...],"label":"helmet outline"}}   hold the mouse button down along a path: draw in paint apps or sites, sign, sketch. Use many points for curves; send many strokes in one turn
+  {{"do":"spotify","query":"blinding lights the weeknd"}}   play a song/album/playlist/artist in Spotify directly \
+(far faster than clicking through Spotify)
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "desktop_notes")
@@ -798,7 +910,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "draw": "draw", "clear_drawing": "ink_eraser"}
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "spotify": "music_note", "draw": "draw", "clear_drawing": "ink_eraser"}
 
 
 class Task:
@@ -886,6 +998,8 @@ class Task:
             return "Run " + str(a.get("cmd", ""))[:60]
         if do == "workspace":
             return f"Workspace {a.get('n')}"
+        if do == "spotify":
+            return f"Spotify: {a.get('query', '')}"
         if do == "close_window":
             return "Close window"
         simple = {"wait": "Wait", "web_back": "Back", "web_tab": "Switch tab", "focus": "Switch to"}
@@ -965,6 +1079,8 @@ class Task:
             return "ok"
         if do == "workspace":
             return desktop.switch_workspace(int(a.get("n", 1)))
+        if do == "spotify":
+            return spotify_play(str(a.get("query", "")))
         if do == "run":
             cmd = str(a.get("cmd", "")).strip()
             shell = ["powershell", "-NoProfile", "-Command", cmd] if sys.platform.startswith("win") else ["bash", "-lc", cmd]
