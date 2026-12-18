@@ -1,0 +1,1032 @@
+#!/usr/bin/env python3
+"""nimbusd: the Nimbus daemon. Nimbus is a voice/typed desktop assistant for Hyprland: it clicks, types, scrolls,
+opens things and draws on the screen for you.
+
+A few ideas come from Freefall (MIT, github.com/walidboulanouar/freefall): Esc twice stops, a pointer that flies
+to each target first, the bar's event stream.
+
+It runs for as long as the bar does, so every task starts warm:
+  - common commands (open X, search YouTube for Y, play Y, volume, pause) run instantly, no model;
+  - everything else goes to Claude through the user's own Claude plan (the `claude` CLI, no API key),
+    with a Claude session already started and waiting;
+  - in the browser it works by element through the Nimbus Hands extension (no pixel guessing);
+    elsewhere by screenshot + Hyprland's pointer + ydotool.
+
+Protocol (the bar): stdin JSON lines
+  {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
+  {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
+stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import queue
+import re
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
+
+HOME = os.path.expanduser("~")
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
+LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
+DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
+FLY = 0.22  # the pointer's flight in the bar before input lands
+
+_out = threading.Lock()
+
+
+def load_config() -> dict:
+    cfg = dict(DEFAULTS)
+    try:
+        cfg.update(json.load(open(CONFIG)))
+    except (OSError, ValueError):
+        pass
+    return cfg
+
+
+def emit(ev: str, data) -> None:
+    line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
+    with _out:
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+        try:
+            with open(LOG, "a") as f:
+                f.write(f"{time.strftime('%H:%M:%S')} {line}\n")
+        except OSError:
+            pass
+
+
+# ================================================================ browser bridge (Nimbus Hands)
+
+class Bridge:
+    """A one-client websocket server on 127.0.0.1 for the browser extension. Standard library only."""
+
+    GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+    def __init__(self, port: int) -> None:
+        self.port = port
+        self.sock: socket.socket | None = None
+        self.send_lock = threading.Lock()
+        self.waiting: dict[int, tuple[threading.Event, list]] = {}
+        self.n = 0
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    @property
+    def up(self) -> bool:
+        return self.sock is not None
+
+    def _serve(self) -> None:
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            srv.bind(("127.0.0.1", self.port))
+        except OSError as e:
+            emit("bridge", {"connected": False, "error": f"port {self.port}: {e}"})
+            return
+        srv.listen(4)
+        while True:
+            c, _ = srv.accept()
+            threading.Thread(target=self._client, args=(c,), daemon=True).start()
+
+    def _client(self, c: socket.socket) -> None:
+        try:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = c.recv(4096)
+                if not chunk or len(head) > 16384:
+                    raise ConnectionError
+                head += chunk
+            lines = head.decode(errors="replace").split("\r\n")
+            hdr = {k.strip().lower(): v.strip() for k, v in (l.split(":", 1) for l in lines[1:] if ":" in l)}
+            # Only a browser extension may connect: a web page could reach 127.0.0.1 too, but its Origin is http(s).
+            if not lines[0].startswith("GET /hands ") or not hdr.get("origin", "").startswith(
+                    ("chrome-extension://", "moz-extension://")):
+                c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                c.close()
+                return
+            acc = base64.b64encode(hashlib.sha1((hdr["sec-websocket-key"] + self.GUID).encode()).digest()).decode()
+            c.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                       f"Sec-WebSocket-Accept: {acc}\r\n\r\n").encode())
+        except Exception:  # noqa: BLE001
+            c.close()
+            return
+        old, self.sock = self.sock, c
+        if old:
+            try:
+                old.close()
+            except OSError:
+                pass
+        emit("bridge", {"connected": True})
+        buf = b""
+        try:
+            while True:
+                op, payload = self._frame(c)
+                if op == 8:
+                    break
+                if op == 9:
+                    self._send(c, payload, 10)
+                    continue
+                if op in (1, 0):
+                    buf += payload
+                    try:
+                        msg = json.loads(buf)
+                    except ValueError:
+                        continue
+                    buf = b""
+                    w = self.waiting.get(msg.get("id"))
+                    if w:
+                        w[1].append(msg)
+                        w[0].set()
+        except Exception:  # noqa: BLE001
+            pass
+        if self.sock is c:
+            self.sock = None
+            emit("bridge", {"connected": False})
+        try:
+            c.close()
+        except OSError:
+            pass
+
+    @staticmethod
+    def _exact(c: socket.socket, n: int) -> bytes:
+        b = b""
+        while len(b) < n:
+            chunk = c.recv(n - len(b))
+            if not chunk:
+                raise ConnectionError
+            b += chunk
+        return b
+
+    def _frame(self, c: socket.socket) -> tuple[int, bytes]:
+        b0, b1 = self._exact(c, 2)
+        n = b1 & 0x7F
+        if n == 126:
+            n = struct.unpack(">H", self._exact(c, 2))[0]
+        elif n == 127:
+            n = struct.unpack(">Q", self._exact(c, 8))[0]
+        mask = self._exact(c, 4) if b1 & 0x80 else b"\0\0\0\0"
+        data = bytearray(self._exact(c, n))
+        for i in range(n):
+            data[i] ^= mask[i & 3]
+        return b0 & 0x0F, bytes(data)
+
+    def _send(self, c: socket.socket, data: bytes, op: int = 1) -> None:
+        n = len(data)
+        head = bytes([0x80 | op]) + (bytes([n]) if n < 126 else
+                                     bytes([126]) + struct.pack(">H", n) if n < 65536 else
+                                     bytes([127]) + struct.pack(">Q", n))
+        with self.send_lock:
+            c.sendall(head + data)
+
+    def call(self, op: str, timeout: float = 12, **kw):
+        c = self.sock
+        if not c:
+            raise RuntimeError("the browser extension is not connected")
+        self.n += 1
+        rid = self.n
+        ev, box = threading.Event(), []
+        self.waiting[rid] = (ev, box)
+        try:
+            self._send(c, json.dumps({"id": rid, "op": op, **kw}).encode())
+            if not ev.wait(timeout):
+                raise TimeoutError(f"the browser did not answer {op}")
+            msg = box[0]
+        finally:
+            self.waiting.pop(rid, None)
+        if not msg.get("ok"):
+            raise RuntimeError(msg.get("error") or f"{op} failed")
+        return msg.get("data")
+
+
+BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
+
+
+def browser_window(windows: list[dict]) -> dict | None:
+    """The browser window the extension lives in: the most recently used Chromium window."""
+    ws = [w for w in windows if BROWSERS.search(w["app"])]
+    return min(ws, key=lambda w: w["recent"]) if ws else None
+
+
+# ================================================================ instant commands (no model)
+
+def fast_path(text: str, bridge: Bridge) -> tuple[str, list[dict]] | None:
+    t = text.strip().rstrip(".!?").strip()
+    low = t.lower()
+    q = lambda s: urllib.parse.quote_plus(s.strip().strip('"“”'))  # noqa: E731
+
+    m = re.match(r"^(?:search|look up|find)\s+(?:on\s+)?youtube\s+(?:for\s+)?(.+)$", low) or \
+        re.match(r"^(?:search|look up|find)\s+(?:for\s+)?(.+?)\s+on\s+youtube$", low) or \
+        re.match(r"^youtube\s+(?:search\s+)?(.+)$", low)
+    if m:
+        return f"Searching YouTube for {m.group(1)}", [
+            {"do": "open", "target": f"https://www.youtube.com/results?search_query={q(m.group(1))}"}]
+
+    m = re.match(r"^play\s+(.+?)\s+on\s+youtube$", low) or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|music\b|video\b)(.+)$", low)
+    if m and bridge.up:
+        return f"Playing {m.group(1)}", [
+            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(1))}", "new_tab": True},
+            {"do": "web_click_selector", "selector": "ytd-video-renderer a#video-title, a#video-title",
+             "label": "First video"}]
+
+    m = re.match(r"^(?:google|search(?:\s+google)?(?:\s+for)?)\s+(.+)$", low)
+    if m and "youtube" not in low:
+        return f"Searching for {m.group(1)}", [
+            {"do": "open", "target": f"https://www.google.com/search?q={q(m.group(1))}"}]
+
+    m = re.match(r"^(?:go to|open|visit)\s+((?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?)$", low)
+    if m:
+        return f"Opening {m.group(1)}", [{"do": "open", "target": m.group(1)}]
+
+    m = re.match(r"^(?:open|launch|start|show)(?:\s+(?:the|my))?\s+(.+?)(?:\s+app)?$", low)
+    if m:
+        try:
+            open_command(m.group(1))
+            return f"Opening {m.group(1)}", [{"do": "open", "target": m.group(1)}]
+        except ValueError:
+            return None
+
+    m = re.match(r"^(?:turn\s+(?:the\s+)?)?volume\s+(up|down)(?:\s+by\s+(\d+))?$|^(?:turn it|make it)\s+(louder|quieter)$", low)
+    if m:
+        up = (m.group(1) or m.group(3)) in ("up", "louder")
+        step = int(m.group(2) or 10)
+        return f"Volume {'up' if up else 'down'}", [{"do": "volume", "change": step if up else -step}]
+    m = re.match(r"^(?:set\s+(?:the\s+)?)?volume\s+(?:to\s+)?(\d+)\s*%?$", low)
+    if m:
+        return f"Volume {m.group(1)}%", [{"do": "volume", "set": int(m.group(1))}]
+    if re.match(r"^(?:mute|unmute)(?:\s+(?:the\s+)?(?:sound|audio|volume))?$", low):
+        return low.capitalize(), [{"do": "volume", "mute": "toggle"}]
+
+    if re.match(r"^(?:pause|resume|play|stop)(?:\s+(?:the|this|it))?(?:\s+(?:video|music|song|it))?$", low):
+        return t.capitalize(), [{"do": "media", "action": "toggle"}]
+    if re.match(r"^(?:next|skip)(?:\s+(?:song|track|video))?$", low):
+        return "Next", [{"do": "key", "keys": "nextsong"}]
+
+    m = re.match(r"^scroll\s+(up|down)(?:\s+(?:a\s+)?(lot|little|bit|\d+))?$", low)
+    if m:
+        amt = {"lot": 15, "little": 3, "bit": 3}.get(m.group(2) or "", int(m.group(2)) if (m.group(2) or "").isdigit() else 6)
+        return f"Scroll {m.group(1)}", [{"do": "wheel", "notches": amt if m.group(1) == "down" else -amt}]
+    keys = {
+        r"(?:open\s+)?(?:a\s+)?new tab": "ctrl+t", r"close(?:\s+(?:this|the))?\s+tab": "ctrl+w",
+        r"(?:reopen|restore)(?:\s+(?:the\s+)?(?:last|closed))?\s+tab": "ctrl+shift+t",
+        r"(?:next|switch)\s+tab": "ctrl+tab", r"(?:previous|prev|last)\s+tab": "ctrl+shift+tab",
+        r"go\s+back|back": "alt+left", r"go\s+forward|forward": "alt+right",
+        r"refresh|reload(?:\s+(?:the\s+)?page)?": "f5", r"zoom\s+in": "ctrl+plus", r"zoom\s+out": "ctrl+minus",
+        r"reset\s+zoom": "ctrl+0", r"undo(?:\s+that)?": "ctrl+z", r"redo": "ctrl+shift+z",
+        r"select\s+all": "ctrl+a", r"copy(?:\s+(?:that|it))?": "ctrl+c", r"paste(?:\s+(?:it|that))?": "ctrl+v",
+        r"save(?:\s+(?:it|this|the file))?": "ctrl+s", r"(?:go\s+)?full\s*screen": "f11",
+        r"(?:close|quit)(?:\s+(?:this|the))?\s+(?:window|app)": "",
+    }
+    for pat, k in keys.items():
+        if re.fullmatch(pat, low):
+            if not k:
+                return "Closing the window", [{"do": "close_window"}]
+            return t.capitalize(), [{"do": "key", "keys": k}]
+    return None
+
+
+# ================================================================ app notes: what Nimbus learned per app
+
+NOTES_DIR = os.path.join(os.path.dirname(CONFIG), "app-notes")
+
+
+def _note_path(app: str) -> str:
+    return os.path.join(NOTES_DIR, re.sub(r"[^\w.-]+", "_", app.lower())[:60] + ".md")
+
+
+def load_notes(app: str) -> list[str]:
+    try:
+        return [l[2:].strip() for l in open(_note_path(app)) if l.startswith("- ")][-30:]
+    except OSError:
+        return []
+
+
+def save_note(app: str, text: str) -> None:
+    text = " ".join(text.split())[:240]
+    if not app or not text or text in load_notes(app):
+        return
+    os.makedirs(NOTES_DIR, exist_ok=True)
+    with open(_note_path(app), "a") as f:
+        f.write(f"- {text}\n")
+
+
+# ================================================================ Claude
+
+def os_name() -> str:
+    try:
+        return re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release").read(), re.M).group(1)
+    except Exception:  # noqa: BLE001
+        return "Linux"
+
+
+SYSTEM = """You are the hands of a desktop assistant on the user's {os} PC (Hyprland). Each turn you get a \
+screenshot of the monitor ({iw}x{ih} px), the open windows (boxes in screenshot pixels), the results of your last \
+actions, and, when a browser is open with the Nimbus extension, the active tab's URL, its tabs and a numbered list of \
+the page's visible interactive elements. Answer with ONE JSON object and nothing else (a message with "warmup" is not a task; answer it with no actions):
+
+{{"see": "a few words", "actions": [...], "say": "optional short line for the user", "done": false}}
+
+Browser actions (use these whenever the target is in the page list: exact, no guessing):
+  {{"do":"web_go","url":"youtube.com/results?search_query=lo-fi","new_tab":true}}   open a URL (fastest start)
+  {{"do":"web_click","n":12}}                     click page element 12
+  {{"do":"web_type","n":5,"text":"lo-fi","enter":true}}   replace element 5's text, optionally press Enter
+  {{"do":"web_scroll","dy":800}}   {{"do":"web_back"}}   {{"do":"web_tab","tab":123}}   {{"do":"web_media","action":"toggle"}}
+Desktop actions (coordinates are screenshot pixels, aim at the centre; always give "label"):
+  {{"do":"click","x":X,"y":Y,"label":"Save button"}}  optional "button":"right", "count":2
+  {{"do":"type","text":"..."}}   {{"do":"key","keys":"ctrl+l"}}   {{"do":"scroll","x":X,"y":Y,"notches":5}}
+  {{"do":"drag","x":X,"y":Y,"x2":X2,"y2":Y2,"label":"..."}}
+  {{"do":"stroke","points":[[x,y],[x,y],...],"label":"helmet outline"}}   hold the mouse button down along a path: draw in paint apps or sites, sign, sketch. Use many points for curves; send many strokes in one turn
+  {{"do":"open","target":"downloads"}}  an app name, folder or URL   {{"do":"focus","window":"0x56..."}}
+  {{"do":"volume","change":10}}
+Drawing on the screen (an overlay over everything; it never touches the apps; screenshot pixels):
+  {{"do":"draw","shape":"text","text":"YES I CAN","x":X,"y":Y,"size":140,"color":"#ff4d4d"}}   size = letter height in screenshot px; x,y = the text's centre. Optional "align":"left", "box":true (text on a dark pill), "font":"serif"|"mono"
+  {{"do":"draw","shape":"arrow","x":X1,"y":Y1,"x2":X2,"y2":Y2,"color":"#ffd84d"}}   points at x2,y2
+  {{"do":"draw","shape":"circle","x":X,"y":Y,"r":R,"color":"#4dff88"}}
+  {{"do":"draw","shape":"box","x":X,"y":Y,"w":W,"h":H,"color":"#4da6ff"}}   x,y = top left; "fill":true for a highlight
+  {{"do":"draw","shape":"line","x":X1,"y":Y1,"x2":X2,"y2":Y2}}   optional "width":6 on any shape
+  {{"do":"clear_drawing"}}
+Drawings stay until cleared or 30 s ("seconds" on a draw to change; 0 = until cleared). Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. Follow the user's wishes on size, colour, position and wording exactly.
+Mark an action that deletes, removes, trashes, uninstalls or empties anything with "destructive": true; the user \
+confirms those. Nothing else needs confirming.
+
+Be fast; every turn costs the user seconds:
+- Take the most direct route: a URL with the query in it beats typing into a search box; keyboard shortcuts beat menus.
+- Put every action you are sure of in one turn. Look again only after something whose result you cannot predict.
+- Your actions run while you are still writing, in order, so put the first action first and keep "see" short.
+- Never add waits for loading: after your actions the system waits until the screen is still, then shows you.
+- Open sites with "open" or "web_go" and a full URL, never by typing into the address bar.
+- When your actions will certainly finish the task (e.g. opening a search URL), send them with "done": true in the same \
+reply. Otherwise set "done": true once the screenshot shows the task finished.
+- If it cannot be done, set "done": true and say why.
+- Never click the black rectangle at the bottom centre: it is this assistant's bar.
+- "say" is brief and in the same language the user wrote the task in (English for an English task).
+- When the user asks HOW to do something or WHERE something is ("how do I…", "show me where…", "teach me…"), do not \
+do it for them: point with arrows and short labels drawn on the screen, step by step, and set "done": true.
+- When you learn something about an app that will save time next time (where a setting lives, a shortcut that works, \
+a trap), save it: {{"do":"note","app":"<window app id>","text":"one short line"}}. Notes for the focused app come \
+back to you as "app_notes".
+- To draw a NEW picture, start on a blank canvas: if the canvas already has a drawing, make a new file first (File > New; choose not to save) unless the user says to add to it, or draw it next to the old one when asked.
+- To draw a picture in an app or site: open it, pick the brush/colour, then plan the whole picture on the canvas and send it as many strokes (outline first, then details, then fills with the bucket tool), several dozen strokes per turn, then look and add more. Keep every point inside the canvas."""
+
+
+class ActionStream:
+    """Pulls each complete object out of the reply's "actions": [...] array while it streams in."""
+
+    def __init__(self) -> None:
+        self.buf = ""
+        self.i = -1        # scan position inside the array; -1 until the array starts
+        self.depth = 0
+        self.start = -1
+        self.instr = False
+        self.esc = False
+        self.done = False
+
+    def feed(self, text: str) -> list[dict]:
+        self.buf += text
+        out: list[dict] = []
+        if self.done:
+            return out
+        if self.i < 0:
+            m = re.search(r'"actions"\s*:\s*\[', self.buf)
+            if not m:
+                return out
+            self.i = m.end()
+        b = self.buf
+        while self.i < len(b):
+            c = b[self.i]
+            if self.instr:
+                if self.esc:
+                    self.esc = False
+                elif c == "\\":
+                    self.esc = True
+                elif c == '"':
+                    self.instr = False
+            elif c == '"':
+                self.instr = True
+            elif c in "{[":
+                if self.depth == 0:
+                    self.start = self.i
+                self.depth += 1
+            elif c in "}]":
+                if self.depth == 0:  # the array closed
+                    self.done = True
+                    break
+                self.depth -= 1
+                if self.depth == 0 and self.start >= 0:
+                    try:
+                        out.append(json.loads(b[self.start:self.i + 1]))
+                    except ValueError:
+                        pass
+                    self.start = -1
+            self.i += 1
+        return out
+
+
+class Brain:
+    """One Claude conversation (one task), started ahead of time so the first answer is quick."""
+
+    def __init__(self, model: str, screen: Screen) -> None:
+        self.model = model
+        self.p = subprocess.Popen(
+            ["claude", "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json",
+             "--verbose", "--include-partial-messages", "--no-session-persistence",
+             # Nothing but the model: no tools, no MCP servers, no skills, no extended thinking.
+             # (Each of these cost seconds per turn: Claude would think or call a tool before answering.)
+             "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
+             "--setting-sources", "", "--settings", '{"alwaysThinkingEnabled":false}',
+             "--system-prompt", SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            cwd=os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
+            env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
+
+    def alive(self) -> bool:
+        return self.p.poll() is None
+
+    def ask(self, content: list, on_action=None) -> dict:
+        """Send one turn. Each action is handed to on_action the moment Claude finishes writing it,
+        so the hands move while the rest of the reply is still being written."""
+        self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n")
+        self.p.stdin.flush()
+        stream = ActionStream()
+        for line in self.p.stdout:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if o.get("type") == "stream_event" and on_action:
+                d = o["event"].get("delta") or {}
+                if d.get("type") == "text_delta":
+                    for a in stream.feed(d.get("text", "")):
+                        on_action(a)
+                continue
+            if o.get("type") == "result":
+                if o.get("is_error"):
+                    raise RuntimeError(o.get("result") or "Claude error")
+                text = o.get("result") or ""
+                m = re.search(r"\{.*\}", text, re.S)
+                if not m:
+                    raise ValueError(f"Claude answered without JSON: {text[:160]}")
+                return json.loads(m.group(0))
+        err = self.p.stderr.read()[-400:] if self.p.stderr else ""
+        if "login" in err.lower() or "auth" in err.lower():
+            raise RuntimeError("Claude is not signed in: run `claude` once in a terminal and log in")
+        raise RuntimeError(f"Claude stopped: {err.strip() or 'no answer'}")
+
+    def close(self) -> None:
+        try:
+            self.p.stdin.close()
+            self.p.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# ================================================================ one task
+
+DESTRUCTIVE = re.compile(r"\b(delet|remov|trash|uninstall|erase|wipe|empty|discard|rm -)", re.I)
+ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
+         "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
+         "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
+         "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
+         "media": "play_pause", "web_media": "play_pause", "wheel": "swap_vert", "close_window": "close",
+         "note": "edit_note", "draw": "draw", "clear_drawing": "ink_eraser"}
+
+
+class Task:
+    def __init__(self, d: "Daemon", text: str, dry: bool) -> None:
+        self.d, self.text, self.dry = d, text, dry
+        self.screen = d.screen
+        self.hands = Hands(dry)
+        self.stopped = False
+        self.why = ""
+        self.escs: list[float] = []
+        self.answers: dict[str, bool] = {}
+        self.cv = threading.Condition()
+        self.page: dict | None = None   # last page state from the extension
+        self.win: dict | None = None    # the browser window it belongs to
+        self.n = 0
+
+    # ---- control from the bar
+    def stop(self, why: str) -> None:
+        with self.cv:
+            if not self.stopped:
+                self.stopped, self.why = True, why
+            self.cv.notify_all()
+
+    def esc(self) -> None:
+        if time.time() - self.hands.esc_at < 0.6:
+            return  # our own Escape key
+        now = time.time()
+        self.escs = [t for t in self.escs if now - t < 1.0] + [now]
+        if len(self.escs) >= 2:
+            self.stop("Esc pressed twice")
+
+    def answer(self, cid: str, ok: bool) -> None:
+        with self.cv:
+            self.answers[cid] = ok
+            self.cv.notify_all()
+
+    def confirm(self, summary: str) -> bool:
+        cid = f"c{time.time_ns()}"
+        emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
+        with self.cv:
+            self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=60)
+            return self.answers.get(cid, False) and not self.stopped
+
+    # ---- labels and pointer targets
+    def element(self, n) -> dict | None:
+        for e in (self.page or {}).get("elements", []):
+            if e["n"] == n:
+                return e
+        return None
+
+    def label(self, a: dict) -> str:
+        do = a.get("do")
+        if do in ("type", "web_type"):
+            return f"Type “{a.get('text', '')}”" + (" ↵" if a.get("enter") else "")
+        if do == "key":
+            return "Press " + "+".join(k.capitalize() if len(k) > 1 else k.upper() for k in a.get("keys", "").split("+"))
+        if do == "open":
+            return f"Open {a.get('target', '')}"
+        if do == "web_go":
+            return f"Open {re.sub(r'^https?://(www\\.)?', '', a.get('url', ''))[:60]}"
+        if do in ("scroll", "web_scroll"):
+            return "Scroll " + ("up" if (a.get("notches") or a.get("dy") or 1) < 0 else "down")
+        if do == "web_click":
+            e = self.element(a.get("n"))
+            return f"Click {e['name'] if e else '#' + str(a.get('n'))}"
+        if do == "volume":
+            return "Volume " + (f"{a['set']}%" if "set" in a else "mute" if "mute" in a else
+                                ("+" if a.get("change", 0) > 0 else "") + f"{a.get('change', 0)}%")
+        if do in ("media", "web_media"):
+            return "Play / pause"
+        if do == "draw":
+            return "Draw " + (f"“{a.get('text', '')}”" if a.get("shape", "text") == "text" else a.get("shape", ""))
+        if do == "clear_drawing":
+            return "Clear drawing"
+        if do == "note":
+            return "Remember for next time"
+        if do == "close_window":
+            return "Close window"
+        simple = {"wait": "Wait", "web_back": "Back", "web_tab": "Switch tab", "focus": "Switch to"}
+        if do in simple:
+            return f"{simple[do]} {a.get('label', '')}".strip()
+        base = {"click": "Click", "drag": "Drag", "stroke": "Draw", "web_click_selector": "Click"}.get(do, do or "?")
+        if do == "click" and a.get("count", 1) == 2:
+            base = "Double-click"
+        if do == "click" and a.get("button") == "right":
+            base = "Right-click"
+        return f"{base} {a.get('label', '')}".strip()
+
+    def point(self, a: dict) -> list | None:
+        do = a.get("do")
+        try:
+            if do in ("click", "scroll", "drag"):
+                return list(self.screen.to_layout(a["x"], a["y"]))
+            if do == "stroke" and a.get("points"):
+                return list(self.screen.to_layout(*a["points"][0]))
+            if do in ("web_click", "web_type") and self.win and self.page:
+                e = self.element(a.get("n"))
+                if not e:
+                    return None
+                # CSS px -> layout points: the window's width over the viewport's CSS width.
+                w = self.win
+                vw, vh = self.page["viewport"]
+                f = w["lsize"][0] / max(1, vw)
+                top = w["lat"][1] + w["lsize"][1] - vh * f
+                return [round(w["lat"][0] + (e["box"][0] + e["box"][2] / 2) * f),
+                        round(top + (e["box"][1] + e["box"][3] / 2) * f)]
+        except (KeyError, ValueError, TypeError):
+            return None
+        return None
+
+    # ---- doing
+    def act(self, a: dict, windows: list[dict]) -> str:
+        do = a.get("do")
+        h, br = self.hands, self.d.bridge
+        name = (self.element(a.get("n")) or {}).get("name", "") if do in ("web_click", "web_type") else ""
+        words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target")) + " " + name
+        if a.get("destructive") or (do in ("click", "web_click", "key") and DESTRUCTIVE.search(words)) or \
+                re.search(r"shift\+del", str(a.get("keys", "")), re.I):
+            if self.dry:
+                return "would ask you first (deletes something)"
+            if not self.confirm(self.label(a)):
+                raise PermissionError("you said no")
+        if do == "draw":
+            emit("draw", self.drawing(a))
+            return "drawn"
+        if do == "clear_drawing":
+            emit("draw", {"clear": True})
+            return "cleared"
+        if self.dry and do not in ("wait",):
+            if do in ("open",):
+                return f"would run {open_command(str(a.get('target', '')))}"
+            return "ok (dry run)"
+
+        if do in ("click", "scroll", "drag"):
+            lx, ly = self.screen.to_layout(a["x"], a["y"])
+            h.move(lx, ly)
+            if do == "click":
+                time.sleep(0.03)
+                h.click(a.get("button", "left"), int(a.get("count", 1)))
+            elif do == "scroll":
+                h.scroll(int(a.get("notches", 3)))
+            else:
+                h.button(True)
+                x2, y2 = self.screen.to_layout(a["x2"], a["y2"])
+                time.sleep(0.06)
+                h.move(x2, y2)
+                time.sleep(0.06)
+                h.button(False)
+            return "ok"
+        if do == "wheel":  # scroll wherever the pointer is
+            h.scroll(int(a.get("notches", 5)))
+            return "ok"
+        if do == "close_window":
+            dispatch("hl.dsp.window.close()")
+            return "ok"
+        if do == "note":
+            save_note(str(a.get("app", "")), str(a.get("text", "")))
+            return "noted"
+        if do == "stroke":
+            pts = [self.screen.to_layout(x, y) for x, y in a.get("points", [])]
+            h.stroke(pts, {"left": 0, "right": 1}.get(a.get("button", "left"), 0))
+            return f"ok ({len(pts)} points)"
+        if do == "type":
+            h.type(str(a.get("text", "")))
+            return "ok"
+        if do == "key":
+            h.keys(str(a.get("keys", "")))
+            return "ok"
+        if do == "open":
+            target = str(a.get("target", ""))
+            cmd = open_command(target)
+            if cmd.startswith("xdg-open 'http") and br.up:
+                url = re.search(r"'(.+)'", cmd).group(1)
+                return self.act({"do": "web_go", "url": url, "new_tab": True}, windows)
+            hypr_exec(cmd)
+            time.sleep(0.8)
+            return f"ok ({cmd})"
+        if do == "focus":
+            wid = str(a.get("window", ""))
+            if not any(w["id"] == wid for w in windows):
+                raise ValueError(f"no window {wid}")
+            dispatch(f'hl.dsp.focus({{window="address:{wid}"}})')
+            return "ok"
+        if do == "wait":
+            time.sleep(min(300, int(a.get("ms", 300))) / 1000)  # the screen-settle after each turn does the real waiting
+            return "ok"
+        if do == "volume":
+            sink = "@DEFAULT_AUDIO_SINK@"
+            if "set" in a:
+                run("wpctl", "set-volume", sink, f"{max(0, min(150, int(a['set'])))}%")
+            elif "mute" in a:
+                run("wpctl", "set-mute", sink, "toggle")
+            else:
+                c = int(a.get("change", 10))
+                run("wpctl", "set-volume", "-l", "1.0", sink, f"{abs(c)}%{'+' if c > 0 else '-'}")
+            return "ok"
+        if do == "media":
+            if br.up:
+                try:
+                    r = br.call("media", action=a.get("action", "toggle"))
+                    return "paused" if r.get("paused") else "playing"
+                except Exception:  # noqa: BLE001
+                    pass
+            h.keys("playpause")
+            return "ok (media key)"
+
+        # ---- browser, by element
+        if not do.startswith("web_"):
+            raise ValueError(f"unknown action {do!r}")
+        if do == "web_go":
+            br.call("navigate", url=a["url"], newTab=bool(a.get("new_tab")), timeout=15)
+            self.raise_browser(windows)
+            return "ok"
+        if do == "web_click":
+            r = br.call("click", n=a["n"])
+            return f"clicked {r.get('clicked', '')!r}"
+        if do == "web_click_selector":
+            r = br.call("click_selector", selector=a["selector"])
+            return f"clicked {r.get('clicked', '')!r}"
+        if do == "web_type":
+            br.call("type", n=a.get("n"), text=str(a.get("text", "")), enter=bool(a.get("enter")))
+            return "ok"
+        if do == "web_scroll":
+            br.call("scroll", dy=int(a.get("dy", 700)))
+            return "ok"
+        if do == "web_back":
+            br.call("back")
+            return "ok"
+        if do == "web_tab":
+            br.call("switch_tab", tab=int(a["tab"]))
+            self.raise_browser(windows)
+            return "ok"
+        if do == "web_media":
+            r = br.call("media", action=a.get("action", "toggle"))
+            return "paused" if r.get("paused") else "playing"
+        raise ValueError(f"unknown action {do!r}")
+
+    def drawing(self, a: dict) -> dict:
+        """A draw action in layout points (relative to the monitor), for the bar's overlay."""
+        sc = self.screen
+        k = 1 / sc.k
+        pt = lambda x, y: [round(float(x) * k), round(float(y) * k)]  # noqa: E731
+        shape = a.get("shape", "text")
+        d = {"shape": shape, "color": a.get("color") or {"text": "#ffffff", "arrow": "#ffd84d"}.get(shape, "#ff4d4d"),
+             "width": round(float(a.get("width", 6)) * k * 1.6, 1), "seconds": float(a.get("seconds", 30)),
+             "id": f"d{time.time_ns()}"}
+        if shape == "text":
+            d.update(text=str(a.get("text", "")), at=pt(a.get("x", sc.iw / 2), a.get("y", sc.ih / 2)),
+                     size=round(float(a.get("size", 90)) * k), align=a.get("align", "center"),
+                     box=bool(a.get("box")), font=a.get("font", ""))
+        elif shape in ("arrow", "line"):
+            d.update(at=pt(a["x"], a["y"]), to=pt(a["x2"], a["y2"]), text=str(a.get("text", "")))
+        elif shape == "circle":
+            d.update(at=pt(a["x"], a["y"]), r=round(float(a.get("r", 60)) * k))
+        elif shape == "box":
+            d.update(at=pt(a["x"], a["y"]), size2=[round(float(a.get("w", 200)) * k), round(float(a.get("h", 100)) * k)],
+                     fill=bool(a.get("fill")))
+        else:
+            raise ValueError(f"unknown shape {shape!r}")
+        return d
+
+    def raise_browser(self, windows: list[dict]) -> None:
+        w = browser_window(windows or self.windows())
+        if w and not w["focused"]:
+            try:
+                dispatch(f'hl.dsp.focus({{window="address:{w["id"]}"}})')
+            except RuntimeError:
+                pass
+
+    def windows(self) -> list[dict]:
+        out = []
+        for c in hypr("clients"):
+            if not c.get("mapped") or c.get("hidden"):
+                continue
+            x, y = self.screen.to_image(*c["at"])
+            out.append({"id": c["address"], "app": c["class"], "title": c["title"][:80],
+                        "box": [x, y, round(c["size"][0] * self.screen.k), round(c["size"][1] * self.screen.k)],
+                        "workspace": c["workspace"]["name"], "focused": c.get("focusHistoryID") == 0,
+                        "recent": c.get("focusHistoryID", 99), "lat": c["at"], "lsize": c["size"]})
+        return out
+
+    def settle(self, cap: float = 2.5) -> None:
+        """Wait until the active window stops changing (a page loading, a menu opening), at most cap seconds.
+        Only the window is watched: the bar's own animations would otherwise never let it settle."""
+        try:
+            w = hypr("activewindow")
+            geo = f"{w['at'][0]},{w['at'][1]} {w['size'][0]}x{w['size'][1]}"
+        except Exception:  # noqa: BLE001
+            time.sleep(0.4)
+            return
+
+        def tiny() -> bytes:
+            return subprocess.run(["grim", "-g", geo, "-s", "0.08", "-t", "ppm", "-"], capture_output=True).stdout
+
+        end = time.time() + cap
+        prev, still = tiny(), 0
+        while time.time() < end and not self.stopped:
+            time.sleep(0.08)
+            cur = tiny()
+            n = min(len(cur), len(prev))
+            diff = sum(1 for i in range(64, n, 7) if abs(cur[i] - prev[i]) > 24) if len(cur) == len(prev) else n
+            if diff <= max(3, n // 7 // 300):  # under ~0.3% of the window changed
+                still += 1
+                if still >= 2:
+                    return
+            else:
+                still = 0
+            prev = cur
+
+    def run_actions(self, actions: list[dict], windows: list[dict]) -> list[str]:
+        results = []
+        for a in actions:
+            if self.stopped:
+                break
+            self.n += 1
+            sid = f"s{self.n}"
+            pts = self.point(a)
+            emit("step", {"id": sid, "label": self.label(a), "icon": ICONS.get(a.get("do"), "bolt"),
+                          "points": [pts] if pts else []})
+            if pts:
+                time.sleep(FLY)
+            try:
+                r = self.act(a, windows)
+                emit("result", {"id": sid, "ok": True})
+                results.append(f"{self.label(a)}: {r}")
+            except PermissionError as e:
+                emit("result", {"id": sid, "ok": False, "error": str(e)})
+                results.append(f"{self.label(a)}: the user said no")
+                break
+            except Exception as e:  # noqa: BLE001
+                emit("result", {"id": sid, "ok": False, "error": str(e)})
+                results.append(f"{self.label(a)}: FAILED {e}")
+                break
+        return results
+
+    def page_note(self, windows: list[dict]) -> dict | None:
+        self.page, self.win = None, None
+        if not self.d.bridge.up:
+            return None
+        win = browser_window(windows)
+        if not win:
+            return None
+        try:
+            st = self.d.bridge.call("state", timeout=4, max=150)
+        except Exception as e:  # noqa: BLE001
+            return {"browser": f"unreadable ({e})"}
+        page = st.get("page") or {}
+        self.page, self.win = page, win
+        els = [f"{e['n']} {e['role']} “{e['name']}”" + (f" value=“{e['value']}”" if e.get("value") else "") +
+               (" (focused)" if e.get("focused") else "") for e in page.get("elements", [])]
+        return {"browser_window": win["id"], "url": st.get("url"), "title": st.get("title"),
+                "tabs": [f"{t['id']}{' (active)' if t['active'] else ''} {t['title']}" for t in st.get("tabs", [])][:15],
+                "page_error": page.get("error"),
+                "scroll": f"{page.get('scrollY', 0)}/{page.get('height', 0)}",
+                "elements": els}
+
+    def go(self, model: str) -> None:
+        t0 = time.time()
+        fp = fast_path(self.text, self.d.bridge)
+        if fp:
+            say, actions = fp
+            emit("say", say)
+            res = self.run_actions(actions, self.windows())
+            if self.stopped:
+                emit("exit", {"ok": False, "error": self.why})
+            elif any("FAILED" in r for r in res):
+                emit("status", "Asking Claude…")
+                self.n = 0
+                return self.claude(model, f"{self.text}\n(A quick attempt failed: {'; '.join(res)})")
+            else:
+                emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            return
+        self.claude(model, self.text)
+
+    def claude(self, model: str, text: str) -> None:
+        t0 = time.time()
+        brain = self.d.take_brain(model)
+        results: list[str] = []
+        try:
+            for turn in range(self.d.cfg["max_turns"]):
+                if self.stopped:
+                    break
+                windows = self.windows()
+                cur = hypr("cursorpos")
+                note: dict = {"windows": [{k: w[k] for k in ("id", "app", "title", "box", "workspace", "focused")}
+                                          for w in windows],
+                              "pointer": self.screen.to_image(cur["x"], cur["y"])}
+                focused = next((w for w in windows if w["focused"]), None)
+                if focused and load_notes(focused["app"]):
+                    note["app_notes"] = load_notes(focused["app"])
+                web = self.page_note(windows)
+                if web:
+                    note["browser"] = web
+                if turn == 0:
+                    note["task"] = text
+                    if self.dry:
+                        note["mode"] = "dry run: nothing really happens; plan as if each action worked, then finish"
+                else:
+                    note["last_actions"] = results
+                ts = time.time()
+                emit("status", "Thinking…")
+                results = []
+                first: list[float] = []
+
+                def on_action(a: dict, windows=windows, results=results, first=first) -> None:
+                    if self.stopped or any("FAILED" in r or "said no" in r for r in results):
+                        return  # a step failed: skip the rest of this reply
+                    if not first:
+                        first.append(time.time())
+                        emit("status", "Working…")
+                    results.extend(self.run_actions([a], windows))
+
+                reply = brain.ask([
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": self.screen.shot()}},
+                    {"type": "text", "text": json.dumps(note, ensure_ascii=False)}], on_action)
+                emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
+                               "see": reply.get("see", "")})
+                if self.stopped:
+                    break
+                if reply.get("say"):
+                    emit("say", reply["say"])
+                failed = any("FAILED" in r or "said no" in r for r in results)
+                if reply.get("done") and not failed:
+                    emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                    return
+                if results:
+                    self.settle()
+            emit("exit", {"ok": False, "error": self.why or f"gave up after {self.d.cfg['max_turns']} turns"})
+        except Exception as e:  # noqa: BLE001
+            emit("exit", {"ok": False, "error": self.why or str(e)})
+        finally:
+            brain.close()
+
+
+# ================================================================ the daemon
+
+class Daemon:
+    def __init__(self) -> None:
+        self.cfg = load_config()
+        self.screen = Screen()
+        self.bridge = Bridge(int(self.cfg["port"]))
+        self.task: Task | None = None
+        self.spare: Brain | None = None
+        self.spare_lock = threading.Lock()
+        self.model = self.cfg["model"]
+        self.warm(self.model)
+
+    def warm(self, model: str) -> None:
+        def go():
+            b = Brain(model, self.screen)
+            try:  # one tiny turn: loads the model and caches the system prompt, so the real first turn is quick
+                b.ask([{"type": "text", "text": '{"warmup": true, "task": "nothing yet: answer {\\"see\\":\\"ready\\",\\"actions\\":[],\\"done\\":true}"}'}])
+            except Exception:  # noqa: BLE001
+                pass
+            with self.spare_lock:
+                old, self.spare = self.spare, b
+            if old:
+                old.close()
+        threading.Thread(target=go, daemon=True).start()
+
+    def take_brain(self, model: str) -> Brain:
+        with self.spare_lock:
+            b, self.spare = self.spare, None
+        if not b or b.model != model or not b.alive():
+            if b:
+                b.close()
+            b = Brain(model, self.screen)
+        self.warm(model)  # the next task's
+        return b
+
+    def start(self, o: dict) -> None:
+        if self.task and not self.task.stopped and getattr(self.task, "_running", False):
+            emit("exit", {"ok": False, "error": "already busy"})
+            return
+        try:
+            self.screen = Screen()  # monitors may have changed
+        except Exception:  # noqa: BLE001
+            pass
+        model = o.get("model") or self.model
+        if model != self.model:
+            self.model = model
+        t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run")
+        t._running = True
+        self.task = t
+
+        def go():
+            try:
+                t.go(model)
+            finally:
+                t._running = False
+                t.hands.release()
+        threading.Thread(target=go, daemon=True).start()
+
+    def loop(self) -> None:
+        emit("ready", {"bridge": self.bridge.up, "model": self.model})
+        for line in sys.stdin:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            cmd, t = o.get("cmd"), self.task
+            if cmd == "run":
+                self.start(o)
+            elif cmd == "stop" and t:
+                t.stop("stopped")
+            elif cmd == "esc" and t and getattr(t, "_running", False):
+                t.esc()
+            elif cmd == "confirm" and t:
+                t.answer(str(o.get("id", "")), o.get("ok") is True)
+            elif cmd == "model":
+                self.model = o.get("model") or self.model
+                self.warm(self.model)
+            elif cmd == "status":
+                emit("ready", {"bridge": self.bridge.up, "model": self.model})
+            elif cmd == "quit":
+                break
+        if self.task:
+            self.task.stop("the bar closed")
+        if self.spare:
+            self.spare.close()
+
+
+if __name__ == "__main__":
+    if "--once" in sys.argv:  # terminal test: nimbusd.py --once [--dry] "text"
+        args = [a for a in sys.argv[1:] if not a.startswith("--")]
+        d = Daemon()
+        time.sleep(1.5)
+        d.start({"cmd": "run", "text": " ".join(args), "mode": "dry-run" if "--dry" in sys.argv else "drive"})
+        while d.task and getattr(d.task, "_running", False):
+            time.sleep(0.1)
+        sys.exit(0)
+    Daemon().loop()

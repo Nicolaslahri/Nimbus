@@ -1,0 +1,264 @@
+"""Hyprland desktop: screenshots, windows, pointer and keyboard (grim, hyprctl, ydotool), opening things."""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import re
+import subprocess
+import time
+
+from PIL import Image, ImageDraw
+
+HOME = os.path.expanduser("~")
+IMG_W = 1568  # Claude's long-edge limit: wider images are scaled down and its coordinates drift
+
+
+def run(*cmd: str, input: bytes | None = None, check: bool = True) -> str:
+    p = subprocess.run(cmd, input=input, capture_output=True)
+    if check and p.returncode != 0:
+        raise RuntimeError(f"{cmd[0]}: {p.stderr.decode(errors='replace').strip()}")
+    return p.stdout.decode(errors="replace")
+
+
+def hypr(*args: str):
+    return json.loads(run("hyprctl", *args, "-j"))
+
+
+def dispatch(lua: str) -> None:
+    out = run("hyprctl", "dispatch", lua).strip()
+    if not out.startswith("ok"):
+        raise RuntimeError(f"hyprctl: {out}")
+
+
+# ---------------------------------------------------------------- screen
+
+class Screen:
+    """The focused monitor in layout points, and the image Claude sees of it."""
+
+    def __init__(self) -> None:
+        mons = hypr("monitors")
+        m = next((m for m in mons if m.get("focused")), mons[0])
+        self.name = m["name"]
+        self.x, self.y = m["x"], m["y"]
+        self.w = round(m["width"] / m["scale"])
+        self.h = round(m["height"] / m["scale"])
+        self.iw = IMG_W
+        self.ih = round(self.h * IMG_W / self.w)
+        self.k = self.iw / self.w  # image px per layout point
+
+    def to_layout(self, x: float, y: float) -> tuple[int, int]:
+        if not (0 <= x < self.iw and 0 <= y < self.ih):
+            raise ValueError(f"point {x},{y} is outside the {self.iw}x{self.ih} screenshot")
+        return round(self.x + (x + 0.5) / self.k), round(self.y + (y + 0.5) / self.k)
+
+    def to_image(self, lx: float, ly: float) -> tuple[int, int]:
+        return round((lx - self.x) * self.k), round((ly - self.y) * self.k)
+
+    def shot(self) -> str:
+        """JPEG base64 of the monitor, our own bar blacked out."""
+        png = subprocess.run(["grim", "-o", self.name, "-s", f"{self.k * 1.0:.4f}", "-t", "png", "-"],
+                             capture_output=True, check=True).stdout
+        im = Image.open(io.BytesIO(png)).convert("RGB")
+        if im.size != (self.iw, self.ih):
+            im = im.resize((self.iw, self.ih))
+        d = ImageDraw.Draw(im)
+        for lyr in own_layers(self.name):
+            x, y = self.to_image(lyr["x"], lyr["y"])
+            d.rectangle([x, y, x + lyr["w"] * self.k, y + lyr["h"] * self.k], fill=(0, 0, 0))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=80)
+        return base64.b64encode(buf.getvalue()).decode()
+
+    def windows(self) -> list[dict]:
+        out = []
+        for c in hypr("clients"):
+            if not c.get("mapped") or c.get("hidden"):
+                continue
+            x, y = self.to_image(*c["at"])
+            out.append({
+                "id": c["address"], "app": c["class"], "title": c["title"][:90],
+                "box": [x, y, round(c["size"][0] * self.k), round(c["size"][1] * self.k)],
+                "workspace": c["workspace"]["name"], "focused": c.get("focusHistoryID") == 0,
+            })
+        return out
+
+
+def own_layers(output: str) -> list[dict]:
+    try:
+        levels = hypr("layers")[output]["levels"]
+    except Exception:  # noqa: BLE001
+        return []
+    return [l for lv in levels.values() for l in lv if l.get("namespace") == "nimbus"]
+
+
+# ---------------------------------------------------------------- input
+
+KEYCODES = {
+    "esc": 1, "escape": 1, "backspace": 14, "tab": 15, "enter": 28, "return": 28, "ctrl": 29, "control": 29,
+    "shift": 42, "alt": 56, "space": 57, "capslock": 58, "delete": 111, "del": 111, "home": 102, "up": 103,
+    "pageup": 104, "left": 105, "right": 106, "end": 107, "down": 108, "pagedown": 109, "insert": 110,
+    "super": 125, "win": 125, "meta": 125, "cmd": 125, "rightshift": 54, "rightctrl": 97, "rightalt": 100,
+    "mute": 113, "volumedown": 114, "volumeup": 115, "playpause": 164, "nextsong": 163, "previoussong": 165,
+    "f11": 87, "f12": 88,
+}
+for _i in range(1, 11):
+    KEYCODES[f"f{_i}"] = 58 + _i
+for _row, _first in (("1234567890", 2), ("qwertyuiop", 16), ("asdfghjkl", 30), ("zxcvbnm", 44)):
+    for _i, _c in enumerate(_row):
+        KEYCODES[_c] = _first + _i
+for _c, _code in (("-", 12), ("=", 13), ("[", 26), ("]", 27), (";", 39), ("'", 40), ("`", 41), ("\\", 43),
+                  (",", 51), (".", 52), ("/", 53), ("minus", 12), ("plus", 13), ("equal", 13), ("comma", 51),
+                  ("period", 52), ("slash", 53)):
+    KEYCODES[_c] = _code
+
+
+class Hands:
+    """Drive-mode input. Knows where it left the pointer and when it pressed Esc."""
+
+    def __init__(self, dry: bool) -> None:
+        self.dry = dry
+        self.at: tuple[int, int] | None = None
+        self.moved = 0.0
+        self.esc_at = 0.0
+        self.held: list[int] = []
+
+    def move(self, lx: int, ly: int) -> None:
+        self.at, self.moved = (lx, ly), time.time()
+        if not self.dry:
+            dispatch(f"hl.dsp.cursor.move({{x={lx},y={ly}}})")
+            self.moved = time.time()
+
+    def click(self, button: str = "left", count: int = 1) -> None:
+        if self.dry:
+            return
+        n = {"left": 0, "right": 1, "middle": 2}.get(button, 0)
+        for _ in range(count):
+            run("ydotool", "click", f"0x{0xC0 | n:02X}")
+            time.sleep(0.06)
+
+    def button(self, down: bool) -> None:
+        if not self.dry:
+            run("ydotool", "click", "0x40" if down else "0x80")
+
+    def keys(self, combo: str) -> None:
+        names = [k.strip().lower() for k in re.split(r"\+(?!$)", combo) if k.strip()]
+        codes = []
+        for k in names:
+            if k not in KEYCODES:
+                raise ValueError(f"unknown key {k!r}")
+            codes.append(KEYCODES[k])
+        if 1 in codes:
+            self.esc_at = time.time()
+        if self.dry:
+            return
+        seq = [f"{c}:1" for c in codes] + [f"{c}:0" for c in reversed(codes)]
+        run("ydotool", "key", *seq)
+
+    def type(self, text: str) -> None:
+        if self.dry:
+            return
+        if all(c in KEYCODES or c.isascii() and c.isprintable() or c in "\n\t" for c in text):
+            run("ydotool", "type", "-d", "4", "-H", "4", "--", text)
+        else:  # Hindi, emoji: paste
+            subprocess.run(["wl-copy"], input=text.encode(), check=True)
+            time.sleep(0.08)
+            run("ydotool", "key", "29:1", "47:1", "47:0", "29:0")
+
+    def scroll(self, notches: int) -> None:
+        if not self.dry and notches:
+            # ydotool wheel: positive y scrolls up; our notches are positive down.
+            run("ydotool", "mousemove", "-w", "-x", "0", "-y", str(-notches))
+
+    def stroke(self, pts: list[tuple[int, int]], button: int = 0) -> None:
+        """Press, drag through every point (filling gaps so paint apps get a smooth line), release."""
+        if self.dry or not pts:
+            return
+        self.move(*pts[0])
+        time.sleep(0.03)
+        run("ydotool", "click", f"0x{0x40 | button:02X}")
+        try:
+            last = pts[0]
+            for p in pts[1:]:
+                steps = max(1, int(max(abs(p[0] - last[0]), abs(p[1] - last[1])) // 12))
+                for i in range(1, steps + 1):
+                    x = round(last[0] + (p[0] - last[0]) * i / steps)
+                    y = round(last[1] + (p[1] - last[1]) * i / steps)
+                    dispatch(f"hl.dsp.cursor.move({{x={x},y={y}}})")
+                last = p
+            self.at, self.moved = last, time.time()
+        finally:
+            time.sleep(0.02)
+            run("ydotool", "click", f"0x{0x80 | button:02X}")
+
+    def release(self) -> None:
+        if not self.dry:
+            for c in reversed(self.held):
+                run("ydotool", "key", f"{c}:0", check=False)
+            self.held.clear()
+
+
+# ---------------------------------------------------------------- open
+
+def desktop_apps() -> list[tuple[str, list[str]]]:
+    dirs = [os.path.join(HOME, ".local/share/applications")] + [
+        os.path.join(d, "applications") for d in os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")]
+    seen, apps = set(), []
+    for d in dirs:
+        try:
+            files = os.listdir(d)
+        except OSError:
+            continue
+        for f in files:
+            if not f.endswith(".desktop") or f in seen:
+                continue
+            seen.add(f)
+            stem = f[:-8]
+            names = [stem.lower(), stem.split(".")[-1].lower()]
+            try:
+                txt = open(os.path.join(d, f), errors="replace").read()
+            except OSError:
+                continue
+            main = txt.split("\n[", 1)[0]
+            if re.search(r"^NoDisplay=true", main, re.M):
+                continue
+            for k in ("Name", "GenericName"):
+                m = re.search(rf"^{k}=(.+)$", main, re.M)
+                if m:
+                    names.append(m.group(1).strip().lower())
+            apps.append((stem, names))
+    return apps
+
+
+FOLDERS = {"downloads": "DOWNLOAD", "download": "DOWNLOAD", "documents": "DOCUMENTS", "desktop": "DESKTOP",
+           "pictures": "PICTURES", "photos": "PICTURES", "music": "MUSIC", "videos": "VIDEOS", "home": "HOME"}
+
+
+def open_command(target: str) -> str:
+    t = target.strip().strip('"')
+    low = t.lower().removesuffix(" folder").removeprefix("my ").strip()
+    if "://" in t or re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t):
+        url = t if "://" in t else "https://" + t
+        return f"xdg-open '{url}'"
+    if low in FOLDERS:
+        return f'xdg-open "$(xdg-user-dir {FOLDERS[low]})"'
+    if t.startswith(("/", "~/")):
+        return f"xdg-open '{os.path.expanduser(t)}'"
+    want = {"files": "dolphin", "file manager": "dolphin", "browser": "google chrome", "chrome": "google chrome",
+            "terminal": "kitty"}.get(low, low)
+    apps = desktop_apps()
+    for stem, names in apps:
+        if want in names:
+            return f"gtk-launch '{stem}'"
+    for stem, names in apps:
+        if any(want in n for n in names[:4]):
+            return f"gtk-launch '{stem}'"
+    raise ValueError(f"no app, folder or link called {t!r}")
+
+
+def hypr_exec(cmd: str) -> None:
+    q = cmd.replace("\\", "\\\\").replace('"', '\\"')
+    dispatch(f'hl.dsp.exec_cmd("{q}")')
+
+

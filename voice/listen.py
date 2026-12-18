@@ -1,0 +1,143 @@
+# Push-to-talk daemon for the Nimbus bar (Quickshell). Keeps faster-whisper loaded on the GPU.
+# stdin commands, one per line: start | stop | cancel | quit
+# stdout JSON lines: {"ready":true} {"level":0..1} {"partial":"..."} {"final":"..."} {"error":"..."}
+# Audio: parec from the default PipeWire source, 16 kHz mono s16le.
+import ctypes, glob, json, os, subprocess, sys, threading, time
+import numpy as np
+
+base = os.path.expanduser("~/AI/caller/.venv/lib")
+for pat in ("*/site-packages/nvidia/cublas/lib/libcublasLt.so.12", "*/site-packages/nvidia/cublas/lib/libcublas.so.12",
+            "*/site-packages/nvidia/cudnn/lib/libcudnn*.so.9"):
+    for f in sorted(glob.glob(os.path.join(base, pat))):
+        try:
+            ctypes.CDLL(f, mode=ctypes.RTLD_GLOBAL)
+        except OSError:
+            pass
+
+out_lock = threading.Lock()
+
+
+def say(**kw):
+    with out_lock:
+        sys.stdout.write(json.dumps(kw, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
+
+try:
+    from faster_whisper import WhisperModel
+    model = WhisperModel(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), device="cuda", compute_type="float16")
+except Exception as e:  # noqa: BLE001
+    say(error=f"speech model failed to load: {e}")
+    sys.exit(1)
+
+RATE = 16000
+model_lock = threading.Lock()
+state = {"rec": None, "buf": bytearray(), "gen": 0, "last_partial": ""}
+buf_lock = threading.Lock()
+
+
+def text_of(audio, final):
+    # Hindi and English: let Whisper detect, but never translate.
+    segs, _ = model.transcribe(
+        audio,
+        beam_size=5 if final else 1,
+        vad_filter=True,
+        condition_on_previous_text=False,
+        task="transcribe",
+    )
+    return " ".join(s.text.strip() for s in segs).strip()
+
+
+def samples():
+    with buf_lock:
+        data = bytes(state["buf"])
+    return np.frombuffer(data, np.int16).astype(np.float32) / 32768
+
+
+def reader(proc, gen):
+    chunk = RATE // 20 * 2  # 50 ms of s16
+    while state["gen"] == gen:
+        data = proc.stdout.read(chunk)
+        if not data:
+            break
+        with buf_lock:
+            state["buf"].extend(data)
+        a = np.frombuffer(data, np.int16).astype(np.float32) / 32768
+        rms = float(np.sqrt(np.mean(a * a))) if a.size else 0.0
+        say(level=round(min(1.0, rms * 6), 3))
+
+
+def partials(gen):
+    while state["gen"] == gen and state["rec"] is not None:
+        time.sleep(0.9)
+        a = samples()
+        if a.size < RATE * 0.6 or state["gen"] != gen:
+            continue
+        if not model_lock.acquire(blocking=False):
+            continue
+        try:
+            t = text_of(a[-RATE * 25:], final=False)
+        finally:
+            model_lock.release()
+        if state["gen"] == gen and state["rec"] is not None and t and t != state["last_partial"]:
+            state["last_partial"] = t
+            say(partial=t)
+
+
+def start():
+    if state["rec"] is not None:
+        return
+    state["gen"] += 1
+    gen = state["gen"]
+    with buf_lock:
+        state["buf"] = bytearray()
+    state["last_partial"] = ""
+    proc = subprocess.Popen(
+        ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", "--latency-msec=50"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )
+    state["rec"] = proc
+    threading.Thread(target=reader, args=(proc, gen), daemon=True).start()
+    threading.Thread(target=partials, args=(gen,), daemon=True).start()
+    say(listening=True)
+
+
+def stop(final=True):
+    proc = state["rec"]
+    if proc is None:
+        return
+    state["rec"] = None
+    state["gen"] += 1
+    time.sleep(0.15)  # the last words still in the pipe
+    proc.terminate()
+    try:
+        rest = proc.stdout.read()
+        with buf_lock:
+            state["buf"].extend(rest or b"")
+    except Exception:  # noqa: BLE001
+        pass
+    proc.wait()
+    say(listening=False)
+    if not final:
+        return
+    a = samples()
+    if a.size < RATE * 0.3:
+        say(final="")
+        return
+    with model_lock:
+        t = text_of(a, final=True)
+    say(final=t)
+
+
+say(ready=True)
+for line in sys.stdin:
+    cmd = line.strip()
+    if cmd == "start":
+        start()
+    elif cmd == "stop":
+        threading.Thread(target=stop, daemon=True).start()
+    elif cmd == "cancel":
+        stop(final=False)
+    elif cmd == "quit":
+        break
+stop(final=False)
