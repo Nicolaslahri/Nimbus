@@ -395,7 +395,7 @@ ShellRoot {
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
         }
-        visible: root.busy || root.pointerShown || drawings.count > 0
+        visible: root.busy || root.pointerShown || drawings.count > 0 || root.dragGhost
 
         // ---- drawings (text, arrows, circles, boxes) the agent puts over the screen
         Repeater {
