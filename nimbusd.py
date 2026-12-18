@@ -1256,6 +1256,29 @@ def find_cli(tool: str) -> str | None:
     return None
 
 
+SETUP_BROWSER = re.compile(r"\b(install|set ?up|add|connect|load)\b.{0,25}\b(browser|chrome|edge|chromium)?\s*extension\b|"
+                           r"\b(set ?up|connect)\b.{0,12}\b(the |my |your )?(browser|chrome|edge)\b", re.I)
+
+
+def browser_exe() -> str | None:
+    """Chrome, then Edge, then Chromium (the extension works in any of them)."""
+    import shutil
+    if WIN:
+        bases = [os.environ.get(k, "") for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
+        for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe",
+                    r"Chromium\Application\chrome.exe", r"BraveSoftware\Brave-Browser\Application\brave.exe"):
+            for b in bases:
+                f = os.path.join(b, rel)
+                if b and os.path.isfile(f):
+                    return f
+        return shutil.which("chrome") or shutil.which("msedge")
+    for name in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "microsoft-edge-stable",
+                 "brave-browser", "brave"):
+        if shutil.which(name):
+            return shutil.which(name)
+    return None
+
+
 class CliBrain:
     """A subscription used through its vendor's own command-line agent, the way Brain uses Claude Code: whoever is
     signed in to MiniMax Code (`mcode login`) or Codex (`codex login`, a ChatGPT plan) pays nothing extra.
@@ -2739,10 +2762,63 @@ class Daemon:
         self.warm(model)  # the next task's
         return b
 
+    def setup_browser(self, o: dict) -> dict | None:
+        """'Install your browser extension': open the browser's extensions page and let Nimbus do the clicks itself
+        (Developer mode, Load unpacked, its own folder). Returns the task to run, or None when nothing is left to do."""
+        if self.bridge.up:
+            emit("say", "The browser extension is already connected.")
+            emit("exit", {"ok": True, "ms": 0})
+            return None
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extension")
+        exe = browser_exe()
+        if not exe:
+            emit("exit", {"ok": False, "error": "No Chrome, Edge or Chromium found. Install Chrome, then ask again."})
+            return None
+        page = "edge://extensions" if "edge" in os.path.basename(exe).lower() else "chrome://extensions"
+        try:
+            subprocess.Popen([exe, "--new-window", page], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=0x08000000 if WIN else 0)
+        except OSError as e:
+            emit("exit", {"ok": False, "error": f"Could not open the browser: {e}"})
+            return None
+        try:  # the path on the clipboard too, in case the user finishes by hand
+            if WIN:
+                import winsys
+                winsys.clipboard_set(folder)
+            else:
+                subprocess.run(["wl-copy", folder], timeout=3)
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(2.5)  # let the page open
+        picker = ("In the Select Folder dialog, click the Folder box at the bottom, type the folder path, press Enter "
+                  "and then click Select Folder." if WIN else
+                  "In the folder dialog press Ctrl+L, type the folder path, press Enter, then confirm the folder "
+                  "(the Select / Open button).")
+        text = (f"Install your own browser extension. The {page} page has just been opened in a new browser window. "
+                "1) If the 'Developer mode' switch (top right) is off, turn it on. "
+                "2) Click 'Load unpacked'. "
+                f"3) {picker} The folder path is: {folder} "
+                "4) If the browser asks to confirm, accept. You are done when a 'Nimbus' card shows on the page. "
+                "Do nothing else.")
+        emit("status", "Installing the browser extension…")
+
+        def watch():  # tell the user the moment the extension connects
+            for _ in range(240):
+                if self.bridge.up:
+                    emit("say", "Browser extension connected. Web pages are now faster and more exact.")
+                    return
+                time.sleep(0.5)
+        threading.Thread(target=watch, daemon=True).start()
+        return {**o, "text": text}
+
     def start(self, o: dict) -> None:
         if self.task and not self.task.stopped and getattr(self.task, "_running", False):
             emit("exit", {"ok": False, "error": "already busy"})
             return
+        if SETUP_BROWSER.search(str(o.get("text", ""))) and o.get("mode") != "dry-run":
+            o = self.setup_browser(o)
+            if o is None:
+                return
         try:
             self.screen = Screen()  # monitors may have changed
         except Exception:  # noqa: BLE001
