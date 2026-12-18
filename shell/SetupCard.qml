@@ -1,0 +1,123 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+
+// First-run checklist: a brain to think with, voice, and the browser extension. Each step that is not done has a
+// button that does it (Nimbus installs its own extension with its own hands). Shared by the Linux and Windows bars.
+Rectangle {
+    id: card
+    required property var ui
+    readonly property var st: ui.setup || ({})
+    readonly property bool aiOk: st.ai === true
+    readonly property bool voiceOk: ui.voiceReady === true
+    readonly property bool browserOk: st.browser === true || ui.bridgeUp === true
+    readonly property bool allDone: aiOk && voiceOk && browserOk
+    readonly property bool wanted: ui.setup !== null && !ui.setupHidden && !later && !(allDone && !justFinished)
+    property bool justFinished: false
+    // Celebrate only a finish the user watched; "all set" also hides the card for good.
+    onAllDoneChanged: if (allDone && visible) { justFinished = true; finishTimer.restart() }
+    property bool later: false   // "Later": hidden until Nimbus starts again
+    Timer { id: finishTimer; interval: 2600; onTriggered: { card.justFinished = false; card.ui.setupHidden = true; card.ui.saveSettings() } }
+
+    Layout.fillWidth: true
+    implicitHeight: body.implicitHeight + 36
+    visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings
+    radius: 24
+    gradient: Gradient {
+        GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
+        GradientStop { position: 1; color: "#171928" }
+    }
+    border.color: Qt.alpha(card.ui.cyan, 0.28)
+    onVisibleChanged: if (visible) arrive.restart()
+    NumberAnimation { id: arrive; target: card; property: "opacity"; from: 0; to: 1; duration: 160 }
+
+    readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
+
+    component Step: RowLayout {
+        id: step
+        required property string symbol
+        required property string title
+        required property string detail
+        required property bool done
+        default property alias buttons: actions.data
+        spacing: 12
+        Layout.fillWidth: true
+        Rectangle {
+            implicitWidth: 36; implicitHeight: 36; radius: 12
+            color: step.done ? Qt.alpha(card.ui.cyan, 0.16) : Qt.rgba(1, 1, 1, 0.06)
+            Text {
+                anchors.centerIn: parent
+                font.family: card.icons ? "Material Symbols Rounded" : card.ui.sans
+                font.pixelSize: 20
+                color: step.done ? card.ui.cyan : card.ui.ink
+                text: card.icons ? (step.done ? "check" : step.symbol) : (step.done ? "✓" : "•")
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true; spacing: 2
+            Text { text: step.title; font.family: card.ui.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: card.ui.ink }
+            Text {
+                Layout.fillWidth: true; wrapMode: Text.Wrap; text: step.detail
+                font.family: card.ui.sans; font.pixelSize: 13; color: card.ui.dim
+            }
+        }
+        RowLayout { id: actions; spacing: 8; visible: !step.done }
+    }
+
+    ColumnLayout {
+        id: body
+        x: 20; y: 18; width: parent.width - 40; spacing: 14
+        RowLayout {
+            Layout.fillWidth: true
+            Text {
+                Layout.fillWidth: true
+                text: card.allDone ? "You're all set" : "Finish setting up Nimbus"
+                font.family: card.ui.sans; font.pixelSize: 19; font.weight: Font.DemiBold; color: card.ui.ink
+            }
+            Text {
+                visible: !card.allDone
+                text: [card.aiOk, card.voiceOk, card.browserOk].filter(x => x).length + " of 3"
+                font.family: card.ui.sans; font.pixelSize: 13; color: card.ui.dim
+            }
+        }
+        Step {
+            symbol: "neurology"; title: "A brain"; done: card.aiOk
+            detail: card.aiOk ? "Thinking with " + card.ui.modelLabel() + "."
+                  : card.st.claude ? "Sign in with your Claude plan, or connect a model server."
+                  : "Connect your AI: a model server or a local one (Ollama, LM Studio)."
+            NimbusButton {
+                visible: card.st.claude === true
+                ui: card.ui; primary: true; accent: card.ui.cyan; implicitHeight: 34; text: "Sign in"
+                onClicked: { card.ui.toClient({ cmd: "signin" }); card.ui.status = "Sign in in the window that opened…" }
+            }
+            NimbusButton {
+                ui: card.ui; selected: true; accent: card.ui.ink; implicitHeight: 34; text: "Use a server"
+                onClicked: card.ui.showSettings = true
+            }
+        }
+        Step {
+            symbol: "mic"; title: "Voice"; done: card.voiceOk
+            detail: card.voiceOk ? "Just say “Nimbus, …”" : "Getting the speech model ready. Typing works already."
+        }
+        Step {
+            symbol: "language"; title: "Web pages"; done: card.browserOk
+            detail: card.browserOk ? "The browser extension is connected."
+                  : "Faster, exact work in Chrome or Edge. Nimbus installs its extension itself, just watch."
+            NimbusButton {
+                ui: card.ui; primary: true; accent: card.ui.cyan; implicitHeight: 34; text: "Set up for me"
+                enabled: card.aiOk
+                onClicked: card.ui.send("install your browser extension")
+            }
+        }
+        Text {
+            visible: !card.allDone
+            Layout.alignment: Qt.AlignRight
+            text: "Later"
+            font.family: card.ui.sans; font.pixelSize: 13; color: laterMa.containsMouse ? card.ui.ink : card.ui.dim
+            MouseArea {
+                id: laterMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: card.later = true
+            }
+        }
+    }
+}

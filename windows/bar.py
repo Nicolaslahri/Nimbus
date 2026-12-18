@@ -223,14 +223,12 @@ class Bridge(QObject):
 # ---------------------------------------------------------------- ResultCard
 
 def build_qml(dest: Path) -> Path:
-    """windows/bar.qml plus shell/ResultCard.qml side by side in `dest`. The card is the Linux file with its
-    `import Quickshell` line removed (Quickshell does not exist on Windows and the card uses nothing from it), so
-    there is still only one copy to maintain."""
+    """Place the Windows host and shared Qt Quick controls in one component directory."""
     dest.mkdir(parents=True, exist_ok=True)
-    (dest / "bar.qml").write_text((HERE / "bar.qml").read_text(encoding="utf-8"), encoding="utf-8")
-    card = (ROOT / "shell" / "ResultCard.qml").read_text(encoding="utf-8")
-    card = "\n".join(l for l in card.splitlines() if l.strip() != "import Quickshell")
-    (dest / "ResultCard.qml").write_text(card + "\n", encoding="utf-8")
+    (dest / "bar.qml").write_bytes((HERE / "bar.qml").read_bytes())
+    for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
+                 "PermissionPrompt.qml", "ResultCard.qml", "TaskTray.qml", "SetupCard.qml"):
+        (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
     return dest / "bar.qml"
 
 

@@ -1,0 +1,64 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+Button {
+    id: control
+    required property var ui
+    property string symbol
+    property string fallback
+    property string hint
+    property bool selected: false
+    property bool primary: false
+    property color accent: ui.cyan
+    property int iconSize: 18
+    property bool symbols: Qt.fontFamilies().includes("Material Symbols Rounded")
+    hoverEnabled: true
+    implicitWidth: Math.max(32, contentItem.implicitWidth + 20)
+    implicitHeight: 32
+    padding: 6
+    Accessible.name: hint || text
+    ToolTip.visible: hovered && hint !== "" && !down
+    ToolTip.delay: 550
+    ToolTip.text: hint
+    scale: down ? 0.96 : 1
+    Behavior on scale { NumberAnimation { duration: 90 } }
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    background: Rectangle {
+        radius: control.primary ? height / 2 : 10
+        color: control.primary ? (control.hovered ? Qt.lighter(control.accent, 1.1) : control.accent)
+             : control.selected ? Qt.alpha(control.accent, control.hovered ? 0.22 : 0.13)
+             : control.hovered ? "#19ffffff" : "transparent"
+        border.color: control.visualFocus ? control.ui.ink : "transparent"
+        Behavior on color { ColorAnimation { duration: 120 } }
+    }
+    contentItem: Item {
+        implicitWidth: row.implicitWidth
+        RowLayout {
+            id: row
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width)
+            spacing: 6
+            readonly property color ink: control.primary ? "#121929" : control.selected ? control.accent
+                                      : control.hovered || control.text ? control.ui.ink : control.ui.dim
+            Text {
+                visible: text !== ""
+                text: control.symbols ? control.symbol : control.fallback
+                font.family: control.symbols ? "Material Symbols Rounded" : control.ui.sans
+                font.pixelSize: control.iconSize
+                color: row.ink
+            }
+            Text {
+                visible: text !== ""
+                text: control.text
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                font.family: control.ui.sans
+                font.pixelSize: 13
+                font.weight: Font.Medium
+                color: row.ink
+            }
+        }
+    }
+}

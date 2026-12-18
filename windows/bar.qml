@@ -1,10 +1,10 @@
 // Nimbus bar for Windows: a simplified version of shell/shell.qml in plain QtQuick (no Quickshell).
 // Hosted by windows/bar.py, which provides `bridge` (talks to nimbusd.py and voice/listen.py) and builds
 // ResultCard.qml next to this file from ../shell/ResultCard.qml, so there is one copy of the cards.
-// No on-screen drawing or flying pointer here yet: those events are ignored.
+// A separate overlay window draws annotations and the cursor guide.
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Effects
+
 
 Item {
     id: root
@@ -15,10 +15,35 @@ Item {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
     property bool askDeletes: false
+    property var setup: null
+    property bool setupHidden: false
+    property bool bridgeUp: false
     // [id, icon, name]; the daemon sends the full list when it starts
     property var models: [["claude-sonnet-5-5", "", "Sonnet 5.5"], ["claude-opus-5-5", "", "Opus 5.5"], ["claude-haiku-5-5", "", "Haiku 5.5"]]
     property bool expanded: false
     property bool showSettings: false
+    property int page: 0
+    readonly property var input: composer.field
+    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
+    onShowSettingsChanged: if (!showSettings) foldTimer.restart()
+    onAskConsentChanged: if (askConsent) {
+        showSettings = false
+    }
+    onListeningChanged: if (listening) showSettings = false
+    function chooseModel(id) {
+        model = id
+        saveSettings()
+        toClient({ cmd: "model", model: id })
+    }
+    function modelLabel() {
+        const m = models.find(m => m[0] === model)
+        return m ? m[2] : model
+    }
+    function setAlwaysOn(on) {
+        alwaysOn = on
+        toVoice(on ? "auto on" : "auto off")
+        saveSettings()
+    }
     property string connectMsg: ""
 
     // ---- live state
@@ -43,14 +68,14 @@ Item {
 
     // ---- look (same palette as the Linux bar); ResultCard reads these through `ui`
     readonly property string sans: "Segoe UI"
-    readonly property color glass: Qt.rgba(0.06, 0.08, 0.14, 0.86)
-    readonly property color glassHi: Qt.rgba(0.08, 0.10, 0.17, 0.94)
-    readonly property color hairline: Qt.rgba(1, 1, 1, 0.09)
-    readonly property color cyan: "#5fe3ff"
-    readonly property color violet: "#a78bfa"
-    readonly property color ink: "#eef3ff"
-    readonly property color dim: "#93a0bd"
-    readonly property color danger: "#ff6b81"
+    readonly property color glass: "#f51b1d30"
+    readonly property color glassHi: "#1b1d30"
+    readonly property color hairline: "#24ffffff"
+    readonly property color cyan: "#83e4fa"
+    readonly property color violet: "#bdaaff"
+    readonly property color ink: "#f5f5ff"
+    readonly property color dim: "#b0b4ce"
+    readonly property color danger: "#ff899c"
 
     ListModel { id: steps }   // {cid, label, st: queued|running|ok|fail|skip, detail}
 
@@ -73,11 +98,12 @@ Item {
             // Settings saved before always-listening became the default (no "v") start with it on once.
             root.alwaysOn = s.v >= 2 ? s.alwaysOn === true : true
             root.askDeletes = s.askDeletes === true
+            root.setupHidden = s.setupHidden === true
         } catch (e) {}
     }
     function saveSettings() {
         bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, driveConsent: root.driveConsent, model: root.model,
-                                            alwaysOn: root.alwaysOn, askDeletes: root.askDeletes }))
+                                            alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, setupHidden: root.setupHidden }))
     }
 
     function toClient(o) { bridge.send(JSON.stringify(o)) }
@@ -89,6 +115,7 @@ Item {
     }
 
     function pressEsc() {
+        if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
             if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
             return
@@ -175,19 +202,23 @@ Item {
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
         } else if (o.ev === "debug") {
+            root.showSettings = false
             root.expanded = true
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
-            if (d.ok) srvInput.text = ""
         } else if (o.ev === "models") {
             if (d.models && d.models.length) root.models = d.models
+        } else if (o.ev === "setup") {
+            root.setup = d
+        } else if (o.ev === "bridge") {
+            if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ready") {
             if (d && d.models && d.models.length) root.models = d.models
+            if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
-            Qt.callLater(() => confirmCard.forceActiveFocus())
         } else if (o.ev === "exit") {
             if (!d.ok && d.error) root.errorText = d.error
             root.finishRun(d.ok ? "Done" + (d.ms ? " · " + (d.ms / 1000).toFixed(1) + " s" : "") : "")
@@ -223,7 +254,7 @@ Item {
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
-        if (o.error) root.errorText = o.error
+        if (o.error) { root.transcribing = false; root.listening = false; root.errorText = o.error }
         if (o.final !== undefined) {
             root.transcribing = false
             const t = o.final.trim()
@@ -236,6 +267,7 @@ Item {
     // Tap to start, tap again to send.
     function talkDown() {
         root.expanded = true
+        if (root.transcribing) return
         if (root.listening) { toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"; return }
         if (root.busy) return
         if (!root.voiceReady) { root.status = "Loading speech model…"; return }
@@ -245,17 +277,20 @@ Item {
     }
 
     Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…") root.status = "" }
-    Timer { id: cardFade; interval: 14000; onTriggered: root.card = null }
-    Timer { id: trayFade; interval: 4500; onTriggered: if (!root.busy && !root.confirm) root.trayShown = false }
+    Timer {
+        id: cardFade; interval: 14000
+        onTriggered: if (resultCard.hovered) restart(); else root.card = null
+    }
+    Timer { id: trayFade; interval: 4500; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) root.trayShown = false }
     Timer { id: foldTimer; interval: 9000
-        onTriggered: if (!root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+        onTriggered: if (!root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: {
-        if (busy) { trayShown = true; trayFade.stop(); foldTimer.stop() }
+        if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() }
         else { trayFade.restart(); foldTimer.restart(); if (expanded) Qt.callLater(() => input.forceActiveFocus()) }
     }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) trayFade.restart() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; trayFade.restart() }
-    onExpandedChanged: if (expanded && !busy) foldTimer.restart()
+    onExpandedChanged: { if (!expanded) showSettings = false; else if (!busy) foldTimer.restart() }
 
     // The window is a fixed size and click-through everywhere except these rectangles (see bar.py setMask).
     Timer {
@@ -264,7 +299,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, consentCard, confirmCard, cardSlot, bubble, settingsCard, barRow]) {
+            for (const it of [orbOnly, permission, cardSlot, bubble, settingsCard, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -275,40 +310,6 @@ Item {
     }
 
     // ---------------------------------------------------------------- pieces
-    component Pill: Rectangle {
-        id: pill
-        property string label: ""
-        property string hint: ""
-        property bool primary: false
-        property bool active: false
-        signal clicked()
-        implicitWidth: pl.implicitWidth + 24; implicitHeight: 30; radius: 15
-        color: primary ? root.cyan : active ? Qt.rgba(0.37, 0.89, 1, 0.16) : Qt.rgba(1, 1, 1, pma.containsMouse ? 0.10 : 0.06)
-        border.color: active ? Qt.alpha(root.cyan, 0.6) : root.hairline; border.width: 1
-        Text {
-            id: pl; anchors.centerIn: parent
-            text: pill.label + (pill.hint ? "  " + pill.hint : "")
-            font.family: root.sans; font.pixelSize: 13; font.weight: Font.DemiBold
-            color: pill.primary ? "#06212b" : root.ink
-        }
-        MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.clicked() }
-    }
-
-    component GlassCard: Rectangle {
-        id: gcard
-        property string title: ""
-        default property alias content: col.data
-        Layout.fillWidth: true
-        implicitHeight: col.implicitHeight + 28
-        radius: 18; color: root.glassHi; border.color: root.hairline; border.width: 1
-        ColumnLayout {
-            id: col
-            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
-            spacing: 10
-            Text { text: gcard.title; font.family: root.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: root.ink }
-        }
-    }
-
     // The orb: Nimbus's face in a circle; a cyan ring swells with your voice, a violet arc spins while she works.
     component Orb: Item {
         id: co
@@ -334,10 +335,22 @@ Item {
                     NumberAnimation { from: 0.025; to: 0; duration: 1800; easing.type: Easing.InOutSine } } }
             Rectangle { anchors.fill: parent; radius: width / 2; color: "#0b1020"
                 border.color: root.listening ? root.cyan : Qt.rgba(1, 1, 1, 0.18); border.width: 1 }
-            Image { id: av; anchors.fill: parent; source: bridge.avatarUrl; fillMode: Image.PreserveAspectCrop
-                smooth: true; mipmap: true; sourceSize: Qt.size(256, 256); visible: false; layer.enabled: true }
-            Rectangle { id: msk; anchors.fill: parent; radius: width / 2; visible: false; layer.enabled: true }
-            MultiEffect { anchors.fill: parent; source: av; maskEnabled: true; maskSource: msk; visible: av.status === Image.Ready }
+            // Clip once at high resolution, including on Qt's software renderer.
+            Canvas {
+                anchors.centerIn: parent
+                width: 128; height: 128; scale: co.size / 128
+                Component.onCompleted: loadImage(bridge.avatarUrl)
+                onImageLoaded: requestPaint()
+                onPaint: {
+                    if (!isImageLoaded(bridge.avatarUrl)) return
+                    const c = getContext("2d")
+                    c.reset()
+                    c.beginPath()
+                    c.arc(64, 64, 64, 0, Math.PI * 2)
+                    c.clip()
+                    c.drawImage(bridge.avatarUrl, 0, 0, 128, 128)
+                }
+            }
         }
         // working: a violet arc around the face
         Rectangle {
@@ -378,68 +391,17 @@ Item {
         width: 640
         spacing: 10
 
-        // ---- drive consent
-        GlassCard {
-            id: consentCard
-            visible: root.askConsent && root.expanded
-            title: "Let Nimbus drive?"
-            focus: visible
-            Keys.onReturnPressed: yes()
-            Keys.onEscapePressed: no()
-            function yes() {
-                root.driveConsent = true; root.mode = "drive"; root.askConsent = false; root.saveSettings()
-                if (root.pendingText) { const t = root.pendingText; root.pendingText = ""; root.send(t) }
-            }
-            function no() { root.askConsent = false; root.pendingText = "" }
-            Text {
-                Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.2
-                font.family: root.sans; font.pixelSize: 13; color: root.dim
-                text: "Nimbus moves your mouse, clicks, scrolls and types in any app, and sends screenshots to the model you picked.\nEsc twice stops it."
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight; spacing: 8
-                Pill { label: "Not now"; onClicked: consentCard.no() }
-                Pill { label: "Allow"; primary: true; onClicked: consentCard.yes() }
-            }
+        PermissionPrompt {
+            id: permission
+            ui: root
         }
 
-        // ---- confirmation (deleting something); denied on its own when the countdown runs out
-        GlassCard {
-            id: confirmCard
-            visible: root.confirm !== null && root.expanded
-            title: "Allow this?"
-            focus: visible
-            property real remain: 1
-            Keys.onReturnPressed: root.answer(true)
-            Keys.onPressed: ev => { if (ev.key === Qt.Key_N || ev.key === Qt.Key_Backspace) { root.answer(false); ev.accepted = true } }
-            Timer {
-                running: confirmCard.visible; interval: 100; repeat: true
-                onTriggered: {
-                    if (!root.confirm) return
-                    confirmCard.remain = Math.max(0, 1 - (Date.now() - root.confirm.t0) / (root.confirm.countdown * 1000))
-                    if (confirmCard.remain <= 0) root.answer(false)
-                }
-            }
-            Text {
-                Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: root.confirm ? root.confirm.summary : ""
-                font.family: root.sans; font.pixelSize: 15; color: root.ink
-            }
-            RowLayout {
-                Layout.fillWidth: true; spacing: 8
-                Rectangle {
-                    Layout.fillWidth: true; height: 3; radius: 2; color: root.hairline
-                    Rectangle { width: parent.width * confirmCard.remain; height: parent.height; radius: 2; color: root.cyan }
-                }
-                Pill { label: "Deny"; hint: "N"; onClicked: root.answer(false) }
-                Pill { label: "Allow"; hint: "↵"; primary: true; onClicked: root.answer(true) }
-            }
-        }
+        SetupCard { ui: root }
 
         // ---- result card (weather, timer, now playing, maths ...), the same ResultCard.qml as the Linux bar
         Item {
             id: cardSlot
-            visible: root.expanded && root.card !== null
+            visible: root.expanded && root.showResults && root.card !== null
             Layout.fillWidth: true
             implicitHeight: resultCard.implicitHeight
             ResultCard {
@@ -451,148 +413,19 @@ Item {
             }
         }
 
-        // ---- steps, what was heard, the reply
-        Rectangle {
+        TaskTray {
             id: bubble
-            readonly property bool has: root.partial !== "" || steps.count > 0 || root.sayText !== "" || root.errorText !== "" || root.status !== ""
-            visible: root.expanded && root.trayShown && has && !root.confirm
-            Layout.fillWidth: true
-            implicitHeight: bcol.implicitHeight + 28
-            radius: 20; color: root.glass; border.color: root.hairline; border.width: 1
-            ColumnLayout {
-                id: bcol
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
-                spacing: 8
-                Text {
-                    visible: root.partial !== ""
-                    Layout.fillWidth: true; wrapMode: Text.Wrap; elide: Text.ElideRight; maximumLineCount: 3
-                    text: "“" + root.partial + "”"
-                    font.family: root.sans; font.pixelSize: 13; font.italic: true; color: root.dim
-                }
-                Flow {
-                    visible: steps.count > 0
-                    Layout.fillWidth: true; spacing: 6
-                    Repeater {
-                        model: steps
-                        delegate: Rectangle {
-                            required property string label
-                            required property string st
-                            required property string detail
-                            height: 26; radius: 13; width: chipRow.implicitWidth + 20
-                            color: st === "fail" ? Qt.alpha(root.danger, 0.14) : Qt.rgba(1, 1, 1, 0.06)
-                            border.width: 1
-                            border.color: st === "running" ? Qt.alpha(root.violet, 0.6) : st === "fail" ? Qt.alpha(root.danger, 0.6) : root.hairline
-                            Row {
-                                id: chipRow
-                                anchors.centerIn: parent; spacing: 6
-                                Text {
-                                    text: st === "ok" ? "✓" : st === "fail" ? "✕" : st === "running" ? "●" : "·"
-                                    font.pixelSize: 12; font.weight: Font.Bold
-                                    color: st === "fail" ? root.danger : st === "ok" ? root.cyan : st === "running" ? root.violet : root.dim
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    SequentialAnimation on opacity { running: st === "running"; loops: Animation.Infinite
-                                        NumberAnimation { from: 1; to: 0.35; duration: 500 } NumberAnimation { from: 0.35; to: 1; duration: 500 } }
-                                }
-                                Text {
-                                    text: label; width: Math.min(implicitWidth, 420); elide: Text.ElideRight
-                                    font.family: root.sans; font.pixelSize: 13; color: root.ink
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                            }
-                        }
-                    }
-                }
-                Text {
-                    visible: root.sayText !== ""
-                    Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.2
-                    text: root.sayText
-                    font.family: root.sans; font.pixelSize: 15; color: root.ink
-                }
-                Text {
-                    visible: root.errorText !== ""
-                    Layout.fillWidth: true; wrapMode: Text.Wrap
-                    text: root.errorText
-                    font.family: root.sans; font.pixelSize: 13; color: root.danger
-                }
-                Text {
-                    visible: root.status !== "" && root.sayText === ""
-                    Layout.fillWidth: true; elide: Text.ElideRight
-                    text: root.status
-                    font.family: root.sans; font.pixelSize: 12; color: root.dim
-                }
-            }
+            ui: root
+            entries: steps
+            includeStatus: true
         }
 
-        // ---- settings: mode, model, always-on voice, ask before deleting
-        GlassCard {
+        AssistantPanel {
             id: settingsCard
-            visible: root.expanded && root.showSettings
-            title: "Settings"
-            RowLayout {
-                spacing: 8
-                Text { text: "Mode"; Layout.preferredWidth: 90; font.family: root.sans; font.pixelSize: 13; color: root.dim }
-                Pill { label: "Dry run"; active: root.mode === "dry-run"; onClicked: root.setMode("dry-run") }
-                Pill { label: "Drive"; active: root.mode === "drive"; onClicked: root.setMode("drive") }
-            }
-            RowLayout {
-                spacing: 8
-                Text { text: "Model"; Layout.preferredWidth: 90; font.family: root.sans; font.pixelSize: 13; color: root.dim }
-                Flow {
-                    Layout.fillWidth: true; spacing: 6
-                    Repeater {
-                        model: root.models
-                        delegate: Pill {
-                            required property var modelData
-                            label: modelData[2]; active: root.model === modelData[0]
-                            onClicked: { root.model = modelData[0]; root.saveSettings(); root.toClient({ cmd: "model", model: modelData[0] }) }
-                        }
-                    }
-                }
-            }
-            RowLayout {
-                spacing: 8
-                Text { text: "Voice"; Layout.preferredWidth: 90; font.family: root.sans; font.pixelSize: 13; color: root.dim }
-                Pill { label: "Always listening"; active: root.alwaysOn
-                    onClicked: { root.alwaysOn = !root.alwaysOn; root.toVoice(root.alwaysOn ? "auto on" : "auto off"); root.saveSettings() } }
-                Pill { label: "Ask before deleting"; active: root.askDeletes
-                    onClicked: { root.askDeletes = !root.askDeletes; root.saveSettings() } }
-            }
-            RowLayout {
-                spacing: 8
-                Text { text: "Server"; Layout.preferredWidth: 90; font.family: root.sans; font.pixelSize: 13; color: root.dim }
-                Rectangle {
-                    Layout.fillWidth: true; implicitHeight: 30; radius: 10
-                    color: Qt.rgba(1, 1, 1, 0.06); border.width: 1
-                    border.color: srvInput.activeFocus ? Qt.alpha(root.cyan, 0.6) : root.hairline
-                    TextInput {
-                        id: srvInput
-                        anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
-                        verticalAlignment: TextInput.AlignVCenter; clip: true
-                        font.family: root.sans; font.pixelSize: 13; color: root.ink; selectionColor: root.cyan
-                        onAccepted: srvAdd.clicked()
-                    }
-                    Text {
-                        anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
-                        visible: srvInput.text === "" && !srvInput.activeFocus
-                        text: "Home server or model server address (then its key, if it has one)"
-                        font.family: root.sans; font.pixelSize: 12; color: root.dim
-                    }
-                }
-                Pill {
-                    id: srvAdd; label: "Add"; primary: true
-                    onClicked: if (srvInput.text.trim() !== "") { root.connectMsg = "Checking…"; root.toClient({ cmd: "connect", text: srvInput.text }) }
-                }
-            }
-            Text {
-                visible: root.connectMsg !== ""; Layout.leftMargin: 98
-                text: root.connectMsg; font.family: root.sans; font.pixelSize: 12; color: root.dim
-            }
-            RowLayout {
-                spacing: 8
-                Text { text: "Help"; Layout.preferredWidth: 90; font.family: root.sans; font.pixelSize: 13; color: root.dim }
-                Pill { label: "Save debug report"; onClicked: root.toClient({ cmd: "debug" }) }
-                Pill { label: "Quit Nimbus"; onClicked: bridge.quit() }
-            }
+            ui: root
+            field: composer.field
+            windows: true
+            onQuitRequested: bridge.quit()
         }
 
         // ---- collapsed: just the orb
@@ -604,58 +437,13 @@ Item {
             Orb { id: lone }
         }
 
-        // ---- expanded: orb, input, mic, settings, stop
-        Rectangle {
-            id: barRow
+        CommandBar {
+            id: composer
+            objectName: "composer"
+            ui: root
             visible: root.expanded
             Layout.fillWidth: true
-            implicitHeight: 64
-            radius: 32; color: root.glassHi
-            border.width: 1
-            border.color: root.listening ? Qt.alpha(root.cyan, 0.65) : root.busy ? Qt.alpha(root.violet, 0.45) : root.hairline
-            RowLayout {
-                anchors { fill: parent; leftMargin: 8; rightMargin: 14 }
-                spacing: 10
-                Orb { size: 44 }
-                Item {
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    TextInput {
-                        id: input
-                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
-                        clip: true
-                        enabled: !root.busy
-                        font.family: root.sans; font.pixelSize: 16; color: root.ink
-                        selectionColor: root.cyan; selectedTextColor: "#06212b"
-                        onAccepted: root.send(text)
-                        Keys.onEscapePressed: root.pressEsc()
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: input.text === "" && (!input.activeFocus || root.busy)
-                        text: root.busy ? "Working…" : root.listening ? "Listening…" : "Ask Nimbus"
-                        font.family: root.sans; font.pixelSize: 16; color: root.dim
-                    }
-                }
-                Pill {
-                    visible: root.busy; label: "Stop"; hint: "Esc Esc"
-                    onClicked: root.stop()
-                }
-                Pill {
-                    visible: !root.busy; label: root.listening ? "Send" : "Talk"; primary: root.listening
-                    onClicked: root.talkDown()
-                }
-                // which model answers, right on the bar (the full list is in settings)
-                Pill {
-                    visible: !root.busy
-                    label: {
-                        for (const m of root.models) if (m[0] === root.model) return "● " + m[2] + "  ▾"
-                        return "Model  ▾"
-                    }
-                    active: root.showSettings
-                    onClicked: root.showSettings = !root.showSettings
-                }
-                Pill { label: "⚙"; active: root.showSettings; onClicked: root.showSettings = !root.showSettings }
-            }
+            Orb { x: 11; y: 6; size: 44 }
         }
     }
 

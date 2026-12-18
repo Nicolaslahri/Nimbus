@@ -1256,6 +1256,37 @@ def find_cli(tool: str) -> str | None:
     return None
 
 
+def claude_signed_in() -> bool:
+    """Claude Code keeps its login in ~/.claude/.credentials.json (an API key in the environment also works)."""
+    return bool(os.environ.get("ANTHROPIC_API_KEY")) or \
+        os.path.isfile(os.path.join(os.path.expanduser("~"), ".claude", ".credentials.json"))
+
+
+def setup_state(cfg: dict, bridge_up: bool) -> dict:
+    """What the first-run checklist shows: is there a brain to use, and is the browser extension connected."""
+    import shutil
+    has_claude = bool(shutil.which("claude"))
+    others = [m for m in model_list(cfg) if m[0] not in {c[0] for c in CLAUDE_MODELS}]
+    return {"ai": (has_claude and claude_signed_in()) or bool(others), "claude": has_claude,
+            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up}
+
+
+def open_signin() -> str:
+    """Open a terminal window running `claude`, whose first start signs in with the user's Claude plan."""
+    import shutil
+    if WIN:
+        subprocess.Popen(["cmd.exe", "/k", "echo Sign in to Claude in the browser window that opens, then close this window. & claude"],
+                         creationflags=0x00000010)  # CREATE_NEW_CONSOLE
+        return "ok"
+    for term, args in (("foot", []), ("kitty", []), ("alacritty", ["-e"]), ("wezterm", ["start", "--"]),
+                       ("ghostty", ["-e"]), ("konsole", ["-e"]), ("gnome-terminal", ["--"]), ("xterm", ["-e"])):
+        if shutil.which(term):
+            subprocess.Popen([term, *args, "claude"], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return "ok"
+    return "No terminal found: run  claude  in a terminal once to sign in."
+
+
 SETUP_BROWSER = re.compile(r"\b(install|set ?up|add|connect|load)\b.{0,25}\b(browser|chrome|edge|chromium)?\s*extension\b|"
                            r"\b(set ?up|connect)\b.{0,12}\b(the |my |your )?(browser|chrome|edge)\b", re.I)
 
@@ -2909,7 +2940,8 @@ class Daemon:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
         quick.TIMERS.emit = emit
-        emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg)})
+        emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
+                               "setup": setup_state(self.cfg, self.bridge.up)})
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
@@ -2953,14 +2985,31 @@ class Daemon:
             elif cmd == "model":
                 self.model = o.get("model") or self.model
                 self.warm(self.model)
+            elif cmd == "setup":  # first-run checklist: current state
+                emit("setup", setup_state(self.cfg, self.bridge.up))
+            elif cmd == "signin":  # first-run checklist: open Claude's sign-in, report when it is done
+                def signin():
+                    r = open_signin()
+                    if r != "ok":
+                        emit("say", r)
+                        return
+                    for _ in range(600):  # up to 10 minutes
+                        time.sleep(1)
+                        if claude_signed_in():
+                            emit("models", {"models": model_list(self.cfg), "model": self.model})
+                            emit("setup", setup_state(self.cfg, self.bridge.up))
+                            return
+                threading.Thread(target=signin, daemon=True).start()
             elif cmd == "connect":  # settings: a server address (and key) to add
                 def go(o=o):
                     r = connect(self.cfg, str(o.get("text", "")))
                     emit("connected", r)
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go, daemon=True).start()
             elif cmd == "status":
-                emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg)})
+                emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
+                               "setup": setup_state(self.cfg, self.bridge.up)})
             elif cmd == "quit":
                 break
         if self.task:

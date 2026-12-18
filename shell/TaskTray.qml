@@ -1,0 +1,99 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+
+Rectangle {
+    id: tray
+    required property var ui
+    required property ListModel entries
+    property bool includeStatus: false
+    readonly property bool failed: ui.errorText !== ""
+    readonly property string message: failed ? ui.errorText : ui.sayText
+    readonly property bool receipt: message === "Copied" || message === "Cancelled"
+    readonly property bool showSteps: !ui.card && entries.count > 0
+    readonly property bool showMessage: message !== "" && (!ui.card || failed || receipt)
+    readonly property bool showStatus: includeStatus && !ui.busy && !ui.card && !showMessage && ui.status !== ""
+    readonly property bool hovered: hover.hovered
+    HoverHandler { id: hover }
+    visible: ui.expanded && ui.showResults && ui.trayShown && !ui.listening && !ui.transcribing
+             && (showSteps || showMessage || showStatus)
+    Layout.fillWidth: true
+    implicitHeight: body.implicitHeight + 28
+    radius: 20
+    color: ui.glassHi
+    border.color: failed ? Qt.alpha(ui.danger, 0.5) : ui.hairline
+    onVisibleChanged: if (visible) enter.restart()
+    NumberAnimation { id: enter; target: tray; property: "opacity"; from: 0; to: 1; duration: 170 }
+    ColumnLayout {
+        id: body
+        x: 16; y: 14; width: parent.width - 32; spacing: 10
+        RowLayout {
+            Layout.fillWidth: true; spacing: 9
+            Rectangle {
+                implicitWidth: 8; implicitHeight: 8; radius: 4
+                color: tray.failed ? tray.ui.danger : tray.ui.busy ? tray.ui.violet : tray.ui.cyan
+                SequentialAnimation on scale {
+                    running: tray.visible && tray.ui.busy; loops: Animation.Infinite
+                    NumberAnimation { from: 0.8; to: 1.2; duration: 480 }
+                    NumberAnimation { to: 0.8; duration: 480 }
+                }
+            }
+            Text {
+                Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                text: tray.failed ? "Something went wrong" : tray.receipt ? tray.message :
+                      tray.ui.busy ? "In progress" : tray.showStatus ? tray.ui.status : "Nimbus"
+                color: tray.failed ? tray.ui.danger : tray.ui.ink
+                font.family: tray.ui.sans; font.pixelSize: 14; font.weight: Font.DemiBold
+            }
+            NimbusButton {
+                ui: tray.ui; symbol: "close"; fallback: "×"; hint: "Dismiss activity"
+                implicitHeight: 26; implicitWidth: 28
+                onClicked: tray.ui.trayShown = false
+            }
+        }
+        Repeater {
+            model: tray.showSteps ? tray.entries : null
+            delegate: RowLayout {
+                id: step
+                required property int index
+                required property string label
+                required property string detail
+                required property string st
+                visible: index >= tray.entries.count - 4
+                Layout.fillWidth: true; spacing: 10
+                NumberAnimation on opacity { from: 0; to: 1; duration: 180 }
+                Text {
+                    Layout.preferredWidth: 16; horizontalAlignment: Text.AlignHCenter
+                    text: step.st === "ok" ? "✓" : step.st === "fail" ? "×" : step.st === "running" ? "◌" : "–"
+                    color: step.st === "fail" ? tray.ui.danger : step.st === "running" ? tray.ui.violet : tray.ui.cyan
+                    font.pixelSize: 16; font.weight: Font.Bold
+                    RotationAnimation on rotation {
+                        running: step.visible && step.st === "running"
+                        from: 0; to: 360; duration: 900; loops: Animation.Infinite
+                    }
+                    onTextChanged: rotation = 0
+                }
+                Text {
+                    Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                    text: step.label + (step.detail ? "  ·  " + step.detail : "")
+                    font.family: tray.ui.sans; font.pixelSize: 13
+                    color: step.st === "running" ? tray.ui.ink : tray.ui.dim
+                }
+            }
+        }
+        Flickable {
+            visible: tray.showMessage && !tray.receipt
+            Layout.fillWidth: true; implicitHeight: Math.min(tray.ui.card ? 46 : 158, contentHeight)
+            clip: true; contentHeight: reply.implicitHeight; boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            Text {
+                id: reply
+                width: parent.width - 12; wrapMode: Text.Wrap
+                textFormat: tray.failed ? Text.PlainText : Text.MarkdownText
+                text: tray.message; color: tray.ui.ink; lineHeight: 1.2
+                font.family: tray.ui.sans; font.pixelSize: 15
+            }
+        }
+    }
+}

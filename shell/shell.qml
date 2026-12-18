@@ -27,6 +27,8 @@ ShellRoot {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
     property bool askDeletes: false
+    property var setup: null          // first-run checklist state from nimbusd ("setup" event)
+    property bool setupHidden: false
     // Where the orb sits (its centre, in screen points), set by dragging it; -1 = bottom middle. In the top half of
     // the screen the bar hangs from the top and opens downward.
     property string connectMsg: ""   // result of "Connect a server" in settings
@@ -97,6 +99,7 @@ ShellRoot {
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
                 root.askDeletes = s.askDeletes === true
+                root.setupHidden = s.setupHidden === true
                 if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
                 if (typeof s.orbCX === "number") root.orbCX = s.orbCX
                 if (typeof s.orbCY === "number") root.orbCY = s.orbCY
@@ -105,7 +108,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, dockPos: root.dockPos, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, setupHidden: root.setupHidden, dockPos: root.dockPos, orbCX: root.orbCX, orbCY: root.orbCY }))
     }
     Process { id: mkdir }
 
@@ -137,7 +140,7 @@ ShellRoot {
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
-        function settings(): void { root.expanded = true; root.showSettings = true }
+        function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
     }
 
     function toggle() {
@@ -146,6 +149,7 @@ ShellRoot {
     }
 
     function pressEsc() {
+        if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
             if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
             return
@@ -190,7 +194,7 @@ ShellRoot {
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
-        if (o.error) root.errorText = o.error
+        if (o.error) { root.transcribing = false; root.listening = false; root.errorText = o.error }
         if (o.final !== undefined) {
             root.transcribing = false
             const t = o.final.trim()
@@ -202,6 +206,7 @@ ShellRoot {
 
     function talkDown() {
         root.expanded = true
+        if (root.transcribing) return
         if (root.listening) { finishTalk(); return }
         if (root.busy) return
         if (!root.voiceReady) { root.status = "Loading speech model…"; return }
@@ -345,16 +350,19 @@ ShellRoot {
             if (d.clear) drawings.clear()
             else drawings.append({ did: d.id, json: JSON.stringify(d) })
         } else if (o.ev === "debug") {
+            root.showSettings = false
             root.expanded = true
             root.sayText = o.data.error ? "Debug report failed: " + o.data.error
                                       : "Debug report saved: " + o.data.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
-            if (d.ok) srvInput.text = ""
         } else if (o.ev === "models") {
             if (d.models && d.models.length) root.models = d.models
+        } else if (o.ev === "setup") {
+            root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
-            if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) root.models = o.data.models }
+            if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) root.models = o.data.models
+                                    if (d.setup) root.setup = d.setup }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "confirm") {
@@ -400,171 +408,20 @@ ShellRoot {
         // ---- drawings (text, arrows, circles, boxes) the agent puts over the screen
         Repeater {
             model: drawings
-            delegate: Item {
-                id: dw
-                required property var model
-                required property int index
-                readonly property var d: JSON.parse(model.json)
-                readonly property real ox: pointerWin.screen ? pointerWin.screen.x : 0
-                readonly property real oy: pointerWin.screen ? pointerWin.screen.y : 0
-                anchors.fill: parent
-                opacity: 0
-                Component.onCompleted: opacity = 1
-                Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-
-                // text: wraps to the screen's width, shrinks if it would still be too tall, and stays on screen
-                Rectangle {
-                    id: tbox
-                    visible: dw.d.shape === "text"
-                    readonly property real pad: dw.d.box ? (dw.d.size || 60) * 0.35 : 0
-                    readonly property real margin: 24
-                    readonly property real maxW: dw.width - 2 * margin - 2 * pad
-                    readonly property real maxH: dw.height - 2 * margin - pad
-                    width: txt.width + pad * 2; height: txt.height + pad
-                    radius: Math.min(height / 2, (dw.d.size || 60) * 0.6)
-                    x: dw.d.at ? Math.max(margin, Math.min(dw.width - width - margin, dw.d.at[0] - (dw.d.align === "left" ? 0 : width / 2))) : 0
-                    y: dw.d.at ? Math.max(margin, Math.min(dw.height - height - margin, dw.d.at[1] - height / 2)) : 0
-                    color: dw.d.box ? Qt.rgba(0, 0, 0, 0.72) : "transparent"
-                    scale: 0.85
-                    Component.onCompleted: scale = 1
-                    Behavior on scale { NumberAnimation { duration: 420; easing.type: Easing.OutBack } }
-                    TextMetrics { id: tm; font: txt.font; text: dw.d.text || "" }
-                    Text {
-                        id: txt
-                        anchors.centerIn: parent
-                        text: dw.d.text || ""
-                        width: Math.min(tm.advanceWidth + 4, tbox.maxW)
-                        height: Math.min(implicitHeight, tbox.maxH)
-                        wrapMode: Text.WordWrap
-                        horizontalAlignment: dw.d.align === "left" ? Text.AlignLeft : Text.AlignHCenter
-                        fontSizeMode: Text.VerticalFit
-                        minimumPixelSize: 14
-                        color: dw.d.color || "white"
-                        font.family: dw.d.font === "serif" ? "serif" : dw.d.font === "mono" ? "monospace" : root.sans
-                        font.pixelSize: Math.max(8, dw.d.size || 60)
-                        font.weight: Font.Black
-                        style: dw.d.box ? Text.Normal : Text.Outline
-                        styleColor: Qt.rgba(0, 0, 0, 0.85)
-                    }
-                }
-                // arrow / line / circle / box
-                Shape {
-                    visible: dw.d.shape !== "text"
-                    anchors.fill: parent
-                    layer.enabled: true; layer.samples: 4
-                    ShapePath {
-                        strokeColor: dw.d.color || "#ff4d4d"
-                        strokeWidth: dw.d.width || 6
-                        capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                        fillColor: dw.d.shape === "box" && dw.d.fill ? Qt.alpha(dw.d.color || "#ff4d4d", 0.22) : "transparent"
-                        PathSvg {
-                            path: {
-                                const d = dw.d, a = d.at || [0, 0]
-                                if (d.shape === "line" || d.shape === "arrow") {
-                                    let p = `M ${a[0]} ${a[1]} L ${d.to[0]} ${d.to[1]}`
-                                    if (d.shape === "arrow") {
-                                        const ang = Math.atan2(d.to[1] - a[1], d.to[0] - a[0]), L = 16 + (d.width || 6) * 3
-                                        for (const s of [-0.5, 0.5])
-                                            p += ` M ${d.to[0]} ${d.to[1]} L ${d.to[0] - L * Math.cos(ang + s)} ${d.to[1] - L * Math.sin(ang + s)}`
-                                    }
-                                    return p
-                                }
-                                if (d.shape === "circle") {
-                                    const r = d.r || 60
-                                    return `M ${a[0] - r} ${a[1]} A ${r} ${r} 0 1 0 ${a[0] + r} ${a[1]} A ${r} ${r} 0 1 0 ${a[0] - r} ${a[1]}`
-                                }
-                                if (d.shape === "box") {
-                                    const w = d.size2[0], h = d.size2[1]
-                                    return `M ${a[0]} ${a[1]} h ${w} v ${h} h ${-w} Z`
-                                }
-                                return ""
-                            }
-                        }
-                    }
-                }
-                // a label at the arrow's tail
-                Text {
-                    visible: (dw.d.shape === "arrow" || dw.d.shape === "line") && (dw.d.text || "") !== ""
-                    x: dw.d.at ? dw.d.at[0] - implicitWidth / 2 : 0
-                    y: dw.d.at ? dw.d.at[1] - implicitHeight - 6 : 0
-                    text: dw.d.text || ""; color: dw.d.color || "white"
-                    font.family: root.sans; font.pixelSize: 30; font.weight: Font.Bold
-                    style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.85)
-                }
-                Timer {
-                    running: (dw.d.seconds || 0) > 0
-                    interval: (dw.d.seconds || 30) * 1000
-                    onTriggered: root.removeDrawing(dw.d.id)
-                }
+            delegate: Annotation {
+                required property string json
+                d: JSON.parse(json)
+                family: root.sans
+                onExpired: root.removeDrawing(d.id)
             }
         }
 
-        Item {
-            id: companion
-            // The window's origin is the monitor's layout position.
+        CursorGuide {
+            ui: root
+            family: root.sans
+            shown: root.pointerShown
             x: root.px - (pointerWin.screen ? pointerWin.screen.x : 0)
             y: root.py - (pointerWin.screen ? pointerWin.screen.y : 0)
-            opacity: root.pointerShown ? 1 : 0
-            Behavior on x { NumberAnimation { duration: 460; easing.type: Easing.OutCubic } }
-            Behavior on y { NumberAnimation { duration: 460; easing.type: Easing.OutCubic } }
-            Behavior on opacity { NumberAnimation { duration: 220 } }
-
-            // Click ripple
-            Rectangle {
-                id: rip
-                property real s: 0
-                width: 64 * s; height: width; radius: width / 2
-                x: -width / 2; y: -height / 2
-                color: "transparent"
-                border.color: root.col("primary", "#9bd0cc"); border.width: 3
-                opacity: 1 - s
-                Connections { target: root; function onRippleChanged() { ripAnim.restart() } }
-                NumberAnimation on s { id: ripAnim; from: 0; to: 1; duration: 520; easing.type: Easing.OutCubic; running: false }
-            }
-            // Soft glow
-            Rectangle {
-                width: 46; height: 46; radius: 23
-                x: -23; y: -23
-                color: root.col("primary", "#9bd0cc")
-                opacity: 0.22
-                SequentialAnimation on scale {
-                    loops: Animation.Infinite; running: companion.opacity > 0
-                    NumberAnimation { from: 0.85; to: 1.15; duration: 700; easing.type: Easing.InOutSine }
-                    NumberAnimation { from: 1.15; to: 0.85; duration: 700; easing.type: Easing.InOutSine }
-                }
-            }
-            // The arrow, tip at (0, 0)
-            Shape {
-                x: 0; y: 0
-                layer.enabled: true; layer.samples: 4
-                ShapePath {
-                    fillColor: root.col("primary", "#9bd0cc")
-                    strokeColor: root.col("onPrimary", "#0d4845"); strokeWidth: 1.5
-                    joinStyle: ShapePath.RoundJoin
-                    startX: 0; startY: 0
-                    PathLine { x: 0; y: 22 }
-                    PathLine { x: 6; y: 16.5 }
-                    PathLine { x: 10.5; y: 26 }
-                    PathLine { x: 14.5; y: 24 }
-                    PathLine { x: 10; y: 15 }
-                    PathLine { x: 17.5; y: 15 }
-                    PathLine { x: 0; y: 0 }
-                }
-            }
-            // What it is about to do
-            Rectangle {
-                visible: root.pointerLabel !== ""
-                x: 22; y: 22
-                width: Math.min(lbl.implicitWidth + 20, 380); height: 28; radius: 14
-                color: root.col("primary", "#9bd0cc")
-                Text {
-                    id: lbl
-                    anchors.centerIn: parent; width: parent.width - 20
-                    text: root.pointerLabel; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
-                    font.family: "Rubik"; font.pixelSize: 13; font.weight: Font.Medium
-                    color: root.col("onPrimary", "#0d4845")
-                }
-            }
         }
     }
 
@@ -572,15 +429,29 @@ ShellRoot {
     FontLoader { id: sansFont; source: "file:///etc/xdg/quickshell/caelestia/assets/google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf" }
     readonly property string sans: sansFont.status === FontLoader.Ready ? sansFont.font.family : "Rubik"
     property bool showSettings: false
+    property int page: 0
+    readonly property var input: composer.field
+    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
+    onShowSettingsChanged: if (!showSettings) foldTimer.restart()
+    onAskConsentChanged: if (askConsent) {
+        showSettings = false
+    }
+    onListeningChanged: if (listening) showSettings = false
+    function chooseModel(id) {
+        model = id
+        saveSettings()
+        toClient({ cmd: "model", model: id })
+    }
+    function toClient(message) { client.write(JSON.stringify(message) + "\n") }
     // Nimbus palette: deep navy glass, cyan to violet accent.
-    readonly property color glass: Qt.rgba(0.06, 0.08, 0.14, 0.42)
-    readonly property color glassHi: Qt.rgba(0.08, 0.10, 0.17, 0.58)
-    readonly property color hairline: Qt.rgba(1, 1, 1, 0.09)
-    readonly property color cyan: "#5fe3ff"
-    readonly property color violet: "#a78bfa"
-    readonly property color ink: "#eef3ff"
-    readonly property color dim: "#93a0bd"
-    readonly property color danger: "#ff6b81"
+    readonly property color glass: "#f51b1d30"
+    readonly property color glassHi: "#1b1d30"
+    readonly property color hairline: "#24ffffff"
+    readonly property color cyan: "#83e4fa"
+    readonly property color violet: "#bdaaff"
+    readonly property color ink: "#f5f5ff"
+    readonly property color dim: "#b0b4ce"
+    readonly property color danger: "#ff899c"
 
     // Steps and replies fade away a few seconds after a task ends; the bar folds back to the orb when idle.
     property bool trayShown: true
@@ -601,6 +472,7 @@ ShellRoot {
     Timer {
         id: dockTimer; interval: 3000
         onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media")) {
+            if (resultCard.hovered) { restart(); return }
             liveUpsert(root.card); root.card = null
         }
     }
@@ -618,18 +490,21 @@ ShellRoot {
         }
     }
     Island { ui: root; items: live }
-    Timer { id: cardFade; interval: 14000; onTriggered: root.card = null }
+    Timer {
+        id: cardFade; interval: 14000
+        onTriggered: if (resultCard.hovered) restart(); else root.card = null
+    }
     function cardAction(what, arg) {
         if (what === "dismiss") { root.card = null; return }
         client.write(JSON.stringify({ cmd: "card", what: what, arg: arg }) + "\n")
         cardFade.restart()
     }
-    Timer { id: trayFade; interval: 4500; onTriggered: if (!root.busy && !root.confirm) root.trayShown = false }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
-    onBusyChanged: { if (busy) { trayShown = true; trayFade.stop(); foldTimer.stop() } else { trayFade.restart(); foldTimer.restart() } }
+    Timer { id: trayFade; interval: 4500; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) root.trayShown = false }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { trayFade.restart(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) trayFade.restart() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; trayFade.interval = 8000; trayFade.restart() }
-    onExpandedChanged: { if (expanded && !busy) foldTimer.restart(); barReport.restart() }
+    onExpandedChanged: { if (!expanded) showSettings = false; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
 
     PanelWindow {
         id: barWin
@@ -656,7 +531,7 @@ ShellRoot {
         WlrLayershell.namespace: "nimbus"
         WlrLayershell.keyboardFocus: (root.confirm || root.askConsent) ? WlrKeyboardFocus.Exclusive
                                    : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-        mask: Region { item: panel; Region { item: settingsCard } }
+        mask: Region { item: root.expanded ? panel : capsule }
 
         // A one-column grid rather than a column, so the order can flip: bar last when it sits low (things stack
         // above it), bar first when it hangs from the top (things stack below it).
@@ -672,208 +547,80 @@ ShellRoot {
             columns: 1
             rowSpacing: 10
 
-            // ---- drive consent
-            GlassCard {
+            PermissionPrompt {
+                id: permission
+                ui: root
                 Layout.row: panel.down ? 53 : 0
-                id: consentCard
-                visible: root.askConsent && root.expanded
-                icon: "mouse"; title: "Let Nimbus drive?"
-                focus: visible
-                Keys.onReturnPressed: yes()
-                Keys.onEscapePressed: no()
-                function yes() {
-                    root.driveConsent = true; root.mode = "drive"; root.askConsent = false; saveSettings()
-                    if (root.pendingText) { const t = root.pendingText; root.pendingText = ""; root.send(t) }
-                }
-                function no() { root.askConsent = false; root.pendingText = "" }
-                Text {
-                    Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.2
-                    font.family: root.sans; font.pixelSize: 13; color: root.dim
-                    text: "Nimbus moves your mouse, clicks, scrolls and types in any app, and sends screenshots to the model you picked.\n" +
-                          "It asks before deleting anything · Esc twice stops"
-                }
-                RowLayout {
-                    Layout.alignment: Qt.AlignRight; spacing: 8
-                    Pill { label: "Not now"; onClicked: consentCard.no() }
-                    Pill { label: "Allow"; primary: true; onClicked: consentCard.yes() }
-                }
             }
 
-            // ---- confirmation (deleting something)
-            GlassCard {
+            SetupCard {
+                ui: root
                 Layout.row: panel.down ? 52 : 1
-                id: confirmCard
-                visible: root.confirm !== null && root.expanded
-                icon: "shield"; title: "Allow this?"
-                focus: visible
-                Keys.onReturnPressed: root.answer(true)
-                Keys.onPressed: ev => { if (ev.key === Qt.Key_N || ev.key === Qt.Key_Backspace) { root.answer(false); ev.accepted = true } }
-                property real remain: 1
-                Timer {
-                    running: confirmCard.visible; interval: 100; repeat: true
-                    onTriggered: {
-                        if (!root.confirm) return
-                        confirmCard.remain = Math.max(0, 1 - (Date.now() - root.confirm.t0) / (root.confirm.countdown * 1000))
-                        if (confirmCard.remain <= 0) root.answer(false)
-                    }
-                }
-                Text {
-                    Layout.fillWidth: true; wrapMode: Text.Wrap
-                    text: root.confirm ? root.confirm.summary : ""
-                    font.family: root.sans; font.pixelSize: 15; color: root.ink
-                }
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    Rectangle {
-                        Layout.fillWidth: true; height: 3; radius: 2; color: root.hairline
-                        Rectangle {
-                            width: parent.width * confirmCard.remain; height: parent.height; radius: 2
-                            gradient: Gradient { orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: root.cyan } GradientStop { position: 1; color: root.violet } }
-                        }
-                    }
-                    Pill { label: "Deny"; hint: "N"; onClicked: root.answer(false) }
-                    Pill { label: "Allow"; hint: "↵"; primary: true; onClicked: root.answer(true) }
-                }
             }
 
             // ---- result card (weather, timer, now playing, system, maths...)
             Item {
                 Layout.row: panel.down ? 51 : 2
                 id: cardSlot
-                visible: root.expanded && root.card !== null
+                visible: root.expanded && root.showResults && root.card !== null
                 Layout.fillWidth: true
                 implicitHeight: resultCard.implicitHeight
-                Elevation { target: resultCard }
                 ResultCard {
                     id: resultCard
                     width: parent.width
                     ui: root
                     d: root.card
                     onAction: (what, arg) => root.cardAction(what, arg)
-                    opacity: cardSlot.visible ? 1 : 0
-                    scale: cardSlot.visible ? 1 : 0.96
-                    Behavior on opacity { NumberAnimation { duration: 180 } }
-                    Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
                 }
             }
 
-            // ---- reply / error bubble
-            Item {
+            TaskTray {
+                id: bubble
+                ui: root
+                entries: steps
                 Layout.row: panel.down ? 50 : 3
-                visible: root.expanded && root.trayShown && (root.errorText !== "" || (root.sayText !== "" && (root.card === null || root.sayText === "Copied" || root.sayText === "Cancelled")))
-                Layout.alignment: Qt.AlignLeft
-                implicitWidth: Math.min(bubbleText.implicitWidth + 62, 640)
-                implicitHeight: bubbleText.implicitHeight + 26
-                Elevation { target: bubbleBg }
-                Rectangle { id: bubbleBg; anchors.fill: parent; radius: 20; color: root.glass; border.color: root.hairline; border.width: 1 }
-                Text {
-                    x: 16; y: 13
-                    text: root.errorText !== "" ? "error" : "auto_awesome"
-                    font.family: "Material Symbols Rounded"; font.pixelSize: 18
-                    color: root.errorText !== "" ? root.danger : root.cyan
-                }
-                Text {
-                    id: bubbleText
-                    x: 44; y: 13
-                    width: Math.min(implicitWidth, 640 - 62)
-                    text: root.errorText !== "" ? root.errorText : root.sayText
-                    wrapMode: Text.Wrap; textFormat: root.errorText !== "" ? Text.PlainText : Text.MarkdownText
-                    font.family: root.sans; font.pixelSize: 14; color: root.ink
-                }
-                MouseArea { anchors.fill: parent; onClicked: { root.errorText = ""; root.sayText = "" } }
             }
 
-            // ---- steps: small chips stacked above the bar, left aligned, newest at the bottom
-            Repeater {
-                model: steps
-                delegate: Item {
-                    id: stepItem
-                    required property int index
-                    required property string label
-                    required property string icon
-                    required property string st
-                    required property string detail
-                    Layout.row: panel.down ? 1 + (steps.count - 1 - index) : 4 + index   // newest next to the bar
-                    visible: root.expanded && root.trayShown && index >= steps.count - 4 && (root.card === null || stepItem.icon !== "bolt")
-                    Layout.alignment: Qt.AlignLeft
-                    Layout.leftMargin: 6
-                    implicitWidth: Math.min(stepRow.implicitWidth + 24, 520)
-                    implicitHeight: 34
-                    opacity: st === "running" ? 1 : 0.86
-                    Rectangle {
-                        id: stepBg
-                        anchors.fill: parent; radius: 12
-                        color: root.glass
-                        border.width: 1
-                        border.color: stepItem.st === "running" ? Qt.alpha(root.cyan, 0.55)
-                                    : stepItem.st === "fail" ? Qt.alpha(root.danger, 0.6) : root.hairline
-                    }
-                    RowLayout {
-                        id: stepRow
-                        anchors.left: parent.left; anchors.leftMargin: 9; anchors.verticalCenter: parent.verticalCenter
-                        spacing: 9
-                        Rectangle {
-                            width: 18; height: 18; radius: 9
-                            color: stepItem.st === "fail" ? root.danger : stepItem.st === "skip" ? root.hairline : root.cyan
-                            opacity: stepItem.st === "running" ? 0.25 : 1
-                            Text {
-                                anchors.centerIn: parent
-                                text: stepItem.st === "fail" ? "close" : stepItem.st === "skip" ? "remove" : "check"
-                                visible: stepItem.st !== "running"
-                                font.family: "Material Symbols Rounded"; font.pixelSize: 13; font.weight: Font.Bold
-                                color: "#06212b"
-                            }
-                        }
-                        Text {
-                            visible: stepItem.st === "running"
-                            Layout.leftMargin: -27; Layout.preferredWidth: 18
-                            horizontalAlignment: Text.AlignHCenter
-                            text: "progress_activity"; font.family: "Material Symbols Rounded"; font.pixelSize: 16; color: root.cyan
-                            RotationAnimation on rotation { running: stepItem.st === "running"; loops: Animation.Infinite; from: 0; to: 360; duration: 900 }
-                        }
-                        Text {
-                            Layout.maximumWidth: 470
-                            text: stepItem.detail !== "" ? stepItem.label + "  ·  " + stepItem.detail : stepItem.label
-                            elide: Text.ElideRight
-                            font.family: root.sans; font.pixelSize: 13; color: root.ink
-                        }
-                    }
-                }
+            AssistantPanel {
+                id: settingsCard
+                Layout.row: panel.down ? 49 : 99
+                transformOrigin: panel.down ? Item.Top : Item.Bottom
+                ui: root
+                field: composer.field
             }
 
-            // ---- bar row: the capsule, and the settings card above its right end
             Item {
                 Layout.row: panel.down ? 0 : 100
-                id: barRow
                 Layout.fillWidth: true
-                implicitHeight: 60
-
+                implicitHeight: root.expanded ? composer.implicitHeight : 60
                 Item {
                     id: capsule
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.centerIn: parent
                     width: root.expanded ? 640 : 60
-                    height: 60
+                    height: parent.height
                     opacity: root.idleHidden ? 0 : 1
                     scale: root.idleHidden ? 0.7 : 1
-                    Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
-                    Behavior on scale { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
                     HoverHandler { onHoveredChanged: root.orbHovered = hovered }
-                    Behavior on width { NumberAnimation { duration: 360; easing.type: Easing.OutQuint } }
 
                     Rectangle {
-                        id: capBg
-                        anchors.fill: parent; radius: 30
-                        color: root.glass
-                        border.width: 1
-                        border.color: root.listening ? Qt.alpha(root.cyan, 0.65) : root.busy ? Qt.alpha(root.violet, 0.45) : root.hairline
-                        Behavior on border.color { ColorAnimation { duration: 220 } }
+                        anchors.centerIn: parent; width: 60; height: 60; radius: 30
+                        color: root.glass; border.color: root.hairline
+                        visible: !root.expanded
                     }
-
+                    Elevation { target: composer; level: 3; visible: composer.visible }
+                    CommandBar {
+                        id: composer
+                        ui: root
+                        visible: root.expanded
+                        anchors.centerIn: parent
+                        width: 640
+                        transformOrigin: panel.down ? Item.Top : Item.Bottom
+                    }
                     CloudOrb {
                         id: orb
-                        x: 8; anchors.verticalCenter: parent.verticalCenter
+                        x: root.expanded ? 17 : 8; y: root.expanded ? 12 : 8
                         size: 44
                         opacity: root.dragGhost ? 0.25 : 1
                         MouseArea {
@@ -914,262 +661,6 @@ ShellRoot {
                         }
                     }
 
-                    // text / transcript / status
-                    Item {
-                        visible: root.expanded
-                        opacity: root.expanded ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 220 } }
-                        anchors.left: orb.right; anchors.leftMargin: 14
-                        anchors.right: actions.left; anchors.rightMargin: 10
-                        anchors.top: parent.top; anchors.bottom: parent.bottom
-                        clip: true
-                        TextField {
-                            id: input
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            visible: !root.busy && !root.listening && !root.transcribing
-                            background: null; leftPadding: 0
-                            placeholderText: root.status !== "" ? root.status : "Ask Nimbus…"
-                            placeholderTextColor: root.dim
-                            color: root.ink
-                            font.family: root.sans; font.pixelSize: 16
-                            onAccepted: root.send(text)
-                            onTextChanged: foldTimer.restart()
-                            Keys.onEscapePressed: root.expanded = false
-                        }
-                        ColumnLayout {
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            visible: !input.visible
-                            spacing: 1
-                            Text {
-                                Layout.fillWidth: true; elide: Text.ElideLeft
-                                text: root.partial !== "" ? root.partial : (root.listening ? "Listening…" : root.status)
-                                font.family: root.sans; font.pixelSize: 16; color: root.ink
-                            }
-                            Text {
-                                Layout.fillWidth: true; elide: Text.ElideRight
-                                visible: text !== ""
-                                text: (root.busy && root.partial !== "") ? root.status : ""
-                                font.family: root.sans; font.pixelSize: 11; color: root.dim
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        id: actions
-                        visible: root.expanded
-                        anchors.right: parent.right; anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
-                        // model chip: opens settings
-                        Rectangle {
-                            visible: !root.busy
-                            height: 32; radius: 16; width: chipRow.implicitWidth + 26
-                            color: chipMa.containsMouse || root.showSettings ? root.glassHi : "transparent"
-                            border.color: root.hairline; border.width: 1
-                            RowLayout {
-                                id: chipRow
-                                anchors.centerIn: parent; spacing: 4
-                                Rectangle { visible: root.mode === "drive"; width: 6; height: 6; radius: 3; color: root.cyan }
-                                Text { text: root.modelLabel(); font.family: root.sans; font.pixelSize: 13; color: root.ink }
-                                Text { text: root.showSettings ? "expand_less" : "expand_more"; font.family: "Material Symbols Rounded"; font.pixelSize: 16; color: root.dim }
-                            }
-                            MouseArea { id: chipMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.showSettings = !root.showSettings }
-                        }
-                        // mic / send / stop
-                        Rectangle {
-                            id: micBtn
-                            readonly property bool stopping: root.busy || root.listening
-                            width: 40; height: 40; radius: 20
-                            color: stopping ? Qt.alpha(root.danger, 0.9) : micMa.containsMouse ? root.glassHi : Qt.rgba(1, 1, 1, 0.06)
-                            border.color: stopping ? "transparent" : root.hairline; border.width: 1
-                            Behavior on color { ColorAnimation { duration: 160 } }
-                            Text {
-                                anchors.centerIn: parent
-                                text: micBtn.stopping ? "stop" : (input.text.trim() !== "" ? "arrow_upward" : "mic")
-                                font.family: "Material Symbols Rounded"; font.pixelSize: 21
-                                color: micBtn.stopping ? "white" : root.ink
-                            }
-                            MouseArea { id: micMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: micBtn.stopping ? root.stop() : (input.text.trim() !== "" ? root.send(input.text) : root.talkDown()) }
-                        }
-                    }
-                }
-            }
-        }
-
-        // ---- settings card, floating above the model chip
-        Item {
-            id: settingsCard
-            visible: root.showSettings && root.expanded && !root.busy
-            width: 270
-            height: setCol.implicitHeight + 32
-            anchors.right: panel.right; anchors.rightMargin: 6
-            anchors.bottom: panel.down ? undefined : panel.bottom; anchors.bottomMargin: 72
-            anchors.top: panel.down ? panel.top : undefined; anchors.topMargin: 72
-            Elevation { target: setBg; level: 3 }
-            Rectangle { id: setBg; anchors.fill: parent; radius: 20; color: root.glassHi; border.color: root.hairline; border.width: 1 }
-            ColumnLayout {
-                id: setCol
-                x: 16; y: 16; width: parent.width - 32
-                spacing: 12
-                RowLayout {
-                    spacing: 8
-                    Text { text: "tune"; font.family: "Material Symbols Rounded"; font.pixelSize: 18; color: root.ink }
-                    Text { text: "Settings"; font.family: root.sans; font.pixelSize: 15; font.weight: Font.Medium; color: root.ink }
-                }
-                // Drive / Dry run
-                Rectangle {
-                    Layout.fillWidth: true; height: 36; radius: 18
-                    color: Qt.rgba(1, 1, 1, 0.05); border.color: root.hairline; border.width: 1
-                    Row {
-                        anchors.fill: parent; anchors.margins: 3
-                        Repeater {
-                            model: [["drive", "Drive"], ["dry-run", "Dry run"]]
-                            Rectangle {
-                                required property var modelData
-                                readonly property bool on: root.mode === modelData[0]
-                                width: (parent.width) / 2; height: parent.height; radius: height / 2
-                                gradient: on ? onGrad : null
-                                color: "transparent"
-                                Text { anchors.centerIn: parent; text: modelData[1]; font.family: root.sans; font.pixelSize: 13
-                                       font.weight: on ? Font.Medium : Font.Normal; color: on ? "#06212b" : root.dim }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.setMode(modelData[0]) }
-                            }
-                        }
-                    }
-                    Gradient { id: onGrad; orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: root.cyan } GradientStop { position: 1; color: Qt.lighter(root.violet, 1.15) } }
-                }
-                // Always listening
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 10
-                    ColumnLayout {
-                        Layout.fillWidth: true; spacing: 1
-                        Text { text: "Always listening"; font.family: root.sans; font.pixelSize: 13; color: root.ink }
-                        Text { text: "Acts only when you talk to it"; font.family: root.sans; font.pixelSize: 11; color: root.dim }
-                    }
-                    Rectangle {
-                        width: 42; height: 24; radius: 12
-                        color: root.alwaysOn ? root.cyan : Qt.rgba(1, 1, 1, 0.12)
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                        Rectangle {
-                            width: 18; height: 18; radius: 9; y: 3
-                            x: root.alwaysOn ? parent.width - width - 3 : 3
-                            color: root.alwaysOn ? "#06212b" : root.ink
-                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                        }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.setAlwaysOn(!root.alwaysOn) }
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 10
-                    ColumnLayout {
-                        Layout.fillWidth: true; spacing: 1
-                        Text { text: "Ask before deleting"; font.family: root.sans; font.pixelSize: 13; color: root.ink }
-                        Text { text: "Off: it never stops to ask"; font.family: root.sans; font.pixelSize: 11; color: root.dim }
-                    }
-                    Rectangle {
-                        width: 42; height: 24; radius: 12
-                        color: root.askDeletes ? root.cyan : Qt.rgba(1, 1, 1, 0.12)
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                        Rectangle {
-                            width: 18; height: 18; radius: 9; y: 3
-                            x: root.askDeletes ? parent.width - width - 3 : 3
-                            color: root.askDeletes ? "#06212b" : root.ink
-                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                        }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.askDeletes = !root.askDeletes; saveSettings() } }
-                    }
-                }
-                Text { text: "Timers & music sit"; Layout.fillWidth: true; font.family: root.sans; font.pixelSize: 13; color: root.ink }
-                RowLayout {
-                    Layout.fillWidth: true; Layout.topMargin: -4; spacing: 6
-                    Repeater {
-                        model: [["top", "Top"], ["top-right", "Top right"], ["bottom-right", "Bottom right"]]
-                        Rectangle {
-                            required property var modelData
-                            implicitWidth: dpT.implicitWidth + 18; implicitHeight: 26; radius: 13
-                            color: root.dockPos === modelData[0] ? root.cyan : Qt.rgba(1, 1, 1, 0.08)
-                            Text { id: dpT; anchors.centerIn: parent; text: parent.modelData[1]; font.family: root.sans; font.pixelSize: 12
-                                   color: root.dockPos === parent.modelData[0] ? "#06212b" : root.ink }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.dockPos = parent.modelData[0]; saveSettings() } }
-                        }
-                    }
-                }
-                // a model server: home server, Ollama/LM Studio on another PC, OpenRouter... (address, then key if any)
-                Text { text: "Connect a server"; Layout.fillWidth: true; font.family: root.sans; font.pixelSize: 13; color: root.ink }
-                RowLayout {
-                    Layout.fillWidth: true; Layout.topMargin: -4; spacing: 6
-                    Rectangle {
-                        Layout.fillWidth: true; implicitHeight: 30; radius: 10
-                        color: Qt.rgba(1, 1, 1, 0.06); border.width: 1
-                        border.color: srvInput.activeFocus ? Qt.alpha(root.cyan, 0.6) : root.hairline
-                        TextInput {
-                            id: srvInput
-                            anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
-                            verticalAlignment: TextInput.AlignVCenter; clip: true
-                            font.family: root.sans; font.pixelSize: 12; color: root.ink
-                            selectionColor: root.cyan
-                            onAccepted: srvGo.go()
-                        }
-                        Text {
-                            anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
-                            visible: srvInput.text === "" && !srvInput.activeFocus
-                            text: "192.168.0.62:8090  (key)"; font.family: root.sans; font.pixelSize: 12; color: root.dim
-                        }
-                    }
-                    Rectangle {
-                        id: srvGo
-                        function go() { if (srvInput.text.trim() !== "") { root.connectMsg = "Checking…"; client.write(JSON.stringify({ cmd: "connect", text: srvInput.text }) + "\n") } }
-                        implicitWidth: 56; implicitHeight: 30; radius: 10; color: root.cyan
-                        Text { anchors.centerIn: parent; text: "Add"; font.family: root.sans; font.pixelSize: 12; font.weight: Font.DemiBold; color: "#06212b" }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: srvGo.go() }
-                    }
-                }
-                Text {
-                    visible: root.connectMsg !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    text: root.connectMsg; font.family: root.sans; font.pixelSize: 11; color: root.dim
-                }
-                Rectangle {
-                    Layout.fillWidth: true; implicitHeight: 34; radius: 10
-                    color: dbgMa.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
-                    Text {
-                        anchors.centerIn: parent
-                        text: "Save debug report"
-                        font.family: root.sans; font.pixelSize: 13; color: root.ink
-                    }
-                    MouseArea {
-                        id: dbgMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: client.write(JSON.stringify({ cmd: "debug" }) + "\n")
-                    }
-                }
-                Text { text: "Model"; font.family: root.sans; font.pixelSize: 12; color: root.dim }
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: modelList.implicitHeight + 8
-                    radius: 14; color: Qt.rgba(1, 1, 1, 0.04); border.color: root.hairline; border.width: 1
-                    ColumnLayout {
-                        id: modelList
-                        x: 4; y: 4; width: parent.width - 8; spacing: 2
-                        Repeater {
-                            model: root.models
-                            Rectangle {
-                                required property var modelData
-                                readonly property bool on: root.model === modelData[0]
-                                Layout.fillWidth: true; height: 34; radius: 10
-                                color: on ? Qt.alpha(root.cyan, 0.14) : mlMa.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
-                                RowLayout {
-                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 8
-                                    Text { text: on ? "check" : modelData[1]; font.family: "Material Symbols Rounded"; font.pixelSize: 16
-                                           color: on ? root.cyan : root.dim }
-                                    Text { Layout.fillWidth: true; text: modelData[2]; font.family: root.sans; font.pixelSize: 13; color: root.ink }
-                                }
-                                MouseArea { id: mlMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                            onClicked: { root.model = modelData[0]; saveSettings() } }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -1179,18 +670,17 @@ ShellRoot {
     Timer { id: barReport; interval: 120; onTriggered: root.reportBar() }
     function reportBar() {
         if (!barWin.screen || !client.running) return
-        const ox = barWin.screen.x + (barWin.screen.width - barWin.width) / 2
-        const oy = barWin.screen.y + barWin.screen.height - barWin.height - 22
+        const ox = barWin.screen.x + barWin.margins.left
+        const oy = barWin.screen.y + barWin.winY
         const rects = []
-        for (const it of [panel, settingsCard]) {
-            if (!it.visible) continue
-            const p = it.mapToItem(null, 0, 0)
-            rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + p.y), w: Math.round(it.width), h: Math.round(it.height) })
-        }
+        const it = root.expanded ? panel : capsule
+        const p = it.mapToItem(null, 0, 0)
+        rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + p.y), w: Math.round(it.width), h: Math.round(it.height) })
         client.write(JSON.stringify({ cmd: "bar", rects: rects }) + "\n")
     }
     Connections { target: panel; function onHeightChanged() { barReport.restart() } function onWidthChanged() { barReport.restart() } }
-    Connections { target: settingsCard; function onVisibleChanged() { barReport.restart() } }
+    Connections { target: barWin; function onWinYChanged() { barReport.restart() } }
+    onOrbCXChanged: barReport.restart()
 
     function setAlwaysOn(on) {
         root.alwaysOn = on
@@ -1212,94 +702,6 @@ ShellRoot {
         blur: [0, 3, 6, 10][level]
         spread: 0
         offset.y: [0, 1, 2, 3][level]
-    }
-
-    component GlassCard: Item {
-        id: card
-        property string icon
-        property string title
-        property color accent: root.cyan
-        default property alias content: body.data
-        Layout.fillWidth: true
-        implicitHeight: body.implicitHeight + head.implicitHeight + 42
-        Elevation { target: cardBg; level: 3 }
-        Rectangle { id: cardBg; anchors.fill: parent; radius: 22; color: root.glassHi; border.color: Qt.alpha(card.accent, 0.35); border.width: 1 }
-        RowLayout {
-            id: head
-            x: 18; y: 16; spacing: 8
-            Text { text: card.icon; font.family: "Material Symbols Rounded"; font.pixelSize: 19; color: card.accent }
-            Text { text: card.title; font.family: root.sans; font.pixelSize: 15; font.weight: Font.Medium; color: root.ink }
-        }
-        ColumnLayout {
-            id: body
-            x: 18; y: head.y + head.implicitHeight + 10
-            width: parent.width - 36
-            spacing: 12
-        }
-    }
-
-    component IconButton: Rectangle {
-        id: ib
-        property string icon
-        property bool filled: false
-        property bool active: false
-        property color tint: root.col("primary", "#9bd0cc")
-        signal clicked
-        width: 36; height: 36; radius: 18
-        color: filled ? ib.tint : (ib.active ? Qt.alpha(ib.tint, 0.18) : (ibMa.containsMouse ? root.hairline : "transparent"))
-        Behavior on color { ColorAnimation { duration: 150 } }
-        Text {
-            anchors.centerIn: parent; text: ib.icon
-            font.family: "Material Symbols Rounded"; font.pixelSize: 20
-            color: ib.filled ? root.col("onPrimary", "#0d4845") : (ib.active ? ib.tint : root.col("onSurfaceVariant", "#a2adac"))
-        }
-        MouseArea { id: ibMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ib.clicked() }
-    }
-
-    component Segmented: Row {
-        id: seg
-        property var options: []     // [[value, icon, label]]
-        property string value
-        property bool busy: false
-        signal picked(string v)
-        spacing: 2
-        Repeater {
-            model: seg.options
-            Rectangle {
-                required property var modelData
-                readonly property bool on: seg.value === modelData[0]
-                height: 30; radius: 15; width: segRow.implicitWidth + 22
-                color: on ? Qt.alpha(root.col("primary", "#9bd0cc"), 0.18) : (segMa.containsMouse ? root.hairline : "transparent")
-                RowLayout {
-                    id: segRow
-                    anchors.centerIn: parent; spacing: 5
-                    Text { text: on && seg.busy ? "progress_activity" : modelData[1]; font.family: "Material Symbols Rounded"; font.pixelSize: 15
-                           color: on ? root.col("primary", "#9bd0cc") : root.col("onSurfaceVariant", "#a2adac") }
-                    Text { text: modelData[2]; font.family: root.sans; font.pixelSize: 12
-                           color: on ? root.col("onSurface", "#dce8e6") : root.col("onSurfaceVariant", "#a2adac") }
-                }
-                MouseArea { id: segMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: seg.picked(modelData[0]) }
-            }
-        }
-    }
-
-    component Pill: Rectangle {
-        id: pill
-        property string label
-        property string hint: ""
-        property bool primary: false
-        signal clicked
-        implicitWidth: pr.implicitWidth + 28; implicitHeight: 32; radius: 16
-        color: primary ? root.cyan : (pma.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
-        RowLayout {
-            id: pr
-            anchors.centerIn: parent; spacing: 6
-            Text { text: pill.label; font.family: root.sans; font.pixelSize: 13; font.weight: Font.Medium
-                   color: pill.primary ? "#06212b" : root.ink }
-            Text { visible: pill.hint !== ""; text: pill.hint; font.family: root.sans; font.pixelSize: 11
-                   color: pill.primary ? Qt.alpha("#06212b", 0.6) : root.dim }
-        }
-        MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.clicked() }
     }
 
     // The Nimbus orb: her face in a circle. Breathes when idle; a cyan ring swells with your voice; a violet arc spins
