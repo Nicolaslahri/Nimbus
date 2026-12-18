@@ -71,25 +71,36 @@ PanelWindow {
         anchors.right: island.align === "right" ? parent.right : undefined
         anchors.horizontalCenter: island.align === "center" ? parent.horizontalCenter : undefined
         // Drag the strip to put the island anywhere; right-click to send it back to its dock.
+        // The window stays put while dragging (moving a layer surface under the cursor lags a frame behind and
+        // jitters); an outline follows the cursor in the full-screen pointer layer, and the island jumps there on release.
         DragHandler {
             target: null
             dragThreshold: 6
-            property point last
-            onActiveChanged: {
-                if (active) {
-                    if (!island.free) {  // start from where it is drawn now
-                        island.ui.islandX = island.align === "center" ? (island.sw - island.implicitWidth) / 2 + pills.x
-                                          : island.sw - 16 - island.implicitWidth + pills.x
-                        island.ui.islandY = island.atBottom ? island.sh - 10 - pills.height : 10
-                    }
-                    last = centroid.scenePosition
-                } else island.ui.saveSettings()
+            property point press
+            function winPos() {
+                if (island.free) return Qt.point(island.margins.left, island.margins.top)
+                const x = island.align === "center" ? (island.sw - island.implicitWidth) / 2 : island.sw - 16 - island.implicitWidth
+                return Qt.point(x, island.atBottom ? island.sh - 10 - island.implicitHeight : 10)
             }
-            // the window moves under the pointer, so each step's offset is measured from the last one
+            onActiveChanged: {
+                const w = winPos()
+                if (active) {
+                    press = centroid.scenePressPosition
+                    const tl = pills.mapToItem(null, 0, 0)
+                    island.ui.islandGW = pills.width; island.ui.islandGH = pills.height
+                    island.ui.islandGX = w.x + tl.x; island.ui.islandGY = w.y + tl.y
+                    island.ui.islandGhost = true
+                } else {
+                    island.ui.islandGhost = false
+                    island.ui.islandX = Math.max(0, Math.min(island.ui.islandGX, island.sw - 120))
+                    island.ui.islandY = Math.max(0, Math.min(island.ui.islandGY, island.sh - 60))
+                    island.ui.saveSettings()
+                }
+            }
             onCentroidChanged: if (active) {
-                const p = centroid.scenePosition
-                island.ui.islandX = Math.max(0, Math.min(island.ui.islandX + p.x - last.x, island.sw - 120))
-                island.ui.islandY = Math.max(0, Math.min(island.ui.islandY + p.y - last.y, island.sh - 60))
+                const w = winPos(), tl = pills.mapToItem(null, 0, 0), p = centroid.scenePosition
+                island.ui.islandGX = w.x + tl.x + p.x - press.x
+                island.ui.islandGY = w.y + tl.y + p.y - press.y
             }
         }
         TapHandler {

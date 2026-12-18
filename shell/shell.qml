@@ -50,6 +50,11 @@ ShellRoot {
     Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
     property real islandX: -1   // the island dragged to a spot (screen points); -1 = at dockPos
     property real islandY: -1
+    property bool islandGhost: false  // the island being dragged: an outline follows the cursor
+    property real islandGX: 0
+    property real islandGY: 0
+    property real islandGW: 0
+    property real islandGH: 0
     property string dockPos: "top"     // where running things sit: top | top-right | bottom-right
     property bool hearing: false              // always-on: someone is speaking right now
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
@@ -407,12 +412,18 @@ ShellRoot {
         WlrLayershell.namespace: "nimbus-pointer"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         mask: Region {}   // never takes a click
+        Rectangle {
+            visible: root.islandGhost
+            x: root.islandGX; y: root.islandGY
+            width: root.islandGW; height: root.islandGH; radius: height / 2
+            color: "#401b1d30"; border.color: root.cyan; border.width: 2
+        }
         CloudOrb {
             visible: root.dragGhost
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
         }
-        visible: root.busy || root.pointerShown || drawings.count > 0 || root.dragGhost
+        visible: root.busy || root.pointerShown || drawings.count > 0 || root.dragGhost || root.islandGhost
 
         // ---- drawings (text, arrows, circles, boxes) the agent puts over the screen
         Repeater {
