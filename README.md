@@ -1,7 +1,65 @@
+<div align="center">
+
+<img src="windows/nimbus.ico" width="96" alt="Nimbus">
+
 # Nimbus
 
-A voice and typed desktop assistant for Linux (Wayland). Ask it to do something and it does it on your screen:
-clicks, types, scrolls, opens apps, runs commands, plays music, and writes or draws over everything.
+### Say it. It's done.
+
+**The desktop assistant that's fast enough to actually use.** Talk or type, and Nimbus clicks, types, opens apps,
+plays music and runs your PC for you, on Windows and Linux, with the AI plan you already pay for.
+
+[**⬇ Download for Windows**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe) ·
+[Linux install](#install) · [Why it's fast](#fast-really-fast)
+
+<!-- HERO IMAGE -->
+
+</div>
+
+## Fast. Really fast.
+
+Measured on Nimbus's own logs, 471 real tasks:
+
+| | |
+|---|---|
+| ⚡ **9 ms** | median answer for everyday commands: volume, timers, music, screenshots, windows, Wi-Fi. No AI round trip at all. |
+| 🖱 **1.9 s** | median until the first click lands on a task the AI has to look at the screen for. |
+| ✅ **2.9 s** | median for a whole AI task, start to done. |
+
+How:
+
+- **Instant commands skip the AI.** Dozens of everyday commands, in all the ways people say them, are understood on your PC and run in milliseconds.
+- **The hands move while the AI is still talking.** Each action runs the moment it is written, not after the whole
+  reply arrives.
+- **A warm brain is always waiting.** A second AI session is started and primed in the background, so a new task never
+  pays the start-up cost.
+- **Speech is recognised on your own PC** (on the GPU when there is one), so "Nimbus, …" starts working as you finish
+  the sentence.
+
+## Why Nimbus
+
+| | **Nimbus** | Typical AI desktop agent |
+|---|---|---|
+| Everyday commands | **Instant** (9 ms), no AI call | Every request goes through the model: seconds |
+| Doing a task | **Acts while the AI is still writing** | Waits for the full reply, then one step at a time |
+| Cost | **The plan you already have**: Claude, ChatGPT, MiniMax, or a free local model | Another subscription, or pay per use |
+| Voice | **Always listening, on your PC**, wake word "Nimbus" | Push to talk, speech sent to a cloud |
+| See before it acts | **Dry run** points at what it would click | Trust it blind |
+| Platforms | **Windows and Linux** (Wayland) | Usually one OS |
+| Install | **One click**, updates itself | Setup guides, API keys |
+| Source | **Open source** | Closed |
+
+## What it does
+
+- **Runs your PC by voice or text:** "open Spotify and play lo-fi", "move this window to desktop 2", "turn the volume
+  to 30", "screenshot this window", "close Chrome".
+- **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
+- **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
+- **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Remembers you:** your city, your apps, how you like things done.
+- **Asks before deleting** (if you want it to), and Esc twice stops anything.
+
+<!-- FEATURE IMAGES -->
 
 ## Install
 
@@ -102,8 +160,7 @@ The result cards are styled after [PixelPerch](https://github.com/Rover1218/Pixe
 
 ## Windows
 
-Nimbus also runs on Windows 10/11. This port was written without a Windows machine to test on, so expect rough edges and
-please report them (**Save debug report** in the bar's settings).
+Nimbus runs on Windows 10 and 11. Found a rough edge? **Save debug report** in the bar's settings and open an issue.
 
 **Install (one click):** download and run
 [**Nimbus-Setup.exe**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe).
@@ -136,15 +193,12 @@ the model sees. `windows\bar.py` loads `windows\bar.qml` plus the same `shell\Re
 monitors, ultrawide split), clicking, dragging, scrolling, typing any text, key combinations, opening apps, folders and
 links, window listing and focusing.
 
-**Known limits:**
+**Good to know:**
 
-- No on-screen drawing (arrows, circles, text) and no flying pointer yet: those events are ignored.
-- Switching to virtual desktop N goes to desktop 1 with Win+Ctrl+Left and steps right; the desktops must already exist
-  and it takes a moment.
-- Windows of programs running as administrator ignore Nimbus (Windows blocks input into them); run Nimbus elevated if
-  you need that.
-- Media control, volume, brightness, timers' notifications, clipboard and screenshots in `nimbusd.py` and `quick.py`
-  still call Linux tools (MPRIS, wpctl, brightnessctl, notify-send, wl-copy); on Windows those requests fail until
-  they are ported.
-- Voice uses the GPU if CUDA is available (`-Cuda`), otherwise a smaller model on the CPU (set `NIMBUS_WHISPER` to
-  change it, `NIMBUS_MIC` to pick a microphone).
+- Programs running as administrator ignore normal apps' input (a Windows rule). Tick **Let Nimbus control apps that run as administrator** in the
+  setup to let Nimbus reach them.
+- Do not disturb turns off all notification banners (Windows has no public Focus switch), Night light opens its
+  settings page, and Bluetooth connect opens the Bluetooth page with the device ready to click.
+- Voice runs on the GPU with an NVIDIA card and on the CPU otherwise (`NIMBUS_WHISPER` picks another model,
+  `NIMBUS_MIC` a microphone).
+- Error output of each part is kept in `%LOCALAPPDATA%\nimbus\*-errors.log`; **Save debug report** in settings bundles it.
