@@ -217,7 +217,7 @@ ShellRoot {
     Timer { id: restartClient; interval: 1500; onTriggered: client.running = true }
     property bool bridgeUp: false
     property string queued: ""   // said while a task ran: runs as soon as that task has stopped
-    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard")) root.status = "" }
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status === "Listening…") root.status = "" }
 
     function finishRun(st) {
         {
@@ -298,9 +298,10 @@ ShellRoot {
             }
             pointerHide.restart()
         } else if (o.ev === "heard") {
+            if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
-            else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.restart() }
+            else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
         } else if (o.ev === "draw") {
             if (d.clear) drawings.clear()
             else drawings.append({ did: d.id, json: JSON.stringify(d) })

@@ -66,7 +66,7 @@ def text_of(audio, final):
         vad_filter=True,
         condition_on_previous_text=False,
         task="transcribe",
-        hotwords="Nimbus",
+        hotwords="Nimbus Claude ChatGPT Discord Spotify",
     )
     return " ".join(s.text.strip() for s in segs).strip()
 
@@ -192,7 +192,7 @@ def auto_loop(gen):
             seg.extend(data)
             say(level=round(min(1.0, rms * 6), 3))
             quiet = quiet + 1 if not loud else 0
-            if quiet >= 40 or len(seg) > RATE * 2 * 20:  # 800 ms of quiet, or 20 s
+            if quiet >= 55 or len(seg) > RATE * 2 * 25:  # 1.1 s of quiet (people pause mid-sentence), or 25 s
                 talking = False
                 say(speaking=False, level=0)
                 audio = np.frombuffer(bytes(seg), np.int16).astype(np.float32) / 32768

@@ -350,6 +350,35 @@ def spotify_play(query: str) -> str:
     return f"playing {uri}"
 
 
+CHAT_APPS = r"claude|chatgpt|discord|slack|telegram|whatsapp|signal|element|teams|messenger"
+
+
+def find_app_window(app: str) -> dict | None:
+    """The open window of an app named by the user ("claude", "discord", "terminal"...), by class or title."""
+    want = re.sub(r"[^a-z0-9]", "", app.lower())
+    if not want:
+        return None
+    aliases = {"terminal": ("kitty", "foot", "alacritty", "wezterm", "konsole", "gnometerminal", "ghostty", "xterm"),
+               "browser": ("chrome", "chromium", "firefox", "brave", "zen"), "chrome": ("googlechrome", "chromium"),
+               "files": ("nautilus", "thunar", "dolphin", "nemo"), "code": ("code", "vscodium", "cursor")}
+    wants = (want,) + aliases.get(want, ())
+    best = None
+    for c in hypr("clients"):
+        if not c.get("mapped"):
+            continue
+        cls = re.sub(r"[^a-z0-9]", "", c.get("class", "").lower())
+        title = re.sub(r"[^a-z0-9]", "", c.get("title", "").lower())
+        if any(w in cls for w in wants):
+            score = 2
+        elif want in title:
+            score = 1
+        else:
+            continue
+        if not best or (score, -c.get("focusHistoryID", 99)) > best[0]:
+            best = ((score, -c.get("focusHistoryID", 99)), c)
+    return best[1] if best else None
+
+
 def media_control(action: str, hint: str = "") -> str:
     """Pause / play / toggle / next / previous on the player the user means.
     hint: words from the request ("video", "youtube", "music", "spotify"...)."""
@@ -406,6 +435,31 @@ WORDNUM = {w: str(i) for i, w in enumerate(
 def fast_path(text: str, bridge: Bridge, overlay: bool = False) -> tuple[str, list[dict]] | None:
     t = text.strip().rstrip(".!?").strip()
     low = t.lower()
+    t2 = fix_names(text.strip())
+    send_said = bool(re.search(r"\s*,?\s*(?:and\s+)?(?:send it|press enter|hit enter|run it|send)\.?$", t2, re.I))
+    t2 = re.sub(r"\s*,?\s*(?:and\s+)?(?:send it|press enter|hit enter|run it)\.?$", "", t2, flags=re.I)
+    lead = r"^(?:also\s+|and\s+|now\s+)?"
+    app_text = None
+    m = re.match(lead + r"(?:type|write|send|put)\s+(?:in|into|to|on)\s+(?:the\s+)?([\w.-]+(?:\s[\w.-]+)?)(?:\s+app)?\s*[,:.]?\s+(?:that\s+)?(.+)$", t2, re.I)
+    if m:
+        app_text = (m.group(1), m.group(2))
+    m = m or re.match(lead + r"(?:type|write)\s+(.+?)\s+(?:in|into)\s+(?:the\s+)?([\w.-]+(?:\s[\w.-]+)?)(?:\s+app)?[.!]?$", t2, re.I)
+    if m and not app_text:
+        app_text = (m.group(2), m.group(1))
+    m = m or re.match(lead + r"(?:ask|tell)\s+(claude|chatgpt)\s*[,:]?\s+(?:to\s+)?(.+)$", t2, re.I)
+    if m and not app_text:
+        app_text = (m.group(1), m.group(2))
+    w = find_app_window(app_text[0]) if app_text else None
+    # Only where the box is predictable: chat apps (message box at the bottom) and terminals. Elsewhere the
+    # model looks first, so the text lands in the right field.
+    if w and re.search(CHAT_APPS + r"|kitty|foot|alacritty|wezterm|konsole|terminal|ghostty|xterm", w["class"] + " " + w["title"], re.I):
+        app, text_ = app_text[0], app_text[1].strip()
+        text_ = text_[0].upper() + text_[1:] if text_ else text_
+        send = bool(re.search(CHAT_APPS, w["class"] + " " + w["title"], re.I)) or bool(
+            send_said)
+        text_ = re.sub(r"\s*,?\s*(?:and\s+)?(?:send it|press enter|hit enter|and run it)\.?$", "", text_, flags=re.I)
+        return f"Typing in {app}", [{"do": "type_in", "app": app, "text": text_, "send": send}]
+
     m = re.match(r"^(?:(?:go|switch|move|jump|take me)\s+(?:back\s+)?to\s+)?(?:the\s+)?(?:workspace|desktop)\s+"
                  r"(?:number\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$", low)
     if m:
@@ -607,6 +661,7 @@ Browser actions (use these whenever the target is in the page list: exact, no gu
   {{"do":"web_scroll","dy":800}}   {{"do":"web_back"}}   {{"do":"web_tab","tab":123}}   {{"do":"web_media","action":"toggle"}}
 Desktop actions (coordinates are screenshot pixels, aim at the centre; always give "label"):
   {{"do":"click","x":X,"y":Y,"label":"Save button"}}  optional "button":"right", "count":2
+  {{"do":"move","x":X,"y":Y,"label":"clock"}}   only move the pointer there (hover, point at something), no click
   {{"do":"type","text":"..."}}   {{"do":"key","keys":"ctrl+l"}}   {{"do":"scroll","x":X,"y":Y,"notches":5}}
   {{"do":"drag","x":X,"y":Y,"x2":X2,"y2":Y2,"label":"..."}}
   {{"do":"stroke","points":[[x,y],[x,y],...],"label":"helmet outline"}}   hold the mouse button down along a path: draw in paint apps or sites, sign, sketch. Use many points for curves; send many strokes in one turn
@@ -632,6 +687,9 @@ Mark an action that deletes, removes, trashes, uninstalls or empties the user's 
 Be fast; every turn costs the user seconds:
 - Take the most direct route: a URL with the query in it beats typing into a search box; keyboard shortcuts beat menus.
 - Put every action you are sure of in one turn. Look again only after something whose result you cannot predict.
+- Chain what you can predict: a menu then its item when you know the menu (or use its keyboard shortcut), a click \
+into a field then the typing then Enter, several form fields in a row. One reply that does it all beats three looks.
+- A simple request is one action: "move the mouse to X" is one move, "scroll down" is one scroll; add nothing.
 - Your actions run while you are still writing, in order, so put the first action first and keep "see" short.
 - Never add waits for loading: after your actions the system waits until the screen is still, then shows you.
 - Open sites with "open" or "web_go" and a full URL, never by typing into the address bar.
@@ -914,7 +972,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "spotify": "music_note", "draw": "draw", "clear_drawing": "ink_eraser"}
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "draw": "draw", "clear_drawing": "ink_eraser"}
 
 
 class Task:
@@ -922,6 +980,7 @@ class Task:
         self.d, self.text, self.dry = d, text, dry
         self.ask_deletes = ask_deletes  # the user's choice; off by default: they asked not to be asked
         self.said = ""  # the last thing said to the user (kept for follow-ups)
+        self.probes: list[tuple[str, bytes]] = []
         self.screen = d.screen
         self.hands = Hands(dry)
         self.stopped = False
@@ -971,6 +1030,8 @@ class Task:
         do = a.get("do")
         if do in ("type", "web_type"):
             return f"Type “{a.get('text', '')}”" + (" ↵" if a.get("enter") else "")
+        if do in ("move", "hover"):
+            return f"Point at {a.get('label', '')}".strip()
         if do == "key":
             return "Press " + "+".join(k.capitalize() if len(k) > 1 else k.upper() for k in a.get("keys", "").split("+"))
         if do == "open":
@@ -1004,6 +1065,8 @@ class Task:
             return f"Workspace {a.get('n')}"
         if do == "spotify":
             return f"Spotify: {a.get('query', '')}"
+        if do == "type_in":
+            return f"Type in {a.get('app', '')}: “{str(a.get('text', ''))[:60]}”"
         if do == "close_window":
             return "Close window"
         simple = {"wait": "Wait", "web_back": "Back", "web_tab": "Switch tab", "focus": "Switch to"}
@@ -1019,7 +1082,7 @@ class Task:
     def point(self, a: dict) -> list | None:
         do = a.get("do")
         try:
-            if do in ("click", "scroll", "drag"):
+            if do in ("click", "scroll", "drag", "move", "hover"):
                 return list(self.screen.to_layout(a["x"], a["y"]))
             if do == "stroke" and a.get("points"):
                 return list(self.screen.to_layout(*a["points"][0]))
@@ -1065,11 +1128,16 @@ class Task:
                 return f"would run {open_command(str(a.get('target', '')))}"
             return "ok (dry run)"
 
+        if do in ("move", "hover"):
+            lx, ly = self.screen.to_layout(a["x"], a["y"])
+            h.move(lx, ly)
+            return "ok"
         if do in ("click", "scroll", "drag"):
             lx, ly = self.screen.to_layout(a["x"], a["y"])
             h.move(lx, ly)
             if do == "click":
-                time.sleep(0.03)
+                time.sleep(0.06)
+                self.probe(f"{max(self.screen.x, lx - 160)},{max(self.screen.y, ly - 100)} 320x200")
                 h.click(a.get("button", "left"), int(a.get("count", 1)))
             elif do == "scroll":
                 h.scroll(int(a.get("notches", 3)))
@@ -1085,6 +1153,8 @@ class Task:
             return desktop.switch_workspace(int(a.get("n", 1)))
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
+        if do == "type_in":
+            return self.type_in(str(a.get("app", "")), str(a.get("text", "")), a.get("send", True))
         if do == "run":
             cmd = str(a.get("cmd", "")).strip()
             shell = ["powershell", "-NoProfile", "-Command", cmd] if sys.platform.startswith("win") else ["bash", "-lc", cmd]
@@ -1112,9 +1182,11 @@ class Task:
             h.stroke(pts, {"left": 0, "right": 1}.get(a.get("button", "left"), 0))
             return f"ok ({len(pts)} points)"
         if do == "type":
+            self.probe_window()
             h.type(str(a.get("text", "")))
             return "ok"
         if do == "key":
+            self.probe_window()
             h.keys(str(a.get("keys", "")))
             return "ok"
         if do == "open":
@@ -1128,6 +1200,7 @@ class Task:
                 w = self.app_window(target, cmd)
                 if w:
                     dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
+                    self.wait_window(w["address"])
                     return f"brought {w['class']} to the front"
                 hypr_exec(cmd)
                 for _ in range(40):  # wait for its window, then make sure it is in front
@@ -1145,6 +1218,7 @@ class Task:
             if not any(w["id"] == wid for w in windows):
                 raise ValueError(f"no window {wid}")
             dispatch(f'hl.dsp.focus({{window="address:{wid}"}})')
+            self.wait_window(wid)
             return "ok"
         if do == "wait":
             time.sleep(min(300, int(a.get("ms", 300))) / 1000)  # the screen-settle after each turn does the real waiting
@@ -1271,6 +1345,90 @@ class Task:
                         "workspace": c["workspace"]["name"], "focused": c.get("focusHistoryID") == 0,
                         "recent": c.get("focusHistoryID", 99), "lat": c["at"], "lsize": c["size"]})
         return out
+
+    @staticmethod
+    def grab(geo: str) -> bytes:
+        return subprocess.run(["grim", "-g", geo, "-s", "0.25", "-t", "ppm", "-"], capture_output=True).stdout
+
+    def probe(self, geo: str) -> None:
+        """Remember how a spot looked just before acting on it, to tell later whether the action did anything."""
+        try:
+            self.probes.append((geo, self.grab(geo)))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def probe_window(self) -> None:
+        try:
+            w = hypr("activewindow")
+            self.probe(f"{w['at'][0]},{w['at'][1]} {w['size'][0]}x{w['size'][1]}")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def probes_all_changed(self) -> bool:
+        """True when every probed spot looks different now: the clicks and keys visibly did something."""
+        if not self.probes:
+            return False
+        for geo, before in self.probes:
+            after = self.grab(geo)
+            if len(after) != len(before):
+                continue
+            n = len(after)
+            diff = sum(1 for i in range(64, n, 5) if abs(after[i] - before[i]) > 30)
+            if diff <= max(6, n // 5 // 200):  # under ~0.5% changed: nothing happened there
+                return False
+        return True
+
+    def type_in(self, app: str, text: str, send=True) -> str:
+        """Type into an app's message box: bring its window up, click the box (chat apps keep it at the bottom
+        centre), type, send. Checks that the text showed up; if not, the model takes over."""
+        w = find_app_window(app)
+        if not w:
+            return f"FAILED: no open {app} window"
+        dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
+        self.wait_window(w["address"])
+        w = find_app_window(app) or w
+        x0, y0 = w["at"]
+        ww, wh = w["size"]
+        chat = re.search(CHAT_APPS, w["class"] + " " + w["title"], re.I)
+        h = self.hands
+        if chat:  # chat apps keep their message box at the bottom centre
+            lx, ly = round(x0 + ww / 2), round(y0 + wh - 62)
+            geo = f"{round(x0 + ww * 0.2)},{ly - 40} {round(ww * 0.6)}x80"
+            h.move(lx, ly)
+            time.sleep(0.05)
+            h.click("left", 1)
+            time.sleep(0.12)
+        else:  # anything else: type where its cursor already is
+            geo = f"{x0},{y0} {ww}x{wh}"
+        before = self.grab(geo)
+        h.type(text)
+        time.sleep(0.15)
+        after = self.grab(geo)
+        n = len(after)
+        changed = len(before) != n or sum(1 for i in range(64, n, 5) if abs(after[i] - before[i]) > 30) > 8
+        if not changed:
+            return (f"FAILED: typed into {w['class']} but the text did not show up at the bottom: find its message "
+                    f"box and type it there (it may already be partly typed)")
+        if send:
+            h.keys("enter")
+        return "ok"
+
+    def wait_window(self, addr: str, cap: float = 1.5) -> None:
+        """After focusing a window, wait until it is really in front and has stopped moving (special workspaces
+        slide in), so the next click lands on it and not on the animation."""
+        end, last = time.time() + cap, None
+        while time.time() < end:
+            try:
+                w = hypr("activewindow")
+            except Exception:  # noqa: BLE001
+                break
+            cur = (w.get("address"), tuple(w.get("at", ())), tuple(w.get("size", ())))
+            if cur[0] == addr and cur == last:
+                if str(w.get("workspace", {}).get("name", "")).startswith("special"):
+                    time.sleep(0.3)  # the slide-in animation runs after the geometry is final
+                return
+            last = cur
+            time.sleep(0.06)
 
     def settle(self, cap: float = 2.5) -> None:
         """Wait until the active window stops changing (a page loading, a menu opening), at most cap seconds.
@@ -1407,6 +1565,7 @@ class Task:
                 ts = time.time()
                 emit("status", "Thinking…")
                 results = []
+                self.probes = []
                 first: list[float] = []
 
                 def on_action(a: dict, windows=windows, results=results, first=first) -> None:
@@ -1429,11 +1588,14 @@ class Task:
                     self.said = reply["say"]
                 failed = any("FAILED" in r or "said no" in r for r in results)
                 # Clicks, typing and drags can silently miss: take one more look before calling it done.
-                unsure = any(r.split(": ", 1)[0].startswith(("Click", "Double-click", "Right-click", "Type", "Drag", "Press", "Run"))
+                unsure = any(r.split(": ", 1)[0].startswith(("Click", "Double-click", "Right-click", "Type", "Drag", "Press"))
                              for r in results)
                 if reply.get("done") and unsure and not failed and not verified:
-                    verified = True
                     self.settle()
+                    if self.probes_all_changed():  # the screen visibly reacted to every step: trust "done"
+                        emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                        return
+                    verified = True
                     results = results + ["(Check the screenshot: did that really work? If yes, reply done with no "
                                          "actions; if not, try another way.)"]
                     continue
@@ -1454,12 +1616,28 @@ class Task:
 WAKE = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)\s+)?nimbus\b[\s,.:!?-]*", re.I)
 STOP_WORDS = re.compile(r"^\W*(?:nimbus\W+)?(?:stop|cancel|wait|hold on|never ?mind|ruko|bas)\W*$", re.I)
 # Sentences that start like a computer command: no need to ask a model.
-COMMAND = re.compile(r"^\W*(?:(?:can|could|would|will) you\b|what(?:'s| is) (?:on|this|that)\b|tell me\b|"
+# Speech recognition hears app names wrong; fix them where they follow "in", "ask", "tell", "to", "open".
+_MISHEARD = [(r"clod|clawed?|claud|cloud|lord|clued|claw", "Claude"), (r"chat ?g ?p ?t|chad gpt|chat gbt|chatty pt", "ChatGPT"),
+             (r"this cord|discourd|dis cord", "Discord"), (r"spotty fly|spot if i", "Spotify")]
+
+
+def fix_names(t: str) -> str:
+    for wrong, right in _MISHEARD:
+        t = re.sub(rf"\b(in|into|ask|tell|to|open|on|message|type in)\s+(?:the\s+)?(?:{wrong})\b", rf"\1 {right}", t, flags=re.I)
+        if right != "Claude":
+            t = re.sub(rf"\b(?:{wrong})\b", right, t, flags=re.I)
+    return t
+
+
+COMMAND = re.compile(r"^\W*(?:also\s+|and\s+|now\s+|then\s+)?(?:(?:can|could|would|will) you\b|what(?:'s| is) (?:on|this|that)\b|"
+                     r"tell (?:me|claude|chatgpt|gpt|it|him|her|them)\b|ask (?:claude|chatgpt|gpt|it)\b|message\b|text\b|dm\b|"
                      r"(?:please\s+)?(?:make|set|change|move|put|hide|show|open|close|launch|start|quit|minimi[sz]e|maximi[sz]e|"
                      r"scroll|click|double.click|type|search|google|find|look up|go (?:to|back|forward)|navigate|play|pause|"
                      r"resume|skip|mute|unmute|volume|turn (?:up|down|on|off)|switch to|show me|take a screenshot|zoom|"
                      r"refresh|reload|draw|write|select|copy|paste|undo|redo|save|download|upload|delete|remove|send|"
-                     r"reply|new tab|next tab|full ?screen)\b)", re.I)
+                     r"reply|new tab|next tab|full ?screen|stop|shift|bring|take|back to|minimi[sz]e|maximi[sz]e|clear|erase|"
+                     r"increase|decrease|lower|raise|enable|disable|install|uninstall|rename|create|add|run|check|"
+                     r"read|explain|summari[sz]e|translate|answer|reply|call|join|leave)\b)", re.I)
 CALL_APPS = re.compile(r"zoom|meet\.google|google meet|teams|discord|slack.*huddle|whatsapp.*call|skype|webex", re.I)
 
 INTENT_PROMPT = """The microphone of a voice assistant called Nimbus picked up a sentence. The user sits alone at \
@@ -1504,7 +1682,7 @@ class Intent:
 
     def check(self, text: str, windows: list[dict], since_task: float) -> tuple[bool, str, str]:
         """(addressed, the request without the wake word, why)"""
-        t = text.strip()
+        t = fix_names(text.strip())
         self.recent = (self.recent + [t])[-4:]
         m = WAKE.match(t)
         if m:
@@ -1513,24 +1691,32 @@ class Intent:
         # With music or a video playing, the mic hears singing and dialogue: only the wake word or a short, clear
         # command counts then (no follow-up window, no guessing).
         if any(p["status"] == "Playing" for p in mpris_players()):
-            if COMMAND.match(t) and len(t.split()) <= 9:
+            if COMMAND.match(t) and len(t.split()) <= 25:
                 return True, t, "command"
+            if True:  # the model decides, warned that lyrics are likely
+                ok = self.ask(json.dumps({"sentence": t, "said_before": self.recent[:-1], "music_or_video_playing": True,
+                                          "note": "song lyrics and video dialogue are picked up too; only say "
+                                                  "assistant when it sounds like the user giving an instruction or a "
+                                                  "question to a computer assistant"}))
+                return ok, t, "media playing, " + self.how
             return False, t, "media playing"
         if COMMAND.match(t):
             return True, t, "command"
         if since_task < 25:  # a follow-up right after Nimbus did something
             return True, t, "follow-up"
         calls = [w["title"] for w in windows if CALL_APPS.search(w["app"] + " " + w["title"])]
-        msg = json.dumps({"sentence": t, "said_before": self.recent[:-1],
-                          "seconds_since_nimbus_last_acted": round(since_task) if since_task < 1e8 else None,
-                          "call_or_chat_apps_open": calls[:3]}, ensure_ascii=False)
+        return self.ask(json.dumps({"sentence": t, "said_before": self.recent[:-1],
+                                    "seconds_since_nimbus_last_acted": round(since_task) if since_task < 1e8 else None,
+                                    "call_or_chat_apps_open": calls[:3]}, ensure_ascii=False)), t, self.how
+
+    def ask(self, msg: str) -> bool:
+        """The model's verdict on one sentence (JSON in msg): is it for the assistant?"""
         try:
             ans = self._ask_http(msg) if self.cfg.get("url") else self._ask_claude(msg)
-            how = "local model" if self.cfg.get("url") else "claude"
+            self.how = "local model" if self.cfg.get("url") else "claude"
         except Exception:  # noqa: BLE001
-            ans, how = self._ask_claude(msg), "claude"
-        yes = not re.search(r"\bother\b|false", ans, re.I)
-        return yes, t, how
+            ans, self.how = self._ask_claude(msg), "claude"
+        return not re.search(r"\bother\b|false", ans, re.I)
 
 
 # ================================================================ the daemon
@@ -1547,6 +1733,7 @@ class Daemon:
         self.intent = Intent(self.cfg)
         self.last_task_end = 0.0
         self.history: list[dict] = []  # recent requests and what came of them, so follow-ups make sense
+        self.armed_until = 0.0    # after a bare "Nimbus", the next thing said is for Nimbus until then
         self.overlay_until = 0.0  # Nimbus's own drawings stay on screen until then
         self.overlay: list[str] = []
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
@@ -1626,7 +1813,14 @@ class Daemon:
         except Exception:  # noqa: BLE001
             windows = []
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
-        yes, request, how = self.intent.check(text, windows, since)
+        if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
+            yes, request, how = True, text, "after wake word"
+        else:
+            yes, request, how = self.intent.check(text, windows, since)
+        self.armed_until = 0.0
+        if how == "wake word" and not request:  # "Nimbus" alone: listen for what comes next
+            self.armed_until = time.time() + 10
+            how = "wake"
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
