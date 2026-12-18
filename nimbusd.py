@@ -647,6 +647,8 @@ class Task:
             return f"Open {a.get('target', '')}"
         if do == "web_go":
             return f"Open {re.sub(r'^https?://(www\\.)?', '', a.get('url', ''))[:60]}"
+        if do == "wheel":
+            return "Scroll " + ("up" if a.get("notches", 1) < 0 else "down")
         if do in ("scroll", "web_scroll"):
             return "Scroll " + ("up" if (a.get("notches") or a.get("dy") or 1) < 0 else "down")
         if do == "web_click":
@@ -739,9 +741,13 @@ class Task:
                 time.sleep(0.06)
                 h.button(False)
             return "ok"
-        if do == "wheel":  # scroll wherever the pointer is
+        if do == "wheel":  # scroll the window the user is working in, not whatever is under the mouse
+            w = self.scroll_target()
+            if w:
+                h.move(round(w["at"][0] + w["size"][0] / 2), round(w["at"][1] + w["size"][1] / 2))
+                time.sleep(0.04)
             h.scroll(int(a.get("notches", 5)))
-            return "ok"
+            return f"scrolled {w['class'] if w else 'under the pointer'}"
         if do == "close_window":
             dispatch("hl.dsp.window.close()")
             return "ok"
@@ -857,6 +863,18 @@ class Task:
         else:
             raise ValueError(f"unknown shape {shape!r}")
         return d
+
+    def scroll_target(self) -> dict | None:
+        """The window Nimbus last worked in (if that was within a minute), else the active window."""
+        clients = {c["address"]: c for c in hypr("clients") if c.get("mapped")}
+        last = self.d.last_window
+        if last and time.time() - self.d.last_task_end < 60 and last in clients:
+            return clients[last]
+        try:
+            a = hypr("activewindow")
+            return clients.get(a.get("address")) or None
+        except Exception:  # noqa: BLE001
+            return None
 
     @staticmethod
     def app_window(target: str, cmd: str) -> dict | None:
@@ -1151,6 +1169,7 @@ class Daemon:
         self.model = self.cfg["model"]
         self.intent = Intent(self.cfg)
         self.last_task_end = 0.0
+        self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
 
     def warm(self, model: str) -> None:
@@ -1198,6 +1217,10 @@ class Daemon:
                 t._running = False
                 t.hands.release()
                 self.last_task_end = time.time()
+                try:
+                    self.last_window = hypr("activewindow").get("address", "") or self.last_window
+                except Exception:  # noqa: BLE001
+                    pass
         threading.Thread(target=go, daemon=True).start()
 
     def heard(self, o: dict) -> None:
