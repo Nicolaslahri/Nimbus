@@ -1,6 +1,6 @@
 // The island: running things (timers, reminders, now playing) live here as small pills once their card has been
 // seen for a moment, out of the way of the work area. Click a pill to open its full card; click again to close.
-// Where it sits is a setting (top centre, top right, bottom right). Look after PixelPerch's Dynamic Island (MIT).
+// Where it sits is a setting (top centre, top right, bottom right).
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -61,7 +61,9 @@ PanelWindow {
                 readonly property bool isOpen: island.open === key
                 height: 40; radius: 20
                 width: content.implicitWidth + 28
-                color: Qt.rgba(0.03, 0.04, 0.07, 0.92)
+                color: isOpen ? "#29324c" : pillHover.hovered ? "#272940" : island.ui.glass
+                HoverHandler { id: pillHover }
+                Behavior on color { ColorAnimation { duration: 160 } }
                 border.color: isOpen ? Qt.rgba(0.37, 0.89, 1, 0.55) : island.ui.hairline; border.width: 1
                 Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 // the pill grows out of nothing when it arrives
@@ -145,7 +147,6 @@ PanelWindow {
         x: island.ui.dockPos === "top" ? (parent.width - width) / 2 : parent.width - width
         y: island.bottom ? pills.y - height - 10 : pills.height + 10
         onAction: (what, arg) => { if (what === "dismiss") island.open = ""; else island.ui.cardAction(what, arg) }
-        opacity: visible ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 160 } }
+        transformOrigin: island.bottom ? Item.Bottom : Item.Top
     }
 }
