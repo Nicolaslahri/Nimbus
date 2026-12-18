@@ -29,7 +29,7 @@ UninstallDisplayIcon={app}\windows\nimbus.ico
 CloseApplications=force
 
 [Files]
-Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,__pycache__\*,*.pyc,design\*"; Flags: recursesubdirs ignoreversion
+Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,__pycache__\*,*.pyc,design\*,docs\*"; Flags: recursesubdirs ignoreversion
 
 [Tasks]
 Name: "elevated"; Description: "Let Nimbus control apps that run as administrator (asks for admin permission once)"; Flags: unchecked

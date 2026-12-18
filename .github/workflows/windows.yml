@@ -5,7 +5,7 @@ name: Windows
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'design/**', '.gitignore']   # docs-only pushes need no new installer
+    paths-ignore: ['**.md', 'design/**', 'docs/**', '.gitignore']   # docs-only pushes need no new installer
   workflow_dispatch:
 
 permissions:

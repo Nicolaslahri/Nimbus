@@ -1,10 +1,8 @@
 <div align="center">
 
-<img src="windows/nimbus.ico" width="96" alt="Nimbus">
+<img src="docs/img/hero.jpg" alt="Nimbus: say it, it's done" width="100%">
 
 # Nimbus
-
-### Say it. It's done.
 
 **The desktop assistant that's fast enough to actually use.** Talk or type, and Nimbus clicks, types, opens apps,
 plays music and runs your PC for you, on Windows and Linux, with the AI plan you already pay for.
@@ -12,11 +10,13 @@ plays music and runs your PC for you, on Windows and Linux, with the AI plan you
 [**⬇ Download for Windows**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe) ·
 [Linux install](#install) · [Why it's fast](#fast-really-fast)
 
-<!-- HERO IMAGE -->
+<img src="docs/img/demo.gif" alt="Nimbus in action" width="720">
 
 </div>
 
 ## Fast. Really fast.
+
+<img src="docs/img/speed.jpg" alt="9 ms everyday commands, 1.9 s to the first click, 2.9 s for a whole AI task" width="100%">
 
 Measured on Nimbus's own logs, 471 real tasks:
 
@@ -59,7 +59,9 @@ How:
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
-<!-- FEATURE IMAGES -->
+<div align="center">
+<img src="docs/img/widgets.gif" alt="Nimbus cards: weather, system usage, reminders, conversions, notes, now playing, timers" width="720">
+</div>
 
 ## Install
 

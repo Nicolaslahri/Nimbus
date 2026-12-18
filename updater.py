@@ -28,6 +28,7 @@ BRANCH = "main"
 VERSION_FILE = ROOT / ".version"
 MANIFEST = ROOT / ".files"      # files the last update wrote, so files deleted upstream can be deleted here
 KEEP = ("windows/fonts/",)      # downloaded at install time, not in the repository
+SKIP = ("docs/", "design/", ".github/")  # web page images and build files: not needed by an installed copy
 UA = {"User-Agent": "nimbus-updater"}
 
 
@@ -94,7 +95,7 @@ def _apply_copy(sha: str, repo: str) -> None:
             if not src.is_file():
                 continue
             rel = src.relative_to(top).as_posix()
-            if rel.startswith(KEEP):
+            if rel.startswith(KEEP + SKIP):
                 continue
             dst = ROOT / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
