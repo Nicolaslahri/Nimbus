@@ -17,6 +17,7 @@ DefaultDirName={localappdata}\Nimbus\app
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
+; The only page: the optional "control apps that run as administrator" box, then Install.
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=Nimbus-Setup
@@ -30,11 +31,16 @@ CloseApplications=force
 [Files]
 Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,__pycache__\*,*.pyc,design\*"; Flags: recursesubdirs ignoreversion
 
+[Tasks]
+Name: "elevated"; Description: "Let Nimbus control apps that run as administrator (asks for admin permission once)"; Flags: unchecked
+
 [Run]
 ; Visible console: the first install downloads Python and Qt (a few minutes), so the user sees it working.
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\windows\install.ps1"" -Launch"; StatusMsg: "Setting up Python and the packages (a few minutes the first time)..."; Flags: waituntilterminated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\windows\install.ps1"" -Launch"; StatusMsg: "Setting up Python and the packages (a few minutes the first time)..."; Flags: waituntilterminated; Tasks: not elevated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\windows\install.ps1"" -Launch -Elevated"; StatusMsg: "Setting up Python and the packages (a few minutes the first time)..."; Flags: waituntilterminated; Tasks: elevated
 
 [UninstallRun]
+Filename: "schtasks.exe"; Parameters: "/Delete /TN Nimbus /F"; Flags: runhidden; RunOnceId: "DropTask"
 ; Stop Nimbus's own Python processes (the ones running from the app folder) so its files can be removed.
 Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{app}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"""; Flags: runhidden; RunOnceId: "StopNimbus"
 

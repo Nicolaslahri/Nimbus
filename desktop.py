@@ -910,10 +910,23 @@ def _win_exec(cmd: str) -> None:
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def _win_desktop(n: int):
+    """pyvda's VirtualDesktop n (1-based), creating desktops up to n when there are fewer."""
+    from pyvda import VirtualDesktop, get_virtual_desktops
+    while len(get_virtual_desktops()) < n:
+        VirtualDesktop.create()
+    return VirtualDesktop(n)
+
+
 def _win_switch_desktop(n: int) -> str:
-    """Virtual desktop N. Windows has no public "go to desktop N": go to the first one with Win+Ctrl+Left, then step
-    right N-1 times. Limits: desktop N must already exist (Win+Tab > New desktop), and it needs the animation to
-    finish between steps, so it takes about a second and a half."""
+    """Virtual desktop N, made if it does not exist yet. pyvda talks to Windows' own virtual-desktop interface
+    (undocumented, but pyvda follows it across Windows 10 and 11 builds); if that fails, fall back to stepping
+    with Win+Ctrl+Left/Right, which needs the desktops to exist."""
+    try:
+        _win_desktop(n).go()
+        return "ok"
+    except Exception:  # noqa: BLE001  (pyvda missing or this Windows build not supported)
+        pass
     try:
         h = Hands(False)
         for _ in range(10):
@@ -925,3 +938,26 @@ def _win_switch_desktop(n: int) -> str:
         return "ok"
     except (RuntimeError, ValueError) as e:
         return f"FAILED: {e}"
+
+
+def move_window_to_workspace(address: str, n: int) -> str:
+    """Move a window to workspace / virtual desktop N (made if missing on Windows). address as list_windows gives it."""
+    if WIN:
+        try:
+            from pyvda import AppView
+            AppView(int(address)).move(_win_desktop(n))
+            return "ok"
+        except Exception as e:  # noqa: BLE001
+            return f"FAILED: {e}"
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.move({{workspace="{n}", window="address:{address}"}})'],
+                           capture_output=True, text=True)
+        if r.stdout.strip() != "ok":
+            r = subprocess.run(["hyprctl", "dispatch", "movetoworkspacesilent", f"{n},address:{address}"],
+                               capture_output=True, text=True)
+        return "ok" if r.stdout.strip() == "ok" else f"FAILED: {r.stdout.strip()[:200]}"
+    if os.environ.get("SWAYSOCK"):
+        r = subprocess.run(["swaymsg", f"[con_id={address}]", "move", "container", "to", "workspace", "number", str(n)],
+                           capture_output=True, text=True)
+        return "ok" if r.returncode == 0 else f"FAILED: {r.stderr.strip()[:200]}"
+    return "FAILED: moving windows between workspaces is not supported on this desktop"

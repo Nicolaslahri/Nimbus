@@ -11,13 +11,15 @@
 .PARAMETER Cuda       Also install NVIDIA's cuBLAS/cuDNN wheels (about 1 GB) so voice can use an NVIDIA GPU.
 .PARAMETER NoFont     Do not download the icon font.
 .PARAMETER NoStartup  Do not create the Start-up shortcut.
+.PARAMETER Elevated   Start Nimbus with administrator rights at sign-in (a scheduled task; asks for admin once), so it
+                      can also click and type into apps that run as administrator. Windows blocks that otherwise.
 .PARAMETER NoClaude   Do not install Claude Code (use another model, or install it yourself).
 .PARAMETER Launch     Start Nimbus when done (the one-click installers pass this).
 .PARAMETER DryRun     Print what would be done and change nothing.
 #>
 [CmdletBinding()]
 param([switch]$NoVoice, [switch]$Cuda, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
-      [switch]$DryRun)
+      [switch]$Elevated, [switch]$DryRun)
 # Switches can also come from the environment (the setup passes none): NIMBUS_NO_VOICE, NIMBUS_NO_CLAUDE, NIMBUS_NO_LAUNCH.
 if ($env:NIMBUS_NO_VOICE) { $NoVoice = $true }
 if ($env:NIMBUS_NO_CLAUDE) { $NoClaude = $true }
@@ -76,6 +78,11 @@ function Pip([string[]]$pkgs) {
     }
 }
 Pip @('-r', (Join-Path $Here 'requirements.txt'))           # the updater installs from the same lists
+# An NVIDIA card makes speech recognition several times faster: take the CUDA libraries when one is there.
+if (-not $NoVoice -and -not $Cuda) {
+    $nv = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*NVIDIA*' }
+    if ($nv) { Say "Found $($nv[0].Name): voice will run on the GPU"; $Cuda = $true }
+}
 if (-not $NoVoice) {
     Pip @('-r', (Join-Path $Here 'requirements-voice.txt'))
     if ($Cuda) { Pip @('nvidia-cublas-cu12', 'nvidia-cudnn-cu12') }
@@ -116,7 +123,27 @@ function Shortcut([string]$lnk) {
     }
 }
 Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Nimbus.lnk')
-if (-not $NoStartup) { Shortcut (Join-Path ([Environment]::GetFolderPath('Startup')) 'Nimbus.lnk') }
+$StartupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Nimbus.lnk'
+if ($Elevated) {
+    # A scheduled task with the highest run level starts elevated at sign-in without a UAC prompt each time.
+    # Creating it needs admin once: run that one command elevated.
+    Say 'Registering Nimbus to start with administrator rights at sign-in (Windows asks for permission once)'
+    Do-It 'register elevated scheduled task' {
+        $cmd = "Register-ScheduledTask -TaskName 'Nimbus' -Force " +
+               "-Action (New-ScheduledTaskAction -Execute '$Pyw' -Argument '$($BarArgs.Replace("'", "''"))' -WorkingDirectory '$Repo') " +
+               "-Trigger (New-ScheduledTaskTrigger -AtLogOn -User '$env:USERDOMAIN\$env:USERNAME') " +
+               "-Principal (New-ScheduledTaskPrincipal -UserId '$env:USERDOMAIN\$env:USERNAME' -RunLevel Highest -LogonType Interactive) " +
+               "-Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)"
+        # Through a script file: Start-Process does not escape quotes inside -Command arguments.
+        $tmpPs = Join-Path $env:TEMP 'nimbus-elevated-task.ps1'
+        Set-Content -Path $tmpPs -Value $cmd -Encoding UTF8
+        $p = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$tmpPs`""
+        Remove-Item -ErrorAction SilentlyContinue $tmpPs
+        if ($p.ExitCode -eq 0) { Remove-Item -ErrorAction SilentlyContinue $StartupLnk }   # the task replaces the shortcut
+        else { Warn 'Could not register the elevated start; Nimbus starts normally instead.'; $Elevated = $false }
+    }
+}
+if (-not $NoStartup -and -not $Elevated) { Shortcut $StartupLnk }
 
 # ---------------------------------------------------------------- Claude Code (the default brain)
 $ClaudeNew = $false
@@ -139,7 +166,8 @@ if ($ClaudeNew -and -not $DryRun) {
 
 if ($Launch -and -not $DryRun) {
     Say 'Starting Nimbus: press Ctrl+Space to open the bar.'
-    Start-Process -FilePath $Pyw -ArgumentList $BarArgs -WorkingDirectory $Repo
+    if ($Elevated) { Start-ScheduledTask -TaskName 'Nimbus' }
+    else { Start-Process -FilePath $Pyw -ArgumentList $BarArgs -WorkingDirectory $Repo }
 }
 
 # ---------------------------------------------------------------- what is left to do by hand

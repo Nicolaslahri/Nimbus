@@ -239,6 +239,85 @@ def exclude_from_capture(view: QQuickView) -> None:
         pass
 
 
+# ---------------------------------------------------------------- overlay: the pointer and drawings
+
+def _monitor_rects() -> dict:
+    """Windows: device name -> physical rect (left, top, right, bottom) of every monitor."""
+    import ctypes
+    from ctypes import wintypes
+    out: dict = {}
+
+    class MONITORINFOEXW(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD), ("szDevice", ctypes.c_wchar * 32)]
+    proc = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+    def cb(hmon, _hdc, _rc, _lp):
+        mi = MONITORINFOEXW()
+        mi.cbSize = ctypes.sizeof(MONITORINFOEXW)
+        if ctypes.windll.user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            r = mi.rcMonitor
+            out[mi.szDevice] = (r.left, r.top, r.right, r.bottom)
+        return 1
+    ctypes.windll.user32.EnumDisplayMonitors(None, None, proc(cb), 0)
+    return out
+
+
+class OverlayScreen(QObject):
+    """One monitor's overlay window. Nimbus speaks in physical desktop pixels; Qt draws in this window's own
+    device-independent pixels, so local() converts (and says whether the point is on this monitor at all)."""
+
+    def __init__(self, screen, rect) -> None:
+        super().__init__()
+        self.screen = screen
+        self.rect = rect  # physical (l, t, r, b)
+        self._dpr = screen.devicePixelRatio() or 1.0
+        self.view = QQuickView()
+        self.view.setFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                           | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
+        self.view.setColor(Qt.transparent)
+        self.view.setResizeMode(QQuickView.SizeRootObjectToView)
+        self.view.setScreen(screen)
+        self.view.setGeometry(screen.geometry())
+        self._shown_once = False
+
+    dpr = Property(float, lambda self: self._dpr, constant=True)
+
+    @Slot(float, float, result="QVariantMap")
+    def local(self, x: float, y: float) -> dict:
+        l, t, r, b = self.rect
+        return {"x": (x - l) / self._dpr, "y": (y - t) / self._dpr, "on": l <= x < r and t <= y < b}
+
+    @Slot(bool)
+    def setActive(self, on: bool) -> None:
+        if on:
+            self.view.setGeometry(self.screen.geometry())
+            self.view.show()
+            if not self._shown_once and WIN:
+                exclude_from_capture(self.view)  # the model must not mistake the pointer for part of the page
+            self._shown_once = True
+        else:
+            self.view.hide()
+
+
+class Overlay:
+    def __init__(self, app, bridge) -> None:
+        rects = _monitor_rects() if WIN else {}
+        self.screens = []
+        for sc in app.screens():
+            g, dpr = sc.geometry(), sc.devicePixelRatio() or 1.0
+            rect = rects.get(sc.name()) or (round(g.x() * dpr), round(g.y() * dpr),
+                                            round((g.x() + g.width()) * dpr), round((g.y() + g.height()) * dpr))
+            o = OverlayScreen(sc, rect)
+            ctx = o.view.rootContext()
+            ctx.setContextProperty("bridge", bridge)
+            ctx.setContextProperty("ov", o)
+            o.view.setSource(QUrl.fromLocalFile(str(HERE / "overlay.qml")))
+            for e in o.view.errors():
+                print("overlay:", e.toString(), file=sys.stderr)
+            self.screens.append(o)
+
+
 def bring_to_front(view: QQuickView) -> None:
     view.show()
     view.raise_()
@@ -289,6 +368,7 @@ def main() -> int:
             print(e.toString(), file=sys.stderr)
         return 1
 
+    overlay = Overlay(app, bridge)  # noqa: F841  (kept alive for the app's lifetime)
     view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
     view.show()
     if WIN:
