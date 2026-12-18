@@ -22,7 +22,7 @@ ShellRoot {
     readonly property string stateDir: home + "/.local/state/nimbus"
 
     // ---- settings (persisted)
-    property string mode: "dry-run"          // "dry-run" | "drive"
+    property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)
     property bool driveConsent: false
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
@@ -106,7 +106,7 @@ ShellRoot {
         onLoaded: {
             try {
                 const s = JSON.parse(text())
-                root.mode = s.mode === "drive" ? "drive" : "dry-run"
+                root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
                 root.driveConsent = s.driveConsent === true
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
@@ -117,7 +117,9 @@ ShellRoot {
                 if (typeof s.orbCX === "number") root.orbCX = s.orbCX
                 if (typeof s.orbCY === "number") root.orbCY = s.orbCY
             } catch (e) {}
+            root.settingsLoaded = true; root.fitModel()
         }
+        onLoadFailed: { root.settingsLoaded = true; root.fitModel() }   // a new install: no settings yet
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
@@ -370,11 +372,11 @@ ShellRoot {
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
         } else if (o.ev === "models") {
-            if (d.models && d.models.length) root.models = d.models
+            if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
-            if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) root.models = o.data.models
+            if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
                                     if (d.setup) root.setup = d.setup }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
@@ -457,6 +459,14 @@ ShellRoot {
         showSettings = false
     }
     onListeningChanged: if (listening) showSettings = false
+    // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
+    // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
+    property bool settingsLoaded: false
+    function fitModel() {
+        if (!root.settingsLoaded || !root.models.length || root.models.some(m => m[0] === root.model)) return
+        if (root.model.startsWith("cli:") || root.model.startsWith("srv:")) return
+        chooseModel(root.models[0][0])
+    }
     function chooseModel(id) {
         model = id
         saveSettings()

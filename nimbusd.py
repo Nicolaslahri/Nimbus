@@ -1087,7 +1087,7 @@ class ActionStream:
 def claude_command() -> list[str]:
     """How to start Claude Code. On Windows `claude` may be claude.exe, or an npm claude.cmd: a .cmd is run through
     cmd.exe, which mangles the quotes in our arguments, so start its node script directly instead."""
-    exe = shutil.which("claude") or "claude"
+    exe = shutil.which("claude") or find_cli("claude") or "claude"
     if WIN and exe.lower().endswith((".cmd", ".bat")):
         base = os.path.join(os.path.dirname(exe), "node_modules", "@anthropic-ai", "claude-code")
         for rel in ("bin/claude.exe", "cli.js", "cli.mjs"):
@@ -1391,23 +1391,35 @@ def claude_signed_in() -> bool:
 def setup_state(cfg: dict, bridge_up: bool) -> dict:
     """What the first-run checklist shows: is there a brain to use, and is the browser extension connected."""
     import shutil
-    has_claude = bool(shutil.which("claude"))
+    has_claude = bool(find_cli("claude"))
     others = [m for m in model_list(cfg) if m[0] not in {c[0] for c in CLAUDE_MODELS}]
     return {"ai": (has_claude and claude_signed_in()) or bool(others), "claude": has_claude,
             "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up}
 
 
 def open_signin() -> str:
-    """Open a terminal window running `claude`, whose first start signs in with the user's Claude plan."""
+    """Open a terminal window running `claude`, whose first start signs in with the user's Claude plan. Without
+    Claude Code yet, the window first installs it with Anthropic's own installer (claude.ai/install), then signs in."""
     import shutil
+    have = find_cli("claude")
     if WIN:
-        subprocess.Popen(["cmd.exe", "/k", "echo Sign in to Claude in the browser window that opens, then close this window. & claude"],
+        if have:
+            script = f"Write-Host 'Sign in to Claude in the browser window that opens, then close this window.'; & '{have}'"
+        else:
+            script = ("Write-Host 'Installing Claude Code (Anthropic''s installer)...'; irm https://claude.ai/install.ps1 | iex; "
+                      "Write-Host ''; Write-Host 'Now sign in to Claude in the browser window that opens, then close this window.'; "
+                      "& \"$env:USERPROFILE\\.local\\bin\\claude.exe\"")
+        subprocess.Popen(["powershell", "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
                          creationflags=0x00000010)  # CREATE_NEW_CONSOLE
         return "ok"
+    run_it = have or "claude"
+    cmd = (f"'{run_it}'" if have else
+           "echo 'Installing Claude Code (Anthropic installer)...'; curl -fsSL https://claude.ai/install.sh | bash && "
+           "echo && echo 'Now sign in to Claude in the browser window that opens.' && \"$HOME/.local/bin/claude\"")
     for term, args in (("foot", []), ("kitty", []), ("alacritty", ["-e"]), ("wezterm", ["start", "--"]),
                        ("ghostty", ["-e"]), ("konsole", ["-e"]), ("gnome-terminal", ["--"]), ("xterm", ["-e"])):
         if shutil.which(term):
-            subprocess.Popen([term, *args, "claude"], start_new_session=True,
+            subprocess.Popen([term, *args, "sh", "-c", cmd + "; exec sh"], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return "ok"
     return "No terminal found: run  claude  in a terminal once to sign in."
@@ -2093,7 +2105,7 @@ cli_models.__wrapped__ = _cli_models
 def model_list(cfg: dict) -> list:
     """[id, icon, name] for the bar: Claude (through the claude CLI) plus every configured provider."""
     import shutil
-    out = CLAUDE_MODELS[:] if shutil.which("claude") else []
+    out = CLAUDE_MODELS[:] if find_cli("claude") else []
     for tool, t in CliBrain.TOOLS.items():  # MiniMax Code / Codex, when installed: the user's own plan
         if find_cli(tool):
             out.append([f"cli:{tool}", "account_circle", t["name"]])

@@ -10,7 +10,7 @@ Item {
     id: root
 
     // ---- settings (persisted by the bridge)
-    property string mode: "dry-run"          // "dry-run" | "drive"
+    property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)
     property bool driveConsent: false
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
@@ -30,6 +30,13 @@ Item {
         showSettings = false
     }
     onListeningChanged: if (listening) showSettings = false
+    // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
+    // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
+    function fitModel() {
+        if (!root.models.length || root.models.some(m => m[0] === root.model)) return
+        if (root.model.startsWith("cli:") || root.model.startsWith("srv:")) return
+        chooseModel(root.models[0][0])
+    }
     function chooseModel(id) {
         model = id
         saveSettings()
@@ -94,7 +101,7 @@ Item {
     Component.onCompleted: {
         try {
             const s = JSON.parse(bridge.loadSettings())
-            root.mode = s.mode === "drive" ? "drive" : "dry-run"
+            root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
             root.driveConsent = s.driveConsent === true
             if (s.model) root.model = s.model
             // Settings saved before always-listening became the default (no "v") start with it on once.
@@ -210,13 +217,13 @@ Item {
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
         } else if (o.ev === "models") {
-            if (d.models && d.models.length) root.models = d.models
+            if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "bridge") {
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ready") {
-            if (d && d.models && d.models.length) root.models = d.models
+            if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }

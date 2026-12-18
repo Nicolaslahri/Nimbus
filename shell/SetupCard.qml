@@ -82,13 +82,18 @@ Rectangle {
         }
         Step {
             symbol: "neurology"; title: "A brain"; done: card.aiOk
-            detail: card.aiOk ? "Thinking with " + card.ui.modelLabel() + "."
+            detail: card.aiOk ? "Thinking with " + card.ui.modelLabel() + ". Change it any time from the model menu."
                   : card.st.claude ? "Sign in with your Claude plan, or connect a model server."
-                  : "Connect your AI: a model server or a local one (Ollama, LM Studio)."
+                  : "Use your Claude plan (installed for you), or a model server. Ollama, LM Studio and the ChatGPT "
+                    + "or MiniMax apps are found by themselves when installed."
             NimbusButton {
-                visible: card.st.claude === true
-                ui: card.ui; primary: true; accent: card.ui.cyan; implicitHeight: 34; text: "Sign in"
-                onClicked: { card.ui.toClient({ cmd: "signin" }); card.ui.status = "Sign in in the window that opened…" }
+                ui: card.ui; primary: true; accent: card.ui.cyan; implicitHeight: 34
+                text: card.st.claude === true ? "Sign in" : "Get Claude"
+                onClicked: {
+                    card.ui.toClient({ cmd: "signin" })
+                    card.ui.status = card.st.claude === true ? "Sign in in the window that opened…"
+                                                             : "Installing Claude in the window that opened, then sign in there…"
+                }
             }
             NimbusButton {
                 ui: card.ui; selected: true; accent: card.ui.ink; implicitHeight: 34; text: "Use a server"
@@ -108,6 +113,12 @@ Rectangle {
                 enabled: card.aiOk
                 onClicked: card.ui.send("install your browser extension")
             }
+        }
+        Text {
+            Layout.fillWidth: true; wrapMode: Text.Wrap
+            visible: Qt.platform.os === "windows"
+            text: "Tip: Ctrl+Space opens Nimbus from anywhere, Ctrl+Alt+Space talks. Drag the orb to move it."
+            font.family: card.ui.sans; font.pixelSize: 12; color: card.ui.dim
         }
         Text {
             visible: !card.allDone
