@@ -450,6 +450,12 @@ Be fast; every turn costs the user seconds:
 reply. Otherwise set "done": true once the screenshot shows the task finished.
 - If it cannot be done, set "done": true and say why.
 - Never click the black rectangle at the bottom centre: it is this assistant's bar.
+- Keys and typing go to the window named in "keyboard_focus", which is often NOT the app you are looking at (the \
+user was busy elsewhere when they spoke). Before any key or type action, click inside the target window (or focus it) \
+unless keyboard_focus already is that window.
+- In a browser, a web app's shortcuts can collide with the browser's own (Ctrl+Shift+N opens an incognito window, \
+Ctrl+N a new window, Ctrl+W closes the tab, Ctrl+T a new tab): inside web apps use the page's own menus and buttons \
+instead of such shortcuts.
 - "say" is brief and in the same language the user wrote the task in (English for an English task).
 - When the user asks HOW to do something or WHERE something is ("how do I…", "show me where…", "teach me…"), do not \
 do it for them: point with arrows and short labels drawn on the screen, step by step, and set "done": true.
@@ -1028,7 +1034,9 @@ class Task:
                     break
                 windows = self.windows()
                 cur = hypr("cursorpos")
-                note: dict = {"windows": [{k: w[k] for k in ("id", "app", "title", "box", "workspace", "focused")}
+                kf = next((w for w in windows if w["focused"]), None)
+                note: dict = {"keyboard_focus": f"{kf['app']}: {kf['title']}" if kf else "nothing",
+                              "windows": [{k: w[k] for k in ("id", "app", "title", "box", "workspace", "focused")}
                                           for w in windows],
                               "pointer": self.screen.to_image(cur["x"], cur["y"])}
                 focused = next((w for w in windows if w["focused"]), None)
