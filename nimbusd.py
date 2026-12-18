@@ -2438,12 +2438,15 @@ class Task:
         if not p or time.time() > p["until"]:
             self.d.pending = None
             return False
-        if quick.match(self.text) or len(self.text.split()) > 8:  # a new command instead of an answer
+        if looks_like_command(self.text, self.d.bridge):  # a new request instead of an answer
             self.d.pending = None
             return False
         try:
             value = quick.answer_slot(p["slot"], self.text, p.get("hint", ""))
         except ValueError as e:
+            if len(self.text.split()) >= 3:  # not a name it knows, and a whole phrase: treat it as a new request
+                self.d.pending = None
+                return False
             emit("say", f"{e}. {p['question']}")
             emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return True
@@ -2626,6 +2629,17 @@ like a video, a stream or a call. Requests, commands and questions of any kind a
 are short answers or fragments said right after the assistant acted (a number, "the second one", "yes do it"). \
 When unsure, answer assistant: being ignored annoys the user much more than an occasional wrong guess.
 Answer with one word: other (clearly not for the assistant) or assistant."""
+
+
+def looks_like_command(text: str, bridge) -> bool:
+    """Is this a request of its own ("open YouTube in Chrome"), not the answer to a question Nimbus asked?"""
+    t = text.strip()
+    if len(t.split()) > 8 or quick.match(t) or COMMAND.match(t) or site_url(t.lower().rstrip(".!?")):
+        return True
+    try:
+        return bool(fast_path(t, bridge))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 class Presence:
@@ -2999,7 +3013,8 @@ class Daemon:
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
         if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
             yes, request, how = True, text, "after wake word"
-        elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8:
+        elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8 \
+                and not looks_like_command(text, self.bridge):
             yes, request, how = True, re.sub(r"^\W*nimbus\W*", "", text, flags=re.I), "answer"
         else:
             yes, request, how = self.intent.check(text, windows, since)
