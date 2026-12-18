@@ -634,7 +634,6 @@ ShellRoot {
                     implicitWidth: Math.min(stepRow.implicitWidth + 24, 520)
                     implicitHeight: 34
                     opacity: st === "running" ? 1 : 0.86
-                    Elevation { target: stepBg; level: 1 }
                     Rectangle {
                         id: stepBg
                         anchors.fill: parent; radius: 12
@@ -690,7 +689,6 @@ ShellRoot {
                     height: 60
                     Behavior on width { NumberAnimation { duration: 360; easing.type: Easing.OutQuint } }
 
-                    Elevation { target: capBg; level: 3 }
                     Rectangle {
                         id: capBg
                         anchors.fill: parent; radius: 30
@@ -881,71 +879,15 @@ ShellRoot {
         return m ? m[2] : root.model
     }
 
-    // ================================================================ listening card (centre of the screen)
-    PanelWindow {
-        id: voiceWin
-        visible: root.listening || root.transcribing
-        implicitWidth: 520; implicitHeight: 330
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.namespace: "nimbus"
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        mask: Region {}
-        Rectangle {
-            anchors.fill: parent; anchors.margins: 6
-            radius: 36
-            color: Qt.rgba(0.045, 0.06, 0.11, 0.72)
-            border.color: root.hairline; border.width: 1
-        }
-        Column {
-            anchors.centerIn: parent
-            spacing: 18
-            CloudOrb { anchors.horizontalCenter: parent.horizontalCenter; size: 150; big: true }
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 4
-                Repeater {
-                    model: 31
-                    Rectangle {
-                        required property int index
-                        readonly property real k: Math.exp(-Math.pow((index - 15) / 8, 2))
-                        width: 4; radius: 2
-                        height: 4 + Math.min(1, root.level * 1.8) * 46 * k * (0.55 + 0.45 * Math.abs(Math.sin(wave.t / 120 + index * 0.9)))
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: Qt.tint(root.cyan, Qt.alpha(root.violet, index / 31))
-                        opacity: 0.35 + 0.65 * k
-                        Behavior on height { NumberAnimation { duration: 80 } }
-                    }
-                }
-                Timer { id: wave; property real t: 0; running: voiceWin.visible; interval: 50; repeat: true; onTriggered: t = Date.now() }
-            }
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: 480; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideLeft
-                text: root.partial !== "" ? root.partial : " "
-                font.family: root.sans; font.pixelSize: 22; color: root.ink
-                style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
-            }
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
-                Rectangle { width: 8; height: 8; radius: 4; color: root.cyan; anchors.verticalCenter: parent.verticalCenter
-                    SequentialAnimation on opacity { loops: Animation.Infinite; running: voiceWin.visible
-                        NumberAnimation { to: 0.3; duration: 600 } NumberAnimation { to: 1; duration: 600 } } }
-                Text { text: root.transcribing ? "Understanding…" : "Listening"; font.family: root.sans; font.pixelSize: 14; color: root.dim }
-            }
-        }
-    }
-
     component Elevation: RectangularShadow {
         property Item target
         property int level: 2
         anchors.fill: target
         radius: target ? target.radius : 0
-        color: Qt.rgba(0, 0, 0, 0.55)
-        blur: [0, 4, 10, 18][level]
+        color: Qt.rgba(0, 0, 0, 0.30)
+        blur: [0, 3, 6, 10][level]
         spread: 0
-        offset.y: [0, 1, 3, 6][level]
+        offset.y: [0, 1, 2, 3][level]
     }
 
     component GlassCard: Item {
