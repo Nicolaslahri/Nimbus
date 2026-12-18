@@ -271,7 +271,11 @@ def spotify_api_find(query: str) -> str | None:
             _sp_token.update(token=r["access_token"], until=time.time() + r.get("expires_in", 3600) - 60)
         low = query.lower()
         kind = next((k for k in ("playlist", "album", "artist") if re.search(rf"\b{k}\b", low)), "track")
-        qq = re.sub(r"\b(playlist|album|artist|song|track)\b", "", low).replace(" by ", " ").strip()
+        qq = re.sub(r"\b(playlist|album|artist|song|track)\b", "", low).strip()
+        m = re.match(r"^(.+?)\s+by\s+(.+)$", qq)
+        if m and kind in ("track", "album"):  # "X by Y": search the artist field, so covers don't win
+            qq = f'{kind}:"{m.group(1).strip()}" artist:"{m.group(2).strip()}"'
+        qq = re.sub(r"\s+", " ", qq)
         r = json.load(urllib.request.urlopen(urllib.request.Request(
             "https://api.spotify.com/v1/search?" + urllib.parse.urlencode({"q": qq, "type": kind, "limit": 1}),
             headers={"Authorization": f"Bearer {_sp_token['token']}"}), timeout=6))
