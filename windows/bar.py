@@ -164,6 +164,15 @@ class Bridge(QObject):
             return "{}"
 
     @Slot(str)
+    @Slot()
+    def startMove(self) -> None:
+        self.view.startSystemMove()  # the OS drags the window with the cursor; position_changed saves where it lands
+
+    @Slot()
+    def resetPosition(self) -> None:
+        place(self.view, None)
+        save_position(self.view)
+
     def saveSettings(self, text: str) -> None:
         try:
             self.settings_path.parent.mkdir(parents=True, exist_ok=True)
@@ -329,6 +338,40 @@ class Overlay:
             self.screens.append(o)
 
 
+POSITION = DATA / "position.json"
+
+
+def place(view: QQuickView, pos) -> None:
+    """Put the bar window at pos (x, y), kept on a screen; None = bottom middle of the main screen."""
+    app = QGuiApplication.instance()
+    if pos:
+        x, y = pos
+        # keep the bar row (the bottom 90 px of the window) on some screen, so it can always be grabbed again
+        for sc in app.screens():
+            g = sc.availableGeometry()
+            if g.contains(int(x + WIN_W / 2), int(y + WIN_H - 50)):
+                view.setPosition(int(x), int(y))
+                return
+    scr = app.primaryScreen().availableGeometry()
+    view.setPosition(scr.x() + (scr.width() - WIN_W) // 2, scr.y() + scr.height() - WIN_H - MARGIN)
+
+
+def load_position():
+    try:
+        d = json.loads(POSITION.read_text())
+        return d["x"], d["y"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def save_position(view: QQuickView) -> None:
+    try:
+        POSITION.parent.mkdir(parents=True, exist_ok=True)
+        POSITION.write_text(json.dumps({"x": view.x(), "y": view.y()}))
+    except OSError:
+        pass
+
+
 def bring_to_front(view: QQuickView) -> None:
     view.show()
     view.raise_()
@@ -370,8 +413,12 @@ def main() -> int:
     bridge.relaunch.connect(relaunch)
     view.rootContext().setContextProperty("bridge", bridge)
 
-    scr = app.primaryScreen().geometry()
-    view.setGeometry(scr.x() + (scr.width() - WIN_W) // 2, scr.y() + scr.height() - WIN_H - MARGIN, WIN_W, WIN_H)
+    view.resize(WIN_W, WIN_H)
+    place(view, load_position())
+    saver = QTimer(singleShot=True, interval=600)  # save once the drag has settled
+    saver.timeout.connect(lambda: save_position(view))
+    view.xChanged.connect(lambda _v: saver.start())
+    view.yChanged.connect(lambda _v: saver.start())
     qml = build_qml(DATA / "qml")
     view.setSource(QUrl.fromLocalFile(str(qml)))
     if view.status() == QQuickView.Error:

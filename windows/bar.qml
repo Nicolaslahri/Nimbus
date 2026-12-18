@@ -342,7 +342,25 @@ Item {
             Rectangle { width: 9; height: 9; radius: 4.5; color: root.violet; x: parent.width / 2 - 4.5; y: -4.5 }
             RotationAnimation on rotation { running: root.busy; loops: Animation.Infinite; from: 0; to: 360; duration: 1100 }
         }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggle() }
+        // Click: open/close. Drag: move Nimbus anywhere (Windows does the moving, so it follows the cursor exactly;
+        // the spot is remembered). Right-click: back to the bottom middle.
+        MouseArea {
+            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            property point p0
+            property bool moved: false
+            onPressed: m => { p0 = Qt.point(m.x, m.y); moved = false }
+            onPositionChanged: m => {
+                if (!moved && (m.buttons & Qt.LeftButton) && Math.abs(m.x - p0.x) + Math.abs(m.y - p0.y) > 6) {
+                    moved = true
+                    bridge.startMove()
+                }
+            }
+            onClicked: m => {
+                if (m.button === Qt.RightButton) { bridge.resetPosition(); return }
+                if (!moved) root.toggle()
+            }
+        }
     }
 
     // ---------------------------------------------------------------- layout
