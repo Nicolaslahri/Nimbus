@@ -530,21 +530,26 @@ def ip_card() -> dict:
 # ================================================================ devices and settings
 
 def set_brightness(arg: str) -> str:
-    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and have("caelestia") and not have("brightnessctl"):
-        pass
-    if have("brightnessctl"):
+    """Laptop screens through brightnessctl (backlight devices only: it would otherwise pick a keyboard LED);
+    desktop monitors over DDC/CI, scaled to the monitor's own maximum (some top out at 50, not 100)."""
+    if have("brightnessctl") and sh("brightnessctl", "-l", "-c", "backlight", "-m"):
         v = {"up": "+10%", "down": "10%-", "max": "100%", "min": "5%"}.get(arg, arg if arg.endswith("%") else f"{arg}%")
-        out = sh("brightnessctl", "-m", "set", v)
+        out = sh("brightnessctl", "-c", "backlight", "-m", "set", v)
         if out:
             return f"Brightness {out.split(',')[3]}"
-    if have("ddcutil"):  # desktop monitors over DDC/CI (slow, ~1 s)
-        cur = re.search(r"current value =\s*(\d+)", sh("ddcutil", "getvcp", "10", timeout=8))
-        now = int(cur.group(1)) if cur else 50
-        n = {"up": now + 10, "down": now - 10, "max": 100, "min": 5}.get(arg)
-        n = max(0, min(100, n if n is not None else int(arg.rstrip("%"))))
-        sh("ddcutil", "setvcp", "10", str(n), timeout=8)
-        return f"Brightness {n}%"
-    raise RuntimeError("no brightness control here (install brightnessctl, or ddcutil for desktop monitors)")
+    ddc = "/usr/bin/ddcutil" if os.path.exists("/usr/bin/ddcutil") else shutil.which("ddcutil")  # the real one, not a wrapper
+    if ddc:
+        fast = ["--sleep-multiplier", "0.5"]
+        cur = re.search(r"current value =\s*(\d+), max value =\s*(\d+)", sh(ddc, *fast, "getvcp", "10", timeout=8))
+        if not cur:
+            raise RuntimeError("the monitor did not answer over DDC/CI (is DDC/CI on in its menu?)")
+        now, top = int(cur.group(1)), max(1, int(cur.group(2)))
+        pct = round(now * 100 / top)
+        want = {"up": pct + 10, "down": pct - 10, "max": 100, "min": 5}.get(arg)
+        want = max(0, min(100, want if want is not None else int(str(arg).rstrip("%"))))
+        sh(ddc, *fast, "--noverify", "setvcp", "10", str(round(want * top / 100)), timeout=8)
+        return f"Brightness {want}%"
+    raise RuntimeError("no brightness control here (install brightnessctl for laptops, ddcutil for monitors)")
 
 
 def radio(what: str, on: bool) -> str:
