@@ -3505,6 +3505,33 @@ class Daemon:
         except Exception:  # noqa: BLE001
             log_error("card action")
 
+    def _announce_version(self) -> None:
+        """After an update, say so once the new code runs: a card with the version that is now installed."""
+        try:
+            import updater
+            cur = updater.version()
+        except Exception:  # noqa: BLE001
+            return
+        if not cur:
+            return
+        seen = os.path.join(os.path.dirname(LOG), "nimbus-last-version")
+        try:
+            old = open(seen, encoding="utf-8").read().strip()
+        except OSError:
+            old = ""
+        if old == cur:
+            return
+        try:
+            open(seen, "w", encoding="utf-8").write(cur)
+        except OSError:
+            pass
+        if old:
+            def show():
+                time.sleep(3)  # after the bar has started
+                emit("card", {"type": "info", "icon": "new_releases", "title": "Nimbus updated",
+                              "text": f"Now running version {cur[:7]}."})
+            threading.Thread(target=show, daemon=True).start()
+
     def _updates(self) -> None:
         """Installed copies follow the GitHub repository (see updater.py): check 2 min after start, then hourly;
         after an update, restart once idle so the new code runs (the bar restarts the daemon when it exits)."""
@@ -3517,6 +3544,8 @@ class Daemon:
                 new = ""
             if new:
                 emit("updated", {"version": new})
+                emit("card", {"type": "info", "icon": "system_update", "title": "Update downloaded",
+                              "text": f"Version {new[:7]}. Nimbus restarts by itself when it is idle."})
                 while self.task and not self.task.stopped and getattr(self.task, "_running", False):
                     time.sleep(5)
                 time.sleep(2)
@@ -3526,6 +3555,7 @@ class Daemon:
     def loop(self) -> None:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
+        self._announce_version()
         quick.TIMERS.emit = emit
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up)})
