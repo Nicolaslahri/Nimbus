@@ -1506,6 +1506,12 @@ class Intent:
         if m:
             rest = t[m.end():].strip()
             return bool(rest), rest, "wake word"
+        # With music or a video playing, the mic hears singing and dialogue: only the wake word or a short, clear
+        # command counts then (no follow-up window, no guessing).
+        if any(p["status"] == "Playing" for p in mpris_players()):
+            if COMMAND.match(t) and len(t.split()) <= 9:
+                return True, t, "command"
+            return False, t, "media playing"
         if COMMAND.match(t):
             return True, t, "command"
         if since_task < 25:  # a follow-up right after Nimbus did something
