@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import glob
+import io
 import json
 import os
 import queue
@@ -33,6 +34,8 @@ import sys
 import threading
 import time
 import urllib.parse
+
+from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
@@ -1455,8 +1458,14 @@ class Task:
         return out
 
     @staticmethod
-    def grab(geo: str) -> bytes:
-        return subprocess.run(["grim", "-g", geo, "-s", "0.25", "-t", "ppm", "-"], capture_output=True).stdout
+    def grab(geo: str, factor: int = 4) -> bytes:
+        """A small copy of a screen area as raw pixels. Capturing at full size and shrinking here takes ~30 ms;
+        grim's own scaling takes ~105."""
+        raw = subprocess.run(["grim", "-g", geo, "-t", "ppm", "-"], capture_output=True).stdout
+        try:
+            return Image.open(io.BytesIO(raw)).convert("RGB").reduce(factor).tobytes()
+        except Exception:  # noqa: BLE001
+            return raw
 
     def probe(self, geo: str) -> None:
         """Remember how a spot looked just before acting on it, to tell later whether the action did anything."""
@@ -1608,7 +1617,7 @@ class Task:
             return
 
         def tiny() -> bytes:
-            return subprocess.run(["grim", "-g", geo, "-s", "0.08", "-t", "ppm", "-"], capture_output=True).stdout
+            return self.grab(geo, 12)
 
         end = time.time() + cap
         prev, still = tiny(), 0
@@ -1765,6 +1774,9 @@ class Task:
             for turn in range(self.d.cfg["max_turns"]):
                 if self.stopped:
                     break
+                shot_box: list = []   # the screenshot is taken while the windows and the page are read
+                shooter = threading.Thread(target=lambda: shot_box.append(self.screen.shot()), daemon=True)
+                shooter.start()
                 windows = self.windows()
                 cur = hypr("cursorpos")
                 kf = next((w for w in windows if w["focused"]), None)
@@ -1812,7 +1824,8 @@ class Task:
                     results.extend(self.run_actions([a], windows))
 
                 reply = brain.ask([
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": self.screen.shot()}},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                 "data": shooter.join() or (shot_box[0] if shot_box else self.screen.shot())}},
                     {"type": "text", "text": json.dumps(note, ensure_ascii=False)}], on_action)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
                                "see": reply.get("see", "")})

@@ -107,12 +107,12 @@ class Screen:
 
     def shot(self) -> str:
         """JPEG base64 of the monitor as the model sees it, our own bar blacked out."""
-        png = subprocess.run(["grim", "-o", self.name, "-s", f"{self.k:.4f}", "-t", "png", "-"],
-                             capture_output=True, check=True).stdout
-        full = Image.open(io.BytesIO(png)).convert("RGB")
+        # Raw capture at full size and scaling here is ~4x faster than grim's own -s scaling and PNG encoding.
+        raw = subprocess.run(["grim", "-o", self.name, "-t", "ppm", "-"], capture_output=True, check=True).stdout
+        full = Image.open(io.BytesIO(raw)).convert("RGB")
         fw, fh = round(self.w * self.k), self.hh
         if full.size != (fw, fh):
-            full = full.resize((fw, fh))
+            full = full.resize((fw, fh), Image.BILINEAR, reducing_gap=2.0)
         if self.split:
             im = Image.new("RGB", (self.iw, self.ih), (230, 40, 40))
             im.paste(full.crop((0, 0, self.iw, fh)), (0, 0))
