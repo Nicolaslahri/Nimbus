@@ -449,6 +449,15 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False) -> tuple[str, li
     m = m or re.match(lead + r"(?:ask|tell)\s+(claude|chatgpt)\s*[,:]?\s+(?:to\s+)?(.+)$", t2, re.I)
     if m and not app_text:
         app_text = (m.group(1), m.group(2))
+    # Discord: "message Rahul on Discord hey are you coming", "tell Rahul on discord ..."
+    m = re.match(lead + r"(?:message|dm|text|tell|send)\s+(?:a message to\s+)?(.+?)\s+(?:on|in)\s+discord\s*[,:]?\s+(?:that\s+)?(.+)$", t2, re.I)
+    if m:
+        return f"Messaging {m.group(1)} on Discord", [{"do": "discord", "to": m.group(1).strip(), "text": m.group(2).strip()}]
+    # ChatGPT / Claude with no app open: their sites take the question in the URL and answer it straight away.
+    m = re.match(lead + r"(?:ask|tell)\s+(chatgpt|claude)\s*[,:]?\s+(?:to\s+)?(.+)$", t2, re.I)
+    if m and not find_app_window(m.group(1)):
+        site = "https://chatgpt.com/?q=" if m.group(1).lower() == "chatgpt" else "https://claude.ai/new?q="
+        return f"Asking {m.group(1)}", [{"do": "open", "target": site + urllib.parse.quote(m.group(2).strip())}]
     w = find_app_window(app_text[0]) if app_text else None
     # Only where the box is predictable: chat apps (message box at the bottom) and terminals. Elsewhere the
     # model looks first, so the text lands in the right field.
@@ -667,6 +676,8 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"stroke","points":[[x,y],[x,y],...],"label":"helmet outline"}}   hold the mouse button down along a path: draw in paint apps or sites, sign, sketch. Use many points for curves; send many strokes in one turn
   {{"do":"spotify","query":"blinding lights the weeknd"}}   play a song/album/playlist/artist in Spotify directly \
 (far faster than clicking through Spotify)
+  {{"do":"discord","to":"rahul","text":"coming?"}}   send a Discord message (DM or channel name) directly
+  {{"do":"type_in","app":"claude","text":"...","send":true}}   type into an app's message box (chat apps, terminals)
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "desktop_notes")
@@ -972,7 +983,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "draw": "draw", "clear_drawing": "ink_eraser"}
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "draw": "draw", "clear_drawing": "ink_eraser"}
 
 
 class Task:
@@ -1065,6 +1076,8 @@ class Task:
             return f"Workspace {a.get('n')}"
         if do == "spotify":
             return f"Spotify: {a.get('query', '')}"
+        if do == "discord":
+            return f"Discord → {a.get('to', '')}: “{str(a.get('text', ''))[:50]}”"
         if do == "type_in":
             return f"Type in {a.get('app', '')}: “{str(a.get('text', ''))[:60]}”"
         if do == "close_window":
@@ -1153,6 +1166,8 @@ class Task:
             return desktop.switch_workspace(int(a.get("n", 1)))
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
+        if do == "discord":
+            return self.discord_message(str(a.get("to", "")), str(a.get("text", "")))
         if do == "type_in":
             return self.type_in(str(a.get("app", "")), str(a.get("text", "")), a.get("send", True))
         if do == "run":
@@ -1377,6 +1392,33 @@ class Task:
             if diff <= max(6, n // 5 // 200):  # under ~0.5% changed: nothing happened there
                 return False
         return True
+
+    def discord_message(self, to: str, text: str) -> str:
+        """Send a Discord message with its quick switcher (Ctrl+K): no hunting through the channel list."""
+        w = find_app_window("discord")
+        if not w:
+            hypr_exec("discord")
+            for _ in range(60):
+                time.sleep(0.25)
+                w = find_app_window("discord")
+                if w:
+                    break
+            if not w:
+                return "FAILED: Discord did not open"
+            time.sleep(2.5)  # it loads after the window appears
+        dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
+        self.wait_window(w["address"])
+        h = self.hands
+        h.keys("ctrl+k")
+        time.sleep(0.35)
+        h.type(to)
+        time.sleep(0.7)  # the switcher searches as you type
+        h.keys("enter")
+        time.sleep(0.6)
+        h.type(text)
+        time.sleep(0.1)
+        h.keys("enter")
+        return "ok (check the screenshot that it went to the right chat)"
 
     def type_in(self, app: str, text: str, send=True) -> str:
         """Type into an app's message box: bring its window up, click the box (chat apps keep it at the bottom
