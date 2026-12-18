@@ -611,7 +611,7 @@ def capture(kind: str = "screen"):
     from PIL import ImageGrab
     with _Dpi():
         if kind == "window":
-            l, t, r, b = window_rect()
+            l, t, r, b = window_rect(top_window())
             if r - l > 8 and b - t > 8:
                 return ImageGrab.grab(bbox=(l, t, r, b), all_screens=True).convert("RGB")
         return ImageGrab.grab(all_screens=True).convert("RGB")
@@ -794,6 +794,28 @@ def window_exe(hwnd: int) -> str:
         return os.path.basename(buf.value) if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
     finally:
         a.k.CloseHandle(h)
+
+
+_SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+
+
+def top_window() -> int | None:
+    """The window the user is working in: the front-most one that is not Nimbus' own bar (which has the keyboard focus
+    while a command is typed) and not the desktop or taskbar."""
+    import desktop
+    own = {os.getpid(), os.getppid()}
+    best = None
+    for w in desktop.list_windows():
+        if w.get("class") in _SHELL_CLASSES:
+            continue
+        try:
+            if window_pid(int(w["address"])) in own:
+                continue
+        except (ValueError, OSError):
+            continue
+        if best is None or w.get("recent", 99) < best.get("recent", 99):
+            best = w
+    return int(best["address"]) if best else None
 
 
 def window_op(hwnd: int, what: str) -> str:

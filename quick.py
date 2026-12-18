@@ -1088,8 +1088,11 @@ def _win_window_cmd(what: str, target: str, ws: str) -> str:
     if target:
         want = re.sub(r"[^a-z0-9]", "", target.lower())
         best = None
+        own = {os.getpid(), os.getppid()}
         for w in desktop.list_windows():
             h = int(w["address"])
+            if winsys.window_pid(h) in own or w.get("class") in winsys._SHELL_CLASSES:
+                continue
             exe = re.sub(r"[^a-z0-9]", "", winsys.window_exe(h).lower().removesuffix(".exe"))
             cls, title = (re.sub(r"[^a-z0-9]", "", w.get(k, "").lower()) for k in ("class", "title"))
             score = 3 if want and want == exe else 2 if want and (want in exe or want in cls) else 1 if want and want in title else 0
@@ -1099,8 +1102,9 @@ def _win_window_cmd(what: str, target: str, ws: str) -> str:
             raise RuntimeError(f"no window like {target}")
         hwnd = best[1]
     else:
-        w = desktop.active_window()
-        hwnd = int(w["address"]) if w else winsys.api().u.GetForegroundWindow()
+        hwnd = winsys.top_window()  # not Nimbus' own bar, which has the focus while a command is typed
+        if not hwnd:
+            raise RuntimeError("no window to do that to")
     if what in ("minimize", "maximize", "close", "kill"):
         return winsys.window_op(hwnd, what)
     if what == "fullscreen":  # F11 is what nearly every program (browsers, players) means by it
