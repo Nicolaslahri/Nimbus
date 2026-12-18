@@ -290,9 +290,13 @@ def media_control(action: str, hint: str = "") -> str:
 
 # ================================================================ instant commands (no model)
 
-def fast_path(text: str, bridge: Bridge) -> tuple[str, list[dict]] | None:
+def fast_path(text: str, bridge: Bridge, overlay: bool = False) -> tuple[str, list[dict]] | None:
     t = text.strip().rstrip(".!?").strip()
     low = t.lower()
+    # Its own writing on the screen (the overlay): wipe it at once.
+    if overlay and re.match(r"^(?:clear|remove|erase|delete|wipe|hide|get rid of)\s+(?:it|that|this|the (?:text|drawing|writing|"
+                            r"arrow|arrows|circle|box|screen|overlay)|what you (?:wrote|drew)|everything|all(?: of it)?)$", low):
+        return "Cleared", [{"do": "clear_drawing"}]
     q = lambda s: urllib.parse.quote_plus(s.strip().strip('"“”'))  # noqa: E731
 
     m = re.match(r"^(?:search|look up|find)\s+(?:on\s+)?youtube\s+(?:for\s+)?(.+)$", low) or \
@@ -433,8 +437,8 @@ Drawing on the screen (an overlay over everything; it never touches the apps; sc
   {{"do":"draw","shape":"line","x":X1,"y":Y1,"x2":X2,"y2":Y2}}   optional "width":6 on any shape
   {{"do":"clear_drawing"}}
 Drawings stay until cleared or 30 s ("seconds" on a draw to change; 0 = until cleared). Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. Follow the user's wishes on size, colour, position and wording exactly.
-Mark an action that deletes, removes, trashes, uninstalls or empties anything with "destructive": true; the user \
-confirms those. Nothing else needs confirming.
+Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
+"destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
 
 Be fast; every turn costs the user seconds:
 - Take the most direct route: a URL with the query in it beats typing into a search box; keyboard shortcuts beat menus.
@@ -590,8 +594,9 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
 
 
 class Task:
-    def __init__(self, d: "Daemon", text: str, dry: bool) -> None:
+    def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False) -> None:
         self.d, self.text, self.dry = d, text, dry
+        self.ask_deletes = ask_deletes  # the user's choice; off by default: they asked not to be asked
         self.screen = d.screen
         self.hands = Hands(dry)
         self.stopped = False
@@ -708,17 +713,21 @@ class Task:
         h, br = self.hands, self.d.bridge
         name = (self.element(a.get("n")) or {}).get("name", "") if do in ("web_click", "web_type") else ""
         words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target")) + " " + name
-        if a.get("destructive") or (do in ("click", "web_click", "key") and DESTRUCTIVE.search(words)) or \
-                re.search(r"shift\+del", str(a.get("keys", "")), re.I):
+        if self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "key") and DESTRUCTIVE.search(words))
+                                 or re.search(r"shift\+del", str(a.get("keys", "")), re.I)):
             if self.dry:
                 return "would ask you first (deletes something)"
             if not self.confirm(self.label(a)):
                 raise PermissionError("you said no")
         if do == "draw":
-            emit("draw", self.drawing(a))
+            d = self.drawing(a)
+            emit("draw", d)
+            self.d.overlay_until = max(self.d.overlay_until, time.time() + (d["seconds"] or 3600))
+            self.d.overlay.append(d.get("text") or d["shape"])
             return "drawn"
         if do == "clear_drawing":
             emit("draw", {"clear": True})
+            self.d.overlay_until, self.d.overlay = 0.0, []
             return "cleared"
         if self.dry and do not in ("wait",):
             if do in ("open",):
@@ -992,7 +1001,7 @@ class Task:
 
     def go(self, model: str) -> None:
         t0 = time.time()
-        fp = fast_path(self.text, self.d.bridge)
+        fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until)
         if fp:
             say, actions = fp
             emit("say", say)
@@ -1028,6 +1037,9 @@ class Task:
                 web = self.page_note(windows)
                 if web:
                     note["browser"] = web
+                if time.time() < self.d.overlay_until and self.d.overlay:
+                    note["your_drawings_on_screen"] = self.d.overlay[-8:] + [
+                        "(an overlay only you made: remove it with clear_drawing, never by clicking)"]
                 if turn == 0:
                     note["task"] = text
                     if self.dry:
@@ -1169,6 +1181,8 @@ class Daemon:
         self.model = self.cfg["model"]
         self.intent = Intent(self.cfg)
         self.last_task_end = 0.0
+        self.overlay_until = 0.0  # Nimbus's own drawings stay on screen until then
+        self.overlay: list[str] = []
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
 
@@ -1206,7 +1220,7 @@ class Daemon:
         model = o.get("model") or self.model
         if model != self.model:
             self.model = model
-        t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run")
+        t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
         t._running = True
         self.task = t
 

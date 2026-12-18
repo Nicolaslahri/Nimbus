@@ -26,6 +26,7 @@ ShellRoot {
     property bool driveConsent: false
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
+    property bool askDeletes: false
     property bool hearing: false              // always-on: someone is speaking right now
     readonly property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
     property bool expanded: false
@@ -79,12 +80,13 @@ ShellRoot {
                 root.driveConsent = s.driveConsent === true
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
+                root.askDeletes = s.askDeletes === true
             } catch (e) {}
         }
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes }))
     }
     Process { id: mkdir }
 
@@ -237,7 +239,7 @@ ShellRoot {
         root.busy = true
         input.text = ""
         if (!client.running) { root.busy = false; root.errorText = "The agent is starting, try again"; client.running = true; return }
-        client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model }) + "\n")
+        client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes }) + "\n")
     }
 
     function stepFor(line) {
@@ -865,6 +867,26 @@ ShellRoot {
                             Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.setAlwaysOn(!root.alwaysOn) }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 1
+                        Text { text: "Ask before deleting"; font.family: root.sans; font.pixelSize: 13; color: root.ink }
+                        Text { text: "Off: it never stops to ask"; font.family: root.sans; font.pixelSize: 11; color: root.dim }
+                    }
+                    Rectangle {
+                        width: 42; height: 24; radius: 12
+                        color: root.askDeletes ? root.cyan : Qt.rgba(1, 1, 1, 0.12)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+                        Rectangle {
+                            width: 18; height: 18; radius: 9; y: 3
+                            x: root.askDeletes ? parent.width - width - 3 : 3
+                            color: root.askDeletes ? "#06212b" : root.ink
+                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.askDeletes = !root.askDeletes; saveSettings() } }
                     }
                 }
                 Text { text: "Model"; font.family: root.sans; font.pixelSize: 12; color: root.dim }
