@@ -398,12 +398,12 @@ Item {
                         Label { text: reading.modelData.label; Layout.preferredWidth: 130; bold: true }
                         Meter { value: reading.modelData.pct / 100; tint: reading.hue }
                         ColumnLayout {
-                            Layout.preferredWidth: 124; spacing: 1
+                            Layout.preferredWidth: 124; Layout.maximumWidth: 124; spacing: 1
                             Label { text: reading.modelData.pct + "%"; bold: true; color: reading.hue; Layout.alignment: Qt.AlignRight }
                             Label {
                                 visible: text !== reading.modelData.pct + "%"
                                 text: reading.modelData.text; size: 12; color: card.ui.dim
-                                horizontalAlignment: Text.AlignRight; Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight
                             }
                         }
                     }

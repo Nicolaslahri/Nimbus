@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/img/hero.jpg" alt="Nimbus: say it, it's done" width="100%">
-
 # Nimbus
+
+### Say it. It's done.
 
 **The desktop assistant that's fast enough to actually use.** Talk or type, and Nimbus clicks, types, opens apps,
 plays music and runs your PC for you, on Windows and Linux, with the AI plan you already pay for.
@@ -10,13 +10,11 @@ plays music and runs your PC for you, on Windows and Linux, with the AI plan you
 [**⬇ Download for Windows**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe) ·
 [Linux install](#install) · [Why it's fast](#fast-really-fast)
 
-<img src="docs/img/demo.gif" alt="Nimbus in action" width="720">
+<img src="docs/img/ui/bar.png" alt="The Nimbus bar" width="620">
 
 </div>
 
 ## Fast. Really fast.
-
-<img src="docs/img/speed.jpg" alt="9 ms everyday commands, 1.9 s to the first click, 2.9 s for a whole AI task" width="100%">
 
 Measured on Nimbus's own logs, 471 real tasks:
 
@@ -59,8 +57,36 @@ How:
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
+### Answers as cards, in milliseconds
+
+<table>
+<tr>
+<td><img src="docs/img/ui/card-weather.png" alt="Weather card"></td>
+<td><img src="docs/img/ui/card-media.png" alt="Now playing card"></td>
+</tr>
+<tr>
+<td><img src="docs/img/ui/card-system.png" alt="System usage card"></td>
+<td><img src="docs/img/ui/card-timer.png" alt="Timer card"><br><img src="docs/img/ui/card-time.png" alt="Time card"></td>
+</tr>
+<tr>
+<td><img src="docs/img/ui/card-convert.png" alt="Conversion card"></td>
+<td><img src="docs/img/ui/card-calc.png" alt="Maths card"></td>
+</tr>
+</table>
+
+### See it work
+
 <div align="center">
-<img src="docs/img/widgets.gif" alt="Nimbus cards: weather, system usage, reminders, conversions, notes, now playing, timers" width="720">
+<img src="docs/img/demo.gif" alt="Nimbus in action" width="720">
+</div>
+
+### Set up in a minute
+
+Nimbus walks you through it the first time: it finds your AI, gets voice ready, and installs its own browser
+extension while you watch.
+
+<div align="center">
+<img src="docs/img/ui/card-setup.png" alt="The first-run setup card" width="560">
 </div>
 
 ## Install
