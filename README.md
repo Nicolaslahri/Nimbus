@@ -82,3 +82,41 @@ it before you send it. The log itself is `~/.cache/nimbus.log` (rotated at 5 MB)
 ## Credits
 
 The result cards are styled after [PixelPerch](https://github.com/Rover1218/PixelPerch) by Rover1218 (MIT license), whose Dynamic Island widgets and weather source (Open-Meteo) were the reference.
+
+## Windows
+
+Nimbus also runs on Windows 10/11. This port was written without a Windows machine to test on, so expect rough edges and
+please report them (**Save debug report** in the bar's settings).
+
+**Install** (PowerShell, from the `nimbus` folder; nothing is installed system-wide):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\install.ps1          # add -NoVoice for typing only, -Cuda for NVIDIA voice
+```
+
+It creates a virtual environment in `%LOCALAPPDATA%\nimbus\venv`, installs `pillow numpy PySide6 websockets` (plus
+`sounddevice faster-whisper` for voice) into it, downloads the icon font into `windows\fonts`, and adds a Start-up
+shortcut for the bar. It does not install Claude Code: install it yourself and run `claude` once to sign in. For the
+browser extension open `chrome://extensions`, turn on Developer mode, **Load unpacked**, and choose the `extension`
+folder.
+
+**Use:** run `windows\bar.py` with the venv's `pythonw` (the shortcut does), then **Ctrl+Space** opens the bar,
+**Ctrl+Alt+Space** taps to talk (tap again to send), and the tray icon quits. The bar hides itself from the screenshots
+the model sees. `windows\bar.py` loads `windows\bar.qml` plus the same `shell\ResultCard.qml` the Linux bar uses.
+
+**What works:** the bar, typed and spoken requests, result cards, steps, confirmation prompts, screenshots (several
+monitors, ultrawide split), clicking, dragging, scrolling, typing any text, key combinations, opening apps, folders and
+links, window listing and focusing.
+
+**Known limits:**
+
+- No on-screen drawing (arrows, circles, text) and no flying pointer yet: those events are ignored.
+- Switching to virtual desktop N goes to desktop 1 with Win+Ctrl+Left and steps right; the desktops must already exist
+  and it takes a moment.
+- Windows of programs running as administrator ignore Nimbus (Windows blocks input into them); run Nimbus elevated if
+  you need that.
+- Media control, volume, brightness, timers' notifications, clipboard and screenshots in `nimbusd.py` and `quick.py`
+  still call Linux tools (MPRIS, wpctl, brightnessctl, notify-send, wl-copy); on Windows those requests fail until
+  they are ported.
+- Voice uses the GPU if CUDA is available (`-Cuda`), otherwise a smaller model on the CPU (set `NIMBUS_WHISPER` to
+  change it, `NIMBUS_MIC` to pick a microphone).

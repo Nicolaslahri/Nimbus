@@ -1,0 +1,322 @@
+"""Nimbus bar for Windows: a frameless Qt Quick window that hosts nimbusd.py and voice/listen.py.
+
+Run it with the venv's pythonw (windows\\install.ps1 sets that up as a Start-up shortcut):
+    pythonw windows\\bar.py [--no-voice]
+Ctrl+Space shows or hides the bar, Ctrl+Alt+Space taps to talk. The tray icon quits.
+Written for Windows 10/11 and not yet run on a real Windows machine; the Qt side also runs on Linux for testing.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QAbstractNativeEventFilter, Property, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication, QIcon, QRegion
+from PySide6.QtQuick import QQuickView
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+WIN = sys.platform == "win32"
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
+WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
+
+
+def find_python() -> str:
+    """The venv python.exe the installer made; else the interpreter we run in (pythonw has no console streams)."""
+    for v in (os.environ.get("NIMBUS_VENV", ""), str(DATA / "venv")):
+        p = Path(v) / "Scripts" / "python.exe" if WIN else Path(v) / "bin" / "python"
+        if v and p.exists():
+            return str(p)
+    exe = Path(sys.executable)
+    if WIN and exe.name.lower() == "pythonw.exe" and (exe.parent / "python.exe").exists():
+        return str(exe.parent / "python.exe")
+    return str(exe)
+
+
+class Child:
+    """A child process whose stdout lines go to `on_line` (any thread) and which is restarted when it dies."""
+
+    def __init__(self, name: str, argv: list[str], on_line, on_exit=None, retries: int | None = None,
+                 quit_msg: str = "quit") -> None:
+        self.name, self.argv, self.on_line, self.on_exit, self.quit_msg = name, argv, on_line, on_exit, quit_msg
+        self.retries = retries  # None: restart forever
+        self.proc: subprocess.Popen | None = None
+        self.lock = threading.Lock()
+        self.stopping = False
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+        quick = 0
+        while not self.stopping:
+            t0 = time.time()
+            try:
+                self.proc = subprocess.Popen(
+                    self.argv, cwd=str(ROOT), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, bufsize=0,
+                    creationflags=0x08000000 if WIN else 0)  # CREATE_NO_WINDOW: no console flashing up
+                for raw in iter(self.proc.stdout.readline, b""):
+                    line = raw.decode("utf-8", "replace").strip()
+                    if line:
+                        self.on_line(line)
+            except OSError as e:
+                self.on_line(json.dumps({"error": f"{self.name}: {e}"}))
+            if self.stopping:
+                return
+            if self.on_exit:
+                self.on_exit()
+            # A child that dies at once (a missing package, say) is not restarted forever.
+            quick = quick + 1 if time.time() - t0 < 8 else 0
+            if self.retries is not None and quick >= self.retries:
+                self.on_line(json.dumps({"error": f"{self.name} keeps stopping; see windows/install.ps1"}))
+                return
+            time.sleep(1.5)
+
+    def write(self, text: str) -> None:
+        with self.lock:
+            p = self.proc
+            if p and p.poll() is None and p.stdin:
+                try:
+                    p.stdin.write((text.rstrip("\n") + "\n").encode("utf-8"))
+                    p.stdin.flush()
+                except OSError:
+                    pass
+
+    def stop(self) -> None:
+        self.stopping = True
+        p = self.proc
+        if p and p.poll() is None:
+            try:
+                p.stdin.write((self.quit_msg + "\n").encode())
+                p.stdin.flush()
+            except OSError:
+                pass
+            try:
+                p.wait(2)
+            except subprocess.TimeoutExpired:
+                p.kill()
+
+
+class Bridge(QObject):
+    """What bar.qml sees as `bridge`."""
+    client = Signal(str)       # a JSON line from nimbusd.py
+    voice = Signal(str)        # a JSON line from voice/listen.py
+    toggled = Signal()         # Ctrl+Space
+    talkPressed = Signal()     # Ctrl+Alt+Space
+    shown = Signal()           # the window was just shown
+
+    def __init__(self, view: QQuickView, avatar: str, voice_on: bool) -> None:
+        super().__init__()
+        self.view, self._avatar = view, avatar
+        self.settings_path = DATA / "settings.json"
+        self.nimbusd = Child("nimbusd", [find_python(), str(ROOT / "nimbusd.py")], self._client_line, self._client_died,
+                             quit_msg='{"cmd":"quit"}')
+        self.voice_proc = Child("voice", [find_python(), str(ROOT / "voice" / "listen.py")], self.voice.emit,
+                                retries=3) if voice_on else None
+
+    # lines arrive on reader threads; emitting a Signal from there is queued to the GUI thread by Qt
+    def _client_line(self, line: str) -> None:
+        self.client.emit(line)
+
+    def _client_died(self) -> None:
+        # Same as the Linux bar: the run that was going is over, and the daemon comes back on its own.
+        self.client.emit(json.dumps({"ev": "exit", "data": {"ok": False, "error": "The agent stopped; restarting it"}}))
+
+    avatarUrl = Property(str, lambda self: self._avatar, constant=True)
+
+    @Slot(str)
+    def send(self, line: str) -> None:
+        self.nimbusd.write(line)
+
+    @Slot(str)
+    def voiceSend(self, line: str) -> None:
+        if self.voice_proc:
+            self.voice_proc.write(line)
+
+    @Slot(result=str)
+    def loadSettings(self) -> str:
+        try:
+            return self.settings_path.read_text(encoding="utf-8")
+        except OSError:
+            return "{}"
+
+    @Slot(str)
+    def saveSettings(self, text: str) -> None:
+        try:
+            self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+            self.settings_path.write_text(text, encoding="utf-8")
+        except OSError:
+            pass
+
+    @Slot(str)
+    def setMask(self, rects_json: str) -> None:
+        """Only these rectangles (window coordinates) take the mouse; the rest of the window is click-through."""
+        try:
+            rects = json.loads(rects_json)
+        except ValueError:
+            return
+        region = QRegion()
+        for x, y, w, h in rects:
+            region = region.united(QRegion(QRect(int(x), int(y), int(w), int(h))))
+        self.view.setMask(region)
+
+    @Slot()
+    def quit(self) -> None:
+        QApplication.quit()
+
+    def shutdown(self) -> None:
+        for c in (self.nimbusd, self.voice_proc):
+            if c:
+                c.stop()
+
+
+# ---------------------------------------------------------------- ResultCard
+
+def build_qml(dest: Path) -> Path:
+    """windows/bar.qml plus shell/ResultCard.qml side by side in `dest`. The card is the Linux file with its
+    `import Quickshell` line removed (Quickshell does not exist on Windows and the card uses nothing from it), so
+    there is still only one copy to maintain."""
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "bar.qml").write_text((HERE / "bar.qml").read_text(encoding="utf-8"), encoding="utf-8")
+    card = (ROOT / "shell" / "ResultCard.qml").read_text(encoding="utf-8")
+    card = "\n".join(l for l in card.splitlines() if l.strip() != "import Quickshell")
+    (dest / "ResultCard.qml").write_text(card + "\n", encoding="utf-8")
+    return dest / "bar.qml"
+
+
+# ---------------------------------------------------------------- Windows glue
+
+class HotkeyFilter(QAbstractNativeEventFilter):
+    """RegisterHotKey posts WM_HOTKEY to this thread's queue; Qt hands it to us here."""
+    WM_HOTKEY = 0x0312
+
+    def __init__(self, actions: dict[int, callable]) -> None:
+        super().__init__()
+        self.actions = actions
+
+    def nativeEventFilter(self, event_type, message):
+        if event_type == b"windows_generic_MSG" or event_type == "windows_generic_MSG":
+            import ctypes
+            from ctypes import wintypes
+            msg = wintypes.MSG.from_address(int(message))
+            if msg.message == self.WM_HOTKEY and msg.wParam in self.actions:
+                self.actions[msg.wParam]()
+                return True, 0
+        return False, 0
+
+
+def register_hotkeys() -> list[str]:
+    """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns."""
+    import ctypes
+    u = ctypes.windll.user32
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE = 0x1, 0x2, 0x4000, 0x20
+    failed = []
+    if not u.RegisterHotKey(None, 1, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE):
+        failed.append("Ctrl+Space")
+    if not u.RegisterHotKey(None, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE):
+        failed.append("Ctrl+Alt+Space")
+    return failed
+
+
+def exclude_from_capture(view: QQuickView) -> None:
+    """Keep the bar out of screenshots (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+): the model must not see its own bar."""
+    import ctypes
+    try:
+        ctypes.windll.user32.SetWindowDisplayAffinity(int(view.winId()), 0x11)
+    except OSError:
+        pass
+
+
+def bring_to_front(view: QQuickView) -> None:
+    view.show()
+    view.raise_()
+    view.requestActivate()
+    if WIN:
+        import ctypes
+        ctypes.windll.user32.SetForegroundWindow(int(view.winId()))
+
+
+def main() -> int:
+    if WIN:  # one bar at a time
+        import ctypes
+        ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\NimbusBar")
+        if ctypes.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            return 0
+    voice_on = "--no-voice" not in sys.argv and not os.environ.get("NIMBUS_NO_VOICE")
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("Nimbus")
+    app.setQuitOnLastWindowClosed(False)
+
+    # Icon font for the cards (their glyph names are ligatures); windows/fonts/ is filled by install.ps1 and optional.
+    for f in (HERE / "fonts").glob("*.ttf"):
+        QFontDatabase.addApplicationFont(str(f))
+
+    view = QQuickView()
+    view.setFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+    view.setColor(Qt.transparent)
+    view.setResizeMode(QQuickView.SizeRootObjectToView)
+    avatar = ROOT / "shell" / "assets" / "avatar.png"
+    bridge = Bridge(view, QUrl.fromLocalFile(str(avatar)).toString(), voice_on)
+    view.rootContext().setContextProperty("bridge", bridge)
+
+    scr = app.primaryScreen().geometry()
+    view.setGeometry(scr.x() + (scr.width() - WIN_W) // 2, scr.y() + scr.height() - WIN_H - MARGIN, WIN_W, WIN_H)
+    qml = build_qml(DATA / "qml")
+    view.setSource(QUrl.fromLocalFile(str(qml)))
+    if view.status() == QQuickView.Error:
+        for e in view.errors():
+            print(e.toString(), file=sys.stderr)
+        return 1
+
+    view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
+    view.show()
+    if WIN:
+        exclude_from_capture(view)
+
+    def talk() -> None:
+        if not view.isVisible():
+            bring_to_front(view)
+        bridge.talkPressed.emit()
+
+    # The window stays up (collapsed it is only the orb, everything else click-through); the hotkey expands or
+    # folds the bar in QML, and takes the keyboard so you can type at once.
+    def hotkey_toggle() -> None:
+        bring_to_front(view)
+        bridge.toggled.emit()
+        bridge.shown.emit()
+
+    filt = None
+    if WIN:
+        failed = register_hotkeys()
+        filt = HotkeyFilter({1: hotkey_toggle, 2: talk})
+        app.installNativeEventFilter(filt)
+        if failed:
+            QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
+                {"ev": "status", "data": "Hotkey taken by another program: " + ", ".join(failed) + " (use the tray icon)"})))
+
+    tray = QSystemTrayIcon(QIcon(str(avatar)), app)
+    menu = QMenu()
+    act_show = QAction("Open / fold the bar", menu)
+    act_show.triggered.connect(hotkey_toggle)
+    act_quit = QAction("Quit Nimbus", menu)
+    act_quit.triggered.connect(app.quit)
+    menu.addAction(act_show)
+    menu.addAction(act_quit)
+    tray.setContextMenu(menu)
+    tray.activated.connect(lambda r: hotkey_toggle() if r == QSystemTrayIcon.Trigger else None)
+    tray.setToolTip("Nimbus")
+    tray.show()
+
+    app.aboutToQuit.connect(bridge.shutdown)
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -4,25 +4,42 @@
 #   always-on mode ("auto on"): the mic stays open, speech is cut into utterances by loudness, and each one is
 #   transcribed and sent as {"heard":"...","secs":1.8}; {"speaking":true|false} marks an utterance in progress.
 #   Push-to-talk still works and pauses always-on while it runs.
-# Audio: parec from the default PipeWire source, 16 kHz mono s16le.
-import ctypes, glob, json, os, subprocess, sys, threading, time
+# Audio: parec from the default PipeWire source on Linux, the sounddevice package on Windows; 16 kHz mono s16le.
+import ctypes, glob, json, os, queue, subprocess, sys, threading, time
 import numpy as np
 
+WIN = sys.platform == "win32"
+if WIN:  # the bar reads our output as UTF-8; the Windows default code page would break Hindi
+    for _s in (sys.stdin, sys.stdout):
+        _s.reconfigure(encoding="utf-8")
+
 # The venv the installer made (CUDA libraries for faster-whisper live in it); an older location as fallback.
-base = next((os.path.join(v, "lib") for v in (os.environ.get("NIMBUS_VENV", ""),
-                                               os.path.expanduser("~/.local/share/nimbus/venv"),
-                                               os.path.expanduser("~/AI/caller/.venv")) if v and os.path.isdir(v)),
-            sys.prefix + "/lib")
-for pat in ("*/site-packages/nvidia/cublas/lib/libcublasLt.so.12", "*/site-packages/nvidia/cublas/lib/libcublas.so.12",
-            "*/site-packages/nvidia/cudnn/lib/libcudnn*.so.9"):
-    for f in sorted(glob.glob(os.path.join(base, pat))):
-        try:
-            ctypes.CDLL(f, mode=ctypes.RTLD_GLOBAL)
-        except OSError:
-            pass
+VENVS = (os.environ.get("NIMBUS_VENV", ""),
+         os.path.join(os.environ.get("LOCALAPPDATA", ""), "nimbus", "venv") if WIN else "",
+         os.path.expanduser("~/.local/share/nimbus/venv"),
+         os.path.expanduser("~/AI/caller/.venv"))
+if WIN:
+    # pip's nvidia-cublas/cudnn wheels put their DLLs in site-packages\nvidia\*\bin; ctranslate2 needs them findable.
+    for v in VENVS:
+        for d in glob.glob(os.path.join(v, "Lib", "site-packages", "nvidia", "*", "bin")) if v else []:
+            try:
+                os.add_dll_directory(d)
+                os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+            except OSError:
+                pass
+else:
+    base = next((os.path.join(v, "lib") for v in VENVS if v and os.path.isdir(v)), sys.prefix + "/lib")
+    for pat in ("*/site-packages/nvidia/cublas/lib/libcublasLt.so.12", "*/site-packages/nvidia/cublas/lib/libcublas.so.12",
+                "*/site-packages/nvidia/cudnn/lib/libcudnn*.so.9"):
+        for f in sorted(glob.glob(os.path.join(base, pat))):
+            try:
+                ctypes.CDLL(f, mode=ctypes.RTLD_GLOBAL)
+            except OSError:
+                pass
 
 out_lock = threading.Lock()
-VLOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "nimbus-voice.log")
+VLOG = os.path.join(os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "nimbus") if WIN
+                    else os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "nimbus-voice.log")
 
 
 def vlog(msg):
@@ -44,7 +61,14 @@ def say(**kw):
 
 try:
     from faster_whisper import WhisperModel
-    model = WhisperModel(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), device="cuda", compute_type="float16")
+    if WIN:
+        # Many Windows PCs have no usable CUDA: use the GPU when ctranslate2 sees one, else a smaller model on the CPU.
+        import ctranslate2
+        gpu = ctranslate2.get_cuda_device_count() > 0
+        model = WhisperModel(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo" if gpu else "small"),
+                             device="cuda" if gpu else "cpu", compute_type="float16" if gpu else "int8")
+    else:
+        model = WhisperModel(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), device="cuda", compute_type="float16")
 except Exception as e:  # noqa: BLE001
     say(error=f"speech model failed to load: {e}")
     sys.exit(1)
@@ -81,6 +105,61 @@ def text_of(audio, final):
         hotwords="Nimbus Claude ChatGPT Discord Spotify",
     )
     return " ".join(s.text.strip() for s in segs).strip()
+
+
+class SDProc:
+    """The bits of a parec Popen the code below uses (stdout.read, terminate, wait), fed by sounddevice on Windows."""
+
+    def __init__(self, latency_ms):
+        import sounddevice as sd
+        self.q = queue.Queue()
+        self.buf = bytearray()
+        self.closed = False
+        self.stdout = self
+        dev = os.environ.get("NIMBUS_MIC") or None  # a device index or name from sounddevice.query_devices()
+        self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", device=int(dev) if dev and dev.isdigit() else dev,
+                                        blocksize=RATE * latency_ms // 1000, callback=self._cb)
+        self.stream.start()
+
+    def _cb(self, indata, frames, t, status):
+        self.q.put(bytes(indata))
+
+    def read(self, n=-1):
+        if n is None or n < 0:  # whatever is left
+            while not self.q.empty():
+                self.buf.extend(self.q.get_nowait())
+            out = bytes(self.buf)
+            self.buf.clear()
+            return out
+        while len(self.buf) < n:
+            if self.closed and self.q.empty():
+                break
+            try:
+                self.buf.extend(self.q.get(timeout=0.1))
+            except queue.Empty:
+                pass
+        out = bytes(self.buf[:n])
+        del self.buf[:n]
+        return out
+
+    def terminate(self):
+        self.closed = True
+        try:
+            self.stream.stop()
+            self.stream.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def wait(self):
+        pass
+
+
+def open_mic(latency_ms):
+    if WIN:
+        return SDProc(latency_ms)
+    return subprocess.Popen(
+        ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", f"--latency-msec={latency_ms}"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
 
 def samples():
@@ -127,10 +206,11 @@ def start():
     with buf_lock:
         state["buf"] = bytearray()
     state["last_partial"] = ""
-    proc = subprocess.Popen(
-        ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", "--latency-msec=50"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-    )
+    try:
+        proc = open_mic(50)
+    except Exception as e:  # noqa: BLE001
+        say(error=f"microphone failed: {e}")
+        return
     state["rec"] = proc
     threading.Thread(target=reader, args=(proc, gen), daemon=True).start()
     threading.Thread(target=partials, args=(gen,), daemon=True).start()
@@ -171,9 +251,11 @@ JUNK = {"", "you", "thank you.", "thanks for watching!", "thank you for watching
 
 def auto_loop(gen):
     frame = RATE // 50  # 20 ms
-    proc = subprocess.Popen(
-        ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", "--latency-msec=40"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        proc = open_mic(40)
+    except Exception as e:  # noqa: BLE001
+        say(error=f"microphone failed: {e}")
+        return
     auto["proc"] = proc
     floor = 0.004          # running noise floor (rms)
     pre = []               # 300 ms kept before speech starts

@@ -460,7 +460,8 @@ VIDEO_RULES = [  # (pattern, action, value or group number) for the video in the
      r"|^(?:turn |switch )?(?:the )?(?:captions|subtitles) (?:on|off)$|^toggle (?:captions|subtitles)$", "captions", None),
     (r"^(?:theat(?:er|re) mode|toggle theat(?:er|re) mode|(?:turn |switch )?(?:on|off) theat(?:er|re) mode)$", "theater", None),
     (r"^(?:next video|play the next video|skip (?:this |the )?video|go to the next video)$", "next", None),
-    (r"^(?:mute|unmute) (?:the |this )?video$", "mute", None),
+    (r"^mute (?:the |this )?video$", "mute", True),
+    (r"^unmute (?:the |this )?video$", "mute", False),
     (r"^(?:(?:skip|go|jump|move) (?:ahead )?to (?:the )?)?next (?:section|chapter|part|segment)$|^skip (?:this |the )?(?:section|chapter|part)$",
      "next_chapter", None),
     (r"^(?:(?:go|jump|skip) (?:back )?to (?:the )?)?(?:previous|last|prior) (?:section|chapter|part|segment)$"
@@ -484,7 +485,7 @@ def video_command(low: str) -> tuple[str, list[dict]] | None:
     for pat, action, val in VIDEO_RULES:
         m = re.match(pat, low)
         if m:
-            if isinstance(val, int):
+            if isinstance(val, int) and not isinstance(val, bool):
                 val = next((g for g in m.groups() if g), None)
             label = {"skip_ad": "Skip ad", "next_chapter": "Next section", "prev_chapter": "Previous section",
                      "chapter": "Go to section", "chapters": "Sections"}.get(action, action.replace("_", " ").capitalize())
@@ -499,6 +500,12 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     if vid:
         return vid
     qm = quick.match(fix_names(text.strip()))
+    if qm and qm[1]["do"] == "media_extra" and qm[1]["what"] in ("seek", "restart") and bridge.up:
+        player = quick._active_player() or ""
+        if re.search(r"chrom|firefox|brave|edge|vivaldi", player, re.I):  # browsers seek only 5 s over MPRIS
+            if qm[1]["what"] == "seek":
+                return qm[0], [{"do": "video", "action": "seek", "value": qm[1]["arg"]}]
+            return qm[0], [{"do": "video", "action": "seek_to", "value": 0}]
     if qm:
         return qm[0], [{"do": "quick", "args": qm[1]}]
     if re.match(r"^(?:save|make|create|send)\s+(?:a\s+)?(?:debug|bug)\s+(?:report|log|logs)$", low):
@@ -765,7 +772,7 @@ Browser actions (use these whenever the target is in the page list: exact, no gu
   {{"do":"web_click","n":12}}                     click page element 12
   {{"do":"web_type","n":5,"text":"lo-fi","enter":true}}   replace element 5's text, optionally press Enter
   {{"do":"web_scroll","dy":800}}   {{"do":"web_back"}}   {{"do":"web_tab","tab":123}}   {{"do":"web_media","action":"toggle"}}
-  {{"do":"video","action":"next_chapter|prev_chapter|chapter|chapters|speed|seek|seek_to|mute|skip_ad|like|subscribe|captions|theater|next|fullscreen","value":...}}   \
+  {{"do":"video","action":"next_chapter|prev_chapter|chapter|chapters|speed|seek|seek_to|mute (value true = mute, false = unmute)|skip_ad|like|subscribe|captions|theater|next|fullscreen","value":...}}   \
 the browser's video (YouTube): chapter takes a section number or words from its title; speed 1.5 / "up"; seek seconds
 Desktop actions (coordinates are screenshot pixels, aim at the centre; always give "label"):
   {{"do":"click","x":X,"y":Y,"label":"Save button"}}  optional "button":"right", "count":2

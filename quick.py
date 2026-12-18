@@ -415,6 +415,10 @@ def screenshot(kind: str = "screen") -> dict:
     folder = os.path.join(HOME, "Pictures", "Screenshots")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, time.strftime("Screenshot %Y-%m-%d %H-%M-%S.png"))
+    n = 2
+    while os.path.exists(path):  # two in the same second must not overwrite each other
+        path = os.path.join(folder, time.strftime(f"Screenshot %Y-%m-%d %H-%M-%S ({n}).png"))
+        n += 1
     if WIN:
         ps = ("Add-Type -A System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen;"
               "$i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i);"
@@ -581,7 +585,9 @@ def bt_connect(name: str, on: bool = True) -> str:
     devs = bt_devices()
     alias = {"headphones": ("headphone", "buds", "airpods", "wh-", "wf-", "headset", "earbuds", "jbl", "sony", "bose"),
              "earbuds": ("buds", "airpods", "wf-", "earbuds"), "speaker": ("speaker", "jbl", "soundlink", "boom"),
-             "mouse": ("mouse", "mx"), "keyboard": ("keyboard", "keys")}
+             "mouse": ("mouse", "mx"), "keyboard": ("keyboard", "keys"),
+             "soundbars": ("soundbar", "ht-", "sonos", "bar"), "controllers": ("controller", "dualsense", "xbox", "gamepad", "pad"),
+             "phones": ("iphone", "phone", "galaxy", "pixel")}
     keys = alias.get(want.rstrip("s") + "s", alias.get(want, ())) + (want,)
     hit = next(((mac, n) for mac, n in devs if any(k in n.lower() for k in keys)), None)
     if not hit:
@@ -600,8 +606,12 @@ def audio_output(name: str) -> str:
     sinks = re.findall(r"^\s*│?\s*\*?\s*(\d+)\.\s+(.+?)\s*\[vol", st.split("Sinks:")[1].split("Sources:")[0], re.M) \
         if "Sinks:" in st else []
     want = name.lower()
-    alias = {"headphones": ("headphone", "headset", "buds", "airpods", "usb"), "speakers": ("speaker", "analog", "line"),
-             "hdmi": ("hdmi", "displayport"), "monitor": ("hdmi", "displayport"), "tv": ("hdmi",)}
+    headsets = ("headphone", "headset", "buds", "airpods", "arctis", "steelseries", "hyperx", "razer", "corsair",
+                "astro", "jabra", "sennheiser", "bose", "beats", "wh-", "wf-", "nova", "cloud", "logitech g", "pro x", "usb")
+    alias = {"headphones": headsets, "headphone": headsets, "headset": headsets, "earbuds": headsets,
+             "speakers": ("speaker", "analog", "line", "soundbar", "ht-", "sonos", "edifier", "creative"),
+             "soundbar": ("soundbar", "ht-", "sonos", "bar"), "tv": ("hdmi", "tv"),
+             "hdmi": ("hdmi", "displayport"), "monitor": ("hdmi", "displayport")}
     keys = alias.get(want, ()) + (want,)
     hit = next(((i, n) for i, n in sinks if any(k in n.lower() for k in keys)), None)
     if not hit:
@@ -722,13 +732,23 @@ SETTINGS_PAGES = {
 }
 
 
+TERMINAL_PAGES = {  # last resort: the text-mode tools most systems have
+    "wifi": [["foot", "nmtui"], ["kitty", "nmtui"], ["konsole", "-e", "nmtui"], ["gnome-terminal", "--", "nmtui"]],
+    "network": [["foot", "nmtui"], ["kitty", "nmtui"], ["konsole", "-e", "nmtui"], ["gnome-terminal", "--", "nmtui"]],
+    "bluetooth": [["foot", "bluetoothctl"], ["kitty", "bluetoothctl"], ["konsole", "-e", "bluetoothctl"]],
+}
+
+
 def open_settings(page: str) -> str:
     if WIN:
         uri = {"wifi": "network-wifi", "network": "network", "bluetooth": "bluetooth", "sound": "sound",
                "display": "display", "power": "powersleep"}.get(page, "")
         os.startfile(f"ms-settings:{uri}")  # noqa: S606
         return f"Opened {page} settings"
-    for cmd in SETTINGS_PAGES.get(page, SETTINGS_PAGES["settings"]):
+    if have("caelestia"):  # Caelestia's own settings app (Nexus); its pages are one click away in its sidebar
+        sh("caelestia", "shell", "nexus", "open")
+        return "Opened settings" + ("" if page == "settings" else f": {page} is in the sidebar")
+    for cmd in SETTINGS_PAGES.get(page, SETTINGS_PAGES["settings"]) + TERMINAL_PAGES.get(page, []):
         if have(cmd[0]):
             subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return f"Opened {page} settings"
@@ -777,6 +797,12 @@ def now_playing() -> dict:
 
 def media_extra(what: str, arg: float = 0) -> str:
     p = _active_player()
+    if what in ("shuffle", "repeat"):  # browsers have neither: use a player that does (Spotify...)
+        name = "Shuffle" if what == "shuffle" else "LoopStatus"
+        able = [x for x in _players() if "variant" in _prop(x, name)]
+        p = next((x for x in able if '"Playing"' in _prop(x, "PlaybackStatus")), able[0] if able else None)
+        if not p:
+            raise RuntimeError(f"no player here can {what}")
     if not p:
         raise RuntimeError("nothing is playing")
     base = ["dbus-send", "--session", "--type=method_call", f"--dest={p}", "/org/mpris/MediaPlayer2"]
@@ -792,12 +818,38 @@ def media_extra(what: str, arg: float = 0) -> str:
         else:
             sh(*base, "org.mpris.MediaPlayer2.Player.Seek", "int64:-36000000000")
         return "From the start"
-    if what == "shuffle":
-        sh(*setp, "string:Shuffle", f"variant:boolean:{'true' if arg else 'false'}")
-        return f"Shuffle {'on' if arg else 'off'}"
-    if what == "repeat":
-        sh(*setp, "string:LoopStatus", f"variant:string:{'Track' if arg else 'None'}")
-        return f"Repeat {'on' if arg else 'off'}"
+    if what in ("shuffle", "repeat"):
+        name = "Shuffle" if what == "shuffle" else "LoopStatus"
+        is_on = lambda: ("true" in _prop(p, name)) if what == "shuffle" else ('"None"' not in _prop(p, name))
+        if is_on() == bool(arg):
+            return f"{what.capitalize()} is already {'on' if arg else 'off'}"
+        if what == "shuffle":
+            sh(*setp, "string:Shuffle", f"variant:boolean:{'true' if arg else 'false'}")
+        else:
+            sh(*setp, "string:LoopStatus", f"variant:string:{'Playlist' if arg else 'None'}")
+        for _ in range(10):  # Spotify applies it but reports the change late
+            time.sleep(0.15)
+            if is_on() == bool(arg):
+                break
+        if is_on() != bool(arg) and "spotify" in p:
+            # Spotify's Linux app ignores these over MPRIS: press its own shortcut in its window, then go back
+            import desktop
+            w = next((x for x in desktop.list_windows() if "spotify" in x.get("class", "").lower()), None)
+            if w:
+                prev = (desktop.active_window() or {}).get("address", "")
+                desktop.focus_window(w["address"])
+                time.sleep(0.25)
+                hands = desktop.Hands(False)
+                for _ in range(3):  # repeat cycles off -> all -> one: press until it matches
+                    hands.keys("ctrl+s" if what == "shuffle" else "ctrl+r")
+                    time.sleep(0.35)
+                    if is_on() == bool(arg):
+                        break
+                if prev:
+                    desktop.focus_window(prev)
+        if is_on() != bool(arg):
+            raise RuntimeError(f"the player did not change {what}")
+        return f"{what.capitalize()} {'on' if arg else 'off'}"
     raise ValueError(what)
 
 
