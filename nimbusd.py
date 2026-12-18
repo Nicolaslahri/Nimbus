@@ -217,6 +217,76 @@ def browser_window(windows: list[dict]) -> dict | None:
     return min(ws, key=lambda w: w["recent"]) if ws else None
 
 
+# ================================================================ media players (MPRIS): talk to each player directly
+
+BROWSER_BUS = re.compile(r"chrom|firefox|brave|vivaldi|edge|opera|plasma-browser", re.I)
+_media = {"last_paused": []}
+
+
+def _dbus(*args: str) -> str:
+    return run("dbus-send", "--session", "--print-reply", *args, check=False)
+
+
+def mpris_players() -> list[dict]:
+    out = _dbus("--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames")
+    players = []
+    for bus in re.findall(r'"(org\.mpris\.MediaPlayer2\.[^"]+)"', out):
+        def prop(iface: str, name: str) -> str:
+            m = re.search(r'string "([^"]*)"', _dbus(f"--dest={bus}", "/org/mpris/MediaPlayer2",
+                                                    "org.freedesktop.DBus.Properties.Get", f"string:{iface}", f"string:{name}"))
+            return m.group(1) if m else ""
+        players.append({"bus": bus, "name": prop("org.mpris.MediaPlayer2", "Identity") or bus.split(".")[3],
+                        "status": prop("org.mpris.MediaPlayer2.Player", "PlaybackStatus")})
+    return players
+
+
+def media_control(action: str, hint: str = "") -> str:
+    """Pause / play / toggle / next / previous on the player the user means.
+    hint: words from the request ("video", "youtube", "music", "spotify"...)."""
+    players = mpris_players()
+    if not players:
+        raise RuntimeError("no media player is running")
+    h = hint.lower()
+    if re.search(r"video|youtube|tab|browser|chrome|movie|stream", h):
+        want = [p for p in players if BROWSER_BUS.search(p["bus"])]
+    elif re.search(r"music|song|spotify|track|album|playlist|podcast", h):
+        want = [p for p in players if "spotify" in p["bus"].lower()] or [p for p in players if not BROWSER_BUS.search(p["bus"])]
+    else:
+        want = []
+    playing = [p for p in players if p["status"] == "Playing"]
+    if action == "toggle":
+        action = "pause" if (want and any(p["status"] == "Playing" for p in want)) or (not want and playing) else "play"
+
+    def call(p: dict, method: str) -> None:
+        run("dbus-send", "--session", "--type=method_call", f"--dest={p['bus']}", "/org/mpris/MediaPlayer2",
+            f"org.mpris.MediaPlayer2.Player.{method}")
+
+    if action == "pause":
+        targets = [p for p in want if p["status"] == "Playing"] or (want if hint and want else playing)
+        if not targets:
+            return "nothing is playing"
+        for p in targets:
+            call(p, "Pause")
+        _media["last_paused"] = [p["bus"] for p in targets]
+        return "paused " + ", ".join(p["name"] for p in targets)
+    if action == "play":
+        if want:
+            target = want[0]
+        else:
+            last = [p for p in players if p["bus"] in _media["last_paused"]]
+            target = (last or [p for p in players if p["status"] == "Paused"] or players)[0]
+        for p in playing:  # one thing at a time
+            if p["bus"] != target["bus"]:
+                call(p, "Pause")
+        call(target, "Play")
+        return "playing " + target["name"]
+    if action in ("next", "previous"):
+        target = (want or playing or players)[0]
+        call(target, "Next" if action == "next" else "Previous")
+        return f"{action} on {target['name']}"
+    raise ValueError(f"unknown media action {action!r}")
+
+
 # ================================================================ instant commands (no model)
 
 def fast_path(text: str, bridge: Bridge) -> tuple[str, list[dict]] | None:
@@ -231,7 +301,17 @@ def fast_path(text: str, bridge: Bridge) -> tuple[str, list[dict]] | None:
         return f"Searching YouTube for {m.group(1)}", [
             {"do": "open", "target": f"https://www.youtube.com/results?search_query={q(m.group(1))}"}]
 
-    m = re.match(r"^play\s+(.+?)\s+on\s+youtube$", low) or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|music\b|video\b)(.+)$", low)
+    m = re.match(r"^(pause|resume|unpause|play|stop|continue)(?:\s+(?:the|this|my|it|that))?"
+                 r"(?:\s+(video|music|song|spotify|youtube|track|podcast|movie|it))?(?:\s+(?:again|now|please))?$", low)
+    if m:
+        act = {"pause": "pause", "stop": "pause", "resume": "play", "unpause": "play", "continue": "play", "play": "play"}[m.group(1)]
+        return None if False else (f"{act.capitalize()} {m.group(2) or ''}".strip(), [{"do": "media", "action": act, "hint": m.group(2) or ""}])
+    m = re.match(r"^(next|skip|previous|prev)(?:\s+(?:the\s+)?(song|track|video|one))?$", low)
+    if m:
+        act = "next" if m.group(1) in ("next", "skip") else "previous"
+        return act.capitalize(), [{"do": "media", "action": act, "hint": m.group(2) or ""}]
+
+    m = re.match(r"^play\s+(.+?)\s+on\s+youtube$", low) or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|music\b|video\b|spotify\b|my\b)(.+)$", low)
     if m and bridge.up:
         return f"Playing {m.group(1)}", [
             {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(1))}", "new_tab": True},
@@ -266,10 +346,6 @@ def fast_path(text: str, bridge: Bridge) -> tuple[str, list[dict]] | None:
     if re.match(r"^(?:mute|unmute)(?:\s+(?:the\s+)?(?:sound|audio|volume))?$", low):
         return low.capitalize(), [{"do": "volume", "mute": "toggle"}]
 
-    if re.match(r"^(?:pause|resume|play|stop)(?:\s+(?:the|this|it))?(?:\s+(?:video|music|song|it))?$", low):
-        return t.capitalize(), [{"do": "media", "action": "toggle"}]
-    if re.match(r"^(?:next|skip)(?:\s+(?:song|track|video))?$", low):
-        return "Next", [{"do": "key", "keys": "nextsong"}]
 
     m = re.match(r"^scroll\s+(up|down)(?:\s+(?:a\s+)?(lot|little|bit|\d+))?$", low)
     if m:
@@ -346,7 +422,8 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"drag","x":X,"y":Y,"x2":X2,"y2":Y2,"label":"..."}}
   {{"do":"stroke","points":[[x,y],[x,y],...],"label":"helmet outline"}}   hold the mouse button down along a path: draw in paint apps or sites, sign, sketch. Use many points for curves; send many strokes in one turn
   {{"do":"open","target":"downloads"}}  an app name, folder or URL   {{"do":"focus","window":"0x56..."}}
-  {{"do":"volume","change":10}}
+  {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
+controls media players directly (YouTube in the browser, Spotify...) without clicking
 Drawing on the screen (an overlay over everything; it never touches the apps; screenshot pixels):
   {{"do":"draw","shape":"text","text":"YES I CAN","x":X,"y":Y,"size":140,"color":"#ff4d4d"}}   size = letter height in screenshot px; x,y = the text's centre. Optional "align":"left", "box":true (text on a dark pill), "font":"serif"|"mono"
   {{"do":"draw","shape":"arrow","x":X1,"y":Y1,"x2":X2,"y2":Y2,"color":"#ffd84d"}}   points at x2,y2
@@ -566,7 +643,10 @@ class Task:
         if do == "volume":
             return "Volume " + (f"{a['set']}%" if "set" in a else "mute" if "mute" in a else
                                 ("+" if a.get("change", 0) > 0 else "") + f"{a.get('change', 0)}%")
-        if do in ("media", "web_media"):
+        if do == "media":
+            return {"pause": "Pause", "play": "Play", "next": "Next", "previous": "Previous"}.get(a.get("action"), "Play / pause") + \
+                (f" {a['hint']}" if a.get("hint") else "")
+        if do == "web_media":
             return "Play / pause"
         if do == "draw":
             return "Draw " + (f"“{a.get('text', '')}”" if a.get("shape", "text") == "text" else a.get("shape", ""))
@@ -695,14 +775,7 @@ class Task:
                 run("wpctl", "set-volume", "-l", "1.0", sink, f"{abs(c)}%{'+' if c > 0 else '-'}")
             return "ok"
         if do == "media":
-            if br.up:
-                try:
-                    r = br.call("media", action=a.get("action", "toggle"))
-                    return "paused" if r.get("paused") else "playing"
-                except Exception:  # noqa: BLE001
-                    pass
-            h.keys("playpause")
-            return "ok (media key)"
+            return media_control(str(a.get("action", "toggle")), str(a.get("hint", "") or a.get("player", "")))
 
         # ---- browser, by element
         if not do.startswith("web_"):
