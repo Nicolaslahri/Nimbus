@@ -108,7 +108,7 @@ jobs:
           $running = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$app*bar.py*" }
           if (-not $running) { throw 'Nimbus did not start after setup' }
           Write-Host 'Nimbus started after setup'
-          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$app*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$app*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           $u = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -PassThru
           $u.WaitForExit(300000) | Out-Null
           Start-Sleep 3   # the uninstaller hands off to a copy of itself in TEMP that finishes the job
