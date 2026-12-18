@@ -11,10 +11,15 @@
 .PARAMETER Cuda       Also install NVIDIA's cuBLAS/cuDNN wheels (about 1 GB) so voice can use an NVIDIA GPU.
 .PARAMETER NoFont     Do not download the icon font.
 .PARAMETER NoStartup  Do not create the Start-up shortcut.
+.PARAMETER NoClaude   Do not install Claude Code (use another model, or install it yourself).
+.PARAMETER Launch     Start Nimbus when done (the one-click installers pass this).
 .PARAMETER DryRun     Print what would be done and change nothing.
 #>
 [CmdletBinding()]
-param([switch]$NoVoice, [switch]$Cuda, [switch]$NoFont, [switch]$NoStartup, [switch]$DryRun)
+param([switch]$NoVoice, [switch]$Cuda, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
+      [switch]$DryRun)
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is many times slower with its progress bar
 $ErrorActionPreference = 'Stop'
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -28,43 +33,47 @@ function Do-It([string]$what, [scriptblock]$block) {
     if ($DryRun) { Write-Host "    would run: $what" } else { & $block }
 }
 
-# ---------------------------------------------------------------- Python
-$py = $null
-foreach ($cand in @(@('py', '-3.12'), @('py', '-3.11'), @('py', '-3.13'), @('py', '-3.10'), @('python'))) {
-    $exe = $cand[0]
-    if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { continue }
-    try {
-        $v = & $exe @($cand[1..($cand.Length)] | Where-Object { $_ }) -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null
-        if ($LASTEXITCODE -eq 0 -and [version]$v -ge [version]'3.10' -and [version]$v -lt [version]'3.14') { $py = $cand; break }
-    } catch { }
+# ---------------------------------------------------------------- Python, through uv
+# uv (astral.sh, one small exe) fetches its own Python 3.12, so nothing has to be installed first and no admin
+# rights are needed; it also installs packages several times faster than pip.
+$UvDir = Join-Path $Data 'uv'
+$Uv = Join-Path $UvDir 'uv.exe'
+if (-not (Test-Path $Uv)) {
+    Say 'Downloading uv (the Python manager Nimbus uses)'
+    Do-It "download uv to $Uv" {
+        New-Item -ItemType Directory -Force -Path $UvDir | Out-Null
+        $zip = Join-Path $env:TEMP 'nimbus-uv.zip'
+        $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+        Invoke-WebRequest -UseBasicParsing -OutFile $zip `
+            -Uri "https://github.com/astral-sh/uv/releases/latest/download/uv-$arch-pc-windows-msvc.zip"
+        Expand-Archive -Force $zip $UvDir
+        Remove-Item $zip
+        $found = Get-ChildItem -Recurse $UvDir -Filter uv.exe | Select-Object -First 1
+        if ($found -and $found.FullName -ne $Uv) { Move-Item -Force $found.FullName $Uv }
+    }
 }
-if (-not $py) {
-    Warn 'Python 3.10 to 3.13 was not found. Install it from https://www.python.org/downloads/ (tick "Add python.exe to PATH"), then run this again.'
-    exit 1
-}
-Say "Using Python: $($py -join ' ')"
+$env:UV_PYTHON_INSTALL_DIR = Join-Path $Data 'python'
 
 # ---------------------------------------------------------------- venv
 $VenvPy = Join-Path $Venv 'Scripts\python.exe'
 if (-not (Test-Path $VenvPy)) {
-    Say "Creating the virtual environment in $Venv"
-    Do-It "$($py -join ' ') -m venv $Venv" {
-        New-Item -ItemType Directory -Force -Path (Split-Path $Venv) | Out-Null
-        & $py[0] @($py[1..($py.Length)] | Where-Object { $_ }) -m venv $Venv
+    Say "Creating the Python environment in $Venv (uv downloads Python 3.12 if needed)"
+    Do-It "uv venv --python 3.12 $Venv" {
+        & $Uv venv --python 3.12 --seed $Venv
+        if ($LASTEXITCODE -ne 0) { throw 'uv could not create the Python environment' }
     }
-} else { Say "Virtual environment already there: $Venv" }
+} else { Say "Python environment already there: $Venv" }
 
 function Pip([string[]]$pkgs) {
     Say "pip install $($pkgs -join ' ')"
     Do-It "pip install $($pkgs -join ' ')" {
-        & $VenvPy -m pip install --upgrade pip --quiet
-        & $VenvPy -m pip install --upgrade @pkgs
-        if ($LASTEXITCODE -ne 0) { throw "pip failed for: $($pkgs -join ' ')" }
+        & $Uv pip install --python $VenvPy --upgrade @pkgs
+        if ($LASTEXITCODE -ne 0) { throw "installing failed for: $($pkgs -join ' ')" }
     }
 }
-Pip @('pillow', 'numpy', 'PySide6', 'websockets')
+Pip @('-r', (Join-Path $Here 'requirements.txt'))           # the updater installs from the same lists
 if (-not $NoVoice) {
-    Pip @('sounddevice', 'faster-whisper')
+    Pip @('-r', (Join-Path $Here 'requirements-voice.txt'))
     if ($Cuda) { Pip @('nvidia-cublas-cu12', 'nvidia-cudnn-cu12') }
 } else { Say 'Skipping voice packages (-NoVoice). The bar then runs with typing only.' }
 
@@ -85,27 +94,56 @@ if (-not $NoFont -and -not (Test-Path $FontFile)) {
     }
 }
 
-# ---------------------------------------------------------------- Start-up shortcut
-if (-not $NoStartup) {
-    $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Nimbus.lnk'
-    Say "Writing the Start-up shortcut $lnk"
+# ---------------------------------------------------------------- shortcuts: Start menu, and Start-up
+$Pyw = Join-Path $Venv 'Scripts\pythonw.exe'
+$BarArgs = '"' + (Join-Path $Here 'bar.py') + '"' + $(if ($NoVoice) { ' --no-voice' } else { '' })
+function Shortcut([string]$lnk) {
+    Say "Writing the shortcut $lnk"
     Do-It "create shortcut $lnk" {
         $ws = New-Object -ComObject WScript.Shell
         $s = $ws.CreateShortcut($lnk)
-        $s.TargetPath = Join-Path $Venv 'Scripts\pythonw.exe'
-        $s.Arguments = '"' + (Join-Path $Here 'bar.py') + '"' + $(if ($NoVoice) { ' --no-voice' } else { '' })
+        $s.TargetPath = $Pyw
+        $s.Arguments = $BarArgs
         $s.WorkingDirectory = $Repo
         $s.Description = 'Nimbus desktop assistant'
+        $ico = Join-Path $Here 'nimbus.ico'
+        if (Test-Path $ico) { $s.IconLocation = $ico }
         $s.Save()
     }
+}
+Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Nimbus.lnk')
+if (-not $NoStartup) { Shortcut (Join-Path ([Environment]::GetFolderPath('Startup')) 'Nimbus.lnk') }
+
+# ---------------------------------------------------------------- Claude Code (the default brain)
+$ClaudeNew = $false
+if (-not $NoClaude -and -not (Get-Command claude -ErrorAction SilentlyContinue) `
+        -and -not (Test-Path (Join-Path $HOME '.local\bin\claude.exe'))) {
+    Say "Installing Claude Code with Anthropic's own installer (https://claude.ai/install.ps1)"
+    Do-It 'install Claude Code' {
+        try {
+            Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
+            $ClaudeNew = $true
+        } catch { Warn "Claude Code did not install ($($_.Exception.Message)). Install it from https://claude.com/claude-code" }
+    }
+}
+$env:Path = (Join-Path $HOME '.local\bin') + ';' + $env:Path
+if ($ClaudeNew -and -not $DryRun) {
+    # Signing in is the one step only the user can do: open Claude Code in its own window for it.
+    Say 'Opening Claude Code so you can sign in with your Claude account (Pro or Max). Close that window when done.'
+    Start-Process -FilePath 'cmd.exe' -ArgumentList '/k', 'title Sign in to Claude for Nimbus && claude'
+}
+
+if ($Launch -and -not $DryRun) {
+    Say 'Starting Nimbus: press Ctrl+Space to open the bar.'
+    Start-Process -FilePath $Pyw -ArgumentList $BarArgs -WorkingDirectory $Repo
 }
 
 # ---------------------------------------------------------------- what is left to do by hand
 Write-Host ''
 Say 'Done. Left to do yourself:'
 Write-Host @"
-  1. Claude Code is what Nimbus asks for answers. Install it (https://claude.com/claude-code) and sign in once
-     by running: claude   in a terminal. Nimbus does not install it for you.
+  1. Claude Code is what Nimbus asks for answers. If you have not signed in yet, run  claude  once in a terminal.
+     (Other plans such as MiniMax: see "Connecting your AI plan" in the README.)
   2. Browser extension (Chrome or Edge), so Nimbus can read and click inside web pages:
        open chrome://extensions, switch on "Developer mode", press "Load unpacked",
        and pick this folder: $Repo\extension

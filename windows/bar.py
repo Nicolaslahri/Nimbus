@@ -110,6 +110,7 @@ class Bridge(QObject):
     toggled = Signal()         # Ctrl+Space
     talkPressed = Signal()     # Ctrl+Alt+Space
     shown = Signal()           # the window was just shown
+    relaunch = Signal()        # an update landed: start a fresh bar and quit this one
 
     def __init__(self, view: QQuickView, avatar: str, voice_on: bool) -> None:
         super().__init__()
@@ -122,9 +123,14 @@ class Bridge(QObject):
 
     # lines arrive on reader threads; emitting a Signal from there is queued to the GUI thread by Qt
     def _client_line(self, line: str) -> None:
+        if '"ev": "updated"' in line or '"ev":"updated"' in line:
+            self.updated = True
         self.client.emit(line)
 
     def _client_died(self) -> None:
+        if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
+            self.relaunch.emit()
+            return
         # Same as the Linux bar: the run that was going is over, and the daemon comes back on its own.
         self.client.emit(json.dumps({"ev": "exit", "data": {"ok": False, "error": "The agent stopped; restarting it"}}))
 
@@ -264,6 +270,14 @@ def main() -> int:
     view.setResizeMode(QQuickView.SizeRootObjectToView)
     avatar = ROOT / "shell" / "assets" / "avatar.png"
     bridge = Bridge(view, QUrl.fromLocalFile(str(avatar)).toString(), voice_on)
+
+    def relaunch() -> None:
+        bridge.shutdown()
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]], cwd=str(ROOT),
+                         creationflags=flags, close_fds=True)
+        app.quit()
+    bridge.relaunch.connect(relaunch)
     view.rootContext().setContextProperty("bridge", bridge)
 
     scr = app.primaryScreen().geometry()

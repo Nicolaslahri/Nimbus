@@ -853,7 +853,7 @@ def _end_children(*_a) -> None:
 
 import atexit, signal  # noqa: E401,E402
 atexit.register(_end_children)
-for _sig in (signal.SIGTERM, signal.SIGHUP):
+for _sig in (signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)):
     try:
         signal.signal(_sig, _end_children)
     except Exception:  # noqa: BLE001
@@ -2421,8 +2421,27 @@ class Daemon:
         except Exception:  # noqa: BLE001
             log_error("card action")
 
+    def _updates(self) -> None:
+        """Installed copies follow the GitHub repository (see updater.py): check an hour after start, then every 6 h;
+        after an update, restart once idle so the new code runs (the bar restarts the daemon when it exits)."""
+        import updater
+        time.sleep(float(os.environ.get("NIMBUS_UPDATE_DELAY", 3600)))
+        while True:
+            try:
+                new = updater.check_and_apply(self.cfg)
+            except Exception:  # noqa: BLE001  (offline, GitHub rate limit...: try again next time)
+                new = ""
+            if new:
+                emit("updated", {"version": new})
+                while self.task and not self.task.stopped and getattr(self.task, "_running", False):
+                    time.sleep(5)
+                time.sleep(2)
+                os._exit(0)
+            time.sleep(6 * 3600)
+
     def loop(self) -> None:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
+        threading.Thread(target=self._updates, daemon=True).start()
         quick.TIMERS.emit = emit
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg)})
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island

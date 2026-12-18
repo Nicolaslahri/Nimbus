@@ -1,0 +1,108 @@
+# On every push to main: install Nimbus on a real Windows machine, smoke-test it, build Nimbus-Setup.exe, install
+# that silently as a second test, and publish it as the "latest" release, so this link always gets the newest:
+#   https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe
+name: Windows
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install with windows\install.ps1 (typing only, no Claude Code, no shortcuts)
+        shell: pwsh
+        run: ./windows/install.ps1 -NoVoice -NoStartup -NoClaude
+
+      - name: Smoke test the Python side
+        shell: pwsh
+        run: |
+          $py = Join-Path $env:LOCALAPPDATA 'nimbus\venv\Scripts\python.exe'
+          & $py -c @"
+          import sys; sys.path.insert(0, '.')
+          import desktop, memory, integrations, quick, updater, nimbusd
+          print('modules ok, session', desktop.SESSION)
+          print('quick:', quick.match('set a 5 minute timer for tea'), quick.match('what is 12*7'))
+          print('models:', [m[2] for m in nimbusd.model_list({})])
+          print('updater mode for this checkout:', updater.mode({}) or 'off')
+          "@
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Screenshot and window list (the runner has a desktop session; report, do not fail)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $py = Join-Path $env:LOCALAPPDATA 'nimbus\venv\Scripts\python.exe'
+          & $py -c "import sys; sys.path.insert(0,'.'); import desktop; s=desktop.Screen(); b=s.shot(); print('shot bytes', len(b), s.iw, s.ih); print('windows', len(desktop.list_windows()))"
+
+      - name: Load the bar's QML offscreen
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $py = Join-Path $env:LOCALAPPDATA 'nimbus\venv\Scripts\python.exe'
+          & $py -c @"
+          import sys, tempfile; from pathlib import Path
+          sys.path.insert(0, 'windows')
+          from PySide6.QtWidgets import QApplication
+          from PySide6.QtQuick import QQuickView
+          from PySide6.QtCore import QUrl
+          import bar
+          app = QApplication(sys.argv)
+          qml = bar.build_qml(Path(tempfile.mkdtemp()))
+          v = QQuickView(); v.setSource(QUrl.fromLocalFile(str(qml)))
+          errs = [e.toString() for e in v.errors()]
+          print('qml status', v.status(), errs)
+          sys.exit(1 if errs or v.status() == QQuickView.Status.Error else 0)
+          "@
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build Nimbus-Setup.exe
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DNimbusVersion=${{ github.sha }}" windows\nimbus.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Item dist\Nimbus-Setup.exe
+
+      - name: Test the setup (silent install, then uninstall)
+        shell: pwsh
+        run: |
+          Start-Process -Wait dist\Nimbus-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          $app = Join-Path $env:LOCALAPPDATA 'Nimbus\app'
+          if (-not (Test-Path "$app\nimbusd.py")) { throw 'setup did not put the app down' }
+          if ((Get-Content "$app\.version") -ne '${{ github.sha }}') { throw '.version is wrong' }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Nimbus.lnk'))) { throw 'no Start menu shortcut' }
+          Write-Host 'setup ok'
+          Start-Sleep 5
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$app*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Start-Process -Wait "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
+          if (Test-Path "$app\nimbusd.py") { throw 'uninstall left the app behind' }
+          Write-Host 'uninstall ok'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nimbus-Setup
+          path: dist/Nimbus-Setup.exe
+
+      - name: Publish as the "latest" release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes 2>$null
+          gh release create latest dist/Nimbus-Setup.exe --target ${{ github.sha }} --latest `
+            --title "Nimbus (latest)" `
+            --notes "Built from ${{ github.sha }}. Run Nimbus-Setup.exe: it sets everything up and starts Nimbus, which then keeps itself up to date."

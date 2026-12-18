@@ -105,17 +105,28 @@ The result cards are styled after [PixelPerch](https://github.com/Rover1218/Pixe
 Nimbus also runs on Windows 10/11. This port was written without a Windows machine to test on, so expect rough edges and
 please report them (**Save debug report** in the bar's settings).
 
-**Install** (PowerShell, from the `nimbus` folder; nothing is installed system-wide):
+**Install (one click):** download and run
+[**Nimbus-Setup.exe**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe).
+No admin rights and no Python needed. It installs into your profile, sets up its own Python (through
+[uv](https://github.com/astral-sh/uv)) and packages, installs [Claude Code](https://claude.com/claude-code) if it is
+missing and opens it once so you can sign in with your Claude plan, adds Start menu and start-up shortcuts, and starts
+Nimbus. The first run downloads a few hundred MB (Python, Qt, the speech model), so give it a few minutes.
+
+Or from PowerShell, same result:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File windows\install.ps1          # add -NoVoice for typing only, -Cuda for NVIDIA voice
+irm https://raw.githubusercontent.com/Nicolaslahri/Nimbus/main/windows/get.ps1 | iex
 ```
 
-It creates a virtual environment in `%LOCALAPPDATA%\nimbus\venv`, installs `pillow numpy PySide6 websockets` (plus
-`sounddevice faster-whisper` for voice) into it, downloads the icon font into `windows\fonts`, and adds a Start-up
-shortcut for the bar. It does not install Claude Code: install it yourself and run `claude` once to sign in. For the
-browser extension open `chrome://extensions`, turn on Developer mode, **Load unpacked**, and choose the `extension`
-folder.
+**Updates are automatic.** An installed Nimbus checks GitHub an hour after it starts and then every 6 hours; when
+there is a newer commit on `main` it downloads it, syncs packages if the list changed, and restarts itself once it is
+idle. Turn this off with `"auto_update": false` in the config. A git checkout is never updated unless you set
+`"auto_update": true`, and then only a clean checkout is fast-forwarded.
+
+**Then, once:** for web pages, add the browser extension: open `chrome://extensions` (or `edge://extensions`), turn
+on Developer mode, **Load unpacked**, and choose `%LOCALAPPDATA%\Nimbus\app\extension`.
+
+**Developers** can run `windows\install.ps1` from a checkout (`-NoVoice` for typing only, `-Cuda` for NVIDIA voice).
 
 **Use:** run `windows\bar.py` with the venv's `pythonw` (the shortcut does), then **Ctrl+Space** opens the bar,
 **Ctrl+Alt+Space** taps to talk (tap again to send), and the tray icon quits. The bar hides itself from the screenshots

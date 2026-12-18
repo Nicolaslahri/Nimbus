@@ -1,0 +1,4 @@
+pillow
+numpy
+PySide6
+websockets
