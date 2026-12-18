@@ -27,6 +27,7 @@ ShellRoot {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
     property bool askDeletes: false
+    property string dockPos: "top"     // where running things sit: top | top-right | bottom-right
     property bool hearing: false              // always-on: someone is speaking right now
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
     property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
@@ -82,12 +83,13 @@ ShellRoot {
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
                 root.askDeletes = s.askDeletes === true
+                if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
             } catch (e) {}
         }
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, dockPos: root.dockPos }))
     }
     Process { id: mkdir }
 
@@ -282,9 +284,19 @@ ShellRoot {
         } else if (o.ev === "say") {
             root.sayText = d
         } else if (o.ev === "card") {
-            if (d.type === "cancelled") { if (root.card && (!d.id || root.card.id === d.id)) root.card = null; return }
+            if (d.type === "cancelled") {
+                if (root.card && (!d.id || root.card.id === d.id)) root.card = null
+                liveRemove(d.id || ""); return
+            }
             d.t0 = Date.now() / 1000
+            if (d.type === "media") d.id = "media"
+            if (d.type === "ring") liveRemove(d.id)
+            const lives = d.type === "timer" || d.type === "reminder" || d.type === "media"
+            if (d.quiet) { if (lives) liveUpsert(d); return }   // an update for the island only
+            if (lives && liveHas(d.id)) liveUpsert(d)
             root.card = d
+            dockTimer.stop()
+            if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
             cardFade.interval = d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
@@ -534,6 +546,39 @@ ShellRoot {
     // Steps and replies fade away a few seconds after a task ends; the bar folds back to the orb when idle.
     property bool trayShown: true
     property var card: null      // result card from an instant command (ResultCard.qml)
+    // Running things (timers, reminders, now playing) move from the centre into the island after a moment.
+    ListModel { id: live }
+    property int liveRev: 0
+    function liveHas(key) { for (let i = 0; i < live.count; i++) if (live.get(i).key === key) return true; return false }
+    function liveUpsert(d) {
+        const j = JSON.stringify(d)
+        for (let i = 0; i < live.count; i++) if (live.get(i).key === d.id) { live.setProperty(i, "json", j); liveRev++; return }
+        live.append({ key: d.id, kind: d.type, json: j }); liveRev++
+    }
+    function liveRemove(key) {
+        for (let i = live.count - 1; i >= 0; i--) if (!key || live.get(i).key === key) live.remove(i)
+        liveRev++
+    }
+    Timer {
+        id: dockTimer; interval: 3000
+        onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media")) {
+            liveUpsert(root.card); root.card = null
+        }
+    }
+    // timers and reminders whose time has passed leave (the daemon rings them); now playing is refreshed
+    Timer {
+        running: live.count > 0; interval: 4000; repeat: true
+        onTriggered: {
+            const now = Date.now() / 1000
+            for (let i = live.count - 1; i >= 0; i--) {
+                const x = JSON.parse(live.get(i).json)
+                if ((x.type === "timer" && x.ends < now - 2) || (x.type === "reminder" && x.at < now - 2)) live.remove(i)
+            }
+            if (liveHas("media")) client.write(JSON.stringify({ cmd: "card", what: "media_poll" }) + "\n")
+            liveRev++
+        }
+    }
+    Island { ui: root; items: live }
     Timer { id: cardFade; interval: 14000; onTriggered: root.card = null }
     function cardAction(what, arg) {
         if (what === "dismiss") { root.card = null; return }
@@ -932,6 +977,21 @@ ShellRoot {
                             Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.askDeletes = !root.askDeletes; saveSettings() } }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 6
+                    Text { text: "Timers & music sit"; Layout.fillWidth: true; font.family: root.sans; font.pixelSize: 13; color: root.ink }
+                    Repeater {
+                        model: [["top", "Top"], ["top-right", "Top right"], ["bottom-right", "Bottom right"]]
+                        Rectangle {
+                            required property var modelData
+                            implicitWidth: dpT.implicitWidth + 18; implicitHeight: 26; radius: 13
+                            color: root.dockPos === modelData[0] ? root.cyan : Qt.rgba(1, 1, 1, 0.08)
+                            Text { id: dpT; anchors.centerIn: parent; text: parent.modelData[1]; font.family: root.sans; font.pixelSize: 12
+                                   color: root.dockPos === parent.modelData[0] ? "#06212b" : root.ink }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.dockPos = parent.modelData[0]; saveSettings() } }
+                        }
                     }
                 }
                 Rectangle {

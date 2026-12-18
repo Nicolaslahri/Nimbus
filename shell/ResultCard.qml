@@ -9,6 +9,7 @@ Item {
     id: card
     required property var ui      // the shell root: palette, fonts, send()
     property var d: null          // the card data from the daemon
+    property bool solid: false    // nearly opaque (the island, over busy windows)
     readonly property string kind: d ? d.type : ""
     signal action(string what, var arg)
 
@@ -35,7 +36,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent; radius: 22
-        color: Qt.rgba(0.05, 0.065, 0.11, 0.86); border.color: card.ui.hairline; border.width: 1
+        color: Qt.rgba(0.05, 0.065, 0.11, card.solid ? 0.97 : 0.86); border.color: card.ui.hairline; border.width: 1
     }
     MouseArea { anchors.fill: parent; onClicked: card.action("dismiss", null) }
 
@@ -322,7 +323,7 @@ Item {
             RowLayout {
                 spacing: 10
                 Sym { text: "sticky_note_2"; size: 22; color: card.ui.violet }
-                Label { text: card.d.added ? "Noted" : "Your notes"; size: 16; bold: true }
+                Label { text: card.d.title || (card.d.added ? "Noted" : "Your notes"); size: 16; bold: true }
             }
             Repeater {
                 model: (card.d.items || []).slice(0, 5)
@@ -334,7 +335,7 @@ Item {
                     Label { id: nt; x: 12; y: 8; width: parent.width - 24; text: modelData; size: 14; wrapMode: Text.Wrap; elide: Text.ElideNone }
                 }
             }
-            Label { text: "No notes yet"; color: card.ui.dim; visible: (card.d.items || []).length === 0 }
+            Label { text: "Nothing yet"; color: card.ui.dim; visible: (card.d.items || []).length === 0 }
         }
     }
 

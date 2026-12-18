@@ -36,6 +36,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
+import memory  # noqa: E402
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
@@ -764,6 +765,11 @@ do it for them: point with arrows and short labels drawn on the screen, step by 
 - When you learn something about an app that will save time next time (where a setting lives, a shortcut that works, \
 a trap), save it: {{"do":"note","app":"<window app id>","text":"one short line"}}. Notes for the focused app come \
 back to you as "app_notes".
+- Learn as you go: when the user tells you a lasting preference or fact ("I use Firefox", "call me Nick", "my \
+manager is Priya"), corrects you in a way that should hold next time ("no, I meant the desktop app"), or you discover \
+something about their setup worth knowing next time, save ONE short line with {{"do":"remember","fact":"..."}} \
+(third person: "Prefers the Claude desktop app over claude.ai"). Not for one-off details of this task. What you \
+learned before comes back as "what_you_know_about_the_user": follow it.
 - To draw a NEW picture, start on a blank canvas: if the canvas already has a drawing, make a new file first (File > New; choose not to save) unless the user says to add to it, or draw it next to the old one when asked.
 - To draw a picture in an app or site: open it, pick the brush/colour, then plan the whole picture on the canvas and send it as many strokes (outline first, then details, then fills with the bucket tool), several dozen strokes per turn, then look and add more. Keep every point inside the canvas."""
 
@@ -1031,7 +1037,8 @@ ANSWER_PROMPT = """You are Nimbus, a voice assistant on the user's desktop. You 
 the clipboard text, the current time and the recent conversation). Answer it directly and briefly: one to three short \
 sentences, plain text, no markdown, no preamble. Longer only when they ask for something long (a poem, a list, a \
 summary). Answer in the language the question is in. If answering needs looking at their screen or doing something on \
-the computer, do not answer: set needs_screen.
+the computer, do not answer: set needs_screen. Use what you know about the user when it helps. When the user tells you \
+a lasting fact or preference about themselves, add "remember": "one short line in third person".
 Reply with ONE JSON object: {"answer": "...", "needs_screen": false}"""
 
 
@@ -1043,7 +1050,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "open_chat": "chat", "quick": "bolt", "draw": "draw", "clear_drawing": "ink_eraser"}
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser"}
 
 
 class Task:
@@ -1130,6 +1137,8 @@ class Task:
             return "Clear drawing"
         if do == "note":
             return "Remember for next time"
+        if do == "remember":
+            return "Learned: " + str(a.get("fact", ""))[:70]
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
         if do == "workspace":
@@ -1231,7 +1240,19 @@ class Task:
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
         if do == "quick":
-            return quick.run(a["args"], emit)
+            try:
+                return quick.run(a["args"], emit)
+            except quick.NeedInfo as q:
+                self.d.pending = {"question": q.question, "slot": q.slot, "then": q.then, "hint": q.hint,
+                                  "until": time.time() + 90}
+                emit("card", {"type": "info", "icon": "help", "title": q.question.split("?")[0] + "?",
+                              "text": q.question.split("?", 1)[1].strip() or "Say or type it"})
+                emit("say", q.question)
+                self.said = q.question
+                return "asked: " + q.question
+        if do == "remember":
+            saved = memory.remember(str(a.get("fact", "")), "learned")
+            return "remembered: " + saved
         if do == "debug_report":
             path = debug_report(self.d)
             emit("debug", {"path": path})
@@ -1654,6 +1675,8 @@ class Task:
 
     def go(self, model: str) -> None:
         t0 = time.time()
+        if self.answer_pending(t0):
+            return
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "")
         if fp:
@@ -1676,11 +1699,40 @@ class Task:
                 return
         self.claude(model, self.text)
 
+    def answer_pending(self, t0: float) -> bool:
+        """The last instant command asked something ("Which city are you in?"): this request may be the answer."""
+        p = self.d.pending
+        if not p or time.time() > p["until"]:
+            self.d.pending = None
+            return False
+        if quick.match(self.text) or len(self.text.split()) > 8:  # a new command instead of an answer
+            self.d.pending = None
+            return False
+        try:
+            value = quick.answer_slot(p["slot"], self.text, p.get("hint", ""))
+        except ValueError as e:
+            emit("say", f"{e}. {p['question']}")
+            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            return True
+        self.d.pending = None
+        emit("step", {"id": "learn", "label": f"Learned: {memory.SLOT_NAMES.get(p['slot'], p['slot'])} is {value}",
+                      "icon": "neurology", "points": []})
+        emit("result", {"id": "learn", "ok": True})
+        try:
+            self.said = quick.run(p["then"], emit)
+        except Exception as e:  # noqa: BLE001
+            emit("say", f"Saved {value}, but that failed: {e}")
+        emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+        return True
+
     def answer(self, model: str, t0: float) -> bool:
         """A general question (facts, maths in words, translation, writing): answered with text only, no screenshot.
         Returns False when the model says it needs to see the screen or act, and the normal route takes over."""
         emit("status", "Thinking…")
         note = {"question": self.text, "time": time.strftime("%A %d %B %Y, %H:%M")}
+        mem = memory.for_model()
+        if mem:
+            note["what_you_know_about_the_user"] = mem
         if re.search(r"\b(clipboard|copied|i copied|what i copied)\b", self.text, re.I):
             note["clipboard"] = quick.clipboard()[:6000]
         recent = [h for h in self.d.history if time.time() - h["at"] < 900][-4:]
@@ -1694,6 +1746,8 @@ class Task:
             return False
         finally:
             brain.close()
+        if r.get("remember"):
+            memory.remember(str(r["remember"]), "learned")
         if r.get("needs_screen") or not r.get("answer"):
             return False
         self.said = r["answer"]
@@ -1736,6 +1790,9 @@ class Task:
                             "(The task may continue one of these: \"then the wallpapers\", \"the second one\", \"do it again\".)"]
                     if DESKTOP_NOTES:
                         note["desktop_notes"] = DESKTOP_NOTES
+                    mem = memory.for_model()
+                    if mem:
+                        note["what_you_know_about_the_user"] = mem
                     if self.dry:
                         note["mode"] = "dry run: nothing really happens; plan as if each action worked, then finish"
                 else:
@@ -2006,6 +2063,7 @@ class Daemon:
         self.overlay_until = 0.0  # Nimbus's own drawings stay on screen until then
         self.overlay: list[str] = []
         self.last_app = ""      # its app (class), for "ask it to ..."
+        self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
 
@@ -2113,6 +2171,8 @@ class Daemon:
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
         if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
             yes, request, how = True, text, "after wake word"
+        elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8:
+            yes, request, how = True, re.sub(r"^\W*nimbus\W*", "", text, flags=re.I), "answer"
         else:
             yes, request, how = self.intent.check(text, windows, since)
         self.armed_until = 0.0
@@ -2132,6 +2192,9 @@ class Daemon:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         quick.TIMERS.emit = emit
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg)})
+        for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
+            emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
+                          "total": t["at"] - t["start"], "quiet": True})
         for line in sys.stdin:
             try:
                 o = json.loads(line)

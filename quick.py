@@ -23,10 +23,20 @@ import time
 import urllib.parse
 import urllib.request
 
+import memory
+
 HOME = os.path.expanduser("~")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "nimbus")
 WIN = sys.platform.startswith("win")
 UA = {"User-Agent": "Nimbus desktop assistant"}
+
+
+class NeedInfo(Exception):
+    """A command needs something only the user can tell: Nimbus asks, saves the answer, and runs the command again."""
+
+    def __init__(self, question: str, slot: str, then: dict, hint: str = "") -> None:
+        super().__init__(question)
+        self.question, self.slot, self.then, self.hint = question, slot, then, hint
 
 
 def have(tool: str) -> bool:
@@ -215,13 +225,34 @@ def place_of(name: str = "") -> dict:
         g = r["results"][0]
         p = {"name": g["name"], "lat": g["latitude"], "lon": g["longitude"]}
     else:
-        cfg_place = _config().get("weather_place")
-        if cfg_place:
-            return place_of(cfg_place)
-        g = get_json("https://ipapi.co/json/")
-        p = {"name": g.get("city") or "Here", "lat": g["latitude"], "lon": g["longitude"]}
+        saved = memory.slot("weather_place") or _config().get("weather_place")
+        if saved:
+            return place_of(saved)
+        hint = ""
+        try:
+            hint = get_json("https://ipapi.co/json/", timeout=3).get("city") or ""
+        except Exception:  # noqa: BLE001
+            pass
+        raise NeedInfo("Which city are you in?" + (f" Looks like {hint}." if hint else "") + " I'll remember it.",
+                       "weather_place", {"do": "weather"}, hint)
     _place_cache[key] = p
     return p
+
+
+YES = re.compile(r"^\W*(yes|yeah|yep|yup|right|correct|that'?s right|that'?s it|sure|ok(ay)?|haan?|ha)\b", re.I)
+
+
+def answer_slot(slot: str, text: str, hint: str = "") -> str:
+    """Check and save the user's answer to a NeedInfo question; returns the saved value (raises ValueError)."""
+    t = re.sub(r"^\W*(?:i(?:'m| am) in|i live in|it'?s|in|my city is|the city is)\s+", "", text.strip(), flags=re.I)
+    t = t.strip(" .!?,")
+    if YES.match(text) and hint:
+        t = hint
+    if slot == "weather_place":
+        p = place_of(t)  # raises ValueError when there is no such place
+        t = p["name"]
+    memory.set_slot(slot, t)
+    return t
 
 
 def weather(where: str = "", day: str = "") -> dict:
@@ -1089,7 +1120,29 @@ def _shuf(m):
     return {"do": "media_extra", "what": what, "arg": 0 if "off" in g else 1}
 
 
-@rule(r"^(?:take a note|make a note|note|write down|jot down|remember)\s*(?:that\s+|:\s*)?(.+)$")
+@rule(r"^(?:please\s+)?remember(?: that|:)?\s+(?!to\b)(.+)$")
+def _remember(m):
+    if re.match(r"^(?:this|it|that)$", m.group(1).strip(), re.I):
+        return None
+    return {"do": "remember", "text": m.group(1).strip()}
+
+
+@rule(r"^forget (?:that |about |what i said about )?(.+)$")
+def _forget(m):
+    return {"do": "forget", "text": m.group(1).strip()}
+
+
+@rule(r"^what (?:do you know|have you learned|have you learnt|do you remember) about me\??$|^what have you (?:learned|learnt|remembered)\??$|^(?:show )?(?:your|my) memory$")
+def _memory(m):
+    return {"do": "memory"}
+
+
+@rule(r"^(?:i live in|i(?:'m| am) (?:now )?(?:in|based in|from)|my (?:city|location|home city) is|set my (?:city|location) to)\s+([a-z .'-]+)$")
+def _home(m):
+    return {"do": "set_place", "text": m.group(1).strip()}
+
+
+@rule(r"^(?:take a note|make a note|note|write down|jot down)\s*(?:that\s+|:\s*)?(.+)$")
 def _note(m):
     if re.match(r"^(?:this|it|that)$", m.group(1).strip(), re.I):
         return None
@@ -1163,7 +1216,8 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
-          "window": "Window"}
+          "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
+          "set_place": "Home city"}
 
 
 # ================================================================ doing it
@@ -1270,6 +1324,22 @@ def run(a: dict, emit) -> str:
         r = last_download()
     elif do == "find_file":
         r = find_file(a["name"])
+    elif do == "remember":
+        saved = memory.remember(a["text"])
+        r = {"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
+                                                           "text": saved}}
+    elif do == "forget":
+        gone = memory.forget(a["text"])
+        r = {"say": f"Forgot {len(gone)} thing{'s' if len(gone) != 1 else ''}" if gone else "I didn't know that anyway",
+             "card": {"type": "notes", "title": "Forgotten", "items": gone}} if gone else "I didn't know that anyway"
+    elif do == "memory":
+        items = memory.summary()
+        r = {"say": f"I know {len(items)} things about you" if items else "Nothing yet. Say \"remember that ...\"",
+             "card": {"type": "notes", "title": "What I know", "items": items[-8:][::-1]}}
+    elif do == "set_place":
+        place = answer_slot("weather_place", a["text"])
+        r = {"say": f"Home city set to {place}", "card": {"type": "info", "icon": "home_pin", "title": place,
+                                                         "text": "Used for weather from now on"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:
@@ -1305,6 +1375,13 @@ def card_action(what: str, arg, emit) -> None:
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
+    elif what == "media_poll":
+        try:
+            c = now_playing()["card"]
+            c["quiet"] = True
+            emit("card", c)
+        except RuntimeError:
+            emit("card", {"type": "cancelled", "id": "media"})
     elif what == "media":
         p = _active_player()
         if p:
@@ -1313,6 +1390,8 @@ def card_action(what: str, arg, emit) -> None:
                f"org.mpris.MediaPlayer2.Player.{method}")
             time.sleep(0.6)
             try:
-                emit("card", now_playing()["card"])
+                c = now_playing()["card"]
+                c["quiet"] = True
+                emit("card", c)
             except RuntimeError:
                 pass
