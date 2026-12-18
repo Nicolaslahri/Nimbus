@@ -212,6 +212,7 @@ ShellRoot {
     }
     Timer { id: restartClient; interval: 1500; onTriggered: client.running = true }
     property bool bridgeUp: false
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard")) root.status = "" }
 
     function finishRun(st) {
         {
@@ -292,6 +293,7 @@ ShellRoot {
             pointerHide.restart()
         } else if (o.ev === "heard") {
             if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
+            else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.restart() }
         } else if (o.ev === "draw") {
             if (d.clear) drawings.clear()
             else drawings.append({ did: d.id, json: JSON.stringify(d) })

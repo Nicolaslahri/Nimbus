@@ -1009,13 +1009,22 @@ class Task:
 
 WAKE = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)\s+)?nimbus\b[\s,.:!?-]*", re.I)
 STOP_WORDS = re.compile(r"^\W*(?:nimbus\W+)?(?:stop|cancel|wait|hold on|never ?mind|ruko|bas)\W*$", re.I)
+# Sentences that start like a computer command: no need to ask a model.
+COMMAND = re.compile(r"^\W*(?:(?:can|could|would) you\s+|please\s+)?(?:open|close|launch|start|quit|minimi[sz]e|maximi[sz]e|"
+                     r"scroll|click|double.click|type|search|google|find|look up|go (?:to|back|forward)|navigate|play|pause|"
+                     r"resume|skip|mute|unmute|volume|turn (?:up|down|on|off)|switch to|show me|take a screenshot|zoom|"
+                     r"refresh|reload|draw|write|select|copy|paste|undo|redo|save|download|upload|delete|remove|send|"
+                     r"reply|new tab|next tab|full ?screen)\b", re.I)
 CALL_APPS = re.compile(r"zoom|meet\.google|google meet|teams|discord|slack.*huddle|whatsapp.*call|skype|webex", re.I)
 
-INTENT_PROMPT = """You decide whether a sentence the microphone picked up was said TO Nimbus, a voice assistant that \
-controls this computer (opens apps and sites, clicks, types, plays music, searches, draws on screen, answers questions \
-about the screen). The user also talks to people in the room, on calls, sings, reads aloud, and videos play sound.
-Say "yes" only when the sentence is a request, command or question meant for the computer assistant. Say "no" for \
-chatter with other people, thinking aloud, half sentences, song lyrics, video or call audio, and anything unclear.
+INTENT_PROMPT = """You decide whether a sentence the microphone picked up was said TO Nimbus, the voice assistant \
+that controls this computer (opens apps and sites, closes things, clicks, types, scrolls, plays and pauses media, \
+searches, draws on screen, answers questions). The user is alone at the desk most of the time, but sometimes talks to \
+people in the room or on a call, sings, or a video is playing.
+Say "yes" for any command or request that makes sense for a computer, even short ones without the name: "close this \
+pop-up", "open Discord", "scroll down", "go back", "pause", "what's on my screen", "search for cheap flights". \
+Say "no" for chatter with other people ("I'll be there by eight", "mom I'm coming"), reactions ("haha no way"), \
+song lyrics, and lines that sound like a video or a call.
 Answer with one word: yes or no."""
 
 
@@ -1058,6 +1067,8 @@ class Intent:
         if m:
             rest = t[m.end():].strip()
             return bool(rest), rest, "wake word"
+        if COMMAND.match(t):
+            return True, t, "command"
         calls = [w["title"] for w in windows if CALL_APPS.search(w["app"] + " " + w["title"])]
         msg = json.dumps({"sentence": t, "said_before": self.recent[:-1],
                           "seconds_since_nimbus_last_acted": round(since_task) if since_task < 1e8 else None,
