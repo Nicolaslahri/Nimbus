@@ -70,6 +70,8 @@ async function handle(req) {
     case "scroll": return await inPage(tab.id, (dy) => { window.scrollBy(0, dy); return { y: window.scrollY }; }, [req.dy || 600]);
     case "click_selector": { const r = await inPage(tab.id, pageClickSelector, [req.selector]); await waitLoaded(tab.id, 3000); return r; }
     case "media": return await inPage(tab.id, pageMedia, [req.action || "toggle"]);
+    case "video": return await inPage(tab.id, pageVideo, [req.action || "", req.value === undefined ? null : req.value]);
+    case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
     case "wait_load": await waitLoaded(tab.id, req.ms || 8000); return {};
     default: throw new Error("unknown op " + req.op);
   }
@@ -128,8 +130,12 @@ function pageClick(n) {
   return { clicked: (el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 60) };
 }
 
-function pageClickSelector(selector) {
-  const el = [...document.querySelectorAll(selector)].find(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; });
+async function pageClickSelector(selector) {
+  let el = null;
+  for (let i = 0; i < 40 && !el; i++) {   // the page may still be filling in (search results): wait up to 4 s
+    el = [...document.querySelectorAll(selector)].find(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; });
+    if (!el) await new Promise(r => setTimeout(r, 100));
+  }
   if (!el) throw new Error("nothing matches " + selector);
   el.scrollIntoView({ block: "center" });
   el.click();
@@ -159,6 +165,95 @@ function pageType(n, text, enter) {
     if (go && el.form) { if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit(); }
   }
   return { typed: text.length };
+}
+
+// Video controls: any <video> for speed / seek / mute; YouTube's own buttons for the rest; chapters ("sections")
+// from the description's chapter list (titles) or else from the progress bar's chapter segments (times only).
+function pageVideo(action, value) {   // injected alone into the page: no helpers outside this function
+ try {
+  const v = [...document.querySelectorAll("video")].sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight))[0];
+  const yt = location.hostname.endsWith("youtube.com");
+  const click = (sels, what) => {
+    for (const s of sels) { const el = document.querySelector(s); if (el && el.offsetParent !== null) { el.click(); return { ok: true, what }; } }
+    throw new Error("no " + what + " button here");
+  };
+  const fmt = t => { t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60;
+                     return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+  const chapters = () => {
+    const seen = new Set(), out = [];
+    // the chapters panel when there is one (other panels hold key moments and the like)
+    const panel = document.querySelector('ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-macro-markers-description-chapters"]')
+               || document.querySelector('ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-structured-description"]');
+    for (const it of (panel || document).querySelectorAll("ytd-macro-markers-list-item-renderer")) {
+      const title = (it.querySelector("h3.macro-markers, h4.macro-markers, h3, h4")?.textContent || "").trim();
+      const ts = (it.querySelector("#time")?.textContent || "").trim();
+      if (!ts || seen.has(ts)) continue;
+      seen.add(ts);
+      const t = ts.split(":").reduce((a, b) => a * 60 + Number(b), 0);
+      out.push({ t, title });
+    }
+    if (out.length > 1 || !v) return out.sort((a, b) => a.t - b.t);
+    const segs = [...document.querySelectorAll(".ytp-chapters-container .ytp-chapter-hover-container")];
+    if (segs.length < 2) return [];
+    const widths = segs.map(s => s.getBoundingClientRect().width), total = widths.reduce((a, b) => a + b, 0);
+    let acc = 0;
+    return widths.map(w => { const c = { t: acc / total * v.duration, title: "" }; acc += w; return c; });
+  };
+  switch (action) {
+    case "speed": {
+      if (!v) throw new Error("no video on this page");
+      let r = value === "up" ? v.playbackRate + 0.25 : value === "down" ? v.playbackRate - 0.25 : Number(value);
+      r = Math.max(0.25, Math.min(4, r || 1)); v.playbackRate = r; return { ok: true, speed: r };
+    }
+    case "seek": { if (!v) throw new Error("no video on this page"); v.currentTime = Math.max(0, v.currentTime + Number(value || 10)); return { ok: true, at: fmt(v.currentTime) }; }
+    case "seek_to": { if (!v) throw new Error("no video on this page"); v.currentTime = Math.max(0, Number(value || 0)); return { ok: true, at: fmt(v.currentTime) }; }
+    case "mute": if (!v) throw new Error("no video on this page"); v.muted = value === null ? !v.muted : !!value; return { ok: true, muted: v.muted };
+    case "next_chapter": case "prev_chapter": case "chapter": {
+      if (!v) throw new Error("no video on this page");
+      const cs = chapters();
+      if (cs.length < 2) throw new Error("this video has no sections");
+      const now = v.currentTime;
+      let c;
+      if (action === "next_chapter") c = cs.find(x => x.t > now + 1);
+      else if (action === "prev_chapter") {
+        const cur = cs.filter(x => x.t <= now + 0.5).pop();
+        c = cur && now - cur.t > 3 ? cur : cs.filter(x => x.t < (cur ? cur.t : now) - 0.5).pop() || cs[0];
+      } else {
+        const want = String(value || "").toLowerCase();
+        const n = Number(want);
+        if (n && n <= cs.length && String(n) === want) c = cs[n - 1];
+        else {
+          const stop = new Set(["the", "and", "about", "where", "with", "talk", "talks", "part", "section", "chapter", "bit", "they", "this", "that", "for", "how"]);
+          const words = want.split(/\W+/).filter(w => w.length > 1 && !stop.has(w));
+          let best = 0;
+          for (const x of cs) {
+            const t = x.title.toLowerCase(), tw = t.split(/\W+/);
+            // whole words count most, parts of words less; a title that is mostly the words asked for wins ties
+            const sc = words.reduce((a, w) => a + (tw.includes(w) ? 2 : t.includes(w) ? 1 : 0), 0) + (t.includes(want) ? 5 : 0)
+                     - tw.length * 0.01;
+            if (sc > best) { best = sc; c = x; }
+          }
+        }
+      }
+      if (!c) throw new Error(action === "next_chapter" ? "this is the last section" : "no section like that");
+      v.currentTime = c.t + 0.05; if (v.paused) v.play();
+      return { ok: true, title: c.title, at: fmt(c.t), index: cs.indexOf(c) + 1, of: cs.length };
+    }
+    case "chapters": return { ok: true, chapters: chapters().map(c => fmt(c.t) + " " + c.title) };
+  }
+  if (!yt) throw new Error("that only works on YouTube");
+  switch (action) {
+    case "skip_ad": return click([".ytp-skip-ad-button", ".ytp-ad-skip-button-modern", ".ytp-ad-skip-button", "button[id^='skip-button']"], "skip ad");
+    case "like": return click(["like-button-view-model button", "#segmented-like-button button", "ytd-toggle-button-renderer#button button"], "like");
+    case "dislike": return click(["dislike-button-view-model button", "#segmented-dislike-button button"], "dislike");
+    case "subscribe": return click(["ytd-watch-metadata #subscribe-button button", "#subscribe-button button"], "subscribe");
+    case "captions": return click([".ytp-subtitles-button"], "captions");
+    case "theater": return click([".ytp-size-button"], "theater mode");
+    case "next": return click([".ytp-next-button"], "next video");
+    case "miniplayer": return click([".ytp-miniplayer-button"], "miniplayer");
+  }
+  throw new Error("unknown video action " + action);
+ } catch (e) { return { error: String(e.message || e) }; }
 }
 
 function pageMedia(action) {

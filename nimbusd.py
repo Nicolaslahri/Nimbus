@@ -451,9 +451,53 @@ WORDNUM = {w: str(i) for i, w in enumerate(
 SEARCH_APPS = {"claude": "claude", "chatgpt": "chatgpt", "discord": "discord", "slack": "slack"}  # Ctrl+K finds a chat
 
 
+VIDEO_RULES = [  # (pattern, action, value or group number) for the video in the browser
+    (r"^(?:skip|close)(?: the| this)? ads?$", "skip_ad", None),
+    (r"^(?:like|thumbs up)(?: this| the)?(?: video)?$", "like", None),
+    (r"^(?:dislike|thumbs down)(?: this| the)?(?: video)?$", "dislike", None),
+    (r"^subscribe(?: to (?:this|the|their) (?:channel|guy|creator))?$", "subscribe", None),
+    (r"^(?:turn |switch )?(?:on|off) (?:the )?(?:captions|subtitles|cc)$|^(?:captions|subtitles|cc)(?: on| off)?$"
+     r"|^(?:turn |switch )?(?:the )?(?:captions|subtitles) (?:on|off)$|^toggle (?:captions|subtitles)$", "captions", None),
+    (r"^(?:theat(?:er|re) mode|toggle theat(?:er|re) mode|(?:turn |switch )?(?:on|off) theat(?:er|re) mode)$", "theater", None),
+    (r"^(?:next video|play the next video|skip (?:this |the )?video|go to the next video)$", "next", None),
+    (r"^(?:mute|unmute) (?:the |this )?video$", "mute", None),
+    (r"^(?:(?:skip|go|jump|move) (?:ahead )?to (?:the )?)?next (?:section|chapter|part|segment)$|^skip (?:this |the )?(?:section|chapter|part)$",
+     "next_chapter", None),
+    (r"^(?:(?:go|jump|skip) (?:back )?to (?:the )?)?(?:previous|last|prior) (?:section|chapter|part|segment)$"
+     r"|^(?:go )?back (?:a|one) (?:section|chapter)$|^restart (?:this |the )?(?:section|chapter)$", "prev_chapter", None),
+    (r"^(?:go|skip|jump|take me) to (?:the )?(?:section|chapter|part) (\d+)$|^(?:section|chapter) (\d+)$", "chapter", 1),
+    (r"^(?:go|skip|jump|take me) to (?:the )?(?:section|chapter|part|bit) (?:about|on|called|named|with|where (?:they|he|she) (?:talks? about|explains?|shows?))\s+(.+)$"
+     r"|^(?:skip|go|jump) to (?:where|when) (?:they|he|she) (?:talk|talks|explain|explains|show|shows|start|starts)(?: about)?\s+(.+)$", "chapter", 1),
+    (r"^(?:list|show|what are) (?:the |this video'?s )?(?:sections|chapters)$", "chapters", None),
+    (r"^(?:speed up|faster)(?: the video)?$", "speed", "up"),
+    (r"^(?:slow down|slower)(?: the video)?$", "speed", "down"),
+    (r"^(?:normal speed|reset (?:the )?speed|speed (?:to )?normal|1x speed)$", "speed", "1"),
+    (r"^(?:play |set |change )?(?:the )?(?:video )?(?:at |to )?(?:speed (?:to |at )?)?(\d(?:\.\d+)?)\s*x(?: speed)?$"
+     r"|^(?:set |change )?(?:the )?(?:playback )?speed (?:to |at )?(\d(?:\.\d+)?)\s*x?$", "speed", 1),
+    (r"^(?:make |put )?(?:the |this )?video (?:full ?screen|big)$|^full ?screen (?:the |this )?video$|^watch (?:it|this) full ?screen$",
+     "fullscreen", None),
+]
+
+
+def video_command(low: str) -> tuple[str, list[dict]] | None:
+    low = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+)?", "", low).strip()
+    for pat, action, val in VIDEO_RULES:
+        m = re.match(pat, low)
+        if m:
+            if isinstance(val, int):
+                val = next((g for g in m.groups() if g), None)
+            label = {"skip_ad": "Skip ad", "next_chapter": "Next section", "prev_chapter": "Previous section",
+                     "chapter": "Go to section", "chapters": "Sections"}.get(action, action.replace("_", " ").capitalize())
+            return label, [{"do": "video", "action": action, "value": val}]
+    return None
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "") -> tuple[str, list[dict]] | None:
     t = text.strip().rstrip(".!?").strip()
     low = t.lower()
+    vid = video_command(low) if bridge.up else None
+    if vid:
+        return vid
     qm = quick.match(fix_names(text.strip()))
     if qm:
         return qm[0], [{"do": "quick", "args": qm[1]}]
@@ -567,6 +611,8 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         return f"Opening {m.group(1)}", [{"do": "open", "target": m.group(1)}]
 
     m = re.match(r"^(?:open|launch|start|show)(?:\s+(?:the|my))?\s+(.+?)(?:\s+app)?$", low)
+    if m and (len(m.group(1).split()) > 4 or re.search(r"\b(?:and|then|click|press|type|close)\b|,", m.group(1))):
+        m = None  # "open X and click Y": more than opening, the model plans it
     if m:
         try:
             open_command(m.group(1))
@@ -714,6 +760,8 @@ Browser actions (use these whenever the target is in the page list: exact, no gu
   {{"do":"web_click","n":12}}                     click page element 12
   {{"do":"web_type","n":5,"text":"lo-fi","enter":true}}   replace element 5's text, optionally press Enter
   {{"do":"web_scroll","dy":800}}   {{"do":"web_back"}}   {{"do":"web_tab","tab":123}}   {{"do":"web_media","action":"toggle"}}
+  {{"do":"video","action":"next_chapter|prev_chapter|chapter|chapters|speed|seek|seek_to|mute|skip_ad|like|subscribe|captions|theater|next|fullscreen","value":...}}   \
+the browser's video (YouTube): chapter takes a section number or words from its title; speed 1.5 / "up"; seek seconds
 Desktop actions (coordinates are screenshot pixels, aim at the centre; always give "label"):
   {{"do":"click","x":X,"y":Y,"label":"Save button"}}  optional "button":"right", "count":2
   {{"do":"move","x":X,"y":Y,"label":"clock"}}   only move the pointer there (hover, point at something), no click
@@ -1052,7 +1100,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
-         "media": "play_pause", "web_media": "play_pause", "wheel": "swap_vert", "close_window": "close",
+         "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser"}
 
 
@@ -1132,6 +1180,9 @@ class Task:
         if do == "media":
             return {"pause": "Pause", "play": "Play", "next": "Next", "previous": "Previous"}.get(a.get("action"), "Play / pause") + \
                 (f" {a['hint']}" if a.get("hint") else "")
+        if do == "video":
+            return {"skip_ad": "Skip ad", "next_chapter": "Next section", "prev_chapter": "Previous section",
+                    "chapter": f"Go to section {a.get('value') or ''}".strip()}.get(a.get("action"), "Video: " + str(a.get("action")))
         if do == "web_media":
             return "Play / pause"
         if do == "draw":
@@ -1182,7 +1233,10 @@ class Task:
                 # CSS px -> layout points: the window's width over the viewport's CSS width.
                 w = self.win
                 vw, vh = self.page["viewport"]
-                f = w["lsize"][0] / max(1, vw)
+                # outerWidth covers the whole window, side panel included; innerWidth only the page, so the
+                # window's width over the page's made the pointer drift right whenever a side panel was open.
+                side = max(0, (self.page.get("chrome") or [0, 0])[0])
+                f = w["lsize"][0] / max(1, vw + side)
                 top = w["lat"][1] + w["lsize"][1] - vh * f
                 return [round(w["lat"][0] + (e["box"][0] + e["box"][2] / 2) * f),
                         round(top + (e["box"][1] + e["box"][3] / 2) * f)]
@@ -1348,7 +1402,7 @@ class Task:
             return media_control(str(a.get("action", "toggle")), str(a.get("hint", "") or a.get("player", "")))
 
         # ---- browser, by element
-        if not do.startswith("web_"):
+        if not do.startswith("web_") and do != "video":
             raise ValueError(f"unknown action {do!r}")
         if do == "web_go":
             br.call("navigate", url=a["url"], newTab=bool(a.get("new_tab")), timeout=15)
@@ -1359,6 +1413,8 @@ class Task:
             return f"clicked {r.get('clicked', '')!r}"
         if do == "web_click_selector":
             r = br.call("click_selector", selector=a["selector"])
+            if not r:
+                raise RuntimeError(f"nothing on the page matches {a['selector']}")
             return f"clicked {r.get('clicked', '')!r}"
         if do == "web_type":
             br.call("type", n=a.get("n"), text=str(a.get("text", "")), enter=bool(a.get("enter")))
@@ -1376,6 +1432,29 @@ class Task:
         if do == "web_media":
             r = br.call("media", action=a.get("action", "toggle"))
             return "paused" if r.get("paused") else "playing"
+        if do == "video":
+            act = str(a.get("action", ""))
+            if act == "fullscreen":  # needs a real key press: the page may not go fullscreen by itself
+                self.raise_browser(windows)
+                time.sleep(0.15)
+                self.hands.keys("f")
+                return "ok"
+            r = br.call("video", action=act, value=a.get("value")) or {"error": "the page did not answer"}
+            if r.get("error"):
+                raise RuntimeError(r["error"])
+            if act in ("next_chapter", "prev_chapter", "chapter"):
+                said = f"Section {r['index']} of {r['of']}" + (f": {r['title']}" if r.get("title") else f", at {r['at']}")
+                emit("say", said)
+                self.said = said
+                return said
+            if act == "chapters":
+                ch = r.get("chapters") or []
+                emit("card", {"type": "notes", "title": "Sections", "items": ch[:12]})
+                emit("say", f"{len(ch)} sections" if ch else "This video has no sections")
+                return "; ".join(ch) or "no sections"
+            if act == "speed":
+                emit("say", f"Speed {r['speed']}x")
+            return json.dumps(r)
         raise ValueError(f"unknown action {do!r}")
 
     def drawing(self, a: dict) -> dict:
@@ -2224,6 +2303,11 @@ class Daemon:
                 t.esc()
             elif cmd == "confirm" and t:
                 t.answer(str(o.get("id", "")), o.get("ok") is True)
+            elif cmd == "ext_reload":  # after the extension's files changed on disk
+                try:
+                    self.bridge.call("reload", timeout=3)
+                except Exception:  # noqa: BLE001
+                    pass
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":

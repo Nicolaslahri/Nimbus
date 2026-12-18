@@ -120,6 +120,7 @@ ShellRoot {
         function setMode(m: string): void { root.setMode(m) }
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
+        function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
     }
 
     function toggle() {
@@ -384,22 +385,33 @@ ShellRoot {
                 Component.onCompleted: opacity = 1
                 Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
 
-                // text
+                // text: wraps to the screen's width, shrinks if it would still be too tall, and stays on screen
                 Rectangle {
+                    id: tbox
                     visible: dw.d.shape === "text"
                     readonly property real pad: dw.d.box ? (dw.d.size || 60) * 0.35 : 0
-                    width: txt.implicitWidth + pad * 2; height: txt.implicitHeight + pad
-                    radius: height / 2
-                    x: dw.d.at ? dw.d.at[0] - (dw.d.align === "left" ? 0 : width / 2) : 0
-                    y: dw.d.at ? dw.d.at[1] - height / 2 : 0
+                    readonly property real margin: 24
+                    readonly property real maxW: dw.width - 2 * margin - 2 * pad
+                    readonly property real maxH: dw.height - 2 * margin - pad
+                    width: txt.width + pad * 2; height: txt.height + pad
+                    radius: Math.min(height / 2, (dw.d.size || 60) * 0.6)
+                    x: dw.d.at ? Math.max(margin, Math.min(dw.width - width - margin, dw.d.at[0] - (dw.d.align === "left" ? 0 : width / 2))) : 0
+                    y: dw.d.at ? Math.max(margin, Math.min(dw.height - height - margin, dw.d.at[1] - height / 2)) : 0
                     color: dw.d.box ? Qt.rgba(0, 0, 0, 0.72) : "transparent"
                     scale: 0.85
                     Component.onCompleted: scale = 1
                     Behavior on scale { NumberAnimation { duration: 420; easing.type: Easing.OutBack } }
+                    TextMetrics { id: tm; font: txt.font; text: dw.d.text || "" }
                     Text {
                         id: txt
                         anchors.centerIn: parent
                         text: dw.d.text || ""
+                        width: Math.min(tm.advanceWidth + 4, tbox.maxW)
+                        height: Math.min(implicitHeight, tbox.maxH)
+                        wrapMode: Text.WordWrap
+                        horizontalAlignment: dw.d.align === "left" ? Text.AlignLeft : Text.AlignHCenter
+                        fontSizeMode: Text.VerticalFit
+                        minimumPixelSize: 14
                         color: dw.d.color || "white"
                         font.family: dw.d.font === "serif" ? "serif" : dw.d.font === "mono" ? "monospace" : root.sans
                         font.pixelSize: Math.max(8, dw.d.size || 60)
