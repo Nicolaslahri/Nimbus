@@ -577,13 +577,43 @@ def video_command(low: str) -> tuple[str, list[dict]] | None:
     return None
 
 
+# "open youtube", "go to github in a new tab": a known site (or a typed domain, when a tab is asked for) opens at once.
+SITES = {"youtube": "www.youtube.com", "you tube": "www.youtube.com", "youtube music": "music.youtube.com",
+         "gmail": "mail.google.com", "google": "www.google.com", "google maps": "maps.google.com",
+         "github": "github.com", "git hub": "github.com", "reddit": "www.reddit.com",
+         "spotify": "open.spotify.com", "chatgpt": "chatgpt.com", "discord": "discord.com"}
+SITE_REQUEST = re.compile(
+    r"(?:(?:hey|ok(?:ay)?)[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?"
+    r"(?:open(?: up)?|visit|go to|launch) (?:(?:a|the|my) )?(?:new )?"
+    r"(?P<site>[\w.-]+(?: \w+){0,2}?)(?P<tab> (?:in (?:a )?(?:new )?)?(?:browser )?tab)?(?: for me)?(?:,? please)?")
+
+
+def site_url(low: str) -> str | None:
+    m = SITE_REQUEST.fullmatch(low)
+    if not m:
+        return None
+    site = m["site"]
+    if not m["tab"] and site in {"spotify", "chatgpt", "discord"}:  # these have desktop apps: open the app
+        return None
+    host = SITES.get(site)
+    if not host and m["tab"] and re.fullmatch(r"(?:[\w-]+\.)+(?:com|net|org|io|dev|in|co)", site):
+        host = site
+    return "https://" + host if host else None
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "") -> tuple[str, list[dict]] | None:
     t = text.strip().rstrip(".!?").strip()
     low = t.lower()
+    url = site_url(re.sub(r"\s+", " ", low))
+    if url:
+        action = {"do": "web_go", "url": url, "new_tab": True} if bridge.up else {"do": "open", "target": url}
+        return f"Opening {url.removeprefix('https://').removeprefix('www.')}", [action]
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
     qm = quick.match(fix_names(text.strip()))
+    if not qm and text.rstrip().endswith("?"):
+        qm = quick.match(fix_names(t))
     if qm and qm[1]["do"] == "media_extra" and qm[1]["what"] in ("seek", "restart") and bridge.up:
         player = quick._active_player() or ""
         if re.search(r"chrom|firefox|brave|edge|vivaldi", player, re.I):  # browsers seek only 5 s over MPRIS
@@ -2557,7 +2587,7 @@ class Task:
 
 # ================================================================ always-on: is the user talking to Nimbus?
 
-WAKE = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)\s+)?nimbus\b[\s,.:!?-]*", re.I)
+WAKE = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)[,!.\s]+)?(?:nimbus|निम्बस|निंबस)\b[\s,.:!?-]*", re.I)
 HINT_WORDS = {"nimbus", "claude", "chatgpt", "chat", "gpt", "discord", "spotify"}  # voice/listen.py's hotwords
 STOP_WORDS = re.compile(r"^\W*(?:nimbus\W+)?(?:stop|cancel|wait|hold on|never ?mind|ruko|bas)\W*$", re.I)
 # Sentences that start like a computer command: no need to ask a model.
@@ -2596,6 +2626,37 @@ like a video, a stream or a call. Requests, commands and questions of any kind a
 are short answers or fragments said right after the assistant acted (a number, "the second one", "yes do it"). \
 When unsure, answer assistant: being ignored annoys the user much more than an occasional wrong guess.
 Answer with one word: other (clearly not for the assistant) or assistant."""
+
+
+class Presence:
+    """What is open and whether something plays, refreshed in the background every 1.5 s, so judging a sentence
+    never waits for a window listing or a media-player query (each costs tens of milliseconds)."""
+
+    def __init__(self) -> None:
+        self.windows: list[dict] = []
+        self.playing = False
+        self.running = False
+
+    def start(self, daemon: "Daemon") -> None:
+        if self.running:
+            return
+        self.running = True
+
+        def watch():
+            while True:
+                try:
+                    self.windows = Task(daemon, "", True).windows()
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    self.playing = any(p["status"] == "Playing" for p in mpris_players())
+                except Exception:  # noqa: BLE001
+                    pass
+                time.sleep(1.5)
+        threading.Thread(target=watch, daemon=True).start()
+
+
+PRESENCE = Presence()
 
 
 class _NoBridge:
@@ -2653,7 +2714,7 @@ class Intent:
             return True, f"type in {m.group(2)}: {m.group(1).strip()}", "for " + m.group(2)
         # With music or a video playing, the mic hears singing and dialogue: only the wake word or a short, clear
         # command counts then (no follow-up window, no guessing).
-        if any(p["status"] == "Playing" for p in mpris_players()):
+        if PRESENCE.playing:
             if COMMAND.match(t) and len(t.split()) <= 25:
                 return True, t, "command"
             if True:  # the model decides, warned that lyrics are likely
@@ -2933,10 +2994,8 @@ class Daemon:
         if words and len(words) >= 2 and all(w in HINT_WORDS for w in words):
             return
         t0 = time.time()
-        try:
-            windows = Task(self, "", True).windows()
-        except Exception:  # noqa: BLE001
-            windows = []
+        PRESENCE.start(self)
+        windows = PRESENCE.windows
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
         if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
             yes, request, how = True, text, "after wake word"

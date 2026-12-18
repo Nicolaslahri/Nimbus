@@ -6,6 +6,7 @@
 #   Push-to-talk still works and pauses always-on while it runs.
 # Audio: parec from the default PipeWire source on Linux, the sounddevice package on Windows; 16 kHz mono s16le.
 import ctypes, glob, json, os, queue, subprocess, sys, threading, time
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get slower when BLAS spreads over all cores
 import numpy as np
 
 WIN = sys.platform == "win32"
@@ -71,7 +72,7 @@ def _cached(name: str) -> bool:
 def _load(name: str, device: str, compute: str):
     if not _cached(name):  # the first start downloads it: say so, instead of looking deaf for minutes
         say(status=f"Downloading the speech model ({name}, once)…")
-    return WhisperModel(name, device=device, compute_type=compute)
+    return WhisperModel(name, device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0)
 
 
 try:
@@ -110,7 +111,7 @@ def text_of(audio, final):
         lang = LANGS[0]
     else:
         try:
-            _, probs = model.detect_language(audio)
+            probs = model.detect_language(audio)[-1]  # (language, probability, all probabilities) in 1.x
             probs = dict(probs) if not isinstance(probs, dict) else probs
             lang = max(LANGS, key=lambda l: probs.get(l, 0.0))
         except Exception:  # noqa: BLE001
