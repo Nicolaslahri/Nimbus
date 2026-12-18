@@ -3135,6 +3135,34 @@ def looks_like_command(text: str, bridge) -> bool:
         return False
 
 
+HEADSET = re.compile(r"headset|headphone|arctis|hyperx|cloud|corsair|razer|astro|jabra|airpods|buds|bluez|"
+                     r"logitech[ _]g|g pro|steelseries|sennheiser|epos|plantronics|poly|beyerdynamic", re.I)
+_mic: dict = {"t": 0.0, "v": False}
+
+
+def mic_is_headset() -> bool:
+    """Is the default microphone part of a headset (by its name)? Checked at most every 20 s."""
+    if time.time() - _mic["t"] < 20:
+        return _mic["v"]
+    v = False
+    if WIN:
+        try:
+            v = bool(HEADSET.search(winsys.default_mic_name()))
+        except Exception:  # noqa: BLE001
+            v = False
+    else:
+        try:
+            name = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=2).stdout.strip()
+            info = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True, timeout=2).stdout
+            block = next((b for b in info.split("\n\n") if f"Name: {name}" in b), "")
+            v = bool(HEADSET.search(name + " " + "\n".join(l for l in block.splitlines()
+                                                            if re.search(r"Description|form_factor|bus =", l))))
+        except Exception:  # noqa: BLE001
+            v = False
+    _mic.update(t=time.time(), v=v)
+    return v
+
+
 class Presence:
     """What is open and whether something plays, refreshed in the background every 1.5 s, so judging a sentence
     never waits for a window listing or a media-player query (each costs tens of milliseconds)."""
@@ -3142,6 +3170,7 @@ class Presence:
     def __init__(self) -> None:
         self.windows: list[dict] = []
         self.playing = False
+        self.headset = False  # the microphone is a headset's: media from the speakers hardly reaches it
         self.running = False
 
     def start(self, daemon: "Daemon") -> None:
@@ -3157,6 +3186,10 @@ class Presence:
                     pass
                 try:
                     self.playing = any(p["status"] == "Playing" for p in mpris_players())
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    self.headset = mic_is_headset()
                 except Exception:  # noqa: BLE001
                     pass
                 time.sleep(1.5)
@@ -3221,7 +3254,7 @@ class Intent:
             return True, f"type in {m.group(2)}: {m.group(1).strip()}", "for " + m.group(2)
         # With music or a video playing, the mic hears singing and dialogue: only the wake word or a short, clear
         # command counts then (no follow-up window, no guessing).
-        if PRESENCE.playing:
+        if PRESENCE.playing and not PRESENCE.headset:  # a headset mic barely hears the speakers: judge normally
             if COMMAND.match(t) and len(t.split()) <= 25:
                 return True, t, "command"
             if True:  # the model decides, warned that lyrics are likely

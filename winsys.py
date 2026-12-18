@@ -851,3 +851,12 @@ def window_op(hwnd: int, what: str) -> str:
             a.k.CloseHandle(h)
         return "Force quit"
     raise ValueError(what)
+
+
+def default_mic_name() -> str:
+    """The default recording device's name (for "is it a headset?"); '' if it cannot be read."""
+    try:
+        import sounddevice as sd
+        return str(sd.query_devices(kind="input").get("name", ""))
+    except Exception:  # noqa: BLE001
+        return ""
