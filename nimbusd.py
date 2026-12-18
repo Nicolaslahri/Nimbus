@@ -1240,6 +1240,22 @@ class ApiBrain:
             return None
 
 
+def find_cli(tool: str) -> str | None:
+    """The tool on PATH, or where its own installer puts it (the PATH change only reaches new logins)."""
+    import shutil
+    if shutil.which(tool):
+        return shutil.which(tool)
+    home = os.path.expanduser("~")
+    for d in (os.path.join(home, ".minimax-code", "bin"), os.path.join(home, ".minimax-code"),
+              os.path.join(home, ".local", "bin"), os.path.join(home, ".npm-global", "bin"),
+              os.path.join(os.environ.get("APPDATA", ""), "npm")):
+        for name in ((tool + ".cmd", tool + ".exe", tool + ".ps1", tool) if WIN else (tool,)):
+            f = os.path.join(d, name)
+            if os.path.isfile(f) and not f.endswith(".ps1"):
+                return f
+    return None
+
+
 class CliBrain:
     """A subscription used through its vendor's own command-line agent, the way Brain uses Claude Code: whoever is
     signed in to MiniMax Code (`mcode login`) or Codex (`codex login`, a ChatGPT plan) pays nothing extra.
@@ -1254,9 +1270,8 @@ class CliBrain:
     }
 
     def __init__(self, tool: str, screen: Screen | None, system: str | None = None) -> None:
-        import shutil
         self.tool, self.model = tool, f"cli:{tool}"
-        self.exe = shutil.which(tool) or tool
+        self.exe = find_cli(tool) or tool
         self.system = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
         self.history: list[tuple[str, str]] = []  # (user text, assistant reply) per earlier turn
         self.ready = threading.Event()
@@ -1273,12 +1288,24 @@ class CliBrain:
         if p and p.poll() is None:
             p.kill()
 
+    _variant: dict = {}  # tool -> index of the call shape that worked
+
+    def _variants(self, files: list[str], prompt: str) -> list[tuple[list[str], str]]:
+        """(argv, stdin) shapes to try, best first. Only the first is from the docs' examples; the rest are
+        fallbacks for older or newer versions (the docs cannot be checked against an install here)."""
+        if self.tool != "mcode":
+            return [(self._argv(files), prompt)]
+        att = [x for f in files for x in ("--file", f)]
+        return [
+            # lightweight: no workspace tools or project context, just the model
+            ([self.exe, "exec", "--mode", "lightweight", "--output-format", "json", "--input", "-",
+              "--input-format", "json", *att], json.dumps({"prompt": prompt})),
+            ([self.exe, "exec", "--output-format", "json", "--input", "-", *att], prompt),
+            ([self.exe, "exec", "--input", "-", *att], prompt),
+            ([self.exe, "exec", *att, prompt[-30000:]], ""),  # prompt as an argument (Windows caps it near 32k)
+        ]
+
     def _argv(self, files: list[str]) -> list[str]:
-        if self.tool == "mcode":  # lightweight: no workspace tools or project context, just the model
-            a = [self.exe, "exec", "--mode", "lightweight", "--output-format", "json", "--input", "-"]
-            for f in files:
-                a += ["--file", f]
-            return a
         a = [self.exe, "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only"]
         for f in files:
             a += ["-i", f]
@@ -1331,18 +1358,25 @@ class CliBrain:
                       "Reply with the JSON object only.")
             if files:
                 prompt += " The attached image is the current screenshot."
-            stdin = json.dumps({"prompt": prompt}) if self.tool == "mcode" else prompt
-            argv = self._argv(files)
-            if self.tool == "mcode":
-                argv += ["--input-format", "json"]
-            self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                         text=True, encoding="utf-8", cwd=tmp,
-                                         creationflags=0x08000000 if WIN else 0)
-            try:
-                out, err = self.proc.communicate(stdin, timeout=TURN_TIMEOUT * 2)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                raise TimeoutError(f"{self.TOOLS[self.tool]['name']} did not answer in {TURN_TIMEOUT * 2} s")
+            shapes = self._variants(files, prompt)
+            first = CliBrain._variant.get(self.tool, 0)
+            for i in [first] + [j for j in range(len(shapes)) if j != first]:
+                argv, stdin = shapes[i]
+                self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                             text=True, encoding="utf-8", errors="replace", cwd=tmp,
+                                             creationflags=0x08000000 if WIN else 0)
+                try:
+                    out, err = self.proc.communicate(stdin, timeout=TURN_TIMEOUT * 2)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    raise TimeoutError(f"{self.TOOLS[self.tool]['name']} did not answer in {TURN_TIMEOUT * 2} s")
+                bad_call = self.proc.returncode == 2 or re.search(
+                    r"unknown (option|argument|flag)|unrecognized|unexpected argument|invalid (option|value)", err or "", re.I)
+                if bad_call and not out.strip() and not self.closed:
+                    log_line(f"{self.tool}: call shape {i} refused: {(err or '').strip()[-160:]}")
+                    continue
+                CliBrain._variant[self.tool] = i
+                break
             if self.closed:
                 raise RuntimeError("stopped")
             if self.proc.returncode != 0 and not out.strip():
@@ -1488,7 +1522,7 @@ def model_list(cfg: dict) -> list:
     import shutil
     out = CLAUDE_MODELS[:] if shutil.which("claude") else []
     for tool, t in CliBrain.TOOLS.items():  # MiniMax Code / Codex, when installed: the user's own plan
-        if shutil.which(tool):
+        if find_cli(tool):
             out.append([f"cli:{tool}", "account_circle", t["name"]])
     for p in providers(cfg):
         out.append([p["id"], p.get("icon", "dns"), p.get("name", p["id"])])
