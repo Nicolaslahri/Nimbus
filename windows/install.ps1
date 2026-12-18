@@ -86,6 +86,13 @@ if (-not $NoVoice -and -not $Cuda) {
 if (-not $NoVoice) {
     Pip @('-r', (Join-Path $Here 'requirements-voice.txt'))
     if ($Cuda) { Pip @('nvidia-cublas-cu12', 'nvidia-cudnn-cu12') }
+    # The speech model itself (not a package): fetch it now, so voice works the moment Nimbus starts.
+    $wm = if ($env:NIMBUS_WHISPER) { $env:NIMBUS_WHISPER } elseif ($Cuda) { 'large-v3-turbo' } else { 'small' }
+    Say "Downloading the speech model ($wm; about $(if ($wm -eq 'small') { '0.5' } else { '1.6' }) GB, once)"
+    Do-It "download whisper model $wm" {
+        & $VenvPy -c "from faster_whisper import download_model; download_model('$wm')"
+        if ($LASTEXITCODE -ne 0) { Warn 'The speech model did not download; Nimbus fetches it on first start instead.' }
+    }
 } else { Say 'Skipping voice packages (-NoVoice). The bar then runs with typing only.' }
 
 # ---------------------------------------------------------------- icon font (optional)

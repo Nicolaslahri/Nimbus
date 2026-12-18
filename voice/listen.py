@@ -59,16 +59,36 @@ def say(**kw):
         sys.stdout.flush()
 
 
+def _cached(name: str) -> bool:
+    """Is this faster-whisper model already downloaded (Hugging Face cache)?"""
+    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+    try:
+        return any(name in d for d in os.listdir(hub))
+    except OSError:
+        return False
+
+
+def _load(name: str, device: str, compute: str):
+    if not _cached(name):  # the first start downloads it: say so, instead of looking deaf for minutes
+        say(status=f"Downloading the speech model ({name}, once)…")
+    return WhisperModel(name, device=device, compute_type=compute)
+
+
 try:
     from faster_whisper import WhisperModel
     if WIN:
-        # Many Windows PCs have no usable CUDA: use the GPU when ctranslate2 sees one, else a smaller model on the CPU.
+        # Use the GPU when ctranslate2 sees one and its CUDA libraries load; otherwise a smaller model on the CPU.
         import ctranslate2
-        gpu = ctranslate2.get_cuda_device_count() > 0
-        model = WhisperModel(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo" if gpu else "small"),
-                             device="cuda" if gpu else "cpu", compute_type="float16" if gpu else "int8")
+        model = None
+        if ctranslate2.get_cuda_device_count() > 0:
+            try:
+                model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", "float16")
+            except Exception as e:  # noqa: BLE001  (no cuBLAS/cuDNN: fall back rather than stay deaf)
+                print(f"GPU speech model failed, using the CPU: {e}", file=sys.stderr)
+        if model is None:
+            model = _load(os.environ.get("NIMBUS_WHISPER", "small"), "cpu", "int8")
     else:
-        model = WhisperModel(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), device="cuda", compute_type="float16")
+        model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", "float16")
 except Exception as e:  # noqa: BLE001
     say(error=f"speech model failed to load: {e}")
     sys.exit(1)

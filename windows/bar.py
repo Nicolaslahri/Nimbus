@@ -54,12 +54,17 @@ class Child:
     def _run(self) -> None:
         env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
         quick = 0
+        DATA.mkdir(parents=True, exist_ok=True)
+        self.errlog = DATA / f"{self.name}-errors.log"   # tracebacks and warnings: what a debug report needs
         while not self.stopping:
             t0 = time.time()
             try:
+                if self.errlog.exists() and self.errlog.stat().st_size > 1_000_000:
+                    os.replace(self.errlog, self.errlog.with_suffix(".log.1"))
+                err = open(self.errlog, "ab")
                 self.proc = subprocess.Popen(
                     self.argv, cwd=str(ROOT), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL, bufsize=0,
+                    stderr=err, bufsize=0,
                     creationflags=0x08000000 if WIN else 0)  # CREATE_NO_WINDOW: no console flashing up
                 for raw in iter(self.proc.stdout.readline, b""):
                     line = raw.decode("utf-8", "replace").strip()
@@ -74,7 +79,13 @@ class Child:
             # A child that dies at once (a missing package, say) is not restarted forever.
             quick = quick + 1 if time.time() - t0 < 8 else 0
             if self.retries is not None and quick >= self.retries:
-                self.on_line(json.dumps({"error": f"{self.name} keeps stopping; see windows/install.ps1"}))
+                last = ""
+                try:  # the last line of the error log usually says what is wrong (a missing package, no microphone)
+                    last = [x for x in self.errlog.read_text("utf-8", "replace").splitlines() if x.strip()][-1][:160]
+                except (OSError, IndexError):
+                    pass
+                self.on_line(json.dumps({"error": f"{self.name.capitalize()} stopped: {last or 'unknown error'} "
+                                                  f"(details in {self.errlog})"}))
                 return
             time.sleep(1.5)
 

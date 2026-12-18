@@ -13,7 +13,7 @@ Item {
     property string mode: "dry-run"          // "dry-run" | "drive"
     property bool driveConsent: false
     property string model: "claude-sonnet-5-5"
-    property bool alwaysOn: false
+    property bool alwaysOn: true      // always listening, like on Linux; off in settings
     property bool askDeletes: false
     // [id, icon, name]; the daemon sends the full list when it starts
     property var models: [["claude-sonnet-5-5", "", "Sonnet 5.5"], ["claude-opus-5-5", "", "Opus 5.5"], ["claude-haiku-5-5", "", "Haiku 5.5"]]
@@ -69,12 +69,13 @@ Item {
             root.mode = s.mode === "drive" ? "drive" : "dry-run"
             root.driveConsent = s.driveConsent === true
             if (s.model) root.model = s.model
-            root.alwaysOn = s.alwaysOn === true
+            // Settings saved before always-listening became the default (no "v") start with it on once.
+            root.alwaysOn = s.v >= 2 ? s.alwaysOn === true : true
             root.askDeletes = s.askDeletes === true
         } catch (e) {}
     }
     function saveSettings() {
-        bridge.saveSettings(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model,
+        bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, driveConsent: root.driveConsent, model: root.model,
                                             alwaysOn: root.alwaysOn, askDeletes: root.askDeletes }))
     }
 
@@ -204,9 +205,15 @@ Item {
     function onVoice(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
-        if (o.ready) { root.voiceReady = true; if (root.alwaysOn) toVoice("auto on") }
+        if (o.ready) {
+            root.voiceReady = true
+            if (root.alwaysOn) toVoice("auto on")
+            root.status = root.alwaysOn ? "Ready: just say “Nimbus, …”" : "Ready: Ctrl+Alt+Space to talk"
+            heardClear.interval = 6000; heardClear.restart()
+        }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
         if (o.heard !== undefined) { toClient({ cmd: "heard", text: o.heard }); return }
+        if (o.status !== undefined) { root.status = o.status; return }
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
@@ -231,7 +238,7 @@ Item {
         root.status = "Listening…"
     }
 
-    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status === "Listening…") root.status = "" }
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…") root.status = "" }
     Timer { id: cardFade; interval: 14000; onTriggered: root.card = null }
     Timer { id: trayFade; interval: 4500; onTriggered: if (!root.busy && !root.confirm) root.trayShown = false }
     Timer { id: foldTimer; interval: 9000
@@ -583,7 +590,17 @@ Item {
                     visible: !root.busy; label: root.listening ? "Send" : "Talk"; primary: root.listening
                     onClicked: root.talkDown()
                 }
-                Pill { label: "···"; active: root.showSettings; onClicked: root.showSettings = !root.showSettings }
+                // which model answers, right on the bar (the full list is in settings)
+                Pill {
+                    visible: !root.busy
+                    label: {
+                        for (const m of root.models) if (m[0] === root.model) return "● " + m[2] + "  ▾"
+                        return "Model  ▾"
+                    }
+                    active: root.showSettings
+                    onClicked: root.showSettings = !root.showSettings
+                }
+                Pill { label: "⚙"; active: root.showSettings; onClicked: root.showSettings = !root.showSettings }
             }
         }
     }

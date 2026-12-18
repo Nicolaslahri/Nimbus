@@ -31,6 +31,7 @@ jobs:
             ~\AppData\Local\nimbus\python
             ~\AppData\Local\nimbus\venv
             ~\AppData\Local\uv\cache
+            ~\.cache\huggingface
           key: nimbus-win-${{ hashFiles('windows/requirements*.txt', 'windows/install.ps1') }}
           restore-keys: nimbus-win-
 
@@ -79,6 +80,109 @@ jobs:
           print('qml status', v.status(), errs)
           sys.exit(1 if errs or v.status() == QQuickView.Status.Error else 0)
           "@
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Windows system backend
+        shell: pwsh
+        run: |
+          # winsys.py and the Windows branches of quick.py / nimbusd.py, with checks that change nothing that matters
+          # (volume is set to what it already is, the clipboard is restored). The runner may have no sound card,
+          # battery, monitor or Bluetooth: those checks print what they found and do not fail.
+          $py = Join-Path $env:LOCALAPPDATA 'nimbus\venv\Scripts\python.exe'
+          $test = Join-Path $env:RUNNER_TEMP 'winsys_check.py'
+          @'
+          import os, sys, tempfile, time, traceback
+          sys.path.insert(0, '.')
+          import desktop, winsys, quick, nimbusd
+          failed = []
+
+          def check(name, fn, hard=True):
+              try:
+                  r = fn()
+                  print(f'ok   {name}: {r!r}'[:400])
+                  return r
+              except Exception as e:  # noqa: BLE001
+                  print(f'{"FAIL" if hard else "skip"} {name}: {type(e).__name__}: {e}')
+                  if hard:
+                      traceback.print_exc()
+                      failed.append(name)
+
+          print('session', desktop.SESSION, 'python', sys.version.split()[0])
+          # media: the winrt packages import and the session list can be read (empty is fine)
+          check('media_available', lambda: winsys.media_available() or (_ for _ in ()).throw(RuntimeError('winrt missing')))
+          check('media_sessions', winsys.media_sessions)
+          check('mpris_players', nimbusd.mpris_players)
+          # volume and audio: same value back; the runner may have no output device
+          v = check('volume_get', winsys.volume_get, hard=False)
+          if v is not None:
+              check('volume_set (same value)', lambda: winsys.volume_set(v), hard=False)
+          check('audio_outputs', winsys.audio_outputs, hard=False)
+          check('mic mute state', lambda: winsys._endpoint(1, 0).GetMute(), hard=False)
+          check('policy config object', winsys._policy_config, hard=False)
+          check('brightness (laptop panel)', winsys._wmi_brightness, hard=False)
+          check('radios', lambda: winsys.radios(('wifi', 'bluetooth')), hard=False)
+          check('bt devices', winsys.bt_devices, hard=False)
+          # clipboard text round trip
+          def clip():
+              winsys.clipboard_set('Nimbus check é中')
+              got = winsys.clipboard_get()
+              assert got == 'Nimbus check é中', got
+              return got
+          check('clipboard text', clip)
+          # toast must not raise (whether the runner shows it is another matter)
+          check('toast', lambda: winsys.toast('Nimbus check', 'toast ok', wait=True))
+          check('sound', lambda: winsys.sound('alarm'))
+          # screenshot and window rectangle
+          def shot():
+              img = winsys.capture('screen')
+              out = os.path.join(tempfile.mkdtemp(), 'shot.png')
+              img.save(out)
+              winsys.clipboard_set_image(img)
+              assert os.path.getsize(out) > 1000
+              return img.size
+          check('capture + clipboard image', shot)
+          check('capture window', lambda: winsys.capture('window').size, hard=False)
+          check('window rect', winsys.window_rect, hard=False)
+          check('known folders', lambda: [winsys.known_folder(n) for n in ('desktop', 'documents', 'downloads', 'pictures')])
+          check('search_files', lambda: winsys.search_files('zz_no_such_file_zz', seconds=2))
+          # system
+          check('battery', winsys.battery, hard=False)
+          check('cpu', winsys.cpu_percent)
+          check('memory', winsys.memory)
+          check('local_ip', lambda: winsys.local_ip())
+          check('system card', lambda: quick.system_card()['say'])
+          check('battery card', lambda: quick.system_card('battery')['say'])
+          check('ip card (local part)', lambda: quick.ip_card()['say'])
+          check('settings pages', lambda: {k: v for k, v in winsys.SETTINGS.items()})
+          check('power commands', lambda: winsys.POWER)
+          check('pyvda desktop count', winsys.desktop_count, hard=False)
+          check('window list + exe names', lambda: [(w['class'], winsys.window_exe(int(w['address']))) for w in desktop.list_windows()][:6])
+          check('find_app_window', lambda: nimbusd.find_app_window('explorer', strict=True), hard=False)
+          # quick.py end to end for the commands that change nothing
+          check('quick say_time', lambda: quick.run(quick.match('what time is it')[1], lambda *a: None))
+          check('quick date', lambda: quick.run(quick.match('what is the date')[1], lambda *a: None))
+          check('quick clipboard', lambda: quick.run({'do': 'clipboard'}, lambda *a: None))
+          def shot2():
+              r = quick.screenshot('screen')
+              assert os.path.exists(r['card']['path']), r
+              return r['card']['path']
+          check('quick screenshot', shot2)
+          def _np():
+              try:
+                  quick.now_playing()
+              except RuntimeError as e:
+                  return str(e)
+              return 'something is playing'
+          check('quick now_playing', _np)
+          check('desktop notes', lambda: nimbusd.desktop_notes()[:3])
+          check('claude command', nimbusd.claude_command)
+          print('config dir', quick.CONFIG_DIR, '| state', quick.STATE, '| log', nimbusd.LOG)
+          if failed:
+              print('FAILED:', failed)
+              sys.exit(1)
+          print('winsys checks ok')
+          '@ | Set-Content -Encoding utf8 $test
+          & $py $test
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Build Nimbus-Setup.exe
