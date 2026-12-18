@@ -113,6 +113,7 @@ ShellRoot {
         function esc(): void { root.pressEsc() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
         function setMode(m: string): void { root.setMode(m) }
+        function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
     }
 
     function toggle() {
@@ -298,6 +299,7 @@ ShellRoot {
             if (d.clear) drawings.clear()
             else drawings.append({ did: d.id, json: JSON.stringify(d) })
         } else if (o.ev === "ready" || o.ev === "bridge") {
+            if (o.ev === "ready") barReport.restart()
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "confirm") {
@@ -516,7 +518,7 @@ ShellRoot {
     onBusyChanged: { if (busy) { trayShown = true; trayFade.stop(); foldTimer.stop() } else { trayFade.restart(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) trayFade.restart() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; trayFade.interval = 8000; trayFade.restart() }
-    onExpandedChanged: if (expanded && !busy) foldTimer.restart()
+    onExpandedChanged: { if (expanded && !busy) foldTimer.restart(); barReport.restart() }
 
     PanelWindow {
         id: barWin
@@ -895,6 +897,23 @@ ShellRoot {
             }
         }
     }
+
+    // Tell the daemon where the bar's visible parts are, so its screenshots hide only those (layout points).
+    Timer { id: barReport; interval: 120; onTriggered: root.reportBar() }
+    function reportBar() {
+        if (!barWin.screen || !client.running) return
+        const ox = barWin.screen.x + (barWin.screen.width - barWin.width) / 2
+        const oy = barWin.screen.y + barWin.screen.height - barWin.height - 22
+        const rects = []
+        for (const it of [panel, settingsCard]) {
+            if (!it.visible) continue
+            const p = it.mapToItem(null, 0, 0)
+            rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + p.y), w: Math.round(it.width), h: Math.round(it.height) })
+        }
+        client.write(JSON.stringify({ cmd: "bar", rects: rects }) + "\n")
+    }
+    Connections { target: panel; function onHeightChanged() { barReport.restart() } function onWidthChanged() { barReport.restart() } }
+    Connections { target: settingsCard; function onVisibleChanged() { barReport.restart() } }
 
     function setAlwaysOn(on) {
         root.alwaysOn = on

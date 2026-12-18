@@ -85,7 +85,14 @@ class Screen:
         return out
 
 
+# The bar's visible pieces in layout points ({"x","y","w","h"}), reported by the bar itself. Its layer is much taller
+# than what it draws (a fixed size keeps it from jumping), so blacking out the whole layer would hide real windows.
+OWN_RECTS: list[dict] | None = None
+
+
 def own_layers(output: str) -> list[dict]:
+    if OWN_RECTS is not None:
+        return OWN_RECTS
     try:
         levels = hypr("layers")[output]["levels"]
     except Exception:  # noqa: BLE001

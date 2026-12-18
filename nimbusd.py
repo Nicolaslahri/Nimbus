@@ -34,6 +34,7 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import desktop  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -1212,6 +1213,12 @@ class Daemon:
                 t.esc()
             elif cmd == "confirm" and t:
                 t.answer(str(o.get("id", "")), o.get("ok") is True)
+            elif cmd == "bar":
+                desktop.OWN_RECTS = [r for r in o.get("rects", []) if r.get("w", 0) > 0 and r.get("h", 0) > 0]
+            elif cmd == "snap":  # debug: save what the model would see
+                img = base64.b64decode(self.screen.shot())
+                open(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), "wb").write(img)
+                emit("snap", {"rects": desktop.OWN_RECTS})
             elif cmd == "heard":
                 threading.Thread(target=self.heard, args=(o,), daemon=True).start()
             elif cmd == "model":
