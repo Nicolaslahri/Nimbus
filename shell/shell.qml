@@ -27,6 +27,19 @@ ShellRoot {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
     property bool askDeletes: false
+    // Where the orb sits (its centre, in screen points), set by dragging it; -1 = bottom middle. In the top half of
+    // the screen the bar hangs from the top and opens downward.
+    property real orbCX: -1
+    property real orbCY: -1
+    property bool dragGhost: false   // while the orb is dragged, a copy follows the cursor; the bar moves on release
+    property real ghostX: 0
+    property real ghostY: 0
+    // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
+    property bool orbHovered: false
+    property bool idleHidden: false
+    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || askConsent || orbHovered || dragGhost
+    onOrbActiveChanged: { if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
+    Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
     property string dockPos: "top"     // where running things sit: top | top-right | bottom-right
     property bool hearing: false              // always-on: someone is speaking right now
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
@@ -84,12 +97,14 @@ ShellRoot {
                 root.alwaysOn = s.alwaysOn === true
                 root.askDeletes = s.askDeletes === true
                 if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
+                if (typeof s.orbCX === "number") root.orbCX = s.orbCX
+                if (typeof s.orbCY === "number") root.orbCY = s.orbCY
             } catch (e) {}
         }
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, dockPos: root.dockPos }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, dockPos: root.dockPos, orbCX: root.orbCX, orbCY: root.orbCY }))
     }
     Process { id: mkdir }
 
@@ -121,6 +136,7 @@ ShellRoot {
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
+        function settings(): void { root.expanded = true; root.showSettings = true }
     }
 
     function toggle() {
@@ -368,6 +384,11 @@ ShellRoot {
         WlrLayershell.namespace: "nimbus-pointer"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         mask: Region {}   // never takes a click
+        CloudOrb {
+            visible: root.dragGhost
+            x: root.ghostX - size / 2; y: root.ghostY - size / 2
+            size: 44; opacity: 0.9
+        }
         visible: root.busy || root.pointerShown || drawings.count > 0
 
         // ---- drawings (text, arrows, circles, boxes) the agent puts over the screen
@@ -606,8 +627,21 @@ ShellRoot {
 
     PanelWindow {
         id: barWin
-        anchors { bottom: true }
-        margins { bottom: 22 }
+        // Drag the orb to move the bar; right-click it to put it back in the middle. The panel (640 wide) sits 60 px
+        // inside this 760-wide window, so these limits keep the opened bar fully on screen.
+        anchors { bottom: !barWin.top; top: barWin.top; left: true }
+        readonly property real sw: screen ? screen.width : 1920
+        readonly property real sh: screen ? screen.height : 1080
+        readonly property real cx: root.orbCX < 0 ? sw / 2 : root.orbCX
+        readonly property real cy: root.orbCY < 0 ? sh - 76 : root.orbCY
+        readonly property bool top: cy < sh / 2
+        // The closed orb sits 380 in from the window's left and 54 in from its bar-side edge.
+        margins {
+            left: Math.max(-60, Math.min(barWin.cx - 380, barWin.sw - 700))
+            bottom: barWin.top ? 0 : Math.max(-16, Math.min(barWin.sh - barWin.cy - 54, barWin.sh - 620))
+            top: barWin.top ? Math.max(-16, Math.min(barWin.cy - 54, barWin.sh - 620)) : 0
+        }
+        readonly property real winY: top ? margins.top : sh - margins.bottom - implicitHeight
         implicitWidth: 760
         implicitHeight: 620   // fixed: resizing the layer made everything jump; the mask keeps clicks going through
         color: "transparent"
@@ -618,16 +652,23 @@ ShellRoot {
                                    : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region { item: panel; Region { item: settingsCard } }
 
-        ColumnLayout {
+        // A one-column grid rather than a column, so the order can flip: bar last when it sits low (things stack
+        // above it), bar first when it hangs from the top (things stack below it).
+        GridLayout {
             id: panel
-            anchors.bottom: parent.bottom
+            readonly property bool down: barWin.top
+            anchors.bottom: down ? undefined : parent.bottom
+            anchors.top: down ? parent.top : undefined
             anchors.bottomMargin: 24
+            anchors.topMargin: 24
             anchors.horizontalCenter: parent.horizontalCenter
             width: 640
-            spacing: 10
+            columns: 1
+            rowSpacing: 10
 
             // ---- drive consent
             GlassCard {
+                Layout.row: panel.down ? 53 : 0
                 id: consentCard
                 visible: root.askConsent && root.expanded
                 icon: "mouse"; title: "Let Nimbus drive?"
@@ -654,6 +695,7 @@ ShellRoot {
 
             // ---- confirmation (deleting something)
             GlassCard {
+                Layout.row: panel.down ? 52 : 1
                 id: confirmCard
                 visible: root.confirm !== null && root.expanded
                 icon: "shield"; title: "Allow this?"
@@ -691,6 +733,7 @@ ShellRoot {
 
             // ---- result card (weather, timer, now playing, system, maths...)
             Item {
+                Layout.row: panel.down ? 51 : 2
                 id: cardSlot
                 visible: root.expanded && root.card !== null
                 Layout.fillWidth: true
@@ -711,6 +754,7 @@ ShellRoot {
 
             // ---- reply / error bubble
             Item {
+                Layout.row: panel.down ? 50 : 3
                 visible: root.expanded && root.trayShown && (root.errorText !== "" || (root.sayText !== "" && (root.card === null || root.sayText === "Copied" || root.sayText === "Cancelled")))
                 Layout.alignment: Qt.AlignLeft
                 implicitWidth: Math.min(bubbleText.implicitWidth + 62, 640)
@@ -744,6 +788,7 @@ ShellRoot {
                     required property string icon
                     required property string st
                     required property string detail
+                    Layout.row: panel.down ? 1 + (steps.count - 1 - index) : 4 + index   // newest next to the bar
                     visible: root.expanded && root.trayShown && index >= steps.count - 4 && (root.card === null || stepItem.icon !== "bolt")
                     Layout.alignment: Qt.AlignLeft
                     Layout.leftMargin: 6
@@ -793,6 +838,7 @@ ShellRoot {
 
             // ---- bar row: the capsule, and the settings card above its right end
             Item {
+                Layout.row: panel.down ? 0 : 100
                 id: barRow
                 Layout.fillWidth: true
                 implicitHeight: 60
@@ -803,6 +849,11 @@ ShellRoot {
                     anchors.verticalCenter: parent.verticalCenter
                     width: root.expanded ? 640 : 60
                     height: 60
+                    opacity: root.idleHidden ? 0 : 1
+                    scale: root.idleHidden ? 0.7 : 1
+                    Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+                    HoverHandler { onHoveredChanged: root.orbHovered = hovered }
                     Behavior on width { NumberAnimation { duration: 360; easing.type: Easing.OutQuint } }
 
                     Rectangle {
@@ -818,9 +869,42 @@ ShellRoot {
                         id: orb
                         x: 8; anchors.verticalCenter: parent.verticalCenter
                         size: 44
+                        opacity: root.dragGhost ? 0.25 : 1
                         MouseArea {
-                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: root.expanded ? root.talkDown() : root.toggle()
+                            id: orbDrag
+                            anchors.fill: parent
+                            cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                            property point start            // press point, in window coordinates
+                            property bool dragging: false
+                            // The window stays put while dragging (moving it under the cursor made every step land late
+                            // and the bar drifted); a ghost orb follows the cursor and the bar jumps there on release.
+                            function winPos() { return Qt.point(barWin.margins.left, barWin.winY) }
+                            onPressed: m => { start = orbDrag.mapToItem(null, m.x, m.y); dragging = false }
+                            onPositionChanged: m => {
+                                if (!(m.buttons & Qt.LeftButton)) return
+                                const q = orbDrag.mapToItem(null, m.x, m.y)
+                                if (!dragging && Math.abs(q.x - start.x) + Math.abs(q.y - start.y) < 6) return
+                                dragging = true
+                                const w = winPos()
+                                root.ghostX = w.x + q.x; root.ghostY = w.y + q.y
+                                root.dragGhost = true
+                            }
+                            onReleased: m => {
+                                if (!dragging) return
+                                const q = orbDrag.mapToItem(null, m.x, m.y)
+                                const w = winPos()
+                                const c = orb.mapToItem(null, orb.width / 2, orb.height / 2)   // the orb's centre now
+                                // where the closed orb's centre lands: its x is the window's middle, its y the orb's
+                                root.orbCX = Math.max(320, Math.min(w.x + 380 + q.x - start.x, barWin.sw - 320))
+                                root.orbCY = Math.max(40, Math.min(w.y + c.y + q.y - start.y, barWin.sh - 40))
+                                root.dragGhost = false
+                                saveSettings()
+                            }
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: m => {
+                                if (m.button === Qt.RightButton) { root.orbCX = -1; root.orbCY = -1; saveSettings(); return }
+                                if (!dragging) root.expanded ? root.talkDown() : root.toggle()
+                            }
                         }
                     }
 
@@ -915,7 +999,8 @@ ShellRoot {
             width: 270
             height: setCol.implicitHeight + 32
             anchors.right: panel.right; anchors.rightMargin: 6
-            anchors.bottom: panel.bottom; anchors.bottomMargin: 72
+            anchors.bottom: panel.down ? undefined : panel.bottom; anchors.bottomMargin: 72
+            anchors.top: panel.down ? panel.top : undefined; anchors.topMargin: 72
             Elevation { target: setBg; level: 3 }
             Rectangle { id: setBg; anchors.fill: parent; radius: 20; color: root.glassHi; border.color: root.hairline; border.width: 1 }
             ColumnLayout {
@@ -991,9 +1076,9 @@ ShellRoot {
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.askDeletes = !root.askDeletes; saveSettings() } }
                     }
                 }
+                Text { text: "Timers & music sit"; Layout.fillWidth: true; font.family: root.sans; font.pixelSize: 13; color: root.ink }
                 RowLayout {
-                    Layout.fillWidth: true; spacing: 6
-                    Text { text: "Timers & music sit"; Layout.fillWidth: true; font.family: root.sans; font.pixelSize: 13; color: root.ink }
+                    Layout.fillWidth: true; Layout.topMargin: -4; spacing: 6
                     Repeater {
                         model: [["top", "Top"], ["top-right", "Top right"], ["bottom-right", "Bottom right"]]
                         Rectangle {
