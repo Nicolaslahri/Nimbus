@@ -1078,7 +1078,7 @@ class ApiBrain:
                                      data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json",
                                               **({"Authorization": f"Bearer {self.key}"} if self.key else {})})
-        stream, text = ActionStream(), ""
+        stream, text, thinking = ActionStream(), "", False
         try:
             with urllib.request.urlopen(req, timeout=TURN_TIMEOUT) as r:
                 for raw in r:
@@ -1096,6 +1096,15 @@ class ApiBrain:
                         continue
                     piece = d.get("content") or ""
                     text += piece
+                    # Reasoning models (MiniMax, Qwen...) may think aloud in <think>...</think> first: a JSON-looking
+                    # line in there is a draft, not an action, so only text outside it goes to the hands.
+                    if "<think>" in piece:
+                        thinking = True
+                    if thinking:
+                        if "</think>" in piece:
+                            thinking, piece = False, piece.split("</think>", 1)[1]
+                        else:
+                            continue
                     if piece and on_action:
                         for a in stream.feed(piece):
                             on_action(a)
@@ -1114,17 +1123,44 @@ CLAUDE_MODELS = [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus
                  ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
 
 
+# Plans that come with an OpenAI-compatible API key: drop the key in the file (or the environment variable) and the
+# model shows up in the bar. "presets" in the config can change the model or vision, e.g. {"minimax": {"model": "..."}}.
+PRESETS = {
+    "minimax": {"name": "MiniMax", "icon": "auto_awesome", "url": "https://api.minimax.io/v1", "model": "MiniMax-M3",
+                "vision": False, "key_file": "~/.config/nimbus/minimax-key", "key_env": "MINIMAX_API_KEY",
+                "extra": {"reasoning_split": True}},  # MiniMax: keep its reasoning out of the answer text
+}
+
+
+def providers(cfg: dict) -> list:
+    """The configured providers plus every preset whose key is present."""
+    out = list(cfg.get("providers", []))
+    have = {p["id"] for p in out}
+    for pid, pre in PRESETS.items():
+        if pid in have:
+            continue
+        p = {"id": pid, **pre, **(cfg.get("presets", {}).get(pid) or {})}
+        if os.environ.get(p["key_env"]):
+            p.pop("key_file")
+        elif os.path.isfile(os.path.expanduser(p["key_file"])):
+            p.pop("key_env")
+        else:
+            continue
+        out.append(p)
+    return out
+
+
 def model_list(cfg: dict) -> list:
     """[id, icon, name] for the bar: Claude (through the claude CLI) plus every configured provider."""
     import shutil
     out = CLAUDE_MODELS[:] if shutil.which("claude") else []
-    for p in cfg.get("providers", []):
+    for p in providers(cfg):
         out.append([p["id"], p.get("icon", "dns"), p.get("name", p["id"])])
     return out
 
 
 def make_brain(cfg: dict, model: str, screen: Screen | None, system: str | None = None):
-    prov = next((p for p in cfg.get("providers", []) if p["id"] == model), None)
+    prov = next((p for p in providers(cfg) if p["id"] == model), None)
     if prov:
         return ApiBrain(prov, screen, system)
     return Brain(model, screen, system)
@@ -2197,7 +2233,7 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
         "session": desktop.SESSION, "desktop": os.environ.get("XDG_CURRENT_DESKTOP", ""),
         "session_type": os.environ.get("XDG_SESSION_TYPE", ""),
         "screen": {"w": sc.w, "h": sc.h, "split": sc.split, "image": [sc.iw, sc.ih]},
-        "model": d.model, "providers": [p.get("name", p["id"]) for p in d.cfg.get("providers", [])],
+        "model": d.model, "providers": [p.get("name", p["id"]) for p in providers(d.cfg)],
         "browser_extension_connected": d.bridge.up,
         "versions": {t: cmd(t, "--version") for t in ("claude", "qs", "grim", "ydotool") if shutil.which(t)},
         "hyprland": cmd("hyprctl", "version", "-j")[:200] if shutil.which("hyprctl") else None,

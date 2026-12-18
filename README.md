@@ -37,6 +37,23 @@ Load unpacked → the `extension` folder.
 
 A model needs vision (screenshots) to use apps; without it, Nimbus can still run commands and fast actions.
 
+## Connecting your AI plan
+
+Nimbus uses your existing subscription where the provider allows it, and an API key where it doesn't.
+
+| Plan | How to connect | Sees the screen |
+|---|---|---|
+| **Claude** (Pro / Max) | Install [Claude Code](https://claude.com/claude-code) and run `claude` once to sign in. Nimbus drives the `claude` command, so it uses your plan. Sonnet, Opus and Haiku appear in the bar. | Yes |
+| **MiniMax** (Coding Plan) | Copy the Coding Plan key (starts with `sk-cp-`) from your MiniMax account page into `~/.config/nimbus/minimax-key`, or set `MINIMAX_API_KEY`. "MiniMax" appears in the bar. | No: it works from page and window text |
+| **ChatGPT** (Plus / Pro) | Not yet. A ChatGPT plan is not an API key; the supported way to use it from a program is OpenAI's Codex CLI (`codex login`), which Nimbus does not drive yet. An OpenAI API key works today as a provider (below). | With a vision model |
+| **Any OpenAI-compatible API** (OpenAI, OpenRouter, Groq, Gemini, a local llama.cpp / Ollama / LM Studio) | Add it under `"providers"` as shown above. | If the model has vision |
+
+To change the MiniMax model or turn on vision for a model that has it:
+
+```json
+{"presets": {"minimax": {"model": "MiniMax-M3", "vision": false}}}
+```
+
 ## Instant commands
 
 Everyday requests skip the model and finish in well under a second, with a card in the bar:
