@@ -2122,6 +2122,12 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    def _card_action(self, o: dict) -> None:
+        try:
+            quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
+        except Exception:  # noqa: BLE001
+            log_error("card action")
+
     def loop(self) -> None:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         quick.TIMERS.emit = emit
@@ -2142,6 +2148,8 @@ class Daemon:
                 t.esc()
             elif cmd == "confirm" and t:
                 t.answer(str(o.get("id", "")), o.get("ok") is True)
+            elif cmd == "card":
+                threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":
                 desktop.OWN_RECTS = [r for r in o.get("rects", []) if r.get("w", 0) > 0 and r.get("h", 0) > 0]
             elif cmd == "debug":

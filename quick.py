@@ -1281,3 +1281,38 @@ def run(a: dict, emit) -> str:
     if r.get("say"):
         emit("say", r["say"])
     return r.get("say") or "ok"
+
+
+def card_action(what: str, arg, emit) -> None:
+    """Buttons on the cards."""
+    if what == "cancel_timer":
+        with TIMERS.lock:
+            TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
+            TIMERS.save()
+        emit("card", {"type": "cancelled", "id": arg})
+    elif what == "cancel_power":
+        if cancel_power():
+            emit("card", {"type": "cancelled", "id": ""})
+            emit("say", "Cancelled")
+    elif what == "copy":
+        text = str(arg)
+        if have("wl-copy"):
+            subprocess.run(["wl-copy", text], timeout=3)
+        elif have("xclip"):
+            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+        elif WIN:
+            subprocess.run(["clip"], input=text, text=True, timeout=3)
+        emit("say", "Copied")
+    elif what == "open":
+        open_path(str(arg))
+    elif what == "media":
+        p = _active_player()
+        if p:
+            method = {"previous": "Previous", "next": "Next", "toggle": "PlayPause"}[arg]
+            sh("dbus-send", "--session", "--type=method_call", f"--dest={p}", "/org/mpris/MediaPlayer2",
+               f"org.mpris.MediaPlayer2.Player.{method}")
+            time.sleep(0.6)
+            try:
+                emit("card", now_playing()["card"])
+            except RuntimeError:
+                pass

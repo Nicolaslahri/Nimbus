@@ -238,6 +238,7 @@ ShellRoot {
         if (t === "" || root.busy) return
         if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         steps.clear()
+        root.card = null
         root.sayText = ""; root.errorText = ""; root.partial = t
         root.status = "Thinking…"
         root.busy = true
@@ -280,6 +281,13 @@ ShellRoot {
             root.status = "Working…"
         } else if (o.ev === "say") {
             root.sayText = d
+        } else if (o.ev === "card") {
+            if (d.type === "cancelled") { if (root.card && (!d.id || root.card.id === d.id)) root.card = null; return }
+            d.t0 = Date.now() / 1000
+            root.card = d
+            root.expanded = true; root.trayShown = true
+            cardFade.interval = d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
+            cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
             steps.append({ cid: d.id, label: d.label, icon: d.icon, st: "running", detail: "" })
@@ -525,8 +533,15 @@ ShellRoot {
 
     // Steps and replies fade away a few seconds after a task ends; the bar folds back to the orb when idle.
     property bool trayShown: true
+    property var card: null      // result card from an instant command (ResultCard.qml)
+    Timer { id: cardFade; interval: 14000; onTriggered: root.card = null }
+    function cardAction(what, arg) {
+        if (what === "dismiss") { root.card = null; return }
+        client.write(JSON.stringify({ cmd: "card", what: what, arg: arg }) + "\n")
+        cardFade.restart()
+    }
     Timer { id: trayFade; interval: 4500; onTriggered: if (!root.busy && !root.confirm) root.trayShown = false }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: { if (busy) { trayShown = true; trayFade.stop(); foldTimer.stop() } else { trayFade.restart(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) trayFade.restart() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; trayFade.interval = 8000; trayFade.restart() }
@@ -617,9 +632,29 @@ ShellRoot {
                 }
             }
 
+            // ---- result card (weather, timer, now playing, system, maths...)
+            Item {
+                id: cardSlot
+                visible: root.expanded && root.card !== null
+                Layout.fillWidth: true
+                implicitHeight: resultCard.implicitHeight
+                Elevation { target: resultCard }
+                ResultCard {
+                    id: resultCard
+                    width: parent.width
+                    ui: root
+                    d: root.card
+                    onAction: (what, arg) => root.cardAction(what, arg)
+                    opacity: cardSlot.visible ? 1 : 0
+                    scale: cardSlot.visible ? 1 : 0.96
+                    Behavior on opacity { NumberAnimation { duration: 180 } }
+                    Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+                }
+            }
+
             // ---- reply / error bubble
             Item {
-                visible: root.expanded && root.trayShown && (root.sayText !== "" || root.errorText !== "")
+                visible: root.expanded && root.trayShown && (root.errorText !== "" || (root.sayText !== "" && (root.card === null || root.sayText === "Copied" || root.sayText === "Cancelled")))
                 Layout.alignment: Qt.AlignLeft
                 implicitWidth: Math.min(bubbleText.implicitWidth + 62, 640)
                 implicitHeight: bubbleText.implicitHeight + 26
@@ -652,7 +687,7 @@ ShellRoot {
                     required property string icon
                     required property string st
                     required property string detail
-                    visible: root.expanded && root.trayShown && index >= steps.count - 4
+                    visible: root.expanded && root.trayShown && index >= steps.count - 4 && (root.card === null || stepItem.icon !== "bolt")
                     Layout.alignment: Qt.AlignLeft
                     Layout.leftMargin: 6
                     implicitWidth: Math.min(stepRow.implicitWidth + 24, 520)

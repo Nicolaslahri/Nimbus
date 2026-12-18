@@ -37,6 +37,21 @@ Load unpacked → the `extension` folder.
 
 A model needs vision (screenshots) to use apps; without it, Nimbus can still run commands and fast actions.
 
+## Instant commands
+
+Everyday requests skip the model and finish in well under a second, with a card in the bar:
+
+- **Time and date**; **timers** ("set a 5 minute timer for pasta"), **reminders** ("remind me at 6 pm to call mom", "remind me in 20 minutes to stretch"), "cancel the timer", "how much time is left". Timers survive a restart.
+- **Weather** ("what's the weather", "weather in Mumbai tomorrow", "is it going to rain"), from Open-Meteo, no key needed. Set `"weather_place"` in the config to skip IP location.
+- **Maths and conversions**: "15% of 240", "twelve times seven", "5 miles in km", "70 fahrenheit in celsius", "100 dollars to rupees" (live rates from frankfurter.app).
+- **Screenshots** of the screen, a window or an area, saved to ~/Pictures/Screenshots and copied.
+- **Devices**: brightness, Wi-Fi, Bluetooth on/off, "connect my headphones", "switch audio to headphones", mute the mic, do not disturb, night light, lock; sleep, restart and shut down wait 5 s (say "stop" or press Esc twice to cancel).
+- **Status**: battery (including wireless mice, keyboards and headsets), CPU, RAM, disk, IP address.
+- **Media**: "what song is this", skip forward/back N seconds, restart the song, shuffle, repeat.
+- **Notes** ("note that ...", "read my notes", kept in ~/Documents/Nimbus notes.md), clipboard, "open my last download", "find the file called ...", settings pages.
+- **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
+- **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
+
 ## Spotify
 
 "play bohemian rhapsody by queen" plays it in the Spotify app directly. For reliable lookups add a free Spotify
@@ -63,3 +78,7 @@ Open the bar's settings and press **Save debug report** (or say "save a debug re
 `~/nimbus-debug-<date>.zip` with system info, the recent log with full error tracebacks, the config and app notes.
 Keys, tokens and other secrets are blanked, but the log holds what you asked Nimbus and what it typed: look through
 it before you send it. The log itself is `~/.cache/nimbus.log` (rotated at 5 MB).
+
+## Credits
+
+The result cards are styled after [PixelPerch](https://github.com/Rover1218/PixelPerch) by Rover1218 (MIT license), whose Dynamic Island widgets and weather source (Open-Meteo) were the reference.
