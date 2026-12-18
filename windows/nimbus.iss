@@ -34,16 +34,28 @@ Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,__pycache__
 [Tasks]
 Name: "elevated"; Description: "Let Nimbus control apps that run as administrator (asks for admin permission once)"; Flags: unchecked
 
-; No [Run] section: install.ps1 is started from [Code]
-const
-  StopNimbus = '-NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like ''*\nimbus\*'' -and $_.Name -like ''python*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"';
+; There is no [Run] section: CurStepChanged in the code section starts install.ps1, so a failure can be reported.
 
+[UninstallRun]
+Filename: "schtasks.exe"; Parameters: "/Delete /TN Nimbus /F"; Flags: runhidden; RunOnceId: "DropTask"
+; Stop Nimbus's own Python processes (the ones running from the app folder) so its files can be removed.
+Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{app}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"""; Flags: runhidden; RunOnceId: "StopNimbus"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\nimbus\venv"
+Type: filesandordirs; Name: "{localappdata}\nimbus\uv"
+Type: filesandordirs; Name: "{localappdata}\nimbus\python"
+Type: files; Name: "{userstartup}\Nimbus.lnk"
+Type: files; Name: "{userprograms}\Nimbus.lnk"
+Type: filesandordirs; Name: "{app}"
+
+[Code]
 // Before any file is replaced: stop a running Nimbus (its Python keeps the packages' files open).
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
-  Exec('powershell.exe', StopNimbus, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec('powershell.exe', '-NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like ''*\nimbus\*'' -and $_.Name -like ''python*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
 end;
 
