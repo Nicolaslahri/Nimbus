@@ -1077,12 +1077,23 @@ class Brain:
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
         self.lines: queue.Queue = queue.Queue()
         self.ready = threading.Event()  # set once the warm-up turn is done (or there is none)
+        self.err_tail = ""
         threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._drain_err, daemon=True).start()
 
     def _read(self) -> None:
         for line in self.p.stdout:
             self.lines.put(line)
         self.lines.put(None)  # the process ended
+
+    def _drain_err(self) -> None:
+        """Read Claude's error output as it comes. Unread, it fills the pipe (4 KB on Windows) and Claude then
+        stops mid-answer, which looked like 'Thinking…' forever. The last few KB are kept for error messages."""
+        try:
+            for line in self.p.stderr:
+                self.err_tail = (self.err_tail + line)[-4000:]
+        except (OSError, ValueError):
+            pass
 
     def alive(self) -> bool:
         return self.p.poll() is None
@@ -1146,7 +1157,7 @@ class Brain:
                     return json.loads(m.group(0)) if m else None
                 except ValueError:
                     return None
-        err = self.p.stderr.read()[-400:] if self.p.stderr else ""
+        err = self.err_tail[-400:]
         if "login" in err.lower() or "auth" in err.lower():
             raise RuntimeError("Claude is not signed in: run `claude` once in a terminal and log in")
         raise RuntimeError(f"Claude stopped: {err.strip() or 'no answer'}")
