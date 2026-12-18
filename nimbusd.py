@@ -543,6 +543,11 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     m = re.match(lead + r"(?:message|dm|text|tell|send)\s+(?:a message to\s+)?(.+?)\s+(?:on|in)\s+discord\s*[,:]?\s+(?:that\s+)?(.+)$", t2, re.I)
     if m:
         return f"Messaging {m.group(1)} on Discord", [{"do": "discord", "to": m.group(1).strip(), "text": m.group(2).strip()}]
+    # WhatsApp: "message Mom on WhatsApp I'm on my way", "whatsapp Rahul saying ..."
+    m = (re.match(lead + r"(?:message|text|tell|send)\s+(?:a message to\s+)?(.+?)\s+(?:on|in|via|over)\s+whats\s?app\s*[,:]?\s+(?:that\s+|saying\s+)?(.+)$", t2, re.I)
+         or re.match(lead + r"whats\s?app\s+(.+?)\s*[,:]?\s+(?:saying|that|and say)\s+(.+)$", t2, re.I))
+    if m:
+        return f"Messaging {m.group(1)} on WhatsApp", [{"do": "whatsapp", "to": m.group(1).strip(), "text": m.group(2).strip()}]
     # ChatGPT / Claude with no app open: their sites take the question in the URL and answer it straight away.
     m = re.match(lead + r"(?:ask|tell)\s+(chatgpt|claude)\s*[,:]?\s+(?:to\s+)?(.+)$", t2, re.I)
     if m and not find_app_window(m.group(1)):
@@ -772,6 +777,7 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
 (far faster than clicking through Spotify)
   {{"do":"open_chat","app":"claude","name":"freefall"}}   jump to a chat/conversation/channel by name in Claude, ChatGPT, Discord or Slack (their Ctrl+K search)
   {{"do":"discord","to":"rahul","text":"coming?"}}   send a Discord message (DM or channel name) directly
+  {{"do":"whatsapp","to":"mom","text":"on my way"}}   send a WhatsApp message (desktop app or WhatsApp Web) directly
   {{"do":"type_in","app":"claude","text":"...","send":true}}   type into an app's message box (chat apps, terminals)
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
@@ -1101,7 +1107,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser"}
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser"}
 
 
 class Task:
@@ -1205,6 +1211,8 @@ class Task:
             return f"Open “{a.get('name', '')}” in {a.get('app', '')}"
         if do == "discord":
             return f"Discord → {a.get('to', '')}: “{str(a.get('text', ''))[:50]}”"
+        if do == "whatsapp":
+            return f"WhatsApp → {a.get('to', '')}: “{str(a.get('text', ''))[:50]}”"
         if do == "type_in":
             return f"Type in {a.get('app', '')}: “{str(a.get('text', ''))[:60]}”"
         if do == "close_window":
@@ -1302,8 +1310,9 @@ class Task:
             except quick.NeedInfo as q:
                 self.d.pending = {"question": q.question, "slot": q.slot, "then": q.then, "hint": q.hint,
                                   "until": time.time() + 90}
-                emit("card", {"type": "info", "icon": "help", "title": q.question.split("?")[0] + "?",
-                              "text": q.question.split("?", 1)[1].strip() or "Say or type it"})
+                head, sep, rest = re.split(r"(?<=[?.])\s", q.question, maxsplit=1)[0], "", ""
+                rest = q.question[len(head):].strip()
+                emit("card", {"type": "info", "icon": "help", "title": head, "text": rest or "Say or type it"})
                 emit("say", q.question)
                 self.said = q.question
                 return "asked: " + q.question
@@ -1318,6 +1327,8 @@ class Task:
             return self.open_chat(str(a.get("app", "")), str(a.get("name", "")))
         if do == "discord":
             return self.discord_message(str(a.get("to", "")), str(a.get("text", "")))
+        if do == "whatsapp":
+            return self.whatsapp_message(str(a.get("to", "")), str(a.get("text", "")))
         if do == "type_in":
             return self.type_in(str(a.get("app", "")), str(a.get("text", "")), a.get("send", True))
         if do == "run":
@@ -1633,6 +1644,39 @@ class Task:
         h.keys("enter")
         return "ok (check the screenshot that it went to the right chat)"
 
+    def whatsapp_message(self, to: str, text: str) -> str:
+        """Send a WhatsApp message: the desktop app if one is open (ZapZap, WasIstLos...), else WhatsApp Web in the
+        browser (its tab, or a new one). Both search chats with Ctrl+Alt+/ and open the first match on Enter."""
+        h = self.hands
+        w = find_app_window("whatsapp") or find_app_window("zapzap") or find_app_window("wasistlos")
+        if w and not re.search(r"chrome|chromium|firefox|brave|edge|vivaldi", w["class"], re.I):
+            desktop.focus_window(w["address"])
+            self.wait_window(w["address"])
+        else:
+            br = self.d.bridge
+            if not br.up:
+                return "FAILED: no WhatsApp app is open and the browser extension is not connected"
+            st = br.call("state", timeout=4, max=0)
+            tab = next((t for t in st.get("tabs", []) if "whatsapp" in t.get("title", "").lower()
+                        or "web.whatsapp.com" in t.get("url", "")), None)
+            if tab:
+                br.call("switch_tab", tab=int(tab["id"]))
+            else:
+                br.call("navigate", url="https://web.whatsapp.com", newTab=True, timeout=20)
+                time.sleep(5)  # WhatsApp Web loads its chats after the page itself
+            self.raise_browser(self.windows())
+            time.sleep(0.3)
+        h.keys("ctrl+alt+slash")
+        time.sleep(0.4)
+        h.type(to)
+        time.sleep(1.0)  # results come in as you type
+        h.keys("enter")
+        time.sleep(0.7)
+        h.type(text)
+        time.sleep(0.1)
+        h.keys("enter")
+        return "ok (check the screenshot that it went to the right chat)"
+
     def type_in(self, app: str, text: str, send=True) -> str:
         """Type into an app's message box: bring its window up, click the box (chat apps keep it at the bottom
         centre), type, send. Checks that the text showed up; if not, the model takes over."""
@@ -1803,7 +1847,8 @@ class Task:
             emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return True
         self.d.pending = None
-        emit("step", {"id": "learn", "label": f"Learned: {memory.SLOT_NAMES.get(p['slot'], p['slot'])} is {value}",
+        shown = "connected" if value.startswith(("http", "webcal")) else f"is {value}"   # never show secret addresses
+        emit("step", {"id": "learn", "label": f"Learned: {memory.SLOT_NAMES.get(p['slot'], p['slot'])} {shown}",
                       "icon": "neurology", "points": []})
         emit("result", {"id": "learn", "ok": True})
         try:
@@ -1942,6 +1987,7 @@ class Task:
 # ================================================================ always-on: is the user talking to Nimbus?
 
 WAKE = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)\s+)?nimbus\b[\s,.:!?-]*", re.I)
+HINT_WORDS = {"nimbus", "claude", "chatgpt", "chat", "gpt", "discord", "spotify"}  # voice/listen.py's hotwords
 STOP_WORDS = re.compile(r"^\W*(?:nimbus\W+)?(?:stop|cancel|wait|hold on|never ?mind|ruko|bas)\W*$", re.I)
 # Sentences that start like a computer command: no need to ask a model.
 # Speech recognition hears app names wrong; fix them where they follow "in", "ask", "tell", "to", "open".
@@ -2254,6 +2300,10 @@ class Daemon:
             return
         if running and STOP_WORDS.match(text):
             t.stop("you said stop")
+            return
+        # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
+        words = re.findall(r"[a-z]+", text.lower())
+        if words and len(words) >= 2 and all(w in HINT_WORDS for w in words):
             return
         t0 = time.time()
         try:

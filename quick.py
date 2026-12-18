@@ -23,6 +23,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import integrations
 import memory
 
 HOME = os.path.expanduser("~")
@@ -251,6 +252,8 @@ def answer_slot(slot: str, text: str, hint: str = "") -> str:
     if slot == "weather_place":
         p = place_of(t)  # raises ValueError when there is no such place
         t = p["name"]
+    elif slot == "calendar_url":
+        t = integrations.check_calendar_url(text)
     memory.set_slot(slot, t)
     return t
 
@@ -1147,6 +1150,47 @@ def _home(m):
     return {"do": "set_place", "text": m.group(1).strip()}
 
 
+
+DAYWORD = r"(today|tonight|tomorrow|this week|(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))"
+
+
+@rule(r"^(?:what(?:'s| is)(?: on)? my (?:calendar|schedule|agenda)|what do i have(?: on| planned)?|what(?:'s| is) planned|"
+      r"do i have (?:any |anything )?(?:meetings?|events?|plans|anything)(?: planned)?|(?:show )?my (?:calendar|schedule|agenda)|"
+      r"what(?:'s| is) (?:on )?(?:the |my )?(?:calendar|schedule|agenda)(?: for)?)\s*(?:for\s+)?" + DAYWORD + r"?\??$")
+def _agenda(m):
+    day = (m.group(1) or "today").replace("on ", "").replace("tonight", "today")
+    return {"do": "agenda", "day": day}
+
+
+@rule(r"^(?:what(?:'s| is)|when(?:'s| is)) (?:my |the )?next (?:meeting|event|appointment|call|thing)(?: on my calendar)?\??$"
+      r"|^what(?:'s| is) next on my (?:calendar|schedule)\??$")
+def _next_event(m):
+    return {"do": "next_event"}
+
+
+@rule(r"^(?:add|put|schedule|create)\s+(?:an? (?:event|meeting|reminder) (?:called |for )?)?(.+?)\s+"
+      r"(?:to|on|in) (?:my |the )?calendar(?:\s+(?:for\s+)?" + DAYWORD + r")?(?:\s+at\s+([\d:.]+\s*(?:am|pm)?|noon))?$"
+      r"|^(?:schedule|add an event|create an event)\s+(.+?)\s+" + DAYWORD + r"(?:\s+at\s+([\d:.]+\s*(?:am|pm)?|noon))?$")
+def _add_event(m):
+    g = m.groups()
+    title, day, at = (g[0], g[1], g[2]) if g[0] else (g[3], g[4], g[5])
+    return {"do": "add_event", "title": title.strip(), "day": (day or "").replace("on ", ""), "at": at or ""}
+
+
+@rule(r"^(?:do i have |are there |any )?(?:any )?(?:new |unread )?(?:e-?mails?|mails?|messages in my inbox)(?: from ([a-z0-9 .@'-]+?))?\??$"
+      r"|^check (?:my )?(?:e-?mails?|mail|inbox)(?: for (?:mail |emails? )?from ([a-z0-9 .@'-]+))?$"
+      r"|^(?:did i get|have i got) (?:any )?(?:new )?(?:e-?mails?|mail)(?: from ([a-z0-9 .@'-]+?))?\??$")
+def _mail(m):
+    return {"do": "mail", "from": next((x for x in m.groups() if x), "").strip()}
+
+
+@rule(r"^(?:e-?mail|write an? e-?mail to|send an? e-?mail to|compose an? e-?mail to|mail)\s+([a-z0-9 .@'-]+?)"
+      r"(?:\s+(?:about|regarding|re)\s+(.+?))?(?:\s+(?:saying|that says|and say|telling (?:him|her|them))\s+(.+))?$")
+def _compose(m):
+    if not (m.group(2) or m.group(3)):
+        return None
+    return {"do": "compose", "to": m.group(1).strip(), "subject": (m.group(2) or "").strip(), "body": (m.group(3) or "").strip()}
+
 @rule(r"^(?:take a note|make a note|note|write down|jot down)\s*(?:that\s+|:\s*)?(.+)$")
 def _note(m):
     if re.match(r"^(?:this|it|that)$", m.group(1).strip(), re.I):
@@ -1222,7 +1266,8 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
-          "set_place": "Home city"}
+          "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
+          "mail": "Mail", "compose": "New email"}
 
 
 # ================================================================ doing it
@@ -1345,6 +1390,43 @@ def run(a: dict, emit) -> str:
         place = answer_slot("weather_place", a["text"])
         r = {"say": f"Home city set to {place}", "card": {"type": "info", "icon": "home_pin", "title": place,
                                                          "text": "Used for weather from now on"}}
+    elif do in ("agenda", "next_event", "mail"):
+        try:
+            r = (integrations.agenda(a["day"]) if do == "agenda" else integrations.next_event() if do == "next_event"
+                 else integrations.unread(a.get("from", "")))
+        except integrations.NotSetUp as e:
+            if e.args[0] == "calendar":
+                raise NeedInfo("Paste your calendar's secret iCal address. " + integrations.SETUP["calendar"][1],
+                               "calendar_url", a)
+            title, text = integrations.SETUP[e.args[0]]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "add_event":
+        start = None
+        if a.get("day") or a.get("at"):
+            s0, _, _ = integrations.day_bounds(a.get("day") or "today")
+            if a.get("at"):
+                tm = clock_of(a["at"])
+                start = s0.replace(hour=tm.hour, minute=tm.minute) if tm else s0
+            else:
+                start = s0
+        url = integrations.add_event_url(a["title"][0].upper() + a["title"][1:], start, all_day=bool(start and not a.get("at")))
+        open_path(url)
+        when = start.strftime("%a %-d %b" + (" %-I:%M %p" if a.get("at") else "")) if start else "no time yet"
+        r = {"say": f"Check it and press Save: {a['title']}, {when}",
+             "card": {"type": "info", "icon": "edit_calendar", "title": a["title"], "text": f"{when} · press Save in the calendar"}}
+    elif do == "compose":
+        to = a["to"]
+        if "@" not in to:  # an address the user taught Nimbus ("Rahul's email is ...")
+            for f in memory.facts():
+                if to.split()[0].lower() in f.lower():
+                    mm = re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", f)
+                    if mm:
+                        to = mm.group(0)
+                        break
+        open_path(integrations.compose_url(to, a.get("subject", ""), a.get("body", "")))
+        r = {"say": f"Email to {to} is ready; check it and press Send",
+             "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
+                      "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:

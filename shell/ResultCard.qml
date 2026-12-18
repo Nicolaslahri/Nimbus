@@ -322,7 +322,7 @@ Item {
             spacing: 8
             RowLayout {
                 spacing: 10
-                Sym { text: "sticky_note_2"; size: 22; color: card.ui.violet }
+                Sym { text: card.d.icon || "sticky_note_2"; size: 22; color: card.ui.violet }
                 Label { text: card.d.title || (card.d.added ? "Noted" : "Your notes"); size: 16; bold: true }
             }
             Repeater {

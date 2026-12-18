@@ -100,12 +100,13 @@ def set_slot(name: str, value: str) -> None:
         _save(d)
 
 
-SLOT_NAMES = {"weather_place": "Home city"}
+SLOT_NAMES = {"weather_place": "Home city", "calendar_url": "Calendar"}
 
 
 def summary() -> list[str]:
     d = _load()
-    out = [f"{SLOT_NAMES.get(k, k.replace('_', ' ').capitalize())}: {v}" for k, v in d["slots"].items()]
+    out = [f"{SLOT_NAMES.get(k, k.replace('_', ' ').capitalize())}: " + ("connected" if str(v).startswith(("http", "webcal")) else str(v))
+           for k, v in d["slots"].items()]
     return out + [f["text"] for f in d["facts"]]
 
 
@@ -115,6 +116,7 @@ def for_model() -> dict:
     out: dict = {}
     if d["facts"]:
         out["facts"] = [("The user said: " + f["text"]) if f.get("source") == "user" else f["text"] for f in d["facts"]]
-    if d["slots"]:
-        out["settings"] = d["slots"]
+    slots = {k: v for k, v in d["slots"].items() if not str(v).startswith(("http", "webcal"))}  # secret addresses stay out
+    if slots:
+        out["settings"] = slots
     return out
