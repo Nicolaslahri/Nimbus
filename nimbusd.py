@@ -994,6 +994,7 @@ class Task:
         t0 = time.time()
         brain = self.d.take_brain(model)
         results: list[str] = []
+        verified = False
         try:
             for turn in range(self.d.cfg["max_turns"]):
                 if self.stopped:
@@ -1038,6 +1039,15 @@ class Task:
                 if reply.get("say"):
                     emit("say", reply["say"])
                 failed = any("FAILED" in r or "said no" in r for r in results)
+                # Clicks, typing and drags can silently miss: take one more look before calling it done.
+                unsure = any(r.split(": ", 1)[0].startswith(("Click", "Double-click", "Right-click", "Type", "Drag", "Press"))
+                             for r in results)
+                if reply.get("done") and unsure and not failed and not verified:
+                    verified = True
+                    self.settle()
+                    results = results + ["(Check the screenshot: did that really work? If yes, reply done with no "
+                                         "actions; if not, try another way.)"]
+                    continue
                 if reply.get("done") and not failed:
                     emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                     return

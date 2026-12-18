@@ -135,15 +135,23 @@ class Hands:
         self.at, self.moved = (lx, ly), time.time()
         if not self.dry:
             dispatch(f"hl.dsp.cursor.move({{x={lx},y={ly}}})")
+            # A warp is not motion: X11 (XWayland) apps such as Spotify ignore a click that comes without real
+            # pointer movement first. A 1 px wiggle through the input device makes them see the pointer arrive.
+            run("ydotool", "mousemove", "-x", "1", "-y", "0", check=False)
+            run("ydotool", "mousemove", "-x", "-1", "-y", "0", check=False)
+            time.sleep(0.03)
             self.moved = time.time()
 
     def click(self, button: str = "left", count: int = 1) -> None:
         if self.dry:
             return
         n = {"left": 0, "right": 1, "middle": 2}.get(button, 0)
-        for _ in range(count):
-            run("ydotool", "click", f"0x{0xC0 | n:02X}")
-            time.sleep(0.06)
+        for i in range(count):
+            run("ydotool", "click", f"0x{0x40 | n:02X}")  # press
+            time.sleep(0.03)
+            run("ydotool", "click", f"0x{0x80 | n:02X}")  # release
+            if i + 1 < count:
+                time.sleep(0.07)  # inside every toolkit's double-click window
 
     def button(self, down: bool) -> None:
         if not self.dry:
