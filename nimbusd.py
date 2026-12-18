@@ -838,6 +838,15 @@ learned before comes back as "what_you_know_about_the_user": follow it.
 - To draw a picture in an app or site: open it, pick the brush/colour, then plan the whole picture on the canvas and send it as many strokes (outline first, then details, then fills with the bucket tool), several dozen strokes per turn, then look and add more. Keep every point inside the canvas."""
 
 
+def _die_with_parent() -> None:
+    """Linux: the Claude process ends when Nimbus does, instead of lingering after a crash or restart."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").prctl(1, 15)  # PR_SET_PDEATHSIG, SIGTERM
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class ActionStream:
     """Pulls each complete object out of the reply's "actions": [...] array while it streams in."""
 
@@ -906,7 +915,8 @@ class Brain:
              "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             cwd=os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
-            env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
+            env={**os.environ, "MAX_THINKING_TOKENS": "0"},  # answer straight away, no extended thinking
+            preexec_fn=_die_with_parent)
         self.lines: queue.Queue = queue.Queue()
         self.ready = threading.Event()  # set once the warm-up turn is done (or there is none)
         threading.Thread(target=self._read, daemon=True).start()
@@ -932,8 +942,23 @@ class Brain:
     def _ask(self, content: list, on_action=None) -> dict | None:
         """Send one turn. Each action is handed to on_action the moment Claude finishes writing it,
         so the hands move while the rest of the reply is still being written."""
-        self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n")
-        self.p.stdin.flush()
+        # The request (with a ~400 KB screenshot) is bigger than the pipe, so a Claude process that stopped reading
+        # would block this write forever, before the reply timeout even starts. Write on the side, with a limit.
+        msg = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
+        err: list = []
+
+        def write():
+            try:
+                self.p.stdin.write(msg)
+                self.p.stdin.flush()
+            except Exception as e:  # noqa: BLE001
+                err.append(e)
+        w = threading.Thread(target=write, daemon=True)
+        w.start()
+        w.join(15)
+        if w.is_alive() or err:
+            self.close()
+            raise TimeoutError("Claude stopped responding; try again") from (err[0] if err else None)
         stream = ActionStream()
         deadline = time.time() + TURN_TIMEOUT
         while True:
@@ -969,9 +994,13 @@ class Brain:
         raise RuntimeError(f"Claude stopped: {err.strip() or 'no answer'}")
 
     def close(self) -> None:
+        # End the process first: closing stdin while another thread is stuck writing to it could block too.
+        try:
+            self.p.terminate()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             self.p.stdin.close()
-            self.p.terminate()
         except Exception:  # noqa: BLE001
             pass
 
@@ -1140,6 +1169,12 @@ class Task:
             if not self.stopped:
                 self.stopped, self.why = True, why
             self.cv.notify_all()
+        b = getattr(self, "brain", None)
+        if b is not None:  # a Claude turn in progress: end it now instead of waiting it out
+            try:
+                b.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     def esc(self) -> None:
         if time.time() - self.hands.esc_at < 0.6:
@@ -1898,7 +1933,7 @@ class Task:
 
     def claude(self, model: str, text: str) -> None:
         t0 = time.time()
-        brain = self.d.take_brain(model)
+        brain = self.brain = self.d.take_brain(model)
         results: list[str] = []
         verified = False
         try:
@@ -1956,7 +1991,7 @@ class Task:
 
                 reply = brain.ask([
                     {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                                 "data": shooter.join() or (shot_box[0] if shot_box else self.screen.shot())}},
+                                                 "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}},
                     {"type": "text", "text": json.dumps(note, ensure_ascii=False)}], on_action)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
                                "see": reply.get("see", "")})
