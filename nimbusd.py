@@ -480,7 +480,7 @@ def os_name() -> str:
 
 
 SYSTEM = """You are the hands of a desktop assistant on the user's {os} PC (Hyprland). Each turn you get a \
-screenshot of the monitor ({iw}x{ih} px), the open windows (boxes in screenshot pixels), the results of your last \
+screenshot of the monitor ({layout}), the open windows (boxes in screenshot pixels), the results of your last \
 actions, and, when a browser is open with the Nimbus extension, the active tab's URL, its tabs and a numbered list of \
 the page's visible interactive elements. Answer with ONE JSON object and nothing else (a message with "warmup" is not a task; answer it with no actions):
 
@@ -522,7 +522,8 @@ Be fast; every turn costs the user seconds:
 - When your actions will certainly finish the task (e.g. opening a search URL), send them with "done": true in the same \
 reply. Otherwise set "done": true once the screenshot shows the task finished.
 - If it cannot be done, set "done": true and say why.
-- Never click the black rectangle at the bottom centre: it is this assistant's bar.
+- Never click the black rectangles at the bottom centre: they are this assistant's bar.
+- Never zoom an app out (Ctrl+Minus) to see more; if something is cut off, scroll it or make the window bigger.
 - Keys and typing go to the window named in "keyboard_focus", which is often NOT the app you are looking at (the \
 user was busy elsewhere when they spoke). Before any key or type action, click inside the target window (or focus it) \
 unless keyboard_focus already is that window.
@@ -604,7 +605,7 @@ class Brain:
              # (Each of these cost seconds per turn: Claude would think or call a tool before answering.)
              "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
              "--setting-sources", "", "--settings", '{"alwaysThinkingEnabled":false}',
-             "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih)],
+             "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             cwd=os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
             env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
@@ -964,13 +965,17 @@ class Task:
         """A draw action in layout points (relative to the monitor), for the bar's overlay."""
         sc = self.screen
         k = 1 / sc.k
-        pt = lambda x, y: [round(float(x) * k), round(float(y) * k)]  # noqa: E731
+
+        def pt(x, y):  # screenshot pixel -> point relative to the monitor (the halves are mapped back)
+            lx, ly = sc.to_layout(min(max(float(x), 0), sc.iw - 1), min(max(float(y), 0), sc.ih - 1))
+            return [lx - sc.x, ly - sc.y]
         shape = a.get("shape", "text")
         d = {"shape": shape, "color": a.get("color") or {"text": "#ffffff", "arrow": "#ffd84d"}.get(shape, "#ff4d4d"),
              "width": round(float(a.get("width", 6)) * k * 1.6, 1), "seconds": float(a.get("seconds", 30)),
              "id": f"d{time.time_ns()}"}
         if shape == "text":
-            d.update(text=str(a.get("text", "")), at=pt(a.get("x", sc.iw / 2), a.get("y", sc.ih / 2)),
+            d.update(text=str(a.get("text", "")), at=([round(sc.w / 2), round(sc.h / 2)] if "x" not in a and "y" not in a
+                             else pt(a.get("x", sc.iw / 2), a.get("y", sc.hh / 2))),
                      size=round(float(a.get("size", 90)) * k), align=a.get("align", "center"),
                      box=bool(a.get("box")), font=a.get("font", ""))
         elif shape in ("arrow", "line"):
@@ -1028,9 +1033,9 @@ class Task:
         for c in hypr("clients"):
             if not c.get("mapped") or c.get("hidden"):
                 continue
-            x, y = self.screen.to_image(*c["at"])
+            bx = self.screen.boxes(*c["at"], *c["size"])
             out.append({"id": c["address"], "app": c["class"], "title": c["title"][:80],
-                        "box": [x, y, round(c["size"][0] * self.screen.k), round(c["size"][1] * self.screen.k)],
+                        "box": bx[0] if bx else None, **({"box2": bx[1]} if len(bx) > 1 else {}),
                         "workspace": c["workspace"]["name"], "focused": c.get("focusHistoryID") == 0,
                         "recent": c.get("focusHistoryID", 99), "lat": c["at"], "lsize": c["size"]})
         return out

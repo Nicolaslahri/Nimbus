@@ -35,7 +35,13 @@ def dispatch(lua: str) -> None:
 # ---------------------------------------------------------------- screen
 
 class Screen:
-    """The focused monitor in layout points, and the image Claude sees of it."""
+    """The focused monitor in layout points, and the image Claude sees of it.
+
+    A very wide monitor (an ultrawide) squeezed into one image leaves buttons and text too small to read, so it is
+    cut into a left and a right half stacked one above the other: twice the detail, still one image and one set of
+    coordinates. GAP is the divider strip between the halves."""
+
+    GAP = 6
 
     def __init__(self) -> None:
         mons = hypr("monitors")
@@ -44,31 +50,79 @@ class Screen:
         self.x, self.y = m["x"], m["y"]
         self.w = round(m["width"] / m["scale"])
         self.h = round(m["height"] / m["scale"])
-        self.iw = IMG_W
-        self.ih = round(self.h * IMG_W / self.w)
-        self.k = self.iw / self.w  # image px per layout point
+        self.split = self.w / self.h > 2.2
+        if self.split:
+            self.hw = self.w / 2
+            self.k = min(IMG_W / self.hw, (IMG_W - self.GAP) / (2 * self.h))
+            self.iw = round(self.hw * self.k)
+            self.hh = round(self.h * self.k)
+            self.ih = 2 * self.hh + self.GAP
+        else:
+            self.hw = self.w
+            self.k = min(IMG_W / self.w, IMG_W / self.h)
+            self.iw, self.hh = round(self.w * self.k), round(self.h * self.k)
+            self.ih = self.hh
+
+    def layout_desc(self) -> str:
+        if self.split:
+            return (f"The screenshot is {self.iw}x{self.ih} px and shows the very wide monitor CUT IN TWO: the top part "
+                    f"(y 0-{self.hh - 1}) is the LEFT half of the screen, the bottom part (y {self.hh + self.GAP}-"
+                    f"{self.ih - 1}, below the red divider) is the RIGHT half. A window across the middle appears in "
+                    f"both parts. Give coordinates in the screenshot as it is; they are mapped back for you.")
+        return f"The screenshot is {self.iw}x{self.ih} px."
 
     def to_layout(self, x: float, y: float) -> tuple[int, int]:
+        """Screenshot pixel -> absolute layout point."""
         if not (0 <= x < self.iw and 0 <= y < self.ih):
             raise ValueError(f"point {x},{y} is outside the {self.iw}x{self.ih} screenshot")
-        return round(self.x + (x + 0.5) / self.k), round(self.y + (y + 0.5) / self.k)
+        dx = 0.0
+        if self.split:
+            if y >= self.hh + self.GAP:
+                y, dx = y - self.hh - self.GAP, self.hw
+            elif y >= self.hh:
+                y = self.hh - 1  # on the divider: the bottom edge of the left half
+        return round(self.x + dx + (x + 0.5) / self.k), round(self.y + (y + 0.5) / self.k)
 
     def to_image(self, lx: float, ly: float) -> tuple[int, int]:
-        return round((lx - self.x) * self.k), round((ly - self.y) * self.k)
+        """Absolute layout point -> screenshot pixel."""
+        rx, ry = lx - self.x, ly - self.y
+        if self.split and rx >= self.hw:
+            return round((rx - self.hw) * self.k), round(self.hh + self.GAP + ry * self.k)
+        return round(rx * self.k), round(ry * self.k)
+
+    def boxes(self, lx: float, ly: float, lw: float, lh: float) -> list[list[int]]:
+        """A layout rectangle as screenshot rectangles [x, y, w, h], one per half it shows in (largest first)."""
+        rx, ry = lx - self.x, ly - self.y
+        parts = [(0.0, self.hw, 0)] + ([(self.hw, self.w, self.hh + self.GAP)] if self.split else [])
+        out = []
+        for x0, x1, oy in parts:
+            a, b = max(rx, x0), min(rx + lw, x1)
+            t, u = max(ry, 0), min(ry + lh, self.h)
+            if b > a and u > t:
+                out.append([round((a - x0) * self.k), round(oy + t * self.k), round((b - a) * self.k),
+                            round((u - t) * self.k)])
+        return sorted(out, key=lambda r: -r[2] * r[3])
 
     def shot(self) -> str:
-        """JPEG base64 of the monitor, our own bar blacked out."""
-        png = subprocess.run(["grim", "-o", self.name, "-s", f"{self.k * 1.0:.4f}", "-t", "png", "-"],
+        """JPEG base64 of the monitor as the model sees it, our own bar blacked out."""
+        png = subprocess.run(["grim", "-o", self.name, "-s", f"{self.k:.4f}", "-t", "png", "-"],
                              capture_output=True, check=True).stdout
-        im = Image.open(io.BytesIO(png)).convert("RGB")
-        if im.size != (self.iw, self.ih):
-            im = im.resize((self.iw, self.ih))
+        full = Image.open(io.BytesIO(png)).convert("RGB")
+        fw, fh = round(self.w * self.k), self.hh
+        if full.size != (fw, fh):
+            full = full.resize((fw, fh))
+        if self.split:
+            im = Image.new("RGB", (self.iw, self.ih), (230, 40, 40))
+            im.paste(full.crop((0, 0, self.iw, fh)), (0, 0))
+            im.paste(full.crop((fw - self.iw, 0, fw, fh)), (0, self.hh + self.GAP))
+        else:
+            im = full
         d = ImageDraw.Draw(im)
         for lyr in own_layers(self.name):
-            x, y = self.to_image(lyr["x"], lyr["y"])
-            d.rectangle([x, y, x + lyr["w"] * self.k, y + lyr["h"] * self.k], fill=(0, 0, 0))
+            for x, y, w, h in self.boxes(lyr["x"], lyr["y"], lyr["w"], lyr["h"]):
+                d.rectangle([x, y, x + w, y + h], fill=(0, 0, 0))
         buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=80)
+        im.save(buf, "JPEG", quality=82)
         return base64.b64encode(buf.getvalue()).decode()
 
     def windows(self) -> list[dict]:
@@ -76,10 +130,10 @@ class Screen:
         for c in hypr("clients"):
             if not c.get("mapped") or c.get("hidden"):
                 continue
-            x, y = self.to_image(*c["at"])
+            bx = self.boxes(*c["at"], *c["size"])
             out.append({
                 "id": c["address"], "app": c["class"], "title": c["title"][:90],
-                "box": [x, y, round(c["size"][0] * self.k), round(c["size"][1] * self.k)],
+                "box": bx[0] if bx else None, **({"box2": bx[1]} if len(bx) > 1 else {}),
                 "workspace": c["workspace"]["name"], "focused": c.get("focusHistoryID") == 0,
             })
         return out
