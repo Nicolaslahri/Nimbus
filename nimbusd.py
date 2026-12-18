@@ -1746,6 +1746,8 @@ _MISHEARD = [(r"clod|clawed?|claud|cloud|lord|clued|claw", "Claude"), (r"chat ?g
 
 
 def fix_names(t: str) -> str:
+    t = re.sub(r"\btel\b|\btel(?=-)", "tell", t, flags=re.I)
+    t = re.sub(r"(?<=[A-Za-z])-(?=[A-Za-z])", " ", t)  # "Tel-Claude", "Shift-Chrome"
     for wrong, right in _MISHEARD:
         t = re.sub(rf"\b(in|into|ask|tell|to|open|on|message|type in)\s+(?:the\s+)?(?:{wrong})\b", rf"\1 {right}", t, flags=re.I)
         if right != "Claude":
@@ -1769,8 +1771,14 @@ their computer most of the time and talks to Nimbus without saying its name. Som
 or on a call, sing along, or a video is playing.
 Is this sentence CLEARLY not meant for the assistant? That means: obviously talking to another person ("mom I'm \
 coming", "I'll be there by eight"), a reaction or filler ("haha no way", "okay okay"), song lyrics, or lines that sound \
-like a video, a stream or a call. Requests, commands and questions of any kind are meant for the assistant.
+like a video, a stream or a call. Requests, commands and questions of any kind are meant for the assistant, and so \
+are short answers or fragments said right after the assistant acted (a number, "the second one", "yes do it"). \
+When unsure, answer assistant: being ignored annoys the user much more than an occasional wrong guess.
 Answer with one word: other (clearly not for the assistant) or assistant."""
+
+
+class _NoBridge:
+    up = False
 
 
 class Intent:
@@ -1812,6 +1820,16 @@ class Intent:
         if m:
             rest = t[m.end():].strip()
             return bool(rest), rest, "wake word"
+        # Something Nimbus can do instantly ("workspace 1", "pause", "next song"): clearly a command.
+        try:
+            if fast_path(t, _NoBridge()):
+                return True, t, "instant command"
+        except Exception:  # noqa: BLE001
+            pass
+        # "..., ask Claude" / "... tell Claude": the words before it are meant for Claude.
+        m = re.match(r"^(.+?)[\s,.;:-]+(?:ask|tell|type (?:it )?in(?:to)?|send (?:it )?to)\s+(claude|chatgpt)\W*$", t, re.I)
+        if m and len(m.group(1).split()) >= 1:
+            return True, f"type in {m.group(2)}: {m.group(1).strip()}", "for " + m.group(2)
         # With music or a video playing, the mic hears singing and dialogue: only the wake word or a short, clear
         # command counts then (no follow-up window, no guessing).
         if any(p["status"] == "Playing" for p in mpris_players()):
@@ -1819,6 +1837,7 @@ class Intent:
                 return True, t, "command"
             if True:  # the model decides, warned that lyrics are likely
                 ok = self.ask(json.dumps({"sentence": t, "said_before": self.recent[:-1], "music_or_video_playing": True,
+                                          "seconds_since_nimbus_last_acted": round(since_task) if since_task < 1e8 else None,
                                           "note": "song lyrics and video dialogue are picked up too; only say "
                                                   "assistant when it sounds like the user giving an instruction or a "
                                                   "question to a computer assistant"}))
@@ -1902,6 +1921,9 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
         if os.path.isdir(notes):
             for f in os.listdir(notes):
                 z.write(os.path.join(notes, f), f"app-notes/{f}")
+        vl = os.path.join(os.path.dirname(LOG), "nimbus-voice.log")
+        if os.path.exists(vl):
+            z.writestr("voice.log", redact("\n".join(open(vl, errors="replace").read().splitlines()[-1500:])))
         qslog = cmd("sh", "-c", "qs -p " + os.path.join(here, "shell") + " log 2>&1 | tail -200")
         z.writestr("shell.log", redact(qslog))
         if screenshot:

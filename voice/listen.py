@@ -22,6 +22,18 @@ for pat in ("*/site-packages/nvidia/cublas/lib/libcublasLt.so.12", "*/site-packa
             pass
 
 out_lock = threading.Lock()
+VLOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "nimbus-voice.log")
+
+
+def vlog(msg):
+    """What the listener heard or threw away (for debug reports)."""
+    try:
+        if os.path.exists(VLOG) and os.path.getsize(VLOG) > 2_000_000:
+            os.replace(VLOG, VLOG + ".1")
+        with open(VLOG, "a") as f:
+            f.write(time.strftime("%m-%d %H:%M:%S ") + msg + "\n")
+    except OSError:
+        pass
 
 
 def say(**kw):
@@ -178,9 +190,14 @@ def auto_loop(gen):
             continue
         a = np.frombuffer(data, np.int16).astype(np.float32) / 32768
         rms = float(np.sqrt(np.mean(a * a))) if a.size else 0.0
-        loud = rms > max(floor * 3.2, 0.012)
+        loud = rms > max(floor * 2.8, 0.012)
+        # The floor follows the room: quickly down, and slowly up even while "loud", so steady background sound
+        # (music from speakers, a fan) stops counting as speech within a few seconds and a voice on top still does.
+        if rms < floor:
+            floor = floor * 0.9 + rms * 0.1
+        else:
+            floor = floor * (0.9985 if loud else 0.995) + rms * (0.0015 if loud else 0.005)
         if not talking:
-            floor = floor * 0.995 + rms * 0.005 if not loud else floor
             pre.append(data)
             pre = pre[-15:]
             voiced = voiced + 1 if loud else 0
@@ -192,13 +209,14 @@ def auto_loop(gen):
             seg.extend(data)
             say(level=round(min(1.0, rms * 6), 3))
             quiet = quiet + 1 if not loud else 0
-            if quiet >= 55 or len(seg) > RATE * 2 * 25:  # 1.1 s of quiet (people pause mid-sentence), or 25 s
+            if quiet >= 55 or len(seg) > RATE * 2 * 12:  # 1.1 s of quiet (people pause mid-sentence), or 12 s
                 talking = False
                 say(speaking=False, level=0)
                 audio = np.frombuffer(bytes(seg), np.int16).astype(np.float32) / 32768
                 pre, seg, voiced = [], bytearray(), 0
                 secs = audio.size / RATE
                 if secs < 0.5:
+                    vlog(f"dropped: too short ({secs:.2f} s)")
                     continue
                 threading.Thread(target=hear, args=(audio, secs), daemon=True).start()
     proc.terminate()
@@ -208,7 +226,9 @@ def hear(audio, secs):
     with model_lock:
         t = text_of(audio, final=True)
     if t.strip().lower() in JUNK:
+        vlog(f"dropped: {t!r} ({secs:.1f} s) looks like noise")
         return
+    vlog(f"heard {secs:.1f} s: {t!r}")
     say(heard=t, secs=round(secs, 1))
 
 
