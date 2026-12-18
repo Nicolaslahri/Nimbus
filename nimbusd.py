@@ -838,11 +838,24 @@ learned before comes back as "what_you_know_about_the_user": follow it.
 - To draw a picture in an app or site: open it, pick the brush/colour, then plan the whole picture on the canvas and send it as many strokes (outline first, then details, then fills with the bucket tool), several dozen strokes per turn, then look and add more. Keep every point inside the canvas."""
 
 
-def _die_with_parent() -> None:
-    """Linux: the Claude process ends when Nimbus does, instead of lingering after a crash or restart."""
+_CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
+
+
+def _end_children(*_a) -> None:
+    for c in _CHILDREN:
+        try:
+            c.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+    if _a:  # called as a signal handler
+        os._exit(0)
+
+
+import atexit, signal  # noqa: E401,E402
+atexit.register(_end_children)
+for _sig in (signal.SIGTERM, signal.SIGHUP):
     try:
-        import ctypes
-        ctypes.CDLL("libc.so.6").prctl(1, 15)  # PR_SET_PDEATHSIG, SIGTERM
+        signal.signal(_sig, _end_children)
     except Exception:  # noqa: BLE001
         pass
 
@@ -915,8 +928,8 @@ class Brain:
              "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             cwd=os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
-            env={**os.environ, "MAX_THINKING_TOKENS": "0"},  # answer straight away, no extended thinking
-            preexec_fn=_die_with_parent)
+            env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
+        _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
         self.lines: queue.Queue = queue.Queue()
         self.ready = threading.Event()  # set once the warm-up turn is done (or there is none)
         threading.Thread(target=self._read, daemon=True).start()

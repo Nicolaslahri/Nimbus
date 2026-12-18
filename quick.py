@@ -1292,7 +1292,7 @@ def _kill(m):
     return {"do": "window", "what": "kill", "target": m.group(1)}
 
 
-@rule(r"^(?:quit|close|exit)\s+(?!this\b|the window\b|tab\b|the tab\b|it\b|window\b)(?:the\s+)?(.+?)(?:\s+app)?$")
+@rule(r"^(?:quit|close[ds]?|exit)\s+(?!this\b|the window\b|tab\b|the tab\b|it\b|window\b)(?:the\s+)?(.+?)(?:\s+app)?$")
 def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
