@@ -41,7 +41,8 @@ HOME = os.path.expanduser("~")
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
 LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
 DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
-FLY = 0.22  # the pointer's flight in the bar before input lands
+FLY = 0.22
+TURN_TIMEOUT = 40  # seconds one Claude turn may take before it counts as stuck  # the pointer's flight in the bar before input lands
 
 _out = threading.Lock()
 
@@ -375,6 +376,61 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False) -> tuple[str, li
     return None
 
 
+# ================================================================ what this desktop has (for the model)
+
+# Tools worth knowing about, by job. Claude knows how to use each; it only needs to know which exist here.
+TOOLS = {
+    "wallpaper": ["caelestia", "swww", "hyprpaper", "swaybg", "feh", "nitrogen", "plasma-apply-wallpaperimage",
+                  "gsettings", "xfconf-query", "waypaper", "variety"],
+    "windows/workspaces": ["hyprctl", "swaymsg", "niri", "wmctrl", "xdotool", "kdotool", "qdbus", "qdbus6", "gdbus"],
+    "audio": ["wpctl", "pactl", "pamixer", "amixer", "playerctl"],
+    "screen/display": ["brightnessctl", "wlr-randr", "kscreen-doctor", "xrandr", "gammastep", "hyprsunset"],
+    "network/bluetooth": ["nmcli", "bluetoothctl", "rfkill"],
+    "notifications/clipboard": ["notify-send", "wl-copy", "wl-paste", "xclip"],
+    "packages": ["pacman", "paru", "yay", "apt", "dnf", "zypper", "flatpak", "snap", "winget"],
+    "power": ["systemctl", "loginctl", "powerprofilesctl"],
+}
+
+
+def os_name() -> str:
+    try:
+        for line in open("/etc/os-release"):
+            if line.startswith("PRETTY_NAME="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return sys.platform
+
+
+def desktop_notes() -> list[str]:
+    """What this machine is, for the model: OS, desktop, and which command-line tools exist (any setup)."""
+    import platform
+    import shutil
+    notes = []
+    if sys.platform.startswith("win"):
+        notes.append(f"OS: Windows {platform.release()}. \"run\" uses PowerShell.")
+    else:
+        de = os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("DESKTOP_SESSION") or "unknown"
+        session = os.environ.get("XDG_SESSION_TYPE", "")
+        notes.append(f"OS: {os_name()}; desktop: {de} ({session}); \"run\" uses bash.")
+    found = {job: [t for t in tools if shutil.which(t)] for job, tools in TOOLS.items()}
+    for job, have in found.items():
+        if have:
+            notes.append(f"{job}: " + ", ".join(have))
+    if "caelestia" in found.get("wallpaper", []):
+        notes.append("Caelestia shell: `caelestia wallpaper -f FILE` (colours follow), `caelestia wallpaper -r DIR`, "
+                     "`caelestia scheme list`/`caelestia scheme set -n NAME`.")
+    pics = [d for d in ("Pictures/Wallpapers", "Pictures/wallpapers", "Wallpapers", "Pictures")
+            if os.path.isdir(os.path.join(HOME, d))]
+    if pics:
+        notes.append(f"Wallpapers probably in ~/{pics[0]}.")
+    notes.append("Check with a command (--help, ls, which) before relying on something you are unsure of.")
+    return notes
+
+
+DESKTOP_NOTES = desktop_notes()
+
+
 # ================================================================ app notes: what Nimbus learned per app
 
 NOTES_DIR = os.path.join(os.path.dirname(CONFIG), "app-notes")
@@ -426,6 +482,8 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"type","text":"..."}}   {{"do":"key","keys":"ctrl+l"}}   {{"do":"scroll","x":X,"y":Y,"notches":5}}
   {{"do":"drag","x":X,"y":Y,"x2":X2,"y2":Y2,"label":"..."}}
   {{"do":"stroke","points":[[x,y],[x,y],...],"label":"helmet outline"}}   hold the mouse button down along a path: draw in paint apps or sites, sign, sketch. Use many points for curves; send many strokes in one turn
+  {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
+fastest way for files, system settings and anything with a command line (see "desktop_notes")
   {{"do":"open","target":"downloads"}}  an app name, folder or URL   {{"do":"focus","window":"0x56..."}}
   {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
 controls media players directly (YouTube in the browser, Spotify...) without clicking
@@ -535,6 +593,14 @@ class Brain:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             cwd=os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
             env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
+        self.lines: queue.Queue = queue.Queue()
+        self.ready = threading.Event()  # set once the warm-up turn is done (or there is none)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        for line in self.p.stdout:
+            self.lines.put(line)
+        self.lines.put(None)  # the process ended
 
     def alive(self) -> bool:
         return self.p.poll() is None
@@ -555,7 +621,15 @@ class Brain:
         self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n")
         self.p.stdin.flush()
         stream = ActionStream()
-        for line in self.p.stdout:
+        deadline = time.time() + TURN_TIMEOUT
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0.1, deadline - time.time()))
+            except queue.Empty:
+                self.close()
+                raise TimeoutError(f"Claude did not answer in {TURN_TIMEOUT} s; try again") from None
+            if line is None:
+                break
             try:
                 o = json.loads(line)
             except ValueError:
@@ -596,13 +670,14 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "draw": "draw", "clear_drawing": "ink_eraser"}
+         "note": "edit_note", "run": "terminal", "draw": "draw", "clear_drawing": "ink_eraser"}
 
 
 class Task:
     def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False) -> None:
         self.d, self.text, self.dry = d, text, dry
         self.ask_deletes = ask_deletes  # the user's choice; off by default: they asked not to be asked
+        self.said = ""  # the last thing said to the user (kept for follow-ups)
         self.screen = d.screen
         self.hands = Hands(dry)
         self.stopped = False
@@ -679,6 +754,8 @@ class Task:
             return "Clear drawing"
         if do == "note":
             return "Remember for next time"
+        if do == "run":
+            return "Run " + str(a.get("cmd", ""))[:60]
         if do == "close_window":
             return "Close window"
         simple = {"wait": "Wait", "web_back": "Back", "web_tab": "Switch tab", "focus": "Switch to"}
@@ -756,6 +833,13 @@ class Task:
                 time.sleep(0.06)
                 h.button(False)
             return "ok"
+        if do == "run":
+            cmd = str(a.get("cmd", "")).strip()
+            shell = ["powershell", "-NoProfile", "-Command", cmd] if sys.platform.startswith("win") else ["bash", "-lc", cmd]
+            p = subprocess.run(shell, capture_output=True, text=True, timeout=20,
+                               cwd=HOME, stdin=subprocess.DEVNULL)
+            out = (p.stdout + ("\n[stderr] " + p.stderr if p.stderr.strip() else "")).strip()
+            return f"exit {p.returncode}: {out[:1500] or '(no output)'}"
         if do == "wheel":  # scroll the window the user is working in, not whatever is under the mouse
             w = self.scroll_target()
             if w:
@@ -1011,6 +1095,7 @@ class Task:
         if fp:
             say, actions = fp
             emit("say", say)
+            self.said = say
             res = self.run_actions(actions, self.windows())
             if self.stopped:
                 emit("exit", {"ok": False, "error": self.why})
@@ -1050,6 +1135,13 @@ class Task:
                         "(an overlay only you made: remove it with clear_drawing, never by clicking)"]
                 if turn == 0:
                     note["task"] = text
+                    recent = [h for h in self.d.history if time.time() - h["at"] < 900][-6:]
+                    if recent:
+                        note["recent_conversation"] = [
+                            {"user": h["request"], "you": h["said"], "result": h["result"]} for h in recent] + [
+                            "(The task may continue one of these: \"then the wallpapers\", \"the second one\", \"do it again\".)"]
+                    if DESKTOP_NOTES:
+                        note["desktop_notes"] = DESKTOP_NOTES
                     if self.dry:
                         note["mode"] = "dry run: nothing really happens; plan as if each action worked, then finish"
                 else:
@@ -1076,6 +1168,7 @@ class Task:
                     break
                 if reply.get("say"):
                     emit("say", reply["say"])
+                    self.said = reply["say"]
                 failed = any("FAILED" in r or "said no" in r for r in results)
                 # Clicks, typing and drags can silently miss: take one more look before calling it done.
                 unsure = any(r.split(": ", 1)[0].startswith(("Click", "Double-click", "Right-click", "Type", "Drag", "Press"))
@@ -1189,6 +1282,7 @@ class Daemon:
         self.model = self.cfg["model"]
         self.intent = Intent(self.cfg)
         self.last_task_end = 0.0
+        self.history: list[dict] = []  # recent requests and what came of them, so follow-ups make sense
         self.overlay_until = 0.0  # Nimbus's own drawings stay on screen until then
         self.overlay: list[str] = []
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
@@ -1201,6 +1295,7 @@ class Daemon:
                 b.ask([{"type": "text", "text": '{"warmup": true, "task": "nothing yet: answer {\\"see\\":\\"ready\\",\\"actions\\":[],\\"done\\":true}"}'}])
             except Exception:  # noqa: BLE001
                 pass
+            b.ready.set()
             with self.spare_lock:
                 old, self.spare = self.spare, b
             if old:
@@ -1236,6 +1331,8 @@ class Daemon:
             try:
                 t.go(model)
             finally:
+                self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
+                                                 "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
                 t.hands.release()
                 self.last_task_end = time.time()
@@ -1260,7 +1357,7 @@ class Daemon:
             windows = []
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
         yes, request, how = self.intent.check(text, windows, since)
-        emit("heard", {"text": text, "addressed": yes and not running, "request": request,
+        emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
     def loop(self) -> None:

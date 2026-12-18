@@ -215,6 +215,7 @@ ShellRoot {
     }
     Timer { id: restartClient; interval: 1500; onTriggered: client.running = true }
     property bool bridgeUp: false
+    property string queued: ""   // said while a task ran: runs as soon as that task has stopped
     Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard")) root.status = "" }
 
     function finishRun(st) {
@@ -223,6 +224,7 @@ ShellRoot {
             root.confirm = null
             pointerHide.restart()
             root.status = st
+            if (root.queued !== "") { const q = root.queued; root.queued = ""; Qt.callLater(() => root.send(q)) }
             for (let i = 0; i < steps.count; i++)
                 if (steps.get(i).st === "running" || steps.get(i).st === "queued") steps.setProperty(i, "st", d_ok(i))
         }
@@ -295,7 +297,8 @@ ShellRoot {
             }
             pointerHide.restart()
         } else if (o.ev === "heard") {
-            if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
+            if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
+            else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.restart() }
         } else if (o.ev === "draw") {
             if (d.clear) drawings.clear()
