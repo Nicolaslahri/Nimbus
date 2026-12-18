@@ -19,6 +19,7 @@ Item {
     property var models: [["claude-sonnet-5-5", "", "Sonnet 5.5"], ["claude-opus-5-5", "", "Opus 5.5"], ["claude-haiku-5-5", "", "Haiku 5.5"]]
     property bool expanded: false
     property bool showSettings: false
+    property string connectMsg: ""
 
     // ---- live state
     property bool busy: false
@@ -176,6 +177,11 @@ Item {
         } else if (o.ev === "debug") {
             root.expanded = true
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
+        } else if (o.ev === "connected") {
+            root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+            if (d.ok) srvInput.text = ""
+        } else if (o.ev === "models") {
+            if (d.models && d.models.length) root.models = d.models
         } else if (o.ev === "ready") {
             if (d && d.models && d.models.length) root.models = d.models
         } else if (o.ev === "confirm") {
@@ -550,6 +556,36 @@ Item {
                     onClicked: { root.alwaysOn = !root.alwaysOn; root.toVoice(root.alwaysOn ? "auto on" : "auto off"); root.saveSettings() } }
                 Pill { label: "Ask before deleting"; active: root.askDeletes
                     onClicked: { root.askDeletes = !root.askDeletes; root.saveSettings() } }
+            }
+            RowLayout {
+                spacing: 8
+                Text { text: "Server"; Layout.preferredWidth: 90; font.family: root.sans; font.pixelSize: 13; color: root.dim }
+                Rectangle {
+                    Layout.fillWidth: true; implicitHeight: 30; radius: 10
+                    color: Qt.rgba(1, 1, 1, 0.06); border.width: 1
+                    border.color: srvInput.activeFocus ? Qt.alpha(root.cyan, 0.6) : root.hairline
+                    TextInput {
+                        id: srvInput
+                        anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
+                        verticalAlignment: TextInput.AlignVCenter; clip: true
+                        font.family: root.sans; font.pixelSize: 13; color: root.ink; selectionColor: root.cyan
+                        onAccepted: srvAdd.clicked()
+                    }
+                    Text {
+                        anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
+                        visible: srvInput.text === "" && !srvInput.activeFocus
+                        text: "Home server or model server address (then its key, if it has one)"
+                        font.family: root.sans; font.pixelSize: 12; color: root.dim
+                    }
+                }
+                Pill {
+                    id: srvAdd; label: "Add"; primary: true
+                    onClicked: if (srvInput.text.trim() !== "") { root.connectMsg = "Checking…"; root.toClient({ cmd: "connect", text: srvInput.text }) }
+                }
+            }
+            Text {
+                visible: root.connectMsg !== ""; Layout.leftMargin: 98
+                text: root.connectMsg; font.family: root.sans; font.pixelSize: 12; color: root.dim
             }
             RowLayout {
                 spacing: 8

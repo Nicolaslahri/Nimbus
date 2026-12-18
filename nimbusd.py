@@ -1137,7 +1137,7 @@ class ApiBrain:
 
     def __init__(self, prov: dict, screen: Screen | None, system: str | None = None) -> None:
         self.model, self.prov = prov["id"], prov
-        self.key = ""
+        self.key = prov.get("key", "")
         if prov.get("key_file"):
             try:
                 self.key = open(_key_path(prov["key_file"]), encoding="utf-8").read().strip()
@@ -1222,6 +1222,14 @@ class ApiBrain:
                         for a in stream.feed(piece):
                             on_action(a)
         except OSError as e:
+            # A server that refuses images (400/415/422 on a turn with a screenshot): this model cannot see. Remember
+            # that and answer from text, instead of failing every task.
+            code = getattr(e, "code", 0)
+            if code in (400, 415, 422) and self.prov.get("vision", True) and \
+                    any(c.get("type") == "image_url" for c in (self.messages[-1].get("content") or []) if isinstance(c, dict)):
+                self.prov["vision"] = False
+                self.messages.pop()
+                return self._ask(content, on_action)
             raise RuntimeError(f"{self.prov.get('name', self.model)}: {e}") from None
         self.messages.append({"role": "assistant", "content": text})
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
@@ -1230,6 +1238,218 @@ class ApiBrain:
             return json.loads(m.group(0)) if m else None
         except ValueError:
             return None
+
+
+class CliBrain:
+    """A subscription used through its vendor's own command-line agent, the way Brain uses Claude Code: whoever is
+    signed in to MiniMax Code (`mcode login`) or Codex (`codex login`, a ChatGPT plan) pays nothing extra.
+    These tools take one prompt per run (no stdin session like Claude's), so every turn starts the tool once with the
+    system prompt, the conversation so far and the screenshot as a file; the reply's actions are handed over when
+    the answer is complete."""
+
+    TOOLS = {
+        "mcode": {"name": "MiniMax (your plan)", "login": "mcode login --region global",
+                  "site": "https://code.minimax.io"},
+        "codex": {"name": "ChatGPT (your plan)", "login": "codex login", "site": "https://developers.openai.com/codex/cli"},
+    }
+
+    def __init__(self, tool: str, screen: Screen | None, system: str | None = None) -> None:
+        import shutil
+        self.tool, self.model = tool, f"cli:{tool}"
+        self.exe = shutil.which(tool) or tool
+        self.system = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+        self.history: list[tuple[str, str]] = []  # (user text, assistant reply) per earlier turn
+        self.ready = threading.Event()
+        self.ready.set()
+        self.closed = False
+        self.proc: subprocess.Popen | None = None
+
+    def alive(self) -> bool:
+        return not self.closed
+
+    def close(self) -> None:
+        self.closed = True
+        p = self.proc
+        if p and p.poll() is None:
+            p.kill()
+
+    def _argv(self, files: list[str]) -> list[str]:
+        if self.tool == "mcode":  # lightweight: no workspace tools or project context, just the model
+            a = [self.exe, "exec", "--mode", "lightweight", "--output-format", "json", "--input", "-"]
+            for f in files:
+                a += ["--file", f]
+            return a
+        a = [self.exe, "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only"]
+        for f in files:
+            a += ["-i", f]
+        return a + ["-"]  # the prompt from stdin
+
+    @staticmethod
+    def _answer_text(out: str, tool: str) -> str:
+        """The final answer from the tool's JSON output (one object, or JSON lines of events)."""
+        texts: list[str] = []
+
+        def walk(o, key=""):
+            if isinstance(o, dict):
+                if tool == "codex" and o.get("type") == "agent_message" and isinstance(o.get("text"), str):
+                    texts.append(o["text"])
+                for k, v in o.items():
+                    if isinstance(v, str) and k in ("result", "final", "output", "answer", "text", "content", "message"):
+                        texts.append(v)
+                    else:
+                        walk(v, k)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v, key)
+        for line in out.splitlines() or [out]:
+            try:
+                walk(json.loads(line))
+            except ValueError:
+                continue
+        # the last text that holds a JSON object is the plan; else the last text; else the raw output
+        for t in reversed(texts):
+            if "{" in t:
+                return t
+        return texts[-1] if texts else out
+
+    def ask(self, content: list, on_action=None) -> dict:
+        import tempfile
+        files, texts = [], []
+        tmp = tempfile.mkdtemp(prefix="nimbus-")
+        try:
+            for c in content:
+                if c.get("type") == "image":
+                    f = os.path.join(tmp, f"screen{len(files)}.jpg")
+                    with open(f, "wb") as fh:
+                        fh.write(base64.b64decode(c["source"]["data"]))
+                    files.append(f)
+                else:
+                    texts.append(c.get("text", ""))
+            user = "\n".join(texts)
+            past = "".join(f"\n\n[user]\n{u}\n\n[you]\n{a}" for u, a in self.history[-6:])
+            prompt = (f"{self.system}\n\n# Conversation so far{past or ' (none)'}\n\n# Now\n{user}\n\n"
+                      "Reply with the JSON object only.")
+            if files:
+                prompt += " The attached image is the current screenshot."
+            stdin = json.dumps({"prompt": prompt}) if self.tool == "mcode" else prompt
+            argv = self._argv(files)
+            if self.tool == "mcode":
+                argv += ["--input-format", "json"]
+            self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         text=True, encoding="utf-8", cwd=tmp,
+                                         creationflags=0x08000000 if WIN else 0)
+            try:
+                out, err = self.proc.communicate(stdin, timeout=TURN_TIMEOUT * 2)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                raise TimeoutError(f"{self.TOOLS[self.tool]['name']} did not answer in {TURN_TIMEOUT * 2} s")
+            if self.closed:
+                raise RuntimeError("stopped")
+            if self.proc.returncode != 0 and not out.strip():
+                hint = err.strip().splitlines()[-1][:200] if err.strip() else f"exit code {self.proc.returncode}"
+                if re.search(r"login|auth|sign.?in|credential|401|unauthor", err, re.I) or self.proc.returncode == 3:
+                    hint = f"not signed in: run  {self.TOOLS[self.tool]['login']}  once in a terminal"
+                raise RuntimeError(f"{self.TOOLS[self.tool]['name']}: {hint}")
+        finally:
+            shutil_rm = __import__("shutil").rmtree
+            shutil_rm(tmp, ignore_errors=True)
+        text = re.sub(r"<think>.*?</think>", "", self._answer_text(out, self.tool), flags=re.S)
+        m = re.search(r"\{.*\}", text, re.S)
+        try:
+            r = json.loads(m.group(0)) if m else None
+        except ValueError:
+            r = None
+        if not isinstance(r, dict):
+            raise ValueError(f"{self.TOOLS[self.tool]['name']} did not answer with an action plan, try again")
+        self.history.append((user, json.dumps(r, ensure_ascii=False)))
+        if on_action:
+            for a in r.get("actions") or []:
+                on_action(a)
+        return r
+
+
+# ---------------------------------------------------------------- local and home-server models
+# Ollama and LM Studio on this PC are found by themselves; other servers (a home server, OpenRouter, a vLLM box...)
+# are added once in settings ("connect" below) and kept in the config's "servers" list.
+LOCAL_SERVERS = [("Ollama", "http://127.0.0.1:11434/v1"), ("LM Studio", "http://127.0.0.1:1234/v1")]
+VISION = re.compile(r"vl\b|vl[-:]|vision|llava|gemma-?3|minicpm-?v|pixtral|moondream|qwen2\.5-?vl|qwen3-?vl|"
+                    r"internvl|mistral-small-3|llama-?4|gpt-4o|gpt-4\.1|gpt-5|claude|gemini|bonsai", re.I)
+_found: dict = {"t": 0.0, "list": []}
+
+
+def _server_models(url: str, key: str = "", timeout: float = 0.6) -> list[str]:
+    import urllib.request
+    req = urllib.request.Request(url.rstrip("/") + "/models",
+                                 headers={"Authorization": f"Bearer {key}"} if key else {})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        d = json.load(r)
+    return [m["id"] for m in d.get("data", []) if isinstance(m, dict) and m.get("id")]
+
+
+def normalize_server(url: str) -> list[str]:
+    """Candidate API bases for what the user typed: '192.168.0.62:8090' -> http://192.168.0.62:8090/v1, ..."""
+    url = url.strip().rstrip("/")
+    if not re.match(r"^https?://", url):
+        url = "http://" + url
+    return [url] if re.search(r"/v\d+$", url) else [url + "/v1", url]
+
+
+def found_providers(cfg: dict, fresh: bool = False) -> list:
+    """Models on local servers and the user's added servers, checked at most once a minute."""
+    if not fresh and time.time() - _found["t"] < 60:
+        return _found["list"]
+    out = []
+    for label, base, key in ([(n, u, "") for n, u in LOCAL_SERVERS]
+                             + [(s.get("name") or re.sub(r"^https?://", "", s["url"]).split("/")[0], s["url"], s.get("key", ""))
+                                for s in cfg.get("servers", [])]):
+        try:
+            models = _server_models(base, key, 0.6 if "127.0.0.1" in base else 2.5)
+        except Exception:  # noqa: BLE001  (not running / unreachable)
+            continue
+        models.sort(key=lambda m: not VISION.search(m))  # likely vision models first
+        for m in models[:20]:
+            out.append({"id": f"srv:{base}#{m}", "name": f"{m} · {label}", "icon": "dns", "url": base, "model": m,
+                        "vision": True, "key": key})  # turned off by itself if the server refuses images
+    _found.update(t=time.time(), list=out)
+    return out
+
+
+def connect(cfg: dict, text: str) -> dict:
+    """What the user pasted in settings: a server address, optionally followed by its API key. Checked before saved."""
+    parts = text.strip().split()
+    if not parts:
+        return {"ok": False, "error": "Paste a server address, like 192.168.0.62:8090"}
+    url, key = parts[0], (parts[1] if len(parts) > 1 else "")
+    last = ""
+    for base in normalize_server(url):
+        try:
+            models = _server_models(base, key, 5)
+        except Exception as e:  # noqa: BLE001
+            last = str(e)
+            continue
+        servers = [s for s in cfg.get("servers", []) if s.get("url") != base] + [{"url": base, **({"key": key} if key else {})}]
+        save_config_value("servers", servers)
+        cfg["servers"] = servers
+        found_providers(cfg, fresh=True)
+        return {"ok": True, "url": base, "models": len(models)}
+    return {"ok": False, "error": f"No model server answered at {url} ({last[:120]})"}
+
+
+def save_config_value(key: str, value) -> None:
+    """Change one key of the user's config.json (a .bak of the previous file is kept)."""
+    try:
+        cur = json.load(open(CONFIG, encoding="utf-8"))
+    except (OSError, ValueError):
+        cur = {}
+    if os.path.exists(CONFIG):
+        import shutil
+        shutil.copy2(CONFIG, CONFIG + ".bak")
+    cur[key] = value
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    with open(CONFIG, "w", encoding="utf-8") as f:
+        json.dump(cur, f, indent=2)
+    if not WIN:
+        os.chmod(CONFIG, 0o600)  # server keys live here
 
 
 CLAUDE_MODELS = [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"],
@@ -1260,19 +1480,24 @@ def providers(cfg: dict) -> list:
         else:
             continue
         out.append(p)
-    return out
+    return out + found_providers(cfg)
 
 
 def model_list(cfg: dict) -> list:
     """[id, icon, name] for the bar: Claude (through the claude CLI) plus every configured provider."""
     import shutil
     out = CLAUDE_MODELS[:] if shutil.which("claude") else []
+    for tool, t in CliBrain.TOOLS.items():  # MiniMax Code / Codex, when installed: the user's own plan
+        if shutil.which(tool):
+            out.append([f"cli:{tool}", "account_circle", t["name"]])
     for p in providers(cfg):
         out.append([p["id"], p.get("icon", "dns"), p.get("name", p["id"])])
     return out
 
 
 def make_brain(cfg: dict, model: str, screen: Screen | None, system: str | None = None):
+    if model.startswith("cli:"):
+        return CliBrain(model[4:], screen, system)
     prov = next((p for p in providers(cfg) if p["id"] == model), None)
     if prov:
         return ApiBrain(prov, screen, system)
@@ -2618,6 +2843,12 @@ class Daemon:
             elif cmd == "model":
                 self.model = o.get("model") or self.model
                 self.warm(self.model)
+            elif cmd == "connect":  # settings: a server address (and key) to add
+                def go(o=o):
+                    r = connect(self.cfg, str(o.get("text", "")))
+                    emit("connected", r)
+                    emit("models", {"models": model_list(self.cfg), "model": self.model})
+                threading.Thread(target=go, daemon=True).start()
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg)})
             elif cmd == "quit":

@@ -29,6 +29,7 @@ ShellRoot {
     property bool askDeletes: false
     // Where the orb sits (its centre, in screen points), set by dragging it; -1 = bottom middle. In the top half of
     // the screen the bar hangs from the top and opens downward.
+    property string connectMsg: ""   // result of "Connect a server" in settings
     property real orbCX: -1
     property real orbCY: -1
     property bool dragGhost: false   // while the orb is dragged, a copy follows the cursor; the bar moves on release
@@ -347,6 +348,11 @@ ShellRoot {
             root.expanded = true
             root.sayText = o.data.error ? "Debug report failed: " + o.data.error
                                       : "Debug report saved: " + o.data.path
+        } else if (o.ev === "connected") {
+            root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+            if (d.ok) srvInput.text = ""
+        } else if (o.ev === "models") {
+            if (d.models && d.models.length) root.models = d.models
         } else if (o.ev === "ready" || o.ev === "bridge") {
             if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) root.models = o.data.models }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
@@ -1090,6 +1096,40 @@ ShellRoot {
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.dockPos = parent.modelData[0]; saveSettings() } }
                         }
                     }
+                }
+                // a model server: home server, Ollama/LM Studio on another PC, OpenRouter... (address, then key if any)
+                Text { text: "Connect a server"; Layout.fillWidth: true; font.family: root.sans; font.pixelSize: 13; color: root.ink }
+                RowLayout {
+                    Layout.fillWidth: true; Layout.topMargin: -4; spacing: 6
+                    Rectangle {
+                        Layout.fillWidth: true; implicitHeight: 30; radius: 10
+                        color: Qt.rgba(1, 1, 1, 0.06); border.width: 1
+                        border.color: srvInput.activeFocus ? Qt.alpha(root.cyan, 0.6) : root.hairline
+                        TextInput {
+                            id: srvInput
+                            anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
+                            verticalAlignment: TextInput.AlignVCenter; clip: true
+                            font.family: root.sans; font.pixelSize: 12; color: root.ink
+                            selectionColor: root.cyan
+                            onAccepted: srvGo.go()
+                        }
+                        Text {
+                            anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
+                            visible: srvInput.text === "" && !srvInput.activeFocus
+                            text: "192.168.0.62:8090  (key)"; font.family: root.sans; font.pixelSize: 12; color: root.dim
+                        }
+                    }
+                    Rectangle {
+                        id: srvGo
+                        function go() { if (srvInput.text.trim() !== "") { root.connectMsg = "Checking…"; client.write(JSON.stringify({ cmd: "connect", text: srvInput.text }) + "\n") } }
+                        implicitWidth: 56; implicitHeight: 30; radius: 10; color: root.cyan
+                        Text { anchors.centerIn: parent; text: "Add"; font.family: root.sans; font.pixelSize: 12; font.weight: Font.DemiBold; color: "#06212b" }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: srvGo.go() }
+                    }
+                }
+                Text {
+                    visible: root.connectMsg !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: root.connectMsg; font.family: root.sans; font.pixelSize: 11; color: root.dim
                 }
                 Rectangle {
                     Layout.fillWidth: true; implicitHeight: 34; radius: 10
