@@ -16,10 +16,11 @@
 .PARAMETER NoClaude   Do not install Claude Code (use another model, or install it yourself).
 .PARAMETER Launch     Start Nimbus when done (the one-click installers pass this).
 .PARAMETER DryRun     Print what would be done and change nothing.
+.PARAMETER NoPause    On failure, exit at once instead of waiting for Enter (the setup shows its own message).
 #>
 [CmdletBinding()]
 param([switch]$NoVoice, [switch]$Cuda, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
-      [switch]$Elevated, [switch]$DryRun)
+      [switch]$Elevated, [switch]$DryRun, [switch]$NoPause)
 # Switches can also come from the environment (the setup passes none): NIMBUS_NO_VOICE, NIMBUS_NO_CLAUDE, NIMBUS_NO_LAUNCH.
 if ($env:NIMBUS_NO_VOICE) { $NoVoice = $true }
 if ($env:NIMBUS_NO_CLAUDE) { $NoClaude = $true }
@@ -32,6 +33,29 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent $Here
 $Data = Join-Path $env:LOCALAPPDATA 'nimbus'
 $Venv = if ($env:NIMBUS_VENV) { $env:NIMBUS_VENV } else { Join-Path $Data 'venv' }
+
+# Everything this run prints also goes to install.log, and a failure says what went wrong instead of the window
+# just closing.
+New-Item -ItemType Directory -Force -Path $Data | Out-Null
+$Log = Join-Path $Data 'install.log'
+try { Start-Transcript -Path $Log -Force | Out-Null } catch { }
+trap {
+    Write-Host ''
+    Write-Host "!!  Setting up Nimbus failed: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "    The full log is in $Log" -ForegroundColor Red
+    try { Stop-Transcript | Out-Null } catch { }
+    if (-not $NoPause -and -not $env:CI) { Read-Host 'Press Enter to close' | Out-Null }
+    exit 1
+}
+
+# A running Nimbus keeps its Python files open, and Windows then refuses to replace them: stop it first.
+$running = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.ExecutablePath -and ($_.ExecutablePath -like "$Data\*") -or ($_.CommandLine -and $_.CommandLine -like "*$Repo*" -and $_.ProcessId -ne $PID -and $_.Name -like 'python*') }
+if ($running -and -not $DryRun) {
+    Write-Host "==> Stopping the running Nimbus so its files can be updated" -ForegroundColor Cyan
+    $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
+}
 
 function Say($m)  { Write-Host "==> $m" -ForegroundColor Cyan }
 function Warn($m) { Write-Host "!!  $m" -ForegroundColor Yellow }
@@ -135,19 +159,35 @@ if ($Elevated) {
     # A scheduled task with the highest run level starts elevated at sign-in without a UAC prompt each time.
     # Creating it needs admin once: run that one command elevated.
     Say 'Registering Nimbus to start with administrator rights at sign-in (Windows asks for permission once)'
-    Do-It 'register elevated scheduled task' {
-        $cmd = "Register-ScheduledTask -TaskName 'Nimbus' -Force " +
-               "-Action (New-ScheduledTaskAction -Execute '$Pyw' -Argument '$($BarArgs.Replace("'", "''"))' -WorkingDirectory '$Repo') " +
-               "-Trigger (New-ScheduledTaskTrigger -AtLogOn -User '$env:USERDOMAIN\$env:USERNAME') " +
-               "-Principal (New-ScheduledTaskPrincipal -UserId '$env:USERDOMAIN\$env:USERNAME' -RunLevel Highest -LogonType Interactive) " +
-               "-Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)"
+    if ($DryRun) { Write-Host '    would run: register elevated scheduled task' } else {
+        $taskScript = @"
+`$ErrorActionPreference = 'Stop'
+try {
+    Register-ScheduledTask -TaskName 'Nimbus' -Force ``
+        -Action (New-ScheduledTaskAction -Execute '$Pyw' -Argument '$($BarArgs.Replace("'", "''"))' -WorkingDirectory '$Repo') ``
+        -Trigger (New-ScheduledTaskTrigger -AtLogOn -User '$env:USERDOMAIN\$env:USERNAME') ``
+        -Principal (New-ScheduledTaskPrincipal -UserId '$env:USERDOMAIN\$env:USERNAME' -RunLevel Highest -LogonType Interactive) ``
+        -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null
+    exit 0
+} catch {
+    `$_ | Out-String | Set-Content -Path '$(Join-Path $Data 'elevated-task-error.txt')'
+    exit 1
+}
+"@
         # Through a script file: Start-Process does not escape quotes inside -Command arguments.
         $tmpPs = Join-Path $env:TEMP 'nimbus-elevated-task.ps1'
-        Set-Content -Path $tmpPs -Value $cmd -Encoding UTF8
-        $p = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$tmpPs`""
+        Set-Content -Path $tmpPs -Value $taskScript -Encoding UTF8
+        try {
+            $p = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$tmpPs`""
+        } catch { Warn "Administrator permission was not given ($($_.Exception.Message))." }
         Remove-Item -ErrorAction SilentlyContinue $tmpPs
-        if ($p.ExitCode -eq 0) { Remove-Item -ErrorAction SilentlyContinue $StartupLnk }   # the task replaces the shortcut
-        else { Warn 'Could not register the elevated start; Nimbus starts normally instead.'; $Elevated = $false }
+        # Trust only what is really there: the task, not an exit code (not always readable across elevation).
+        if (Get-ScheduledTask -TaskName 'Nimbus' -ErrorAction SilentlyContinue) {
+            Remove-Item -ErrorAction SilentlyContinue $StartupLnk   # the task replaces the shortcut
+        } else {
+            Warn 'Could not set up the administrator start; Nimbus starts normally instead (it cannot reach apps running as administrator).'
+            $script:Elevated = $false
+        }
     }
 }
 if (-not $NoStartup -and -not $Elevated) { Shortcut $StartupLnk }
@@ -173,8 +213,12 @@ if ($ClaudeNew -and -not $DryRun) {
 
 if ($Launch -and -not $DryRun) {
     Say 'Starting Nimbus: press Ctrl+Space to open the bar.'
-    if ($Elevated) { Start-ScheduledTask -TaskName 'Nimbus' }
-    else { Start-Process -FilePath $Pyw -ArgumentList $BarArgs -WorkingDirectory $Repo }
+    $started = $false
+    if ($Elevated) {
+        try { Start-ScheduledTask -TaskName 'Nimbus'; $started = $true }
+        catch { Warn "Could not start the administrator task ($($_.Exception.Message)); starting normally." }
+    }
+    if (-not $started) { Start-Process -FilePath $Pyw -ArgumentList $BarArgs -WorkingDirectory $Repo }
 }
 
 # ---------------------------------------------------------------- what is left to do by hand
@@ -192,3 +236,5 @@ Write-Host @"
   4. Windows may ask for microphone access the first time: Settings > Privacy > Microphone > allow desktop apps.
   Nimbus can only click in windows of the same or lower privilege: an "Run as administrator" window ignores it.
 "@
+try { Stop-Transcript | Out-Null } catch { }
+exit 0

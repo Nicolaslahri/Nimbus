@@ -34,28 +34,42 @@ Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,__pycache__
 [Tasks]
 Name: "elevated"; Description: "Let Nimbus control apps that run as administrator (asks for admin permission once)"; Flags: unchecked
 
-[Run]
-; Visible console: the first install downloads Python and Qt (a few minutes), so the user sees it working.
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\windows\install.ps1"" -Launch"; StatusMsg: "Setting up Python and the packages (a few minutes the first time)..."; Flags: waituntilterminated; Tasks: not elevated
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\windows\install.ps1"" -Launch -Elevated"; StatusMsg: "Setting up Python and the packages (a few minutes the first time)..."; Flags: waituntilterminated; Tasks: elevated
+; No [Run] section: install.ps1 is started from [Code]
+const
+  StopNimbus = '-NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like ''*\nimbus\*'' -and $_.Name -like ''python*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"';
 
-[UninstallRun]
-Filename: "schtasks.exe"; Parameters: "/Delete /TN Nimbus /F"; Flags: runhidden; RunOnceId: "DropTask"
-; Stop Nimbus's own Python processes (the ones running from the app folder) so its files can be removed.
-Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{app}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"""; Flags: runhidden; RunOnceId: "StopNimbus"
+// Before any file is replaced: stop a running Nimbus (its Python keeps the packages' files open).
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Exec('powershell.exe', StopNimbus, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
+end;
 
-[UninstallDelete]
-Type: filesandordirs; Name: "{localappdata}\nimbus\venv"
-Type: filesandordirs; Name: "{localappdata}\nimbus\uv"
-Type: filesandordirs; Name: "{localappdata}\nimbus\python"
-Type: files; Name: "{userstartup}\Nimbus.lnk"
-Type: files; Name: "{userprograms}\Nimbus.lnk"
-Type: filesandordirs; Name: "{app}"
-
-[Code]
-// Write the files the updater needs: which commit this is, and which files the setup put down.
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+  Params: String;
 begin
   if CurStep = ssPostInstall then
+  begin
+    // Which commit this is, for the updater.
     SaveStringToFile(ExpandConstant('{app}\.version'), '{#NimbusVersion}', False);
+    // Python, the packages, the speech model, shortcuts, Claude Code; then start Nimbus. Visible, because the first
+    // run downloads a few hundred MB and the user should see it working.
+    WizardForm.StatusLabel.Caption := 'Setting up Python, the packages and the speech model (a few minutes the first time)...';
+    Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\windows\install.ps1') + '" -Launch -NoPause';
+    if WizardIsTaskSelected('elevated') then
+      Params := Params + ' -Elevated';
+    if not Exec('powershell.exe', Params, '', SW_SHOW, ewWaitUntilTerminated, Code) then
+      Code := -1;
+    if Code <> 0 then
+    begin
+      if not WizardSilent then
+        MsgBox('Nimbus could not finish setting up (code ' + IntToStr(Code) + ').' + #13#10#13#10 +
+               'What went wrong is in ' + ExpandConstant('{localappdata}\nimbus\install.log') + '.' + #13#10 +
+               'Run Nimbus-Setup again; if it fails again, open an issue on GitHub with that file.', mbError, MB_OK);
+    end;
+  end;
 end;
