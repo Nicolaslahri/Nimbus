@@ -16,6 +16,7 @@ import operator
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -27,8 +28,13 @@ import integrations
 import memory
 
 HOME = os.path.expanduser("~")
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "nimbus")
 WIN = sys.platform.startswith("win")
+if WIN:  # config (and memory) in %APPDATA%\\nimbus, state in %LOCALAPPDATA%\\nimbus\\state
+    CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.join(HOME, "AppData", "Roaming"), "nimbus")
+    STATE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "state")
+else:
+    CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus")
+    STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "nimbus")
 UA = {"User-Agent": "Nimbus desktop assistant"}
 
 
@@ -38,6 +44,11 @@ class NeedInfo(Exception):
     def __init__(self, question: str, slot: str, then: dict, hint: str = "") -> None:
         super().__init__(question)
         self.question, self.slot, self.then, self.hint = question, slot, then, hint
+
+
+def tf(fmt: str) -> str:
+    """strftime format that also works on Windows, which spells "no leading zero" %# instead of %-."""
+    return fmt.replace("%-", "%#") if WIN else fmt
 
 
 def have(tool: str) -> bool:
@@ -131,14 +142,14 @@ class Timers:
         self.lock = threading.Lock()
         self.emit = lambda ev, data: None
         try:
-            self.items = [t for t in json.load(open(self.path)) if t["at"] > time.time() - 60]
+            self.items = [t for t in json.load(open(self.path, encoding="utf-8")) if t["at"] > time.time() - 60]
         except (OSError, ValueError):
             pass
         threading.Thread(target=self._loop, daemon=True).start()
 
     def save(self) -> None:
         os.makedirs(STATE, exist_ok=True)
-        json.dump(self.items, open(self.path, "w"))
+        json.dump(self.items, open(self.path, "w", encoding="utf-8"))
 
     def add(self, kind: str, at: float, label: str) -> dict:
         t = {"id": f"t{time.time_ns()}", "kind": kind, "at": at, "start": time.time(), "label": label}
@@ -184,12 +195,8 @@ def notify(title: str, body: str = "") -> None:
     if have("notify-send"):
         subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", title, body])
     elif WIN:
-        ps = ("[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime]"
-              " > $null; $t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent(1);"
-              f" $t.GetElementsByTagName('text')[0].AppendChild($t.CreateTextNode('{title}: {body}')) > $null;"
-              " [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Nimbus').Show("
-              "[Windows.UI.Notifications.ToastNotification]::new($t))")
-        subprocess.Popen(["powershell", "-NoProfile", "-Command", ps])
+        import winsys
+        winsys.toast(title, body)
 
 
 def sound(name: str) -> None:
@@ -198,6 +205,9 @@ def sound(name: str) -> None:
         subprocess.Popen(["paplay", f])
     elif have("pw-play") and os.path.exists(f):
         subprocess.Popen(["pw-play", f])
+    elif WIN:
+        import winsys
+        winsys.sound(name)
 
 
 # ================================================================ weather (Open-Meteo: free, no key)
@@ -274,7 +284,7 @@ def weather(where: str = "", day: str = "") -> dict:
         ic = WMO.get(r["hourly"]["weather_code"][i], ("", "cloud"))[1]
         if not r["hourly"]["is_day"][i]:
             ic = {"clear_day": "clear_night", "partly_cloudy_day": "partly_cloudy_night"}.get(ic, ic)
-        hours.append({"t": dt.datetime.fromisoformat(r["hourly"]["time"][i]).strftime("%-I %p"),
+        hours.append({"t": dt.datetime.fromisoformat(r["hourly"]["time"][i]).strftime(tf("%-I %p")),
                       "icon": ic,
                       "temp": round(r["hourly"]["temperature_2m"][i])})
     d = r["daily"]
@@ -293,8 +303,7 @@ def weather(where: str = "", day: str = "") -> dict:
 
 def _config() -> dict:
     try:
-        return json.load(open(os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")),
-                                           "nimbus", "config.json")))
+        return json.load(open(os.path.join(CONFIG_DIR, "config.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -419,11 +428,14 @@ def screenshot(kind: str = "screen") -> dict:
     while os.path.exists(path):  # two in the same second must not overwrite each other
         path = os.path.join(folder, time.strftime(f"Screenshot %Y-%m-%d %H-%M-%S ({n}).png"))
         n += 1
+    img = None
     if WIN:
-        ps = ("Add-Type -A System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen;"
-              "$i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i);"
-              f"$g.CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $i.Save('{path}')")
-        subprocess.run(["powershell", "-NoProfile", "-Command", ps], timeout=10)
+        import winsys
+        if kind == "area":  # Windows' own snipping overlay: the picture goes to the clipboard (and Pictures\\Screenshots)
+            os.startfile("ms-screenclip:")  # noqa: S606
+            return {"say": "Drag over the area; it is copied to the clipboard"}
+        img = winsys.capture(kind)
+        img.save(path)
     elif have("grim"):
         geo = None
         if kind == "window" and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
@@ -447,7 +459,9 @@ def screenshot(kind: str = "screen") -> dict:
         subprocess.run(["scrot", *({"window": ["-u"], "area": ["-s"]}.get(kind, [])), path], timeout=60)
     if not os.path.exists(path):
         raise RuntimeError("no screenshot tool worked (install grim, spectacle, gnome-screenshot or scrot)")
-    if have("wl-copy"):
+    if WIN:
+        winsys.clipboard_set_image(img)
+    elif have("wl-copy"):
         with open(path, "rb") as f:
             subprocess.Popen(["wl-copy", "-t", "image/png"], stdin=f)
     elif have("xclip"):
@@ -460,6 +474,10 @@ def screenshot(kind: str = "screen") -> dict:
 def batteries() -> list[dict]:
     """The computer's own battery (scope System) and wireless devices' (mouse, keyboard, headset...)."""
     out = []
+    if WIN:
+        import winsys
+        b = winsys.battery()
+        return [{"name": "Battery", "pct": b["pct"], "charging": b["charging"], "device": False}] if b else []
     base = "/sys/class/power_supply"
     for d in sorted(os.listdir(base)) if os.path.isdir(base) else []:
         p = f"{base}/{d}"
@@ -481,6 +499,10 @@ def batteries() -> list[dict]:
 
 
 def cpu_percent() -> int:
+    if WIN:
+        import winsys
+        return winsys.cpu_percent()
+
     def snap():
         v = list(map(int, open("/proc/stat").readline().split()[1:]))
         return sum(v), v[3] + v[4]
@@ -498,8 +520,13 @@ def system_card(focus: str = "") -> dict:
             icon = "battery_charging_full" if b["charging"] else "battery_full" if not b["device"] else "bolt"
             rows.append({"label": b["name"], "icon": icon, "pct": b["pct"], "text": f"{b['pct']}%", "battery": True})
     rows.append({"label": "CPU", "icon": "memory", "pct": cpu_percent(), "text": ""})
-    mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo").read(), re.M))
-    tot, av = int(mem["MemTotal"]), int(mem["MemAvailable"])
+    if WIN:
+        import winsys
+        used, total = winsys.memory()
+        tot, av = total // 1024, (total - used) // 1024  # kB, like /proc/meminfo
+    else:
+        mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo").read(), re.M))
+        tot, av = int(mem["MemTotal"]), int(mem["MemAvailable"])
     rows.append({"label": "RAM", "icon": "memory_alt", "pct": round(100 * (tot - av) / tot),
                  "text": f"{(tot - av) / 1048576:.1f} / {tot / 1048576:.0f} GB"})
     du = shutil.disk_usage(HOME)
@@ -525,7 +552,11 @@ def system_card(focus: str = "") -> dict:
 
 
 def ip_card() -> dict:
-    local = sh("sh", "-c", "ip -4 route get 1.1.1.1 2>/dev/null | grep -oP 'src \\K[\\d.]+'") or "?"
+    if WIN:
+        import winsys
+        local = winsys.local_ip()
+    else:
+        local = sh("sh", "-c", "ip -4 route get 1.1.1.1 2>/dev/null | grep -oP 'src \\K[\\d.]+'") or "?"
     try:
         public = urllib.request.urlopen("https://api.ipify.org", timeout=4).read().decode()
     except OSError:
@@ -538,7 +569,11 @@ def ip_card() -> dict:
 
 def set_brightness(arg: str) -> str:
     """Laptop screens through brightnessctl (backlight devices only: it would otherwise pick a keyboard LED);
-    desktop monitors over DDC/CI, scaled to the monitor's own maximum (some top out at 50, not 100)."""
+    desktop monitors over DDC/CI, scaled to the monitor's own maximum (some top out at 50, not 100).
+    Windows: the laptop panel through WMI, monitors through DDC/CI (winsys)."""
+    if WIN:
+        import winsys
+        return winsys.set_brightness(arg)
     if have("brightnessctl") and sh("brightnessctl", "-l", "-c", "backlight", "-m"):
         v = {"up": "+10%", "down": "10%-", "max": "100%", "min": "5%"}.get(arg, arg if arg.endswith("%") else f"{arg}%")
         out = sh("brightnessctl", "-c", "backlight", "-m", "set", v)
@@ -560,6 +595,12 @@ def set_brightness(arg: str) -> str:
 
 
 def radio(what: str, on: bool) -> str:
+    if WIN:
+        import winsys
+        kinds = {"wifi": ("wifi",), "bluetooth": ("bluetooth",), "airplane": ("wifi", "bluetooth", "mobile")}[what]
+        got = winsys.radios(kinds, (not on) if what == "airplane" else on)
+        return {"wifi": f"Wi-Fi {'on' if on else 'off'}", "bluetooth": f"Bluetooth {'on' if on else 'off'}",
+                "airplane": f"Airplane mode {'on' if on else 'off'}"}[what]
     if what == "wifi":
         if have("nmcli"):
             sh("nmcli", "radio", "wifi", "on" if on else "off")
@@ -577,6 +618,9 @@ def radio(what: str, on: bool) -> str:
 
 
 def bt_devices() -> list[tuple[str, str]]:
+    if WIN:
+        import winsys
+        return [("", n) for n in winsys.bt_devices()]
     return re.findall(r"Device ([0-9A-F:]{17}) (.+)", sh("bluetoothctl", "devices"))
 
 
@@ -593,6 +637,9 @@ def bt_connect(name: str, on: bool = True) -> str:
     if not hit:
         known = ", ".join(n for _, n in devs[:6]) or "none"
         raise RuntimeError(f"no paired Bluetooth device like '{name}' (paired: {known})")
+    if WIN:  # Windows has no command that connects a paired device: open its Bluetooth page, the click is one tap
+        os.startfile("ms-settings:bluetooth")  # noqa: S606
+        return f"Opened Bluetooth settings: press {'Connect' if on else 'Disconnect'} on {hit[1]}"
     sh("bluetoothctl", "power", "on")
     out = sh("bluetoothctl", "connect" if on else "disconnect", hit[0], timeout=12)
     ok = ("successful" in out.lower()) or (not on and "Successful" in out) or "Connected: yes" in out
@@ -602,9 +649,13 @@ def bt_connect(name: str, on: bool = True) -> str:
 
 
 def audio_output(name: str) -> str:
-    st = sh("wpctl", "status")
-    sinks = re.findall(r"^\s*│?\s*\*?\s*(\d+)\.\s+(.+?)\s*\[vol", st.split("Sinks:")[1].split("Sources:")[0], re.M) \
-        if "Sinks:" in st else []
+    if WIN:
+        import winsys
+        sinks = winsys.audio_outputs()
+    else:
+        st = sh("wpctl", "status")
+        sinks = re.findall(r"^\s*│?\s*\*?\s*(\d+)\.\s+(.+?)\s*\[vol", st.split("Sinks:")[1].split("Sources:")[0], re.M) \
+            if "Sinks:" in st else []
     want = name.lower()
     headsets = ("headphone", "headset", "buds", "airpods", "arctis", "steelseries", "hyperx", "razer", "corsair",
                 "astro", "jabra", "sennheiser", "bose", "beats", "wh-", "wf-", "nova", "cloud", "logitech g", "pro x", "usb")
@@ -616,11 +667,17 @@ def audio_output(name: str) -> str:
     hit = next(((i, n) for i, n in sinks if any(k in n.lower() for k in keys)), None)
     if not hit:
         raise RuntimeError(f"no audio output like '{name}' (have: {', '.join(n for _, n in sinks)})")
-    sh("wpctl", "set-default", hit[0])
+    if WIN:
+        winsys.set_default_output(hit[0])
+    else:
+        sh("wpctl", "set-default", hit[0])
     return f"Audio → {hit[1]}"
 
 
 def mic_mute(state: str) -> str:
+    if WIN:
+        import winsys
+        return "Mic muted" if winsys.mic_mute({"on": True, "off": False}.get(state)) else "Mic on"
     if have("wpctl"):
         sh("wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", {"on": "1", "off": "0"}.get(state, "toggle"))
         muted = "MUTED" in sh("wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@")
@@ -632,6 +689,9 @@ def mic_mute(state: str) -> str:
 
 
 def dnd(on: bool | None) -> str:
+    if WIN:
+        import winsys
+        return winsys.dnd(on)
     if have("caelestia"):
         fn = {True: "enableDnd", False: "disableDnd", None: "toggleDnd"}[on]
         sh("caelestia", "shell", "notifs", fn)
@@ -653,6 +713,9 @@ def dnd(on: bool | None) -> str:
 
 
 def night_light(on: bool) -> str:
+    if WIN:  # no public switch: open the page that has it
+        os.startfile("ms-settings:nightlight")  # noqa: S606
+        return f"Opened Night light settings: Windows has no way for Nimbus to turn it {'on' if on else 'off'} itself"
     if have("hyprsunset") or os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         if have("hyprsunset"):
             subprocess.run(["pkill", "-x", "hyprsunset"])
@@ -673,15 +736,16 @@ def night_light(on: bool) -> str:
 
 
 def lock() -> str:
+    if WIN:
+        import winsys
+        winsys.lock()
+        return "Locked"
     if have("caelestia"):
         sh("caelestia", "shell", "lock", "lock")
     elif have("hyprlock") and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         subprocess.Popen(["hyprlock"], start_new_session=True)
     elif have("loginctl"):
         sh("loginctl", "lock-session")
-    elif WIN:
-        import ctypes
-        ctypes.windll.user32.LockWorkStation()
     return "Locked"
 
 
@@ -690,9 +754,8 @@ POWER = {"sleep": ["systemctl", "suspend"], "suspend": ["systemctl", "suspend"],
          "shutdown": ["systemctl", "poweroff"], "power off": ["systemctl", "poweroff"],
          "log out": ["loginctl", "terminate-user", os.environ.get("USER", "")]}
 if WIN:
-    POWER.update({"sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
-                  "restart": ["shutdown", "/r", "/t", "0"], "shut down": ["shutdown", "/s", "/t", "0"],
-                  "log out": ["shutdown", "/l"]})
+    import winsys
+    POWER.update(winsys.POWER)
 _pending_power: dict = {}
 
 
@@ -706,7 +769,10 @@ def power(what: str, emit) -> str:
 
     def go():
         if not cancel.wait(5):
-            subprocess.Popen(cmd, start_new_session=True)
+            if WIN:
+                subprocess.Popen(cmd, creationflags=0x08000000, stdin=subprocess.DEVNULL)  # CREATE_NO_WINDOW
+            else:
+                subprocess.Popen(cmd, start_new_session=True)
         _pending_power.pop("cancel", None)
     threading.Thread(target=go, daemon=True).start()
     return f"{what} in 5 seconds"
@@ -741,10 +807,8 @@ TERMINAL_PAGES = {  # last resort: the text-mode tools most systems have
 
 def open_settings(page: str) -> str:
     if WIN:
-        uri = {"wifi": "network-wifi", "network": "network", "bluetooth": "bluetooth", "sound": "sound",
-               "display": "display", "power": "powersleep"}.get(page, "")
-        os.startfile(f"ms-settings:{uri}")  # noqa: S606
-        return f"Opened {page} settings"
+        import winsys
+        return winsys.open_settings(page)
     if have("caelestia"):  # Caelestia's own settings app (Nexus); its pages are one click away in its sidebar
         sh("caelestia", "shell", "nexus", "open")
         return "Opened settings" + ("" if page == "settings" else f": {page} is in the sidebar")
@@ -755,7 +819,85 @@ def open_settings(page: str) -> str:
     raise RuntimeError(f"no settings app for {page} found")
 
 
-# ================================================================ media extras (MPRIS)
+# ================================================================ media extras (MPRIS; Windows: system media sessions)
+
+def _win_players(art: bool = False) -> list[dict]:
+    import winsys
+    try:
+        return winsys.media_sessions(art)
+    except ImportError as e:
+        raise RuntimeError("media info needs the winrt packages (run the Nimbus setup again)") from e
+
+
+def _win_active(ss: list[dict]) -> dict | None:
+    for state in ("Playing", "Paused"):
+        hit = [s for s in ss if s["status"] == state]
+        if hit:
+            return next((s for s in hit if s["current"]), hit[0])
+    return ss[0] if ss else None
+
+
+def _win_now_playing() -> dict:
+    p = _win_active(_win_players(True))
+    if not p:
+        raise RuntimeError("nothing is playing")
+    title, artist = p["title"], p["artist"]
+    say = f"{title} by {artist}" if artist else title or "Something with no title"
+    return {"say": say, "card": {"type": "media", "title": title, "artist": artist, "art": p["art"], "pos": p["pos"],
+                                 "len": p["len"], "playing": p["status"] == "Playing", "player": p["id"]}}
+
+
+def _win_media_extra(what: str, arg: float) -> str:
+    import desktop
+    import winsys
+    ss = _win_players()
+    if what in ("shuffle", "repeat"):
+        able = [x for x in ss if x["can_" + what]]
+        p = next((x for x in able if x["status"] == "Playing"), able[0] if able else None) \
+            or next((x for x in ss if x["id"] == "spotify"), None)  # Spotify: its own shortcut below
+        if not p:
+            raise RuntimeError(f"no player here can {what}")
+    else:
+        p = _win_active(ss)
+        if not p:
+            raise RuntimeError("nothing is playing")
+    if what == "seek":
+        top = p["len"] - 1 if p["len"] > 1 else 1e9
+        winsys.media_command(p["sid"], "position", max(0, min(top, p["pos"] + arg)))
+        return f"{'Forward' if arg > 0 else 'Back'} {abs(int(arg))} s"
+    if what == "restart":
+        winsys.media_command(p["sid"], "position", 0)
+        return "From the start"
+    if what in ("shuffle", "repeat"):
+        def is_on():
+            return next((x[what] for x in _win_players() if x["sid"] == p["sid"]), None)
+        if p[what] == bool(arg):
+            return f"{what.capitalize()} is already {'on' if arg else 'off'}"
+        if p["can_" + what]:
+            winsys.media_command(p["sid"], what, bool(arg))
+            for _ in range(10):
+                time.sleep(0.15)
+                if is_on() == bool(arg):
+                    break
+        if is_on() != bool(arg) and p["id"] == "spotify":
+            w = next((x for x in desktop.list_windows() if winsys.window_exe(int(x["address"])).lower() == "spotify.exe"), None)
+            if w:  # Spotify's own shortcut in its window, then back to where the user was
+                prev = (desktop.active_window() or {}).get("address", "")
+                desktop.focus_window(w["address"])
+                time.sleep(0.25)
+                hands = desktop.Hands(False)
+                for _ in range(3):
+                    hands.keys("ctrl+s" if what == "shuffle" else "ctrl+r")
+                    time.sleep(0.35)
+                    if is_on() == bool(arg):
+                        break
+                if prev:
+                    desktop.focus_window(prev)
+        if is_on() != bool(arg):
+            raise RuntimeError(f"the player did not change {what}")
+        return f"{what.capitalize()} {'on' if arg else 'off'}"
+    raise ValueError(what)
+
 
 def _players() -> list[str]:
     out = sh("dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus",
@@ -769,12 +911,20 @@ def _prop(bus: str, name: str) -> str:
 
 
 def _active_player() -> str | None:
+    if WIN:
+        try:
+            p = _win_active(_win_players())
+        except Exception:  # noqa: BLE001
+            return None
+        return "winmedia." + p["id"] if p else None
     ps = _players()
     playing = [p for p in ps if '"Playing"' in _prop(p, "PlaybackStatus")]
     return (playing or [p for p in ps if '"Paused"' in _prop(p, "PlaybackStatus")] or ps or [None])[0]
 
 
 def now_playing() -> dict:
+    if WIN:
+        return _win_now_playing()
     p = _active_player()
     if not p:
         raise RuntimeError("nothing is playing")
@@ -796,6 +946,8 @@ def now_playing() -> dict:
 
 
 def media_extra(what: str, arg: float = 0) -> str:
+    if WIN:
+        return _win_media_extra(what, arg)
     p = _active_player()
     if what in ("shuffle", "repeat"):  # browsers have neither: use a player that does (Spotify...)
         name = "Shuffle" if what == "shuffle" else "LoopStatus"
@@ -856,24 +1008,30 @@ def media_extra(what: str, arg: float = 0) -> str:
 # ================================================================ notes, clipboard, files
 
 NOTES = os.path.join(HOME, "Documents", "Nimbus notes.md")
+if WIN:  # Documents may live in OneDrive
+    import winsys
+    NOTES = os.path.join(winsys.known_folder("documents"), "Nimbus notes.md")
 
 
 def add_note(text: str) -> dict:
     os.makedirs(os.path.dirname(NOTES), exist_ok=True)
-    with open(NOTES, "a") as f:
+    with open(NOTES, "a", encoding="utf-8") as f:
         f.write(f"- {time.strftime('%Y-%m-%d %H:%M')}  {text}\n")
     return {"say": "Noted", "card": {"type": "notes", "items": read_notes(5), "added": text}}
 
 
 def read_notes(n: int = 5) -> list[str]:
     try:
-        lines = [l[2:].strip() for l in open(NOTES).read().splitlines() if l.startswith("- ")]
+        lines = [l[2:].strip() for l in open(NOTES, encoding="utf-8").read().splitlines() if l.startswith("- ")]
     except OSError:
         return []
     return [re.sub(r"^\d{4}-\d\d-\d\d \d\d:\d\d\s+", "", l) for l in lines[-n:]][::-1]
 
 
 def clipboard() -> str:
+    if WIN:
+        import winsys
+        return winsys.clipboard_get()
     if have("wl-paste"):
         return sh("wl-paste", "-n")
     if have("xclip"):
@@ -891,7 +1049,11 @@ def open_path(path: str) -> None:
 
 
 def last_download() -> dict:
-    d = os.path.join(HOME, "Downloads")
+    if WIN:
+        import winsys
+        d = winsys.known_folder("downloads")
+    else:
+        d = os.path.join(HOME, "Downloads")
     files = [os.path.join(d, f) for f in os.listdir(d) if not f.startswith(".") and not f.endswith((".part", ".crdownload"))]
     if not files:
         raise RuntimeError("Downloads is empty")
@@ -904,7 +1066,10 @@ def last_download() -> dict:
 def find_file(name: str) -> dict:
     name = name.strip().strip('"')
     hits: list[str] = []
-    if have("fd"):
+    if WIN:
+        import winsys
+        hits = winsys.search_files(name)
+    elif have("fd"):
         hits = sh("fd", "-i", "--max-results", "8", "-t", "f", name, HOME, timeout=8).splitlines()
     if not hits and have("locate"):
         hits = [h for h in sh("locate", "-i", "-l", "8", name, timeout=8).splitlines() if h.startswith(HOME)]
@@ -917,8 +1082,47 @@ def find_file(name: str) -> dict:
                      "text": hits[0].replace(HOME, "~")}}
 
 
+def _win_window_cmd(what: str, target: str, ws: str) -> str:
+    import desktop
+    import winsys
+    if target:
+        want = re.sub(r"[^a-z0-9]", "", target.lower())
+        best = None
+        for w in desktop.list_windows():
+            h = int(w["address"])
+            exe = re.sub(r"[^a-z0-9]", "", winsys.window_exe(h).lower().removesuffix(".exe"))
+            cls, title = (re.sub(r"[^a-z0-9]", "", w.get(k, "").lower()) for k in ("class", "title"))
+            score = 3 if want and want == exe else 2 if want and (want in exe or want in cls) else 1 if want and want in title else 0
+            if score and (best is None or (score, -w.get("recent", 99)) > best[0]):
+                best = ((score, -w.get("recent", 99)), h)
+        if not best:
+            raise RuntimeError(f"no window like {target}")
+        hwnd = best[1]
+    else:
+        w = desktop.active_window()
+        hwnd = int(w["address"]) if w else winsys.api().u.GetForegroundWindow()
+    if what in ("minimize", "maximize", "close", "kill"):
+        return winsys.window_op(hwnd, what)
+    if what == "fullscreen":  # F11 is what nearly every program (browsers, players) means by it
+        desktop.focus_window(str(hwnd))
+        time.sleep(0.2)
+        desktop.Hands(False).keys("f11")
+        return "Fullscreen"
+    if what == "move":
+        move = getattr(desktop, "move_window_to_workspace", None)
+        if not move:
+            raise RuntimeError("moving windows to another desktop is not available in this build")
+        r = move(str(hwnd), int(ws))
+        if r != "ok":
+            raise RuntimeError(str(r).removeprefix("FAILED: "))
+        return f"Moved to workspace {ws}"
+    raise ValueError(what)
+
+
 def window_cmd(what: str, target: str = "", ws: str = "") -> str:
     """Minimize / maximize / fullscreen / move to workspace / close / force quit, for the active or a named window."""
+    if WIN:
+        return _win_window_cmd(what, target, ws)
     if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         if what in ("close", "kill") and target:
             sh("pkill", "-f" if what == "close" else "-9f", target)
@@ -958,7 +1162,7 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
         return "Closed"
     if what == "kill":
         if sel:
-            os.kill(pid, 9)
+            os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
         else:
             d("hl.dsp.window.kill()")
         return "Force quit"
@@ -1329,13 +1533,13 @@ def run(a: dict, emit) -> str:
     r: dict | str
     if do == "say_time":
         now = dt.datetime.now()
-        r = {"say": now.strftime("It's %-I:%M %p"), "card": {"type": "info", "icon": "schedule",
-                                                            "title": now.strftime("%-I:%M %p"),
-                                                            "text": now.strftime("%A, %-d %B")}}
+        r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
+                                                            "title": now.strftime(tf("%-I:%M %p")),
+                                                            "text": now.strftime(tf("%A, %-d %B"))}}
     elif do == "say_date":
         now = dt.datetime.now()
-        r = {"say": now.strftime("%A, %-d %B %Y"), "card": {"type": "info", "icon": "calendar_today",
-                                                           "title": now.strftime("%A"), "text": now.strftime("%-d %B %Y")}}
+        r = {"say": now.strftime(tf("%A, %-d %B %Y")), "card": {"type": "info", "icon": "calendar_today",
+                                                           "title": now.strftime("%A"), "text": now.strftime(tf("%-d %B %Y"))}}
     elif do == "timer":
         secs = a.get("secs")
         if not secs:
@@ -1354,7 +1558,7 @@ def run(a: dict, emit) -> str:
         label = re.sub(r"^(?:to|that|about)\s+", "", a["label"].strip())
         label = label[0].upper() + label[1:] if label else label
         t = TIMERS.add("reminder", at, label)
-        when_s = dt.datetime.fromtimestamp(at).strftime("%-I:%M %p")
+        when_s = dt.datetime.fromtimestamp(at).strftime(tf("%-I:%M %p"))
         r = {"say": f"I'll remind you at {when_s}", "card": {"type": "reminder", "id": t["id"], "label": label,
                                                              "at": at, "when": f"in {human(at - time.time())} · {when_s}"}}
     elif do == "cancel_timer":
@@ -1463,7 +1667,7 @@ def run(a: dict, emit) -> str:
                 start = s0
         url = integrations.add_event_url(a["title"][0].upper() + a["title"][1:], start, all_day=bool(start and not a.get("at")))
         open_path(url)
-        when = start.strftime("%a %-d %b" + (" %-I:%M %p" if a.get("at") else "")) if start else "no time yet"
+        when = start.strftime(tf("%a %-d %b" + (" %-I:%M %p" if a.get("at") else ""))) if start else "no time yet"
         r = {"say": f"Check it and press Save: {a['title']}, {when}",
              "card": {"type": "info", "icon": "edit_calendar", "title": a["title"], "text": f"{when} · press Save in the calendar"}}
     elif do == "compose":
@@ -1505,12 +1709,13 @@ def card_action(what: str, arg, emit) -> None:
             emit("say", "Cancelled")
     elif what == "copy":
         text = str(arg)
-        if have("wl-copy"):
+        if WIN:
+            import winsys
+            winsys.clipboard_set(text)
+        elif have("wl-copy"):
             subprocess.run(["wl-copy", text], timeout=3)
         elif have("xclip"):
             subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
-        elif WIN:
-            subprocess.run(["clip"], input=text, text=True, timeout=3)
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
@@ -1521,6 +1726,18 @@ def card_action(what: str, arg, emit) -> None:
             emit("card", c)
         except RuntimeError:
             emit("card", {"type": "cancelled", "id": "media"})
+    elif what == "media" and WIN:
+        import winsys
+        p = _win_active(_win_players())
+        if p:
+            winsys.media_command(p["sid"], {"previous": "previous", "next": "next", "toggle": "toggle"}[arg])
+            time.sleep(0.6)
+            try:
+                c = now_playing()["card"]
+                c["quiet"] = True
+                emit("card", c)
+            except RuntimeError:
+                pass
     elif what == "media":
         p = _active_player()
         if p:

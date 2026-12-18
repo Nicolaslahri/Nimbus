@@ -28,9 +28,11 @@ import os
 import queue
 import re
 import socket
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -44,8 +46,23 @@ import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
-CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
-LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
+WIN = sys.platform.startswith("win")
+if WIN:
+    # Config and memory live in %APPDATA%\\nimbus, the log (and state) in %LOCALAPPDATA%\\nimbus. Pipes to the bar speak
+    # UTF-8 whatever the console code page is.
+    for _stream in (sys.stdout, sys.stderr, sys.stdin):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+    CONFIG = os.path.join(quick.CONFIG_DIR, "config.json")
+    LOG = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "nimbus.log")
+    for _d in (os.path.dirname(CONFIG), os.path.dirname(LOG)):
+        os.makedirs(_d, exist_ok=True)
+    import winsys  # noqa: E402
+else:
+    CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
+    LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
 DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
@@ -56,7 +73,7 @@ _out = threading.Lock()
 def load_config() -> dict:
     cfg = dict(DEFAULTS)
     try:
-        cfg.update(json.load(open(CONFIG)))
+        cfg.update(json.load(open(CONFIG, encoding="utf-8")))
     except (OSError, ValueError):
         pass
     return cfg
@@ -70,12 +87,22 @@ def emit(ev: str, data) -> None:
     log_line(line)
 
 
+def _key_path(path: str) -> str:
+    """A key file path from the config; ~/.config/nimbus/x means the config folder (%APPDATA%\\nimbus on Windows)."""
+    path = os.path.expanduser(path)
+    if WIN:
+        m = re.match(r"^.*[\\/]\.config[\\/]nimbus[\\/](.+)$", path)
+        if m:
+            return os.path.join(os.path.dirname(CONFIG), m.group(1))
+    return path
+
+
 def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping one old file."""
     try:
         if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
             os.replace(LOG, LOG + ".1")
-        with open(LOG, "a") as f:
+        with open(LOG, "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%m-%d %H:%M:%S')} {line}\n")
     except OSError:
         pass
@@ -249,6 +276,12 @@ def _dbus(*args: str) -> str:
 
 
 def mpris_players() -> list[dict]:
+    if WIN:  # Windows' own media session list; "bus" keeps the shape the rest of this file matches on
+        try:
+            return [{"bus": "winmedia." + x["id"], "sid": x["sid"], "name": x["name"], "status": x["status"]}
+                    for x in winsys.media_sessions()]
+        except Exception:  # noqa: BLE001
+            return []
     out = _dbus("--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames")
     players = []
     for bus in re.findall(r'"(org\.mpris\.MediaPlayer2\.[^"]+)"', out):
@@ -263,6 +296,8 @@ def mpris_players() -> list[dict]:
 
 def spotify_installed() -> bool:
     import shutil
+    if WIN:
+        return winsys.spotify_installed()
     return bool(shutil.which("spotify") or shutil.which("flatpak") and
                 subprocess.run(["flatpak", "info", "com.spotify.Client"], capture_output=True).returncode == 0
                 or any(p["bus"].endswith(".spotify") for p in mpris_players()))
@@ -330,7 +365,45 @@ def spotify_find(query: str) -> str | None:
     return None
 
 
+def spotify_play_win(query: str) -> str:
+    """Windows: start Spotify if needed, open the spotify: link with ':play' on the end (the desktop app starts it),
+    and press play through the media session when that was not enough."""
+    box: dict = {}
+    look = threading.Thread(target=lambda: box.update(uri=spotify_find(query)))
+    look.start()  # search while Spotify starts
+    if not find_app_window("spotify", strict=True):
+        hypr_exec(open_command("spotify"))
+        for _ in range(80):
+            time.sleep(0.25)
+            if find_app_window("spotify", strict=True):
+                break
+        else:
+            raise RuntimeError("Spotify did not start")
+        time.sleep(2.0)
+    look.join()
+    uri = box.get("uri")
+    if not uri:
+        os.startfile("spotify:search:" + urllib.parse.quote(query))  # noqa: S606
+        return (f"FAILED: could not look up {query!r}; Spotify now shows its search for it: click the top result's "
+                f"play button (or double-click the first song)")
+    for p in mpris_players():  # one thing at a time
+        if "sid" in p and not p["bus"].endswith(".spotify") and p["status"] == "Playing":
+            winsys.media_command(p["sid"], "pause")
+    os.startfile(uri + ":play")  # noqa: S606
+    for _ in range(12):
+        time.sleep(0.5)
+        sp = next((p for p in mpris_players() if p["bus"].endswith(".spotify")), None)
+        if sp and sp["status"] == "Playing":
+            return f"playing {uri}"
+    sp = next((p for p in mpris_players() if p["bus"].endswith(".spotify")), None)
+    if sp:
+        winsys.media_command(sp["sid"], "play")
+    return f"playing {uri}"
+
+
 def spotify_play(query: str) -> str:
+    if WIN:
+        return spotify_play_win(query)
     bus = next((p["bus"] for p in mpris_players() if p["bus"].endswith(".spotify")), None)
     box: dict = {}
 
@@ -371,7 +444,7 @@ def spotify_play(query: str) -> str:
 CHAT_APPS = r"claude|chatgpt|discord|slack|telegram|whatsapp|signal|element|teams|messenger"
 
 
-def find_app_window(app: str) -> dict | None:
+def find_app_window(app: str, strict: bool = False) -> dict | None:
     """The open window of an app named by the user ("claude", "discord", "terminal"...), by class or title."""
     want = re.sub(r"[^a-z0-9]", "", app.lower())
     if not want:
@@ -384,9 +457,14 @@ def find_app_window(app: str) -> dict | None:
     for c in desktop.list_windows():
         cls = re.sub(r"[^a-z0-9]", "", c.get("class", "").lower())
         title = re.sub(r"[^a-z0-9]", "", c.get("title", "").lower())
+        if WIN:  # a Win32 class is "Chrome_WidgetWin_1" for half the apps: the program's own name tells them apart
+            try:
+                cls += " " + re.sub(r"[^a-z0-9]", "", winsys.window_exe(int(c["address"])).lower().removesuffix(".exe"))
+            except Exception:  # noqa: BLE001
+                pass
         if any(w in cls for w in wants):
             score = 2
-        elif want in title:
+        elif want in title and not strict:
             score = 1
         else:
             continue
@@ -399,6 +477,9 @@ def media_control(action: str, hint: str = "") -> str:
     """Pause / play / toggle / next / previous on the player the user means.
     hint: words from the request ("video", "youtube", "music", "spotify"...)."""
     players = mpris_players()
+    if not players and WIN and not winsys.media_available():  # no winrt: the keyboard's own media keys
+        winsys.media_key({"play": "play", "pause": "pause", "toggle": "toggle", "next": "next", "previous": "previous"}[action])
+        return f"sent the {action} media key"
     if not players:
         raise RuntimeError("no media player is running")
     h = hint.lower()
@@ -413,6 +494,9 @@ def media_control(action: str, hint: str = "") -> str:
         action = "pause" if (want and any(p["status"] == "Playing" for p in want)) or (not want and playing) else "play"
 
     def call(p: dict, method: str) -> None:
+        if WIN:
+            winsys.media_command(p["sid"], method.lower())
+            return
         run("dbus-send", "--session", "--type=method_call", f"--dest={p['bus']}", "/org/mpris/MediaPlayer2",
             f"org.mpris.MediaPlayer2.Player.{method}")
 
@@ -684,6 +768,9 @@ TOOLS = {
 
 
 def os_name() -> str:
+    if sys.platform.startswith("win"):
+        import platform
+        return f"Windows {platform.release()}"
     try:
         for line in open("/etc/os-release"):
             if line.startswith("PRETTY_NAME="):
@@ -693,13 +780,19 @@ def os_name() -> str:
     return sys.platform
 
 
+if sys.platform.startswith("win"):  # the Linux tools above do not exist here: what is worth knowing on Windows
+    TOOLS = {"packages": ["winget", "choco", "scoop", "npm", "pip", "git"], "media": ["ffmpeg", "yt-dlp"],
+             "shell": ["pwsh", "wt", "code"]}
+
+
 def desktop_notes() -> list[str]:
     """What this machine is, for the model: OS, desktop, and which command-line tools exist (any setup)."""
     import platform
     import shutil
     notes = []
     if sys.platform.startswith("win"):
-        notes.append(f"OS: Windows {platform.release()}. \"run\" uses PowerShell.")
+        notes.append(f"OS: Windows {platform.release()}. \"run\" uses PowerShell (not bash): use cmdlets, $env:USERPROFILE, "
+                     "Start-Process, Get-ChildItem; there is no ls -la/grep/sed unless a tool above is listed.")
     else:
         de = os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("DESKTOP_SESSION") or "unknown"
         session = os.environ.get("XDG_SESSION_TYPE", "")
@@ -711,11 +804,11 @@ def desktop_notes() -> list[str]:
     if "caelestia" in found.get("wallpaper", []):
         notes.append("Caelestia shell: `caelestia wallpaper -f FILE` (colours follow), `caelestia wallpaper -r DIR`, "
                      "`caelestia scheme list`/`caelestia scheme set -n NAME`.")
-    if found.get("windows/workspaces") and "hyprctl" in found["windows/workspaces"] and \
-            os.path.exists(os.path.join(HOME, ".config/hypr/hyprland.lua")) or glob.glob(os.path.join(HOME, ".config/*/hypr*.lua")):
+    if not sys.platform.startswith("win") and (found.get("windows/workspaces") and "hyprctl" in found["windows/workspaces"] and \
+            os.path.exists(os.path.join(HOME, ".config/hypr/hyprland.lua")) or glob.glob(os.path.join(HOME, ".config/*/hypr*.lua"))):
         notes.append("Hyprland here uses Lua dispatch: `hyprctl dispatch 'hl.dsp.focus({workspace=\"2\"})'`; the old "
                      "`hyprctl dispatch workspace 2` form fails.")
-    pics = [d for d in ("Pictures/Wallpapers", "Pictures/wallpapers", "Wallpapers", "Pictures")
+    pics = [] if sys.platform.startswith("win") else [d for d in ("Pictures/Wallpapers", "Pictures/wallpapers", "Wallpapers", "Pictures")
             if os.path.isdir(os.path.join(HOME, d))]
     if pics:
         notes.append(f"Wallpapers probably in ~/{pics[0]}.")
@@ -737,7 +830,7 @@ def _note_path(app: str) -> str:
 
 def load_notes(app: str) -> list[str]:
     try:
-        return [l[2:].strip() for l in open(_note_path(app)) if l.startswith("- ")][-30:]
+        return [l[2:].strip() for l in open(_note_path(app), encoding="utf-8") if l.startswith("- ")][-30:]
     except OSError:
         return []
 
@@ -747,13 +840,16 @@ def save_note(app: str, text: str) -> None:
     if not app or not text or text in load_notes(app):
         return
     os.makedirs(NOTES_DIR, exist_ok=True)
-    with open(_note_path(app), "a") as f:
+    with open(_note_path(app), "a", encoding="utf-8") as f:
         f.write(f"- {text}\n")
 
 
 # ================================================================ Claude
 
 def os_name() -> str:
+    if sys.platform.startswith("win"):
+        import platform
+        return f"Windows {platform.release()}"
     try:
         return re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release").read(), re.M).group(1)
     except Exception:  # noqa: BLE001
@@ -838,6 +934,9 @@ learned before comes back as "what_you_know_about_the_user": follow it.
 - To draw a picture in an app or site: open it, pick the brush/colour, then plan the whole picture on the canvas and send it as many strokes (outline first, then details, then fills with the bucket tool), several dozen strokes per turn, then look and add more. Keep every point inside the canvas."""
 
 
+if WIN:
+    SYSTEM = SYSTEM.replace("(Hyprland)", "(Windows)").replace("(bash)", "(PowerShell)")
+
 _CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
 
 
@@ -913,21 +1012,35 @@ class ActionStream:
         return out
 
 
+def claude_command() -> list[str]:
+    """How to start Claude Code. On Windows `claude` may be claude.exe, or an npm claude.cmd: a .cmd is run through
+    cmd.exe, which mangles the quotes in our arguments, so start its node script directly instead."""
+    exe = shutil.which("claude") or "claude"
+    if WIN and exe.lower().endswith((".cmd", ".bat")):
+        base = os.path.join(os.path.dirname(exe), "node_modules", "@anthropic-ai", "claude-code")
+        for rel in ("bin/claude.exe", "cli.js", "cli.mjs"):
+            f = os.path.join(base, *rel.split("/"))
+            if os.path.exists(f):
+                return [f] if f.endswith(".exe") else [shutil.which("node") or "node", f]
+    return [exe]
+
+
 class Brain:
     """One Claude conversation (one task), started ahead of time so the first answer is quick."""
 
     def __init__(self, model: str, screen: Screen | None, system: str | None = None) -> None:
         self.model = model
         self.p = subprocess.Popen(
-            ["claude", "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json",
+            [*claude_command(), "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json",
              "--verbose", "--include-partial-messages", "--no-session-persistence",
              # Nothing but the model: no tools, no MCP servers, no skills, no extended thinking.
              # (Each of these cost seconds per turn: Claude would think or call a tool before answering.)
              "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
              "--setting-sources", "", "--settings", '{"alwaysThinkingEnabled":false}',
              "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            cwd=os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+            cwd=tempfile.gettempdir() if WIN else os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
+            **({"creationflags": 0x08000000} if WIN else {}),  # CREATE_NO_WINDOW: no console flashing up
             env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
         self.lines: queue.Queue = queue.Queue()
@@ -1027,7 +1140,7 @@ class ApiBrain:
         self.key = ""
         if prov.get("key_file"):
             try:
-                self.key = open(os.path.expanduser(prov["key_file"])).read().strip()
+                self.key = open(_key_path(prov["key_file"]), encoding="utf-8").read().strip()
             except OSError:
                 pass
         elif prov.get("key_env"):
@@ -1142,7 +1255,7 @@ def providers(cfg: dict) -> list:
         p = {"id": pid, **pre, **(cfg.get("presets", {}).get(pid) or {})}
         if os.environ.get(p["key_env"]):
             p.pop("key_file")
-        elif os.path.isfile(os.path.expanduser(p["key_file"])):
+        elif os.path.isfile(_key_path(p["key_file"])):
             p.pop("key_env")
         else:
             continue
@@ -1477,6 +1590,11 @@ class Task:
                         dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
                         return f"opened {w['class']}"
                 return f"launched {target}, but no window appeared yet"
+            if WIN and cmd.startswith("start"):
+                w = find_app_window(target, strict=True)
+                if w:
+                    desktop.focus_window(w["address"])
+                    return f"brought {w['class']} to the front"
             hypr_exec(cmd)
             time.sleep(0.8)
             return f"ok ({cmd})"
@@ -1491,6 +1609,14 @@ class Task:
             time.sleep(min(300, int(a.get("ms", 300))) / 1000)  # the screen-settle after each turn does the real waiting
             return "ok"
         if do == "volume":
+            if WIN:
+                if "set" in a:
+                    winsys.volume_set(int(a["set"]))
+                elif "mute" in a:
+                    winsys.volume_mute(None)
+                else:
+                    winsys.volume_change(int(a.get("change", 10)))
+                return "ok"
             sink = "@DEFAULT_AUDIO_SINK@"
             if "set" in a:
                 run("wpctl", "set-volume", sink, f"{max(0, min(150, int(a['set'])))}%")
@@ -1642,6 +1768,8 @@ class Task:
     def grab(geo: str, factor: int = 4) -> bytes:
         """A small copy of a screen area as raw pixels. Capturing at full size and shrinking here takes ~30 ms;
         grim's own scaling takes ~105."""
+        if WIN:
+            return desktop.grab_region(geo).reduce(factor).tobytes()
         raw = subprocess.run(["grim", "-g", geo, "-t", "ppm", "-"], capture_output=True).stdout
         try:
             return Image.open(io.BytesIO(raw)).convert("RGB").reduce(factor).tobytes()
@@ -1712,7 +1840,7 @@ class Task:
         """Send a Discord message with its quick switcher (Ctrl+K): no hunting through the channel list."""
         w = find_app_window("discord")
         if not w:
-            hypr_exec("discord")
+            hypr_exec(open_command("discord") if WIN else "discord")
             for _ in range(60):
                 time.sleep(0.25)
                 w = find_app_window("discord")
@@ -2135,7 +2263,7 @@ class Intent:
         key = ""
         if c.get("key_file"):
             try:
-                key = open(os.path.expanduser(c["key_file"])).read().strip()
+                key = open(_key_path(c["key_file"]), encoding="utf-8").read().strip()
             except OSError:
                 pass
         body = json.dumps({"model": c.get("model", ""), "max_tokens": 3, "temperature": 0,
@@ -2231,14 +2359,16 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
         "nimbus_commit": cmd("git", "-C", here, "rev-parse", "--short", "HEAD"),
         "os": os_name(), "kernel": platform.release(), "python": platform.python_version(),
         "session": desktop.SESSION, "desktop": os.environ.get("XDG_CURRENT_DESKTOP", ""),
-        "session_type": os.environ.get("XDG_SESSION_TYPE", ""),
+        "session_type": "windows" if WIN else os.environ.get("XDG_SESSION_TYPE", ""),
         "screen": {"w": sc.w, "h": sc.h, "split": sc.split, "image": [sc.iw, sc.ih]},
         "model": d.model, "providers": [p.get("name", p["id"]) for p in providers(d.cfg)],
         "browser_extension_connected": d.bridge.up,
-        "versions": {t: cmd(t, "--version") for t in ("claude", "qs", "grim", "ydotool") if shutil.which(t)},
-        "hyprland": cmd("hyprctl", "version", "-j")[:200] if shutil.which("hyprctl") else None,
-        "ydotoold_running": bool(cmd("pgrep", "-x", "ydotoold")),
-        "uinput_writable": os.access("/dev/uinput", os.W_OK),
+        "versions": {t: cmd(t, "--version") for t in (("claude", "node", "git") if WIN else ("claude", "qs", "grim", "ydotool"))
+                     if shutil.which(t)},
+        **({"windows_build": platform.version(), "media_api": winsys.media_available()} if WIN else {
+            "hyprland": cmd("hyprctl", "version", "-j")[:200] if shutil.which("hyprctl") else None,
+            "ydotoold_running": bool(cmd("pgrep", "-x", "ydotoold")),
+            "uinput_writable": os.access("/dev/uinput", os.W_OK)}),
         "gpu": cmd("nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader") if shutil.which("nvidia-smi") else None,
         "desktop_notes": DESKTOP_NOTES,
         "windows": [{"class": w["class"], "size": w["size"]} for w in desktop.list_windows()][:20],
@@ -2250,12 +2380,12 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
             lines = []
             for f in (LOG + ".1", LOG):
                 if os.path.exists(f):
-                    lines += open(f, errors="replace").read().splitlines()
+                    lines += open(f, errors="replace", encoding="utf-8").read().splitlines()
             z.writestr("nimbus.log", redact("\n".join(lines[-4000:])))
         except OSError:
             pass
         try:
-            z.writestr("config.json", redact(open(CONFIG).read()))
+            z.writestr("config.json", redact(open(CONFIG, encoding="utf-8").read()))
         except OSError:
             pass
         notes = os.path.join(os.path.dirname(CONFIG), "app-notes")
@@ -2264,9 +2394,10 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
                 z.write(os.path.join(notes, f), f"app-notes/{f}")
         vl = os.path.join(os.path.dirname(LOG), "nimbus-voice.log")
         if os.path.exists(vl):
-            z.writestr("voice.log", redact("\n".join(open(vl, errors="replace").read().splitlines()[-1500:])))
-        qslog = cmd("sh", "-c", "qs -p " + os.path.join(here, "shell") + " log 2>&1 | tail -200")
-        z.writestr("shell.log", redact(qslog))
+            z.writestr("voice.log", redact("\n".join(open(vl, errors="replace", encoding="utf-8").read().splitlines()[-1500:])))
+        if not WIN:
+            qslog = cmd("sh", "-c", "qs -p " + os.path.join(here, "shell") + " log 2>&1 | tail -200")
+            z.writestr("shell.log", redact(qslog))
         if screenshot:
             z.writestr("screen.jpg", base64.b64decode(sc.shot()))
         z.writestr("README.txt", "Nimbus debug report. Secrets were blanked, but the log holds what you asked Nimbus "

@@ -9,18 +9,23 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import threading
 import time
 
-PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config")),
-                    "nimbus", "memory.json")
+if sys.platform.startswith("win"):  # next to config.json: %APPDATA%\\nimbus
+    PATH = os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"),
+                        "nimbus", "memory.json")
+else:
+    PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config")),
+                        "nimbus", "memory.json")
 MAX_FACTS = 80
 _lock = threading.Lock()
 
 
 def _load() -> dict:
     try:
-        d = json.load(open(PATH))
+        d = json.load(open(PATH, encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
     d.setdefault("facts", [])
@@ -31,7 +36,7 @@ def _load() -> dict:
 def _save(d: dict) -> None:
     os.makedirs(os.path.dirname(PATH), exist_ok=True)
     tmp = PATH + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, indent=1, ensure_ascii=False)
     os.chmod(tmp, 0o600)
     os.replace(tmp, PATH)
