@@ -1731,6 +1731,10 @@ class CliBrain:
         sess = ["--session", CliBrain._session[self.tool]] if CliBrain._session.get(self.tool) else []
         return [
             # the documented call (code.minimax.io/docs/cli/automation): JSON in and out, one chat kept across runs
+            # low reasoning effort first: thinking is most of MiniMax's wait. A model without that level refuses
+            # before starting (exit 2), and the next shape runs at the model's default.
+            ([self.exe, "exec", "--input", "-", "--input-format", "json", "--output-format", "json", "--effort", "low",
+              *work, *sess, *att], json.dumps({"prompt": prompt})),
             ([self.exe, "exec", "--input", "-", "--input-format", "json", "--output-format", "json", *work, *sess, *att],
              json.dumps({"prompt": prompt})),
             # lightweight: no workspace tools or project context, just the model
