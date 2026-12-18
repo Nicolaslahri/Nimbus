@@ -11,11 +11,20 @@ PanelWindow {
     required property var ui          // the shell root
     required property ListModel items // {key, kind, json}
     property string open: ""          // key of the pill whose card is open
-    readonly property bool atBottom: ui.dockPos === "bottom-right"
+    // Dragged somewhere (islandX >= 0): it stays there, laid out from its left edge. Otherwise the dock setting.
+    readonly property bool free: ui.islandX >= 0
+    readonly property bool atBottom: !free && ui.dockPos === "bottom-right"
+    readonly property string align: free ? "left" : ui.dockPos === "top" ? "center" : "right"
+    readonly property real sw: screen ? screen.width : 1920
+    readonly property real sh: screen ? screen.height : 1080
 
     visible: items.count > 0
-    anchors { top: !atBottom; bottom: atBottom; right: ui.dockPos !== "top" }
-    margins { top: 10; bottom: 10; right: ui.dockPos !== "top" ? 16 : 0 }
+    anchors { top: !atBottom; bottom: atBottom; left: free; right: !free && align === "right" }
+    margins {
+        top: free ? Math.max(0, Math.min(ui.islandY, sh - 60)) : 10; bottom: 10
+        left: free ? Math.max(0, Math.min(ui.islandX, sw - 120)) : 0
+        right: align === "right" ? 16 : 0
+    }
     implicitWidth: 680
     implicitHeight: 460
     color: "transparent"
@@ -57,8 +66,36 @@ PanelWindow {
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.HorizontalFlick
         y: island.atBottom ? parent.height - height : 0
-        anchors.right: island.ui.dockPos !== "top" ? parent.right : undefined
-        anchors.horizontalCenter: island.ui.dockPos === "top" ? parent.horizontalCenter : undefined
+        interactive: false  // dragging moves the island; the wheel scrolls a long strip
+        anchors.left: island.align === "left" ? parent.left : undefined
+        anchors.right: island.align === "right" ? parent.right : undefined
+        anchors.horizontalCenter: island.align === "center" ? parent.horizontalCenter : undefined
+        // Drag the strip to put the island anywhere; right-click to send it back to its dock.
+        DragHandler {
+            target: null
+            dragThreshold: 6
+            property point last
+            onActiveChanged: {
+                if (active) {
+                    if (!island.free) {  // start from where it is drawn now
+                        island.ui.islandX = island.align === "center" ? (island.sw - island.implicitWidth) / 2 + pills.x
+                                          : island.sw - 16 - island.implicitWidth + pills.x
+                        island.ui.islandY = island.atBottom ? island.sh - 10 - pills.height : 10
+                    }
+                    last = centroid.scenePosition
+                } else island.ui.saveSettings()
+            }
+            // the window moves under the pointer, so each step's offset is measured from the last one
+            onCentroidChanged: if (active) {
+                const p = centroid.scenePosition
+                island.ui.islandX = Math.max(0, Math.min(island.ui.islandX + p.x - last.x, island.sw - 120))
+                island.ui.islandY = Math.max(0, Math.min(island.ui.islandY + p.y - last.y, island.sh - 60))
+            }
+        }
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: { island.ui.islandX = -1; island.ui.islandY = -1; island.ui.saveSettings() }
+        }
         WheelHandler {
             onWheel: event => {
                 const delta = event.angleDelta.y || event.angleDelta.x
@@ -68,7 +105,7 @@ PanelWindow {
         Row {
             id: strip
             y: 2; spacing: 8
-            layoutDirection: island.ui.dockPos === "top" ? Qt.LeftToRight : Qt.RightToLeft
+            layoutDirection: island.align === "right" ? Qt.RightToLeft : Qt.LeftToRight
             move: Transition { NumberAnimation { properties: "x"; duration: 240; easing.type: Easing.OutCubic } }
             Repeater {
                 model: island.items
@@ -178,7 +215,7 @@ PanelWindow {
         visible: island.open !== "" && d !== null
         d: island.open !== "" && island.ui.liveRev >= 0 ? island.dataOf(island.open) : null
         width: 600
-        x: island.ui.dockPos === "top" ? (parent.width - width) / 2 : parent.width - width
+        x: island.align === "center" ? (parent.width - width) / 2 : island.align === "left" ? 0 : parent.width - width
         y: island.atBottom ? pills.y - height - 10 : pills.height + 10
         onAction: (what, arg) => { if (what === "dismiss") island.open = ""; else island.ui.cardAction(what, arg) }
         transformOrigin: island.atBottom ? Item.Bottom : Item.Top

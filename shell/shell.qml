@@ -29,6 +29,11 @@ ShellRoot {
     property bool askDeletes: false
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
     property bool setupHidden: false
+    // The monitor the bar lives on, bound to the live screen list: when a display sleeps or is unplugged, Quickshell
+    // moves windows to a placeholder screen and, without this binding, never brings them back (the orb vanished).
+    readonly property var homeScreen: Quickshell.screens.find(s => s.name === (Hyprland.focusedMonitor ? root.homeName : ""))
+                                      || Quickshell.screens[0] || null
+    property string homeName: Quickshell.screens.length ? Quickshell.screens[0].name : ""
     // Where the orb sits (its centre, in screen points), set by dragging it; -1 = bottom middle. In the top half of
     // the screen the bar hangs from the top and opens downward.
     property string connectMsg: ""   // result of "Connect a server" in settings
@@ -43,6 +48,8 @@ ShellRoot {
     readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || askConsent || orbHovered || dragGhost
     onOrbActiveChanged: { if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
     Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
+    property real islandX: -1   // the island dragged to a spot (screen points); -1 = at dockPos
+    property real islandY: -1
     property string dockPos: "top"     // where running things sit: top | top-right | bottom-right
     property bool hearing: false              // always-on: someone is speaking right now
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
@@ -101,6 +108,7 @@ ShellRoot {
                 root.askDeletes = s.askDeletes === true
                 root.setupHidden = s.setupHidden === true
                 if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
+                if (typeof s.islandX === "number") { root.islandX = s.islandX; root.islandY = s.islandY }
                 if (typeof s.orbCX === "number") root.orbCX = s.orbCX
                 if (typeof s.orbCY === "number") root.orbCY = s.orbCY
             } catch (e) {}
@@ -108,7 +116,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, setupHidden: root.setupHidden, dockPos: root.dockPos, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
     }
     Process { id: mkdir }
 
@@ -391,6 +399,7 @@ ShellRoot {
     // ================================================================ pointer companion
     PanelWindow {
         id: pointerWin
+        screen: root.homeScreen
         anchors { top: true; bottom: true; left: true; right: true }
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
@@ -508,6 +517,7 @@ ShellRoot {
 
     PanelWindow {
         id: barWin
+        screen: root.homeScreen
         // Drag the orb to move the bar; right-click it to put it back in the middle. The panel (640 wide) sits 60 px
         // inside this 760-wide window, so these limits keep the opened bar fully on screen.
         anchors { bottom: !barWin.top; top: barWin.top; left: true }

@@ -220,7 +220,12 @@ WMO = {0: ("Clear", "clear_day"), 1: ("Mostly clear", "partly_cloudy_day"), 2: (
        77: ("Snow grains", "weather_snowy"), 80: ("Showers", "rainy"), 81: ("Showers", "rainy"),
        82: ("Heavy showers", "rainy"), 85: ("Snow showers", "weather_snowy"), 86: ("Snow showers", "weather_snowy"),
        95: ("Thunderstorm", "thunderstorm"), 96: ("Thunderstorm", "thunderstorm"), 99: ("Thunderstorm", "thunderstorm")}
-_place_cache: dict = {}
+_PLACES = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache"),
+                       "nimbus" if os.environ.get("LOCALAPPDATA") else "", "nimbus-places.json")
+try:  # where named places are, kept across restarts: looking a city up takes seconds
+    _place_cache: dict = {k: v for k, v in json.load(open(_PLACES, encoding="utf-8")).items() if k}
+except (OSError, ValueError):
+    _place_cache = {}
 
 
 def place_of(name: str = "") -> dict:
@@ -235,6 +240,12 @@ def place_of(name: str = "") -> dict:
             raise ValueError(f"I could not find a place called {name}")
         g = r["results"][0]
         p = {"name": g["name"], "lat": g["latitude"], "lon": g["longitude"]}
+        _place_cache[key] = p
+        try:
+            os.makedirs(os.path.dirname(_PLACES), exist_ok=True)
+            json.dump({k: v for k, v in _place_cache.items() if k}, open(_PLACES, "w", encoding="utf-8"))
+        except OSError:
+            pass
     else:
         saved = memory.slot("weather_place") or _config().get("weather_place")
         if saved:
@@ -244,8 +255,15 @@ def place_of(name: str = "") -> dict:
             hint = get_json("https://ipapi.co/json/", timeout=3).get("city") or ""
         except Exception:  # noqa: BLE001
             pass
-        raise NeedInfo("Which city are you in?" + (f" Looks like {hint}." if hint else "") + " I'll remember it.",
-                       "weather_place", {"do": "weather"}, hint)
+        if hint:  # the network says where we are: use it at once (and keep it) instead of asking every time
+            try:
+                p = place_of(hint)
+                memory.set_slot("weather_place", hint)
+                _place_cache[key] = p
+                return p
+            except Exception:  # noqa: BLE001
+                pass
+        raise NeedInfo("Which city are you in? I'll remember it.", "weather_place", {"do": "weather"}, hint)
     _place_cache[key] = p
     return p
 
@@ -268,12 +286,43 @@ def answer_slot(slot: str, text: str, hint: str = "") -> str:
     return t
 
 
+_wx_cache: dict = {}
+
+
 def weather(where: str = "", day: str = "") -> dict:
     p = place_of(where)
-    r = get_json(f"https://api.open-meteo.com/v1/forecast?latitude={p['lat']:.3f}&longitude={p['lon']:.3f}"
-                 "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day"
-                 "&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min"
-                 "&timezone=auto&forecast_days=3")
+    url = (f"https://api.open-meteo.com/v1/forecast?latitude={p['lat']:.3f}&longitude={p['lon']:.3f}"
+           "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day"
+           "&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min"
+           "&timezone=auto&forecast_days=3")
+    # The weather service sometimes takes 5-30 s. A forecast under 15 minutes old is shown at once; a slow or failed
+    # request falls back to one up to 6 hours old, and a fresh one is fetched in the background for next time.
+    hit = _wx_cache.get(url)
+    if hit and time.time() - hit[0] < 900:
+        r = hit[1]
+    else:
+        box: list = []
+
+        def fetch():
+            try:
+                box.append(get_json(url, timeout=30))
+                _wx_cache[url] = (time.time(), box[0])
+            except Exception as e:  # noqa: BLE001
+                box.append(e)
+        th = threading.Thread(target=fetch, daemon=True)
+        th.start()
+        th.join(3.5 if hit and time.time() - hit[0] < 6 * 3600 else 30)
+        if box and not isinstance(box[0], Exception):
+            r = box[0]
+        elif hit:
+            r = hit[1]
+        elif box:
+            raise box[0]
+        else:
+            th.join(30)
+            if not box or isinstance(box[0], Exception):
+                raise RuntimeError("the weather service did not answer")
+            r = box[0]
     c = r["current"]
     cond, icon = WMO.get(c["weather_code"], ("", "cloud"))
     if not c.get("is_day", 1) and icon in ("clear_day", "partly_cloudy_day"):
@@ -1349,10 +1398,11 @@ def _settings(m):
     return {"do": "settings", "page": {"wi-fi": "wifi", "audio": "sound", "screen": "display", "battery": "power"}.get(g, g)}
 
 
-@rule(r"^" + ASKS + r"(battery|cpu|ram|memory|disk|storage|disk space|system|computer)(?:\s+(?:usage|status|level|left|space|stats))?(?:\s+(?:is\s+)?(?:left|free|used))?\??$"
-      r"|^how much (battery|ram|memory|disk space|storage|space) (?:is |do i have )?(?:left|free|used)?\??$|^how(?:'s| is) my (computer|pc|system) doing\??$")
+@rule(r"^" + ASKS + r"(battery|cpu|ram|memory|disk|storage|disk space|system|computer|pc|gpu)(?:\s+(?:usage|status|level|left|space|stats|info|information|specs|details))?(?:\s+(?:is\s+)?(?:left|free|used))?\??$"
+      r"|^how much (battery|ram|memory|disk space|storage|space) (?:is |do i have )?(?:left|free|used)?\??$|^how(?:'s| is) my (computer|pc|system) doing\??$|^(?:show(?: me)? )?(?:my )?(system|pc|computer) (?:info|information|stats|specs|details)\??$")
 def _sys(m):
-    return {"do": "system", "focus": next(x for x in m.groups() if x).lower().replace("disk space", "disk")}
+    f = next(x for x in m.groups() if x).lower().replace("disk space", "disk")
+    return {"do": "system", "focus": "system" if f in ("pc", "computer") else f}
 
 
 @rule(r"^" + ASKS + r"(?:ip|ip address)\??$")

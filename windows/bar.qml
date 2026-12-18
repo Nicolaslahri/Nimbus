@@ -60,6 +60,8 @@ Item {
     property string pendingText: ""
     property string queued: ""
     property bool askConsent: false
+    property real islandX: -1                // shared panel code reads these (the Linux island's position)
+    property real islandY: -1
     property var confirm: null               // {id, summary, countdown, t0}
     property var card: null
     property bool trayShown: true

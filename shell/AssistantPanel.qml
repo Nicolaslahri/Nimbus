@@ -137,8 +137,8 @@ Rectangle {
                     model: [["top", "Top"], ["top-right", "Top right"], ["bottom-right", "Bottom right"]]
                     Action {
                         required property var modelData
-                        text: modelData[1]; selected: !panel.windows && ui.dockPos === modelData[0]
-                        onClicked: { ui.dockPos = modelData[0]; ui.saveSettings() }
+                        text: modelData[1]; selected: !panel.windows && ui.islandX < 0 && ui.dockPos === modelData[0]
+                        onClicked: { ui.dockPos = modelData[0]; ui.islandX = -1; ui.islandY = -1; ui.saveSettings() }
                     }
                 }
             }

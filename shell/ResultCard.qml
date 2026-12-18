@@ -214,7 +214,7 @@ Item {
         RowLayout {
             id: timerRow
             spacing: 20
-            readonly property real remain: card.d.ends - card.now
+            readonly property real remain: card.d ? card.d.ends - card.now : 0
             Item {
                 implicitWidth: 106; implicitHeight: 106
                 Canvas {
