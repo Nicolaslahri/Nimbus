@@ -6,7 +6,7 @@ let ws = null;
 function connect() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   try { ws = new WebSocket(URL_); } catch (e) { return; }
-  ws.onopen = () => ws.send(JSON.stringify({ hello: "nimbus-hands", version: chrome.runtime.getManifest().version }));
+  ws.onopen = () => { ws.send(JSON.stringify({ hello: "nimbus-hands", version: chrome.runtime.getManifest().version })); report(); };
   ws.onmessage = async (m) => {
     let req;
     try { req = JSON.parse(m.data); } catch (e) { return; }
@@ -19,6 +19,16 @@ function connect() {
   ws.onclose = () => { ws = null; setTimeout(connect, 2000); };
   ws.onerror = () => {};
 }
+// Several Chrome profiles can each run this extension. Nimbus acts in the one the user was in last, and never
+// opens a tab in a profile without windows (Chrome would open a whole new window for it).
+function tell(o) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(o)); }
+async function report() {
+  const wins = await chrome.windows.getAll({ windowTypes: ["normal"] });
+  tell({ windows: wins.length, focus: wins.some(w => w.focused) });
+}
+chrome.windows.onFocusChanged.addListener((id) => { if (id !== chrome.windows.WINDOW_ID_NONE) tell({ focus: true }); });
+chrome.windows.onCreated.addListener(report);
+chrome.windows.onRemoved.addListener(report);
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 chrome.alarms.create("nimbus-reconnect", { periodInMinutes: 0.5 });
@@ -58,7 +68,13 @@ async function handle(req) {
     }
     case "navigate": {
       const url = /^[a-z]+:/.test(req.url) ? req.url : "https://" + req.url;
-      if (req.newTab) { const t = await chrome.tabs.create({ url, active: true }); await waitLoaded(t.id); }
+      if (req.newTab) {
+        const [win] = await chrome.windows.getAll({ windowTypes: ["normal"] }).then(ws => ws.sort((a, b) => b.focused - a.focused));
+        if (!win) throw new Error("no browser window open");
+        const t = await chrome.tabs.create({ url, active: true, windowId: win.id });
+        chrome.windows.update(win.id, { focused: true }).catch(() => {});
+        await waitLoaded(t.id);
+      }
       else { await chrome.tabs.update(tab.id, { url }); await waitLoaded(tab.id); }
       return { url };
     }

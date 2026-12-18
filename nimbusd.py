@@ -117,21 +117,40 @@ def log_error(where: str) -> None:
 # ================================================================ browser bridge (Nimbus Hands)
 
 class Bridge:
-    """A one-client websocket server on 127.0.0.1 for the browser extension. Standard library only."""
+    """A websocket server on 127.0.0.1 for the browser extension. Standard library only.
+    Each Chrome profile (or browser) with the extension is its own client. They used to replace each other, so two
+    profiles took turns every 2 s and actions landed in whichever had connected last. Now all stay connected and
+    each request goes to the profile the user was in last (the extension reports focus and its window count)."""
 
     GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
     def __init__(self, port: int) -> None:
         self.port = port
-        self.sock: socket.socket | None = None
+        self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
         self.send_lock = threading.Lock()
         self.waiting: dict[int, tuple[threading.Event, list]] = {}
         self.n = 0
         threading.Thread(target=self._serve, daemon=True).start()
 
     @property
+    def sock(self) -> socket.socket | None:
+        """The profile to act in: one with open windows, the most recently focused first."""
+        best = None
+        for c, i in list(self.clients.items()):
+            key = (i.get("windows", 1) > 0, i.get("focus", 0.0))
+            if best is None or key > best[0]:
+                best = (key, c)
+        return best[1] if best else None
+
+    @property
     def up(self) -> bool:
-        return self.sock is not None
+        return bool(self.clients)
+
+    @property
+    def has_window(self) -> bool:
+        """Does the chosen profile have a window? (A new tab in a profile with none opens a whole new window.)"""
+        c = self.sock
+        return bool(c) and self.clients.get(c, {}).get("windows", 1) > 0
 
     def _serve(self) -> None:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -168,13 +187,10 @@ class Bridge:
         except Exception:  # noqa: BLE001
             c.close()
             return
-        old, self.sock = self.sock, c
-        if old:
-            try:
-                old.close()
-            except OSError:
-                pass
-        emit("bridge", {"connected": True})
+        first = not self.clients
+        self.clients[c] = {"focus": 0.0, "windows": 1}
+        if first:
+            emit("bridge", {"connected": True})
         buf = b""
         try:
             while True:
@@ -191,14 +207,20 @@ class Bridge:
                     except ValueError:
                         continue
                     buf = b""
+                    info = self.clients.get(c)
+                    if info is not None and ("focus" in msg or "windows" in msg) and "id" not in msg:
+                        if msg.get("focus"):
+                            info["focus"] = time.time()
+                        if "windows" in msg:
+                            info["windows"] = int(msg["windows"] or 0)
+                        continue
                     w = self.waiting.get(msg.get("id"))
                     if w:
                         w[1].append(msg)
                         w[0].set()
         except Exception:  # noqa: BLE001
             pass
-        if self.sock is c:
-            self.sock = None
+        if self.clients.pop(c, None) is not None and not self.clients:
             emit("bridge", {"connected": False})
         try:
             c.close()
@@ -2028,7 +2050,7 @@ class Task:
         if do == "open":
             target = str(a.get("target", ""))
             cmd = open_command(target)
-            if cmd.startswith("xdg-open 'http") and br.up:
+            if cmd.startswith("xdg-open 'http") and br.up and br.has_window:
                 url = re.search(r"'(.+)'", cmd).group(1)
                 return self.act({"do": "web_go", "url": url, "new_tab": True}, windows)
             if cmd.startswith("gtk-launch"):
@@ -2088,6 +2110,12 @@ class Task:
         # ---- browser, by element
         if not do.startswith("web_") and do != "video":
             raise ValueError(f"unknown action {do!r}")
+        if do == "web_go" and a.get("new_tab") and not br.has_window:
+            # The extension's Chrome profile has no window: a tab there would open a new window in a profile the user
+            # is not using. Let the system open the link in the browser window they used last.
+            hypr_exec(open_command(str(a["url"])))
+            time.sleep(0.8)
+            return "ok"
         if do == "web_go":
             br.call("navigate", url=a["url"], newTab=bool(a.get("new_tab")), timeout=15)
             self.raise_browser(windows)
@@ -3162,10 +3190,11 @@ class Daemon:
             elif cmd == "confirm" and t:
                 t.answer(str(o.get("id", "")), o.get("ok") is True)
             elif cmd == "ext_reload":  # after the extension's files changed on disk
-                try:
-                    self.bridge.call("reload", timeout=3)
-                except Exception:  # noqa: BLE001
-                    pass
+                for c in list(self.bridge.clients):  # every Chrome profile that runs it
+                    try:
+                        self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
+                    except Exception:  # noqa: BLE001
+                        pass
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":

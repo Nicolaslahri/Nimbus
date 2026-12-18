@@ -163,7 +163,6 @@ class Bridge(QObject):
         except OSError:
             return "{}"
 
-    @Slot(str)
     @Slot()
     def startMove(self) -> None:
         """Follow the cursor until the left button is let go. Not startSystemMove: Windows keeps a dragged window's
@@ -191,6 +190,7 @@ class Bridge(QObject):
         place(self.view, None)
         save_position(self.view)
 
+    @Slot(str)
     def saveSettings(self, text: str) -> None:
         try:
             self.settings_path.parent.mkdir(parents=True, exist_ok=True)
