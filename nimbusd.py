@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import glob
 import json
 import os
 import queue
@@ -291,9 +292,18 @@ def media_control(action: str, hint: str = "") -> str:
 
 # ================================================================ instant commands (no model)
 
+WORDNUM = {w: str(i) for i, w in enumerate(
+    "zero one two three four five six seven eight nine ten".split())}
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False) -> tuple[str, list[dict]] | None:
     t = text.strip().rstrip(".!?").strip()
     low = t.lower()
+    m = re.match(r"^(?:(?:go|switch|move|jump|take me)\s+(?:back\s+)?to\s+)?(?:the\s+)?(?:workspace|desktop)\s+"
+                 r"(?:number\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$", low)
+    if m:
+        n = WORDNUM.get(m.group(1), m.group(1))
+        return f"Workspace {n}", [{"do": "workspace", "n": int(n)}]
     # Its own writing on the screen (the overlay): wipe it at once.
     if overlay and re.match(r"^(?:clear|remove|erase|delete|wipe|hide|get rid of)\s+(?:it|that|this|the (?:text|drawing|writing|"
                             r"arrow|arrows|circle|box|screen|overlay)|what you (?:wrote|drew)|everything|all(?: of it)?)$", low):
@@ -420,6 +430,10 @@ def desktop_notes() -> list[str]:
     if "caelestia" in found.get("wallpaper", []):
         notes.append("Caelestia shell: `caelestia wallpaper -f FILE` (colours follow), `caelestia wallpaper -r DIR`, "
                      "`caelestia scheme list`/`caelestia scheme set -n NAME`.")
+    if found.get("windows/workspaces") and "hyprctl" in found["windows/workspaces"] and \
+            os.path.exists(os.path.join(HOME, ".config/hypr/hyprland.lua")) or glob.glob(os.path.join(HOME, ".config/*/hypr*.lua")):
+        notes.append("Hyprland here uses Lua dispatch: `hyprctl dispatch 'hl.dsp.focus({workspace=\"2\"})'`; the old "
+                     "`hyprctl dispatch workspace 2` form fails.")
     pics = [d for d in ("Pictures/Wallpapers", "Pictures/wallpapers", "Wallpapers", "Pictures")
             if os.path.isdir(os.path.join(HOME, d))]
     if pics:
@@ -482,6 +496,7 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"type","text":"..."}}   {{"do":"key","keys":"ctrl+l"}}   {{"do":"scroll","x":X,"y":Y,"notches":5}}
   {{"do":"drag","x":X,"y":Y,"x2":X2,"y2":Y2,"label":"..."}}
   {{"do":"stroke","points":[[x,y],[x,y],...],"label":"helmet outline"}}   hold the mouse button down along a path: draw in paint apps or sites, sign, sketch. Use many points for curves; send many strokes in one turn
+  {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "desktop_notes")
   {{"do":"open","target":"downloads"}}  an app name, folder or URL   {{"do":"focus","window":"0x56..."}}
@@ -670,7 +685,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "draw": "draw", "clear_drawing": "ink_eraser"}
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "draw": "draw", "clear_drawing": "ink_eraser"}
 
 
 class Task:
@@ -756,6 +771,8 @@ class Task:
             return "Remember for next time"
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
+        if do == "workspace":
+            return f"Workspace {a.get('n')}"
         if do == "close_window":
             return "Close window"
         simple = {"wait": "Wait", "web_back": "Back", "web_tab": "Switch tab", "focus": "Switch to"}
@@ -833,13 +850,17 @@ class Task:
                 time.sleep(0.06)
                 h.button(False)
             return "ok"
+        if do == "workspace":
+            return desktop.switch_workspace(int(a.get("n", 1)))
         if do == "run":
             cmd = str(a.get("cmd", "")).strip()
             shell = ["powershell", "-NoProfile", "-Command", cmd] if sys.platform.startswith("win") else ["bash", "-lc", cmd]
             p = subprocess.run(shell, capture_output=True, text=True, timeout=20,
                                cwd=HOME, stdin=subprocess.DEVNULL)
             out = (p.stdout + ("\n[stderr] " + p.stderr if p.stderr.strip() else "")).strip()
-            return f"exit {p.returncode}: {out[:1500] or '(no output)'}"
+            if p.returncode != 0:
+                return f"FAILED (exit {p.returncode}): {out[:1500] or '(no output)'}"
+            return f"exit 0: {out[:1500] or '(no output)'}"
         if do == "wheel":  # scroll the window the user is working in, not whatever is under the mouse
             w = self.scroll_target()
             if w:
@@ -1171,7 +1192,7 @@ class Task:
                     self.said = reply["say"]
                 failed = any("FAILED" in r or "said no" in r for r in results)
                 # Clicks, typing and drags can silently miss: take one more look before calling it done.
-                unsure = any(r.split(": ", 1)[0].startswith(("Click", "Double-click", "Right-click", "Type", "Drag", "Press"))
+                unsure = any(r.split(": ", 1)[0].startswith(("Click", "Double-click", "Right-click", "Type", "Drag", "Press", "Run"))
                              for r in results)
                 if reply.get("done") and unsure and not failed and not verified:
                     verified = True

@@ -277,3 +277,24 @@ def hypr_exec(cmd: str) -> None:
     dispatch(f'hl.dsp.exec_cmd("{q}")')
 
 
+
+
+def switch_workspace(n: int) -> str:
+    """Workspace / virtual desktop N on whatever desktop this is."""
+    import shutil
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{workspace="{n}"}})'], capture_output=True, text=True)
+        if r.stdout.strip() != "ok":  # older Hyprland: classic dispatcher
+            r = subprocess.run(["hyprctl", "dispatch", "workspace", str(n)], capture_output=True, text=True)
+    elif os.environ.get("SWAYSOCK"):
+        r = subprocess.run(["swaymsg", "workspace", "number", str(n)], capture_output=True, text=True)
+    elif shutil.which("niri") and os.environ.get("NIRI_SOCKET"):
+        r = subprocess.run(["niri", "msg", "action", "focus-workspace", str(n)], capture_output=True, text=True)
+    elif shutil.which("wmctrl"):
+        r = subprocess.run(["wmctrl", "-s", str(n - 1)], capture_output=True, text=True)
+    elif shutil.which("qdbus") or shutil.which("qdbus6"):
+        q = shutil.which("qdbus6") or shutil.which("qdbus")
+        r = subprocess.run([q, "org.kde.KWin", "/KWin", "setCurrentDesktop", str(n)], capture_output=True, text=True)
+    else:
+        return f"FAILED: no way to switch workspaces found on this desktop"
+    return "ok" if r.returncode == 0 else f"FAILED: {(r.stdout + r.stderr).strip()[:200]}"
