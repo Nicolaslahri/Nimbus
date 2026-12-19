@@ -568,7 +568,8 @@ def gpu_info() -> dict | None:
         return None
     try:
         out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total",
-                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3).stdout
+                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3,
+                             **({"creationflags": 0x08000000} if WIN else {})).stdout
         name, util, used, total = [x.strip() for x in out.splitlines()[0].split(",")]
         return {"name": name.replace("NVIDIA GeForce ", ""), "util": int(util), "used": int(used), "total": int(total)}
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
@@ -576,6 +577,9 @@ def gpu_info() -> dict | None:
 
 
 def _proc_name(pid: int, fallback: str) -> str:
+    if WIN:
+        import win_sysinfo
+        return win_sysinfo.proc_name(pid, fallback)
     try:
         return open(f"/proc/{pid}/comm").read().strip() or os.path.basename(fallback.split()[0])
     except (OSError, IndexError):
@@ -584,6 +588,9 @@ def _proc_name(pid: int, fallback: str) -> str:
 
 def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
     """The processes using the most GPU memory, CPU or RAM: [(name, amount)]."""
+    if WIN:
+        import win_sysinfo
+        return win_sysinfo.gpu_users(n) if what == "gpu" else win_sysinfo.cpu_ram_users(what, n)
     if what == "gpu":
         exe = shutil.which("nvidia-smi")
         if not exe:
@@ -606,8 +613,6 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
                 seen[k] = seen.get(k, 0) + int(m.group(3))
         return [(k, f"{v / 1024:.1f} GB" if v >= 1024 else f"{v} MB")
                 for k, v in sorted(seen.items(), key=lambda kv: -kv[1])[:n]]
-    if WIN:
-        return []
     key = "%cpu" if what == "cpu" else "rss"
     out = subprocess.run(["ps", "-eo", f"comm,{key}", f"--sort=-{key}", "--no-headers"], capture_output=True,
                          text=True, timeout=3).stdout
