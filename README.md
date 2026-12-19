@@ -63,6 +63,10 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Tracks your packages:** "where is my headphones" is answered from your order and shipping emails (read-only, kept in
+  a local database). Set up the `mail` block as for the inbox command, say "check my orders", or add
+  `{"orders": {"enabled": true}}` to config.json to be told when something is delivered. Carrier-page polling is
+  opt-in with `"poll_carriers": true`.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
