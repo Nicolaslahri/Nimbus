@@ -9,7 +9,7 @@ Rectangle {
     required property var field
     property bool windows: false
     signal quitRequested()
-    readonly property bool available: ui.expanded && !ui.busy && !ui.askConsent && !ui.confirm && !ui.listening && !ui.transcribing
+    readonly property bool available: ui.expanded && !ui.busy && !ui.confirm && !ui.listening && !ui.transcribing
     enabled: available && ui.showSettings
     visible: available && (ui.showSettings || opacity > 0)
     opacity: enabled ? 1 : 0
@@ -124,11 +124,19 @@ Rectangle {
                 active: panel.ui.alwaysOn
                 onToggle: panel.ui.setAlwaysOn(!active)
             }
-            Preference {
-                label: "Ask before deleting"
-                description: "Require confirmation for delete actions"
-                active: panel.ui.askDeletes
-                onToggle: { panel.ui.askDeletes = !active; panel.ui.saveSettings() }
+            RowLayout {
+                spacing: 10
+                Caption { text: "Ask before"; Layout.fillWidth: true }
+                Repeater {
+                    // Extreme only (default): payments, permanent deletes, messages to people you did not name, public posts.
+                    // More: also sending messages, deleting anything, installing apps and writing outside granted folders.
+                    model: [["extreme", "Extreme only"], ["more", "More"]]
+                    Action {
+                        required property var modelData
+                        text: modelData[1]; selected: panel.ui.askBefore === modelData[0]
+                        onClicked: { panel.ui.askBefore = modelData[0]; panel.ui.saveSettings() }
+                    }
+                }
             }
             RowLayout {
                 visible: !panel.windows

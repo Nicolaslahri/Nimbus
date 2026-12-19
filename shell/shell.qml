@@ -22,11 +22,10 @@ ShellRoot {
     readonly property string stateDir: home + "/.local/state/nimbus"
 
     // ---- settings (persisted)
-    property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)
-    property bool driveConsent: false
+    property string mode: "drive"            // "dry-run" | "drive" (Drive just works: OS permissions are asked when a feature first needs them)
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
-    property bool askDeletes: false
+    property string askBefore: "extreme"     // "extreme" (default, only extreme things ask) | "more"
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
     property bool setupHidden: false
     // The monitor the bar lives on, bound to the live screen list: when a display sleeps or is unplugged, Quickshell
@@ -47,7 +46,7 @@ ShellRoot {
     // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
     property bool orbHovered: false
     property bool idleHidden: false
-    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || askConsent || orbHovered || dragGhost
+    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || orbHovered || dragGhost
     onOrbActiveChanged: { if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
     Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
     property real islandX: -1   // the island dragged to a spot (screen points); -1 = at dockPos
@@ -73,8 +72,6 @@ ShellRoot {
     property string status: ""
     property string sayText: ""
     property string errorText: ""
-    property string pendingText: ""          // waits for the drive consent card
-    property bool askConsent: false
     property var confirm: null                // {id, summary, countdown_s, t0}
     property real talkDownAt: 0
     property real lastEsc: 0
@@ -109,10 +106,9 @@ ShellRoot {
             try {
                 const s = JSON.parse(text())
                 root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
-                root.driveConsent = s.driveConsent === true
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
-                root.askDeletes = s.askDeletes === true
+                root.askBefore = (s.askBefore === "more" || (s.askBefore === undefined && s.askDeletes === true)) ? "more" : "extreme"
                 root.setupHidden = s.setupHidden === true
                 if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
                 if (typeof s.islandX === "number") { root.islandX = s.islandX; root.islandY = s.islandY }
@@ -125,7 +121,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, model: root.model, alwaysOn: root.alwaysOn, askBefore: root.askBefore, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
     }
     Process { id: mkdir }
 
@@ -168,7 +164,7 @@ ShellRoot {
     function pressEsc() {
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
-            if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
+            if (root.expanded && !root.confirm) root.expanded = false
             return
         }
         if (root.listening) { voice.write("cancel\n"); root.partial = ""; return }
@@ -185,7 +181,6 @@ ShellRoot {
 
     function setMode(m) {
         if (root.busy) return
-        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.expanded = true; return }
         root.mode = m
         saveSettings()
     }
@@ -278,7 +273,6 @@ ShellRoot {
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
-        if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         steps.clear()
         root.card = null
         root.sayText = ""; root.errorText = ""; root.partial = t
@@ -286,7 +280,7 @@ ShellRoot {
         root.busy = true
         input.text = ""
         if (!client.running) { root.busy = false; root.errorText = "The agent is starting, try again"; client.running = true; return }
-        client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes }) + "\n")
+        client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_before: root.askBefore }) + "\n")
     }
 
     function stepFor(line) {
@@ -323,6 +317,10 @@ ShellRoot {
             root.status = "Working…"
         } else if (o.ev === "say") {
             root.sayText = d
+        } else if (o.ev === "install_progress") {
+            if (d.text) root.status = d.text
+        } else if (o.ev === "install_done") {
+            root.sayText = d.summary
         } else if (o.ev === "job") {
             const fresh = !liveHas(d.id)
             if (d.state === "removed") liveRemove(d.id)
@@ -541,11 +539,8 @@ ShellRoot {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
+    readonly property bool showResults: !settingsCard.visible && !confirm
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
-    onAskConsentChanged: if (askConsent) {
-        showSettings = false
-    }
     onListeningChanged: if (listening) showSettings = false
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
@@ -621,7 +616,7 @@ ShellRoot {
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
@@ -651,7 +646,7 @@ ShellRoot {
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus"
-        WlrLayershell.keyboardFocus: (root.confirm || root.askConsent) ? WlrKeyboardFocus.Exclusive
+        WlrLayershell.keyboardFocus: root.confirm ? WlrKeyboardFocus.Exclusive
                                    : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region { item: root.expanded ? panel : capsule }
 
