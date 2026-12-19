@@ -120,3 +120,13 @@ class SpotifyNoLaunch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewFixes(unittest.TestCase):
+    def test_subdomain_is_not_the_same_page(self):
+        fp = fast_path("open google", bridge(), ctx=ctx("mail.google.com"))
+        self.assertTrue(fp and fp[1])
+
+    def test_bare_find_is_not_an_in_page_search(self):
+        fp = fast_path("find out why this fails", bridge(), ctx=ctx("github.com"))
+        self.assertFalse(fp and any(a.get("do") == "web_type" for a in fp[1]))

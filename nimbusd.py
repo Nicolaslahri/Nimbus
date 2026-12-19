@@ -898,8 +898,8 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     if url:
         shown = url.removeprefix('https://').removeprefix('www.')
         here = urllib.parse.urlparse(url).hostname or ""
-        if ctx and ctx.browser and ctx.tab_host and not NEW_TAB_ASKED.search(text) and (
-                ctx.tab_host == here or ctx.tab_host.endswith("." + here.removeprefix("www."))):
+        bare = lambda h: re.sub(r"^(?:www|m)\.", "", h)  # noqa: E731  (mail.google.com is not google.com)
+        if ctx and ctx.browser and ctx.tab_host and not NEW_TAB_ASKED.search(text) and bare(ctx.tab_host) == bare(here):
             return f"Already on {shown}", []  # the page in front is that site: nothing to open
         action = ({"do": "web_go", "url": url, "new_tab": tab_flag(text, ctx)} if bridge.up
                   else {"do": "open", "target": url, "new_tab": tab_flag(text, ctx)})
@@ -1006,6 +1006,8 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             named = SEARCH_SITE_WORDS[named.lower()]
         else:
             query = re.sub(r"^for\s+", "", rest, flags=re.I)
+        if m.group(0).lower().startswith("find") and named is None:
+            query = ""  # "find out why this fails" is not a search of the page's site
         if (named is None or named == site[0]) and query.strip():
             return f"Searching {site[0]} for {query.strip()}", in_page_search(site, query)
 
