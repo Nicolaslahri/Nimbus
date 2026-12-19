@@ -297,6 +297,19 @@ Beyond the basics above, Nimbus has about 40 editing skills (`editing/`), each a
 
 **Status, honestly:** these skills are tested against a simulated Premiere (fake object models in Python and Node, about 1,650 tests), not yet on a real Windows Premiere. Premiere's scripting behaves differently across versions: keyframe time base, interpolation codes, audio level scale and undo counts are assumptions that every skill reads back and reports as unverified instead of claiming success. Expect to find small things on first real use, and report them.
 
+## Payments and overdue invoices
+
+Nimbus reads the invoices table of the gst-invoice tool (read-only) and keeps its own ledger in `receivables.db` in the Nimbus config folder.
+
+| Say | What happens |
+|---|---|
+| "who owes me money" | overdue clients, oldest first, with 1-30 / 31-60 / 61-90 / 90+ day totals |
+| "chase Sharma" (or "in Hinglish") | writes a polite reminder that gets firmer the later the invoice and the more you have chased, with a UPI link, and opens WhatsApp Web with the text already typed. **Nimbus never presses send.** You read it and send it. |
+| "mark Sharma paid" / "mark INV-12 paid" | records it in Nimbus's ledger ("undo paid Sharma" reverses it) |
+| "daily brief" | "Rs 84,000 overdue across 3 clients" |
+
+Config keys (all optional): `upi_id`, `business_name`, `chase_language` (`en` or `hi`), `invoices_db` (path, or env `NIMBUS_INVOICE_DB`), `payment_terms_days` (default 15, used when an invoice has no due date), `invoices_amount_in_paise`. The database is found under `gst-invoice/` in your data folder if not set. The invoices table is read by column aliases (`client`/`customer_name`, `total`/`grand_total`, `due_date`, `status`, `phone`, `invoice_no`...). With no gst-invoice database, Nimbus uses its own table of the same shape.
+
 ## Spotify
 
 "play bohemian rhapsody by queen" plays it in the Spotify app directly. For reliable lookups add a free Spotify
