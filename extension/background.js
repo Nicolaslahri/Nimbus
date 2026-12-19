@@ -35,8 +35,10 @@ chrome.alarms.create("nimbus-reconnect", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(connect);
 connect();
 
-async function activeTab() {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+async function activeTab(windowId) {
+  // windowId: read that window's active tab (the one the user is looking at), not whichever window was focused last
+  const q = windowId ? { active: true, windowId } : { active: true, lastFocusedWindow: true };
+  const [tab] = await chrome.tabs.query(q);
   if (!tab) throw new Error("no active tab");
   return tab;
 }
@@ -57,14 +59,14 @@ async function inPage(tabId, func, args = []) {
 }
 
 async function handle(req) {
-  const tab = await activeTab();
+  const tab = await activeTab(req.op === "state" ? req.windowId : undefined);
   switch (req.op) {
     case "state": {
-      const tabs = (await chrome.tabs.query({ lastFocusedWindow: true }))
+      const tabs = (await chrome.tabs.query(req.windowId ? { windowId: req.windowId } : { lastFocusedWindow: true }))
         .map(t => ({ id: t.id, title: (t.title || "").slice(0, 60), url: (t.url || "").slice(0, 120), active: t.active }));
       let page = null;
       try { page = await inPage(tab.id, pageState, [req.max || 120]); } catch (e) { page = { error: String(e.message || e) }; }
-      return { url: tab.url, title: tab.title, tabs, page };
+      return { url: tab.url, title: tab.title, windowId: tab.windowId, tabs, page };
     }
     case "navigate": {
       const url = /^[a-z]+:/.test(req.url) ? req.url : "https://" + req.url;
