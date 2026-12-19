@@ -21,7 +21,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet
+        shot: "#91e7c0", answer: ui.violet, palette: "#f5add9"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -69,7 +69,7 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
+                            calc: calcC, convert: convertC, shot: shotC, palette: paletteC, notes: notesC, info: infoC, answer: answerC,
                             job: jobC, ring: ringC })[card.kind] || infoC
     }
 
@@ -492,6 +492,86 @@ Item {
                     Action { symbol: "open_in_new"; text: "Open"; primary: true; onClicked: card.action("open", card.d.path) }
                     Action { symbol: "folder"; text: "Show folder"; onClicked: card.action("open", shot.path.substring(0, shot.path.lastIndexOf("/"))) }
                 }
+            }
+        }
+    }
+
+    Component {
+        id: paletteC
+        ColumnLayout {
+            id: pal
+            spacing: 12
+            readonly property var colors: card.d.colors || []
+            readonly property var cr: card.d.contrast || null
+            readonly property var sims: card.d.sims || null
+            Heading { icon: "palette"; caption: card.d.title || "Colour" }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 6
+                Repeater {
+                    model: pal.colors
+                    Rectangle {
+                        id: sw
+                        required property var modelData
+                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                        implicitHeight: pal.colors.length > 1 ? 54 : 72; radius: 14
+                        color: sw.modelData.hex; border.color: card.tileLine
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.action("copy", sw.modelData.hex) }
+                        Text {
+                            anchors.centerIn: parent; visible: pal.colors.length > 1
+                            text: sw.modelData.hex; font.pixelSize: 12; font.bold: true
+                            color: Qt.color(sw.modelData.hex).hslLightness > 0.55 ? "#101218" : "#f4f5fb"
+                        }
+                    }
+                }
+            }
+            // One colour: every format, each a click away from the clipboard.
+            Repeater {
+                model: pal.colors.length === 1 ? ["hex", "rgb", "hsl", "oklch"] : []
+                RowLayout {
+                    id: fmt
+                    required property string modelData
+                    Layout.fillWidth: true; spacing: 10
+                    Label { text: fmt.modelData.toUpperCase(); size: 12; color: card.ui.dim; Layout.preferredWidth: 52 }
+                    Label { text: pal.colors[0][fmt.modelData]; size: 15; bold: true; Layout.fillWidth: true }
+                    Action { symbol: "content_copy"; text: ""; onClicked: card.action("copy", pal.colors[0][fmt.modelData]) }
+                }
+            }
+            Label { visible: pal.colors.length === 1; text: pal.colors.length ? pal.colors[0].name : ""; size: 13; color: card.ui.dim }
+            // Contrast of a pair.
+            ColumnLayout {
+                visible: !!pal.cr; spacing: 6; Layout.fillWidth: true
+                Label { text: pal.cr ? pal.cr.ratio + ":1" : ""; size: 26; bold: true }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; size: 13; color: card.ui.dim
+                    text: pal.cr ? ("Text AA " + (pal.cr.wcag.aa_normal ? "pass" : "fail") + "  AAA " + (pal.cr.wcag.aaa_normal ? "pass" : "fail")
+                                    + "  |  Large AA " + (pal.cr.wcag.aa_large ? "pass" : "fail") + "  AAA " + (pal.cr.wcag.aaa_large ? "pass" : "fail")
+                                    + "  |  UI " + (pal.cr.wcag.ui ? "pass" : "fail")) : ""
+                }
+                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; size: 13; color: card.ui.dim
+                        text: pal.cr ? ("APCA Lc " + pal.cr.apca + ": " + pal.cr.apca_note) : "" }
+            }
+            // Colour-blind previews, one row per kind.
+            Repeater {
+                model: pal.sims ? Object.keys(pal.sims) : []
+                RowLayout {
+                    id: simRow
+                    required property string modelData
+                    Layout.fillWidth: true; spacing: 6
+                    Label { text: simRow.modelData; size: 12; color: card.ui.dim; Layout.preferredWidth: 104 }
+                    Repeater {
+                        model: pal.sims[simRow.modelData]
+                        Rectangle {
+                            required property string modelData
+                            Layout.fillWidth: true; Layout.preferredWidth: 1; implicitHeight: 22; radius: 7
+                            color: modelData; border.color: card.tileLine
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                spacing: 8
+                Action { symbol: "content_copy"; text: pal.colors.length > 1 ? "Copy all" : "Copy hex"; primary: true
+                         onClicked: card.action("copy", pal.colors.map(c => c.hex).join(", ")) }
             }
         }
     }

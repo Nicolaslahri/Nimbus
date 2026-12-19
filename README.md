@@ -158,6 +158,7 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Weather** ("what's the weather", "weather in Mumbai tomorrow", "is it going to rain"), from Open-Meteo, no key needed. Set `"weather_place"` in the config to skip IP location.
 - **Maths and conversions**: "15% of 240", "twelve times seven", "5 miles in km", "70 fahrenheit in celsius", "100 dollars to rupees" (live rates from frankfurter.app).
 - **Screenshots** of the screen, a window or an area, saved to ~/Pictures/Screenshots and copied.
+- **Colour**: "pick the colour under the cursor" (or "eyedropper", then click), "palette from this region", "5 colour palette from ~/Pictures/photo.png", "contrast between #777 and white", "convert #ff8800 to hsl", "how does #ff0000 look with colour blindness". The card shows hex, RGB, HSL and OKLCH (click to copy), WCAG 2.2 and APCA contrast, and protan/deutan/tritan/achromat previews. Needs grim and slurp on Wayland; on Windows the area uses the Snipping Tool overlay.
 - **Devices**: brightness, Wi-Fi, Bluetooth on/off, "connect my headphones", "switch audio to headphones", mute the mic, do not disturb, night light, lock; sleep, restart and shut down wait 5 s (say "stop" or press Esc twice to cancel).
 - **Status**: battery (including wireless mice, keyboards and headsets), CPU, RAM, disk, IP address.
 - **Media**: "what song is this", skip forward/back N seconds, restart the song, shuffle, repeat.
