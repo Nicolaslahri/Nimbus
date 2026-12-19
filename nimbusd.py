@@ -139,9 +139,12 @@ def _key_path(path: str) -> str:
     return path
 
 
+_REAL_LOG = LOG  # tests may point LOG somewhere else and then do log
+
+
 def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping three old files."""
-    if "unittest" in sys.modules or "pytest" in sys.modules:
+    if ("unittest" in sys.modules or "pytest" in sys.modules) and LOG == _REAL_LOG:
         return  # tests drive fake tasks: their steps must not land in the user's real log
     reliability.append_log(LOG, guard.redact(line), opener=guard.private_opener)
 
