@@ -58,6 +58,7 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
     "_shuf": ("Media", ["shuffle on", "turn off repeat"]),
     "_remember": ("Memory", ["remember that my dog is called Biscuit"]),
     "_forget": ("Memory", ["forget about my dog"]),
+    "_unforget": ("Memory", ["undo forget everything"]),
     "_memory": ("Memory", ["what do you know about me"]),
     "_home": ("Memory", ["I live in Mumbai"]),
     "_agenda": ("Calendar and mail (one-time setup, see the README)", ["what's on my calendar", "do I have any meetings tomorrow"]),

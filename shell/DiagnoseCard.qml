@@ -11,7 +11,7 @@ Rectangle {
     readonly property var checks: res.checks || []
     readonly property var sum: res.summary || ({})
     readonly property bool running: res.running === true
-    readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
+    readonly property bool icons: ui.iconFont   // asked once by the root: Qt.fontFamilies() lists every font
 
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 36

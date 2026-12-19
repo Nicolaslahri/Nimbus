@@ -12,6 +12,7 @@ QtObject {
     readonly property color dim: "#b0b4ce"
     readonly property color danger: "#ff899c"
     property bool expanded: true
+    property bool iconFont: false
     property bool showResults: true
     property bool trayShown: true
     property bool listening: false

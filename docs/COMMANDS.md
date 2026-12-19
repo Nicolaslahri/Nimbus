@@ -121,6 +121,7 @@ of failing quietly; window commands on Linux need Hyprland.
 |---|---|
 | "remember that my dog is called Biscuit" | Remember (`remember`) |
 | "forget about my dog" | Forget (`forget`) |
+| "undo forget everything" | Forget (`unforget`) |
 | "what do you know about me" | Memory (`memory`) |
 | "I live in Mumbai" | Home city (`set_place`) |
 
