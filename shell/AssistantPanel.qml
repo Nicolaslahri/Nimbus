@@ -26,8 +26,8 @@ Rectangle {
     implicitHeight: 78 + pages.implicitHeight
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: "#22243a" }
-        GradientStop { position: 1; color: "#171927" }
+        GradientStop { position: 0; color: panel.ui.panelTop }
+        GradientStop { position: 1; color: panel.ui.panelBot }
     }
     border.color: ui.hairline
     function close() {
@@ -65,12 +65,12 @@ Rectangle {
                 Rectangle {
                     anchors.centerIn: parent
                     width: 42; height: 24; radius: 12
-                    color: pref.active ? panel.ui.cyan : "#46495d"
+                    color: pref.active ? panel.ui.cyan : panel.ui.toggleOff
                     border.color: toggleButton.visualFocus ? panel.ui.ink : "transparent"
                     Behavior on color { ColorAnimation { duration: 160 } }
                     Rectangle {
                         x: pref.active ? 21 : 3; y: 3; width: 18; height: 18; radius: 9
-                        color: pref.active ? "#161a2c" : panel.ui.ink
+                        color: pref.active ? panel.ui.onAccent : panel.ui.ink
                         Behavior on x { NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
                     }
                 }
@@ -80,7 +80,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions"]
+            model: ["Settings", "Models", "Quick actions", "Look"]
             Action {
                 required property int index
                 required property string modelData
@@ -182,7 +182,7 @@ Rectangle {
                     font.family: panel.ui.sans; font.pixelSize: 13
                     placeholderText: "Server address followed by an optional key"
                     placeholderTextColor: panel.ui.dim; color: panel.ui.ink
-                    background: Rectangle { radius: 11; color: "#101220"; border.color: server.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    background: Rectangle { radius: 11; color: panel.ui.field; border.color: server.activeFocus ? panel.ui.cyan : panel.ui.hairline }
                     onAccepted: add.connectServer()
                 }
                 Action {
@@ -242,7 +242,7 @@ Rectangle {
                                      ? "Saved " + modelPage.chosenKey.hint + " · paste to replace"
                                      : "Paste your " + (modelPage.chosenKey ? modelPage.chosenKey.name : "") + " API key"
                     placeholderTextColor: panel.ui.dim; color: panel.ui.ink
-                    background: Rectangle { radius: 11; color: "#101220"; border.color: keyField.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    background: Rectangle { radius: 11; color: panel.ui.field; border.color: keyField.activeFocus ? panel.ui.cyan : panel.ui.hairline }
                     onAccepted: saveKey.save()
                 }
                 Action {
@@ -271,6 +271,11 @@ Rectangle {
                 Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             }
+        }
+        AppearancePage {
+            visible: panel.ui.page === 3
+            Layout.fillWidth: true
+            ui: panel.ui
         }
         GridLayout {
             visible: panel.ui.page === 2

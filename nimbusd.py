@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import themes  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -4008,12 +4009,12 @@ class Daemon:
         if not b or b.model != model or not b.alive():
             if b:
                 b.close()
-            b = make_brain(self.cfg, model, None, ANSWER_PROMPT)
+            b = make_brain(self.cfg, model, None, themes.answer_prompt(ANSWER_PROMPT))
         threading.Thread(target=self._warm_answerer, args=(model,), daemon=True).start()
         return b
 
     def _warm_answerer(self, model: str) -> None:
-        b = make_brain(self.cfg, model, None, ANSWER_PROMPT)
+        b = make_brain(self.cfg, model, None, themes.answer_prompt(ANSWER_PROMPT))
         if isinstance(b, Brain):
             try:
                 b.ask([{"type": "text", "text": '{"question": "warmup: reply {\\"answer\\": \\"ok\\"}"}'}])
@@ -4177,6 +4178,31 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    def _appearance(self, o: dict) -> None:
+        """Settings page: op get | preview (compute only) | set (save) | reset | avatar (import a picture)."""
+        op = str(o.get("op", "get"))
+        try:
+            cur = themes.load()
+            if op == "preview":
+                emit("appearance", themes.payload({**cur, **(o.get("settings") or {})}))
+                return
+            if op == "reset":
+                cur = themes.normalize({})
+            elif op == "avatar":
+                path = str(o.get("path", ""))
+                cur["avatar"] = themes.import_avatar(path) if path else ""
+            elif op == "set":
+                cur = {**cur, **(o.get("settings") or {})}
+            if op in ("set", "reset", "avatar"):
+                cur = themes.save(cur)
+                with self.spare_lock:  # the warm answer brain still has the old persona
+                    old, self.spare_answer = getattr(self, "spare_answer", None), None
+                if old:
+                    old.close()
+            emit("appearance", themes.payload(cur))
+        except (ValueError, OSError) as e:
+            emit("appearance", {**themes.payload(), "error": str(e)})
+
     def _card_action(self, o: dict) -> None:
         try:
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
@@ -4263,6 +4289,7 @@ class Daemon:
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
+        emit("appearance", themes.payload())
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
@@ -4305,6 +4332,8 @@ class Daemon:
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
+            elif cmd == "appearance":  # settings page: look, name, persona, avatar (preview or save)
+                self._appearance(o)
             elif cmd == "bar":
                 desktop.OWN_RECTS = [r for r in o.get("rects", []) if r.get("w", 0) > 0 and r.get("h", 0) > 0]
             elif cmd == "debug":

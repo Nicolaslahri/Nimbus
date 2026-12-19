@@ -191,6 +191,19 @@ class Bridge(QObject):
         save_position(self.view)
 
     @Slot(str)
+    def placeBar(self, position: str) -> None:
+        """Move the bar to a named spot (bottom, bottom-left, bottom-right) on the screen it is on."""
+        sys.path.insert(0, str(ROOT))
+        import themes
+        app = QGuiApplication.instance()
+        scr = self.view.screen() or app.primaryScreen()
+        g = scr.availableGeometry()
+        pos = themes.window_origin(position, (g.x(), g.y(), g.width(), g.height()), WIN_W, WIN_H, MARGIN)
+        if pos:
+            place(self.view, pos)
+            save_position(self.view)
+
+    @Slot(str)
     def saveSettings(self, text: str) -> None:
         try:
             self.settings_path.parent.mkdir(parents=True, exist_ok=True)
@@ -227,7 +240,8 @@ def build_qml(dest: Path) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "bar.qml").write_bytes((HERE / "bar.qml").read_bytes())
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml"):
+                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
+                 "AppearancePage.qml"):
         (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
     return dest / "bar.qml"
 
