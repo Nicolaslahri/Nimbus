@@ -89,10 +89,11 @@ class T(unittest.TestCase):
         from unittest import mock
         with tempfile.TemporaryDirectory() as t:
             for top in ("Lib", "lib"):
-                os.makedirs(os.path.join(t, top, "site-packages", "nvidia", "cudnn", "bin"))
+                os.makedirs(os.path.join(t, top, "site-packages", "nvidia", "cudnn", "bin"), exist_ok=True)
+            both = len(os.listdir(t)) == 2  # False on a case-insensitive filesystem (Windows/Wine): one folder
             with mock.patch.object(os.path, "normcase", lambda p: p.lower()):
                 self.assertEqual(len(wa.cuda_dll_dirs([t], t)), 1)
-            self.assertEqual(len(wa.cuda_dll_dirs([t], None)), 2)  # case-sensitive (Linux): genuinely two folders
+            self.assertEqual(len(wa.cuda_dll_dirs([t], None)), 2 if both else 1)
 
     @staticmethod
     def _tone(freq, rate, secs=1.0, amp=12000):
