@@ -2486,7 +2486,7 @@ def _hang_file(ctx_dirs=None):
     try:
         base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
         os.makedirs(base, exist_ok=True)
-        return open(os.path.join(base, "nimbus-listening.hang"), "a")
+        return open(os.path.join(base, "nimbus-listening.hang"), "a", encoding="utf-8")
     except Exception:
         return None
 

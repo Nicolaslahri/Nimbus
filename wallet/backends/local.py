@@ -101,7 +101,7 @@ def derive_key(password: str, salt: bytes, params: KdfParams) -> bytes:
 
 def _mem_available_kib() -> Optional[int]:
     try:
-        for line in open("/proc/meminfo"):
+        for line in open("/proc/meminfo", encoding="utf-8"):
             if line.startswith("MemAvailable:"):
                 return int(line.split()[1])
     except (OSError, ValueError, IndexError):

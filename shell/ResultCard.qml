@@ -33,8 +33,8 @@ Item {
     implicitWidth: 640
     implicitHeight: body.implicitHeight + 36
 
-    readonly property color tile: Qt.rgba(1, 1, 1, 0.06)
-    readonly property color tileLine: Qt.rgba(1, 1, 1, 0.07)
+    readonly property color tile: ui.wash
+    readonly property color tileLine: ui.washLine
     property real now: Date.now() / 1000
     Timer { running: card.visible && (card.kind === "timer" || card.kind === "reminder" || card.kind === "media" || card.kind === "info"); interval: 250; repeat: true; onTriggered: card.now = Date.now() / 1000 }
 
@@ -58,9 +58,9 @@ Item {
             orientation: Gradient.Horizontal
             GradientStop {
                 position: 0
-                color: Qt.tint("#181a2b", Qt.alpha(card.tone, 0.13))
+                color: Qt.tint(card.ui.cardTop, Qt.alpha(card.tone, 0.13))
             }
-            GradientStop { position: 1; color: card.solid ? "#141623" : "#fa181a2b" }
+            GradientStop { position: 1; color: card.solid ? card.ui.cardSolid : Qt.alpha(card.ui.cardTop, 0.98) }
         }
         border.color: card.ui.hairline
     }
@@ -152,7 +152,7 @@ Item {
         id: meter
         required property real value
         property color tint: card.tone
-        Layout.fillWidth: true; implicitHeight: 6; radius: height / 2; color: "#20ffffff"
+        Layout.fillWidth: true; implicitHeight: 6; radius: height / 2; color: card.ui.washLine
         Rectangle {
             width: parent.width * Math.max(0, Math.min(1, meter.value))
             height: parent.height; radius: height / 2
@@ -261,7 +261,7 @@ Item {
                         c.translate(53, 53)
                         c.lineCap = "round"
                         for (let i = 0; i < 60; i++) {
-                            c.strokeStyle = i < fraction * 60 ? "#87e6ff" : "#40ffffff"
+                            c.strokeStyle = i < fraction * 60 ? card.ui.cyan : card.ui.tickOff
                             c.lineWidth = i % 5 ? 2 : 3
                             c.beginPath(); c.moveTo(0, -49); c.lineTo(0, i % 5 ? -44 : -40); c.stroke()
                             c.rotate(Math.PI / 30)
@@ -275,7 +275,7 @@ Item {
                 Label { text: card.d.label || "Timer"; bold: true; Layout.fillWidth: true; color: card.tone }
                 Label {
                     text: card.clock(timerRow.remain); size: 44; bold: true; font.features: { "tnum": 1 }
-                    color: timerRow.remain < 60 ? "#ffc986" : card.ui.ink
+                    color: timerRow.remain < 60 ? card.ui.warn : card.ui.ink
                 }
                 Label { text: "Ends at " + Qt.formatTime(new Date(card.d.ends * 1000), "h:mm AP"); size: 13; color: card.ui.dim }
             }

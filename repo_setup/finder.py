@@ -415,7 +415,7 @@ def clone(ref: RepoRef, dest: Path, *, depth: int = 1, allow_local: bool = False
     cmd += ["--", url, str(dest)]
     env = safety.scrubbed_env(str(dest.parent), {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "echo", "GIT_CONFIG_NOSYSTEM": "1"})
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env, encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         shutil.rmtree(dest, ignore_errors=True)
         raise FinderError("Download took too long.") from None
@@ -425,7 +425,7 @@ def clone(ref: RepoRef, dest: Path, *, depth: int = 1, allow_local: bool = False
         shutil.rmtree(dest, ignore_errors=True)
         raise FinderError((p.stderr.strip().splitlines() or ["git clone failed"])[-1][:200])
     sha = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"], capture_output=True, text=True,
-                         env=env).stdout.strip()
+                         env=env, encoding="utf-8", errors="replace").stdout.strip()
     return sha
 
 
@@ -433,5 +433,5 @@ def unshallow(dest: Path, timeout: int = 900) -> bool:
     """Fetch full history on request (e.g. a repo that needs tags or `git describe` to build)."""
     env = safety.scrubbed_env(str(Path(dest).parent), {"GIT_TERMINAL_PROMPT": "0"})
     p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(dest), "fetch", "--unshallow", "--tags", "--quiet"],
-                       capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
+                       capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env, encoding="utf-8", errors="replace")
     return p.returncode == 0

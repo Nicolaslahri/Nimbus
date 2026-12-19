@@ -191,7 +191,7 @@ class Elevator:
         try:
             proc = subprocess.Popen([self.which("pkexec") or "pkexec", exe, *step.argv[1:]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, errors="replace",
-                                    env=safety.scrubbed_env(os.path.expanduser("~")))
+                                    env=safety.scrubbed_env(os.path.expanduser("~")), encoding="utf-8")
         except OSError:
             return None
         deadline = time.monotonic() + self.wait_s

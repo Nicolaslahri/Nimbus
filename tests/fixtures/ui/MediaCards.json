@@ -1,0 +1,346 @@
+{
+ "media": {
+  "title": "Weightless",
+  "artist": "Marconi Union",
+  "art": "",
+  "pos": 83,
+  "dur": 487,
+  "playing": true,
+  "liked": false,
+  "queue": [
+   {
+    "title": "Strawberry Swing",
+    "artist": "Coldplay"
+   },
+   {
+    "title": "Porcelain",
+    "artist": "Moby"
+   },
+   {
+    "title": "Teardrop",
+    "artist": "Massive Attack"
+   },
+   {
+    "title": "Svefn-g-englar",
+    "artist": "Sigur Ros"
+   }
+  ]
+ },
+ "audio": {
+  "outputs": [
+   {
+    "id": "hdmi",
+    "name": "Living room TV (HDMI)",
+    "volume": 45,
+    "default": false,
+    "bt": false
+   },
+   {
+    "id": "bt1",
+    "name": "Sony WH-1000XM5",
+    "volume": 62,
+    "default": true,
+    "bt": true
+   },
+   {
+    "id": "spk",
+    "name": "Built-in speakers",
+    "volume": 30,
+    "default": false,
+    "bt": false
+   }
+  ]
+ },
+ "home": {
+  "entities": [
+   {
+    "id": "l1",
+    "name": "Desk lamp",
+    "state": "on",
+    "kind": "light"
+   },
+   {
+    "id": "l2",
+    "name": "Bedroom light",
+    "state": "off",
+    "kind": "light"
+   },
+   {
+    "id": "s1",
+    "name": "Air purifier",
+    "state": "on",
+    "kind": "switch"
+   },
+   {
+    "id": "c1",
+    "name": "Front door",
+    "state": "locked",
+    "kind": "lock"
+   },
+   {
+    "id": "t1",
+    "name": "Living room",
+    "state": "24.5 C",
+    "kind": "climate"
+   },
+   {
+    "id": "f1",
+    "name": "Ceiling fan",
+    "state": "off",
+    "kind": "fan"
+   }
+  ]
+ },
+ "connected": true,
+ "scenarios": [
+  {
+   "media": {
+    "title": "Weightless",
+    "artist": "Marconi Union",
+    "art": "",
+    "pos": 83,
+    "dur": 487,
+    "playing": true,
+    "liked": false,
+    "queue": [
+     {
+      "title": "Strawberry Swing",
+      "artist": "Coldplay"
+     },
+     {
+      "title": "Porcelain",
+      "artist": "Moby"
+     },
+     {
+      "title": "Teardrop",
+      "artist": "Massive Attack"
+     },
+     {
+      "title": "Svefn-g-englar",
+      "artist": "Sigur Ros"
+     }
+    ]
+   },
+   "audio": {
+    "outputs": [
+     {
+      "id": "hdmi",
+      "name": "Living room TV (HDMI)",
+      "volume": 45,
+      "default": false,
+      "bt": false
+     },
+     {
+      "id": "bt1",
+      "name": "Sony WH-1000XM5",
+      "volume": 62,
+      "default": true,
+      "bt": true
+     },
+     {
+      "id": "spk",
+      "name": "Built-in speakers",
+      "volume": 30,
+      "default": false,
+      "bt": false
+     }
+    ]
+   },
+   "home": {
+    "entities": [
+     {
+      "id": "l1",
+      "name": "Desk lamp",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "l2",
+      "name": "Bedroom light",
+      "state": "off",
+      "kind": "light"
+     },
+     {
+      "id": "s1",
+      "name": "Air purifier",
+      "state": "on",
+      "kind": "switch"
+     },
+     {
+      "id": "c1",
+      "name": "Front door",
+      "state": "locked",
+      "kind": "lock"
+     },
+     {
+      "id": "t1",
+      "name": "Living room",
+      "state": "24.5 C",
+      "kind": "climate"
+     },
+     {
+      "id": "f1",
+      "name": "Ceiling fan",
+      "state": "off",
+      "kind": "fan"
+     }
+    ]
+   },
+   "connected": true,
+   "label": "Default"
+  },
+  {
+   "media": {
+    "title": "तुम ही हो",
+    "artist": "अरिजीत सिंह - एक बहुत लंबा कलाकार नाम जो कभी खत्म नहीं होता और कट जाना चाहिए",
+    "pos": 30,
+    "dur": 262,
+    "playing": false,
+    "liked": true,
+    "queue": []
+   },
+   "audio": {
+    "outputs": [
+     {
+      "id": "a",
+      "name": "ब्लूटूथ हेडफ़ोन",
+      "volume": 80,
+      "default": true,
+      "bt": true
+     }
+    ]
+   },
+   "home": {
+    "entities": [
+     {
+      "id": "h1",
+      "name": "बैठक की बत्ती",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "e0",
+      "name": "Zone 0 light",
+      "state": "off",
+      "kind": "light"
+     },
+     {
+      "id": "e1",
+      "name": "Zone 1 light",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "e2",
+      "name": "Zone 2 light",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "e3",
+      "name": "Zone 3 light",
+      "state": "off",
+      "kind": "light"
+     },
+     {
+      "id": "e4",
+      "name": "Zone 4 light",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "e5",
+      "name": "Zone 5 light",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "e6",
+      "name": "Zone 6 light",
+      "state": "off",
+      "kind": "light"
+     },
+     {
+      "id": "e7",
+      "name": "Zone 7 light",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "e8",
+      "name": "Zone 8 light",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "e9",
+      "name": "Zone 9 light",
+      "state": "off",
+      "kind": "light"
+     },
+     {
+      "id": "e10",
+      "name": "Zone 10 light",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "e11",
+      "name": "Zone 11 light",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "e12",
+      "name": "Zone 12 light",
+      "state": "off",
+      "kind": "light"
+     },
+     {
+      "id": "e13",
+      "name": "Zone 13 light",
+      "state": "on",
+      "kind": "light"
+     }
+    ]
+   },
+   "connected": true,
+   "label": "Hindi, long text, many devices, paused"
+  },
+  {
+   "label": "Empty and disconnected",
+   "media": null,
+   "audio": {
+    "outputs": []
+   },
+   "home": {
+    "entities": [
+     {
+      "id": "l1",
+      "name": "Desk lamp",
+      "state": "on",
+      "kind": "light"
+     },
+     {
+      "id": "l2",
+      "name": "Bedroom light",
+      "state": "off",
+      "kind": "light"
+     },
+     {
+      "id": "s1",
+      "name": "Air purifier",
+      "state": "on",
+      "kind": "switch"
+     }
+    ]
+   },
+   "connected": false
+  },
+  {
+   "label": "Loading",
+   "loading": true,
+   "connected": true
+  }
+ ]
+}

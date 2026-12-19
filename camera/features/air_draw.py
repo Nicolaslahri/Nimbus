@@ -87,7 +87,7 @@ def screen_size(ctx=None):
             pass
         return 1920.0, 1080.0
     try:
-        out = subprocess.run(["hyprctl", "-j", "monitors"], capture_output=True, text=True, timeout=1.5).stdout
+        out = subprocess.run(["hyprctl", "-j", "monitors"], capture_output=True, text=True, timeout=1.5, encoding="utf-8", errors="replace").stdout
         mons = json.loads(out)
         m = next((m for m in mons if m.get("focused")), mons[0])
         sc = float(m.get("scale") or 1) or 1.0

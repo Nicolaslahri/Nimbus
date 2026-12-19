@@ -17,7 +17,7 @@ def _atomic(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, sort_keys=True)
         os.replace(tmp, path)
     except BaseException:
@@ -49,13 +49,13 @@ class Registry:
 
     def _read_index(self) -> list[dict]:
         try:
-            return json.loads(self._index().read_text())["apps"]
+            return json.loads(self._index().read_text(encoding="utf-8"))["apps"]
         except (OSError, ValueError, KeyError):
             return []
 
     def get(self, slug: str) -> AppRecord | None:
         try:
-            return AppRecord.from_json(json.loads(self._manifest(slug).read_text()))
+            return AppRecord.from_json(json.loads(self._manifest(slug).read_text(encoding="utf-8")))
         except (OSError, ValueError):
             return None
 

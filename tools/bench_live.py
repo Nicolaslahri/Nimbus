@@ -150,7 +150,7 @@ class LogTail:
 def send(shell: str, phrase: str) -> float:
     """Sends the phrase and returns time.monotonic() from just before the spawn; raises RuntimeError when qs ipc fails."""
     t = time.monotonic()
-    r = subprocess.run(["qs", "-p", shell, "ipc", "call", "nimbus", "ask", phrase], capture_output=True, text=True, timeout=10)
+    r = subprocess.run(["qs", "-p", shell, "ipc", "call", "nimbus", "ask", phrase], capture_output=True, text=True, timeout=10, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise RuntimeError(f"qs ipc failed ({r.returncode}): {(r.stderr or r.stdout).strip()[:300]}")
     return t
@@ -182,7 +182,7 @@ def run_phrase(case: dict, tail: LogTail, shell: str, timeout: float) -> dict:
 def read_volume() -> tuple[float, bool] | None:
     if not shutil.which("wpctl"):
         return None
-    out = subprocess.run(["wpctl", "get-volume", SINK], capture_output=True, text=True).stdout
+    out = subprocess.run(["wpctl", "get-volume", SINK], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
     m = re.search(r"Volume:\s*([\d.]+)", out)
     return (float(m.group(1)), "MUTED" in out) if m else None
 

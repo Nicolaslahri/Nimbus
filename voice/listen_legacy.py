@@ -50,7 +50,7 @@ def vlog(msg):
     try:
         if os.path.exists(VLOG) and os.path.getsize(VLOG) > 2_000_000:
             os.replace(VLOG, VLOG + ".1")
-        with open(VLOG, "a") as f:
+        with open(VLOG, "a", encoding="utf-8") as f:
             f.write(time.strftime("%m-%d %H:%M:%S ") + msg + "\n")
     except OSError:
         pass

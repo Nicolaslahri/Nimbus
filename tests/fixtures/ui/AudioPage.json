@@ -1,0 +1,17 @@
+{
+  "inputs": [
+    {"id": "alsa_input.usb-Blue_Yeti", "name": "Blue Yeti USB Microphone", "default": true},
+    {"id": "alsa_input.pci-builtin", "name": "Built-in Audio Analog Stereo", "default": false},
+    {"id": "bluez_input.AC_80", "name": "माइक्रोफ़ोन (Nicolas's very long Bluetooth headset hands-free profile)", "default": false}
+  ],
+  "inputId": "alsa_input.pci-builtin",
+  "followSystem": true,
+  "level": 0.55,
+  "outputs": [
+    {"id": "sink.hdmi", "name": "HDMI / DisplayPort", "volume": 0.4, "default": false, "bt": false},
+    {"id": "sink.speakers", "name": "Built-in Speakers", "volume": 0.72, "default": true, "bt": false},
+    {"id": "sink.bt", "name": "WH-1000XM5 headphones", "volume": 0.3, "default": false, "bt": true}
+  ],
+  "diagnosis": {},
+  "testResult": {"heard": true, "text": "Heard you clearly. Peak level looked healthy."}
+}

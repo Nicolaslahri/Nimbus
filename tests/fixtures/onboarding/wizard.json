@@ -1,0 +1,109 @@
+{
+  "part": "wizard",
+  "doc": "Base fixture for tools/render_onboarding.py. Other parts add tests/fixtures/onboarding/<part>.json with: steps.<stepId>.<state> = {ob?, setup?, live?} where state is todo | checking | ok | error | skipped. Anything missing falls back to this file.",
+  "scale": 1.0,
+  "ob": {
+    "version": 1,
+    "phase": "first_run",
+    "current": "welcome",
+    "nudgeDismissals": 0,
+    "welcomeShownAt": 0,
+    "persona": {
+      "os": "linux",
+      "osLabel": "Linux (Hyprland)",
+      "desktop": "hyprland",
+      "hasClaude": true,
+      "hasPremiere": false,
+      "localServers": []
+    },
+    "steps": [
+      {
+        "id": "welcome",
+        "status": "todo"
+      },
+      {
+        "id": "brain",
+        "status": "todo"
+      },
+      {
+        "id": "mic",
+        "status": "todo"
+      },
+      {
+        "id": "hotkey",
+        "status": "todo"
+      },
+      {
+        "id": "voicereply",
+        "status": "todo"
+      },
+      {
+        "id": "connect",
+        "status": "todo"
+      },
+      {
+        "id": "try",
+        "status": "todo"
+      }
+    ],
+    "repair": []
+  },
+  "setup": {
+    "ai": false,
+    "claude": true,
+    "claude_signed_in": false,
+    "browser": false,
+    "premiere": false
+  },
+  "live": {},
+  "os": {
+    "windows": {
+      "persona": {
+        "os": "windows",
+        "osLabel": "Windows 11",
+        "desktop": "windows",
+        "hasClaude": true
+      }
+    },
+    "linux": {}
+  },
+  "steps": {
+    "welcome": {
+      "todo": {},
+      "checking": {
+        "ob": {
+          "persona": {
+            "os": "",
+            "osLabel": "",
+            "desktop": "",
+            "hasClaude": false,
+            "hasPremiere": false,
+            "localServers": []
+          }
+        }
+      },
+      "ok": {
+        "ob": {
+          "welcomeShownAt": 1760000000
+        }
+      },
+      "error": {
+        "ob": {
+          "persona": {
+            "os": "linux",
+            "osLabel": "Linux",
+            "hasClaude": false,
+            "localServers": [
+              {
+                "name": "llama.cpp",
+                "url": "http://127.0.0.1:8080",
+                "kind": "llama"
+              }
+            ]
+          }
+        }
+      },
+      "skipped": {}
+    }
+  }
+}

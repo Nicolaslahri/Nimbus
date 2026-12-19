@@ -1,0 +1,17 @@
+{"scenarios": [
+ {"title": "idle, empty (static ring, placeholder)", "status": "idle", "profile": "Work", "usage": 0.42, "hints": "on", "lastRequest": "open Premiere"},
+ {"title": "listening", "status": "listening", "level": 0.35, "profile": "Work", "usage": 0.42, "hints": "on"},
+ {"title": "hearing, live caption", "status": "hearing", "level": 0.8, "heard": "open the last project and trim the intro to ten seconds", "profile": "Work", "usage": 0.42, "ptt": true, "hints": "on"},
+ {"title": "transcribing", "status": "transcribing", "heard": "set a timer for five minutes", "profile": "Work", "hints": "off"},
+ {"title": "thinking", "status": "thinking", "request": "summarise the unread mail from this morning", "profile": "Work", "mode": "drive", "hints": "on"},
+ {"title": "acting (drive), usage at 85%", "status": "acting", "request": "export the sequence as H.264 to the Desktop", "profile": "Edit suite", "mode": "drive", "usage": 0.85, "hints": "off"},
+ {"title": "awaiting you, usage over budget", "status": "awaiting", "request": "delete the old proxies folder", "profile": "Work", "usage": 1.04, "hints": "off"},
+ {"title": "speaking, reply line", "status": "speaking", "level": 0.6, "reply": "Done. The export is on your Desktop.", "profile": "Work", "hints": "off"},
+ {"title": "error", "status": "error", "reply": "Premiere is not responding. Retry or check the bridge.", "profile": "Work", "hints": "off"},
+ {"title": "offline + paused", "status": "offline", "offline": true, "paused": true, "profile": "Work", "usage": 0.1, "hints": "off"},
+ {"title": "Hindi text", "status": "idle", "draft": "मेरे कल के सभी रिमाइंडर दिखाओ और आज की मीटिंग का सारांश बनाओ", "profile": "घर", "hints": "on"},
+ {"title": "very long text", "status": "idle", "draft": "please find every invoice from the last quarter in the Documents folder, rename them by client and date, and zip them", "profile": "A very long profile name here", "usage": 0.5, "mode": "drive", "hints": "off"},
+ {"title": "narrow (compact)", "width": 520, "status": "hearing", "level": 0.5, "heard": "what is the weather like", "profile": "Work", "usage": 0.9, "hints": "off"},
+ {"title": "dock bottom, hints above", "status": "idle", "dock": "bottom", "hints": "on", "profile": "Work"},
+ {"title": "folded", "status": "thinking", "folded": true, "width": 60}
+]}

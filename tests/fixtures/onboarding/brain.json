@@ -1,0 +1,681 @@
+{
+ "part": "brain",
+ "step": "StepBrain",
+ "states": [
+  {
+   "name": "claude-signed-out",
+   "description": "claude found, not signed in; Claude card open",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": true,
+    "claude_signed_in": false,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    }
+   },
+   "props": {}
+  },
+  {
+   "name": "claude-waiting",
+   "description": "sign-in window open, waiting",
+   "osName": "windows",
+   "setup": {
+    "ai": false,
+    "claude": true,
+    "claude_signed_in": false,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    }
+   },
+   "props": {
+    "waiting": true
+   }
+  },
+  {
+   "name": "claude-not-installed",
+   "description": "claude missing",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": false,
+    "claude_signed_in": false,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    }
+   },
+   "props": {
+    "choice": "claude"
+   }
+  },
+  {
+   "name": "claude-ok",
+   "description": "signed in and round trip ok",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    },
+    "brain_result": {
+     "ok": true,
+     "kind": "claude",
+     "ms": 1840,
+     "model": "claude-haiku-5-5"
+    }
+   },
+   "props": {}
+  },
+  {
+   "name": "claude-error",
+   "description": "round trip failed",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    }
+   },
+   "props": {
+    "choice": "claude",
+    "failure": {
+     "kind": "claude",
+     "code": "signin_failed",
+     "detail": ""
+    }
+   }
+  },
+  {
+   "name": "key-empty",
+   "description": "key card, nothing typed",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": false,
+    "claude_signed_in": false,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    }
+   },
+   "props": {
+    "choice": "key"
+   }
+  },
+  {
+   "name": "key-checking",
+   "description": "key pasted, checking",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": false,
+    "claude_signed_in": false,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    }
+   },
+   "props": {
+    "choice": "key",
+    "pending": "key",
+    "typed": "sk-test-ABCDEFGH1234abcd9876"
+   }
+  },
+  {
+   "name": "key-error",
+   "description": "key refused",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": false,
+    "claude_signed_in": false,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    }
+   },
+   "props": {
+    "choice": "key",
+    "typed": "sk-test-ABCDEFGH1234abcd9876",
+    "failure": {
+     "kind": "key",
+     "code": "key_invalid",
+     "detail": "HTTP 401"
+    }
+   }
+  },
+  {
+   "name": "key-saved",
+   "description": "key saved, ending last4",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": false,
+    "claude_signed_in": false,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": true,
+      "hint": "\u20269876",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    },
+    "brain_result": {
+     "ok": true,
+     "kind": "key",
+     "last4": "9876",
+     "ms": 820,
+     "model": "gpt-5"
+    }
+   },
+   "props": {
+    "choice": "key"
+   }
+  },
+  {
+   "name": "local-found",
+   "description": "two servers found",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": false,
+    "claude_signed_in": false,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": [
+      {
+       "name": "Ollama",
+       "url": "http://127.0.0.1:11434/v1",
+       "kind": "ollama"
+      },
+      {
+       "name": "llama.cpp",
+       "url": "http://127.0.0.1:8080/v1",
+       "kind": "llamacpp"
+      }
+     ]
+    }
+   },
+   "props": {
+    "choice": "local"
+   }
+  },
+  {
+   "name": "local-empty",
+   "description": "no servers, address field",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": false,
+    "claude_signed_in": false,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    }
+   },
+   "props": {
+    "choice": "local",
+    "typedUrl": "192.168.0.5:8080",
+    "failure": {
+     "kind": "local",
+     "code": "server_unreachable",
+     "detail": ""
+    }
+   }
+  },
+  {
+   "name": "skip-warning",
+   "description": "skip for now warns",
+   "osName": "linux",
+   "setup": {
+    "ai": false,
+    "claude": true,
+    "claude_signed_in": false,
+    "browser": false
+   },
+   "live": {
+    "keys": [
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "has": false,
+      "hint": "",
+      "help": "platform.openai.com/api-keys",
+      "env": false
+     },
+     {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "has": false,
+      "hint": "",
+      "help": "console.anthropic.com/settings/keys",
+      "env": false
+     },
+     {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "has": false,
+      "hint": "",
+      "help": "aistudio.google.com/apikey",
+      "env": false
+     },
+     {
+      "id": "groq",
+      "name": "Groq",
+      "has": false,
+      "hint": "",
+      "help": "console.groq.com/keys",
+      "env": false
+     }
+    ],
+    "servers_found": {
+     "servers": []
+    }
+   },
+   "props": {
+    "skipWarn": true
+   }
+  }
+ ]
+}

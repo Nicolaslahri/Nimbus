@@ -1,11 +1,14 @@
+import contextlib
 import hashlib
 import io
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 from xml.etree import ElementTree
@@ -17,6 +20,33 @@ import premiere
 import video
 
 
+def _fake_winsys(top):
+    return mock.patch.dict(sys.modules, {"winsys": types.SimpleNamespace(top_window=lambda: top)})
+
+
+def _no_top_window(nimbusd):
+    """On Windows media_window() asks winsys.top_window() first; answer "none" so a test never reads the real desktop."""
+    return _fake_winsys(0) if nimbusd.WIN else contextlib.nullcontext()
+
+
+class MediaWindow(unittest.TestCase):
+    """nimbusd.media_window: on Windows the always-on-top bar can own focus, so the editor is found via winsys."""
+
+    def test_windows_prefers_top_window_over_active(self):
+        import nimbusd
+        premiere_win = {"address": "77", "app": "Adobe Premiere Pro"}
+        with mock.patch.object(nimbusd, "WIN", True), _fake_winsys(77), \
+                mock.patch.object(nimbusd.desktop, "list_windows", return_value=[{"address": "5"}, premiere_win]), \
+                mock.patch.object(nimbusd.desktop, "active_window", return_value={"app": "Nimbus bar"}):
+            self.assertEqual(nimbusd.media_window(), premiere_win)
+
+    def test_falls_back_to_active_window_when_no_top_window(self):
+        import nimbusd
+        with mock.patch.object(nimbusd, "WIN", True), _fake_winsys(0), \
+                mock.patch.object(nimbusd.desktop, "active_window", return_value={"app": "x"}):
+            self.assertEqual(nimbusd.media_window(), {"app": "x"})
+
+
 class GradeScope(unittest.TestCase):
     def setUp(self):
         self.clips = [dict(start=i, end=i+1, trackIndex=i%2, index=i//2) for i in range(50)]
@@ -24,7 +54,9 @@ class GradeScope(unittest.TestCase):
 
     def targets(self, phrase):
         import nimbusd
-        with mock.patch.object(nimbusd.desktop,"active_window",return_value={"app":"Adobe Premiere Pro"}):
+        # media_window() asks winsys.top_window() first on Windows: pin it so the test never reads the real desktop
+        with mock.patch.object(nimbusd.desktop,"active_window",return_value={"app":"Adobe Premiere Pro"}), \
+                _no_top_window(nimbusd):
             action = nimbusd.fast_path(phrase, mock.Mock(up=False))[1][0]
         self.assertEqual(action["op"],"sequence_grade")
         self.assertFalse(action["detect_cuts"])

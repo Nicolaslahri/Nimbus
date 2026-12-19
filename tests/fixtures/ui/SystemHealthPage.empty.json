@@ -1,0 +1,12 @@
+{
+ "checks": [],
+ "bridge": {
+  "state": "connected"
+ },
+ "update": {
+  "current": "0.9.4",
+  "canRollback": false
+ },
+ "offline": true,
+ "offlineQueue": []
+}

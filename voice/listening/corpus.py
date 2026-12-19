@@ -525,7 +525,7 @@ class PiperTts:
             raise TtsError("piper or voice model not installed")
         sr = 22050
         try:
-            sr = int(json.loads(Path(str(m) + ".json").read_text()).get("audio", {})
+            sr = int(json.loads(Path(str(m) + ".json").read_text(encoding="utf-8")).get("audio", {})
                      .get("sample_rate", sr))
         except Exception:
             pass

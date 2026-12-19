@@ -510,7 +510,7 @@ def chirp_pcm(secs: float = 0.4, f0: float = 300.0, f1: float = 3500.0, amp: flo
 # --------------------------------------------------------------------------
 def _default_runner(cmd: list[str]) -> str:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=2.0)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=2.0, encoding="utf-8", errors="replace")
         return r.stdout if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -601,7 +601,7 @@ def doctor(conf_dir: Optional[Path] = None, *, platform: Optional[str] = None,
     rep.conf_path = str(path)
     text = native_conf_text()
     try:
-        old = path.read_text() if path.exists() else None
+        old = path.read_text(encoding="utf-8") if path.exists() else None
     except OSError:
         old = None
     if write:
@@ -609,7 +609,7 @@ def doctor(conf_dir: Optional[Path] = None, *, platform: Optional[str] = None,
             try:
                 cdir.mkdir(parents=True, exist_ok=True)
                 tmp = path.with_suffix(".tmp")
-                tmp.write_text(text)
+                tmp.write_text(text, encoding="utf-8")
                 os.replace(tmp, path)
                 rep.written = rep.changed = True
             except OSError as e:

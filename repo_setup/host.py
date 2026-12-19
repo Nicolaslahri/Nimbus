@@ -69,7 +69,7 @@ class Host:
 def _os_release(path="/etc/os-release") -> dict:
     out = {}
     try:
-        for line in Path(path).read_text().splitlines():
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
             if "=" in line and not line.startswith("#"):
                 k, v = line.split("=", 1)
                 out[k.strip()] = v.strip().strip('"')

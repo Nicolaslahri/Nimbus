@@ -235,7 +235,7 @@ def compose_vars(clone: Path) -> dict[Path, list[Item]]:
         for e in entries:
             if e.is_file() and e.name.lower() in COMPOSE_NAMES:
                 try:
-                    text = e.read_text(errors="replace")[:400_000]
+                    text = e.read_text(errors="replace", encoding="utf-8")[:400_000]
                 except OSError:
                     continue
                 seen: dict[str, Item] = {}
@@ -264,7 +264,7 @@ def sources(clone: Path) -> list[Source]:
     out: dict[Path, Source] = {}
     for t in find_templates(clone):
         try:
-            text = t.read_text(errors="replace")[:400_000]
+            text = t.read_text(errors="replace", encoding="utf-8")[:400_000]
         except OSError:
             continue
         tgt = target_for(t, clone)
@@ -357,7 +357,7 @@ def git_exclude(clone: Path, names: list[str]) -> None:
     gitdir = Path(clone) / ".git"
     try:
         if gitdir.is_file():
-            m = re.match(r"gitdir:\s*(.+)", gitdir.read_text().strip())
+            m = re.match(r"gitdir:\s*(.+)", gitdir.read_text(encoding="utf-8").strip())
             if not m:
                 return
             gitdir = (Path(clone) / m.group(1)).resolve()
@@ -365,11 +365,11 @@ def git_exclude(clone: Path, names: list[str]) -> None:
             return
         ex = gitdir / "info" / "exclude"
         ex.parent.mkdir(parents=True, exist_ok=True)
-        have = set(ex.read_text().split("\n")) if ex.exists() else set()
+        have = set(ex.read_text(encoding="utf-8").split("\n")) if ex.exists() else set()
         add = [n for n in names if n not in have]
         if add:
             with open(ex, "a", encoding="utf-8") as f:
-                if have and not ex.read_text().endswith("\n"):
+                if have and not ex.read_text(encoding="utf-8").endswith("\n"):
                     f.write("\n")
                 f.write("".join(n + "\n" for n in add))
     except OSError:
@@ -380,7 +380,7 @@ def read_existing(path: Path) -> dict[str, str]:
     if Path(path).is_symlink():  # a link in a repo could point at any file of yours: it holds no values of ours
         return {}
     try:
-        return {i.name: i.value for i in parse(Path(path).read_text(errors="replace"))}
+        return {i.name: i.value for i in parse(Path(path).read_text(errors="replace", encoding="utf-8"))}
     except OSError:
         return {}
 
@@ -462,7 +462,7 @@ def build(ctx, plan, clone) -> list[str]:
         text = render(src, values)
         old = None
         try:
-            old = src.target.read_text(errors="replace") if src.target.exists() and not src.target.is_symlink() else None
+            old = src.target.read_text(errors="replace", encoding="utf-8") if src.target.exists() and not src.target.is_symlink() else None
         except OSError:
             pass
         if old is not None and old != text:
@@ -476,7 +476,7 @@ def build(ctx, plan, clone) -> list[str]:
     if app is not None:
         try:
             Path(app).mkdir(parents=True, exist_ok=True)
-            (Path(app) / "env_files.json").write_text(json.dumps({"files": written, "keys": sorted(by_name)}))
+            (Path(app) / "env_files.json").write_text(json.dumps({"files": written, "keys": sorted(by_name)}), encoding="utf-8")
         except OSError:
             pass
     return written

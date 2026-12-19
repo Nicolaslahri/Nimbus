@@ -279,7 +279,7 @@ class ClaudeCliAdvisor(Advisor):
         cache = self.cache_dir / f"advisor-{key}.json" if self.cache_dir else None
         if cache and cache.is_file():
             try:
-                return json.loads(cache.read_text())
+                return json.loads(cache.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 pass
         data = None
@@ -292,7 +292,7 @@ class ClaudeCliAdvisor(Advisor):
         if data is not None and cache:
             try:
                 cache.parent.mkdir(parents=True, exist_ok=True)
-                cache.write_text(json.dumps(data))
+                cache.write_text(json.dumps(data), encoding="utf-8")
             except OSError:
                 pass
         return data

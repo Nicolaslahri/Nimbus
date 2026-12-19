@@ -462,7 +462,7 @@ def default_llm(prompt: str, timeout: float = 90) -> str | None:
     if not exe:
         return None
     try:
-        r = subprocess.run([exe, "-p", prompt], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        r = subprocess.run([exe, "-p", prompt], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None
@@ -527,7 +527,7 @@ def copy_text(text: str) -> bool:
             return True
         for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"], ["pbcopy"]):
             if shutil.which(cmd[0]):
-                subprocess.run(cmd, input=text, text=True, timeout=5, check=True)
+                subprocess.run(cmd, input=text, text=True, timeout=5, check=True, encoding="utf-8", errors="replace")
                 return True
     except (OSError, subprocess.SubprocessError):
         pass

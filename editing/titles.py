@@ -307,7 +307,7 @@ def find_font(name: str = "", bold: bool = True) -> str:
         if os.path.isfile(p):
             return p
     try:  # fontconfig, when the usual places are empty
-        r = subprocess.run(["fc-match", "-f", "%{file}", "sans:bold" if bold else "sans"], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["fc-match", "-f", "%{file}", "sans:bold" if bold else "sans"], capture_output=True, text=True, timeout=5, encoding="utf-8", errors="replace")
         if r.returncode == 0 and os.path.isfile(r.stdout.strip()):
             return r.stdout.strip()
     except Exception:  # noqa: BLE001
@@ -623,7 +623,7 @@ def overlay_codec(ffmpeg: str) -> list[str]:
     """ProRes 4444 (alpha) when this ffmpeg has it, else QuickTime Animation."""
     if "args" not in _codec_cache:
         try:
-            encoders = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20).stdout
+            encoders = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20, encoding="utf-8", errors="replace").stdout
         except Exception:  # noqa: BLE001
             encoders = ""
         if "prores_ks" in encoders:

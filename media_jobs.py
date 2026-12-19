@@ -13,6 +13,13 @@ from pathlib import Path
 import video
 
 
+def _tmpdir(**kw):
+    try:  # Windows can hold a just-written frame open; cleanup must not raise.
+        return tempfile.TemporaryDirectory(ignore_cleanup_errors=True, **kw)
+    except TypeError:
+        return tempfile.TemporaryDirectory(**kw)
+
+
 def fingerprint(path):
     stat = os.stat(path)
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
@@ -26,7 +33,7 @@ class Job:
         self.id = uuid.uuid4().hex
         self.cancel = threading.Event()
         self.lock = threading.RLock()
-        self.work = tempfile.TemporaryDirectory(prefix="nimbus-media-")
+        self.work = _tmpdir(prefix="nimbus-media-")
         self.folder = Path(self.work.name)
         self.src = self.out = self.plan = None
         self.last_frame = 0
@@ -173,6 +180,13 @@ class Job:
             self.update(state="cancelled" if stopped else "failed", stage="Cancelled" if stopped else "Failed",
                         detail="Original unchanged" if stopped else reason, speed="", eta="")
 
+    @staticmethod
+    def unlink(path):
+        try:
+            os.unlink(path)
+        except PermissionError:
+            raise video.VideoError("That file is open in another program. Close it and try again.")
+
     def action(self, what):
         with self.lock:
             state = self.data["state"]
@@ -203,13 +217,13 @@ class Job:
                 if fingerprint(self.out) != self.output_id or os.path.islink(self.out):
                     raise video.VideoError("Output changed. Leaving the file untouched.")
                 if what == "undo":
-                    if os.path.realpath(self.out) == os.path.realpath(self.src):
+                    if os.path.normcase(os.path.realpath(self.out)) == os.path.normcase(os.path.realpath(self.src)):
                         raise video.VideoError("Cannot remove a source file")
                     if self.sidecar and os.path.lexists(self.sidecar):
                         if os.path.islink(self.sidecar) or fingerprint(self.sidecar) != self.sidecar_id:
                             raise video.VideoError("Subtitle file changed. Leaving both files untouched.")
-                        os.unlink(self.sidecar)
-                    os.unlink(self.out)
+                        self.unlink(self.sidecar)
+                    self.unlink(self.out)
                     if video.state["last"] == self.out:
                         video.remember(self.src)
                     self.out = None

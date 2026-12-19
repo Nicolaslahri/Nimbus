@@ -107,8 +107,15 @@ How:
 
 ### Set up in a minute
 
-Nimbus walks you through it the first time: it finds your AI, gets voice ready, and installs its own browser
-extension while you watch.
+The first time you open Nimbus it walks you through setup in about two minutes. Only one thing is required, a brain
+for Nimbus to think with (sign in to Claude, paste an API key, or point it at a local model). Everything else, the
+microphone, your shortcut, spoken replies, the browser extension and Premiere Pro, is detected, can be skipped, and
+only appears when it still needs you. It ends with a few real commands to try.
+
+Skipped something, or something broke after an update? Open **Settings > Setup**. Each step shows whether it is ready,
+what is wrong in one plain sentence, and a single button to fix it. **Run full setup again** replays the whole flow,
+and **Copy diagnostics** gives you a report with no keys or pairing codes in it. How it works and how errors map to
+messages: [docs/ONBOARDING.md](docs/ONBOARDING.md).
 
 <div align="center">
 <img src="docs/img/ui/card-setup.png" alt="The first-run setup card" width="560">
@@ -647,7 +654,15 @@ idle. Turn this off with `"auto_update": false` in the config. A git checkout is
 **Then, once:** for web pages, add the browser extension: open `chrome://extensions` (or `edge://extensions`), turn
 on Developer mode, **Load unpacked**, and choose `%LOCALAPPDATA%\Nimbus\app\extension`.
 
+Full Windows notes, known gaps and a manual test checklist: [docs/WINDOWS.md](docs/WINDOWS.md).
+
 **Developers** can run `windows\install.ps1` from a checkout (`-NoVoice` for typing only, `-Cuda` for NVIDIA voice).
+
+**Upgrade, repair, remove.** Running the setup or the PowerShell line again repairs or upgrades in place and keeps your
+settings. Remove Nimbus from Windows Settings > Apps (it asks whether to delete your settings and memory too), or for
+a PowerShell install run `& "$env:LOCALAPPDATA\Nimbus\app\windows\install.ps1" -Uninstall` (add `-Purge` to drop
+settings too). Unattended: `Nimbus-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NOVOICE /NOCLAUDE /NOLAUNCH`. The setup is
+not code-signed yet, so SmartScreen may say "unknown publisher": choose **More info > Run anyway**.
 
 **Use:** run `windows\bar.py` with the venv's `pythonw` (the shortcut does), then **Ctrl+Space** opens the bar,
 **Ctrl+Alt+Space** taps to talk (tap again to send), and the tray icon quits. The bar hides itself from the screenshots

@@ -24,8 +24,8 @@ Rectangle {
     visible: ui.expanded && wanted && !ui.busy && ui.confirm === null && !ui.showSettings
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
-        GradientStop { position: 1; color: "#171928" }
+        GradientStop { position: 0; color: Qt.tint(card.ui.cardTop, Qt.alpha(card.ui.cyan, 0.06)) }
+        GradientStop { position: 1; color: card.ui.cardBottom }
     }
     border.color: Qt.alpha(card.ui.cyan, 0.28)
     onVisibleChanged: if (visible) arrive.restart()
@@ -44,7 +44,7 @@ Rectangle {
         Layout.fillWidth: true
         Rectangle {
             implicitWidth: 36; implicitHeight: 36; radius: 12
-            color: step.done ? Qt.alpha(card.ui.cyan, 0.16) : Qt.rgba(1, 1, 1, 0.06)
+            color: step.done ? Qt.alpha(card.ui.cyan, 0.16) : card.ui.wash
             Text {
                 anchors.centerIn: parent
                 font.family: card.icons ? "Material Symbols Rounded" : card.ui.sans
@@ -102,7 +102,19 @@ Rectangle {
         }
         Step {
             symbol: "mic"; title: "Voice"; done: card.voiceOk
-            detail: card.voiceOk ? "Just say “Nimbus, …”" : "Getting the speech model ready. Typing works already."
+            detail: card.voiceOk ? "Just say “Nimbus, …”"
+                  : card.st.voice_packages === false ? (Qt.platform.os === "windows"
+                      ? "The speech packages are not installed. Run the Nimbus installer again without -NoVoice. Typing works already."
+                      : "The speech package (faster-whisper) is not installed. Typing works already.")
+                  : card.st.mic === "none" ? "No microphone found. Plug one in or enable it in Sound settings. Typing works already."
+                  : card.st.mic === "blocked" ? "Windows is blocking microphone access for apps. Allow it in Settings. Typing works already."
+                  : "Getting the speech model ready. Typing works already."
+            NimbusButton {
+                ui: card.ui; primary: true; accent: card.ui.cyan; implicitHeight: 34
+                visible: card.st.mic === "none" || card.st.mic === "blocked"
+                text: card.st.mic === "blocked" ? "Open privacy settings" : "Open sound settings"
+                onClicked: card.ui.toClient({ cmd: "setup_fix", what: "mic" })
+            }
         }
         Step {
             symbol: "language"; title: "Web pages"; done: card.browserOk
@@ -121,7 +133,23 @@ Rectangle {
                   : card.st.premiere_panel === true
                     ? (card.st.premiere_running === true ? "Installed. Restart Premiere once to connect it."
                                                         : "Installed. It connects when you open Premiere.")
+                  : card.st.premiere_error ? "Could not set up the panel: " + card.st.premiere_error
                   : "Setting up the Nimbus panel in Premiere…"
+            NimbusButton {
+                ui: card.ui; primary: true; accent: card.ui.cyan; implicitHeight: 34
+                visible: card.st.premiere_panel !== true
+                text: card.st.premiere_error ? "Try again" : "Set up now"
+                onClicked: card.ui.toClient({ cmd: "setup_fix", what: "premiere" })
+            }
+        }
+        Step {  // video editing needs ffmpeg; Nimbus downloads its own copy (not part of the "of 3" count)
+            visible: Qt.platform.os === "windows" && card.st.ffmpeg === false
+            symbol: "video_settings"; title: "Video tools"; done: card.st.ffmpeg === true
+            detail: "FFmpeg is missing, so cutting, silence removal and captions cannot run yet."
+            NimbusButton {
+                ui: card.ui; primary: true; accent: card.ui.cyan; implicitHeight: 34; text: "Install FFmpeg"
+                onClicked: card.ui.send("install ffmpeg")
+            }
         }
         Text {
             Layout.fillWidth: true; wrapMode: Text.Wrap

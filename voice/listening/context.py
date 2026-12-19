@@ -162,7 +162,7 @@ class TimedProbe:
 def _default_runner(cmd: Sequence[str], timeout: float) -> Optional[str]:
     try:
         p = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout,
-                           stdin=subprocess.DEVNULL)
+                           stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
     except Exception:       # TimeoutExpired kills the child; FileNotFound etc.
         return None
     return p.stdout if p.returncode == 0 else None

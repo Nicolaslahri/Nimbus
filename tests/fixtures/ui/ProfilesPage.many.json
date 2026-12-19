@@ -1,0 +1,193 @@
+{
+ "models": [
+  {
+   "value": "claude-sonnet-5-5",
+   "label": "claude-sonnet-5-5  ·  Anthropic"
+  },
+  {
+   "value": "claude-haiku-4-5",
+   "label": "claude-haiku-4-5  ·  Anthropic"
+  },
+  {
+   "value": "qwen3.8-27b",
+   "label": "qwen3.8-27b  ·  Local"
+  }
+ ],
+ "active": "gaming",
+ "auto": true,
+ "profiles": [
+  {
+   "id": "default",
+   "name": "Default",
+   "icon": "person",
+   "builtin": true,
+   "model": "claude-sonnet-5-5",
+   "listening": "always",
+   "dnd": false,
+   "widgets": [
+    "news"
+   ],
+   "hotkeys": [],
+   "allowedActions": [
+    "files",
+    "apps",
+    "browser",
+    "shell",
+    "messages"
+   ],
+   "accentShift": 0
+  },
+  {
+   "id": "gaming",
+   "name": "Gaming",
+   "icon": "graphic_eq",
+   "builtin": true,
+   "model": "qwen3.8-27b",
+   "listening": "ptt",
+   "dnd": true,
+   "widgets": [
+    "media",
+    "system"
+   ],
+   "hotkeys": [
+    "toggle_bar"
+   ],
+   "allowedActions": null,
+   "accentShift": 3
+  },
+  {
+   "id": "streaming",
+   "name": "Streaming",
+   "icon": "monitoring",
+   "builtin": true,
+   "model": null,
+   "listening": "ptt",
+   "dnd": true,
+   "widgets": null,
+   "hotkeys": null,
+   "allowedActions": [
+    "browser",
+    "apps"
+   ],
+   "accentShift": null
+  },
+  {
+   "id": "editing",
+   "name": "Editing",
+   "icon": "movie",
+   "model": null,
+   "listening": null,
+   "dnd": null,
+   "widgets": null,
+   "hotkeys": null,
+   "allowedActions": null,
+   "accentShift": 1
+  },
+  {
+   "id": "meetings",
+   "name": "मीटिंग और कॉल",
+   "icon": "mic",
+   "model": null,
+   "listening": "ptt",
+   "dnd": true,
+   "widgets": [
+    "media",
+    "weather",
+    "news"
+   ],
+   "hotkeys": null,
+   "allowedActions": null,
+   "accentShift": 4
+  },
+  {
+   "id": "p0",
+   "name": "A very long profile name that overflows",
+   "model": null,
+   "listening": null,
+   "dnd": null,
+   "widgets": null,
+   "hotkeys": null,
+   "allowedActions": null,
+   "accentShift": null
+  },
+  {
+   "id": "p1",
+   "name": "Custom 1",
+   "model": null,
+   "listening": null,
+   "dnd": null,
+   "widgets": null,
+   "hotkeys": null,
+   "allowedActions": null,
+   "accentShift": null
+  },
+  {
+   "id": "p2",
+   "name": "Custom 2",
+   "model": null,
+   "listening": null,
+   "dnd": null,
+   "widgets": null,
+   "hotkeys": null,
+   "allowedActions": null,
+   "accentShift": null
+  },
+  {
+   "id": "p3",
+   "name": "Custom 3",
+   "model": null,
+   "listening": null,
+   "dnd": null,
+   "widgets": null,
+   "hotkeys": null,
+   "allowedActions": null,
+   "accentShift": null
+  },
+  {
+   "id": "p4",
+   "name": "Custom 4",
+   "model": null,
+   "listening": null,
+   "dnd": null,
+   "widgets": null,
+   "hotkeys": null,
+   "allowedActions": null,
+   "accentShift": null
+  },
+  {
+   "id": "p5",
+   "name": "Custom 5",
+   "model": null,
+   "listening": null,
+   "dnd": null,
+   "widgets": null,
+   "hotkeys": null,
+   "allowedActions": null,
+   "accentShift": null
+  },
+  {
+   "id": "p6",
+   "name": "Custom 6",
+   "model": null,
+   "listening": null,
+   "dnd": null,
+   "widgets": null,
+   "hotkeys": null,
+   "allowedActions": null,
+   "accentShift": null
+  },
+  {
+   "id": "p7",
+   "name": "Custom 7",
+   "model": null,
+   "listening": null,
+   "dnd": null,
+   "widgets": null,
+   "hotkeys": null,
+   "allowedActions": null,
+   "accentShift": null
+  }
+ ],
+ "selected": "p0",
+ "connected": false
+}

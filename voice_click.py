@@ -293,10 +293,10 @@ def monitors() -> list[Monitor]:
     if desktop.SESSION == "sway":
         import json
         outs = json.loads(subprocess.run(["swaymsg", "-t", "get_outputs"], capture_output=True, text=True,
-                                         timeout=4).stdout or "[]")
+                                         timeout=4, encoding="utf-8", errors="replace").stdout or "[]")
         return [Monitor(o["name"], Rect(o["rect"]["x"], o["rect"]["y"], o["rect"]["width"], o["rect"]["height"]))
                 for o in outs if o.get("active", True)]
-    out = subprocess.run(["xrandr", "--query"], capture_output=True, text=True, timeout=4).stdout
+    out = subprocess.run(["xrandr", "--query"], capture_output=True, text=True, timeout=4, encoding="utf-8", errors="replace").stdout
     return [Monitor(m.group(1), Rect(int(m.group(4)), int(m.group(5)), int(m.group(2)), int(m.group(3))))
             for m in re.finditer(r"^(\S+) connected (?:primary )?(\d+)x(\d+)\+(\d+)\+(\d+)", out, re.M)]
 

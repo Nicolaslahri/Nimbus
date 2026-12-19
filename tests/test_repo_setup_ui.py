@@ -46,9 +46,11 @@ class TestLint(unittest.TestCase):
             t = (ROOT / host).read_text()
             self.assertIn("RepoStack {", t, host)
             self.assertIn("repoStack.handle(o.ev, d)", t, host)
+        # windows/bar.py copies every shell/*.qml (except the Linux host) next to bar.qml, so the cards need no list there
         bar = (ROOT / "windows" / "bar.py").read_text()
+        self.assertIn('(ROOT / "shell").glob("*.qml")', bar)
         for n in ("RepoStack.qml", "RepoJobCard.qml", "SecretPrompt.qml", "AppsPanel.qml", "RepoPlanCard.qml"):
-            self.assertIn(n, bar)
+            self.assertTrue((ROOT / "shell" / n).is_file(), n)
 
 
 @unittest.skipUnless(HAVE_QT, "PySide6 not installed")

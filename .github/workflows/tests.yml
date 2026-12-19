@@ -1,6 +1,8 @@
 # Tests on every push and pull request: the Python suite (wallet, shop, daemon, end-to-end) on Linux and Windows,
-# and the browser-extension suite on Linux. Nothing here touches a real shop, vault, card or account: the end-to-end
-# tests use a saved mock shop, a fake vault and a fake extension.
+# and the browser-extension and Premiere panel suites on Linux. The Windows job installs the real Windows packages and
+# also runs the tests that fake win32 on Linux, so a break shows up on either OS. Nothing here touches a real shop,
+# vault, card or account: the end-to-end tests use a saved mock shop, a fake vault and a fake extension.
+# Separate from windows.yml, which builds and publishes the installer.
 name: Tests
 on:
   push:
@@ -25,14 +27,27 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: wallet/requirements.txt
+          cache-dependency-path: |
+            wallet/requirements.txt
+            windows/requirements.txt
       - run: python -m pip install -r wallet/requirements.txt pytest pillow
+      # Linux: only what the modules import at top level; the Windows-only code is faked (tests/winmock.py).
+      - name: Install (Linux)
+        if: runner.os == 'Linux'
+        run: python -m pip install numpy psutil packaging tzdata
+      # Windows: the real packages (PySide6, pycaw, comtypes, winrt, pyvda, monitorcontrol...), so the tests that use
+      # them run for real. Qt tests force the offscreen platform in code, so no window opens on the runner.
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        run: python -m pip install -r windows/requirements.txt tzdata sounddevice
       - name: Unit, integration and end-to-end tests
         run: python -m pytest tests -q -p no:cacheprovider
         env:
@@ -54,3 +69,6 @@ jobs:
         run: node extension/tests/run_all.cjs
         env:
           NIMBUS_REQUIRE_CHROME: '0'
+      - name: Premiere panel tests (node)
+        shell: bash
+        run: for f in tests/*.cjs; do echo "== $f"; node "$f" || exit 1; done

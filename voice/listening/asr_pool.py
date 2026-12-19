@@ -275,14 +275,14 @@ def fake_worker_main(argv: Optional[list] = None, stdin=None, stdout=None) -> in
             failing = os.environ.get("FAKE_ASR_FAIL_MODELS", "")
             ff = os.environ.get("FAKE_ASR_FAIL_FILE")
             if ff and os.path.exists(ff):
-                failing += "," + open(ff).read().strip()
+                failing += "," + open(ff, encoding="utf-8").read().strip()
             if model in [m for m in failing.split(",") if m]:
                 send({"type": "error", "job_id": 0, "msg": f"model load failed: {model}", "fatal": True})
                 return 2
             time.sleep(float(os.environ.get("FAKE_ASR_LOAD_S", "0") or 0))
             log = os.environ.get("FAKE_ASR_LOG")
             if log:
-                with open(log, "a") as fh:
+                with open(log, "a", encoding="utf-8") as fh:
                     fh.write(f"{model}\n")
             send({"type": "ready", "pid": os.getpid(), "model": model, "device": settings.get("device", "cpu")})
             continue
@@ -303,7 +303,7 @@ def fake_worker_main(argv: Optional[list] = None, stdin=None, stdout=None) -> in
         if pcm.startswith(b"DIE1"):
             sentinel = Path(os.environ.get("FAKE_ASR_STATE", ".")) / "die1"
             if not sentinel.exists():
-                sentinel.write_text("x")
+                sentinel.write_text("x", encoding="utf-8")
                 os._exit(9)
         elif pcm.startswith(b"DIE"):
             os._exit(7)

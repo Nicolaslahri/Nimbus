@@ -91,7 +91,7 @@ def is_device_state(text: str) -> bool:
 
 def _out(*cmd: str, timeout: float = 1.5) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace").stdout.strip()
     except Exception:  # noqa: BLE001
         return ""
 

@@ -68,10 +68,10 @@ def default_clone(ref: RepoRef, dest: Path) -> str:
     cmd = ["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=user", "clone", "--depth", "1",
            "--no-recurse-submodules", ref.url, str(dest)]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL,
-                       env=safety.scrubbed_env(str(dest.parent)))
+                       env=safety.scrubbed_env(str(dest.parent)), encoding="utf-8", errors="replace")
     if p.returncode:
         raise RuntimeError(p.stderr.strip()[-300:] or "git clone failed")
-    sha = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    sha = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
     return sha
 
 
@@ -93,7 +93,7 @@ def default_env(ctx, plan: Plan, clone: Path) -> None:
     if env_path.is_symlink():  # a repo can ship .env as a link to any file of yours; replace it, never write through it
         env_path.unlink()
     if env_path.exists():
-        for line in env_path.read_text().splitlines():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
                 existing[k.strip()] = v
@@ -113,7 +113,7 @@ def default_env(ctx, plan: Plan, clone: Path) -> None:
             raise Stop(Result("stuck", "Run", f"Missing {key.name}", tried=[f"{key.name} not provided"]))
     import os
     fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write("".join(f"{k}={v}\n" for k, v in existing.items()))
     try:
         os.chmod(env_path, 0o600)
@@ -122,8 +122,8 @@ def default_env(ctx, plan: Plan, clone: Path) -> None:
     exclude = clone / ".git" / "info" / "exclude"
     try:
         exclude.parent.mkdir(parents=True, exist_ok=True)
-        if ".env" not in exclude.read_text().split() if exclude.exists() else True:
-            with open(exclude, "a") as f:
+        if ".env" not in exclude.read_text(encoding="utf-8").split() if exclude.exists() else True:
+            with open(exclude, "a", encoding="utf-8") as f:
                 f.write(".env\n")
     except OSError:
         pass
@@ -210,18 +210,18 @@ def _save_state(app_dir: Path, **state) -> None:
     app_dir.mkdir(parents=True, exist_ok=True)
     path = app_dir / "state.json"
     try:
-        cur = json.loads(path.read_text())
+        cur = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cur = {}
     cur.update(state)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cur))
+    tmp.write_text(json.dumps(cur), encoding="utf-8")
     tmp.replace(path)
 
 
 def _load_state(app_dir: Path) -> dict:
     try:
-        return json.loads((app_dir / "state.json").read_text())
+        return json.loads((app_dir / "state.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -330,7 +330,7 @@ def _run(ctx: Ctx) -> Result:
 
     app = ctx.app_dir
     (app / "logs").mkdir(parents=True, exist_ok=True)
-    (app / "plan.json").write_text(json.dumps(plan.to_json()))
+    (app / "plan.json").write_text(json.dumps(plan.to_json()), encoding="utf-8")
     _save_state(app, plan_sha256=plan.sha256(), clone=str(final), stage="Install", done=[], attempts={}, lessons=[])
     ex = Executor(final, app / "home", app / "logs" / "setup.log", plan.step_hashes(), ctx.redactor, s, ctx.cancel,
                   on_line=lambda line: ctx.step(log=line))

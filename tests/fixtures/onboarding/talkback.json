@@ -1,0 +1,30 @@
+{
+  "voices_ok": {
+    "available": true, "engine": "piper", "output": true, "mode": null, "voice": "",
+    "default_mode": "short", "sentence": "Your timer is set for ten minutes", "hint": "", "fix": null,
+    "voices": [
+      {"id": "piper:en_US-lessac-medium", "name": "en_US-lessac-medium", "engine": "piper", "engine_label": "Piper (local)", "language": "en-US", "local": true, "cloud": false},
+      {"id": "piper:en_GB-alan-medium", "name": "en_GB-alan-medium", "engine": "piper", "engine_label": "Piper (local)", "language": "en-GB", "local": true, "cloud": false},
+      {"id": "espeak:en-us", "name": "en-us", "engine": "espeak", "engine_label": "eSpeak", "language": "en-US", "local": true, "cloud": false},
+      {"id": "edge:en-US-AriaNeural", "name": "en-US-AriaNeural", "engine": "edge", "engine_label": "Edge voices (online)", "language": "en-US", "local": false, "cloud": true}
+    ]
+  },
+  "voices_no_mic": {
+    "available": true, "engine": "piper", "output": true, "mode": null, "voice": "", "default_mode": "off", "sentence": "Your timer is set for ten minutes", "hint": "", "fix": null,
+    "voices": [
+      {"id": "piper:en_US-lessac-medium", "name": "en_US-lessac-medium", "engine": "piper", "engine_label": "Piper (local)", "language": "en-US", "local": true, "cloud": false}
+    ]
+  },
+  "voices_missing": {
+    "available": false, "engine": null, "output": true, "mode": null, "voice": "", "default_mode": "off", "voices": [],
+    "sentence": "Your timer is set for ten minutes", "code": "tts_unavailable",
+    "hint": "Spoken replies are not available on this PC yet.", "fix": {"label": "Install a voice", "do": "talkback"}
+  },
+  "voices_missing_no_fix": {
+    "available": false, "engine": null, "output": false, "mode": null, "voice": "", "default_mode": "off", "voices": [],
+    "sentence": "Your timer is set for ten minutes", "code": "tts_unavailable",
+    "hint": "Spoken replies are not available on this PC yet.", "fix": null
+  },
+  "playback_playing": {"state": "playing", "voice": "piper:en_GB-alan-medium"},
+  "ob_mic_ok": {"steps": {"mic": {"status": "ok"}}}
+}

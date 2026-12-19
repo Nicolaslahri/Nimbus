@@ -112,7 +112,7 @@ class Launcher:
         launch = rec.launch
         spec = {"slug": rec.slug, "name": rec.name, "clone": str(clone), "data": str(app), "argv": list(launch.argv),
                 "cwd": launch.cwd, "env": dict(launch.env or {}), "kind": launch.kind, "port": launch.port, "url": launch.url}
-        (ldir / "launch.json").write_text(json.dumps(spec, indent=2))
+        (ldir / "launch.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
         shutil.copyfile(_RUNNER_SRC, ldir / "app_runner.py")
         files: list[str] = []
         if not launch.argv:
@@ -138,13 +138,13 @@ class Launcher:
         if self.windows:
             out = ldir / "run.cmd"
             out.write_text('@echo off\r\nset "PY=%s"\r\nif not exist "%%PY%%" set "PY=python"\r\n"%%PY%%" "%s" run %%*\r\n'
-                           % (self.python, runner), newline="")
+                           % (self.python, runner), newline="", encoding="utf-8")
             return out
         out = ldir / "run.sh"
         q = lambda s: "'" + str(s).replace("'", "'\\''") + "'"  # noqa: E731
         out.write_text("#!/bin/sh\n# Written by Nimbus. Starts the app through app_runner.py.\n"
                        f"PY={q(self.python)}\n[ -x \"$PY\" ] || PY=$(command -v python3 || command -v python)\n"
-                       f"exec \"$PY\" {q(runner)} run \"$@\"\n")
+                       f"exec \"$PY\" {q(runner)} run \"$@\"\n", encoding="utf-8")
         out.chmod(0o755)
         return out
 
@@ -160,7 +160,7 @@ class Launcher:
                  f"Terminal={'true' if kind == 'cli' else 'false'}", f"Categories={categories(plan, rec)}",
                  "StartupNotify=true", f"X-Nimbus-Slug={rec.slug}"]
         entry = apps / f"nimbus-{rec.slug}.desktop"
-        entry.write_text("\n".join(lines) + "\n")
+        entry.write_text("\n".join(lines) + "\n", encoding="utf-8")
         entry.chmod(0o644)
         for argv in (["desktop-file-validate", str(entry)], ["update-desktop-database", str(apps)]):
             if self.which(argv[0]):
@@ -201,7 +201,7 @@ class Launcher:
         if target.is_symlink():
             mine = os.path.realpath(target) == os.path.realpath(script)
         elif target.exists() and self.windows:
-            mine = str(script) in target.read_text(errors="replace")
+            mine = str(script) in target.read_text(errors="replace", encoding="utf-8")
         other = self.which(cmd)
         if (target.exists() or target.is_symlink()) and not mine:
             say(f"launcher: the command '{cmd}' already exists, so I did not add a shortcut for it")
@@ -210,7 +210,7 @@ class Launcher:
             say(f"launcher: '{cmd}' is already a command on this PC ({other}), so I did not shadow it")
             return []
         if self.windows:
-            target.write_text(f'@echo off\r\n"{script}" %*\r\n', newline="")
+            target.write_text(f'@echo off\r\n"{script}" %*\r\n', newline="", encoding="utf-8")
         else:
             if target.is_symlink():
                 target.unlink()

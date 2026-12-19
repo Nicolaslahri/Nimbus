@@ -1,0 +1,611 @@
+{
+ "part": "pairing",
+ "doc": "Part 7 fixtures. `steps.connect.<state>` feeds tools/render_onboarding.py; `states` feeds tests/test_onboarding_pairing.py (the `started` flag stands for the user having pressed Install extension). The code is a fake placeholder, not a pairing secret.",
+ "steps": {
+  "connect": {
+   "todo": {
+    "live": {
+     "pair": {
+      "code": "TEST-CODE-2345",
+      "paired": true,
+      "connected": false,
+      "connected_app": null,
+      "port": 8777,
+      "rotated": false,
+      "browsers": [
+       {
+        "id": "chrome",
+        "name": "Chrome",
+        "ext_url": "chrome://extensions"
+       },
+       {
+        "id": "edge",
+        "name": "Edge",
+        "ext_url": "edge://extensions"
+       }
+      ],
+      "extension_dir": "/opt/nimbus/extension",
+      "error": null
+     }
+    },
+    "setup": {
+     "premiere": false
+    }
+   },
+   "checking": {
+    "live": {
+     "pair": {
+      "code": "TEST-CODE-2345",
+      "paired": true,
+      "connected": false,
+      "connected_app": null,
+      "port": 8777,
+      "rotated": false,
+      "browsers": [
+       {
+        "id": "chrome",
+        "name": "Chrome",
+        "ext_url": "chrome://extensions"
+       },
+       {
+        "id": "edge",
+        "name": "Edge",
+        "ext_url": "edge://extensions"
+       }
+      ],
+      "extension_dir": "/opt/nimbus/extension",
+      "error": null
+     },
+     "premiere_status": {
+      "detected": true,
+      "panel": false,
+      "connected": false,
+      "running": false
+     }
+    },
+    "setup": {
+     "premiere": true
+    }
+   },
+   "ok": {
+    "live": {
+     "pair": {
+      "code": "TEST-CODE-2345",
+      "paired": true,
+      "connected": true,
+      "connected_app": "Chrome",
+      "port": 8777,
+      "rotated": false,
+      "browsers": [
+       {
+        "id": "chrome",
+        "name": "Chrome",
+        "ext_url": "chrome://extensions"
+       },
+       {
+        "id": "edge",
+        "name": "Edge",
+        "ext_url": "edge://extensions"
+       }
+      ],
+      "extension_dir": "/opt/nimbus/extension",
+      "error": null
+     },
+     "bridge": {
+      "connected": true
+     },
+     "premiere_status": {
+      "detected": true,
+      "panel": true,
+      "connected": true,
+      "running": false
+     }
+    },
+    "setup": {
+     "premiere": true,
+     "premiere_panel": true,
+     "premiere_connected": true
+    }
+   },
+   "error": {
+    "live": {
+     "pair": {
+      "code": "TEST-CODE-2345",
+      "paired": true,
+      "connected": false,
+      "connected_app": null,
+      "port": 8777,
+      "rotated": false,
+      "browsers": [
+       {
+        "id": "chrome",
+        "name": "Chrome",
+        "ext_url": "chrome://extensions"
+       },
+       {
+        "id": "edge",
+        "name": "Edge",
+        "ext_url": "edge://extensions"
+       }
+      ],
+      "extension_dir": "/opt/nimbus/extension",
+      "error": {
+       "code": "pair_expired",
+       "detail": ""
+      }
+     },
+     "premiere_status": {
+      "detected": true,
+      "panel": false,
+      "connected": false,
+      "running": true,
+      "error": {
+       "code": "premiere_install_failed",
+       "detail": "close Premiere"
+      }
+     }
+    },
+    "setup": {
+     "premiere": true
+    }
+   },
+   "skipped": {
+    "live": {
+     "pair": {
+      "code": "TEST-CODE-2345",
+      "paired": true,
+      "connected": false,
+      "connected_app": null,
+      "port": 8777,
+      "rotated": false,
+      "browsers": [],
+      "extension_dir": "/opt/nimbus/extension",
+      "error": null
+     }
+    },
+    "setup": {
+     "premiere": false
+    }
+   }
+  }
+ },
+ "states": {
+  "idle": {
+   "started": false,
+   "setup": {
+    "premiere": false
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": false,
+     "connected_app": null,
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": null
+    }
+   }
+  },
+  "nobrowser": {
+   "started": false,
+   "setup": {
+    "premiere": false
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": false,
+     "connected_app": null,
+     "port": 8777,
+     "rotated": false,
+     "browsers": [],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": null
+    }
+   }
+  },
+  "waiting": {
+   "started": true,
+   "setup": {
+    "premiere": false
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": false,
+     "connected_app": null,
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": null
+    }
+   }
+  },
+  "pair_expired": {
+   "started": true,
+   "setup": {
+    "premiere": false
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": false,
+     "connected_app": null,
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": {
+      "code": "pair_expired",
+      "detail": ""
+     }
+    }
+   }
+  },
+  "port_busy": {
+   "started": true,
+   "setup": {
+    "premiere": false
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": false,
+     "connected_app": null,
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": {
+      "code": "bridge_port_busy",
+      "detail": ""
+     }
+    }
+   }
+  },
+  "ext_not_connected": {
+   "started": true,
+   "setup": {
+    "premiere": false
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": false,
+     "connected_app": null,
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": {
+      "code": "ext_not_connected",
+      "detail": ""
+     }
+    }
+   }
+  },
+  "connected": {
+   "started": true,
+   "setup": {
+    "premiere": false
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": true,
+     "connected_app": "Chrome",
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": null
+    },
+    "bridge": {
+     "connected": true
+    }
+   }
+  },
+  "premiere_absent": {
+   "started": false,
+   "setup": {
+    "premiere": false
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": false,
+     "connected_app": null,
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": null
+    },
+    "premiere_status": {
+     "detected": false,
+     "panel": false,
+     "connected": false,
+     "running": false
+    }
+   }
+  },
+  "premiere_install": {
+   "started": false,
+   "setup": {
+    "premiere": true
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": false,
+     "connected_app": null,
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": null
+    },
+    "premiere_status": {
+     "detected": true,
+     "panel": false,
+     "connected": false,
+     "running": false
+    }
+   }
+  },
+  "premiere_restart": {
+   "started": false,
+   "setup": {
+    "premiere": true
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": false,
+     "connected_app": null,
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": null
+    },
+    "premiere_status": {
+     "detected": true,
+     "panel": true,
+     "connected": false,
+     "running": true
+    }
+   }
+  },
+  "premiere_error": {
+   "started": false,
+   "setup": {
+    "premiere": true
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": false,
+     "connected_app": null,
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": null
+    },
+    "premiere_status": {
+     "detected": true,
+     "panel": false,
+     "connected": false,
+     "running": true,
+     "error": {
+      "code": "premiere_install_failed",
+      "detail": "close Premiere"
+     }
+    }
+   }
+  },
+  "both_connected": {
+   "started": true,
+   "setup": {
+    "premiere": true
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": true,
+     "connected_app": "Chrome",
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": null
+    },
+    "bridge": {
+     "connected": true
+    },
+    "premiere_status": {
+     "detected": true,
+     "panel": true,
+     "connected": true,
+     "running": false
+    }
+   }
+  },
+  "browser_done_premiere_pending": {
+   "started": true,
+   "setup": {
+    "premiere": true
+   },
+   "live": {
+    "pair": {
+     "code": "TEST-CODE-2345",
+     "paired": true,
+     "connected": true,
+     "connected_app": "Edge",
+     "port": 8777,
+     "rotated": false,
+     "browsers": [
+      {
+       "id": "chrome",
+       "name": "Chrome",
+       "ext_url": "chrome://extensions"
+      },
+      {
+       "id": "edge",
+       "name": "Edge",
+       "ext_url": "edge://extensions"
+      }
+     ],
+     "extension_dir": "/opt/nimbus/extension",
+     "error": null
+    },
+    "bridge": {
+     "connected": true
+    },
+    "premiere_status": {
+     "detected": true,
+     "panel": false,
+     "connected": false,
+     "running": false
+    }
+   }
+  }
+ }
+}

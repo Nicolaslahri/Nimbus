@@ -1,0 +1,27 @@
+module NimbusUIComponents
+Label 1.0 Label.qml
+Elevation 1.0 Elevation.qml
+Spinner 1.0 Spinner.qml
+Badge 1.0 Badge.qml
+KeyCap 1.0 KeyCap.qml
+Button 1.0 Button.qml
+IconButton 1.0 IconButton.qml
+Toggle 1.0 Toggle.qml
+Slider 1.0 Slider.qml
+TextField 1.0 TextField.qml
+Select 1.0 Select.qml
+Chip 1.0 Chip.qml
+ChipGroup 1.0 ChipGroup.qml
+Card 1.0 Card.qml
+ListRow 1.0 ListRow.qml
+SectionHeader 1.0 SectionHeader.qml
+SideNav 1.0 SideNav.qml
+Tabs 1.0 Tabs.qml
+Toast 1.0 Toast.qml
+Progress 1.0 Progress.qml
+Dialog 1.0 Dialog.qml
+EmptyState 1.0 EmptyState.qml
+Banner 1.0 Banner.qml
+Waveform 1.0 Waveform.qml
+Orb 1.0 Orb.qml
+Scroller 1.0 Scroller.qml

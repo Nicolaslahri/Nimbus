@@ -101,7 +101,7 @@ def linux_screen_locked() -> bool:
     _last_poll[0] = now
     try:
         out = subprocess.run(["loginctl", "show-session", "self", "-p", "LockedHint", "--value"],
-                             capture_output=True, text=True, timeout=2).stdout.strip()
+                             capture_output=True, text=True, timeout=2, encoding="utf-8", errors="replace").stdout.strip()
         _last_poll[1] = out == "yes"
     except (OSError, subprocess.SubprocessError):
         _last_poll[1] = False

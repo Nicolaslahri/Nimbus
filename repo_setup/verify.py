@@ -81,7 +81,7 @@ def crash_line(text: str) -> str:
 def first_run_notes(clone) -> list[str]:
     for name in ("README.md", "readme.md", "README.rst", "README"):
         try:
-            text = (Path(clone) / name).read_text(errors="replace")[:60000]
+            text = (Path(clone) / name).read_text(errors="replace", encoding="utf-8")[:60000]
         except OSError:
             continue
         return [msg for rx, msg in _FIRST_RUN if rx.search(text)]
@@ -91,7 +91,7 @@ def first_run_notes(clone) -> list[str]:
 def read_dotenv(clone) -> dict:
     out = {}
     try:
-        for line in (Path(clone) / ".env").read_text(errors="replace").splitlines():
+        for line in (Path(clone) / ".env").read_text(errors="replace", encoding="utf-8").splitlines():
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
@@ -163,7 +163,7 @@ def http_probe(base: str, paths=HEALTH_PATHS, getter=None) -> dict:
 
 def window_seen(pid: int, run=None) -> bool | None:
     """Best effort: did the process open a window? True/False, or None when no tool can tell."""
-    run = run or (lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL))
+    run = run or (lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace"))
     try:
         p = run(["hyprctl", "clients", "-j"])
         if p.returncode == 0:
@@ -398,9 +398,9 @@ def start(ctx, plan, clone, rec, *, supervisor=None, clock=time.monotonic, sleep
 def _update_run_json(app: Path, slug: str, port: int, url: str) -> None:
     path = app / "run.json"
     try:
-        info = json.loads(path.read_text())
+        info = json.loads(path.read_text(encoding="utf-8"))
         info.update(port=port, url=url)
-        path.write_text(json.dumps(info))
+        path.write_text(json.dumps(info), encoding="utf-8")
     except (OSError, ValueError):
         pass
 
@@ -408,7 +408,7 @@ def _update_run_json(app: Path, slug: str, port: int, url: str) -> None:
 def _write_report(app: Path, kind: str, **kw) -> None:
     try:
         app.mkdir(parents=True, exist_ok=True)
-        (app / "verify.json").write_text(json.dumps(dict(kind=kind, at=time.time(), **kw), default=str))
+        (app / "verify.json").write_text(json.dumps(dict(kind=kind, at=time.time(), **kw), default=str), encoding="utf-8")
     except OSError:
         pass
 

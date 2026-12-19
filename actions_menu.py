@@ -51,7 +51,7 @@ def _tool(name: str) -> bool:
 
 def _out(*cmd: str, timeout: float = 3) -> str:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
         return r.stdout if r.returncode == 0 else ""
     except Exception:  # noqa: BLE001
         return ""
@@ -106,11 +106,11 @@ class Env:
             import winsys
             winsys.clipboard_set(text)
         elif MAC:
-            subprocess.run(["pbcopy"], input=text, text=True, timeout=3)
+            subprocess.run(["pbcopy"], input=text, text=True, timeout=3, encoding="utf-8", errors="replace")
         elif _tool("wl-copy"):
             subprocess.run(["wl-copy", text], timeout=3)
         elif _tool("xclip"):
-            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3, encoding="utf-8", errors="replace")
 
     def open(self, target: str) -> None:
         if WIN:
@@ -605,7 +605,7 @@ def execute(spec: dict, c: Ctx) -> dict:
         return HANDLERS[spec["name"]](c, spec)
     if kind == "shell":
         argv = [fill(a, c.sel) for a in spec["argv"]]
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=int(spec.get("timeout", 20)))
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=int(spec.get("timeout", 20)), encoding="utf-8", errors="replace")
         tail = (r.stdout or r.stderr).strip()[:400]
         return _say(f"{spec['label']} done" if r.returncode == 0 else f"{spec['label']} failed",
                     "terminal", spec["label"], tail)

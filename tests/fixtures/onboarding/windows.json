@@ -1,0 +1,47 @@
+{
+  "first_run": {
+    "fresh_install": {
+      "fromInstaller": true, "os": "windows", "claudeNew": true, "voice": true, "elevated": false,
+      "logPath": "C:\\Users\\Ada\\AppData\\Local\\nimbus\\install.log", "installedAt": "2026-12-19T09:30:00Z"
+    },
+    "no_voice_elevated": {
+      "fromInstaller": true, "os": "windows", "claudeNew": false, "voice": false, "elevated": true,
+      "logPath": "C:\\Users\\Ada\\AppData\\Local\\nimbus\\install.log", "installedAt": "2026-12-19T09:30:00Z"
+    },
+    "used_already": {
+      "fromInstaller": true, "os": "windows", "claudeNew": false, "voice": true, "elevated": false,
+      "logPath": "C:\\Users\\Ada\\AppData\\Local\\nimbus\\install.log", "installedAt": "2026-12-01T09:30:00Z",
+      "consumedAt": "2026-12-01T09:31:10Z"
+    },
+    "wrong_types": {
+      "fromInstaller": "yes", "os": 7, "claudeNew": 1, "voice": true, "extra": "dropped"
+    }
+  },
+  "registered_hotkeys": {
+    "all_free": [],
+    "toggle_taken": ["Ctrl+Space"],
+    "both_taken": ["Ctrl+Space", "Ctrl+Alt+Space"],
+    "everything_taken": ["Ctrl+Space", "Ctrl+Alt+Space", "Ctrl+Shift+Space", "Ctrl+Alt+B", "Ctrl+Alt+N", "Ctrl+Shift+Alt+Space", "Ctrl+Alt+T", "Ctrl+Alt+M"]
+  },
+  "combos": {
+    "valid": {"Ctrl+Space": [2, 32], "Ctrl+Alt+Space": [3, 32], "Ctrl+Shift+K": [6, 75], "Alt+F4": [1, 115], "Win+1": [8, 49]},
+    "invalid": ["Space", "Ctrl", "Ctrl+Alt", "Ctrl+Space+K", "Ctrl+Banana", "", "Ctrl+F99"]
+  },
+  "onboarding": {
+    "first_run": {
+      "version": 1, "phase": "first_run", "current": "welcome",
+      "steps": [
+        {"id": "welcome", "status": "todo"}, {"id": "brain", "status": "todo"}, {"id": "mic", "status": "todo"},
+        {"id": "hotkey", "status": "na"}, {"id": "voicereply", "status": "na"}, {"id": "connect", "status": "na"},
+        {"id": "try", "status": "todo"}
+      ]
+    },
+    "done": {"version": 1, "phase": "done", "current": "try", "steps": [{"id": "brain", "status": "ok"}, {"id": "mic", "status": "ok"}]}
+  },
+  "script_removed_phrases": ["Left to do yourself", "cmd.exe', '/k'"],
+  "script_required_phrases": {
+    "install.ps1": ["first-run.json", "--first-run", "Nimbus is open. Press Ctrl+Alt+Space to talk.", "$OpenClaudeSignin", "fromInstaller", "installedAt", "logPath"],
+    "nimbus.iss": ["Windows may say it does not know this app. Choose More info, then Run anyway.", "Nimbus is running. Press Ctrl+Alt+Space.", "install.log"],
+    "get.ps1": ["catch {", "exit 1"]
+  }
+}

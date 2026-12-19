@@ -10,6 +10,7 @@ No numpy, no logging, no bus publishing in the callback.
 from __future__ import annotations
 
 import collections
+import os
 import queue
 import threading
 import time
@@ -79,6 +80,9 @@ class SoundDeviceSource(StageBase):
                  restart_on_change: bool = True):
         super().__init__(ctx)
         self._sd = sd
+        if device is None and not loopback:   # the input picked in setup (NIMBUS_MIC: an index or a name)
+            env = (os.environ.get("NIMBUS_MIC") or "").strip()
+            device = (int(env) if env.isdigit() else env) or None
         self._device_arg = device
         self._stall_s = stall_s
         self._poll_s = poll_s

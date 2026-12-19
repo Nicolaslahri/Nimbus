@@ -1,0 +1,12 @@
+module NimbusIntegrations
+StatusMark 1.0 StatusMark.qml
+IntegrationCard 1.0 IntegrationCard.qml
+TabScroll 1.0 TabScroll.qml
+PairEditor 1.0 PairEditor.qml
+CredentialFields 1.0 CredentialFields.qml
+SkeletonRows 1.0 SkeletonRows.qml
+McpTab 1.0 McpTab.qml
+RestTab 1.0 RestTab.qml
+ServicesTab 1.0 ServicesTab.qml
+McpForm 1.0 McpForm.qml
+ApiForm 1.0 ApiForm.qml

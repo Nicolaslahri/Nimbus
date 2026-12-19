@@ -19,6 +19,7 @@
 #
 # Engines. v2 is the default. NIMBUS_LISTEN=legacy forces the old single-file loop (voice/listen_legacy.py). v2 also
 # falls back to it by itself when it cannot import or build, or when it has crashed 3 times in 2 minutes.
+# Setup-screen additions ({"cmd":"meter"|"mic"|"reload"}, voice_status/level/mic_error lines): voice/setup_link.py.
 # Audio: parec from the default PipeWire source on Linux, the sounddevice package on Windows; 16 kHz mono s16le.
 import json
 import os
@@ -29,6 +30,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)  # setup_link and win_mic sit next to this file
+import setup_link  # noqa: E402
 LEGACY = os.path.join(HERE, "listen_legacy.py")
 WIN = sys.platform == "win32"
 CRASH_WINDOW_S = 120.0
@@ -106,7 +110,7 @@ def _mark_stable_later() -> None:
 
 def run_legacy(why: str) -> None:
     _note(f"using the legacy listener ({why})")
-    sys.stdout = sys.__stdout__
+    sys.stdout = setup_link.protocol_stdout()  # the engines swap sys.stdout; the legacy loop wants the real one
     runpy.run_path(LEGACY, run_name="__main__")
     sys.exit(0)
 
@@ -137,6 +141,10 @@ def main() -> None:
                 s.reconfigure(encoding="utf-8")
             except Exception:  # noqa: BLE001
                 pass
+    try:
+        setup_link.install()   # voice_status, level meter, mic choice for the setup wizard (never stops the listener)
+    except Exception as e:  # noqa: BLE001
+        _note(f"setup link not installed: {type(e).__name__}: {e}")
     engine = choose_engine()
     if engine == "legacy":
         why = "NIMBUS_LISTEN=legacy" if (os.environ.get("NIMBUS_LISTEN", "").lower() in ("legacy", "old", "v1")) \

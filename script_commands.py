@@ -537,7 +537,7 @@ def copy_to_clipboard(text: str) -> bool:
             return True
         for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"], ["pbcopy"]):
             if shutil.which(cmd[0]):
-                subprocess.run(cmd, input=text, text=True, timeout=3, check=False)
+                subprocess.run(cmd, input=text, text=True, timeout=3, check=False, encoding="utf-8", errors="replace")
                 return True
     except Exception:  # noqa: BLE001
         pass

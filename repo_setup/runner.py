@@ -232,7 +232,7 @@ class Executor:
                 if safety.check(safety.quote(argv))[0] == safety.DENY:
                     return False, "check command refused"
                 p = subprocess.run(argv, cwd=str(cwd or self.root), env=safety.scrubbed_env(self.home, sp.get("env")),
-                                   capture_output=True, text=True, timeout=min(30, chk.timeout_s), stdin=subprocess.DEVNULL)
+                                   capture_output=True, text=True, timeout=min(30, chk.timeout_s), stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
                 out = self.redact((p.stdout + p.stderr)[-300:])
                 want = sp.get("contains")
                 return (p.returncode == 0 and (not want or want in out)), f"exit {p.returncode}: {out.strip()[:120]}"
@@ -245,7 +245,7 @@ def proc_start(pid: int) -> str:
     """When this process started, as the OS counts it ('' when unknown). A pid number alone can be a different
     program after a reboot; the pair (pid, start) cannot."""
     try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+        return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[19]
     except (OSError, IndexError):
         return ""
 
@@ -254,7 +254,7 @@ def pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
     if WIN:
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
         return str(pid) in out
     try:
         os.kill(pid, 0)
@@ -263,7 +263,7 @@ def pid_alive(pid: int) -> bool:
     except PermissionError:
         return True
     try:  # a zombie is not running
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] != "Z"
     except (OSError, IndexError):
         return True
 
@@ -289,7 +289,7 @@ class Supervisor:
 
     def status(self, slug: str) -> dict:
         try:
-            info = json.loads(self._pidfile(slug).read_text())
+            info = json.loads(self._pidfile(slug).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {"running": False}
         alive = pid_alive(int(info.get("pid", 0)))
@@ -317,7 +317,7 @@ class Supervisor:
         with open(app / "logs" / "run.log", "ab") as log:
             proc = self.spawn(list(launch.argv), str(cwd), env, log)
         info = {"pid": proc.pid, "port": launch.port, "url": launch.url, "started": time.time(), "ptime": proc_start(proc.pid)}
-        self._pidfile(rec.slug).write_text(json.dumps(info))
+        self._pidfile(rec.slug).write_text(json.dumps(info), encoding="utf-8")
         return {"running": True, **info}
 
     def stop(self, slug: str) -> bool:

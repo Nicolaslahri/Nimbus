@@ -1,0 +1,749 @@
+{
+ "items": [
+  {
+   "id": "x0",
+   "kind": "fact",
+   "status": "active",
+   "trust": 0.0,
+   "confidence": 0.5,
+   "text": "Learned item number 0 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x1",
+   "kind": "rule",
+   "status": "probation",
+   "trust": 0.1,
+   "confidence": 0.5,
+   "text": "Learned item number 1 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x2",
+   "kind": "skill",
+   "status": "candidate",
+   "trust": 0.2,
+   "confidence": 0.5,
+   "text": "Learned item number 2 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x3",
+   "kind": "lesson",
+   "status": "active",
+   "trust": 0.3,
+   "confidence": 0.5,
+   "text": "Learned item number 3 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x4",
+   "kind": "concept",
+   "status": "suspect",
+   "trust": 0.4,
+   "confidence": 0.5,
+   "text": "Learned item number 4 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x5",
+   "kind": "note",
+   "status": "active",
+   "trust": 0.5,
+   "confidence": 0.5,
+   "text": "Learned item number 5 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x6",
+   "kind": "fact",
+   "status": "probation",
+   "trust": 0.6,
+   "confidence": 0.5,
+   "text": "Learned item number 6 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x7",
+   "kind": "rule",
+   "status": "candidate",
+   "trust": 0.7,
+   "confidence": 0.5,
+   "text": "Learned item number 7 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x8",
+   "kind": "skill",
+   "status": "active",
+   "trust": 0.8,
+   "confidence": 0.5,
+   "text": "Learned item number 8 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x9",
+   "kind": "lesson",
+   "status": "suspect",
+   "trust": 0.9,
+   "confidence": 0.5,
+   "text": "Learned item number 9 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x10",
+   "kind": "concept",
+   "status": "active",
+   "trust": 0.0,
+   "confidence": 0.5,
+   "text": "Learned item number 10 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x11",
+   "kind": "note",
+   "status": "probation",
+   "trust": 0.1,
+   "confidence": 0.5,
+   "text": "Learned item number 11 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x12",
+   "kind": "fact",
+   "status": "candidate",
+   "trust": 0.2,
+   "confidence": 0.5,
+   "text": "Learned item number 12 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x13",
+   "kind": "rule",
+   "status": "active",
+   "trust": 0.3,
+   "confidence": 0.5,
+   "text": "Learned item number 13 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x14",
+   "kind": "skill",
+   "status": "suspect",
+   "trust": 0.4,
+   "confidence": 0.5,
+   "text": "Learned item number 14 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x15",
+   "kind": "lesson",
+   "status": "active",
+   "trust": 0.5,
+   "confidence": 0.5,
+   "text": "Learned item number 15 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x16",
+   "kind": "concept",
+   "status": "probation",
+   "trust": 0.6,
+   "confidence": 0.5,
+   "text": "Learned item number 16 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x17",
+   "kind": "note",
+   "status": "candidate",
+   "trust": 0.7,
+   "confidence": 0.5,
+   "text": "Learned item number 17 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x18",
+   "kind": "fact",
+   "status": "active",
+   "trust": 0.8,
+   "confidence": 0.5,
+   "text": "Learned item number 18 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x19",
+   "kind": "rule",
+   "status": "suspect",
+   "trust": 0.9,
+   "confidence": 0.5,
+   "text": "Learned item number 19 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x20",
+   "kind": "skill",
+   "status": "active",
+   "trust": 0.0,
+   "confidence": 0.5,
+   "text": "Learned item number 20 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x21",
+   "kind": "lesson",
+   "status": "probation",
+   "trust": 0.1,
+   "confidence": 0.5,
+   "text": "Learned item number 21 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x22",
+   "kind": "concept",
+   "status": "candidate",
+   "trust": 0.2,
+   "confidence": 0.5,
+   "text": "Learned item number 22 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x23",
+   "kind": "note",
+   "status": "active",
+   "trust": 0.3,
+   "confidence": 0.5,
+   "text": "Learned item number 23 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x24",
+   "kind": "fact",
+   "status": "suspect",
+   "trust": 0.4,
+   "confidence": 0.5,
+   "text": "Learned item number 24 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x25",
+   "kind": "rule",
+   "status": "active",
+   "trust": 0.5,
+   "confidence": 0.5,
+   "text": "Learned item number 25 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x26",
+   "kind": "skill",
+   "status": "probation",
+   "trust": 0.6,
+   "confidence": 0.5,
+   "text": "Learned item number 26 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x27",
+   "kind": "lesson",
+   "status": "candidate",
+   "trust": 0.7,
+   "confidence": 0.5,
+   "text": "Learned item number 27 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x28",
+   "kind": "concept",
+   "status": "active",
+   "trust": 0.8,
+   "confidence": 0.5,
+   "text": "Learned item number 28 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x29",
+   "kind": "note",
+   "status": "suspect",
+   "trust": 0.9,
+   "confidence": 0.5,
+   "text": "Learned item number 29 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x30",
+   "kind": "fact",
+   "status": "active",
+   "trust": 0.0,
+   "confidence": 0.5,
+   "text": "Learned item number 30 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x31",
+   "kind": "rule",
+   "status": "probation",
+   "trust": 0.1,
+   "confidence": 0.5,
+   "text": "Learned item number 31 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x32",
+   "kind": "skill",
+   "status": "candidate",
+   "trust": 0.2,
+   "confidence": 0.5,
+   "text": "Learned item number 32 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x33",
+   "kind": "lesson",
+   "status": "active",
+   "trust": 0.3,
+   "confidence": 0.5,
+   "text": "Learned item number 33 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x34",
+   "kind": "concept",
+   "status": "suspect",
+   "trust": 0.4,
+   "confidence": 0.5,
+   "text": "Learned item number 34 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x35",
+   "kind": "note",
+   "status": "active",
+   "trust": 0.5,
+   "confidence": 0.5,
+   "text": "Learned item number 35 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x36",
+   "kind": "fact",
+   "status": "probation",
+   "trust": 0.6,
+   "confidence": 0.5,
+   "text": "Learned item number 36 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x37",
+   "kind": "rule",
+   "status": "candidate",
+   "trust": 0.7,
+   "confidence": 0.5,
+   "text": "Learned item number 37 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x38",
+   "kind": "skill",
+   "status": "active",
+   "trust": 0.8,
+   "confidence": 0.5,
+   "text": "Learned item number 38 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x39",
+   "kind": "lesson",
+   "status": "suspect",
+   "trust": 0.9,
+   "confidence": 0.5,
+   "text": "Learned item number 39 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x40",
+   "kind": "concept",
+   "status": "active",
+   "trust": 0.0,
+   "confidence": 0.5,
+   "text": "Learned item number 40 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x41",
+   "kind": "note",
+   "status": "probation",
+   "trust": 0.1,
+   "confidence": 0.5,
+   "text": "Learned item number 41 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x42",
+   "kind": "fact",
+   "status": "candidate",
+   "trust": 0.2,
+   "confidence": 0.5,
+   "text": "Learned item number 42 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x43",
+   "kind": "rule",
+   "status": "active",
+   "trust": 0.3,
+   "confidence": 0.5,
+   "text": "Learned item number 43 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x44",
+   "kind": "skill",
+   "status": "suspect",
+   "trust": 0.4,
+   "confidence": 0.5,
+   "text": "Learned item number 44 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x45",
+   "kind": "lesson",
+   "status": "active",
+   "trust": 0.5,
+   "confidence": 0.5,
+   "text": "Learned item number 45 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x46",
+   "kind": "concept",
+   "status": "probation",
+   "trust": 0.6,
+   "confidence": 0.5,
+   "text": "Learned item number 46 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x47",
+   "kind": "note",
+   "status": "candidate",
+   "trust": 0.7,
+   "confidence": 0.5,
+   "text": "Learned item number 47 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x48",
+   "kind": "fact",
+   "status": "active",
+   "trust": 0.8,
+   "confidence": 0.5,
+   "text": "Learned item number 48 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x49",
+   "kind": "rule",
+   "status": "suspect",
+   "trust": 0.9,
+   "confidence": 0.5,
+   "text": "Learned item number 49 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x50",
+   "kind": "skill",
+   "status": "active",
+   "trust": 0.0,
+   "confidence": 0.5,
+   "text": "Learned item number 50 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x51",
+   "kind": "lesson",
+   "status": "probation",
+   "trust": 0.1,
+   "confidence": 0.5,
+   "text": "Learned item number 51 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x52",
+   "kind": "concept",
+   "status": "candidate",
+   "trust": 0.2,
+   "confidence": 0.5,
+   "text": "Learned item number 52 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x53",
+   "kind": "note",
+   "status": "active",
+   "trust": 0.3,
+   "confidence": 0.5,
+   "text": "Learned item number 53 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x54",
+   "kind": "fact",
+   "status": "suspect",
+   "trust": 0.4,
+   "confidence": 0.5,
+   "text": "Learned item number 54 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x55",
+   "kind": "rule",
+   "status": "active",
+   "trust": 0.5,
+   "confidence": 0.5,
+   "text": "Learned item number 55 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x56",
+   "kind": "skill",
+   "status": "probation",
+   "trust": 0.6,
+   "confidence": 0.5,
+   "text": "Learned item number 56 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x57",
+   "kind": "lesson",
+   "status": "candidate",
+   "trust": 0.7,
+   "confidence": 0.5,
+   "text": "Learned item number 57 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x58",
+   "kind": "concept",
+   "status": "active",
+   "trust": 0.8,
+   "confidence": 0.5,
+   "text": "Learned item number 58 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x59",
+   "kind": "note",
+   "status": "suspect",
+   "trust": 0.9,
+   "confidence": 0.5,
+   "text": "Learned item number 59 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x60",
+   "kind": "fact",
+   "status": "active",
+   "trust": 0.0,
+   "confidence": 0.5,
+   "text": "Learned item number 60 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x61",
+   "kind": "rule",
+   "status": "probation",
+   "trust": 0.1,
+   "confidence": 0.5,
+   "text": "Learned item number 61 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x62",
+   "kind": "skill",
+   "status": "candidate",
+   "trust": 0.2,
+   "confidence": 0.5,
+   "text": "Learned item number 62 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x63",
+   "kind": "lesson",
+   "status": "active",
+   "trust": 0.3,
+   "confidence": 0.5,
+   "text": "Learned item number 63 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x64",
+   "kind": "concept",
+   "status": "suspect",
+   "trust": 0.4,
+   "confidence": 0.5,
+   "text": "Learned item number 64 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x65",
+   "kind": "note",
+   "status": "active",
+   "trust": 0.5,
+   "confidence": 0.5,
+   "text": "Learned item number 65 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x66",
+   "kind": "fact",
+   "status": "probation",
+   "trust": 0.6,
+   "confidence": 0.5,
+   "text": "Learned item number 66 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x67",
+   "kind": "rule",
+   "status": "candidate",
+   "trust": 0.7,
+   "confidence": 0.5,
+   "text": "Learned item number 67 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x68",
+   "kind": "skill",
+   "status": "active",
+   "trust": 0.8,
+   "confidence": 0.5,
+   "text": "Learned item number 68 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x69",
+   "kind": "lesson",
+   "status": "suspect",
+   "trust": 0.9,
+   "confidence": 0.5,
+   "text": "Learned item number 69 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x70",
+   "kind": "concept",
+   "status": "active",
+   "trust": 0.0,
+   "confidence": 0.5,
+   "text": "Learned item number 70 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x71",
+   "kind": "note",
+   "status": "probation",
+   "trust": 0.1,
+   "confidence": 0.5,
+   "text": "Learned item number 71 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x72",
+   "kind": "fact",
+   "status": "candidate",
+   "trust": 0.2,
+   "confidence": 0.5,
+   "text": "Learned item number 72 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x73",
+   "kind": "rule",
+   "status": "active",
+   "trust": 0.3,
+   "confidence": 0.5,
+   "text": "Learned item number 73 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x74",
+   "kind": "skill",
+   "status": "suspect",
+   "trust": 0.4,
+   "confidence": 0.5,
+   "text": "Learned item number 74 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x75",
+   "kind": "lesson",
+   "status": "active",
+   "trust": 0.5,
+   "confidence": 0.5,
+   "text": "Learned item number 75 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x76",
+   "kind": "concept",
+   "status": "probation",
+   "trust": 0.6,
+   "confidence": 0.5,
+   "text": "Learned item number 76 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x77",
+   "kind": "note",
+   "status": "candidate",
+   "trust": 0.7,
+   "confidence": 0.5,
+   "text": "Learned item number 77 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x78",
+   "kind": "fact",
+   "status": "active",
+   "trust": 0.8,
+   "confidence": 0.5,
+   "text": "Learned item number 78 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  },
+  {
+   "id": "x79",
+   "kind": "rule",
+   "status": "suspect",
+   "trust": 0.9,
+   "confidence": 0.5,
+   "text": "Learned item number 79 with a reasonably long sentence that keeps going past the end of the row so it has to be cut off",
+   "source": "task"
+  }
+ ],
+ "mode": "ask",
+ "macros": [
+  {
+   "id": "k1",
+   "name": "invoice",
+   "steps": 14,
+   "runs": 9,
+   "lastRun": "yesterday"
+  },
+  {
+   "id": "k2",
+   "name": "export reel 1080",
+   "steps": 22,
+   "runs": 3,
+   "lastRun": "3 Dec"
+  },
+  {
+   "id": "k3",
+   "name": "\u092e\u0940\u091f\u093f\u0902\u0917 \u0928\u094b\u091f\u094d\u0938",
+   "steps": 1
+  }
+ ],
+ "undoDepth": 2,
+ "redoDepth": 0,
+ "statusFilter": "active"
+}

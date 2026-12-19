@@ -113,7 +113,7 @@ def ocr_provider(image_path: str, shot: ShotMap) -> Callable[[], list[Word]]:
             if exe and image_path:
                 try:
                     tsv = subprocess.run([exe, image_path, "-", "--psm", "11", "tsv"], capture_output=True, text=True,
-                                         timeout=12).stdout
+                                         timeout=12, encoding="utf-8", errors="replace").stdout
                     words = words_from_tsv(tsv, shot)
                 except (OSError, subprocess.SubprocessError):
                     words = []

@@ -137,7 +137,7 @@ class Fixer:
         if self.clone_dir:
             return Path(self.clone_dir(plan))
         try:
-            st = json.loads((self.settings().app_dir(self._slug(plan)) / "state.json").read_text())
+            st = json.loads((self.settings().app_dir(self._slug(plan)) / "state.json").read_text(encoding="utf-8"))
             return Path(st["clone"])
         except (OSError, ValueError, KeyError):
             return None
@@ -156,7 +156,7 @@ class Fixer:
             (d / "diagnosis.json").write_text(json.dumps({
                 "step": step.title or step.id, "command": step.command_text(), "category": diag.category,
                 "diagnosis": diag.text, "manual": diag.manual, "tail": [red(x) for x in tail[-30:]],
-                "at": time.time()}))
+                "at": time.time()}), encoding="utf-8")
         except OSError:
             pass
 
@@ -366,7 +366,7 @@ class Fixer:
         ver = ("3.12", "3.11")[level - 1]
         cfg = Path(clone or ".") / step.cwd / ".venv" / "pyvenv.cfg"
         try:
-            m = re.search(r"^version(?:_info)?\s*=\s*(\d+)\.(\d+)", cfg.read_text(), re.M)
+            m = re.search(r"^version(?:_info)?\s*=\s*(\d+)\.(\d+)", cfg.read_text(encoding="utf-8"), re.M)
             if m and (int(m[1]), int(m[2])) <= tuple(int(x) for x in ver.split(".")):
                 return None  # already that old: the failure is something else
         except OSError:
@@ -481,7 +481,7 @@ class Fixer:
             return None
         try:
             p = subprocess.run(["pacman", "-F", "--machinereadable", path], capture_output=True, text=True, timeout=30,
-                               stdin=subprocess.DEVNULL)
+                               stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
         except (OSError, subprocess.SubprocessError):
             return None
         for line in p.stdout.splitlines():
