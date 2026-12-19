@@ -14,7 +14,7 @@ from drawing.geometry import (Box, Monitor, Point, ShotMap, clip_to_monitors, fr
 from drawing.screens import ScreenEmitter, ScreenTable, norm_name  # noqa: E402
 
 try:
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtGui import QGuiApplication as QCoreApplication  # a GUI app, so later modules in the same run can use screens
     from PySide6.QtQml import QJSEngine
     HAVE_QT = True
 except ImportError:
