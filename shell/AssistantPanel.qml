@@ -383,6 +383,12 @@ Rectangle {
                     }
                 }
             }
+            Preference {
+                label: "Keep camera history on this computer"
+                description: "A daily tally of which feature used the camera and for how long. No pictures, no names. Say \"what used the camera\" to see it."
+                active: !!(cameraPage.st.ledger && cameraPage.st.ledger.persist)
+                onToggle: panel.ui.toClient({ cmd: "camera", op: "ledger_persist", on: !active })
+            }
             Caption {
                 visible: text !== ""; Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12; color: panel.ui.danger
                 text: cameraPage.st.error || ""
@@ -390,6 +396,7 @@ Rectangle {
             RowLayout {
                 spacing: 8
                 Action { text: "Forget my face"; symbol: "face_retouching_off"; fallback: "×"; onClicked: panel.ui.toClient({ cmd: "camera", op: "forget_face" }) }
+                Action { text: "Clear history"; symbol: "delete_history"; fallback: "×"; onClicked: panel.ui.toClient({ cmd: "camera", op: "ledger_clear" }) }
                 Item { Layout.fillWidth: true }
                 Action {
                     visible: cameraPage.st.killed === true

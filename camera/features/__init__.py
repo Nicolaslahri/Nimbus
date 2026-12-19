@@ -48,6 +48,7 @@ class FeatureSpec:
     run: Callable[[FeatureContext, str], Result]
     description: str = ""
     start_loop: Callable | None = None    # optional: called once at daemon boot, only if the user has granted this feature
+    uses_camera: bool = True              # False for features that never take a lease (the ledger): no consent toggle, no gate
     _compiled: list = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:

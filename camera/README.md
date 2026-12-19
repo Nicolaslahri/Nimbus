@@ -20,3 +20,8 @@ Writing a feature: copy `camera/features/_example.py` to `camera/features/<id>.p
 Optional heavy libraries (opencv, mediapipe, onnxruntime, pytesseract) are imported lazily with an install hint.
 
 Config: `~/.config/nimbus/camera.json` (device, width, height, max_fps, ttl_s, hotkey). It cannot enable a feature.
+
+Privacy ledger: `camera/ledger.py` keeps counters only (feature, day, leases, seconds, cloud seconds, last used) from the
+broker's `add_observer` hook. In memory by default; `ledger_persist` in camera.json (or the Settings toggle) writes a daily
+rollup to `~/.config/nimbus/camera_ledger.json`, mode 600. `camera/features/camera_ledger.py` answers "what used the camera",
+"camera status", "run a camera self test" and "clear camera history" (it has `uses_camera=False`: no lease, no consent toggle).

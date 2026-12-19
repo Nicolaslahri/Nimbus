@@ -70,7 +70,16 @@ Item {
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            job: jobC, ring: ringC, camera_ledger: ledgerC })[card.kind] || infoC
+    }
+
+    Component {
+        id: ledgerC
+        CameraLedger {
+            ui: card.ui
+            payload: card.d
+            tone: card.tone
+        }
     }
 
     Component {
