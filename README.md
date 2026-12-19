@@ -64,6 +64,10 @@ How:
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done.
+- **Quizzes you out loud:** "quiz me on chapter 4 in my biology notes" (a note, a folder or a PDF). Nimbus asks, you
+  answer by voice, it grades against your notes, re-asks what you missed and keeps a weak-spot list and review queue
+  (`quiz.json` in the config folder). Say "hint", "skip", "repeat" or "stop"; add "with hints" to hear a hint with each
+  question; "quiz me on my weak spots" replays what is due. Search folders: `quiz_dirs` in `config.json`.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
 ### Answers as cards, in milliseconds

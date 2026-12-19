@@ -46,6 +46,7 @@ import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
+import quiz  # noqa: E402  (voice oral-exam mode)
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
@@ -3941,6 +3942,7 @@ class Daemon:
     def __init__(self) -> None:
         self.cfg = load_config()
         self.jobs = media_jobs.Jobs(emit, self.review_grade)
+        self.quiz = quiz.Quiz(emit, self.quiz_model, roots=self.cfg.get("quiz_dirs"))
         self.screen = Screen()
         self.bridge = Bridge(int(self.cfg["port"]))
         self.task: Task | None = None
@@ -4000,6 +4002,19 @@ class Daemon:
             if old:
                 old.close()
         threading.Thread(target=go, daemon=True).start()
+
+    def quiz_model(self):
+        """The quiz's model: one fresh brain per call with the quiz prompt as its system prompt."""
+        d = self
+
+        class QuizBrain:
+            def json(self, system: str, payload: dict) -> dict:
+                b = make_brain(d.cfg, d.model, None, system)
+                try:
+                    return b.ask([{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}])
+                finally:
+                    b.close()
+        return QuizBrain()
 
     def take_answerer(self, model: str):
         """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
@@ -4105,6 +4120,9 @@ class Daemon:
                 emit("say", "Choose an action on the preview you want.")
                 emit("exit", {"ok": True, "ms": 0})
                 return
+        if o.get("mode") != "dry-run" and self.quiz.intercept(str(o.get("text", ""))):  # quiz me: see quiz.py
+            emit("exit", {"ok": True, "ms": 0})
+            return
         if self.task and not self.task.stopped and getattr(self.task, "_running", False):
             emit("exit", {"ok": False, "error": "already busy"})
             return
@@ -4163,7 +4181,9 @@ class Daemon:
         PRESENCE.start(self)
         windows = PRESENCE.windows
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
-        if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
+        if self.quiz.active:  # a quiz is listening: everything said is the answer, no wake word needed
+            yes, request, how = True, text, "quiz answer"
+        elif time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
             yes, request, how = True, text, "after wake word"
         elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8 \
                 and not looks_like_command(text, self.bridge):
