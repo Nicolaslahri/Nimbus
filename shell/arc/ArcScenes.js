@@ -1,7 +1,7 @@
 .pragma library
 // Ported from jarvis-arc (MIT) by Tomasz Kasperczyk, see LICENSE-jarvis-arc.md
 //
-// Scene registry: the 26 ArcScene ids in firmware enum order, with Nimbus wording.
+// Scene registry: the 26 ArcScene ids in firmware enum order, then the 14 Nimbus-only scenes from scenes/more/, with Nimbus wording.
 // Each entry: {index, id, title, subtitle, params, enter, prepare, node, mark, hold, paletteRGB, accent}
 // Adding/changing a scene means editing only its scenes/<id>.js file.
 
@@ -32,6 +32,21 @@
 .import "scenes/reconnecting.js" as S23
 .import "scenes/waking.js" as S24
 .import "scenes/switching.js" as S25
+// ---- additional scenes (scenes/more/), indexes 26+
+.import "scenes/more/countdown.js" as M00
+.import "scenes/more/alarm.js" as M01
+.import "scenes/more/notebook.js" as M02
+.import "scenes/more/loop-scroll.js" as M03
+.import "scenes/more/lens.js" as M04
+.import "scenes/more/doc-scan.js" as M05
+.import "scenes/more/vault.js" as M06
+.import "scenes/more/pay.js" as M07
+.import "scenes/more/otp.js" as M08
+.import "scenes/more/clone.js" as M09
+.import "scenes/more/learn.js" as M10
+.import "scenes/more/eq.js" as M11
+.import "scenes/more/handoff.js" as M12
+.import "scenes/more/offline.js" as M13
 
 var scenes = []
 var byId = {}
@@ -75,6 +90,20 @@ function entry(index, m) {
     entry(23, S23)
     entry(24, S24)
     entry(25, S25)
+    entry(26, M00)
+    entry(27, M01)
+    entry(28, M02)
+    entry(29, M03)
+    entry(30, M04)
+    entry(31, M05)
+    entry(32, M06)
+    entry(33, M07)
+    entry(34, M08)
+    entry(35, M09)
+    entry(36, M10)
+    entry(37, M11)
+    entry(38, M12)
+    entry(39, M13)
 
 function get(id) { return byId[id] || byId["ready"] }
 function ids() { return scenes.map(function (s) { return s.id }) }

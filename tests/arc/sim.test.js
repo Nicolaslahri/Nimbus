@@ -42,7 +42,8 @@ function run(id, view, frames) {
 }
 
 // registry + contract
-assert.strictEqual(JSON.stringify(Reg.ids()), JSON.stringify(EXPECT), "scene order")
+assert.strictEqual(JSON.stringify(Reg.ids().slice(0, EXPECT.length)), JSON.stringify(EXPECT), "firmware scene order")
+assert(Reg.ids().length >= EXPECT.length, "extra scenes only append")
 for (const s of Reg.scenes) {
     for (const k of ["id", "title", "subtitle", "params", "enter", "prepare", "node", "paletteRGB"])
         assert(s[k] !== undefined, `${s.id} missing ${k}`)

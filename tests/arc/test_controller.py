@@ -80,6 +80,8 @@ def main():
         call("addStep", icon, "x"); pump(20); check("step " + icon, want); call("endStep", True); pump(20)
     assert r.property("seq") > s0, "seq must bump on each tool call"
     pump(900); check("tool hold expires", "thinking")
+    call("addStep", "chat", "Learned: you prefer dark mode"); pump(20); check("Learned step -> learn", "learn"); pump(1700); check("learn hold over", "thinking")
+    call("endStep", True); pump(20)
     call("shot"); pump(20); check("screenshot hint", "screenshot"); pump(1000); check("screenshot still held at 1 s", "screenshot")
     pump(600); check("screenshot hold over", "thinking")
     r.setProperty("confirm", {"id": 1}); pump(20); check("confirm -> waiting", "waiting"); r.setProperty("confirm", None); pump(20)

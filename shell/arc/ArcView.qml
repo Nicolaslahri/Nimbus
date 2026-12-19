@@ -26,6 +26,7 @@ Item {
     property int keyCount: 2               // 2 or 3 key clusters (shortcut)
     property real progress: 0              // 0..1 (updating)
     property bool muted: false
+    property var extra: ({})               // NIMBUS-MORE: per-scene engine inputs, e.g. {cdLeft: 42, cdTotal: 300, filled: 3, fraction: 0.5, stage: 1}
     property bool reducedMotion: false
     property bool lit: true                // false dims the whole picture
     property bool animate: true            // false pauses the clock entirely
@@ -129,6 +130,7 @@ Item {
             var inp = eng.inp
             inp.mic = root.micLevel; inp.x = root.aimX; inp.y = root.aimY; inp.dir = root.scrollDir
             inp.keys = root.keyCount; inp.ota = root.progress; inp.muted = root.muted
+            for (var xk in root.extra) inp[xk] = root.extra[xk]   // NIMBUS-MORE
             var sl = root.speakLevel
             var audio = { rms: sl,
                           bass: root.bassLevel >= 0 ? root.bassLevel : sl * 0.9,

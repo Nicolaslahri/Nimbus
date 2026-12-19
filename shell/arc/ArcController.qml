@@ -9,6 +9,9 @@
 // status, bridgeUp, stepsModel (ListModel with icon/label/st), and optionally quiet, idleHidden, reconnecting,
 // px, py, screenW, screenH, extConnecting, updating, loadingModel, runningCommand.
 //
+// NIMBUS-MORE scenes not wired here (their features are not on this branch; scenes are registered and render):
+// countdown, alarm, notebook, loop-scroll, lens, doc-scan, vault, pay, otp, clone, eq, handoff, offline.
+// Drive them by setting ArcView.scene and ArcView.extra (see ArcView).
 // Priority, highest first (16 levels). Tool scenes are held 850 ms after their step ends (screenshot 1450 ms),
 // complete 5000 ms. A new tool call or completion bumps `seq`, which restarts the scene without a morph.
 import QtQuick
@@ -40,6 +43,7 @@ QtObject {
     property real _faultUntil: 0
     property real _speakUntil: 0
     property real _tunnelUntil: 0
+    property real _learnUntil: 0                 // NIMBUS-MORE: learn scene hold
     property real _lastActivity: Date.now()
     property bool _wasBusy: false
 
@@ -103,13 +107,15 @@ QtObject {
         _speakUntil = Date.now() + Math.min(7000, 900 + words * 290)
         _arm()
     }
+    // NIMBUS-MORE: memory step "Learned: ..." -> one-shot learn scene (the text is never read)
+    function noteLearned() { _learnUntil = Date.now() + 1600; seq++; _arm() }
     function noteBridgeUp() { _tunnelUntil = Date.now() + 1800; _arm() }
 
     // ---- hold expiry: one single-shot timer, only while a hold is pending
     function _arm() {
         const now = Date.now()
         let next = 0
-        for (const t of [_toolEnd, _shotUntil, _completeUntil, _faultUntil, _speakUntil, _tunnelUntil])
+        for (const t of [_toolEnd, _shotUntil, _completeUntil, _faultUntil, _speakUntil, _tunnelUntil, _learnUntil])
             if (t > now && (next === 0 || t < next)) next = t
         _tick++
         if (next > 0) { holdTimer.interval = Math.max(16, next - now + 8); holdTimer.restart() }
@@ -138,6 +144,7 @@ QtObject {
         if (u.listening) return "listening"
         // 10 speaking (synthetic), 11 complete, 12 thinking
         if (now < _speakUntil && !u.busy) return "speaking"
+        if (now < _learnUntil) return "learn"   // NIMBUS-MORE
         if (now < _completeUntil) return "complete"
         if (u.busy || u.transcribing) return "thinking"
         // 13 wake, 14 quiet, 15 extension / bridge link, 16 idle
@@ -159,6 +166,7 @@ QtObject {
             const i = m.count - 1
             if (i < 0) return
             const row = m.get(i)
+            if (/^learned:/i.test(row.label || "")) { ac.noteLearned(); return }   // NIMBUS-MORE
             ac.noteTool(row.icon || "", row.label || "")
         }
         function onDataChanged(tl, br, roles) {
