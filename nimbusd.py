@@ -50,6 +50,7 @@ import media_jobs
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 from voice import listen_commands  # noqa: E402  (spoken commands about the listener itself)
+from safety import risk as safety_risk, settings as safety_settings  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -1161,6 +1162,46 @@ def in_page_search(site: tuple, query: str, click_first: bool = False) -> list[d
     return acts
 
 
+def installer_api():
+    """installer.api when this build has the universal installer, else None (so the daemon still starts without it)."""
+    try:
+        import installer.api as api
+        return api
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def install_route(t: str, low: str) -> tuple[str, list[dict]] | None:
+    """"install obs", "I need something to record my screen", "uninstall obs", "undo that install" -> one install action.
+
+    The words are only a gate; the installer's own intent step decides what is meant (and the model never writes shell)."""
+    m = re.match(r"^(?:please\s+)?undo\s+(?:that|the last|my last|this)\s+install(?:ation)?$", low)
+    if m:
+        return "Undoing the install", [{"do": "install", "what": "", "mode": "undo"}]
+    m = re.match(r"^(?:please\s+)?uninstall\s+(.+)$", low)
+    if m:
+        return f"Uninstalling {m[1]}", [{"do": "install", "what": t, "mode": "remove"}]
+    api = installer_api()
+    try:
+        if api is not None and api.looks_like_install(t) and not quick.match(fix_names(t)) and not premiere.match_quick(t):
+            from installer import intent as install_intent
+            removing = install_intent.parse_rules(t).action == "remove"
+            return ("Uninstalling" if removing else "Installing"), [{"do": "install", "what": t}]
+    except Exception:  # noqa: BLE001
+        log_error("install route")
+    return None
+
+
+def wants_own_extension(text: str) -> bool:
+    """"install your browser extension" (Nimbus's own), not "install the dark reader extension" (someone else's)."""
+    if not SETUP_BROWSER.search(text):
+        return False
+    named = re.search(r"\b(?:install|add|get|put|set ?up|load)\s+(?:me\s+)?(?:the\s+|a\s+)?"
+                      r"(?!nimbus|your|the\b|my\b|a\b|browser|chrome|edge|brave|chromium)\w[\w .+-]{1,40}?\s+(?:chrome |browser |edge )?extension\b",
+                      text, re.I)
+    return not named
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
               whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
@@ -1195,6 +1236,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             got = [fast_path(p, bridge, overlay, last_app, whole=False, ctx=ctx) for p in parts]
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
+    inst = install_route(t, low)
+    if inst:
+        return inst
     pq = premiere.match_quick(t)
     front = media_window() if (pq or VIDEO_WORDS.search(low) or re.search(r"\b(?:prox(?:y|ies)|sync|synchroni[sz]e|align)\b", low)) else None
     if pq and (pq[0] == "health" or premiere_front(front)):
@@ -1582,14 +1626,17 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "desktop_notes")
+  {{"do":"install","what":"obs"}}   install anything the user asks for, from their own words: an app, a tool, a browser or VS Code extension, a font, a Python or Node package, a Premiere plugin, a GitHub repo. Nimbus finds the source, installs it, checks that it runs and offers Undo. Use this instead of "run" with pacman, winget, pip or npm. {{"do":"install","what":"obs","mode":"remove"}} uninstalls it; "mode":"undo" undoes the last install
   {{"do":"open","target":"downloads"}}  an app or folder that is not already open (pages go through web_go; never for "this"/"it"/"that"/"the selected one": those are on the screen, so select, press Enter or click it in place)   {{"do":"focus","window":"0x56..."}}  only when the user asks to go to that window
   {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
 controls media players directly (YouTube in the browser, Spotify...) without clicking
 Drawing on the screen (an overlay over everything; it never touches the apps; v1 x,y,x2,y2,r,w,h in screenshot px still work):
 {DRAW}
 Drawings stay until cleared or 30 s. Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. For "where is X?" when X is on screen: one turn, a box on it plus an arrow and a short label, no clicks and no navigating. Follow the user's wishes on size, colour, position and wording exactly.
-Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
-"destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
+Mark an action that permanently deletes or empties the user's files or data (not trash, not move) with \
+"destructive": true. Clearing a canvas or a drawing is not destructive. Never ask the user for permission in words and never \
+stop to confirm: Nimbus puts up its own yes/no card by itself, and only for extreme things (payments and orders, permanent \
+deletes, messages to people the user did not name, public posts, system-wide danger). Everything else, just do.
 
 The screen is the context. Words like this, it, that, here, the video, the post, the Nth one, pause, scroll, reply, summarise, like, download \
 refer to what is visible or focused (screenshot, keyboard_focus, pointer, page list): act on that.
@@ -2988,7 +3035,6 @@ def primary_selection() -> str:
 
 # ================================================================ one task
 
-DESTRUCTIVE = re.compile(r"\b(delet|remov|trash|uninstall|erase|wipe|empty|discard|rm -)", re.I)
 ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
          "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
@@ -3009,9 +3055,14 @@ def page_element_line(e: dict) -> str:
 
 
 class Task:
-    def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False) -> None:
+    def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False, ask_before: str | None = None) -> None:
         self.d, self.text, self.dry = d, text, dry
-        self.ask_deletes = ask_deletes  # the user's choice; off by default: they asked not to be asked
+        # How often to ask: "extreme" (default, the user asked not to be nagged) or "more". The old ask_deletes switch means "more".
+        cfg = getattr(d, "cfg", None)
+        self.cfg = dict(cfg) if isinstance(cfg, dict) else {}
+        self.ask_before = safety_settings.normalize(ask_before) or ("more" if ask_deletes else safety_settings.get_mode(self.cfg))
+        self.cfg["ask_before"] = self.ask_before
+        self.undos: list[str] = []  # what the user could undo from this task
         self.said = ""  # the last thing said to the user (kept for follow-ups)
         self.probes: list[tuple[str, bytes]] = []
         self.screen = d.screen
@@ -3074,6 +3125,43 @@ class Task:
             self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=60)
             return self.answers.get(cid, False) and not self.stopped
 
+    def gate(self, action: "safety_risk.Action", label: str = "") -> "safety_risk.Verdict":
+        """The one permission check. Features build an Action; only an extreme one puts up a yes/no card.
+
+        Returns the Verdict. A "no" raises PermissionError. In a dry run an `ask` verdict is returned without asking,
+        so the caller can say what it would have asked."""
+        if label and not action.label:
+            action.label = label
+        v = safety_risk.classify(action, self.text, self.cfg)
+        if v.level == safety_risk.ASK and not self.dry:
+            if not self.confirm(v.reason or action.label or action.target):
+                raise PermissionError("you said no")
+        elif v.level == safety_risk.UNDO and v.undo:
+            self.undos.append(v.undo)
+        return v
+
+    def install(self, what: str, mode: str = "") -> str:
+        """Install, uninstall or undo through installer.api; it asks through self.gate only for tier C sources."""
+        api = installer_api()
+        if api is None:
+            said = "The installer is not part of this build yet."
+        else:
+            try:
+                if mode == "undo":
+                    said = api.undo_last(self.d, self, emit)
+                elif mode == "remove":
+                    said = api.run_uninstall(self.d, self, what, emit)
+                else:
+                    said = api.run_install(self.d, self, what, emit)
+            except PermissionError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                log_error("install")
+                said = f"Couldn't finish that install: {e}"
+        emit("say", said)
+        self.said = said
+        return said
+
     # ---- labels and pointer targets
     def element(self, n) -> dict | None:
         for e in (self.page or {}).get("elements", []):
@@ -3128,6 +3216,8 @@ class Task:
             return "Learned: " + str(a.get("fact", ""))[:70]
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
+        if do == "install":
+            return {"remove": "Uninstall ", "undo": "Undo install "}.get(str(a.get("mode", "")), "Install ") + str(a.get("what", ""))[:60]
         if do == "workspace":
             return f"Workspace {a.get('n') or a.get('rel')}"
         if do == "spotify":
@@ -3200,12 +3290,14 @@ class Task:
         h, br = self.hands, self.d.bridge
         name = (self.element(a.get("n")) or {}).get("name", "") if do in ("web_click", "web_type") else ""
         words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target", "fn")) + " " + name
-        if self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "key", "premiere") and DESTRUCTIVE.search(words))
-                                 or re.search(r"shift\+del", str(a.get("keys", "")), re.I)):
+        if do not in ("install", "wait", "quiet", "note", "remember", "draw", "draw_edit", "draw_step", "clear_drawing"):
+            verdict = self.gate(safety_risk.action_from_act(a, words, self.text), self.label(a))
+            if verdict.level == safety_risk.ASK:  # only reachable in a dry run: nothing was asked
+                return f"would ask you first ({verdict.reason})"
+        if do == "install":
             if self.dry:
-                return "would ask you first (deletes something)"
-            if not self.confirm(self.label(a)):
-                raise PermissionError("you said no")
+                return f"would install {a.get('what', '')}"
+            return self.install(str(a.get("what", "")), str(a.get("mode", "")))
         rp = review_pause.before(self, a, windows)  # the short hold before a send / post / submit
         if rp is not None and getattr(rp, "note", ""):
             return rp.note  # dry run: say what it would do
@@ -3315,8 +3407,12 @@ class Task:
                 try:
                     r = go()
                 except editing.NeedsApproval as q:
-                    if not self.confirm(q.summary + ("\n" + "\n".join(q.details[:8]) if q.details else "")):
-                        raise editing.SkillError("you said no") from q
+                    detail = q.summary + ("\n" + "\n".join(q.details[:8]) if q.details else "")
+                    try:  # reversible edits just run; only a change Premiere cannot undo, or "ask more" mode, asks
+                        self.gate(safety_risk.Action("premiere_edit", target=q.summary,
+                                                     permanent=bool(safety_risk.PERMANENT_WORDS.search(detail)), label=detail))
+                    except PermissionError as no:
+                        raise editing.SkillError("you said no") from no
                     r = go(approved=True)
             except (editing.SkillError, premiere.PremiereError) as e:
                 said = f"Couldn't do that in Premiere: {e}"
@@ -4172,7 +4268,7 @@ class Task:
                 return
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "install"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -4855,7 +4951,7 @@ class Daemon:
                 return
             emit("exit", {"ok": False, "error": "already busy"})
             return
-        if SETUP_BROWSER.search(str(o.get("text", ""))) and o.get("mode") != "dry-run":
+        if wants_own_extension(str(o.get("text", ""))) and o.get("mode") != "dry-run":
             o = self.setup_browser(o)
             if o is None:
                 return
@@ -4866,7 +4962,13 @@ class Daemon:
         model = o.get("model") or self.model
         if model != self.model:
             self.model = model
-        t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
+        picked = safety_settings.normalize(o.get("ask_before"))
+        if picked and picked != safety_settings.get_mode(self.cfg):  # the settings selector changed: keep it
+            try:
+                safety_settings.set_mode(self.cfg, picked, save_config_value)
+            except OSError:
+                log_error("save ask_before")
+        t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True and not picked, picked)
         t._running = True
         self.task = t
 

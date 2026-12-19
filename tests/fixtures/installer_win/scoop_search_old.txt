@@ -1,0 +1,4 @@
+'extras' bucket:
+    obs-studio (30.2.3)
+'main' bucket:
+    obs-cli (1.2.0)

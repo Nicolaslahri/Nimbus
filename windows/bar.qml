@@ -11,11 +11,10 @@ Item {
     id: root
 
     // ---- settings (persisted by the bridge)
-    property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)
-    property bool driveConsent: false
+    property string mode: "drive"            // "dry-run" | "drive" (Drive just works: OS permissions are asked when a feature first needs them)
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
-    property bool askDeletes: false
+    property string askBefore: "extreme"     // "extreme" (default, only extreme things ask) | "more"
     property var setup: null
     property bool setupHidden: false
     property bool bridgeUp: false
@@ -25,11 +24,8 @@ Item {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !reviewLive
+    readonly property bool showResults: !settingsCard.visible && !confirm && !reviewLive
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
-    onAskConsentChanged: if (askConsent) {
-        showSettings = false
-    }
     onListeningChanged: if (listening) showSettings = false
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
@@ -82,9 +78,7 @@ Item {
     property string status: ""
     property string sayText: ""
     property string errorText: ""
-    property string pendingText: ""
     property string queued: ""
-    property bool askConsent: false
     property real islandX: -1                // shared panel code reads these (the Linux island's position)
     property real islandY: -1
     property var confirm: null               // {id, summary, countdown, t0}
@@ -137,19 +131,18 @@ Item {
         try {
             const s = JSON.parse(bridge.loadSettings())
             root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
-            root.driveConsent = s.driveConsent === true
             if (s.model) root.model = s.model
             // Settings saved before always-listening became the default (no "v") start with it on once.
             root.alwaysOn = s.v >= 2 ? s.alwaysOn === true : true
-            root.askDeletes = s.askDeletes === true
             root.quiet = s.quiet === true
             root.reducedMotion = s.reducedMotion === true
+            root.askBefore = (s.askBefore === "more" || (s.askBefore === undefined && s.askDeletes === true)) ? "more" : "extreme"
             root.setupHidden = s.setupHidden === true
         } catch (e) {}
     }
     function saveSettings() {
-        bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, driveConsent: root.driveConsent, model: root.model,
-                                            alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotion, setupHidden: root.setupHidden }))
+        bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, model: root.model,
+                                            alwaysOn: root.alwaysOn, askBefore: root.askBefore, quiet: root.quiet, reducedMotion: root.reducedMotion, setupHidden: root.setupHidden }))
     }
 
     function toClient(o) { bridge.send(JSON.stringify(o)) }
@@ -164,7 +157,7 @@ Item {
         if (root.reviewLive) { root.reviewAnswer("cancel"); return }     // one Esc ends the pause; two still stop the task
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
-            if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
+            if (root.expanded && !root.confirm) root.expanded = false
             return
         }
         if (root.listening) { toVoice("cancel"); root.partial = ""; return }
@@ -181,7 +174,6 @@ Item {
 
     function setMode(m) {
         if (root.busy) return
-        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.expanded = true; return }
         root.mode = m
         saveSettings()
     }
@@ -189,14 +181,13 @@ Item {
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
-        if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         steps.clear()
         root.card = null
         root.sayText = ""; root.errorText = ""; root.partial = t
         root.status = "Thinking…"
         root.busy = true
         input.text = ""
-        toClient({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes })
+        toClient({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_before: root.askBefore })
     }
 
     function finishRun(st) {
@@ -452,7 +443,7 @@ Item {
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
     Timer { id: foldTimer; interval: 9000
-        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: {
         if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() }
         else { fadeTray(); foldTimer.restart(); if (expanded) Qt.callLater(() => input.forceActiveFocus()) }

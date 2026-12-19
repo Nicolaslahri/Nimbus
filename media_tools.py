@@ -209,3 +209,13 @@ def require_ffmpeg(job, color=False):
         pass
     ensure("ffmpeg", job)
     video._enc.clear()
+
+
+def install(name, job):
+    """Front door for the approved names in TOOLS. Goes through the universal installer's entry point so there is
+    one path for "install something"; the download itself is still ensure() above (name-only, checksummed, no root)."""
+    if name not in TOOLS:
+        raise video.VideoError("Only approved media tools can be installed.")
+    from installer.api import install_media_tool
+    install_media_tool(name, job)
+    return installed(name)

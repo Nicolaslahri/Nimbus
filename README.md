@@ -356,6 +356,37 @@ python -m unittest discover -s tests
 The listener talks to the bar in JSON lines (`voice/listen.py` documents them at the top); the stages live in
 `voice/listening/` and only talk to each other through `core.py`.
 
+## Installing things
+
+Just say what you want, in your own words. Nimbus works out the intent, finds the right source (official repo, Flathub,
+winget, pip, npm, a GitHub release and so on), installs it, checks that it works, and tells you in one line.
+
+- "install vlc", "instal vlc", "vlc laga do", "mujhe vlc chahiye", "can you download discord", "i want spotify on my pc"
+- "I need a video editor", "something to take screenshots", "record my screen" (it picks a sensible tool)
+- "python package for excel files", "get the obs extension"
+- "remove obs", "obs hata do", "get rid of discord", "undo that install"
+
+Root steps go through the system's own prompt (polkit on Linux, UAC on Windows). Nimbus never reads or types a password.
+If no polkit agent is running it prints the `sudo pacman ...` line for you to run yourself. If a source fails
+verification, Nimbus retries the same product from another source, never a different package that only sounds similar.
+More detail in `docs/installer.md`.
+
+## When Nimbus asks first
+
+Nimbus does not ask for routine things. It asks exactly once, with a yes or no card, only for these:
+
+- Paying or ordering something.
+- Sending a message to someone you did not name.
+- Deleting for good (empty trash, `rm -rf` outside temp, `find -delete`, `shutil.rmtree` on your data).
+- Force-pushing, or publishing something publicly.
+- Running code from an unknown source with administrator rights (`curl | sh` as root, unsigned installers).
+- Installing from a low-trust source, such as an AUR package with few votes. Answering no stops before any clone or build.
+- Removing something the system needs to run, system-wide destructive changes, turning off a firewall or other security
+  service, and sharing private data off this computer.
+
+Normal installs from official repos, well-voted AUR packages, pip, npm, winget and the like never ask. In settings,
+`ask_before` set to "more" makes Nimbus also ask for any outgoing message, delete, install or write outside your folders.
+
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
