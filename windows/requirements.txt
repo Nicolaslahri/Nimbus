@@ -19,3 +19,4 @@ imageio-ffmpeg     # a bundled ffmpeg for video editing, when ffmpeg itself is n
 # notification center: reading toasts needs these; Windows also asks you to allow notification access
 winrt-Windows.UI.Notifications
 winrt-Windows.UI.Notifications.Management
+mss

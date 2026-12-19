@@ -53,6 +53,7 @@ import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import widgets  # noqa: E402  (desktop widget runtime)
 import profiles  # noqa: E402  (modes: Work, Gaming, Streaming, Focus)
+import screenshots  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -273,10 +274,11 @@ class Bridge:
         elif n == 127:
             n = struct.unpack(">Q", self._exact(c, 8))[0]
         mask = self._exact(c, 4) if b1 & 0x80 else b"\0\0\0\0"
-        data = bytearray(self._exact(c, n))
-        for i in range(n):
-            data[i] ^= mask[i & 3]
-        return b0 & 0x0F, bytes(data)
+        data = self._exact(c, n)
+        if n and mask != b"\0\0\0\0":  # whole-integer XOR: a per-byte Python loop took minutes on full-page captures
+            key = (mask * (n // 4 + 1))[:n]
+            data = (int.from_bytes(data, "big") ^ int.from_bytes(key, "big")).to_bytes(n, "big")
+        return b0 & 0x0F, data
 
     def _send(self, c: socket.socket, data: bytes, op: int = 1) -> None:
         n = len(data)
@@ -1175,6 +1177,8 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     wq = widgets.match_quick(text)  # "hide the clock widget"
     if wq:
         return wq[0], [{"do": "widget", **wq[1]}]
+    if bridge.up and (sa := screenshots.match(t)) and sa["do"] == "scroll_shot":
+        return "Capturing the whole page", [sa]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -3069,6 +3073,8 @@ class Task:
             return "Play / pause"
         if do == "draw":
             return "Draw " + (f"“{a.get('text', '')}”" if a.get("shape", "text") == "text" else a.get("shape", ""))
+        if do == "scroll_shot":
+            return "Capture the whole page"
         if do == "quiet":
             return "Pause what's playing"
         if do == "clear_drawing":
@@ -3306,6 +3312,18 @@ class Task:
             emit("say", said)
             self.said = said
             return said
+        if do == "scroll_shot":
+            try:
+                got = screenshots.scroll_capture(self.d.bridge)
+            except (screenshots.ShotError, RuntimeError, TimeoutError) as e:
+                emit("say", f"Couldn't capture the page: {e}")
+                self.said = str(e)
+                return "SCROLL SHOT FAILED: " + str(e)
+            screenshots.copy_image(got["path"])
+            emit("card", {"type": "shot", "path": got["path"]})
+            self.said = "Whole page saved and copied" + (" (cut off at the size limit)" if got["truncated"] else "")
+            emit("say", self.said)
+            return self.said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")), bool(a.get("launch", True)))
         if do == "widget":  # deleting asks first, through the same confirm the model's risky steps use
@@ -3315,7 +3333,7 @@ class Task:
             return said
         if do == "quick":
             try:
-                return quick.run(a["args"], emit)
+                return quick.run(a["args"], emit, self.confirm)
             except quick.NeedInfo as q:
                 self.d.pending = {"question": q.question, "slot": q.slot, "then": q.then, "hint": q.hint,
                                   "until": time.time() + 90}

@@ -57,7 +57,7 @@ class Render(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
         cls.dir = tempfile.mkdtemp()
-        for n in ("ResultCard.qml", "WidgetCard.qml", "StickyBoard.qml", "NimbusButton.qml", "JobCard.qml"):
+        for n in ("ResultCard.qml", "WidgetCard.qml", "StickyBoard.qml", "ShotAnnotator.qml", "NimbusButton.qml", "JobCard.qml"):
             shutil.copy(os.path.join(ROOT, "shell", n), cls.dir)
         with open(os.path.join(cls.dir, "Host.qml"), "w") as f:
             f.write(HOST)
