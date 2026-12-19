@@ -1,0 +1,25 @@
+{
+ "title": "USD to INR",
+ "icon": "currency_exchange",
+ "size": "small",
+ "accent": "green",
+ "refresh": 1800,
+ "place": {
+  "corner": "top-left"
+ },
+ "sources": {
+  "fx": {
+   "type": "fx",
+   "base": "USD",
+   "to": "INR"
+  }
+ },
+ "blocks": [
+  {
+   "type": "value",
+   "label": "1 {fx.base} =",
+   "value": "{fx.rate|number:2} {fx.to}",
+   "sub": "as of {fx.date}"
+  }
+ ]
+}

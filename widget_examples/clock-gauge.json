@@ -1,0 +1,23 @@
+{
+ "title": "Today",
+ "icon": "schedule",
+ "size": "small",
+ "accent": "pink",
+ "refresh": 30,
+ "place": {
+  "corner": "top-left"
+ },
+ "sources": {
+  "clock": {
+   "type": "clock"
+  }
+ },
+ "blocks": [
+  {
+   "type": "text",
+   "text": "{clock.weekday}, {clock.date}",
+   "size": "small"
+  }
+ ],
+ "qml": "Item {\n  height: 74\n  Rectangle {\n    anchors.fill: parent; radius: 18\n    color: Qt.alpha(ui.violet, 0.16)\n    border.color: Qt.alpha(ui.violet, 0.4); border.width: 1\n    Column {\n      anchors.centerIn: parent; spacing: 2\n      Text { text: values.clock.time; color: ui.ink; font.pixelSize: 34; font.bold: true; anchors.horizontalCenter: parent.horizontalCenter }\n      Text { text: values.clock.month + \" \" + values.clock.day; color: ui.dim; font.pixelSize: 12; anchors.horizontalCenter: parent.horizontalCenter }\n    }\n  }\n}"
+}

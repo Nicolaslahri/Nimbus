@@ -1,0 +1,22 @@
+{
+ "title": "Now playing",
+ "icon": "music_note",
+ "size": "medium",
+ "accent": "pink",
+ "refresh": 15,
+ "place": {
+  "corner": "bottom-left"
+ },
+ "sources": {
+  "np": {
+   "type": "now_playing"
+  }
+ },
+ "blocks": [
+  {
+   "type": "value",
+   "label": "{np.artist}",
+   "value": "{np.title}"
+  }
+ ]
+}

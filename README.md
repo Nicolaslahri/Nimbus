@@ -151,6 +151,33 @@ To change the MiniMax model or turn on vision for a model that has it:
 {"presets": {"minimax": {"model": "MiniMax-M3", "vision": false}}}
 ```
 
+## AI widgets
+
+Say "make me a widget that shows the Bitcoin price", "a countdown to my exam", "my GitHub pull requests", "a pomodoro
+timer", or anything the data sources below can feed. The AI writes a small widget spec; Nimbus checks it, shows it as
+a preview card, and only places it when you say "place it" (or press Place). Change it by voice: "make it smaller and
+blue", "move it to the bottom left", "refresh every 5 minutes", "rename it to Crypto". Hard edits go back to the AI.
+"Show my widgets" lists them; "remove the bitcoin widget" asks before deleting.
+
+The widget can only use what Nimbus gives it:
+
+- **Data sources**, the only way to get data: `clock`, `until` (a date), `crypto` (CoinGecko), `github_prs`, `weather`,
+  `system` (CPU and RAM), `fx` (exchange rates), `hn` (Hacker News), `now_playing`, `pomodoro`, and `http_json` for a host
+  you list yourself in `widget_hosts` in `config.json`. Each has fixed settings and a fixed host; the AI never writes a URL.
+  Calls go over https to public addresses only, with no redirects. A GitHub token, if you want one, goes in the file
+  `github-token` in the Nimbus config folder and is only ever sent to api.github.com.
+- **Blocks** to show them: text, a big value with a trend, a list, a live countdown, a pomodoro with Start/Skip/Reset,
+  progress bars and a sparkline.
+- **Optional QML** for anything blocks cannot do. It is parsed before Qt sees it: one `Item` root, only Rectangle, Text,
+  Row/Column/Grid/Flow, layouts, Repeater and gradients; no Process, file, network or image types, no imports, no signal
+  handlers, no JavaScript blocks, and no `Qt.` call except colour helpers. It can read only `values`, `now` and `ui`.
+
+Widgets are stored one JSON file each in `~/.config/nimbus/widgets/` (`%APPDATA%\nimbus\widgets` on Windows), readable
+by you only, and checked again every time they load. Ten ready-made specs are in `widget_examples/` (Bitcoin, exam
+countdown, GitHub PRs, pomodoro, weather, system monitor, USD to INR, Hacker News, a clock with custom QML, now
+playing); copy one into the widgets folder to use it. The code is `widget_ai.py` (spec, sources, edits),
+`widget_qml.py` (the QML sandbox) and `shell/WidgetCard.qml` (the card, shared by the Linux and Windows bars).
+
 ## Instant commands
 
 Everyday requests skip the model and finish in well under a second, with a card in the bar:
