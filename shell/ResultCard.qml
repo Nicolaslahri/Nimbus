@@ -17,11 +17,13 @@ Item {
     onVisibleChanged: if (visible && d) appear.restart()
     onKindChanged: if (visible && kind) appear.restart()
     onDChanged: now = Date.now() / 1000
+    readonly property color scamTone: !d ? ui.cyan : d.level === "scam" ? "#ff6b6b" : d.level === "suspicious" ? "#ffb454" : d.level === "ok" ? "#6fe3a1" : ui.cyan
     readonly property bool power: !!(d && d.countdown)
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet, table: "#9debd0"
+        shot: "#91e7c0", answer: ui.violet, table: "#9debd0", palette: "#f5add9",
+        scam: scamTone, scamguard: ui.danger, timeline: "#9fb4ff", timeline_confirm: ui.danger
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -63,14 +65,15 @@ Item {
         border.color: card.ui.hairline
     }
     // Keep power cancellation separate from an ordinary card dismissal.
-    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job"; onClicked: card.action("dismiss", null) }
+    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job" && card.kind !== "scamguard"; onClicked: card.action("dismiss", null) }
 
     Loader {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC, table: tableC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            calc: calcC, convert: convertC, shot: shotC, palette: paletteC, notes: notesC, info: infoC, answer: answerC,
+                            table: tableC, job: jobC, ring: ringC, scam: scamC, scamguard: scamGuardC,
+                            timeline: timelineC, timeline_confirm: tlConfirmC })[card.kind] || infoC
     }
 
     Component {
@@ -497,6 +500,144 @@ Item {
     }
 
     Component {
+        id: timelineC
+        ColumnLayout {
+            id: tl
+            spacing: 12
+            Heading { icon: "history"; caption: card.d.label ? "Screen timeline, " + card.d.label : "Screen timeline" }
+            GridLayout {
+                columns: 3; columnSpacing: 12; rowSpacing: 12; Layout.fillWidth: true
+                Repeater {
+                    model: card.d.items
+                    Rectangle {
+                        id: cell
+                        required property var modelData
+                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                        implicitHeight: 176; radius: 14; color: card.tile; border.color: card.tileLine; clip: true
+                        ColumnLayout {
+                            anchors.fill: parent; anchors.margins: 6; spacing: 4
+                            Rectangle {
+                                Layout.fillWidth: true; Layout.fillHeight: true; radius: 9; color: "#10121c"; clip: true
+                                Image {
+                                    anchors.fill: parent
+                                    source: cell.modelData.thumb ? "file://" + encodeURI(cell.modelData.thumb).replace(/#/g, "%23").replace(/\?/g, "%3F") : ""
+                                    fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: 360
+                                }
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.action("timeline_open", cell.modelData.id) }
+                            }
+                            Label { text: cell.modelData.title; size: 12; bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
+                            RowLayout {
+                                spacing: 6; Layout.fillWidth: true
+                                Label { text: cell.modelData.when; size: 11; color: card.ui.dim; Layout.fillWidth: true; elide: Text.ElideRight }
+                                Action { symbol: "open_in_new"; text: "Jump"; onClicked: card.action("timeline_jump", cell.modelData.id) }
+                            }
+                        }
+                    }
+                }
+            }
+            Label {
+                visible: card.d.items.length > 0 && !!card.d.items[0].snippet
+                text: card.d.items.length ? card.d.items[0].snippet : ""
+                size: 12; color: card.ui.dim; Layout.fillWidth: true; elide: Text.ElideRight
+            }
+        }
+    }
+
+    Component {
+        id: tlConfirmC
+        ColumnLayout {
+            spacing: 10
+            Heading { icon: "delete_forever"; caption: "Delete screen timeline?" }
+            Label { text: card.d.text; size: 15; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            RowLayout {
+                spacing: 8
+                Action { symbol: "delete"; text: "Delete " + card.d.count; primary: true; onClicked: card.action("timeline_purge", null) }
+                Action { symbol: "close"; text: "Keep"; onClicked: card.action("dismiss", null) }
+            }
+        }
+    }
+
+    Component {
+        id: paletteC
+        ColumnLayout {
+            id: pal
+            spacing: 12
+            readonly property var colors: card.d.colors || []
+            readonly property var cr: card.d.contrast || null
+            readonly property var sims: card.d.sims || null
+            Heading { icon: "palette"; caption: card.d.title || "Colour" }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 6
+                Repeater {
+                    model: pal.colors
+                    Rectangle {
+                        id: sw
+                        required property var modelData
+                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                        implicitHeight: pal.colors.length > 1 ? 54 : 72; radius: 14
+                        color: sw.modelData.hex; border.color: card.tileLine
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.action("copy", sw.modelData.hex) }
+                        Text {
+                            anchors.centerIn: parent; visible: pal.colors.length > 1
+                            text: sw.modelData.hex; font.pixelSize: 12; font.bold: true
+                            color: Qt.color(sw.modelData.hex).hslLightness > 0.55 ? "#101218" : "#f4f5fb"
+                        }
+                    }
+                }
+            }
+            // One colour: every format, each a click away from the clipboard.
+            Repeater {
+                model: pal.colors.length === 1 ? ["hex", "rgb", "hsl", "oklch"] : []
+                RowLayout {
+                    id: fmt
+                    required property string modelData
+                    Layout.fillWidth: true; spacing: 10
+                    Label { text: fmt.modelData.toUpperCase(); size: 12; color: card.ui.dim; Layout.preferredWidth: 52 }
+                    Label { text: pal.colors[0][fmt.modelData]; size: 15; bold: true; Layout.fillWidth: true }
+                    Action { symbol: "content_copy"; text: ""; onClicked: card.action("copy", pal.colors[0][fmt.modelData]) }
+                }
+            }
+            Label { visible: pal.colors.length === 1; text: pal.colors.length ? pal.colors[0].name : ""; size: 13; color: card.ui.dim }
+            // Contrast of a pair.
+            ColumnLayout {
+                visible: !!pal.cr; spacing: 6; Layout.fillWidth: true
+                Label { text: pal.cr ? pal.cr.ratio + ":1" : ""; size: 26; bold: true }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; size: 13; color: card.ui.dim
+                    text: pal.cr ? ("Text AA " + (pal.cr.wcag.aa_normal ? "pass" : "fail") + "  AAA " + (pal.cr.wcag.aaa_normal ? "pass" : "fail")
+                                    + "  |  Large AA " + (pal.cr.wcag.aa_large ? "pass" : "fail") + "  AAA " + (pal.cr.wcag.aaa_large ? "pass" : "fail")
+                                    + "  |  UI " + (pal.cr.wcag.ui ? "pass" : "fail")) : ""
+                }
+                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; size: 13; color: card.ui.dim
+                        text: pal.cr ? ("APCA Lc " + pal.cr.apca + ": " + pal.cr.apca_note) : "" }
+            }
+            // Colour-blind previews, one row per kind.
+            Repeater {
+                model: pal.sims ? Object.keys(pal.sims) : []
+                RowLayout {
+                    id: simRow
+                    required property string modelData
+                    Layout.fillWidth: true; spacing: 6
+                    Label { text: simRow.modelData; size: 12; color: card.ui.dim; Layout.preferredWidth: 104 }
+                    Repeater {
+                        model: pal.sims[simRow.modelData]
+                        Rectangle {
+                            required property string modelData
+                            Layout.fillWidth: true; Layout.preferredWidth: 1; implicitHeight: 22; radius: 7
+                            color: modelData; border.color: card.tileLine
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                spacing: 8
+                Action { symbol: "content_copy"; text: pal.colors.length > 1 ? "Copy all" : "Copy hex"; primary: true
+                         onClicked: card.action("copy", pal.colors.map(c => c.hex).join(", ")) }
+            }
+        }
+    }
+
+    Component {
         id: notesC
         ColumnLayout {
             spacing: 10
@@ -640,6 +781,73 @@ Item {
                         if (!tbl.sure) { tbl.sure = true; unsure.restart() }
                         else { tbl.sure = false; card.action("tabs_close_losers", { ids: tbl.losers, confirmed: true }) }
                     }
+                }
+            }
+        }
+    }
+
+    // Is this a scam: red (scam), amber (suspicious) or green (nothing found), one plain sentence, reasons underneath.
+    Component {
+        id: scamC
+        RowLayout {
+            spacing: 18
+            Medallion {
+                glyph: card.d.level === "scam" ? "gpp_bad" : card.d.level === "suspicious" ? "warning" : card.d.level === "ok" ? "verified_user" : "help"
+            }
+            ColumnLayout {
+                spacing: 6; Layout.fillWidth: true
+                Label { text: card.d.title || ""; size: 23; bold: true; color: card.tone; Layout.fillWidth: true }
+                Label {
+                    text: card.d.text || ""; size: 16; Layout.fillWidth: true
+                    wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 4
+                }
+                Repeater {
+                    model: card.d.reasons || []
+                    Label {
+                        required property string modelData
+                        text: "• " + modelData; size: 13; color: card.ui.dim; Layout.fillWidth: true
+                        wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 2
+                    }
+                }
+                Label {
+                    visible: !!card.d.tip; text: card.d.tip || ""; size: 13; bold: true; Layout.fillWidth: true
+                    wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 3
+                }
+            }
+            Copy { visible: !!card.d.text; value: card.d.text || "" }
+        }
+    }
+
+    // Remote-access guard: big, plain, stays until the person decides. Nimbus never sends anything by itself.
+    Component {
+        id: scamGuardC
+        ColumnLayout {
+            spacing: 12
+            RowLayout {
+                spacing: 18
+                Medallion { glyph: "gpp_maybe" }
+                ColumnLayout {
+                    spacing: 6; Layout.fillWidth: true
+                    Label {
+                        text: card.d.title || ""; size: 24; bold: true; color: card.tone; Layout.fillWidth: true
+                        wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 3
+                    }
+                    Label {
+                        text: card.d.text || ""; size: 16; Layout.fillWidth: true
+                        wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 6; lineHeight: 1.15
+                    }
+                }
+            }
+            RowLayout {
+                spacing: 10; Layout.alignment: Qt.AlignRight
+                Action { text: "Not now, I started it"; symbol: "check"; selected: false; onClicked: card.action("scam_ignore", card.d.key) }
+                Action {
+                    visible: card.d.contact === true; text: "Write to my contact"; symbol: "mail"
+                    onClicked: card.action("scam_notify", card.d.key)
+                }
+                Action {
+                    text: "End session"; symbol: "block"; primary: true
+                    onClicked: card.action("scam_end", card.d.key)
                 }
             }
         }

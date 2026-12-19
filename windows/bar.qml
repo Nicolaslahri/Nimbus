@@ -16,6 +16,7 @@ Item {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
     property bool askDeletes: false
+    property var prompts: []
     property var setup: null
     property bool setupHidden: false
     property bool bridgeUp: false
@@ -116,6 +117,7 @@ Item {
         function onVoice(line) { root.onVoice(line) }
         function onToggled() { root.toggle() }
         function onTalkPressed() { root.talkDown() }
+        function onPromptHotkey(name) { root.expanded = true; root.send("/" + name) }
         function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
     }
 
@@ -234,7 +236,7 @@ Item {
             if (d.type === "media") d.id = "media"
             root.card = d
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "ring" ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
+            cardFade.interval = d.type === "ring" || d.type === "scamguard" ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
@@ -263,6 +265,8 @@ Item {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "prompts") {
+            root.prompts = d
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "bridge") {

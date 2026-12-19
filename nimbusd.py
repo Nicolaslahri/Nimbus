@@ -49,11 +49,18 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import meeting_capture
+import quiz  # noqa: E402  (voice oral-exam mode)
+import prompts  # noqa: E402
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import mail_followup  # noqa: E402
 import tabs_ask  # noqa: E402
 import nimbus_cli  # noqa: E402
+import receivables  # noqa: E402
+import clipper  # noqa: E402
+import risk_gate  # noqa: E402
+import scamcheck  # noqa: E402
+import schedule_prompts  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -82,6 +89,7 @@ TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
 _out = threading.Lock()
 _TAPS: list = []  # listeners of every emitted event (the nimbus CLI collects a task's answer this way)
+EMIT_HOOKS: list = []  # callables (ev, data) that see every event the daemon emits (phone dispatch)
 
 
 def add_tap(fn) -> None:
@@ -113,6 +121,11 @@ def emit(ev: str, data) -> None:
     for tap in list(_TAPS):
         try:
             tap(ev, data)
+        except Exception:  # noqa: BLE001
+            pass
+    for hook in EMIT_HOOKS:
+        try:
+            hook(ev, data)
         except Exception:  # noqa: BLE001
             pass
 
@@ -160,6 +173,7 @@ class Bridge:
         self.on_draw_event = None  # set by the daemon: called with {"draw_ev": "scroll"|"resize"|"layout"} from the page
         self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
         self.send_lock = threading.Lock()
+        self.on_page = None  # called with {url, title} when the active tab finishes loading (prompt auto-trigger)
         self.waiting: dict[int, tuple[threading.Event, list]] = {}
         self.n = 0
         threading.Thread(target=self._serve, daemon=True).start()
@@ -252,6 +266,10 @@ class Bridge:
                             info["focus"] = time.time()
                         if "windows" in msg:
                             info["windows"] = int(msg["windows"] or 0)
+                        continue
+                    if "page" in msg and "id" not in msg:
+                        if self.on_page and isinstance(msg["page"], dict):
+                            threading.Thread(target=self.on_page, args=(msg["page"],), daemon=True).start()
                         continue
                     w = self.waiting.get(msg.get("id"))
                     if w:
@@ -1183,6 +1201,12 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
+    rm = receivables.match(text.strip())  # who owes me / mark paid / chase X: a WhatsApp draft, never sent
+    if rm:
+        return rm[0], [{"do": "receivables", "args": rm[1]}]
+    cm = clipper.match(t)
+    if cm:
+        return cm[0], [{"do": "clipper", **cm[1]}]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -3096,6 +3120,8 @@ class Task:
             return f"Workspace {a.get('n') or a.get('rel')}"
         if do == "spotify":
             return f"Spotify: {a.get('query', '')}"
+        if do == "clipper":
+            return {"clip": "Clip this", "cite": "Cite this", "recall": "Recall clips", "export": "Export bibliography"}.get(a.get("op"), "Clipper")
         if do == "quick":
             return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
         if do == "premiere":
@@ -3173,6 +3199,13 @@ class Task:
         rp = review_pause.before(self, a, windows)  # the short hold before a send / post / submit
         if rp is not None and getattr(rp, "note", ""):
             return rp.note  # dry run: say what it would do
+        if do in ("click", "web_click", "web_click_selector"):  # risk gate: countdown and commit step before final controls
+            ctl = str(a.get("label") or name or a.get("text") or "")
+            verdict = risk_gate.shared().before_action(
+                ctl, show=lambda c: emit("risk", c), dry=self.dry,
+                confirm=lambda c: self.confirm(risk_gate.card_summary(c)))
+            if not verdict.allow:
+                raise PermissionError(verdict.reason or "stopped by the risk gate")
         if do in ("draw", "draw_edit", "draw_step", "clear_drawing"):   # drawing v2 (drawing/engine.py)
             return drawing_host.act(self, a)
         if self.dry and do not in ("wait",):
@@ -3311,6 +3344,10 @@ class Task:
             return said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")), bool(a.get("launch", True)))
+        if do == "receivables":
+            said = receivables.run(a["args"], emit, bridge=self.d.bridge, opener=quick.open_path)
+            self.said = said.split("\n")[0]
+            return said
         if do == "quick":
             try:
                 return quick.run(a["args"], emit)
@@ -3323,6 +3360,10 @@ class Task:
                 emit("say", q.question)
                 self.said = q.question
                 return "asked: " + q.question
+        if do == "clipper":
+            said = clipper.run(a, emit, self.d.bridge, lambda: (desktop.active_window() or {}).get("app", ""))
+            self.said = said
+            return said
         if do == "remember":
             saved = memory.remember(str(a.get("fact", "")), "learned", self.task_id)
             self.ask_memory(saved)
@@ -4681,6 +4722,7 @@ class Daemon:
     def __init__(self) -> None:
         self.cfg = load_config()
         self.jobs = media_jobs.Jobs(emit, self.review_grade)
+        self.quiz = quiz.Quiz(emit, self.quiz_model, roots=self.cfg.get("quiz_dirs"))
         self.screen = Screen()
         self.bridge = Bridge(int(self.cfg["port"]))
         self.task: Task | None = None
@@ -4705,7 +4747,60 @@ class Daemon:
             self.mcp = host if host.start() else None
         except Exception:  # noqa: BLE001
             log_error("mcp server")
+        self.shortcuts = prompts.Shortcuts(context=self._prompt_context)  # saved prompt shortcuts (prompts.py)
+        self._auto_seen: dict[str, float] = {}
+        self.bridge.on_page = self._page_loaded
+
+        self.sched_lock = threading.Lock()  # one scheduled prompt claims the task slot at a time
         self.warm(self.model)
+
+    def _page_context(self) -> dict:
+        """The browser's current page and selection, or {} with no extension (saved prompts' {url} {selection})."""
+        return self.bridge.call("page_context", timeout=3) if self.bridge.up else {}
+
+    def _prompt_context(self) -> "prompts.Context":
+        return prompts.Context(page=self._page_context)
+
+    def shortcut(self, o: dict) -> dict | None:
+        """Saved prompt shortcuts ('/standup', 'run standup', 'save that as a shortcut'): the request to run in place
+        of what was typed, or None when it was answered here."""
+        text = str(o.get("text", ""))
+        if o.get("_expanded"):
+            return o
+        try:
+            r = self.shortcuts.handle(text)
+        except Exception:  # noqa: BLE001  (a broken prompt file must never block ordinary requests)
+            log_error("saved prompts")
+            return o
+        if r is None:
+            self.shortcuts.remember(text)
+            return o
+        if r.get("changed"):
+            emit("prompts", self.shortcuts.listing())
+        if "run" in r:
+            return {**o, "text": r["run"], "_expanded": True}
+        emit("say", r["say"])
+        emit("exit", {"ok": True, "ms": 0})
+        return None
+
+    def _page_loaded(self, page: dict) -> None:
+        """A page finished loading in the browser. With "prompt_auto": true in config.json, a saved prompt marked
+        `auto: true` for this domain runs once on it (per half hour) as a dry run, so it can read and answer but never
+        click or type. It never interrupts a task that is already running."""
+        if not self.cfg.get("prompt_auto") or (self.task and getattr(self.task, "_running", False)):
+            return
+        url = str(page.get("url", ""))
+        if not url.startswith(("http://", "https://")):
+            return
+        p = prompts.auto_for(url, self._auto_seen, time.time())
+        if not p:
+            return
+        try:
+            text = prompts.expand(p, "", prompts.Context(page=lambda: {"url": url, "title": page.get("title", "")}))
+        except prompts.PromptError:
+            return
+        emit("say", f"Running /{p.name} on this page")
+        self.start({"cmd": "run", "text": text, "mode": "dry-run", "_expanded": True})
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -4748,6 +4843,19 @@ class Daemon:
             if old:
                 old.close()
         threading.Thread(target=go, daemon=True).start()
+
+    def quiz_model(self):
+        """The quiz's model: one fresh brain per call with the quiz prompt as its system prompt."""
+        d = self
+
+        class QuizBrain:
+            def json(self, system: str, payload: dict) -> dict:
+                b = make_brain(d.cfg, d.model, None, system)
+                try:
+                    return b.ask([{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}])
+                finally:
+                    b.close()
+        return QuizBrain()
 
     def take_answerer(self, model: str):
         """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
@@ -4843,6 +4951,9 @@ class Daemon:
             brain.close()
 
     def start(self, o: dict) -> None:
+        o = self.shortcut(o)
+        if o is None:
+            return
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
@@ -4853,6 +4964,13 @@ class Daemon:
                 emit("say", "Choose an action on the preview you want.")
                 emit("exit", {"ok": True, "ms": 0})
                 return
+        if risk_gate.shared().hear(str(o.get("text", ""))):  # spoken "wait" during a risk-gate countdown
+            emit("say", "Cancelled")
+            emit("exit", {"ok": True, "ms": 0})
+            return
+        if o.get("mode") != "dry-run" and self.quiz.intercept(str(o.get("text", ""))):  # quiz me: see quiz.py
+            emit("exit", {"ok": True, "ms": 0})
+            return
         if self.task and not self.task.stopped and getattr(self.task, "_running", False):
             if self.task.hear(str(o.get("text", "")), typed=True):  # "wait" / "send now" typed while a review pause is up
                 emit("exit", {"ok": True, "ms": 0})
@@ -4891,6 +5009,39 @@ class Daemon:
                     pass
         threading.Thread(target=go, daemon=True).start()
 
+    def run_scheduled(self, prompt: str, name: str = "") -> dict:
+        """A scheduled prompt (schedule_prompts.py): wait for the user's own task to finish, then run it through the
+        normal task pipeline with the action guard on (deletes ask first; nobody answers, so they are refused) and
+        a note that nothing may be sent, posted or bought. Returns {"ok", "text"} for the result card."""
+        deadline = time.time() + 900
+        while True:
+            with self.sched_lock:
+                cur = self.task
+                if not (cur and not cur.stopped and getattr(cur, "_running", False)) and not self.jobs.waiting():
+                    text = prompt if fast_path(prompt, self.bridge) else f"{prompt}\n\n{schedule_prompts.HEADLESS_NOTE}"
+                    t = Task(self, text, False, True)
+                    t._running = True
+                    self.task = t
+                    break
+            if time.time() > deadline:
+                return {"ok": False, "text": "Nimbus was busy for 15 minutes, so this run was skipped."}
+            time.sleep(3)
+        err = ""
+        try:
+            t.go(self.model)
+        except Exception as e:  # noqa: BLE001
+            log_error("scheduled prompt")
+            err = str(e)
+        finally:
+            self.history = (self.history + [{"at": time.time(), "request": prompt, "said": t.said,
+                                             "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
+            t._running = False
+            t.hands.release()
+            self.last_task_end = time.time()
+        if err or t.stopped:
+            return {"ok": False, "text": err or t.why or "It was stopped"}
+        return {"ok": True, "text": t.said or "Done"}
+
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
         text = str(o.get("text", "")).strip()
@@ -4918,7 +5069,9 @@ class Daemon:
         PRESENCE.start(self)
         windows = PRESENCE.windows
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
-        if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
+        if self.quiz.active:  # a quiz is listening: everything said is the answer, no wake word needed
+            yes, request, how = True, text, "quiz answer"
+        elif time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
             yes, request, how = True, text, "after wake word"
         elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8 \
                 and not looks_like_command(text, self.bridge):
@@ -5011,6 +5164,12 @@ class Daemon:
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
         threading.Thread(target=spotify_token_keeper, daemon=True).start()
+        try:  # the opt-in screen timeline: does nothing unless the user switched it on
+            import timeline
+            if timeline.available()[0] and timeline.instance().settings()["enabled"]:
+                timeline.instance().start()
+        except Exception:  # noqa: BLE001
+            log_error("timeline start")
         if find_cli("mcode") and not self.model.startswith("cli:mcode"):
             # MiniMax Code installed but not chosen: start it in the background anyway, so its models are in the
             # menu to choose from (the chat it opens is the one the first MiniMax task then uses)
@@ -5021,16 +5180,32 @@ class Daemon:
         mail_followup.start(emit, quick.notify)  # nudges and snoozed mail coming back (idle until mail is set up)
         meeting_capture.MANAGER.configure(self.cfg)
         meeting_capture.start_offers(self.cfg, emit)
-        threading.Thread(target=self.premiere_setup, daemon=True).start()
         try:
             import meeting_archive  # reindexes new meeting notes, shows the briefing card 5 minutes before a calendar event
             meeting_archive.start_watcher(emit, self.cfg)
         except Exception:  # noqa: BLE001
             pass
+        try:
+            import orders
+            orders.start_if_enabled(emit)  # only does anything when config.json has orders.enabled
+        except Exception as e:  # noqa: BLE001
+            log_line(f"orders tracker not started: {e}")
+        # scam check: the user's own model reads screenshots; the remote-access guard watches for AnyDesk and friends
+        scamcheck.set_model(lambda text, png: scamcheck.model_hook(make_brain, self.cfg, self.model)(text, png))
+        scamcheck.start_guard(emit, self.cfg)
+
+        schedule_prompts.start(self.run_scheduled, emit, quick.notify)  # scheduled prompts fire from here on
+        threading.Thread(target=self.premiere_setup, daemon=True).start()
+        try:  # phone dispatch: an opt-in server on the tailnet/LAN, started here when config "dispatch" is enabled
+            import dispatch
+            self.dispatch = dispatch.attach(self, emit, EMIT_HOOKS, save_config_value)
+        except Exception:  # noqa: BLE001
+            log_error("dispatch")
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
+        emit("prompts", self.shortcuts.listing())
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
@@ -5079,6 +5254,11 @@ class Daemon:
                         self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
                     except Exception:  # noqa: BLE001
                         pass
+            elif cmd == "dispatch" and getattr(self, "dispatch", None):  # pair|enable|disable|status|revoke
+                threading.Thread(target=self.dispatch.command, args=(o,), daemon=True).start()
+
+            elif cmd == "prompts":  # the bar's "/" picker
+                emit("prompts", self.shortcuts.listing())
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "meeting":  # the hotkey: toggle (or start, stop, mark, status)

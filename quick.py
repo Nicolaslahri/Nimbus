@@ -29,6 +29,9 @@ import inbox
 import integrations
 import memory
 import memory_review
+import scamcheck
+
+import schedule_prompts
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -1349,6 +1352,18 @@ def _inbox_rule(m):
 
 
 RULES.insert(0, (re.compile(r"^.+$", re.I | re.S), _inbox_rule))  # first, so "next" means the next email, not the next track
+_THING = r"(?:message|email|e-mail|mail|text|sms|call|link|site|website|page|offer|pop-?up|notification|letter|whatsapp|dm|invoice|screen|one|number)"
+_SCAMMY = r"(?:a\s+)?(?:scam|scams|scammy|phishing|fraud|fraudulent|con)"
+_REAL = r"(?:legit|legitimate|real|fake|genuine|safe|suspicious|trustworthy)"
+
+
+@rule(r"^(?:is|does|do|could|can you tell if|check (?:if|whether))\s+(?:this|that|it|the|my)?\s*(?:\w+\s+){0,2}?" + _SCAMMY + r"\b.*$"
+      r"|^(?:is|are)\s+(?:this|that|these|the|my)\s+(?:\w+\s+)?" + _THING + r"\s+(?:a\s+|really\s+)?" + _REAL + r"\b.*$"
+      r"|^(?:scam|phishing)\s*check\b.*$"
+      r"|^check\s+(?:this|that|it|the\s+\w+)\s+(?:for|if|is)\s+.*(?:scam|phishing|fraud|fake|legit).*$"
+      r"|^(?:am i|is someone)\s+(?:being\s+)?(?:scammed|scamming me).*$")
+def _scam(m):
+    return {"do": "scam_check", "source": scamcheck.source_of(m.group(0))}
 
 
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
@@ -1433,6 +1448,12 @@ def _convert(m):
 @rule(r"^how many\s+([a-z ]+?)\s+(?:are\s+)?in\s+(?:a|an|one|([\d.]+))\s+([a-z ]+?)\??$")
 def _convert2(m):
     return {"do": "convert", "amount": m.group(2) or "1", "a": m.group(3), "b": m.group(1)}
+
+
+@rule(r"(?i)^(?!.*(?:song|music|playlist|video|album)).*(?:colou?r|eye ?dropper|palette|contrast|swatch|\bpick$|#[0-9a-f]{3,6}\b)")
+def _palette(m):
+    import palette  # eyedropper, palette and contrast check (numpy + Pillow, loaded only when asked)
+    return palette.parse(m.string)
 
 
 @rule(r"^(?:take|grab|capture|make)\s+(?:a\s+)?(?:screen ?shot|screen capture|snapshot)(?:\s+of\s+(?:the\s+|this\s+|an\s+|a\s+)?(window|area|region|part|selection|screen|whole screen))?$"
@@ -1848,6 +1869,57 @@ def _meeting_status(m):
 def _followup(m):  # mail follow-ups and snooze; mail_followup decides if the sentence is really one of its own
     import mail_followup
     return mail_followup.match(m.group(0))
+# ---- screen timeline (opt-in, local; see timeline.py)
+@rule(r"^(?:turn on|enable|start|switch on)\s+(?:the\s+|my\s+)?(?:screen\s+(?:timeline|history|memory)|timeline)$"
+      r"|^(?:start|begin)\s+(?:remembering|recording|keeping)\s+(?:my\s+|what(?:'s| is) on my\s+)?screen(?:\s+history)?$")
+def _tl_on(m):
+    return {"do": "timeline", "what": "enable"}
+
+
+@rule(r"^(?:turn off|disable|stop|switch off)\s+(?:the\s+|my\s+)?(?:screen\s+(?:timeline|history|memory)|timeline)$"
+      r"|^stop\s+(?:remembering|recording|keeping)\s+(?:my\s+)?screen(?:\s+history)?$")
+def _tl_off(m):
+    return {"do": "timeline", "what": "disable"}
+
+
+@rule(r"^pause\s+(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|history)$|^(?:pause|stop)\s+(?:recording|capturing)\s+(?:my\s+)?screen$")
+def _tl_pause(m):
+    return {"do": "timeline", "what": "pause"}
+
+
+@rule(r"^(?:resume|unpause|continue)\s+(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|history)$")
+def _tl_resume(m):
+    return {"do": "timeline", "what": "resume"}
+
+
+@rule(r"^(?:screen\s+)?timeline\s+status$|^(?:is\s+)?(?:the\s+)?screen timeline\s+(?:on|running)\??$")
+def _tl_status(m):
+    return {"do": "timeline", "what": "status"}
+
+
+@rule(r"^(?:keep|remember)\s+(?:my\s+)?(?:screen\s+)?(?:timeline|history)\s+(?:for\s+)?(\d+)\s+days?$")
+def _tl_retention(m):
+    return {"do": "timeline", "what": "retention", "days": int(m.group(1))}
+
+
+@rule(r"^(?:never|don'?t|do not)\s+(?:capture|record|remember|save)\s+(?:my\s+)?(?:screen\s+)?(?:when\s+)?(?:in\s+)?(.+?)(?:\s+in the (?:screen )?timeline)?$")
+def _tl_exclude(m):
+    name = m.group(1).strip()
+    return {"do": "timeline", "what": "exclude", "name": name} if len(name.split()) <= 3 else None
+
+
+@rule(r"^(?:delete|clear|purge|erase|wipe|forget)\s+(?:all\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|screen history)$")
+def _tl_purge(m):
+    return {"do": "timeline", "what": "purge"}
+
+
+@rule(r"^(?:search|look through|look in|check|find\s+\w+\s+in)\s+(?:the\s+|my\s+)?(?:screen\s+)?timeline(?:\s+for)?\s*(.*)$"
+      r"|^(?:what was (?:that|the)|what did i see|where was (?:that|the))\s+(.+?\b(?:saw|seen|looking at|read|reading|had open|opened|on (?:my )?screen)\b.*)$"
+      r"|^(?:find|show me|get me)\s+(?:that|the|a)\s+(.+?\b(?:i|we)\s+(?:saw|was (?:looking at|reading)|read|had open|opened)\b.*)$"
+      r"|^what was i (?:looking at|doing|reading)\s*(.*)$")
+def _tl_search(m):
+    q = next((x for x in m.groups() if x is not None), "")
+    return {"do": "timeline", "what": "search", "query": q}
 
 
 def match(text: str) -> tuple[str, dict] | None:
@@ -1857,12 +1929,24 @@ def match(text: str) -> tuple[str, dict] | None:
     ip = imageprep.parse(t)
     if ip:
         return "Image", ip
+    sp = schedule_prompts.match(t)  # "every weekday at 9am check my inbox", "list my schedules"
+    if sp:
+        return sp
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
             args = fn(m)
             if args:
                 return LABELS.get(args["do"], args["do"]), args
+    # Trailing rule modules run after every rule above, in order; a module that fails to load is skipped.
+    for modname, label_fn in (("obs", None), ("orders", "Orders")):
+        try:
+            mod = __import__(modname)
+            args = mod.match(t)
+        except Exception:  # noqa: BLE001
+            continue
+        if args:
+            return (mod.LABELS[args["do"]] if label_fn is None else label_fn), args
     return None
 
 
@@ -1876,7 +1960,8 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory", "mem_review": "Memory review",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "followup": "Mail follow-up", "invoice": "Invoice", "inbox": "Inbox",
-          "meeting_ask": "Meetings", "meeting_brief": "Briefing", "meeting": "Meeting notes", "meeting_notes": "Meeting notes"}
+          "meeting_ask": "Meetings", "meeting_brief": "Briefing", "meeting": "Meeting notes", "meeting_notes": "Meeting notes",
+          "orders": "Orders", "palette": "Colour", "scam_check": "Checking for a scam", "timeline": "Screen timeline"}
 
 
 # ================================================================ doing it
@@ -1889,6 +1974,9 @@ def run(a: dict, emit) -> str:
         r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
                                                             "title": now.strftime(tf("%-I:%M %p")),
                                                             "text": now.strftime(tf("%A, %-d %B"))}}
+    elif do.startswith("obs_"):
+        import obs
+        r = obs.run(a, emit)
     elif do == "say_date":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("%A, %-d %B %Y")), "card": {"type": "info", "icon": "calendar_today",
@@ -1941,6 +2029,9 @@ def run(a: dict, emit) -> str:
         r = convert(amount, a["a"], a["b"])
     elif do == "screenshot":
         r = screenshot(a.get("kind", "screen"))
+    elif do == "palette":
+        import palette
+        r = palette.run(a, emit)
     elif do == "brightness":
         r = set_brightness(a["arg"])
     elif do == "radio":
@@ -2079,6 +2170,21 @@ def run(a: dict, emit) -> str:
     elif do == "meeting":
         import meeting_capture
         r = meeting_capture.run(a, emit)
+    elif do == "orders":
+        import orders
+        try:
+            r = orders.run(a, emit)
+        except integrations.NotSetUp:
+            title, text = integrations.SETUP["mail"]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "scam_check":
+        r = scamcheck.run_check(a.get("source", "auto"))
+
+    elif do == "schedule":
+        r = schedule_prompts.run(a, emit)
+    elif do == "timeline":
+        import timeline
+        r = timeline.command(a["what"], a)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -2106,6 +2212,10 @@ def card_action(what: str, arg, emit) -> None:
     if what.startswith("meeting_"):
         import meeting_capture
         meeting_capture.card_action(what, arg, emit)
+    elif what.startswith("scam_"):  # the remote-access warning: End session / Not now / Tell my contact (draft only)
+        scamcheck.card_action(what, arg, emit,
+                              copy=lambda t: card_action("copy", t, lambda *_a: None),
+                              compose=lambda to, su, body: open_path(integrations.compose_url(to, su, body)))
     elif what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
@@ -2120,6 +2230,9 @@ def card_action(what: str, arg, emit) -> None:
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
+    elif what.startswith("timeline_"):
+        import timeline
+        timeline.card_action(what, arg, emit)
     elif what == "media_poll":
         try:
             c = now_playing()["card"]

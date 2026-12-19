@@ -348,7 +348,8 @@ class QuickPhraseTests(unittest.TestCase):
 
     def test_stop_and_mark_only_while_recording(self):
         for t in ("stop recording", "end the meeting", "stop the lecture"):
-            self.assertIsNone(self.match(t), t)
+            m = self.match(t)  # outside a recording "stop recording" may mean OBS, never a meeting
+            self.assertTrue(m is None or m[1]["do"] != "meeting", t)
             self.assertEqual(self.match(t, True)[1]["what"], "stop", t)
         self.assertIsNone(self.match("mark this"))
         self.assertEqual(self.match("mark this", True)[1], {"do": "meeting", "what": "mark", "note": ""})
