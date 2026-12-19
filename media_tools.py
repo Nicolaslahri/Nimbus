@@ -195,6 +195,8 @@ def require_ffmpeg(job, color=False):
         exe = video.ffmpeg_path()
         listing = video._run([exe, "-hide_banner", "-filters"], 10).stdout
         needed = {"split","scale","select"}
+        if job.op == "scene_grade" or (job.op == "sequence_grade" and job.args.get("detect_cuts")):
+            needed.add("scdet")
         if color:
             needed.update(("lut3d","zscale","tonemap"))
         if job.op in ("short","captions") or (job.op == "recipe" and any(job.args.get(k) for k in ("name","end_card","hook"))):

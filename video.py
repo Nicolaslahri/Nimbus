@@ -114,11 +114,11 @@ AUDIO_OUT = ["-c:a", "aac", "-b:a", "192k"]
 
 # ================================================================ what a file is
 
-def probe(path: str) -> dict:
+def probe(path: str, stopped=None) -> dict:
     """Duration, size, frame rate and whether there is sound, read from ffmpeg's own report (no ffprobe needed)."""
     if not os.path.isfile(path):
         raise VideoError(f"no such file: {path}")
-    r = _run([ffmpeg_path(), "-hide_banner", "-i", path], timeout=60)
+    r = _run([ffmpeg_path(), "-hide_banner", "-i", path], timeout=15 if stopped else 60, stopped=stopped)
     t = r.stderr
     m = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", t)
     if not m:
@@ -1207,7 +1207,7 @@ GUIDE = """Video and audio files are edited directly on this computer (ffmpeg + 
 The file: give a path from recent_videos, or leave it out for the one the user means (what Nimbus last edited, else the newest recording).
 Each edit writes a new file beside the original ("name (trimmed).mp4") and the next edit continues from it.
 Long edits queue in the background. Request one job per turn. Wait for completion before editing its output.
-  sequence_grade   preview the full active Premiere sequence shot by shot. The user must click Grade copy.
+  sequence_grade   preview the active Premiere sequence by edit. Use scope one for “this video” in Premiere. Set detect_cuts true only for explicit scene detection. The user must click Grade copy.
   scene_grade   detect cuts and grade an SDR file by scene. Both support built-in look, strength 0..100.
           Use sequence_grade for whole Premiere timelines. Never call the internal nimbusGradeCopy directly.
   grade   For a single photo give file (PNG, JPEG or WebP). Output is PNG. auto (default true), exposure (stops), temperature/tint (-1..1), contrast/saturation (1 neutral), curve (evenly spaced levels 0..1)

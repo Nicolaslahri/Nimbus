@@ -32,7 +32,7 @@
     var DEFAULT_PORT = 9811;  // Nimbus: not 9801, so the original bridge can run alongside
     var RECONNECT_DELAY_MS = 3000;
     var HEARTBEAT_INTERVAL_MS = 15000;
-    var VERSION = "1.0.0";
+    var VERSION = "1.0.1";
 
     // ---------------------------------------------------------------------------
     // State
@@ -313,7 +313,8 @@
     // Command execution
     // ---------------------------------------------------------------------------
     function executeCommand(action, params, requestId, ws) {
-        log("Exec: " + action + " [" + requestId.substring(0, 8) + "]");
+        var label = action === "evalCommand" ? params.function_name : action;
+        log("Exec: " + label + " [" + requestId.substring(0, 8) + "]");
 
         // Track stats
         stats.commandsExecuted++;
@@ -370,7 +371,7 @@
             // failures as protocol errors and unwrap successful data so the
             // TypeScript gRPC layer receives the shape it declared.
             if (result && typeof result === "object" && result.success === false) {
-                log("ExtendScript command failed for " + action + ": " + result.error, "error");
+                log("ExtendScript command failed for " + label + ": " + result.error, "error");
                 stats.errorsCount++;
                 updateStatsUI();
                 sendResponse(ws, requestId, false, null, result.error || "Premiere command failed");
@@ -387,7 +388,7 @@
                 log("premiere.jsx loaded (lazy)", "success");
             }
 
-            log("Done: " + action + " [" + requestId.substring(0, 8) + "]", "success");
+            log("Done: " + label + " [" + requestId.substring(0, 8) + "] " + elapsed + " ms", "success");
             updateStatsUI();
             sendResponse(ws, requestId, true, result, null);
         });
@@ -420,7 +421,9 @@
     // ---------------------------------------------------------------------------
     // WebSocket server
     // ---------------------------------------------------------------------------
+    var closing = false;
     function startServer() {
+        if (closing) return;
         var port = loadPort();
 
         try {
@@ -629,6 +632,7 @@
         heartbeatTimer = setInterval(function () {
             if (!wss) return;
             wss.clients.forEach(function (ws) {
+                if (ws.readyState !== 1) return;
                 if (ws.isAlive === false) {
                     log("Terminating unresponsive client", "error");
                     activeConnections.delete(ws);
@@ -646,6 +650,8 @@
     // Shutdown
     // ---------------------------------------------------------------------------
     function shutdown() {
+        if (closing) return;
+        closing = true;
         log("Shutting down...", "info");
         if (uptimeTimer) {
             clearInterval(uptimeTimer);
@@ -696,12 +702,8 @@
     // Load the host script at startup
     loadHostScript();
 
-    // Listen for panel close event
-    csInterface.addEventListener("com.adobe.csxs.events.WindowVisibilityChanged", function (event) {
-        if (event.data === "false") {
-            shutdown();
-        }
-    });
+    // Workspace changes can hide the window without unloading the extension.
+    window.addEventListener("unload", shutdown);
 
     // Also handle process exit in Node.js context
     if (typeof process !== "undefined") {

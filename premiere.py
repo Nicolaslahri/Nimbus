@@ -16,6 +16,8 @@ import glob
 import hashlib
 import json
 import os
+import queue
+import time
 import re
 import secrets
 import shutil
@@ -169,6 +171,13 @@ class _WS:
 
     def __init__(self, port: int, tok: str, timeout: float) -> None:
         self.s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        try:
+            self._handshake(port, tok)
+        except Exception:
+            self.s.close()
+            raise
+
+    def _handshake(self, port, tok):
         key = base64.b64encode(os.urandom(16)).decode()
         req = (f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer {tok}\r\n\r\n")
@@ -191,6 +200,41 @@ class _WS:
         if accept not in head:
             raise Closed("handshake failed: wrong accept key")
 
+        # The panel sends control frames even when no command is running.
+        # One reader owns the receive buffer. RPC deadlines are independent of pings.
+        self.s.settimeout(None)
+        self.write_lock = threading.Lock()
+        self.replies = queue.Queue()
+        self.disconnected = threading.Event()
+        threading.Thread(target=self._listen, name="premiere-reader", daemon=True).start()
+
+    def _listen(self):
+        try:
+            while True:
+                self.replies.put(json.loads(self.recv_text()))
+        except (OSError, Closed, ValueError) as exc:
+            self.disconnected.set()
+            self.replies.put(exc)
+        finally:
+            self.s.close()
+
+    def response(self, rid, timeout, stopped=None):
+        deadline = time.monotonic() + timeout
+        while True:
+            if stopped and stopped():
+                raise InterruptedError("Reading the Premiere timeline was cancelled")
+            left = deadline-time.monotonic()
+            if left <= 0:
+                raise socket.timeout("No response from Premiere")
+            try:
+                reply = self.replies.get(timeout=min(.15,left) if stopped else left)
+            except queue.Empty:
+                continue
+            if isinstance(reply, Exception):
+                raise reply
+            if isinstance(reply, dict) and reply.get("requestId") == rid:
+                return reply
+
     def _read(self, n: int) -> bytes:
         while len(self.buf) < n:
             chunk = self.s.recv(65536)
@@ -211,7 +255,8 @@ class _WS:
         else:
             head += bytes([0x80 | 127]) + struct.pack(">Q", n)
         body = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-        self.s.sendall(head + mask + body)
+        with self.write_lock:
+            self.s.sendall(head + mask + body)
 
     def send_text(self, text: str) -> None:
         self._send(0x1, text.encode("utf-8"))
@@ -241,14 +286,12 @@ class _WS:
                 return b"".join(parts).decode("utf-8", errors="replace")
 
     def close(self) -> None:
+        self.disconnected.set()
         try:
-            self._send(0x8, struct.pack(">H", 1000))
+            self.s.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
-        try:
-            self.s.close()
-        except OSError:
-            pass
+        self.s.close()
 
 
 class PremiereError(Exception):
@@ -259,20 +302,16 @@ _lock = threading.Lock()
 _conn: dict = {"ws": None}
 
 
-def _request(action: str, params: dict, timeout: float) -> object:
+def _request(action: str, params: dict, timeout: float, stopped=None) -> object:
     rid = uuid.uuid4().hex
     msg = json.dumps({"action": action, "params": params, "requestId": rid})
     for attempt in (0, 1):  # a kept connection may have died with Premiere: reconnect once
         ws = _conn["ws"]
         try:
-            if ws is None:
+            if ws is None or ws.disconnected.is_set():
                 ws = _conn["ws"] = _WS(PORT, token(), min(timeout, 3.0))
-            ws.s.settimeout(timeout)
             ws.send_text(msg)
-            while True:
-                reply = json.loads(ws.recv_text())
-                if reply.get("requestId") == rid:
-                    break
+            reply = ws.response(rid, timeout, stopped)
         except PermissionError as e:  # the panel refused the token: reconnecting will not help
             _conn["ws"] = None
             raise PremiereError(str(e)) from e
@@ -280,6 +319,8 @@ def _request(action: str, params: dict, timeout: float) -> object:
             if _conn["ws"] is not None:
                 _conn["ws"].close()
             _conn["ws"] = None
+            if isinstance(e, InterruptedError):
+                raise PremiereError(str(e)) from e
             if params.get("function_name") == "nimbusGradeCopy":
                 raise PremiereError("Premiere disconnected. Check for a graded copy before retrying.") from e
             if attempt or isinstance(e, socket.timeout):
@@ -301,21 +342,37 @@ def _why_down(e: Exception) -> str:
     if not premiere_running():
         return "Premiere Pro is not running"
     return ("Premiere is running but the Nimbus panel is not answering: restart Premiere once after the panel is "
-            "installed, or open it from Window > Extensions > Nimbus")
+            "installed, or open it from Window > Extensions > Nimbus for Premiere Pro")
 
 
-def call(fn: str, args: dict | None = None, timeout: float = 30.0) -> object:
+def call(fn: str, args: dict | None = None, timeout: float = 30.0, *, stopped=None) -> object:
     """Run one host function by name with named arguments, e.g. call("razorAllTracks", {"time": 12.5})."""
     if not re.fullmatch(r"[A-Za-z_$][\w$]*", fn or ""):
         raise PremiereError(f"not a Premiere function name: {fn!r}")
-    with _lock:
-        return _request("evalCommand", {"function_name": fn, "args_json": json.dumps(args or {})}, timeout)
+    deadline = time.monotonic()+timeout
+    while not _lock.acquire(timeout=.15):
+        if stopped and stopped():
+            raise PremiereError("Cancelled")
+        if time.monotonic() >= deadline:
+            raise PremiereError("Premiere is still handling the previous command. Try again shortly.")
+    try:
+        if stopped and stopped():
+            raise PremiereError("Cancelled")
+        return _request("evalCommand", {"function_name": fn, "args_json": json.dumps(args or {})},
+                        max(.1,deadline-time.monotonic()),stopped)
+    finally:
+        _lock.release()
 
 
 def ping() -> bool:
     try:
-        with _lock:
+        if not _lock.acquire(blocking=False):
+            ws = _conn["ws"]
+            return bool(ws and not ws.disconnected.is_set())
+        try:
             _request("ping", {}, 1.5)
+        finally:
+            _lock.release()
         return True
     except Exception:  # noqa: BLE001
         return False
@@ -353,7 +410,7 @@ def find(query: str, limit: int = 14) -> list[str]:
 GUIDE = """Adobe Premiere Pro is controlled directly through the Nimbus panel inside it (exact, no clicking):
   For color correction of the whole timeline use {"do":"edit_video","op":"sequence_grade"}.
   Set scope to all, selected, selected_one, one, playhead or number. For number, pass number (1-based).
-  Optional track is 1-based. Set detect_cuts false for one grade per clip, true for internal cuts.
+  Optional track is 1-based. Default to one grade per clip. Set detect_cuts true only for explicit internal scene detection.
   Never widen an ambiguous single or selected request to all. This previews the requested shots. The user chooses Grade copy. Never apply the batch via direct Premiere calls.
   {"do":"premiere","fn":"<function>","args":{...}}   run a Premiere function; its result comes back next turn
   {"do":"premiere_find","query":"speed reverse clip"}   look up more functions (about 1,000) by words; names and arguments come back next turn
@@ -486,7 +543,9 @@ _CLIP_GRADE = re.compile(
 def clip_grade_request(text, in_premiere=False):
     """Recognize explicit timeline scopes before the generic local file commands."""
     text = re.sub(r"^(?:do |apply )?colou?r (?:correction|grading) (?:on |to |for )?", "color correct ", text)
-    if in_premiere:
+    if in_premiere or re.search(r"\bin premiere(?: pro)?\b", text):
+        text = re.sub(r"^((?:colou?r[- ])?(?:grade|correct)|auto[- ]?(?:correct|grade)) (?:this|the|my) video\b",
+                      r"\1 this clip", text)
         text = re.sub(r"^(colou?r correct|(?:colou?r )?grade|auto[- ]?correct)(?: this(?: one)?| it)?$", r"\1 this clip", text)
         text = re.sub(r"^(colou?r correct|(?:colou?r )?grade) all (?:of )?them$", r"\1 all clips", text)
     match = _CLIP_GRADE.fullmatch(text)

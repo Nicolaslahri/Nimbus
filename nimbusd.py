@@ -714,7 +714,7 @@ def video_quick(text: str, in_premiere: bool = False) -> dict | None:
         r"(?: at (\d+)%?)?", t)
     if scenes and (scenes[1] in ("sequence","timeline") or scenes[2]):
         return {"op":"scene_grade" if scenes[1] in ("video","clip") else "sequence_grade",
-                "look":(scenes[3] or "").replace("teal orange","teal-orange"),"strength":int(scenes[4] or 100)}
+                "detect_cuts": bool(scenes[2]), "look":(scenes[3] or "").replace("teal orange","teal-orange"),"strength":int(scenes[4] or 100)}
     photo = re.fullmatch(r"""(?:auto[- ]?correct|colou?r correct|grade) (?:((?:this |my |the )?(?:image|photo|picture))|["']?(.+\.(?:png|jpe?g|webp))["']?)""",
                          request, re.I)
     if photo:
@@ -735,6 +735,18 @@ def video_quick(text: str, in_premiere: bool = False) -> dict | None:
         if m:
             return make(m)
     return None
+
+
+def media_window():
+    """The always-on-top bar may own keyboard focus while the user types."""
+    if WIN:
+        import winsys
+        handle = winsys.top_window()
+        if handle:
+            for window in desktop.list_windows():
+                if window.get("address") == str(handle):
+                    return window
+    return desktop.active_window()
 
 
 def premiere_front(w: dict | None) -> bool:
@@ -765,7 +777,7 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
     pq = premiere.match_quick(t)
-    front = desktop.active_window() if (pq or VIDEO_WORDS.search(low)) else None
+    front = media_window() if (pq or VIDEO_WORDS.search(low)) else None
     if pq and premiere_front(front):
         return pq[0], [{"do": "premiere_quick", "what": pq[0], "arg": pq[1]}]
     va = video_quick(t, premiere_front(front))
@@ -2684,7 +2696,7 @@ class Task:
             return "ok"
         if do == "premiere":
             fn, args = str(a.get("fn", "")), a.get("args")
-            if fn == "nimbusGradeCopy":
+            if fn in ("nimbusGradeCopy", "nimbusGradeFrames"):
                 return "FAILED: Use edit_video sequence_grade and wait for the user to approve the preview."
             try:
                 r = premiere.call(fn, args if isinstance(args, (dict, list)) else {},
@@ -2696,7 +2708,7 @@ class Task:
             hits = premiere.find(str(a.get("query", "")))
             return "\n".join(hits) if hits else "no Premiere function matches those words; try other words"
         if do == "edit_video":
-            focus = desktop.active_window() or {}
+            focus = media_window() or {}
             op = str(a.get("op", ""))
             needs_result = (op == "info" or (op == "transcript" and not a.get("save")) or
                             (a.get("dry_run") and op in ("remove_silence", "remove_retakes")))

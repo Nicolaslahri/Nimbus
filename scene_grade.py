@@ -38,26 +38,42 @@ def boundaries(job, path, start, end):
 WORKERS = min(4,max(1,(os.cpu_count() or 2)//4))
 
 
+def needs_monitor(tags):
+    return any(key in tags.lower() for key in ("smpte2084", "arib-std-b67", "slog3", "hlg", "rec. 2100", *color.CAMERAS))
+
+
 def inspect_source(job, path):
     job.check()
     identity = fingerprint(path)
-    info = video.probe(path)
-    tags = color.metadata(path)
+    info = video.probe(path, stopped=job.cancel.is_set)
+    tags = color.metadata(path, stopped=job.cancel.is_set)
     if not info["has_video"]:
         raise video.VideoError("No video stream in " + os.path.basename(path))
-    if any(key in tags for key in ("smpte2084", "arib-std-b67", *color.CAMERAS)):
+    info["managed"] = needs_monitor(tags)
+    if info["managed"] and job.op != "sequence_grade":
         raise video.VideoError("Convert HDR or log footage to SDR first: " + os.path.basename(path))
     return identity, info
 
 
 def collect(job):
+    import media_tools
     snapshot = None
     if job.op == "sequence_grade":
-        snapshot = premiere.call("nimbusGradeTimeline")
+        job.update(stage="Reading Premiere", detail="Waiting for the active timeline")
+        snapshot = premiere.call("nimbusGradeTimeline", timeout=10, stopped=job.cancel.is_set)
         clips = premiere.grade_targets(snapshot, job.args)
     else:
         job.src = video.source(job.args.get("file"), job.text, job.title)
         clips = [dict(mediaPath=job.src, start=0, inPoint=0, trackIndex=0, index=0)]
+    scan = not snapshot or job.args.get("detect_cuts", False)
+    # If Premiere supplies every frame, even machines without a full FFmpeg
+    # build can preview camera footage. Only request tools after reading scope.
+    monitor_only = not scan and all(needs_monitor(c.get("colorSpace","")) for c in clips if not c.get("skip"))
+    if not monitor_only:
+        job.update(stage="Checking FFmpeg", detail="Checking video filters")
+        media_tools.require_ffmpeg(job,color=not snapshot)
+    job.update(label=video.LABELS[job.op], index=0, percent=0, speed="", stage="Checking clips",
+               stages=["Find cuts" if scan else "Read clips","Correct","Preview","Apply" if snapshot else "Render","Done"])
     skipped, shots, sources = [], [], {}
     # Inspect each source once. Reused trims share the same cut detection pass.
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
@@ -66,19 +82,26 @@ def collect(job):
             job.check()
             path = clip.get("mediaPath") or ""
             reason = clip.get("skip")
-            if not reason and (not os.path.isfile(path) or not path.lower().endswith(video.VIDEO_EXT)):
+            if not reason and (not os.path.isfile(path) or (not monitor_only and not path.lower().endswith(video.VIDEO_EXT))):
                 reason = "offline or unsupported source"
             if reason:
                 skipped.append(dict(clip=clip, reason=reason))
                 continue
-            if path not in metadata:
+            if monitor_only:
+                if path not in sources:
+                    sources[path] = fingerprint(path), dict(managed=True, duration=clip["outPoint"])
+                else:
+                    info = sources[path][1]
+                    info["duration"] = max(info["duration"],clip["outPoint"])
+            elif path not in metadata:
                 metadata[path] = pool.submit(inspect_source,job,path)
             ranges.append((clip,path))
 
-        scan = not snapshot or job.args.get("detect_cuts", True)
-        for clip,path in ranges:
+        for i,(clip,path) in enumerate(ranges):
             job.check()
-            sources[path] = metadata[path].result()
+            job.update(stage="Checking clips", detail=f"{i+1}/{len(ranges)} · {Path(path).name}")
+            if not monitor_only:
+                sources[path] = metadata[path].result()
             info = sources[path][1]
             start, end = clip["inPoint"], clip.get("outPoint",info["duration"])
             if not 0 <= start < end <= info["duration"]+.1:
@@ -92,10 +115,13 @@ def collect(job):
             start = clip["inPoint"]
             end = clip.get("outPoint",sources[path][1]["duration"])
             future = scans[path,start,end]
-            job.update(stage="Finding cuts", percent=int(100*i/len(ranges)), detail=os.path.basename(path))
+            if future:
+                job.update(stage="Finding cuts", percent=int(100*i/len(ranges)),
+                           detail=f"{i+1}/{len(ranges)} · {Path(path).name}")
             cuts = future.result() if future else [start,end]
             for a,b in zip(cuts,cuts[1:]):
                 shots.append(dict(path=path,track=clip["trackIndex"],index=clip["index"],
+                                  managed=sources[path][1]["managed"] or needs_monitor(clip.get("colorSpace","")),
                                   offset=clip["start"]+(a-start),begin=a,end=b,split=a!=start))
     if not shots:
         reason = skipped[0]["reason"] if skipped else "empty sequence"
@@ -183,15 +209,37 @@ def grade(job, shot, folder, middle):
     }
 
 
+def monitor_frames(job, plan, indices):
+    """Sample Premiere's output for log media instead of grading flat camera pixels."""
+    for start in range(0,len(indices),4):
+        job.check()
+        batch = indices[start:start+4]
+        frames = []
+        for i in batch:
+            shot = plan["shots"][i]
+            frames.append(dict(track=shot["track"], index=shot["index"],
+                               time=shot["offset"]+(shot["end"]-shot["begin"])/2,
+                               path=str(job.folder/f"monitor-{i}.png")))
+        job.update(stage="Reading Program Monitor", detail=f"{start+1}–{start+len(batch)} of {len(indices)} · Log/HDR")
+        premiere.call("nimbusGradeFrames", dict(snapshot=plan["snapshot"], frames=frames),
+                      timeout=20, stopped=job.cancel.is_set)
+        for frame in frames:
+            for attempt in range(21):
+                job.check()
+                try:
+                    with Image.open(frame["path"]) as image:
+                        image.verify()
+                    break
+                except (OSError, SyntaxError):
+                    if attempt == 20:
+                        raise video.VideoError("No Premiere preview frame. Check the Program Monitor and Rec.709 output.")
+                    job.cancel.wait(.1)
+
+
 def prepare(job):
-    import media_tools
     sequence = job.op == "sequence_grade"
-    media_tools.require_ffmpeg(job,color=True)
     if any(job.args.get(k) for k in ("match","lut","input_lut","export_lut")):
         raise video.VideoError("Use a built-in look for multi-shot grades")
-    stages = ["Find cuts","Correct","Preview","Apply" if sequence else "Render","Done"]
-    job.update(label=video.LABELS[job.op], stages=stages, index=0, stage="Finding cuts",
-               percent=0, speed="")
     plan = collect(job)
     if sequence:
         count = len({(s["track"], s["index"]) for s in plan["shots"]})
@@ -205,12 +253,24 @@ def prepare(job):
         job.update(label=f"{label} · {count} to grade")
     plan["basic"] = not any(job.args.get(k) for k in ("look","curve","contrast","saturation"))
     shots = plan["shots"]
+    managed = [i for i,shot in enumerate(shots) if shot["managed"]]
+    if managed:
+        if not plan["basic"]:
+            raise video.VideoError("Use basic color correction for log/HDR clips on a Rec.709 timeline.")
+        monitor_frames(job, plan, managed)
+    job.update(stage="Sampling", detail=f"{len(shots)} shots · {Path(shots[0]['path']).name}", percent=0)
     def work(i):
         job.check()
         shot = shots[i]
         folder = job.folder/str(i)
         folder.mkdir()
-        shot["before"],middle = sample(job,shot,plan["sources"][shot["path"]][1])
+        if shot["managed"]:
+            with Image.open(job.folder/f"monitor-{i}.png") as image:
+                image.thumbnail((480,640))
+                middle = image.convert("RGB")
+            shot["before"] = color.measure(np.asarray(middle,dtype=np.float32)/255)
+        else:
+            shot["before"],middle = sample(job,shot,plan["sources"][shot["path"]][1])
         grade(job,shot,folder,middle)
         return i
 
@@ -239,6 +299,8 @@ def preview(job, index):
     skipped = len(job.plan["skipped"])
     location = f"V{shot['track']+1} · {shot['offset']:.2f}s"
     detail = f"{location} · {Path(shot['path']).name}"
+    if shot["managed"]:
+        detail = "Program Monitor · Basic Lumetri · " + detail
     if shot["warning"]:
         detail = shot["warning"] + " · " + detail
     if skipped:
@@ -263,7 +325,7 @@ def render(job):
             dest = library/f"Shot-{i+1:04}.cube"
             shutil.copyfile(job.folder/str(i)/"grade.cube",dest)
             actions.append(dict(track=shot["track"], index=shot["index"], offset=shot["offset"],
-                                split=shot["split"], lut=str(dest), controls=shot["controls"]))
+                                split=shot["split"], managed=shot["managed"], lut=str(dest), controls=shot["controls"]))
         shutil.copyfile(job.folder/"measurements.json",library/"measurements.json")
         with job.lock:
             job.check()

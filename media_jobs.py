@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -71,7 +72,11 @@ class Job:
                 with self.lock:
                     if self.cancel.is_set():
                         return
-                    self.update(state="running", stage="Preparing")
+                    if self.op == "sequence_grade":
+                        self.update(state="running", stage="Saving grades" if resume else "Reading Premiere",
+                                    detail="Preparing grade files" if resume else "Waiting for the active timeline")
+                    else:
+                        self.update(state="running", stage="Preparing")
                 import media_tools
                 if self.op == "install_tool":
                     self.update(label=str(self.args["name"]),stages=["Download","Checking","Installed"])
@@ -148,8 +153,11 @@ class Job:
                                 percent=100, speed="", eta="", before="")
         except Exception as e:
             stopped = self.cancel.is_set()
+            reason = str(e)[:350]
+            if isinstance(e, subprocess.TimeoutExpired):
+                reason = f"{self.data['stage']} timed out after {e.timeout:g}s · {self.data['detail']}"
             self.update(state="cancelled" if stopped else "failed", stage="Cancelled" if stopped else "Failed",
-                        detail="Original unchanged" if stopped else str(e)[:350], speed="", eta="")
+                        detail="Original unchanged" if stopped else reason, speed="", eta="")
 
     def action(self, what):
         with self.lock:
@@ -227,9 +235,22 @@ class Jobs:
             time.sleep(86400)
 
     def submit(self, op, args, text="", title=""):
-        job = Job(self, op, args, text, title)
         with self.lock:
-            self.items[job.id] = job
+            active = [j for j in self.items.values() if not j.cancel.is_set()
+                      and j.data["state"] in ("queued", "running")]
+            existing = next((j for j in active if op == j.op == "sequence_grade"
+                             and j.plan is None and j.args == args and j.title == title), None)
+            if existing is None:
+                job = Job(self, op, args, text, title)
+                if active:
+                    job.data["detail"] = "Waiting for " + active[0].data["label"]
+                if op == "sequence_grade":
+                    job.data["stages"] = ["Read clips", "Correct", "Preview", "Apply", "Done"]
+                self.items[job.id] = job
+        # Never hold the collection lock while emitting an update.
+        if existing is not None:
+            existing.update()
+            return existing
         job.update()
         threading.Thread(target=job.execute, daemon=True, name="media-"+job.id[:6]).start()
         return job

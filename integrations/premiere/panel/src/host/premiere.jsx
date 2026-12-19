@@ -29647,6 +29647,14 @@ function _nimbusVideoEdits(seq) {
             var row = _buildClipInfo(clip, i, "video", t);
             row.item = String(clip.projectItem && clip.projectItem.nodeId || "");
             row.skip = "";
+            row.colorSpace = "";
+            try {
+                var media = clip.projectItem;
+                var space = media && media.getColorSpace && media.getColorSpace();
+                if (!space && media && media.getFootageInterpretation)
+                    space = media.getFootageInterpretation().colorSpace;
+                if (space) row.colorSpace = String(space.name || space);
+            } catch (unsupported) { /* Older Premiere builds expose no color metadata. */ }
             if (track.isLocked && track.isLocked()) row.skip = "locked track";
             else if (track.isMuted && track.isMuted()) row.skip = "hidden track";
             else if (!row.enabled) row.skip = "disabled";
@@ -29678,6 +29686,41 @@ function nimbusGradeTimeline() {
     } catch (e) { return _err("Cannot read sequence: " + e.message); }
 }
 
+// Read only the requested timeline frames. Do not move the playhead or mute tracks.
+function nimbusGradeFrames(argsJson) {
+    try {
+        var req = JSON.parse(argsJson), seq = app.project.activeSequence;
+        var live = JSON.parse(nimbusGradeTimeline()), expected = req.snapshot;
+        if (!live.success || live.data.id !== expected.id || live.data.project !== expected.project ||
+            JSON.stringify(live.data.clips) !== JSON.stringify(expected.clips))
+            return _err("Timeline changed. Make a new preview.");
+        if (!req.frames || !req.frames.length || req.frames.length > 4) return _err("Invalid preview batch");
+        for (var i = 0; i < req.frames.length; i++) {
+            var frame = req.frames[i], found = false;
+            for (var k = 0; k < live.data.clips.length; k++) {
+                var row = live.data.clips[k];
+                if (!(row.start <= frame.time && frame.time < row.end)) continue;
+                if (row.trackIndex > frame.track && row.enabled && row.skip !== "hidden track")
+                    return _err("Another track covers this log clip. Hide higher tracks for the preview.");
+                if (row.trackIndex === frame.track && row.index === frame.index && !row.skip) found = true;
+            }
+            if (!found || !/[\\\/]nimbus-media-[\w-]+[\\\/]monitor-\d+\.png$/.test(frame.path))
+                return _err("Invalid preview target");
+            var time = _secondsToTime(frame.time);
+            if (seq.exportFramePNG) {
+                seq.exportFramePNG(time, frame.path);
+            } else {
+                app.enableQE();
+                var active = qe.project.getActiveSequence();
+                if (!active || !active.exportFramePNG) return _err("Premiere cannot export a Program Monitor frame");
+                var code = time.getFormatted(seq.getSettings().videoFrameRate, seq.videoDisplayFormat);
+                active.exportFramePNG(code, frame.path.slice(0,-4));
+            }
+        }
+        return _ok({count:req.frames.length});
+    } catch (e) { return _err("Cannot read the Program Monitor: " + e.message); }
+}
+
 function _nimbusGradeShot(copy, action, source, tolerance) {
     var clips = copy.videoTracks[action.track].clips;
     var clip = null;
@@ -29696,7 +29739,7 @@ function _nimbusGradeShot(copy, action, source, tolerance) {
     for (var q = 0; q < track.numItems; q++) {
         var item = track.getItemAt(q);
         if (item && item.type === "Clip" && item.start &&
-            Math.abs(_timeToSeconds(item.start)-_timeToSeconds(clip.start)) < .0001) {
+            Math.abs(_timeToSeconds(item.start.secs !== undefined ? item.start.secs : item.start)-_timeToSeconds(clip.start)) < .0001) {
             if (target) throw new Error("Ambiguous QE clip");
             target = item;
         }
@@ -29706,7 +29749,7 @@ function _nimbusGradeShot(copy, action, source, tolerance) {
     var effect = _nimbusLumetri(clip);
     if (!effect) throw new Error("Lumetri was not added to the intended clip");
     var input = _findProperty(effect,"Input LUT");
-    if (input && typeof input.getValue() === "string") {
+    if (!action.managed && input && typeof input.getValue() === "string") {
         input.setValue(action.lut,true);
         if (String(input.getValue()).replace(/\\/g,"/") !== action.lut.replace(/\\/g,"/"))
             throw new Error("Cannot verify the LUT on shot " + action.offset);

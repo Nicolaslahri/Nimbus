@@ -213,12 +213,14 @@ In Premiere on Windows, choose the clips by voice or text. Each targeted clip ge
 |---|---|
 | “Color correct all the clips” | Every eligible video clip, regardless of selection. Existing edit points stay intact. |
 | “Grade the selected clips” | Only selected video clips. An empty selection stops the job. |
-| “Color correct this clip” | One selected video clip, the only clip in a sequence, or one unambiguous clip under the playhead. |
+| “Color correct this clip” or “Color grade this video” in Premiere | One selected video clip, the only clip in a sequence, or one unambiguous clip under the playhead. |
 | “Grade the clip under the playhead” | One clip at the current position. Overlapping clips require a selection or a track. |
 | “Grade every clip on V2” | Only video track 2. |
 | “Grade clip 3” | Third clip by start time, then track number. Add “on V2” to count within one track. |
 
-Say **“Color correct this entire sequence”** to look for additional cuts inside each clip. Nimbus reads the active timeline over the existing MCP bridge. It samples each source trim and scans for additional hard cuts at least 350 ms apart. Review each shot with the arrows and the before/after slider. Stats lists skipped clips, including hidden, disabled, locked, nested, offline, retimed and previously Lumetri-graded clips. Source previews exclude timeline effects and transitions.
+Say **“Color correct this entire sequence”** for one correction per edit. Add **“scene by scene”** to scan for extra cuts inside each clip. Nimbus reads the active timeline over the existing MCP bridge. Review each shot with the arrows and the before/after slider. Stats lists skipped clips, including hidden, disabled, locked, nested, offline, retimed and previously Lumetri-graded clips. Ordinary source previews exclude timeline effects and transitions.
+
+For detected log or HDR clips, use a color-managed Rec.709 sequence and basic correction. Nimbus requests a midpoint PNG from the Program Monitor, which includes visible effects and transitions. It stops if a higher video track covers the sample or Premiere cannot supply a frame. On approval, it uses approximate Lumetri exposure, temperature and tint controls. Check the result on the copy.
 
 Click **Grade copy** to apply the batch. Voice approval is disabled for sequence changes. The panel checks the timeline again, duplicates it, and adds cuts and Lumetri effects on the copy. It verifies the LUT path when supported. For basic correction it can approximate the preview using exposure, temperature and tint. Creative looks require a writable Input LUT. The panel attempts to remove an incomplete duplicate if a step fails. Inspect the copy before saving. Keep the sequence LUT folder under Videos/Nimbus/LUTs.
 
@@ -236,7 +238,7 @@ Downloads use publisher checksums or Git blob IDs. Nimbus stores verified versio
 
 ## Premiere Pro
 
-If Adobe Premiere Pro is installed on Windows, Nimbus sets itself up in it on its own, the way it installs its browser extension: it copies a small background panel into Premiere's extensions folder and allows unsigned panels (Adobe's `PlayerDebugMode` setting). Restart Premiere once and the setup checklist shows it as connected.
+If Adobe Premiere Pro is installed on Windows, Nimbus sets itself up in it on its own, the way it installs its browser extension: it copies a small background panel into Premiere's extensions folder and allows unsigned panels (Adobe's `PlayerDebugMode` setting). Close Premiere before starting the updated Nimbus build, then reopen Premiere. Drag the **Nimbus for Premiere Pro** window by its native title bar. It floats independently and cannot dock. Reopen it from **Window → Extensions → Nimbus for Premiere Pro**.
 
 Then, with Premiere in front:
 

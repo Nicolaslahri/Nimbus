@@ -172,14 +172,14 @@ def apply_external(values, path, folder):
     return np.frombuffer(p.stdout,"<u2").reshape(-1,3)/65535
 
 
-def metadata(src):
+def metadata(src, stopped=None):
     exe = shutil.which("ffprobe")
     if exe:
         r = video._run([exe,"-v","error","-select_streams","v:0","-show_entries",
-                        "stream=color_transfer,color_primaries,color_space:stream_tags:format_tags","-of","json",src],10)
+                        "stream=color_transfer,color_primaries,color_space:stream_tags:format_tags","-of","json",src],10,stopped=stopped)
         if r.returncode == 0:
             return r.stdout.lower()
-    return video._run([video.ffmpeg_path(),"-hide_banner","-i",src],10).stderr.lower()
+    return video._run([video.ffmpeg_path(),"-hide_banner","-i",src],10,stopped=stopped).stderr.lower()
 
 
 def prepare(job):

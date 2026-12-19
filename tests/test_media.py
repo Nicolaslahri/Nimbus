@@ -47,6 +47,7 @@ class GradeScope(unittest.TestCase):
             self.targets("Grade this clip")
         self.timeline["selected"] = ["1:2"]
         self.assertEqual(self.targets("Color correct this clip"), [self.clips[5]])
+        self.assertEqual(self.targets("color grade this video"), [self.clips[5]])
         self.timeline["selected"] = []
         self.assertEqual(self.targets("Color correct this one"), [self.clips[7]])
         self.timeline["clips"] = self.clips[:1]
@@ -279,6 +280,29 @@ class Media(unittest.TestCase):
             self.assertEqual([row["offset"] for row in args["actions"]],[0,2])
             for row in args["actions"]:
                 self.assertTrue(Path(row["lut"]).is_file())
+
+    def test_sequence_busy_and_log(self):
+        from PIL import Image
+        snapshot = dict(id="A",clips=[dict(start=2,end=4,inPoint=0,outPoint=2,mediaPath=self.src,
+                                            colorSpace="Sony S-Log3/S-Gamut3.Cine",trackIndex=0,index=0)])
+        def dispatch(fn, args=None, **kwargs):
+            if fn == "nimbusGradeTimeline":
+                return snapshot
+            self.assertEqual(fn,"nimbusGradeFrames")
+            frame, = args["frames"]
+            self.assertEqual(frame["time"],3)
+            Image.new("RGB",(320,180),(90,110,170)).save(frame["path"])
+            return {"count":1}
+        with mock.patch.object(premiere,"call",side_effect=dispatch), \
+             mock.patch.object(media_tools,"require_ffmpeg",side_effect=AssertionError("unexpected tool check")), \
+             mock.patch("scene_grade.boundaries",side_effect=AssertionError("unexpected scan")), \
+             mock.patch("scene_grade.sample",side_effect=AssertionError("raw log sample")):
+            with self.jobs.slot:
+                job = self.jobs.submit("sequence_grade",{})
+                self.assertIs(job,self.jobs.submit("sequence_grade",{}))
+            self.wait(job,"preview")
+            self.assertIn("Program Monitor",job.data["detail"])
+            self.assertTrue(job.plan["shots"][0]["managed"])
 
     def test_sequence_changed_media(self):
         snapshot = dict(id="A",clips=[dict(start=2,inPoint=0,outPoint=2,mediaPath=self.src,

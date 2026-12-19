@@ -55,6 +55,24 @@ function fixture(mode, count=0) {
         qe:{project:{getActiveSequence:()=>({getVideoTrackAt}),getVideoEffectByName:x=>x}}}
     vm.runInNewContext(code,ctx)
     const dispatch=(name,args)=>JSON.parse(ctx.mcpDispatch(name,JSON.stringify(args)))
+    if (mode==='monitor') {
+        original.videoTracks[0].clips[1].projectItem.getColorSpace=()=>({name:'Sony S-Log3/S-Gamut3.Cine'})
+        const snapshot=dispatch('nimbusGradeTimeline',{}).data
+        assert.equal(snapshot.clips[1].colorSpace,'Sony S-Log3/S-Gamut3.Cine')
+        const frames=[{track:0,index:1,time:9.5,path:'C:/Temp/nimbus-media-test/monitor-1.png'}]
+        let calls=0
+        original.exportFramePNG=(time,path)=>{
+            assert.equal(time.seconds,9.5)
+            assert.equal(path,frames[0].path)
+            calls++
+        }
+        assert.equal(dispatch('nimbusGradeFrames',{snapshot,frames}).success,true)
+        frames[0].index=0
+        frames[0].time=3
+        assert.match(dispatch('nimbusGradeFrames',{snapshot,frames}).error,/covers/)
+        assert.equal(calls,1)
+        return
+    }
     const snapshot=dispatch('nimbusGradeTimeline',{}).data
     assert.equal(snapshot.clips[count||2].skip,'locked track')
     const actions=count ? Array.from({length:count},(_,i)=>({offset:i,split:false,track:0,index:i,lut:'D:/Shot'+i+'.cube'})) : [2,5,9].map((offset,i)=>({offset,split:i===1,track:0,index:i===2?1:0,
@@ -88,3 +106,5 @@ function fixture(mode, count=0) {
 for (const mode of ['lut','basic','changed','fail','selection']) fixture(mode)
 for (const count of [20,50]) fixture('lut',count)
 console.log('Passed: 20 and 50 clips, LUTs, numeric controls, stale timeline, changed selection, rollback')
+
+fixture('monitor')

@@ -2,11 +2,11 @@
 <ExtensionManifest xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                    Version="11.0"
                    ExtensionBundleId="com.nimbus.premiere.bundle"
-                   ExtensionBundleVersion="1.0.0"
+                   ExtensionBundleVersion="1.0.1"
                    ExtensionBundleName="Nimbus for Premiere Pro">
 
     <ExtensionList>
-        <Extension Id="com.nimbus.premiere" Version="1.0.0" />
+        <Extension Id="com.nimbus.premiere" Version="1.0.1" />
     </ExtensionList>
 
     <ExecutionEnvironment>
@@ -41,8 +41,8 @@
                     </StartOn>
                 </Lifecycle>
                 <UI>
-                    <Type>Panel</Type>
-                    <Menu>Nimbus</Menu>
+                    <Type>Modeless</Type>
+                    <Menu>Nimbus for Premiere Pro</Menu>
                     <Geometry>
                         <Size>
                             <Height>200</Height>
