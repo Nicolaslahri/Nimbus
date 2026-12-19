@@ -119,167 +119,18 @@ def log_error(where: str) -> None:
 
 # ================================================================ browser bridge (Nimbus Hands)
 
-class Bridge:
-    """A websocket server on 127.0.0.1 for the browser extension. Standard library only.
-    Each Chrome profile (or browser) with the extension is its own client. They used to replace each other, so two
-    profiles took turns every 2 s and actions landed in whichever had connected last. Now all stay connected and
-    each request goes to the profile the user was in last (the extension reports focus and its window count)."""
+import nimbus_bridge  # noqa: E402
 
-    GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+class Bridge(nimbus_bridge.Bridge):
+    """The websocket server for the browser extension (nimbus_bridge.py has the protocol, the checks and the calls).
+    Here it only gets this daemon's emit and log, and the pairing code if one was made (`python3 nimbus_bridge.py pair`):
+    only an extension that sends it connects (the code is made on first start; NIMBUS_BRIDGE_OPEN=1 keeps the old open behaviour).
+    NIMBUS_EXTENSION_IDS (comma separated) pins the allowed extension ids."""
 
     def __init__(self, port: int) -> None:
-        self.port = port
-        self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
-        self.send_lock = threading.Lock()
-        self.waiting: dict[int, tuple[threading.Event, list]] = {}
-        self.n = 0
-        threading.Thread(target=self._serve, daemon=True).start()
-
-    @property
-    def sock(self) -> socket.socket | None:
-        """The profile to act in: one with open windows, the most recently focused first."""
-        best = None
-        for c, i in list(self.clients.items()):
-            key = (i.get("windows", 1) > 0, i.get("focus", 0.0))
-            if best is None or key > best[0]:
-                best = (key, c)
-        return best[1] if best else None
-
-    @property
-    def up(self) -> bool:
-        return bool(self.clients)
-
-    @property
-    def has_window(self) -> bool:
-        """Does the chosen profile have a window? (A new tab in a profile with none opens a whole new window.)"""
-        c = self.sock
-        return bool(c) and self.clients.get(c, {}).get("windows", 1) > 0
-
-    def _serve(self) -> None:
-        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            srv.bind(("127.0.0.1", self.port))
-        except OSError as e:
-            emit("bridge", {"connected": False, "error": f"port {self.port}: {e}"})
-            return
-        srv.listen(4)
-        while True:
-            c, _ = srv.accept()
-            threading.Thread(target=self._client, args=(c,), daemon=True).start()
-
-    def _client(self, c: socket.socket) -> None:
-        try:
-            head = b""
-            while b"\r\n\r\n" not in head:
-                chunk = c.recv(4096)
-                if not chunk or len(head) > 16384:
-                    raise ConnectionError
-                head += chunk
-            lines = head.decode(errors="replace").split("\r\n")
-            hdr = {k.strip().lower(): v.strip() for k, v in (l.split(":", 1) for l in lines[1:] if ":" in l)}
-            # Only a browser extension may connect: a web page could reach 127.0.0.1 too, but its Origin is http(s).
-            if not lines[0].startswith("GET /hands ") or not hdr.get("origin", "").startswith(
-                    ("chrome-extension://", "moz-extension://")):
-                c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
-                c.close()
-                return
-            acc = base64.b64encode(hashlib.sha1((hdr["sec-websocket-key"] + self.GUID).encode()).digest()).decode()
-            c.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                       f"Sec-WebSocket-Accept: {acc}\r\n\r\n").encode())
-        except Exception:  # noqa: BLE001
-            c.close()
-            return
-        first = not self.clients
-        self.clients[c] = {"focus": 0.0, "windows": 1}
-        if first:
-            emit("bridge", {"connected": True})
-        buf = b""
-        try:
-            while True:
-                op, payload = self._frame(c)
-                if op == 8:
-                    break
-                if op == 9:
-                    self._send(c, payload, 10)
-                    continue
-                if op in (1, 0):
-                    buf += payload
-                    try:
-                        msg = json.loads(buf)
-                    except ValueError:
-                        continue
-                    buf = b""
-                    info = self.clients.get(c)
-                    if info is not None and ("focus" in msg or "windows" in msg) and "id" not in msg:
-                        if msg.get("focus"):
-                            info["focus"] = time.time()
-                        if "windows" in msg:
-                            info["windows"] = int(msg["windows"] or 0)
-                        continue
-                    w = self.waiting.get(msg.get("id"))
-                    if w:
-                        w[1].append(msg)
-                        w[0].set()
-        except Exception:  # noqa: BLE001
-            pass
-        if self.clients.pop(c, None) is not None and not self.clients:
-            emit("bridge", {"connected": False})
-        try:
-            c.close()
-        except OSError:
-            pass
-
-    @staticmethod
-    def _exact(c: socket.socket, n: int) -> bytes:
-        b = b""
-        while len(b) < n:
-            chunk = c.recv(n - len(b))
-            if not chunk:
-                raise ConnectionError
-            b += chunk
-        return b
-
-    def _frame(self, c: socket.socket) -> tuple[int, bytes]:
-        b0, b1 = self._exact(c, 2)
-        n = b1 & 0x7F
-        if n == 126:
-            n = struct.unpack(">H", self._exact(c, 2))[0]
-        elif n == 127:
-            n = struct.unpack(">Q", self._exact(c, 8))[0]
-        mask = self._exact(c, 4) if b1 & 0x80 else b"\0\0\0\0"
-        data = bytearray(self._exact(c, n))
-        for i in range(n):
-            data[i] ^= mask[i & 3]
-        return b0 & 0x0F, bytes(data)
-
-    def _send(self, c: socket.socket, data: bytes, op: int = 1) -> None:
-        n = len(data)
-        head = bytes([0x80 | op]) + (bytes([n]) if n < 126 else
-                                     bytes([126]) + struct.pack(">H", n) if n < 65536 else
-                                     bytes([127]) + struct.pack(">Q", n))
-        with self.send_lock:
-            c.sendall(head + data)
-
-    def call(self, op: str, timeout: float = 12, **kw):
-        c = self.sock
-        if not c:
-            raise RuntimeError("the browser extension is not connected")
-        self.n += 1
-        rid = self.n
-        ev, box = threading.Event(), []
-        self.waiting[rid] = (ev, box)
-        try:
-            self._send(c, json.dumps({"id": rid, "op": op, **kw}).encode())
-            if not ev.wait(timeout):
-                raise TimeoutError(f"the browser did not answer {op}")
-            msg = box[0]
-        finally:
-            self.waiting.pop(rid, None)
-        if not msg.get("ok"):
-            raise RuntimeError(msg.get("error") or f"{op} failed")
-        return msg.get("data")
-
+        ids = [x.strip() for x in os.environ.get("NIMBUS_EXTENSION_IDS", "").split(",") if x.strip()]
+        super().__init__(port, emit=emit, log=log_line, token=nimbus_bridge.ensure_token(log=log_line), ext_ids=ids)
 
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
 

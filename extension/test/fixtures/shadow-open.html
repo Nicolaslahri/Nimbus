@@ -1,0 +1,17 @@
+<!doctype html><html><head><title>Open shadow DOM</title></head><body>
+<h1>Open shadow</h1>
+<my-card id="card"></my-card>
+<my-nested id="outer"></my-nested>
+<script>
+  class MyCard extends HTMLElement { connectedCallback() {
+    const r = this.attachShadow({ mode: 'open' });
+    r.innerHTML = '<style>.x{color:red}</style><h2>Card title</h2><label>Nickname <input id="inner-input" name="nick"></label><button id="inner-btn">Shadow button</button><slot></slot>';
+    r.getElementById('inner-btn').addEventListener('click', () => { window.__shadowClicks = (window.__shadowClicks || 0) + 1; });
+  } }
+  class MyNested extends HTMLElement { connectedCallback() {
+    const r = this.attachShadow({ mode: 'open' });
+    r.innerHTML = '<div><my-card id="deep"></my-card><a href="/deep" id="deep-link">Deep link</a></div>';
+  } }
+  customElements.define('my-card', MyCard); customElements.define('my-nested', MyNested);
+</script>
+</body></html>

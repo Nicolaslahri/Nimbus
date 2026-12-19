@@ -1,0 +1,7 @@
+<!doctype html><html><head><title>Iframes fixture</title></head><body>
+<h1>Top frame</h1><button id="top-btn">Top button</button>
+<iframe id="same" name="same" srcdoc="<!doctype html><title>Child</title><h2>Child frame</h2><label>Child field <input id='child-input' name='child'></label><button id='child-btn' onclick='parent.__childClicks=(parent.__childClicks||0)+1'>Child button</button><iframe id='grand' srcdoc='<button id=&quot;grand-btn&quot;>Grandchild button</button>'></iframe>" width="600" height="300" data-rect="0,200,600,300"></iframe>
+<iframe id="sandboxed" sandbox srcdoc="<button>Sandboxed button</button>" data-rect="0,520,300,100"></iframe>
+<iframe id="cross" src="https://other.example.test/embed" data-rect="0,640,300,100" title="Third-party embed"></iframe>
+<iframe id="hidden-frame" srcdoc="<button>Invisible</button>" style="display:none"></iframe>
+</body></html>

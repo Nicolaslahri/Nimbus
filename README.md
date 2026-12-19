@@ -110,8 +110,8 @@ The installer adds the system packages (grim, ydotool, wl-clipboard, Quickshell)
 it also binds Super+Alt+X (open the bar), Super+Alt+Z (push to talk) and Esc (twice stops a task); config files it
 edits get a `.bak-nimbus` copy.
 
-For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
-Load unpacked → the `extension` folder.
+For faster, more exact work inside web pages, load the browser extension (see [The browser extension](#the-browser-extension)):
+`chrome://extensions` → Developer mode → Load unpacked → the `extension` folder.
 
 ## Brains
 
@@ -290,8 +290,36 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 - `desktop.py`: screen capture and input
 - `shell/`: the bar (Quickshell)
 - `voice/listen.py`: always-on listening and push to talk
-- `extension/`: the browser extension
+- `extension/`: the browser extension (Nimbus Hands); `nimbus_bridge.py`: its local websocket server
 - Logs: `~/.cache/nimbus.log`
+
+## The browser extension
+
+`extension/` is **Nimbus Hands**, a Manifest V3 extension for Chrome, Edge, Brave and other Chromium browsers (116 or newer). It gives Nimbus the page as
+numbered, named elements (visible only, in reading order, with forms, tables, the main article text, PDFs, and readers for YouTube and Gmail) and lets it click,
+type, scroll, hover, drag, pick dropdown options, upload a file you choose, switch tabs, wait for a condition and screenshot an element. It handles iframes, open
+shadow DOM and single-page apps, reconnects by itself when Chrome puts its service worker to sleep, and says plainly when a page cannot be touched (`chrome://`
+pages, the Web Store).
+
+**Install (once):** `chrome://extensions` → Developer mode → **Load unpacked** → the `extension` folder. After an update to Nimbus, click **Reload** on the
+extension card so the browser picks up the new files.
+
+**Pair (once):** the Nimbus daemon makes a pairing code the first time it starts, so no other extension or program on the machine can drive your browser.
+Show it with `python3 nimbus_bridge.py pair` (`--new` makes a fresh one), click the Nimbus Hands toolbar icon, paste the code and press **Connect**. An
+extension from before this version has no code and stays disconnected until updated; to keep running an old one, start Nimbus with `NIMBUS_BRIDGE_OPEN=1`
+(not recommended).
+
+**Control:** the popup shows the connection state, a Pause button and, for the current site, an on/off switch with four modes (Allow, Ask first, Read only,
+Block). Banking and password-manager sites are read-only unless you say otherwise. While Nimbus acts, the page shows a "Nimbus is controlling this tab" banner
+with a **Stop** button (also **Alt+Shift+X**). Page text is fenced as untrusted before the model sees it. The extension talks only to `127.0.0.1`.
+
+**Optional abilities:** downloads and trusted input (Chrome's debugger, for pages that ignore scripted clicks) are asked for only when needed. Site access
+beyond the current tab is an optional permission you grant per site.
+
+**Develop:** `cd extension && npm install && npm test` runs the jsdom suites (`npm run test:browser` adds real Chromium if Playwright has a browser). The
+bridge tests are `python3 -m unittest tests/test_bridge.py tests/test_bridge_security.py`. `extension/scripts/lint-manifest.mjs` checks the manifest against
+the store rules and `extension/scripts/package.sh` builds the upload zip. The Web Store listing text, permission justifications and privacy policy draft are
+in [`extension/STORE.md`](extension/STORE.md). Nothing is ever submitted automatically.
 
 ## Something not working?
 

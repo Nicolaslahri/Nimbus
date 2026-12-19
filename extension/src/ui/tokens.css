@@ -1,0 +1,46 @@
+/* Nimbus design tokens. Source: nimbus-design-language.md sections 1-5. Never hard-code these roles elsewhere. */
+:root {
+  color-scheme: dark;
+  --glass: #f51b1d30;
+  --glass-hi: #1b1d30;
+  --hairline: #ffffff24;
+  --cyan: #83e4fa;
+  --violet: #bdaaff;
+  --ink: #f5f5ff;
+  --dim: #b0b4ce;
+  --danger: #ff899c;
+  --amber: #ffca89;
+  --mint: #80e3bc;
+
+  --panel-top: #22243a;
+  --panel-bottom: #171927;
+  --card-top: #272940;
+  --card-bottom: #161725;
+  --field: #101220;
+  --tile: rgba(1, 1, 1, 0.06);
+  --tile-line: rgba(1, 1, 1, 0.07);
+  --hover: #ffffff19;
+  --toggle-off: #46495d;
+  --toggle-thumb-on: #161a2c;
+  --on-accent: #121929;
+  --track: #ffffff20;
+
+  --font: "Google Sans Flex", "Segoe UI", Rubik, system-ui, -apple-system, sans-serif;
+  --fs-fine: 12px;
+  --fs-body: 13px;
+  --fs-label: 14px;
+  --fs-text: 15px;
+  --fs-title: 19px;
+
+  --r-btn: 10px;
+  --r-field: 11px;
+  --r-tile: 14px;
+  --r-card: 22px;
+  --r-panel: 24px;
+
+  --ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --t-press: 90ms;
+  --t-hover: 120ms;
+  --t-toggle: 210ms;
+  --t-arrive: 160ms;
+}

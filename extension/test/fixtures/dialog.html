@@ -1,0 +1,10 @@
+<!doctype html><html><head><title>Dialogs</title></head><body>
+<button id="open-modal">Open modal</button><button id="alert-btn">Show alert</button>
+<dialog id="dlg" aria-labelledby="dt"><h2 id="dt">Confirm delete</h2><button id="ok">OK</button><button id="no">Cancel</button></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+  document.getElementById('open-modal').addEventListener('click', () => { const d = document.getElementById('dlg'); d.setAttribute('open', ''); });
+  document.getElementById('ok').addEventListener('click', () => { document.getElementById('dlg').removeAttribute('open'); document.getElementById('toast').textContent = 'Deleted'; });
+  document.getElementById('no').addEventListener('click', () => document.getElementById('dlg').removeAttribute('open'));
+</script>
+</body></html>
