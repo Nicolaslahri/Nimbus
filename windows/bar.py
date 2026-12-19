@@ -25,6 +25,13 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import win_bar_support as support  # noqa: E402  (Qt-free helpers: autostart, single instance, drawing bookkeeping)
 ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+import win_dpi  # noqa: E402  (pure DPI/monitor arithmetic shared with desktop.py)
+
+if WIN:
+    # Per-monitor v2 is Qt 6's default; stating it keeps the overlay maths right even if that default moves.
+    os.environ.setdefault("QT_QPA_PLATFORM", "windows:dpiawareness=2")
+    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
 DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
 
@@ -341,7 +348,7 @@ class OverlayScreen(QObject):
         super().__init__()
         self.screen = screen
         self.rect = rect  # physical (l, t, r, b)
-        self._dpr = screen.devicePixelRatio() or 1.0
+        self._dpr = win_dpi.screen_dpr(rect, self._geo(), screen.devicePixelRatio() or 1.0)
         self.view = QQuickView()
         self.view.setFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
                            | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
@@ -353,12 +360,22 @@ class OverlayScreen(QObject):
         self._hit_cls = None
         self._hits: list = []  # pooled HitWindows (windows/overlay_hits.py): clicking a drawing dismisses it
 
-    dpr = Property(float, lambda self: self._dpr, constant=True)
+    def _geo(self) -> tuple:
+        g = self.screen.geometry()
+        return g.x(), g.y(), g.width(), g.height()
+
+    def refresh(self, rect) -> None:
+        """The monitor changed (resolution, scaling, moved): take its new physical rect and scale."""
+        self.rect = rect
+        self._dpr = win_dpi.screen_dpr(rect, self._geo(), self.screen.devicePixelRatio() or 1.0)
+        self.dprChanged.emit()
+
+    dprChanged = Signal()
+    dpr = Property(float, lambda self: self._dpr, notify=dprChanged)
 
     @Slot(float, float, result="QVariantMap")
     def local(self, x: float, y: float) -> dict:
-        l, t, r, b = self.rect
-        return {"x": (x - l) / self._dpr, "y": (y - t) / self._dpr, "on": l <= x < r and t <= y < b}
+        return win_dpi.to_local(x, y, self.rect, self._dpr)
 
     dismissed = Signal(str)  # the user clicked drawing <id> away
 
@@ -394,7 +411,15 @@ class OverlayScreen(QObject):
         if not on:
             self.setHits([])
         if on:
-            self.view.setGeometry(self.screen.geometry())
+            try:
+                if WIN:  # scaling can change while Nimbus runs: re-read this monitor before drawing on it
+                    r = win_dpi.match_screen_rect(self.screen.name(), self._geo(),
+                                                  self.screen.devicePixelRatio() or 1.0, _monitor_rects())
+                    if r != self.rect:
+                        self.refresh(r)
+                self.view.setGeometry(self.screen.geometry())
+            except RuntimeError:  # the QScreen was unplugged; Overlay.build() replaces this one shortly
+                return
             self.view.show()
             if not self._shown_once and WIN:
                 exclude_from_capture(self.view)  # the model must not mistake the pointer for part of the page
@@ -406,15 +431,26 @@ class OverlayScreen(QObject):
 
 class Overlay:
     def __init__(self, app, bridge) -> None:
-        rects = _monitor_rects() if WIN else {}
+        self.app, self.bridge = app, bridge
+        self.screens: list[OverlayScreen] = []
+        self.build()
+        # Docking, unplugging or a resolution change adds or removes screens: one overlay window per current monitor.
+        app.screenAdded.connect(lambda *_: QTimer.singleShot(500, self.build))
+        app.screenRemoved.connect(lambda *_: QTimer.singleShot(500, self.build))
+
+    def build(self) -> None:
+        for o in self.screens:
+            o.view.hide()
+            o.view.deleteLater()
+            o.deleteLater()
         self.screens = []
-        for sc in app.screens():
+        rects = _monitor_rects() if WIN else {}
+        for sc in self.app.screens():
             g, dpr = sc.geometry(), sc.devicePixelRatio() or 1.0
-            rect = rects.get(sc.name()) or (round(g.x() * dpr), round(g.y() * dpr),
-                                            round((g.x() + g.width()) * dpr), round((g.y() + g.height()) * dpr))
+            rect = win_dpi.match_screen_rect(sc.name(), (g.x(), g.y(), g.width(), g.height()), dpr, rects)
             o = OverlayScreen(sc, rect)
             ctx = o.view.rootContext()
-            ctx.setContextProperty("bridge", bridge)
+            ctx.setContextProperty("bridge", self.bridge)
             ctx.setContextProperty("ov", o)
             o.view.setSource(QUrl.fromLocalFile(str(HERE / "overlay.qml")))
             for e in o.view.errors():

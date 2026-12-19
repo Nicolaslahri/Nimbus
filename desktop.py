@@ -482,6 +482,32 @@ def active_window() -> dict | None:
 _W = None
 
 
+_DWM = None
+
+
+def _dwm_frame(hwnd, rect) -> int:
+    """DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS) into rect with explicit argtypes (HWND is pointer-sized).
+    Returns the HRESULT, or -1 when dwmapi is unavailable; non-zero means rect was not filled."""
+    global _DWM
+    import ctypes
+    from ctypes import wintypes
+    try:
+        if _DWM is None:
+            _DWM = ctypes.WinDLL("dwmapi")
+            _DWM.DwmGetWindowAttribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+            _DWM.DwmGetWindowAttribute.restype = ctypes.c_long
+        return _DWM.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect))
+    except (AttributeError, OSError):
+        return -1
+
+
+def _win_dpi_aware() -> str:
+    """Per-monitor DPI awareness for the whole process, set before the first window, screen or input call: without it
+    Windows virtualises every size on scaled displays and boxes, screenshots and clicks land off target."""
+    import win_dpi
+    return win_dpi.ensure_process_dpi_aware()
+
+
 def _win():
     """user32 and friends with explicit argument types (64-bit handles are truncated without them), built once."""
     global _W
@@ -530,15 +556,7 @@ def _win():
                                      wintypes.LPARAM)
     u.EnumDisplayMonitors.argtypes = (wintypes.HDC, ctypes.POINTER(wintypes.RECT), MonEnumProc, wintypes.LPARAM)
 
-    # Per-monitor DPI awareness: without it Windows lies about sizes on scaled displays and clicks land off target.
-    try:
-        u.SetProcessDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
-        u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
-    except (AttributeError, OSError):
-        try:
-            u.SetProcessDPIAware()
-        except (AttributeError, OSError):
-            pass
+    _win_dpi_aware()
 
     _W = types.SimpleNamespace(ctypes=ctypes, wintypes=wintypes, u=u, INPUT=INPUT, MONITORINFOEX=MONITORINFOEX,
                                MonEnumProc=MonEnumProc)
@@ -586,10 +604,9 @@ def _win_focused_monitor() -> tuple[str, int, int, int, int]:
             cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
     except Exception:  # noqa: BLE001
         pass
-    for m in mons:
-        if m[1] <= cx < m[1] + m[3] and m[2] <= cy < m[2] + m[4]:
-            return m[:5]
-    return next((m for m in mons if m[5]), mons[0])[:5]
+    import win_dpi
+    m = win_dpi.monitor_at(mons, cx, cy)  # a point in a gap (monitors of different heights) goes to the nearest one
+    return (m or next((m for m in mons if m[5]), mons[0]))[:5]
 
 
 def _win_client(w: dict) -> dict:
@@ -731,11 +748,10 @@ def _win_mouse_item(flags: int, dx: int = 0, dy: int = 0, data: int = 0):
 def _win_send_mouse(x: int, y: int) -> None:
     """Absolute move to a point of the virtual desktop (all monitors), in physical pixels."""
     W = _win()
+    import win_dpi
     vx, vy = W.u.GetSystemMetrics(76), W.u.GetSystemMetrics(77)
-    vw, vh = max(1, W.u.GetSystemMetrics(78)), max(1, W.u.GetSystemMetrics(79))
-    # SendInput wants 0..65535 across the whole virtual desktop; aim at the middle of the target pixel.
-    nx = min(65535, max(0, int((x - vx + 0.5) * 65536 / vw)))
-    ny = min(65535, max(0, int((y - vy + 0.5) * 65536 / vh)))
+    vw, vh = W.u.GetSystemMetrics(78), W.u.GetSystemMetrics(79)
+    nx, ny = win_dpi.to_abs(x, y, vx, vy, vw, vh)  # 0..65535 over the virtual desktop, negative origins included
     _win_input(_win_mouse_item(_MOUSE["move"] | _MOUSE["abs"] | _MOUSE["vdesk"], nx, ny))
     # The normalised mapping rounds, and a DPI-virtualised stack can drift a pixel or two: check where the pointer
     # really is and nudge it with SetCursorPos if it missed, so a click never lands beside the target.
