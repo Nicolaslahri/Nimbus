@@ -1,0 +1,6 @@
+Handle,Title,Body (HTML),Vendor,Variant SKU,Variant Price,Variant Compare At Price,Image Src,Image Position
+linen-shirt,Linen Shirt,<p>x</p>,Acme,LS-S,799.00,1299.00,https://cdn.example.com/s/files/linen.jpg?v=12,1
+linen-shirt,,,,LS-M,899.00,1399.00,https://cdn.example.com/s/files/linen2.jpg?v=12,2
+linen-shirt,,,,LS-L,999.00,,,
+leather-belt,Leather Belt,<p>y</p>,Acme,LB-1,1499.00,,https://cdn.example.com/s/files/belt.png,1
+no-image-socks,Socks,<p>z</p>,Acme,SK-1,199.00,,,

@@ -1,0 +1,7 @@
+{"products": [
+ {"id": 1, "title": "Steel Bottle", "handle": "steel-bottle", "variants": [{"sku": "SB-1", "price": "599.00", "compare_at_price": "999.00"}, {"sku": "SB-2", "price": "649.00", "compare_at_price": null}],
+  "images": [{"src": "https://cdn.example.com/s/files/bottle.jpg?v=3"}, {"src": "https://cdn.example.com/s/files/bottle2.jpg"}]},
+ {"id": 2, "title": "Yoga Mat", "handle": "yoga-mat", "variants": [{"sku": "YM-1", "price": "1299.00", "compare_at_price": null}],
+  "images": [], "image": {"src": "https://cdn.example.com/s/files/mat.webp"}},
+ {"id": 3, "title": "Gift Card", "handle": "gift-card", "variants": [{"sku": "", "price": "0.00", "compare_at_price": ""}], "images": []}
+]}

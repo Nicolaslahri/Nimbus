@@ -45,6 +45,12 @@ import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
+try:  # After Effects: a failed import logs once and turns the AE features off; it never stops the daemon
+    import aftereffects  # noqa: E402
+    import ae  # noqa: E402  (After Effects skills; each module loads on its own)
+except Exception as _ae_err:  # noqa: BLE001
+    aftereffects = ae = None
+    print(f"After Effects features off: {type(_ae_err).__name__}: {_ae_err}", file=sys.stderr)
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
@@ -970,6 +976,15 @@ def premiere_front(w: dict | None) -> bool:
     return not BROWSERS.search(app) and premiere.is_premiere(app + " " + str(w.get("title", "")))
 
 
+def ae_front(w: dict | None) -> bool:
+    """Is this window After Effects itself (not a browser tab about it)?"""
+    if not w or aftereffects is None:
+        return False
+    app = str(w.get("app") or w.get("class") or "")
+    # window_is_ae reads the owning AfterFX.exe on Windows, so a Premiere project or a doc titled "After Effects ..." is not AE
+    return not BROWSERS.search(app) and aftereffects.window_is_ae(w)
+
+
 # Words that ask for a new tab or window; without them, web pages open in the tab the user is looking at.
 NEW_TAB_ASKED = re.compile(
     r"\b(?:new|another|separate|second|other|fresh|different|extra|additional|background)\s+(?:browser\s+)?(?:tab|window)\b"
@@ -1169,6 +1184,16 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     sk = editing.match(t)
     if sk and premiere_front(front if front is not None else media_window()):
         return sk[0].name.replace("_", " ").capitalize(), [{"do": "premiere_cmd", "name": sk[0].name, "slots": sk[1]}]
+    if ae is not None:  # AE phrases only when After Effects is in front (the hand-off phrase also from Premiere)
+        af = front if front is not None else media_window()
+        if ae_front(af):
+            am = ae.match(t)
+            if am:
+                return am[0].name.replace("_", " ").capitalize(), [{"do": "ae_cmd", "name": am[0].name, "slots": am[1]}]
+        elif premiere_front(af) and re.search(r"\b(?:after effects|ae)\b", low):  # only the hand-off phrase, only from Premiere
+            am = ae.match(t)
+            if am and am[0].name == "ae_pickup_premiere":
+                return "Send clip to After Effects", [{"do": "ae_cmd", "name": am[0].name, "slots": am[1]}]
     va = video_quick(t, premiere_front(front))
     if va and premiere_front(front) and va["op"] not in ("grade", "sequence_grade", "premiere_proxies", "premiere_sync", "install_tool"):
         va = None
@@ -2011,7 +2036,8 @@ def setup_state(cfg: dict, bridge_up: bool) -> dict:
     has_claude = bool(find_cli("claude"))
     others = [m for m in model_list(cfg) if m[0] not in {c[0] for c in CLAUDE_MODELS}]
     return {"ai": (has_claude and claude_signed_in()) or bool(others), "claude": has_claude,
-            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up, **premiere.state()}
+            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up, **premiere.state(),
+            **(aftereffects.state() if aftereffects else {})}
 
 
 def open_signin() -> str:
@@ -2975,7 +3001,8 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
-         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
+         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit",
+         "ae": "animation", "ae_find": "manage_search", "ae_cmd": "animation", "ae_skill": "animation"}
 
 
 def page_element_line(e: dict) -> str:
@@ -3002,6 +3029,7 @@ class Task:
         self.cv = threading.Condition()
         self.page: dict | None = None   # last page state from the extension
         self.premiere_seen = False      # Premiere's guide was sent this task
+        self.ae_seen = False            # After Effects' guide was sent this task
         self.queued_media = False
         self.video_seen = False         # the video tools' guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
@@ -3119,6 +3147,12 @@ class Task:
             return f"Look up Premiere: {a.get('query', '')}"
         if do in ("premiere_cmd", "premiere_skill"):
             return "Premiere: " + str(a.get("name", "")).replace("_", " ")
+        if do == "ae":
+            return "After Effects: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
+        if do == "ae_find":
+            return f"Look up After Effects: {a.get('query', '')}"
+        if do in ("ae_cmd", "ae_skill"):
+            return "After Effects: " + str(a.get("name", "")).replace("_", " ")
         if do == "edit_video":
             extra = {"trim": f" {a.get('start', '')}–{a.get('end', '')}", "cut": f" {a.get('start', '')}–{a.get('end', '')}",
                      "target": f" for {a.get('platform', '')}", "reframe": f" to {a.get('aspect', '')}",
@@ -3237,6 +3271,22 @@ class Task:
             except premiere.PremiereError as e:
                 return f"FAILED: {e}"
             return "ok: " + json.dumps(r, ensure_ascii=False, default=str)[:3000]
+        if do == "ae":
+            if aftereffects is None:
+                return "FAILED: After Effects support is not available"
+            fn, args = str(a.get("fn", "")), a.get("args")
+            try:
+                r = aftereffects.call(fn, args if isinstance(args, (dict, list)) else {},
+                                      timeout=900 if re.search(r"(?i)export|render|encode", fn) else 60,
+                                      stopped=lambda: self.stopped)
+            except aftereffects.AEError as e:
+                return f"FAILED: {e}"
+            return "ok: " + json.dumps(r, ensure_ascii=False, default=str)[:3000]
+        if do == "ae_find":
+            if ae is None:
+                return "FAILED: After Effects support is not available"
+            hits = [f"skill {k['name']}{json.dumps(k['args'])}: {k['does']}" for k in ae.find_tools(str(a.get("query", "")), 5)]
+            return "\n".join(hits) if hits else "no After Effects skill matches those words; try other words"
         if do == "premiere_find":
             q = str(a.get("query", ""))
             skills = [f"skill {k['name']}{json.dumps(k['args'])}: {k['does']}" for k in editing.find_tools(q, 5)]
@@ -3302,6 +3352,42 @@ class Task:
                 emit("say", said)
                 self.said = said
                 return "PREMIERE: " + said
+            if isinstance(r, dict):  # a tool's data for the model; it may carry what to say
+                said = str(r.get("say") or "")
+                if r.get("card"):
+                    emit("card", r["card"])
+                if said:
+                    emit("say", said)
+                    self.said = said
+                return "ok: " + json.dumps({k: v for k, v in r.items() if k not in ("card",)}, ensure_ascii=False, default=str)[:6000]
+            emit("say", str(r))
+            self.said = str(r)
+            return str(r)
+        if do in ("ae_cmd", "ae_skill"):
+            if ae is None:
+                return "AE: After Effects support is not available"
+
+            def go(approved=False):
+                ctx = ae.Context(progress=lambda t: emit("status", t), stopped=lambda: self.stopped,
+                                 approved=approved, text=self.text)
+                if do == "ae_cmd":
+                    cmd = next((c for c in ae.COMMANDS if c.name == a.get("name")), None)
+                    if not cmd:
+                        raise ae.SkillError(f"no instant command {a.get('name')!r}")
+                    return ae.run_command(cmd, dict(a.get("slots") or {}), ctx)
+                return ae.run_tool(str(a.get("name", "")), a.get("args") or {}, ctx)
+            try:
+                try:
+                    r = go()
+                except ae.NeedsApproval as q:
+                    if not self.confirm(q.summary + ("\n" + "\n".join(q.details[:8]) if q.details else "")):
+                        raise ae.SkillError("you said no") from q
+                    r = go(approved=True)
+            except (ae.SkillError, aftereffects.AEError) as e:
+                said = f"Couldn't do that in After Effects: {e}"
+                emit("say", said)
+                self.said = said
+                return "AE: " + said
             if isinstance(r, dict):  # a tool's data for the model; it may carry what to say
                 said = str(r.get("say") or "")
                 if r.get("card"):
@@ -4160,14 +4246,14 @@ class Task:
                 return
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 screen_gate.silent_clear(self.d)  # speed-live: a highlight belongs to the view it was drawn on; no visible step
-            if actions[0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
+            if actions[0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "ae_cmd"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
             if self.stopped:
                 emit("exit", {"ok": False, "error": self.why})
-            elif any(r.startswith(("PREMIERE: ", "VIDEO: ")) for r in res):  # its own answer; clicking around would not help
-                emit("exit", {"ok": False, "error": next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: "))).split(": ", 1)[1]})
+            elif any(r.startswith(("PREMIERE: ", "VIDEO: ", "AE: ")) for r in res):  # its own answer; clicking around would not help
+                emit("exit", {"ok": False, "error": next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: ", "AE: "))).split(": ", 1)[1]})
             elif any("FAILED" in r for r in res):
                 emit("status", "Asking Claude…")
                 self.n = 0
@@ -4295,6 +4381,9 @@ class Task:
                     note["premiere"] = premiere.context()  # once per task: the conversation keeps it
                     note["premiere"]["editing_skills"] = {"how": editing.GUIDE, "skills": editing.find_tools(text)}
                     self.premiere_seen = True
+                if ae is not None and not self.ae_seen and (ae_front(focused) or aftereffects.is_ae(text)):
+                    note["after_effects"] = {**aftereffects.state(), "how": ae.GUIDE, "skills": ae.find_tools(text)}
+                    self.ae_seen = True
                 web = self.page_note(windows)
                 if web:
                     note["browser"] = web
@@ -4732,6 +4821,27 @@ class Daemon:
                 was = up
             time.sleep(20)
 
+    def ae_setup(self) -> None:
+        """After Effects installed: put the Nimbus panel in it, then refresh the checklist when the panel answers or goes."""
+        if aftereffects is None or not aftereffects.app_path():
+            return
+        try:
+            r = aftereffects.install()
+        except Exception as e:  # noqa: BLE001
+            r = f"failed: {e}"
+        log_line(json.dumps({"ev": "ae_install", "data": r}))
+        if r == "installed" and aftereffects.ae_running():
+            emit("say", "After Effects is set up for Nimbus: restart After Effects once to use it.")
+        emit("setup", setup_state(self.cfg, self.bridge.up))
+        was = None
+        while True:
+            up = aftereffects.ping()
+            if up != was:
+                if was is not None:
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+                was = up
+            time.sleep(20)
+
     def warm(self, model: str) -> None:
         def go():
             b = make_brain(self.cfg, model, self.screen)
@@ -5009,6 +5119,7 @@ class Daemon:
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
         threading.Thread(target=self.premiere_setup, daemon=True).start()
+        threading.Thread(target=self.ae_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())

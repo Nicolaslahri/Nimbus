@@ -1,0 +1,17 @@
+Nimbus for After Effects
+
+The panel in this folder is adapted from AdobePremiereProMCP by Ayush Ojha
+https://github.com/ayushozha/AdobePremiereProMCP (commit 36574e4), MIT License,
+via the Nimbus for Premiere Pro panel. Its license is in LICENSE (and
+LICENSE-hetpatel-11.md for the file it builds on).
+
+Changes for Nimbus: the extension id and names (com.nimbus.aftereffects), host AEFT,
+the default port (9812), the optional bind address and port in ~/.nimbus/aftereffects.json,
+the token location (~/.nimbus/premiere-token, shared with Premiere), and a command path that
+calls aeDispatch in the bundled ExtendScript host instead of Premiere's command table.
+
+src/CSInterface.js is Adobe's CEP interface library and keeps Adobe's own
+header and terms.
+
+node_modules/ws is ws 8.21.2 (https://github.com/websockets/ws),
+MIT License, with its license in that folder.
