@@ -11,6 +11,7 @@ from camera.broker import CameraBroker
 from camera.fakes import FakeCapture, FakeClock
 from camera.features import FeatureContext, FeatureSpec, Result, camera_ledger
 from camera.ledger import Ledger
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 NOON = datetime.datetime(2026, 12, 19, 12, 0, 0).timestamp()

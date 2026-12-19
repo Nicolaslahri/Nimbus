@@ -12,6 +12,7 @@ from camera import features as feat
 from camera.fakes import FakeVision
 from camera.features import FeatureContext, doc_scan
 from camera.errors import CameraError
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 CARD = "4111 1111 1111 1111"      # the standard Visa test number (passes Luhn)

@@ -10,6 +10,7 @@ from camera import config, consent, enroll, vision
 from camera.errors import CameraError
 from camera.fakes import synthetic_frame
 from camera.vision import Endpoint, Vision
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 LOCAL = Endpoint("qwen3.8-27b", "http://192.168.0.62:8090/v1")

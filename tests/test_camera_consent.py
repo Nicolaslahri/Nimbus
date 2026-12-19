@@ -7,6 +7,7 @@ import unittest
 
 from camera import consent
 from camera.errors import CameraError
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 

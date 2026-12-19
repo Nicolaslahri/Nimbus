@@ -13,6 +13,7 @@ from camera import features as feat
 from camera.broker import CameraBroker
 from camera.fakes import FakeVision, synthetic_frame
 from camera.features import sketch_to_ui as s
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 VOID = {"meta", "input", "br", "img", "link", "hr"}

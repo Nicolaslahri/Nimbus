@@ -10,6 +10,7 @@ from camera import features as feat
 from camera.broker import CameraBroker
 from camera.fakes import FakeCapture, synthetic_frame
 from camera.features import lens_translate as lt
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 MENU = ["Croissant au beurre\t2,40 €", "Pain au chocolat\t2,60 €", "Jus d'orange pressé\t4,50 €"]

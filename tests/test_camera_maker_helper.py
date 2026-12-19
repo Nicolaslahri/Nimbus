@@ -8,6 +8,7 @@ from camera.fakes import FakeCapture, FakeVision
 from camera.features import maker_helper as mh
 from camera.maker_session import (ELECTRIC_NOTE, EMPTY, LAST, MOVED, STORE, THERMOMETER_NOTE, MakerSession, parse_steps,
                                   step_prompt)
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 STEPS = ["Chop the onions", "Heat the oil", "Add the sauce", "Simmer until the sauce coats a spoon", "Serve"]

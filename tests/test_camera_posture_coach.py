@@ -12,6 +12,7 @@ from camera import posture_math as pm
 from camera.errors import CameraError
 from camera.fakes import FakeVision
 from camera.features import FeatureContext, posture_coach as pc
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 ASPECT = 4 / 3

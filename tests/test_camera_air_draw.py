@@ -13,6 +13,7 @@ from camera import features as feat
 from camera.errors import CameraError
 from camera.fakes import FakeCapture, FakeClock
 from camera.features import air_draw as AD
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "nimbusd_draw_payloads.json")

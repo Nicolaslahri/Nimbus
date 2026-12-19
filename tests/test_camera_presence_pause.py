@@ -10,6 +10,7 @@ from camera import consent, kill
 from camera import features as feat
 from camera.errors import CameraError
 from camera.features import presence_pause as pp
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 FID = pp.FEATURE_ID

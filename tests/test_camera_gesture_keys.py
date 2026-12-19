@@ -14,6 +14,7 @@ from camera import gesture_logic as gl
 from camera.errors import CameraError
 from camera.fakes import FakeClock, FakeVision
 from camera.features import gesture_keys as gk
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
 
 PROMPT = gl.Prompt("c1", False)
