@@ -31,7 +31,7 @@ Rectangle {
     onVisibleChanged: if (visible) arrive.restart()
     NumberAnimation { id: arrive; target: card; property: "opacity"; from: 0; to: 1; duration: 160 }
 
-    readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
+    readonly property bool icons: card.ui.iconFont
 
     component Step: RowLayout {
         id: step

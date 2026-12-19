@@ -17,6 +17,8 @@ import QtQuick.Effects
 ShellRoot {
     id: root
 
+    // Whether the icon font is installed, asked once here (Qt.fontFamilies() builds the whole font list every call).
+    readonly property bool iconFont: Qt.fontFamilies().includes("Material Symbols Rounded")
     readonly property string home: Quickshell.env("HOME")
     readonly property string shellDir: Quickshell.shellDir
     readonly property string stateDir: home + "/.local/state/nimbus"
@@ -48,7 +50,13 @@ ShellRoot {
     property bool orbHovered: false
     property bool idleHidden: false
     readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || askConsent || orbHovered || dragGhost
-    onOrbActiveChanged: { if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
+    onOrbActiveChanged: { wake(); if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
+    // The orb breathes (a one-pixel swell) for a few seconds after something happens, then keeps still: while it
+    // animates the shell draws 60 frames a second, and a quiet bar should draw none.
+    property bool calm: false
+    function wake() { calm = false; calmTimer.restart() }
+    Timer { id: calmTimer; interval: 8000; running: true; onTriggered: root.calm = true }
+    onHearingChanged: wake()
     Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
     property real islandX: -1   // the island dragged to a spot (screen points); -1 = at dockPos
     property real islandY: -1
@@ -355,6 +363,7 @@ ShellRoot {
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
             steps.append({ cid: d.id, label: d.label, icon: d.icon, st: "running", detail: "" })
+            while (steps.count > 12) steps.remove(0)   // the tray shows the last four; a long run must not pile up rows
             const pts = d.points || []
             if (pts.length > 0) {
                 root.pointerLabel = d.label
@@ -852,7 +861,7 @@ ShellRoot {
             border.color: root.listening ? root.cyan : Qt.rgba(1, 1, 1, 0.18); border.width: 1
             scale: 1 + breathe.v
             QtObject { id: breathe; property real v: 0
-                SequentialAnimation on v { loops: Animation.Infinite; running: true
+                SequentialAnimation on v { loops: Animation.Infinite; running: co.visible && !root.calm && !root.idleHidden
                     NumberAnimation { from: 0; to: 0.025; duration: 1800; easing.type: Easing.InOutSine }
                     NumberAnimation { from: 0.025; to: 0; duration: 1800; easing.type: Easing.InOutSine } } }
             Image {
@@ -868,7 +877,7 @@ ShellRoot {
             visible: root.busy
             anchors.centerIn: parent
             width: co.size + 8; height: width
-            layer.enabled: true; layer.samples: 4
+            layer.enabled: root.busy; layer.samples: 4
             RotationAnimation on rotation { running: root.busy; loops: Animation.Infinite; from: 0; to: 360; duration: 1100 }
             ShapePath {
                 strokeWidth: 2.5; fillColor: "transparent"; capStyle: ShapePath.RoundCap
