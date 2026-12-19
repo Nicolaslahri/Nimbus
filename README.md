@@ -4,15 +4,22 @@
 
 ### Say it. It's done.
 
-**The desktop assistant that's fast enough to actually use.** Talk or type, and Nimbus clicks, types, opens apps,
+**The open-source AI desktop assistant that's fast enough to actually use.** Talk or type, and Nimbus clicks, types, opens apps,
 plays music and runs your PC for you, on Windows and Linux, with the AI plan you already pay for.
 
 [**⬇ Download for Windows**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe) ·
 [Linux install](#install) · [Why it's fast](#fast-really-fast)
 
-<img src="docs/img/ui/bar.png" alt="The Nimbus bar" width="620">
+<img src="docs/img/ui/bar.png" alt="The Nimbus bar: an AI voice assistant for Linux and Windows" width="620">
 
 </div>
+
+### See it work: 20 voice commands, one take, no cuts
+
+YouTube, chapters, Spotify, drawing on the screen, asking Claude Code about a build error, reminders and more, on
+Hyprland. The timer at the top shows how long each command really took.
+
+https://github.com/user-attachments/assets/ff138ba1-58b3-4f2c-913f-45611d84bf36
 
 ## Fast. Really fast.
 
