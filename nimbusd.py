@@ -500,9 +500,13 @@ def find_app_window(app: str, strict: bool = False) -> dict | None:
     aliases = {"terminal": ("kitty", "foot", "alacritty", "wezterm", "konsole", "gnometerminal", "ghostty", "xterm"),
                "browser": ("chrome", "chromium", "firefox", "brave", "zen"), "chrome": ("googlechrome", "chromium"),
                "files": ("nautilus", "thunar", "dolphin", "nemo"), "code": ("code", "vscodium", "cursor")}
-    if WIN:  # Windows' own names: Windows Terminal is "wt", File Explorer is "explorer"
+    if WIN:  # Windows' own names (win_windows) plus window classes that are program names here
         import win_windows
-        wants = win_windows.aliases_for(want)
+        extra = {"terminal": ("windowsterminal", "cmd", "powershell", "pwsh", "conhost", "wezterm", "alacritty"),
+                 "browser": ("chrome", "msedge", "firefox", "brave", "vivaldi", "opera"), "chrome": ("googlechrome",),
+                 "edge": ("msedge",), "files": ("explorer",), "explorer": ("explorer",), "code": ("code", "cursor"),
+                 "calculator": ("calculator", "calc"), "notepad": ("notepad",)}
+        wants = tuple(dict.fromkeys(win_windows.aliases_for(want) + extra.get(want, ())))
     else:
         wants = (want,) + aliases.get(want, ())
     best = None
