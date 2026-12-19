@@ -1163,9 +1163,23 @@ def clipboard() -> str:
         return sh("wl-paste", "-n")
     if have("xclip"):
         return sh("xclip", "-selection", "clipboard", "-o")
-    if WIN:
-        return sh("powershell", "-NoProfile", "-Command", "Get-Clipboard")
     return ""
+
+
+def clipboard_card() -> tuple[str, str]:
+    """(say, card text): the copied text, or the names of copied files when that is what the clipboard holds."""
+    c = clipboard()
+    if c:
+        return c[:200], c[:400]
+    try:
+        import win_files
+        files = win_files.clipboard_files()
+    except Exception:  # noqa: BLE001
+        files = []
+    if files:
+        names = ", ".join(os.path.basename(f) for f in files[:5]) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
+        return f"{len(files)} file{'s' * (len(files) != 1)} copied: {names}", "\n".join(files[:8])
+    return "The clipboard is empty", "Empty"
 
 
 def open_path(path: str) -> None:
@@ -1202,11 +1216,75 @@ def find_file(name: str) -> dict:
         hits = [h for h in sh("locate", "-i", "-l", "8", name, timeout=8).splitlines() if h.startswith(HOME)]
     if not hits:
         raise RuntimeError(f"no file called {name}")
-    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), "/." in p, len(p)))
+    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), "/." in p or "\\." in p, len(p)))
     open_path(hits[0])
     return {"say": f"Opened {os.path.basename(hits[0])}",
             "card": {"type": "info", "icon": "description", "title": os.path.basename(hits[0]),
                      "text": hits[0].replace(HOME, "~")}}
+
+
+def _download_dir() -> str:
+    if WIN:
+        import winsys
+        return winsys.known_folder("downloads")
+    return os.path.join(HOME, "Downloads")
+
+
+def _newest_download() -> str:
+    d = _download_dir()
+    files = [os.path.join(d, x) for x in os.listdir(d) if not x.startswith(".") and not x.endswith((".part", ".crdownload"))]
+    if not files:
+        raise RuntimeError("Downloads is empty")
+    return max(files, key=os.path.getmtime)
+
+
+def _search_files(name: str) -> list[str]:
+    name = name.strip().strip('"')
+    if WIN:
+        import winsys
+        hits = winsys.search_files(name)
+    elif have("fd"):
+        hits = sh("fd", "-i", "--max-results", "8", "-t", "f", name, HOME, timeout=8).splitlines()
+    else:
+        hits = [h for h in sh("locate", "-i", "-l", "8", name, timeout=8).splitlines() if h.startswith(HOME)] if have("locate") else []
+    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), len(p)))
+    return hits
+
+
+def reveal_file(name: str = "") -> dict:
+    """Show a file (the newest download when no name) selected in its folder."""
+    import win_files
+    if name:
+        hits = _search_files(name)
+        if not hits:
+            raise RuntimeError(f"no file called {name}")
+        f = hits[0]
+    else:
+        f = _newest_download()
+    win_files.reveal(f)
+    return {"say": f"Showing {os.path.basename(f)}", "card": {"type": "info", "icon": "folder_open",
+                                                             "title": os.path.basename(f), "text": "Shown in its folder"}}
+
+
+def recent_card(open_first: bool = False) -> dict:
+    import win_files
+    items = win_files.recent_files(8)
+    if not items:
+        raise RuntimeError("no recent files")
+    if open_first:
+        open_path(items[0]["open"])
+        return {"say": f"Opened {items[0]['name']}", "card": {"type": "info", "icon": "history",
+                                                              "title": items[0]["name"], "text": "Opened"}}
+    names = [i["name"] for i in items]
+    return {"say": "; ".join(names[:3]), "card": {"type": "notes", "items": names}}
+
+
+def trash_last_download() -> dict:
+    import win_files
+    f = _newest_download()
+    win_files.trash(f)
+    return {"say": f"Moved {os.path.basename(f)} to the trash", "card": {"type": "info", "icon": "delete",
+            "title": os.path.basename(f), "text": "In the trash: you can restore it"}}
 
 
 def _win_window_cmd(what: str, target: str, ws: str) -> str:
@@ -1607,6 +1685,21 @@ def _lastdl(m):
     return {"do": "last_download"}
 
 
+@rule(r"^(?:show|reveal)\s+(?:me\s+)?(?:(?:my\s+|the\s+)?(?:last|latest|newest|most recent)\s+(?:download|downloaded file)|(.+?))\s+in\s+(?:its\s+|the\s+)?(?:folder|explorer|file manager|files)$")
+def _reveal(m):
+    return {"do": "reveal", "name": (m.group(1) or "").strip()}
+
+
+@rule(r"^(?:show|list|open)\s+(?:me\s+)?(?:my\s+)?(most recent|latest|last|recent(?:ly used)?)\s+(?:files?|documents?)$|^what did i (?:just\s+)?open(?: recently)?\??$")
+def _recent(m):
+    return {"do": "recent", "first": bool(m.group(1) and m.group(1).lower() in ("most recent", "latest", "last"))}
+
+
+@rule(r"^(?:move|send|put)\s+(?:my\s+|the\s+)?(?:last|latest|newest|most recent)\s+(?:download|downloaded file)\s+(?:to|in|into)\s+(?:the\s+)?(?:trash|recycle bin|bin)$")
+def _trashdl(m):
+    return {"do": "trash_download"}
+
+
 @rule(r"^(?:find|open|search for|locate)\s+(?:the\s+|my\s+)?(?:file|document|pdf)\s+(?:called\s+|named\s+)?(.+)$")
 def _find(m):
     return {"do": "find_file", "name": m.group(1)}
@@ -1658,7 +1751,8 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
-          "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
+          "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file", "reveal": "Show file", "recent": "Recent files",
+          "trash_download": "Trash",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email"}
@@ -1761,13 +1855,18 @@ def run(a: dict, emit) -> str:
         r = {"say": "; ".join(items[:3]) if items else "No notes yet",
              "card": {"type": "notes", "items": items}}
     elif do == "clipboard":
-        c = clipboard()
-        r = {"say": c[:200] or "The clipboard is empty",
-             "card": {"type": "info", "icon": "content_paste", "title": "Clipboard", "text": c[:400] or "Empty"}}
+        say, text = clipboard_card()
+        r = {"say": say, "card": {"type": "info", "icon": "content_paste", "title": "Clipboard", "text": text}}
     elif do == "last_download":
         r = last_download()
     elif do == "find_file":
         r = find_file(a["name"])
+    elif do == "reveal":
+        r = reveal_file(a.get("name", ""))
+    elif do == "recent":
+        r = recent_card(bool(a.get("first")))
+    elif do == "trash_download":
+        r = trash_last_download()
     elif do == "remember":
         saved = memory.remember(a["text"])
         r = {"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
