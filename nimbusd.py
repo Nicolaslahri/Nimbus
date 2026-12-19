@@ -47,6 +47,8 @@ import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
+import nimbus_onboarding as onboarding  # noqa: E402  (setup detection and first-run state)
+from nimbus_onboarding import detect as _ob_detect  # noqa: E402
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
@@ -93,6 +95,11 @@ def emit(ev: str, data) -> None:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    if ev in onboarding.REFRESH_ON or ev == "first_win":  # a setup change or a first win updates onboarding
+        try:
+            onboarding.on_event(ev, data)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _key_path(path: str) -> str:
@@ -1965,9 +1972,9 @@ def find_cli(tool: str) -> str | None:
 
 
 def claude_signed_in() -> bool:
-    """Claude Code keeps its login in ~/.claude/.credentials.json (an API key in the environment also works)."""
-    return bool(os.environ.get("ANTHROPIC_API_KEY")) or \
-        os.path.isfile(os.path.join(os.path.expanduser("~"), ".claude", ".credentials.json"))
+    """Claude Code keeps its login in ~/.claude/.credentials.json; the file must hold a login that is still good, not just
+    exist (an API key in the environment also works)."""
+    return bool(os.environ.get("ANTHROPIC_API_KEY")) or _ob_detect.claude_login()["valid"]
 
 
 def setup_state(cfg: dict, bridge_up: bool) -> dict:
@@ -4621,7 +4628,18 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
 
 # ================================================================ the daemon
 
+def _onboarding_snapshot() -> dict | None:
+    try:
+        return onboarding.snapshot()
+    except Exception:  # noqa: BLE001
+        log_error("onboarding snapshot")
+        return None
+
+
 class Daemon:
+    def emit(self, ev: str, data) -> None:  # the onboarding package's cmd_*.py modules emit through the daemon
+        emit(ev, data)
+
     def __init__(self) -> None:
         self.cfg = load_config()
         self.jobs = media_jobs.Jobs(emit, self.review_grade)
@@ -4643,6 +4661,10 @@ class Daemon:
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
+        onboarding.register(self, {
+            "config_dir": os.path.dirname(CONFIG), "log": log_line, "log_path": LOG, "signin": open_signin,
+            "api_keys": lambda: [k["name"] for k in api_keys(self.cfg) if k["has"]],
+            "servers": lambda: len(self.cfg.get("servers", [])) + len(self.cfg.get("providers", []))})
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -4942,7 +4964,8 @@ class Daemon:
         quick.TIMERS.emit = emit
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
-                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg),
+                               "onboarding": _onboarding_snapshot()})
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
@@ -5048,7 +5071,10 @@ class Daemon:
                 threading.Thread(target=go, daemon=True).start()
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
-                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg),
+                               "onboarding": _onboarding_snapshot()})
+            elif onboarding.handles(cmd):  # setup detection and the onboarding parts' commands
+                onboarding.dispatch(self, o)
             elif cmd == "quit":
                 break
         if self.task:

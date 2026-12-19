@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "tips": [
+    {
+      "id": "browser_extension",
+      "title": "Let Nimbus use your browser",
+      "body": "Pair the Chrome extension and Nimbus can read and click in your tabs when you ask.",
+      "icon": "extension",
+      "trigger": "browser_words",
+      "requires": "pair_code",
+      "action": { "label": "Connect browser", "cmd": "pair_code", "payload": {} },
+      "minDay": 1,
+      "strip": true
+    },
+    {
+      "id": "premiere_panel",
+      "title": "Edit Premiere by voice",
+      "body": "Install the Nimbus panel and ask for cuts, grades and exports while you work.",
+      "icon": "movie",
+      "trigger": "premiere_focus",
+      "requires": "premiere_status",
+      "action": { "label": "Set up the panel", "cmd": "premiere_status", "payload": {} },
+      "minDay": 1,
+      "strip": true
+    },
+    {
+      "id": "scheduler",
+      "title": "Run this on a schedule",
+      "body": "Nimbus can run this every day or week without being asked.",
+      "icon": "schedule",
+      "trigger": "repeat_task",
+      "requires": "schedule_list",
+      "action": { "label": "Schedule it", "cmd": "schedule_list", "payload": {} },
+      "minDay": 2,
+      "strip": false
+    },
+    {
+      "id": "wallet",
+      "title": "Fill payment forms safely",
+      "body": "Nimbus can fill this checkout from your wallet and always asks before it pays.",
+      "icon": "lock",
+      "trigger": "payment_page",
+      "requires": "wallet_status",
+      "action": { "label": "Open wallet", "cmd": "wallet_status", "payload": {} },
+      "minDay": 2,
+      "strip": false
+    },
+    {
+      "id": "camera",
+      "title": "Show Nimbus what you mean",
+      "body": "Point your camera at it and ask, and Nimbus looks only when you say so.",
+      "icon": "visibility",
+      "trigger": "camera_ask",
+      "requires": "camera",
+      "action": { "label": "Try the camera", "cmd": "camera", "payload": { "op": "status" } },
+      "minDay": 2,
+      "strip": true
+    },
+    {
+      "id": "talkback",
+      "title": "Hear the answers",
+      "body": "Turn on spoken replies and Nimbus will read short answers out loud.",
+      "icon": "volume_up",
+      "trigger": "after_win",
+      "requires": "tts_set",
+      "action": { "label": "Pick a voice", "cmd": "tts_voices", "payload": {} },
+      "minDay": 2,
+      "strip": true
+    },
+    {
+      "id": "wake_word",
+      "title": "Talk without pressing a key",
+      "body": "Turn on the wake word and just say Nimbus when you need it.",
+      "icon": "hearing",
+      "trigger": "third_win",
+      "requires": "wake_word",
+      "action": { "label": "Turn on wake word", "cmd": "wake_word", "payload": { "on": true } },
+      "minDay": 2,
+      "strip": true
+    },
+    {
+      "id": "saved_prompts",
+      "title": "Save what you repeat",
+      "body": "Give a long request a short name and run it any time with one phrase.",
+      "icon": "bolt",
+      "trigger": "repeat_prompt",
+      "requires": "prompts",
+      "action": { "label": "See saved prompts", "cmd": "prompts", "payload": { "op": "list" } },
+      "minDay": 2,
+      "strip": true
+    }
+  ]
+}

@@ -1,0 +1,602 @@
+{
+ "_note": "Fixtures for StepHotkey. ui.<scenario> = {osName, live, props?}: props are set on the step after it loads (combo, hasNew, decision, checking). daemon.* are real outputs of cmd_hotkey with a temp HOME (see tests/test_onboarding_hotkey.py).",
+ "ui": {
+  "windows_default_ok": {
+   "osName": "windows",
+   "live": {
+    "hypr_binds": {
+     "os": "windows",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Ctrl+Space",
+       "default": "Ctrl+Space"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Ctrl+Alt+Space",
+       "default": "Ctrl+Alt+Space"
+      }
+     ],
+     "kind": "windows",
+     "diff": "",
+     "path": "",
+     "lines": [],
+     "block": "",
+     "changed": false
+    },
+    "hotkey_result": {
+     "combo": "Ctrl+Alt+Space",
+     "ok": true,
+     "note": "This is your current shortcut."
+    }
+   }
+  },
+  "windows_checking": {
+   "osName": "windows",
+   "live": {
+    "hypr_binds": {
+     "os": "windows",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Ctrl+Space",
+       "default": "Ctrl+Space"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Ctrl+Alt+Space",
+       "default": "Ctrl+Alt+Space"
+      }
+     ],
+     "kind": "windows",
+     "diff": "",
+     "path": "",
+     "lines": [],
+     "block": "",
+     "changed": false
+    }
+   },
+   "props": {
+    "combo": "Ctrl+Alt+K",
+    "hasNew": true,
+    "checking": true
+   }
+  },
+  "windows_conflict_reserved": {
+   "osName": "windows",
+   "live": {
+    "hypr_binds": {
+     "os": "windows",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Ctrl+Space",
+       "default": "Ctrl+Space"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Ctrl+Alt+Space",
+       "default": "Ctrl+Alt+Space"
+      }
+     ],
+     "kind": "windows",
+     "diff": "",
+     "path": "",
+     "lines": [],
+     "block": "",
+     "changed": false
+    },
+    "hotkey_result": {
+     "combo": "Super+L",
+     "ok": false,
+     "conflict_with": "Windows",
+     "code": "hotkey_conflict",
+     "detail": "Super+L locks the PC.",
+     "alternative": "Ctrl+Alt+J"
+    }
+   },
+   "props": {
+    "combo": "Super+L",
+    "hasNew": true
+   }
+  },
+  "windows_conflict_taken": {
+   "osName": "windows",
+   "live": {
+    "hypr_binds": {
+     "os": "windows",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Ctrl+Space",
+       "default": "Ctrl+Space"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Ctrl+Space",
+       "default": "Ctrl+Alt+Space"
+      }
+     ],
+     "kind": "windows",
+     "diff": "",
+     "path": "",
+     "lines": [],
+     "block": "",
+     "changed": false
+    },
+    "hotkey_result": {
+     "combo": "Ctrl+Space",
+     "ok": false,
+     "conflict_with": "Windows",
+     "code": "hotkey_conflict",
+     "detail": "Ctrl+Space is already taken by another program.",
+     "alternative": "Ctrl+Alt+Space"
+    }
+   }
+  },
+  "windows_register_failed": {
+   "osName": "windows",
+   "live": {
+    "hypr_binds": {
+     "os": "windows",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Ctrl+Space",
+       "default": "Ctrl+Space"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Ctrl+Alt+Space",
+       "default": "Ctrl+Alt+Space"
+      }
+     ],
+     "kind": "windows",
+     "diff": "",
+     "path": "",
+     "lines": [],
+     "block": "",
+     "changed": false
+    },
+    "hotkey_result": {
+     "combo": "Ctrl+Alt+K",
+     "ok": false,
+     "code": "hotkey_register_failed",
+     "detail": "Windows refused this shortcut.",
+     "alternative": "Ctrl+Shift+Space"
+    }
+   },
+   "props": {
+    "combo": "Ctrl+Alt+K",
+    "hasNew": true
+   }
+  },
+  "windows_new_ok": {
+   "osName": "windows",
+   "live": {
+    "hypr_binds": {
+     "os": "windows",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Ctrl+Space",
+       "default": "Ctrl+Space"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Ctrl+Alt+Space",
+       "default": "Ctrl+Alt+Space"
+      }
+     ],
+     "kind": "windows",
+     "diff": "",
+     "path": "",
+     "lines": [],
+     "block": "",
+     "changed": false
+    },
+    "hotkey_result": {
+     "combo": "Ctrl+Alt+J",
+     "ok": true
+    }
+   },
+   "props": {
+    "combo": "Ctrl+Alt+J",
+    "hasNew": true
+   }
+  },
+  "linux_hyprland_diff": {
+   "osName": "linux",
+   "live": {
+    "hypr_binds": {
+     "os": "linux",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Super+Alt+X",
+       "default": "Super+Alt+X"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Super+Alt+Z",
+       "default": "Super+Alt+Z"
+      }
+     ],
+     "kind": "hyprland",
+     "diff": "--- ~/.config/hypr/hyprland.conf\n+++ ~/.config/hypr/hyprland.conf (after)\n@@ -4 +4,7 @@\n bind = SUPER, Return, exec, kitty\n+\n+# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\n+bind = SUPER ALT, x, global, nimbus:toggle\n+bind = CTRL ALT, j, global, nimbus:talk\n+bindn = , Escape, global, nimbus:esc\n+# <<< nimbus hotkeys\n",
+     "path": "~/.config/hypr/hyprland.conf",
+     "short_path": "~/.config/hypr/hyprland.conf",
+     "lines": [
+      "bind = SUPER ALT, x, global, nimbus:toggle",
+      "bind = CTRL ALT, j, global, nimbus:talk",
+      "bindn = , Escape, global, nimbus:esc"
+     ],
+     "block": "# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\nbind = SUPER ALT, x, global, nimbus:toggle\nbind = CTRL ALT, j, global, nimbus:talk\nbindn = , Escape, global, nimbus:esc\n# <<< nimbus hotkeys\n",
+     "changed": true,
+     "lua": false
+    },
+    "hotkey_result": {
+     "combo": "Ctrl+Alt+J",
+     "ok": true
+    }
+   },
+   "props": {
+    "combo": "Ctrl+Alt+J",
+    "hasNew": true
+   }
+  },
+  "linux_hyprland_default": {
+   "osName": "linux",
+   "live": {
+    "hypr_binds": {
+     "os": "linux",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Super+Alt+X",
+       "default": "Super+Alt+X"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Super+Alt+Z",
+       "default": "Super+Alt+Z"
+      }
+     ],
+     "kind": "hyprland",
+     "diff": "--- ~/.config/hypr/hyprland.conf\n+++ ~/.config/hypr/hyprland.conf (after)\n@@ -4 +4,7 @@\n bind = SUPER, Return, exec, kitty\n+\n+# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\n+bind = SUPER ALT, x, global, nimbus:toggle\n+bind = SUPER ALT, z, global, nimbus:talk\n+bindn = , Escape, global, nimbus:esc\n+# <<< nimbus hotkeys\n",
+     "path": "~/.config/hypr/hyprland.conf",
+     "short_path": "~/.config/hypr/hyprland.conf",
+     "lines": [
+      "bind = SUPER ALT, x, global, nimbus:toggle",
+      "bind = SUPER ALT, z, global, nimbus:talk",
+      "bindn = , Escape, global, nimbus:esc"
+     ],
+     "block": "# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\nbind = SUPER ALT, x, global, nimbus:toggle\nbind = SUPER ALT, z, global, nimbus:talk\nbindn = , Escape, global, nimbus:esc\n# <<< nimbus hotkeys\n",
+     "changed": true,
+     "lua": false
+    },
+    "hotkey_result": {
+     "combo": "Super+Alt+Z",
+     "ok": true
+    }
+   }
+  },
+  "linux_hyprland_conflict": {
+   "osName": "linux",
+   "live": {
+    "hypr_binds": {
+     "os": "linux",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Super+Alt+X",
+       "default": "Super+Alt+X"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Super+Alt+Z",
+       "default": "Super+Alt+Z"
+      }
+     ],
+     "kind": "hyprland",
+     "diff": "--- ~/.config/hypr/hyprland.conf\n+++ ~/.config/hypr/hyprland.conf (after)\n@@ -4 +4,7 @@\n bind = SUPER, Return, exec, kitty\n+\n+# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\n+bind = SUPER ALT, x, global, nimbus:toggle\n+bind = CTRL ALT, j, global, nimbus:talk\n+bindn = , Escape, global, nimbus:esc\n+# <<< nimbus hotkeys\n",
+     "path": "~/.config/hypr/hyprland.conf",
+     "short_path": "~/.config/hypr/hyprland.conf",
+     "lines": [
+      "bind = SUPER ALT, x, global, nimbus:toggle",
+      "bind = CTRL ALT, j, global, nimbus:talk",
+      "bindn = , Escape, global, nimbus:esc"
+     ],
+     "block": "# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\nbind = SUPER ALT, x, global, nimbus:toggle\nbind = CTRL ALT, j, global, nimbus:talk\nbindn = , Escape, global, nimbus:esc\n# <<< nimbus hotkeys\n",
+     "changed": true,
+     "lua": false
+    },
+    "hotkey_result": {
+     "combo": "Ctrl+Alt+J",
+     "ok": false,
+     "conflict_with": "Hyprland",
+     "code": "hotkey_conflict",
+     "detail": "Ctrl+Alt+J is already bound in Hyprland (exec).",
+     "alternative": "Super+Alt+Space"
+    }
+   },
+   "props": {
+    "combo": "Ctrl+Alt+J",
+    "hasNew": true
+   }
+  },
+  "linux_hyprland_added": {
+   "osName": "linux",
+   "live": {
+    "hypr_binds": {
+     "os": "linux",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Super+Alt+X",
+       "default": "Super+Alt+X"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Super+Alt+Z",
+       "default": "Super+Alt+Z"
+      }
+     ],
+     "kind": "hyprland",
+     "diff": "",
+     "path": "~/.config/hypr/hyprland.conf",
+     "short_path": "~/.config/hypr/hyprland.conf",
+     "lines": [
+      "bind = SUPER ALT, x, global, nimbus:toggle",
+      "bind = CTRL ALT, j, global, nimbus:talk",
+      "bindn = , Escape, global, nimbus:esc"
+     ],
+     "block": "# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\nbind = SUPER ALT, x, global, nimbus:toggle\nbind = CTRL ALT, j, global, nimbus:talk\nbindn = , Escape, global, nimbus:esc\n# <<< nimbus hotkeys\n",
+     "changed": false,
+     "lua": false,
+     "applied": {
+      "ok": true,
+      "changed": true,
+      "path": "~/.config/hypr/hyprland.conf",
+      "backup": "~/.config/hypr/hyprland.conf.nimbus-backup-20261220-101500"
+     }
+    },
+    "hotkey_result": {
+     "combo": "Ctrl+Alt+J",
+     "ok": true
+    }
+   },
+   "props": {
+    "combo": "Ctrl+Alt+J",
+    "hasNew": true,
+    "decision": "added"
+   }
+  },
+  "linux_hyprland_declined": {
+   "osName": "linux",
+   "live": {
+    "hypr_binds": {
+     "os": "linux",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Super+Alt+X",
+       "default": "Super+Alt+X"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Super+Alt+Z",
+       "default": "Super+Alt+Z"
+      }
+     ],
+     "kind": "hyprland",
+     "diff": "--- ~/.config/hypr/hyprland.conf\n+++ ~/.config/hypr/hyprland.conf (after)\n@@ -4 +4,7 @@\n bind = SUPER, Return, exec, kitty\n+\n+# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\n+bind = SUPER ALT, x, global, nimbus:toggle\n+bind = CTRL ALT, j, global, nimbus:talk\n+bindn = , Escape, global, nimbus:esc\n+# <<< nimbus hotkeys\n",
+     "path": "~/.config/hypr/hyprland.conf",
+     "short_path": "~/.config/hypr/hyprland.conf",
+     "lines": [
+      "bind = SUPER ALT, x, global, nimbus:toggle",
+      "bind = CTRL ALT, j, global, nimbus:talk",
+      "bindn = , Escape, global, nimbus:esc"
+     ],
+     "block": "# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\nbind = SUPER ALT, x, global, nimbus:toggle\nbind = CTRL ALT, j, global, nimbus:talk\nbindn = , Escape, global, nimbus:esc\n# <<< nimbus hotkeys\n",
+     "changed": true,
+     "lua": false
+    },
+    "hotkey_result": {
+     "combo": "Ctrl+Alt+J",
+     "ok": true
+    }
+   },
+   "props": {
+    "combo": "Ctrl+Alt+J",
+    "hasNew": true,
+    "decision": "declined"
+   }
+  },
+  "linux_manual_copy": {
+   "osName": "linux",
+   "live": {
+    "hypr_binds": {
+     "os": "linux",
+     "action": "talk",
+     "actions": [
+      {
+       "id": "toggle",
+       "label": "Open the bar",
+       "chord": "Super+Alt+X",
+       "default": "Super+Alt+X"
+      },
+      {
+       "id": "talk",
+       "label": "Push to talk",
+       "chord": "Super+Alt+Z",
+       "default": "Super+Alt+Z"
+      }
+     ],
+     "kind": "manual",
+     "diff": "",
+     "path": "",
+     "lines": [
+      "Super+Alt+X  ->  qs -p ~/nimbus/shell ipc call nimbus hotkey toggle",
+      "Super+Alt+Z  ->  qs -p ~/nimbus/shell ipc call nimbus hotkey talk"
+     ],
+     "block": "",
+     "changed": false
+    },
+    "hotkey_result": {
+     "combo": "Super+Alt+Z",
+     "ok": true,
+     "unknown": true,
+     "note": "Nimbus cannot check this desktop's shortcuts, so it could not tell if the keys are free."
+    }
+   }
+  }
+ },
+ "daemon": {
+  "hypr_binds_hyprland": {
+   "os": "linux",
+   "action": "talk",
+   "actions": [
+    {
+     "id": "toggle",
+     "label": "Open the bar",
+     "chord": "Super+Alt+X",
+     "default": "Super+Alt+X"
+    },
+    {
+     "id": "talk",
+     "label": "Push to talk",
+     "chord": "Super+Alt+Z",
+     "default": "Super+Alt+Z"
+    }
+   ],
+   "kind": "hyprland",
+   "diff": "--- ~/.config/hypr/hyprland.conf\n+++ ~/.config/hypr/hyprland.conf (after)\n@@ -4 +4,7 @@\n bind = SUPER, Return, exec, kitty\n+\n+# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\n+bind = SUPER ALT, x, global, nimbus:toggle\n+bind = SUPER ALT, z, global, nimbus:talk\n+bindn = , Escape, global, nimbus:esc\n+# <<< nimbus hotkeys\n",
+   "path": "~/.config/hypr/hyprland.conf",
+   "short_path": "~/.config/hypr/hyprland.conf",
+   "lines": [
+    "bind = SUPER ALT, x, global, nimbus:toggle",
+    "bind = SUPER ALT, z, global, nimbus:talk",
+    "bindn = , Escape, global, nimbus:esc"
+   ],
+   "block": "# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\nbind = SUPER ALT, x, global, nimbus:toggle\nbind = SUPER ALT, z, global, nimbus:talk\nbindn = , Escape, global, nimbus:esc\n# <<< nimbus hotkeys\n",
+   "changed": true,
+   "lua": false
+  },
+  "hypr_binds_hyprland_new_combo": {
+   "os": "linux",
+   "action": "talk",
+   "actions": [
+    {
+     "id": "toggle",
+     "label": "Open the bar",
+     "chord": "Super+Alt+X",
+     "default": "Super+Alt+X"
+    },
+    {
+     "id": "talk",
+     "label": "Push to talk",
+     "chord": "Super+Alt+Z",
+     "default": "Super+Alt+Z"
+    }
+   ],
+   "kind": "hyprland",
+   "diff": "--- ~/.config/hypr/hyprland.conf\n+++ ~/.config/hypr/hyprland.conf (after)\n@@ -4 +4,7 @@\n bind = SUPER, Return, exec, kitty\n+\n+# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\n+bind = SUPER ALT, x, global, nimbus:toggle\n+bind = CTRL ALT, j, global, nimbus:talk\n+bindn = , Escape, global, nimbus:esc\n+# <<< nimbus hotkeys\n",
+   "path": "~/.config/hypr/hyprland.conf",
+   "short_path": "~/.config/hypr/hyprland.conf",
+   "lines": [
+    "bind = SUPER ALT, x, global, nimbus:toggle",
+    "bind = CTRL ALT, j, global, nimbus:talk",
+    "bindn = , Escape, global, nimbus:esc"
+   ],
+   "block": "# >>> nimbus hotkeys (managed by Nimbus: change them in its Hotkeys page)\nbind = SUPER ALT, x, global, nimbus:toggle\nbind = CTRL ALT, j, global, nimbus:talk\nbindn = , Escape, global, nimbus:esc\n# <<< nimbus hotkeys\n",
+   "changed": true,
+   "lua": false
+  },
+  "hypr_binds_manual": {
+   "os": "linux",
+   "action": "talk",
+   "actions": [
+    {
+     "id": "toggle",
+     "label": "Open the bar",
+     "chord": "Super+Alt+X",
+     "default": "Super+Alt+X"
+    },
+    {
+     "id": "talk",
+     "label": "Push to talk",
+     "chord": "Super+Alt+Z",
+     "default": "Super+Alt+Z"
+    }
+   ],
+   "kind": "manual",
+   "diff": "",
+   "path": "",
+   "lines": [
+    "Super+Alt+X  ->  qs -p ~/nimbus/shell ipc call nimbus hotkey toggle",
+    "Super+Alt+Z  ->  qs -p ~/nimbus/shell ipc call nimbus hotkey talk"
+   ],
+   "block": "",
+   "changed": false
+  },
+  "hypr_binds_windows": {
+   "os": "windows",
+   "action": "talk",
+   "actions": [
+    {
+     "id": "toggle",
+     "label": "Open the bar",
+     "chord": "Ctrl+Space",
+     "default": "Ctrl+Space"
+    },
+    {
+     "id": "talk",
+     "label": "Push to talk",
+     "chord": "Ctrl+Alt+Space",
+     "default": "Ctrl+Alt+Space"
+    }
+   ],
+   "kind": "windows",
+   "diff": "",
+   "path": "",
+   "lines": [],
+   "block": "",
+   "changed": false
+  }
+ }
+}

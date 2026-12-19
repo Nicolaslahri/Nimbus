@@ -17,10 +17,16 @@
 .PARAMETER Launch     Start Nimbus when done (the one-click installers pass this).
 .PARAMETER DryRun     Print what would be done and change nothing.
 .PARAMETER NoPause    On failure, exit at once instead of waiting for Enter (the setup shows its own message).
+.PARAMETER OpenClaudeSignin
+                      Open Claude Code in its own window to sign in, when it was just installed. Off by default: the
+                      first-run wizard inside Nimbus now handles sign-in. Only for scripted installs that want the old window.
+.NOTES
+  First run: this script writes %LOCALAPPDATA%\nimbus\first-run.json and starts the bar with --first-run, so the setup
+  wizard opens by itself. Everything it prints is also in %LOCALAPPDATA%\nimbus\install.log.
 #>
 [CmdletBinding()]
 param([switch]$NoVoice, [switch]$Cuda, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
-      [switch]$Elevated, [switch]$DryRun, [switch]$NoPause)
+      [switch]$Elevated, [switch]$DryRun, [switch]$NoPause, [switch]$OpenClaudeSignin)
 # Switches can also come from the environment (the setup passes none): NIMBUS_NO_VOICE, NIMBUS_NO_CLAUDE, NIMBUS_NO_LAUNCH.
 if ($env:NIMBUS_NO_VOICE) { $NoVoice = $true }
 if ($env:NIMBUS_NO_CLAUDE) { $NoClaude = $true }
@@ -41,8 +47,9 @@ $Log = Join-Path $Data 'install.log'
 try { Start-Transcript -Path $Log -Force | Out-Null } catch { }
 trap {
     Write-Host ''
-    Write-Host "!!  Setting up Nimbus failed: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "    The full log is in $Log" -ForegroundColor Red
+    Write-Host "!!  Nimbus could not finish installing: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "    Everything this run printed is saved in $Log" -ForegroundColor Red
+    Write-Host '    Run the setup again; if it fails again, open an issue on GitHub and attach that file.' -ForegroundColor Red
     try { Stop-Transcript | Out-Null } catch { }
     if (-not $NoPause -and -not $env:CI) { Read-Host 'Press Enter to close' | Out-Null }
     exit 1
@@ -203,41 +210,49 @@ if (-not $NoClaude -and -not (Get-Command claude -ErrorAction SilentlyContinue) 
     Do-It 'install Claude Code' {
         try {
             Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
-            $ClaudeNew = $true
+            $script:ClaudeNew = $true   # script scope: the block runs in a child scope
         } catch { Warn "Claude Code did not install ($($_.Exception.Message)). Install it from https://claude.com/claude-code" }
     }
 }
 $env:Path = (Join-Path $HOME '.local\bin') + ';' + $env:Path
-if ($ClaudeNew -and -not $DryRun) {
-    # Signing in is the one step only the user can do: open Claude Code in its own window for it.
+if ($ClaudeNew -and $OpenClaudeSignin -and -not $DryRun) {
+    # Opt-in only (scripted installs). Normally the first-run wizard inside Nimbus does the sign-in.
     Say 'Opening Claude Code so you can sign in with your Claude account (Pro or Max). Close that window when done.'
     Start-Process -FilePath 'cmd.exe' -ArgumentList '/k', 'title Sign in to Claude for Nimbus && claude'
 }
 
+# ---------------------------------------------------------------- hand-off to the first-run wizard
+# bar.py reads this file on start and opens the setup wizard by itself; the wizard's Settings > Setup page links to
+# the log. Written only while onboarding is not finished, so repairing an install never replays the wizard.
+$FirstRun = Join-Path $Data 'first-run.json'
+$ObState = Join-Path (Join-Path $env:APPDATA 'nimbus') 'onboarding.json'
+if (-not $DryRun -and -not (Test-Path $ObState)) {
+    $marker = [ordered]@{
+        fromInstaller = $true
+        os            = 'windows'
+        claudeNew     = [bool]$ClaudeNew
+        voice         = (-not $NoVoice)
+        elevated      = [bool]$Elevated
+        logPath       = $Log
+        installedAt   = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    }
+    try { ($marker | ConvertTo-Json) | Set-Content -Path $FirstRun -Encoding UTF8 }
+    catch { Warn "Could not write $FirstRun ($($_.Exception.Message)); Nimbus still starts, the setup wizard opens from its tray icon." }
+}
+
 if ($Launch -and -not $DryRun) {
-    Say 'Starting Nimbus: press Ctrl+Space to open the bar.'
+    Say 'Starting Nimbus'
     $started = $false
     if ($Elevated) {
         try { Start-ScheduledTask -TaskName 'Nimbus'; $started = $true }
         catch { Warn "Could not start the administrator task ($($_.Exception.Message)); starting normally." }
     }
-    if (-not $started) { Start-Process -FilePath $Pyw -ArgumentList $BarArgs -WorkingDirectory $Repo }
+    if (-not $started) { Start-Process -FilePath $Pyw -ArgumentList ($BarArgs + ' --first-run') -WorkingDirectory $Repo }
 }
 
-# ---------------------------------------------------------------- what is left to do by hand
+# ---------------------------------------------------------------- done
 Write-Host ''
-Say 'Done. Left to do yourself:'
-Write-Host @"
-  1. Claude Code is what Nimbus asks for answers. If you have not signed in yet, run  claude  once in a terminal.
-     (Other plans such as MiniMax: see "Connecting your AI plan" in the README.)
-  2. Browser extension (Chrome or Edge), so Nimbus can read and click inside web pages:
-       open chrome://extensions, switch on "Developer mode", press "Load unpacked",
-       and pick this folder: $Repo\extension
-  3. Start it now without signing out:
-       & "$VenvPy" "$Here\bar.py"          (add --no-voice to skip the microphone)
-     then press Ctrl+Space to open the bar (Ctrl+Alt+Space taps to talk). The tray icon quits it.
-  4. Windows may ask for microphone access the first time: Settings > Privacy > Microphone > allow desktop apps.
-  Nimbus can only click in windows of the same or lower privilege: an "Run as administrator" window ignores it.
-"@
+if ($Launch -and -not $DryRun) { Say 'Nimbus is open. Press Ctrl+Alt+Space to talk.' }
+else { Say 'Nimbus is installed. Start it from the Start menu, then press Ctrl+Alt+Space to talk.' }
 try { Stop-Transcript | Out-Null } catch { }
 exit 0

@@ -1,0 +1,65 @@
+{
+ "backend": "manual",
+ "supported": false,
+ "note": "",
+ "ptt": {
+  "mode": "toggle",
+  "state": "up"
+ },
+ "actions": [
+  {
+   "id": "toggle",
+   "label": "Open the bar",
+   "hint": "Show or fold the prompt bar",
+   "command": "qs -p /home/you/Nimbus/shell ipc call nimbus hotkey toggle",
+   "chord": "",
+   "conflict": "",
+   "default": ""
+  },
+  {
+   "id": "talk",
+   "label": "Push to talk",
+   "hint": "Tap to talk, tap again to send (or hold while speaking)",
+   "command": "qs -p /home/you/Nimbus/shell ipc call nimbus hotkey talk",
+   "chord": "",
+   "conflict": "",
+   "default": ""
+  },
+  {
+   "id": "stop",
+   "label": "Stop the task",
+   "hint": "Stop what Nimbus is doing right now",
+   "command": "qs -p /home/you/Nimbus/shell ipc call nimbus hotkey stop",
+   "chord": "",
+   "conflict": "",
+   "default": ""
+  },
+  {
+   "id": "repeat",
+   "label": "Repeat last request",
+   "hint": "Run your last request again",
+   "command": "qs -p /home/you/Nimbus/shell ipc call nimbus hotkey repeat",
+   "chord": "",
+   "conflict": "",
+   "default": ""
+  },
+  {
+   "id": "askscreen",
+   "label": "What is this?",
+   "hint": "Look at the screen and explain what is on it",
+   "command": "qs -p /home/you/Nimbus/shell ipc call nimbus hotkey askscreen",
+   "chord": "",
+   "conflict": "",
+   "default": ""
+  },
+  {
+   "id": "note",
+   "label": "Quick note",
+   "hint": "Open the bar ready to jot a note down",
+   "command": "qs -p /home/you/Nimbus/shell ipc call nimbus hotkey note",
+   "chord": "",
+   "conflict": "",
+   "default": ""
+  }
+ ]
+}

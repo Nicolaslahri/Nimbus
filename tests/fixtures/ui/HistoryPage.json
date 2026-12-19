@@ -1,0 +1,436 @@
+{
+ "now": 1766145600,
+ "privacy": "full",
+ "days": 90,
+ "total": 212,
+ "openId": "41",
+ "entries": [
+  {
+   "id": 41,
+   "ts": 1766145000,
+   "request": "Open Premiere and cut the silence from the last interview clip",
+   "result": "done",
+   "said": "Removed 14 silent gaps, 52 seconds in total. Say undo to bring them back.",
+   "steps": [
+    "Focus Premiere Pro",
+    "Select clip interview_03",
+    "Detect silences over 0.8 s",
+    "Ripple delete 14 gaps"
+   ],
+   "model": "claude-sonnet-5.5",
+   "duration": 38,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 40,
+   "ts": 1766143100,
+   "request": "What is the weather in Pune tomorrow",
+   "result": "done",
+   "said": "Tomorrow in Pune: 29 degrees, partly cloudy, light wind.",
+   "steps": [
+    "Look up forecast"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 2,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 39,
+   "ts": 1766138600,
+   "request": "Send the invoice to Rohan on WhatsApp",
+   "result": "failed: WhatsApp is not signed in",
+   "said": "",
+   "steps": [
+    "Open WhatsApp",
+    "Find chat Rohan",
+    {
+     "label": "Attach invoice_dec.pdf",
+     "ok": false,
+     "error": "WhatsApp is not signed in"
+    }
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 11,
+   "ok": false,
+   "mode": "drive"
+  },
+  {
+   "id": 38,
+   "ts": 1766129600,
+   "request": "मेरे कल के सारे रिमाइंडर दिखाओ और बताओ कौन सा सबसे ज़रूरी है",
+   "result": "done",
+   "said": "कल आपके 6 रिमाइंडर हैं। सबसे ज़रूरी: शाम 5 बजे बिजली का बिल भरना।",
+   "steps": [
+    "Open reminders",
+    "Read 6 reminders"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 5,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 37,
+   "ts": 1766055600,
+   "request": "Set a timer for 25 minutes",
+   "result": "done",
+   "said": "Timer set for 25 minutes.",
+   "steps": [
+    "Start timer 25 min"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 1,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 36,
+   "ts": 1766050200,
+   "request": "Turn off the living room lights and pause the music",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Home Assistant: light.living_room off",
+    "Pause Spotify"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 35,
+   "ts": 1766029200,
+   "request": "Write a long reply to the client explaining why the delivery slipped by two weeks because the footage was corrupted and we had to re-shoot three scenes, including an apology and a new schedule",
+   "result": "done",
+   "said": "Draft is ready in Gmail. I did not send it.",
+   "steps": [
+    "Open Gmail",
+    "Draft reply",
+    "Fill subject and body"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 24,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 34,
+   "ts": 1765886400,
+   "request": "Organise the Downloads folder by file type",
+   "result": "failed: stopped by you",
+   "said": "",
+   "steps": [
+    "List 212 files",
+    "Create folders",
+    {
+     "label": "Move 37 files",
+     "ok": false,
+     "error": "stopped by you"
+    }
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 19,
+   "ok": false,
+   "mode": "drive"
+  },
+  {
+   "id": 33,
+   "ts": 1765882400,
+   "request": "Translate this paragraph to Hindi",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Read clipboard",
+    "Translate"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 6,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 32,
+   "ts": 1765713600,
+   "request": "Show disk usage",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Run df"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 2,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 31,
+   "ts": 1765368000,
+   "request": "Export the sequence as H.264 1080p to the Renders folder",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Queue in Media Encoder",
+    "Wait for render"
+   ],
+   "model": "claude-sonnet-5.5",
+   "duration": 412,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 30,
+   "ts": 1764417600,
+   "request": "Remind me to renew the domain on the first",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Create reminder"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 1,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 101,
+   "ts": 1763985600,
+   "request": "Look up note 1 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 102,
+   "ts": 1763899200,
+   "request": "Look up note 2 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 103,
+   "ts": 1763812800,
+   "request": "Look up note 3 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 104,
+   "ts": 1763726400,
+   "request": "Look up note 4 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 105,
+   "ts": 1763640000,
+   "request": "Look up note 5 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 106,
+   "ts": 1763553600,
+   "request": "Look up note 6 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 107,
+   "ts": 1763467200,
+   "request": "Look up note 7 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 108,
+   "ts": 1763380800,
+   "request": "Look up note 8 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 109,
+   "ts": 1763294400,
+   "request": "Look up note 9 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 110,
+   "ts": 1763208000,
+   "request": "Look up note 10 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 111,
+   "ts": 1763121600,
+   "request": "Look up note 11 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 112,
+   "ts": 1763035200,
+   "request": "Look up note 12 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 113,
+   "ts": 1762948800,
+   "request": "Look up note 13 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 114,
+   "ts": 1762862400,
+   "request": "Look up note 14 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 115,
+   "ts": 1762776000,
+   "request": "Look up note 15 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 116,
+   "ts": 1762689600,
+   "request": "Look up note 16 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 117,
+   "ts": 1762603200,
+   "request": "Look up note 17 about project planning",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Search notes"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  }
+ ]
+}

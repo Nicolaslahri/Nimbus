@@ -1,0 +1,17 @@
+{
+  "toasts": [
+    {"id": "t0", "tone": "success", "text": "Exported draft_v3.mp4", "action": "Reveal file", "live": "polite"},
+    {"id": "t1", "tone": "warning", "text": "You have used 80% of today's budget.", "action": "Usage", "live": "assertive"},
+    {"id": "t2", "tone": "neutral", "text": "Moved 12 clips to Bin B. यह काम पूरा हो गया, पुराने क्लिप भी अब नए फ़ोल्डर में हैं।", "action": "Undo", "live": "polite"},
+    {"id": "t3", "tone": "danger", "text": "Blocked: delete of C:\\Footage was not allowed.", "live": "assertive"}
+  ],
+  "history": [
+    {"id": "h1", "tone": "warning", "text": "You have used 80% of today's budget.", "when": "2 min ago", "unread": true},
+    {"id": "h2", "tone": "success", "text": "Exported draft_v3.mp4", "when": "5 min ago", "unread": true, "actionable": true, "action": "Reveal file"},
+    {"id": "h3", "tone": "neutral", "text": "Moved 12 clips to Bin B. यह काम पूरा हो गया, पुराने क्लिप भी अब नए फ़ोल्डर में हैं। A long entry that wraps across a couple of lines to check the row grows.", "when": "9 min ago", "unread": true},
+    {"id": "h4", "tone": "danger", "text": "Blocked: delete of C:\\Footage was not allowed.", "when": "1 h ago"},
+    {"id": "h5", "tone": "warning", "text": "Offline. Requests will wait until you are back.", "when": "Yesterday"},
+    {"id": "h6", "tone": "success", "text": "Updated to 0.9.4", "when": "2 d ago"}
+  ],
+  "historyOpen": false
+}

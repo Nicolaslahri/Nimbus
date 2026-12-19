@@ -1,0 +1,3 @@
+module NimbusUICommandPalette
+PRow 1.0 PaletteRow.qml
+Skeleton 1.0 Skeleton.qml

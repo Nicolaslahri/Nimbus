@@ -1,0 +1,223 @@
+{
+ "pills": [
+  {
+   "id": "t1",
+   "kind": "timer",
+   "label": "Pasta",
+   "progress": 0.62,
+   "remaining": 252,
+   "tone": "neutral"
+  },
+  {
+   "id": "r1",
+   "kind": "reminder",
+   "label": "Call Priya about the invoice",
+   "remaining": 0,
+   "tone": "accent"
+  },
+  {
+   "id": "m1",
+   "kind": "media",
+   "label": "Tum Hi Ho  -  Arijit Singh",
+   "tone": "neutral",
+   "playing": true
+  },
+  {
+   "id": "j1",
+   "kind": "job",
+   "label": "Export 4K",
+   "progress": 0.38,
+   "remaining": 312,
+   "tone": "accent"
+  },
+  {
+   "id": "u1",
+   "kind": "usage",
+   "label": "Usage",
+   "progress": 0.82,
+   "remaining": "82%",
+   "tone": "warning"
+  }
+ ],
+ "variants": [
+  {
+   "title": "Typical",
+   "pills": [
+    {
+     "id": "t1",
+     "kind": "timer",
+     "label": "Pasta",
+     "progress": 0.62,
+     "remaining": 252,
+     "tone": "neutral"
+    },
+    {
+     "id": "r1",
+     "kind": "reminder",
+     "label": "Call Priya about the invoice",
+     "remaining": 0,
+     "tone": "accent"
+    },
+    {
+     "id": "m1",
+     "kind": "media",
+     "label": "Tum Hi Ho  -  Arijit Singh",
+     "tone": "neutral",
+     "playing": true
+    },
+    {
+     "id": "j1",
+     "kind": "job",
+     "label": "Export 4K",
+     "progress": 0.38,
+     "remaining": 312,
+     "tone": "accent"
+    },
+    {
+     "id": "u1",
+     "kind": "usage",
+     "label": "Usage",
+     "progress": 0.82,
+     "remaining": "82%",
+     "tone": "warning"
+    }
+   ],
+   "maxWidth": 1100
+  },
+  {
+   "title": "Empty (hidden)",
+   "pills": []
+  },
+  {
+   "title": "Single timer, 10 s left, warning",
+   "pills": [
+    {
+     "id": "t",
+     "kind": "timer",
+     "label": "Tea",
+     "progress": 0.97,
+     "remaining": 9,
+     "tone": "warning"
+    }
+   ]
+  },
+  {
+   "title": "Hindi and long text",
+   "pills": [
+    {
+     "id": "a",
+     "kind": "reminder",
+     "label": "माँ को फ़ोन करना और दवाइयाँ याद दिलाना",
+     "remaining": 1800,
+     "tone": "neutral"
+    },
+    {
+     "id": "b",
+     "kind": "timer",
+     "label": "चाय का टाइमर",
+     "progress": 0.2,
+     "remaining": 3725,
+     "tone": "neutral"
+    },
+    {
+     "id": "c",
+     "kind": "media",
+     "label": "A very long track title that must be elided gracefully - Some Artist",
+     "tone": "neutral"
+    }
+   ],
+   "maxWidth": 1100
+  },
+  {
+   "title": "Job with unknown progress, quiet media paused",
+   "pills": [
+    {
+     "id": "j",
+     "kind": "job",
+     "label": "Transcribing interview",
+     "remaining": "",
+     "tone": "neutral"
+    },
+    {
+     "id": "m",
+     "kind": "media",
+     "label": "Lo-fi beats",
+     "tone": "neutral",
+     "playing": false,
+     "quiet": true
+    }
+   ]
+  },
+  {
+   "title": "Many items (scrolls), second pill focused",
+   "maxWidth": 560,
+   "focus": 1,
+   "pills": [
+    {
+     "id": "x1",
+     "kind": "timer",
+     "label": "Timer 1",
+     "progress": 0.1,
+     "remaining": 65,
+     "tone": "neutral"
+    },
+    {
+     "id": "x2",
+     "kind": "timer",
+     "label": "Timer 2",
+     "progress": 0.2,
+     "remaining": 125,
+     "tone": "neutral"
+    },
+    {
+     "id": "x3",
+     "kind": "timer",
+     "label": "Timer 3",
+     "progress": 0.30000000000000004,
+     "remaining": 185,
+     "tone": "neutral"
+    },
+    {
+     "id": "x4",
+     "kind": "timer",
+     "label": "Timer 4",
+     "progress": 0.4,
+     "remaining": 245,
+     "tone": "neutral"
+    },
+    {
+     "id": "x5",
+     "kind": "timer",
+     "label": "Timer 5",
+     "progress": 0.5,
+     "remaining": 305,
+     "tone": "neutral"
+    },
+    {
+     "id": "x6",
+     "kind": "timer",
+     "label": "Timer 6",
+     "progress": 0.6000000000000001,
+     "remaining": 365,
+     "tone": "neutral"
+    },
+    {
+     "id": "x7",
+     "kind": "timer",
+     "label": "Timer 7",
+     "progress": 0.7000000000000001,
+     "remaining": 425,
+     "tone": "neutral"
+    },
+    {
+     "id": "x8",
+     "kind": "timer",
+     "label": "Timer 8",
+     "progress": 0.8,
+     "remaining": 485,
+     "tone": "neutral"
+    }
+   ]
+  }
+ ]
+}

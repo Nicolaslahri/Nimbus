@@ -1,0 +1,21 @@
+{
+  "offer": {
+    "id": "browser_extension", "kind": "offer", "icon": "extension",
+    "title": "Let Nimbus use your browser",
+    "body": "Pair the Chrome extension and Nimbus can read and click in your tabs when you ask.",
+    "action": { "label": "Connect browser", "cmd": "pair_code", "payload": {} }
+  },
+  "strip": {
+    "id": "wake_word", "kind": "strip", "icon": "hearing",
+    "title": "Talk without pressing a key",
+    "body": "Turn on the wake word and just say Nimbus when you need it.",
+    "action": { "label": "Turn on", "cmd": "wake_word", "payload": { "on": true } }
+  },
+  "items": [
+    { "id": "browser_extension", "icon": "extension", "title": "Let Nimbus use your browser", "body": "Pair the Chrome extension and Nimbus can read and click in your tabs when you ask.", "action": { "label": "Try it", "cmd": "pair_code", "payload": {} }, "off": false, "dismissed": 0, "tried": true },
+    { "id": "premiere_panel", "icon": "movie", "title": "Edit Premiere by voice", "body": "Install the Nimbus panel and ask for cuts, grades and exports while you work.", "action": { "label": "Try it", "cmd": "premiere_status", "payload": {} }, "off": false, "dismissed": 0, "tried": false },
+    { "id": "talkback", "icon": "volume_up", "title": "Hear the answers", "body": "Turn on spoken replies and Nimbus will read short answers out loud.", "action": { "label": "Try it", "cmd": "tts_voices", "payload": {} }, "off": true, "dismissed": 2, "tried": false },
+    { "id": "wake_word", "icon": "hearing", "title": "Talk without pressing a key", "body": "Turn on the wake word and just say Nimbus when you need it.", "action": { "label": "Try it", "cmd": "wake_word", "payload": {} }, "off": false, "dismissed": 1, "tried": false },
+    { "id": "saved_prompts", "icon": "bolt", "title": "Save what you repeat", "body": "Give a long request a short name and run it any time with one phrase.", "action": { "label": "Try it", "cmd": "prompts", "payload": {} }, "off": false, "dismissed": 0, "tried": false }
+  ]
+}

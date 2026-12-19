@@ -1,6 +1,7 @@
 ; Nimbus-Setup.exe: built by .github/workflows/windows.yml with Inno Setup (ISCC windows\nimbus.iss).
 ; Per-user install, no admin prompt. The setup carries the app files; windows\install.ps1 then fetches Python
-; (through uv) and the packages, adds the shortcuts, installs Claude Code if missing and starts Nimbus.
+; (through uv) and the packages, adds the shortcuts, installs Claude Code if missing and starts Nimbus, which opens
+; its own first-run wizard (windows\install.ps1 writes first-run.json for it).
 ; NimbusVersion (the commit) is passed in by the build: ISCC /DNimbusVersion=<sha> windows\nimbus.iss
 
 #ifndef NimbusVersion
@@ -17,7 +18,8 @@ DefaultDirName={localappdata}\Nimbus\app
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
-; The only page: the optional "control apps that run as administrator" box, then Install.
+; Pages: a welcome note, the optional "control apps that run as administrator" box, then Install, then a short finish page.
+; Nimbus starts itself at the end and opens its own setup wizard (sign-in, microphone), so there is no terminal step here.
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=Nimbus-Setup
@@ -27,6 +29,9 @@ WizardStyle=modern
 SetupIconFile=nimbus.ico
 UninstallDisplayIcon={app}\windows\nimbus.ico
 CloseApplications=force
+DisableWelcomePage=no
+DisableFinishedPage=no
+; No [Run] section, so the finish page has no checkbox (nothing opens a terminal).
 
 [Files]
 Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,__pycache__\*,*.pyc,design\*,docs\*"; Flags: recursesubdirs ignoreversion
@@ -50,6 +55,18 @@ Type: files; Name: "{userprograms}\Nimbus.lnk"
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+var
+  SetupFailed: Boolean;
+
+procedure InitializeWizard;
+begin
+  // Windows SmartScreen may warn about an app it has not seen before before this page even appears. Say so up front.
+  WizardForm.WelcomeLabel2.Caption :=
+    'This sets up Nimbus for your account only. It does not need administrator rights.' + #13#10#13#10 +
+    'Windows may say it does not know this app. Choose More info, then Run anyway.' + #13#10#13#10 +
+    'Click Next to continue.';
+end;
+
 // Before any file is replaced: stop a running Nimbus (its Python keeps the packages' files open).
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -78,10 +95,29 @@ begin
       Code := -1;
     if Code <> 0 then
     begin
+      SetupFailed := True;
       if not WizardSilent then
         MsgBox('Nimbus could not finish setting up (code ' + IntToStr(Code) + ').' + #13#10#13#10 +
-               'What went wrong is in ' + ExpandConstant('{localappdata}\nimbus\install.log') + '.' + #13#10 +
-               'Run Nimbus-Setup again; if it fails again, open an issue on GitHub with that file.', mbError, MB_OK);
+               'Everything the setup did is saved in ' + ExpandConstant('{localappdata}\nimbus\install.log') + '.' + #13#10 +
+               'Run Nimbus-Setup again. If it fails again, open an issue on GitHub and attach that file.', mbError, MB_OK);
+    end;
+  end;
+end;
+
+// The last page is short and has no options: Nimbus is already open and shows its own setup.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpFinished then
+  begin
+    if SetupFailed then
+    begin
+      WizardForm.FinishedHeadingLabel.Caption := 'Nimbus did not finish setting up';
+      WizardForm.FinishedLabel.Caption := 'The details are in ' + ExpandConstant('{localappdata}\nimbus\install.log') + '. Run this setup again to retry.';
+    end
+    else
+    begin
+      WizardForm.FinishedHeadingLabel.Caption := 'Nimbus is ready';
+      WizardForm.FinishedLabel.Caption := 'Nimbus is running. Press Ctrl+Alt+Space.';
     end;
   end;
 end;

@@ -1,0 +1,310 @@
+{
+ "job": {
+  "id": "j1",
+  "title": "Export Summer reel",
+  "state": "running",
+  "stages": [
+   {
+    "name": "Preparing",
+    "state": "done",
+    "frac": 1
+   },
+   {
+    "name": "Rendering",
+    "state": "running",
+    "frac": 0.42
+   },
+   {
+    "name": "Saving",
+    "state": "queued",
+    "frac": 0
+   }
+  ],
+  "eta": 125,
+  "speed": "1.8x",
+  "preview": "tests/fixtures/ui/JobCard-after.png",
+  "files": [],
+  "detail": "Premiere sequence Summer_Reel_v3"
+ },
+ "states": {
+  "queued": {
+   "id": "j0",
+   "title": "Export Summer reel",
+   "state": "queued",
+   "stages": [
+    {
+     "name": "Preparing",
+     "state": "queued",
+     "frac": 0
+    },
+    {
+     "name": "Rendering",
+     "state": "queued",
+     "frac": 0
+    },
+    {
+     "name": "Saving",
+     "state": "queued",
+     "frac": 0
+    }
+   ],
+   "detail": "Waits for 1 other job"
+  },
+  "running": {
+   "id": "j1",
+   "title": "Export Summer reel",
+   "state": "running",
+   "stages": [
+    {
+     "name": "Preparing",
+     "state": "done",
+     "frac": 1
+    },
+    {
+     "name": "Rendering",
+     "state": "running",
+     "frac": 0.42
+    },
+    {
+     "name": "Saving",
+     "state": "queued",
+     "frac": 0
+    }
+   ],
+   "eta": 125,
+   "speed": "1.8x",
+   "preview": "tests/fixtures/ui/JobCard-after.png"
+  },
+  "unknown": {
+   "id": "j2",
+   "title": "Upload to Google Drive",
+   "state": "running",
+   "stages": [
+    {
+     "name": "Uploading",
+     "state": "running"
+    }
+   ],
+   "eta": "",
+   "speed": "6.2 MB/s"
+  },
+  "unknown3": {
+   "id": "j2b",
+   "title": "Transcribe the meeting",
+   "state": "running",
+   "stages": [
+    {
+     "name": "Preparing",
+     "state": "done",
+     "frac": 1
+    },
+    {
+     "name": "Rendering",
+     "state": "running",
+     "frac": null
+    },
+    {
+     "name": "Saving",
+     "state": "queued",
+     "frac": 0
+    }
+   ],
+   "eta": ""
+  },
+  "done": {
+   "id": "j3",
+   "title": "Export Summer reel",
+   "state": "done",
+   "stages": [
+    {
+     "name": "Preparing",
+     "state": "done",
+     "frac": 1
+    },
+    {
+     "name": "Rendering",
+     "state": "done",
+     "frac": 1
+    },
+    {
+     "name": "Saving",
+     "state": "done",
+     "frac": 1
+    }
+   ],
+   "preview": "tests/fixtures/ui/JobCard-after.png",
+   "before": "tests/fixtures/ui/JobCard-before.png",
+   "files": [
+    {
+     "path": "/home/nicolas/Videos/Exports/Summer reel v3.mp4",
+     "size": 1288490188
+    }
+   ],
+   "undoable": true
+  },
+  "failed": {
+   "id": "j4",
+   "title": "Export Summer reel",
+   "state": "failed",
+   "stages": [
+    {
+     "name": "Preparing",
+     "state": "done",
+     "frac": 1
+    },
+    {
+     "name": "Rendering",
+     "state": "failed",
+     "frac": 0.63
+    },
+    {
+     "name": "Saving",
+     "state": "queued",
+     "frac": 0
+    }
+   ],
+   "error": "Ran out of disk space on D: while writing the file. Free about 2 GB and try again.",
+   "preview": "tests/fixtures/ui/JobCard-after.png"
+  },
+  "cancelled": {
+   "id": "j5",
+   "title": "Export Summer reel",
+   "state": "cancelled",
+   "stages": [
+    {
+     "name": "Preparing",
+     "state": "done",
+     "frac": 1
+    },
+    {
+     "name": "Rendering",
+     "state": "queued",
+     "frac": 0
+    },
+    {
+     "name": "Saving",
+     "state": "queued",
+     "frac": 0
+    }
+   ],
+   "detail": "Original unchanged"
+  },
+  "legacy": {
+   "id": "j6",
+   "label": "Remove silence",
+   "state": "running",
+   "stage": "Rendering",
+   "stages": [
+    "Preparing",
+    "Rendering",
+    "Saved"
+   ],
+   "index": 1,
+   "percent": 57,
+   "speed": "2.1x",
+   "eta": "40 s"
+  },
+  "hindi": {
+   "id": "j7",
+   "title": "यात्रा वीडियो का निर्यात करो",
+   "state": "running",
+   "stages": [
+    {
+     "name": "Preparing",
+     "state": "done",
+     "frac": 1
+    },
+    {
+     "name": "Rendering",
+     "state": "running",
+     "frac": 0.2
+    },
+    {
+     "name": "Saving",
+     "state": "queued",
+     "frac": 0
+    }
+   ],
+   "eta": "3 मिनट",
+   "detail": "अभी रेंडर हो रहा है"
+  },
+  "long": {
+   "id": "j8",
+   "title": "Export the whole three-week Iceland road trip with the drone footage, the dashcam clips and the night timelapses as a single 4K master file for the client review",
+   "state": "failed",
+   "stages": [
+    {
+     "name": "Collecting media",
+     "state": "done",
+     "frac": 1
+    },
+    {
+     "name": "Conforming 4K ProRes proxies",
+     "state": "done",
+     "frac": 1
+    },
+    {
+     "name": "Rendering",
+     "state": "failed",
+     "frac": 0.1
+    },
+    {
+     "name": "Muxing audio",
+     "state": "queued"
+    },
+    {
+     "name": "Writing the final file",
+     "state": "queued"
+    },
+    {
+     "name": "Verifying",
+     "state": "queued"
+    },
+    {
+     "name": "Saving",
+     "state": "queued"
+    },
+    {
+     "name": "Uploading",
+     "state": "queued"
+    }
+   ],
+   "error": "Premiere closed the render queue unexpectedly (exit code 3). Open the project and try again."
+  }
+ },
+ "doneAfter": {
+  "id": "j3",
+  "title": "Export Summer reel",
+  "state": "done",
+  "stages": [
+   {
+    "name": "Preparing",
+    "state": "done",
+    "frac": 1
+   },
+   {
+    "name": "Rendering",
+    "state": "done",
+    "frac": 1
+   },
+   {
+    "name": "Saving",
+    "state": "done",
+    "frac": 1
+   }
+  ],
+  "preview": "tests/fixtures/ui/JobCard-after.png",
+  "before": "tests/fixtures/ui/JobCard-before.png",
+  "files": [
+   {
+    "path": "/home/nicolas/Videos/Exports/Summer reel v3.mp4",
+    "size": 1288490188
+   },
+   {
+    "path": "/home/nicolas/Videos/Exports/Summer reel v3.srt",
+    "size": 24100
+   }
+  ],
+  "undoable": true
+ }
+}

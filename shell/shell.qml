@@ -15,6 +15,8 @@ import QtQuick.Controls
 import QtQuick.Shapes
 import QtQuick.Effects
 import "arc"
+import "ui" as UI
+import "ui/OnboardingWizard" as OB
 
 ShellRoot {
     id: root
@@ -49,7 +51,7 @@ ShellRoot {
     // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
     property bool orbHovered: false
     property bool idleHidden: false
-    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || reviewLive || askConsent || orbHovered || dragGhost
+    readonly property bool orbActive: expanded || wizard.open || busy || listening || hearing || confirm !== null || reviewLive || askConsent || orbHovered || dragGhost
     onOrbActiveChanged: { if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
     Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
     property real islandX: -1   // the island dragged to a spot (screen points); -1 = at dockPos
@@ -153,6 +155,23 @@ ShellRoot {
     }
     Process { id: mkdir }
 
+    // ---------------------------------------------------------------- onboarding
+    OB.Router { id: onboard; ui: root }
+    Binding { target: OB.Look; property: "sans"; value: root.sans }
+    Binding { target: OB.Look; property: "reducedMotion"; value: Quickshell.env("NIMBUS_REDUCE_MOTION") === "1" }
+    // First run: open the wizard by itself, once, and open the bar so the first launch is visible.
+    property bool wizardAutoOpened: false
+    Connections {
+        target: onboard
+        function onOnboardingArrived(ob) {
+            if (ob && ob.phase === "first_run" && !root.wizardAutoOpened && !wizard.open) {
+                root.wizardAutoOpened = true
+                root.expanded = true
+                wizard.openWizard({ mode: "full" })
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- shortcuts
     GlobalShortcut {
         appid: "nimbus"; name: "talk"
@@ -190,6 +209,7 @@ ShellRoot {
     }
 
     function pressEsc() {
+        if (wizard.open) { wizard.handleEsc(); return }
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
             if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
@@ -228,6 +248,7 @@ ShellRoot {
     Timer { id: voiceRestart; interval: 3000; onTriggered: voice.running = true }
 
     function onVoice(line) {
+        onboard.voiceLine(line)
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         if (o.ready) { root.voiceReady = true; if (root.alwaysOn) voice.write("auto on\n") }
@@ -343,6 +364,7 @@ ShellRoot {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         const d = o.data
+        onboard.event(o.ev, d)
         if (o.ev === "status") {
             root.status = d
         } else if (o.ev === "think") {
@@ -678,7 +700,7 @@ ShellRoot {
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !wizard.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
@@ -732,9 +754,22 @@ ShellRoot {
                 Layout.row: panel.down ? 53 : 0
             }
 
-            SetupCard {
-                ui: root
+            // Setup: the first-run wizard, and the small "Finish setting up" nudge (replaces SetupCard).
+            UI.OnboardingWizard {
+                id: wizard
+                Layout.fillWidth: true
                 Layout.row: panel.down ? 52 : 1
+                ob: onboard.live.onboarding || ({})
+                setup: onboard.live.setup || root.setup || ({})
+                live: onboard.live
+                osName: "linux"
+                busy: root.busy
+                barExpanded: root.expanded
+                suppress: root.busy || root.askConsent || root.confirm !== null || root.showSettings
+                // leave room for a result card or the task tray when a sample command runs inside the wizard
+                maxCardHeight: Math.max(240, 430 - (cardSlot.visible ? cardSlot.height + 10 : 0) - (bubble.visible ? bubble.height + 10 : 0))
+                onSend: (cmd, payload) => onboard.send(cmd, payload)
+                onOpened: root.expanded = true
             }
 
             // ---- result card (weather, timer, now playing, system, maths...)

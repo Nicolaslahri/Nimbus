@@ -1,0 +1,71 @@
+{
+ "checks": [
+  {
+   "id": "mic",
+   "ok": true,
+   "msg": "Microphone found: Blue Yeti USB Microphone",
+   "fix": ""
+  },
+  {
+   "id": "extension",
+   "ok": false,
+   "msg": "Browser extension is not connected",
+   "fix": "Reload the Nimbus extension in your browser and allow it on this site"
+  },
+  {
+   "id": "premiere",
+   "ok": false,
+   "msg": "Premiere panel is not installed",
+   "fix": "panel_install"
+  },
+  {
+   "id": "models",
+   "ok": true,
+   "msg": "Local model answered in 1.2 s",
+   "fix": ""
+  },
+  {
+   "id": "hotkeys",
+   "ok": true,
+   "msg": "Global hotkeys registered",
+   "fix": ""
+  }
+ ],
+ "bridge": {
+  "state": "down",
+  "detail": "Last seen 4 minutes ago"
+ },
+ "update": {
+  "current": "0.9.3",
+  "available": "0.9.4",
+  "canRollback": true,
+  "restartNeeded": false,
+  "notes": [
+   "Faster start-up: the bar is ready in under a second",
+   "Fixed the microphone picker losing your pinned device",
+   "Offline queue now keeps messages separate from tasks",
+   "Hindi text no longer clips in cards",
+   "New health page in Settings",
+   "Updater keeps the last working version",
+   "Smaller download on Windows"
+  ]
+ },
+ "offline": true,
+ "offlineQueue": [
+  {
+   "id": "q1",
+   "text": "Summarise the unread email from the accountant and draft a reply",
+   "kind": "task"
+  },
+  {
+   "id": "q2",
+   "text": "Message Priya: running 10 minutes late",
+   "kind": "message"
+  },
+  {
+   "id": "q3",
+   "text": "कल सुबह की मीटिंग के लिए एक रिमाइंडर बनाओ और टीम को ईमेल भेजो, with a very long sentence that should wrap and truncate after two lines in the row",
+   "kind": "task"
+  }
+ ]
+}
