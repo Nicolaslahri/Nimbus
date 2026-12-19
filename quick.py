@@ -32,6 +32,9 @@ WIN = sys.platform.startswith("win")
 if WIN:  # config (and memory) in %APPDATA%\\nimbus, state in %LOCALAPPDATA%\\nimbus\\state
     CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.join(HOME, "AppData", "Roaming"), "nimbus")
     STATE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "state")
+elif sys.platform == "darwin":  # macOS groundwork: see macsys.py and docs/MACOS.md
+    CONFIG_DIR = os.path.join(HOME, "Library", "Application Support", "nimbus")
+    STATE = os.path.join(CONFIG_DIR, "state")
 else:
     CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus")
     STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "nimbus")
