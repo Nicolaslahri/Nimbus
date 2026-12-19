@@ -53,14 +53,24 @@ NUM = r"(?:\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|e
 TRACK = r"(?:[va]\s*\d+|(?:video|audio) (?:track )?\d+|track \d+)"
 
 
-@dataclass
 class Command:
-    name: str
-    patterns: list[re.Pattern]
-    handler: Callable
-    examples: list[str]
-    module: str
-    priority: int = 0
+    """patterns compile lazily (compiling ~700 regexes at import cost ~200 ms); precompile() warms them in a thread."""
+
+    def __init__(self, name: str, sources: list[str], handler: Callable, examples: list[str], module: str,
+                 priority: int = 0):
+        self.name, self.sources, self.handler, self.examples = name, list(sources), handler, examples
+        self.module, self.priority = module, priority
+        self._patterns: list[re.Pattern] | None = None
+
+    @property
+    def patterns(self) -> list[re.Pattern]:
+        p = self._patterns
+        if p is None:
+            p = self._patterns = [_compile(x) for x in self.sources]
+        return p
+
+    def __repr__(self):
+        return f"Command({self.name!r}, {self.module})"
 
 
 @dataclass
@@ -85,8 +95,7 @@ def command(name: str, *patterns: str, examples: list[str] | None = None, priori
     """Register an instant command. patterns are full-match regexes on normalized text (see normalize());
     {num} and {track} expand to number and track phrases. Named groups become handler keyword arguments."""
     def wrap(fn):
-        COMMANDS.append(Command(name, [_compile(p) for p in patterns], fn, list(examples or []),
-                                fn.__module__, priority))
+        COMMANDS.append(Command(name, list(patterns), fn, list(examples or []), fn.__module__, priority))
         COMMANDS.sort(key=lambda c: -c.priority)
         return fn
     return wrap
@@ -109,6 +118,12 @@ def normalize(text: str) -> str:
     t = re.sub(r"\s+", " ", text.strip().lower()).rstrip(".!?").strip()
     t = _FILLER.sub("", t)
     return t.replace("’", "'")
+
+
+def precompile() -> None:
+    """Compile every command pattern (idempotent). editing/__init__ runs this in a background thread."""
+    for c in list(COMMANDS):
+        c.patterns  # noqa: B018
 
 
 def match(text: str) -> tuple[Command, dict] | None:
@@ -200,6 +215,10 @@ class Context:
             self._timeline = self.pp("nimbusTimeline", {}, timeout=20)
         return self._timeline
 
+    def set_timeline(self, tl: dict) -> None:
+        """Seed the per-request cache with a snapshot already fetched (e.g. inside a batch)."""
+        self._timeline = tl
+
     def stale(self) -> None:
         self._timeline = None
 
@@ -256,10 +275,17 @@ class Context:
                 HISTORY.push(label, n)
             self.stale()
 
-    def change(self, fn: str, args: dict | None = None, undo_steps: int = 1, timeout: float = 30.0):
-        """A call that changes the sequence: counted for undo (undo_steps = Premiere undo entries it makes)."""
+    def change(self, fn: str, args: dict | None = None, undo_steps=1, timeout: float = 30.0):
+        """A call that changes the sequence: counted for undo (undo_steps = Premiere undo entries it makes).
+        undo_steps may be None (count the result's `undoSteps`, else 1) or a callable(result) -> int."""
         r = self.pp(fn, args, timeout)
-        self.steps += undo_steps
+        if undo_steps is None:
+            n = int(r.get("undoSteps", 1)) if isinstance(r, dict) else 1
+        elif callable(undo_steps):
+            n = int(undo_steps(r))
+        else:
+            n = int(undo_steps)
+        self.steps += n
         self.stale()
         return r
 
