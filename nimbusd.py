@@ -771,7 +771,22 @@ def premiere_front(w: dict | None) -> bool:
 
 
 # Words that ask for a new tab or window; without them, web pages open in the tab the user is looking at.
-NEW_TAB_ASKED = re.compile(r"\b(?:new|another|separate|second|other|fresh)\s+(?:browser\s+)?(?:tab|window)\b|\bin a tab\b|\bna(?:ya|ye|yi)\s+tab\b", re.I)
+NEW_TAB_ASKED = re.compile(
+    r"\b(?:new|another|separate|second|other|fresh|different|extra|additional|background)\s+(?:browser\s+)?(?:tab|window)\b"
+    r"|\bin a tab\b|\bin the background\b|\bside[- ]by[- ]side\b"
+    r"|\b(?:na(?:ya|ye|yi)|alag)\s+(?:tab|window)\b", re.I)
+# "open the home page" means go there in the tab; a plain "open youtube" keeps the YouTube tab (and its video) as it is.
+HOME_PAGE_ASKED = re.compile(r"\bhome\s?page\b", re.I)
+NEW_TAB_KEYS = ({"ctrl", "t"}, {"ctrl", "n"}, {"ctrl", "shift", "n"})
+
+
+def site_key(url: str) -> str:
+    return (urllib.parse.urlparse(url if "://" in url else "https://" + url).hostname or "").removeprefix("www.")
+
+
+def bare_site(url: str) -> bool:
+    u = urllib.parse.urlparse(url if "://" in url else "https://" + url)
+    return u.path in ("", "/") and not u.query and not u.fragment
 
 
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
@@ -784,11 +799,17 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     if m and bridge.up:  # straight to the video page: the model would click around the home feed's previews
         return f"Playing {m.group(1)}", [{"do": "quiet"},
             {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(m.group(1))}",
-             "new_tab": True},
+             "new_tab": bool(NEW_TAB_ASKED.search(text))},
             yt_first(m.group(1))]
     if whole:  # "Pause. What's eating my GPU?" / "DND on and put X on Spotify": every part known, so no model
         parts = [p.strip() for p in re.split(CLAUSE_SPLIT, re.sub(r"^(?:hey\s+)?nimbus[, ]+", "", t, flags=re.I),
                                               flags=re.I) if p and p.strip()]
+        for i in range(len(parts) - 1):  # "open a new tab and open youtube": one new tab with the site, not a blank one first
+            if re.fullmatch(r"(?:open\s+)?(?:a\s+)?new tab", parts[i], re.I) and site_url(re.sub(r"\s+", " ", parts[i + 1].lower())):
+                parts[i:i + 2] = [parts[i + 1] + " in a new tab"]
+                break
+        if len(parts) == 1 and parts[0] != t:
+            return fast_path(parts[0], bridge, overlay, last_app, whole=False)
         if len(parts) > 1:
             got = [fast_path(p, bridge, overlay, last_app, whole=False) for p in parts]
             if all(got):
@@ -807,7 +828,7 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         return video.LABELS.get(va["op"], "Edit video"), [{"do": "edit_video", **va}]
     url = site_url(re.sub(r"\s+", " ", low))
     if url:
-        action = {"do": "web_go", "url": url, "new_tab": True} if bridge.up else {"do": "open", "target": url}
+        action = {"do": "web_go", "url": url, "new_tab": bool(NEW_TAB_ASKED.search(low))} if bridge.up else {"do": "open", "target": url}
         return f"Opening {url.removeprefix('https://').removeprefix('www.')}", [action]
     vid = video_command(low) if bridge.up else None
     if vid:
@@ -924,12 +945,12 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     m = re.match(r"^play\s+(.+?)\s+(?:from|off)\s+(?:the\s+)?(.+?\s+album)(?:\s+on\s+youtube)?$", low)
     if m and bridge.up:  # a song inside its album, so "next" goes on through the album
         return f"Playing {m.group(1)} from {m.group(2)}", [{"do": "quiet"},
-            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(2))}", "new_tab": True},
+            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(2))}", "new_tab": bool(NEW_TAB_ASKED.search(low))},
             yt_first(m.group(2)), {"do": "video", "action": "track", "value": m.group(1)}]
     m = re.match(r"^play\s+(.+?)\s+on\s+youtube$", low) or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|music\b|video\b|spotify\b|my\b)(.+)$", low)
     if m and bridge.up:
         return f"Playing {m.group(1)}", [{"do": "quiet"},
-            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(1))}", "new_tab": True},
+            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(1))}", "new_tab": bool(NEW_TAB_ASKED.search(low))},
             yt_first(m.group(1))]
 
     m = re.match(r"^(?:google|search(?:\s+google)?(?:\s+for)?)\s+(.+)$", low)
@@ -944,6 +965,8 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     m = re.match(r"^(?:open|launch|start|show)(?:\s+(?:the|my))?\s+(.+?)(?:\s+app)?$", low)
     if m and (len(m.group(1).split()) > 4 or re.search(r"\b(?:and|then|click|press|type|close)\b|,", m.group(1))):
         m = None  # "open X and click Y": more than opening, the model plans it
+    if m and re.fullmatch(r"(?:a\s+)?new tab", m.group(1)):
+        m = None  # a key press below, not an app called "new tab"
     if m:
         try:
             open_command(m.group(1))
@@ -2879,6 +2902,9 @@ class Task:
             h.type(str(a.get("text", "")))
             return "ok"
         if do == "key":
+            in_browser = any(w["focused"] and BROWSERS.search(w["app"]) for w in windows)  # ctrl+n is "new file" elsewhere
+            if in_browser and {k.strip() for k in str(a.get("keys", "")).lower().split("+")} in NEW_TAB_KEYS and not NEW_TAB_ASKED.search(self.text):
+                return "skipped: that opens a new tab or window and none was asked for"
             self.probe_window()
             h.keys(str(a.get("keys", "")))
             return "ok"
@@ -2887,7 +2913,7 @@ class Task:
             cmd = open_command(target)
             if cmd.startswith("xdg-open 'http") and ((br.up and br.has_window) or not NEW_TAB_ASKED.search(self.text)):
                 url = re.search(r"'(.+)'", cmd).group(1)
-                return self.act({"do": "web_go", "url": url, "new_tab": True}, windows)
+                return self.act({"do": "web_go", "url": url, "new_tab": bool(NEW_TAB_ASKED.search(self.text))}, windows)
             if cmd.startswith("gtk-launch"):
                 # Already running? Bring its window up (even from a hidden scratchpad) instead of launching again.
                 w = self.app_window(target, cmd)
@@ -2955,7 +2981,13 @@ class Task:
         # ---- browser, by element
         if not do.startswith("web_") and do != "video":
             raise ValueError(f"unknown action {do!r}")
-        if do == "web_go" and not (a.get("new_tab") and NEW_TAB_ASKED.search(self.text)):
+        if do == "web_go" and a.get("new_tab") and not NEW_TAB_ASKED.search(self.text):
+            a = {**a, "new_tab": False}  # a model plan asked for a tab the user did not
+        if do == "web_go" and br.up and not a.get("new_tab") and not HOME_PAGE_ASKED.search(self.text):
+            done = self.reuse_site_tab(str(a.get("url", "")), windows)
+            if done:
+                return done
+        if do == "web_go" and not a.get("new_tab"):
             # Same tab unless the user asked for a new one: the page they are looking at is the one to change.
             return self.go_same_tab(a, windows)
         here = self.browser_window_here() if do == "web_go" and a.get("new_tab") and br.up else None
@@ -3176,6 +3208,27 @@ class Task:
         time.sleep(0.8)
         return "ok"
 
+    def reuse_site_tab(self, url: str, windows: list[dict]) -> str | None:
+        """"open youtube" with YouTube already in the window: stay on it (a playing video keeps playing), or switch to
+        its tab. Only for a bare site address; a search or a video link still loads where the user is."""
+        br = self.d.bridge
+        if not url or not bare_site(url):
+            return None
+        key = site_key(url)
+        try:
+            st = br.call("state", timeout=4, max=0) or {}
+        except Exception:
+            return None
+        if site_key(str(st.get("url", ""))) == key:
+            return f"already on {key}"
+        tab = next((t for t in st.get("tabs", []) if site_key(str(t.get("url", ""))) == key), None)
+        if not tab:
+            return None
+        br.call("switch_tab", tab=int(tab["id"]))
+        if self.browser_window_here():  # only bring it up if it is on this workspace; never move the user
+            self.raise_browser(windows)
+        return f"switched to the open {key} tab"
+
     def raise_browser(self, windows: list[dict]) -> None:
         w = browser_window(windows or self.windows())
         if w and not w["focused"]:
@@ -3313,7 +3366,7 @@ class Task:
             if tab:
                 br.call("switch_tab", tab=int(tab["id"]))
             else:
-                br.call("navigate", url="https://web.whatsapp.com", newTab=True, timeout=20)
+                br.call("navigate", url="https://web.whatsapp.com", newTab=bool(NEW_TAB_ASKED.search(self.text)), timeout=20)
                 time.sleep(5)  # WhatsApp Web loads its chats after the page itself
             self.raise_browser(self.windows())
             time.sleep(0.3)
