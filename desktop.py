@@ -175,6 +175,11 @@ class Screen:
         for lyr in own_layers(self.name):
             for x, y, w, h in self.boxes(lyr["x"], lyr["y"], lyr["w"], lyr["h"]):
                 d.rectangle([x, y, x + w, y + h], fill=(0, 0, 0))
+        try:  # password managers and banking pages are painted black before the picture leaves this function
+            import action_guard
+            action_guard.mask(im, self.windows())
+        except Exception:  # noqa: BLE001  (no window list: the picture is still useful)
+            pass
         t2 = time.perf_counter()
         data = vision.encode_jpeg(im)
         out = vision.b64(data)

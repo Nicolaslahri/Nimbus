@@ -48,9 +48,12 @@ def dumps(note: dict) -> str:
 
 # ---------------------------------------------------------------- compact views
 
-def window_line(w: dict) -> str:
+def window_line(w: dict, fence=None) -> str:
     box = w.get("box")
-    return (f"{w['id']} {w['app']}: {cap(w['title'], MAX_TITLE)}"
+    title = cap(w['title'], MAX_TITLE)
+    if fence:
+        title = fence(title, "window title")  # window titles are written by whatever is in the window: data, not orders
+    return (f"{w['id']} {w['app']}: {title}"
             + (f" {json.dumps(box, separators=(',', ':'))}" if box else "")
             + f" ws{w['workspace']}" + (" [focused]" if w.get("focused") else ""))
 
@@ -119,11 +122,17 @@ def build(state: NoteState, *, turn: int, text: str, windows: list[dict], pointe
           video: dict | None = None, premiere: dict | None = None, web: dict | None = None,
           drawings: list | None = None, history: list[dict] | None = None, memory: dict | None = None,
           dry: bool = False, last_results: list[str] | None = None, primary_selection: str | None = None,
-          prior: list[str] | None = None, app_elements: dict | list | None = None) -> dict:
+          prior: list[str] | None = None, app_elements: dict | list | None = None, fence=None,
+          private_focus: bool = False) -> dict:
     """The note for one turn. Mirrors the old inline construction in Task.claude, with the compact forms above."""
     kf = next((w for w in windows if w.get("focused")), None)
-    note: dict = {"keyboard_focus": f"{kf['app']}: {cap(kf['title'], MAX_TITLE)}" if kf else "nothing",
-                  "windows": state.same("windows", [window_line(w) for w in windows], turn, "same windows as last turn"),
+    focus = f"{kf['app']}: {cap(kf['title'], MAX_TITLE)}" if kf else "nothing"
+    if kf and fence:
+        focus = fence(focus, "focused window")
+    if private_focus:  # the focused window is a password manager or a bank: only its existence is said
+        focus = "a private window"
+    note: dict = {"keyboard_focus": focus,
+                  "windows": state.same("windows", [window_line(w, fence) for w in windows], turn, "same windows as last turn"),
                   "pointer": pointer}
     if moved:
         note["screen_changed"] = moved

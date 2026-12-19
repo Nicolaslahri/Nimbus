@@ -474,3 +474,9 @@ links, window listing and focusing.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Action guard
+
+`action_guard.py` keeps Nimbus from being steered by what it reads. Text from web pages, element names, window titles and the clipboard reaches the model wrapped in `<untrusted source="...">` tags (fake closing tags and control characters are stripped), and the system prompt says that such text is data. Before a click, keystroke, message or command runs, a rule list decides `allow`, `confirm` or `deny`: sends and posts, purchases, deletes and overwrites, risky shell commands, and opening sites you did not mention ask first; password-manager windows are refused. Windows of password managers and banking pages are painted black in screenshots and left out of the window list.
+
+Config (`config.json`, `"guard"` object): `mode` is `normal`, `strict` (also asks about typed emails, domains and numbers you never mentioned, and every shell command) or `off`; `rules` are your own rules (plain data: `do`, `label`, `text`, `keys`, `app`, `url`, `field`, `new_domain`, `verdict`) checked before the defaults; `defaults: false` drops the built-in rules; `blackout_apps`, `blackout_urls` and `trusted_domains` replace the default lists. A confirmed action is not asked again for the rest of that task.
