@@ -113,6 +113,14 @@ edits get a `.bak-nimbus` copy.
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
 
+## OBS control
+
+Turn on OBS's WebSocket server (Tools > WebSocket Server Settings), then say "switch to scene Gaming", "go live",
+"stop recording", "mute mic in OBS", "toggle webcam", "save the replay", "screenshot the scene" or "are we live".
+These run without the AI. If OBS has a password, run `python3 obs.py set-password` (stored in the Nimbus config
+folder, readable only by you) or set `NIMBUS_OBS_PASSWORD`. Going live and ending a stream wait 5 seconds first
+(say stop, or press Esc twice, to cancel); change it with `"obs": {"confirm_seconds": 0}` in `config.json`.
+
 ## Brains
 
 - **Claude** (Sonnet, Opus, Haiku) through Claude Code and your Claude plan: install Claude Code and log in once.
