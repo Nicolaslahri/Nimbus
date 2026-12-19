@@ -1882,6 +1882,8 @@ def card_action(what: str, arg, emit) -> None:
         elif have("xclip"):
             subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
         emit("say", "Copied")
+    elif what == "read_aloud":  # a card's Read aloud button: say its text through the normal voice path
+        emit("say", str(arg))
     elif what == "open":
         open_path(str(arg))
     elif what in ("doc_add_note", "doc_invoice"):

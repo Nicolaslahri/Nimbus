@@ -70,8 +70,8 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC, break: breakC, posture: infoC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, translate: translateC, answer: answerC, break: breakC, posture: infoC,
+                            job: jobC, ring: ringC })[card.kind === "info" && card.d && card.d.original !== undefined ? "translate" : card.kind] || infoC
     }
 
     Component {
@@ -591,6 +591,49 @@ Item {
                 Action { text: "Snooze 30 min"; selected: false; hint: "Hold breaks back for 30 minutes"; onClicked: card.action("posture_snooze", null) }
                 Action { text: "Done"; primary: true; hint: "I took a break"; onClicked: { card.action("posture_done", null); card.action("dismiss", null) } }
             }
+        }
+    }
+
+    // Lines of text where a TAB splits the item from its price: item left, price in a right-hand column.
+    component Rows: ColumnLayout {
+        id: rows
+        required property string value
+        property real size: 15
+        property color tint: card.ui.ink
+        property int maxLines: 12
+        Layout.fillWidth: true
+        spacing: 3
+        Repeater {
+            model: rows.value.split("\n").slice(0, rows.maxLines)
+            RowLayout {
+                id: rowItem
+                required property string modelData
+                readonly property var parts: modelData.split("\t")
+                Layout.fillWidth: true; spacing: 12
+                Label { Layout.fillWidth: true; text: rowItem.parts[0]; size: rows.size; color: rows.tint; wrapMode: Text.Wrap; elide: Text.ElideNone }
+                Label { visible: rowItem.parts.length > 1; text: rowItem.parts.slice(1).join(" "); size: rows.size; color: rows.tint
+                        Layout.alignment: Qt.AlignRight | Qt.AlignTop; font.features: { "tnum": 1 } }
+            }
+        }
+    }
+
+    Component {
+        id: translateC
+        ColumnLayout {
+            spacing: 10
+            Heading { icon: card.d.icon || "translate"; caption: (card.d.title || "Translation") + (card.d.lang ? " to " + card.d.lang : "") }
+            Rectangle {
+                Layout.fillWidth: true; implicitHeight: orig.implicitHeight + 16; radius: 10
+                color: card.tile; border.color: card.tileLine
+                Rows { id: orig; x: 10; y: 8; width: parent.width - 20; value: card.d.original || ""; size: 12; tint: card.ui.dim; maxLines: 6 }
+            }
+            Rows { value: card.d.translation || ""; size: 15 }
+            RowLayout {
+                spacing: 8
+                Copy { value: card.d.translation || "" }
+                Action { text: "Read aloud"; symbol: "volume_up"; onClicked: card.action("read_aloud", card.d.translation || "") }
+            }
+            Label { text: card.d.footnote || ""; size: 12; color: card.ui.dim; Layout.fillWidth: true }
         }
     }
 
