@@ -12,7 +12,7 @@ Button {
     property bool primary: false
     property color accent: ui.cyan
     property int iconSize: 18
-    property bool symbols: Qt.fontFamilies().includes("Material Symbols Rounded")
+    readonly property bool symbols: ui.iconFont   // asked once by the root: Qt.fontFamilies() lists every font
     hoverEnabled: true
     implicitWidth: Math.max(32, contentItem.implicitWidth + 20)
     implicitHeight: 32

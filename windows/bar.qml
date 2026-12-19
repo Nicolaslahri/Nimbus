@@ -9,6 +9,9 @@ import QtQuick.Layouts
 Item {
     id: root
 
+    // Whether the icon font is installed, asked once here (Qt.fontFamilies() builds the whole font list every call).
+    readonly property bool iconFont: Qt.fontFamilies().includes("Material Symbols Rounded")
+
     // ---- settings (persisted by the bridge)
     property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)
     property bool driveConsent: false
@@ -29,7 +32,7 @@ Item {
     onAskConsentChanged: if (askConsent) {
         showSettings = false
     }
-    onListeningChanged: if (listening) showSettings = false
+    onListeningChanged: { if (listening) showSettings = false; wake() }
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
     function fitModel() {
@@ -102,6 +105,7 @@ Item {
     }
 
     Component.onCompleted: {
+        watchMask()
         try {
             const s = JSON.parse(bridge.loadSettings())
             root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
@@ -216,6 +220,7 @@ Item {
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
             steps.append({ cid: d.id, label: d.label, st: "running", detail: "" })
+            while (steps.count > 12) steps.remove(0)   // the tray shows the last four; a long run must not pile up rows
         } else if (o.ev === "result") {
             const i = findStep(d.id)
             if (i >= 0) {
@@ -320,21 +325,26 @@ Item {
     Timer { id: foldTimer; interval: 9000
         onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: {
+        wake()
         if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() }
         else { fadeTray(); foldTimer.restart(); if (expanded) Qt.callLater(() => input.forceActiveFocus()) }
     }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
-    onExpandedChanged: { if (!expanded) showSettings = false; else if (!busy) foldTimer.restart() }
+    onExpandedChanged: { wake(); if (!expanded) showSettings = false; else if (!busy) foldTimer.restart() }
 
     // The window is a fixed size and click-through everywhere except these rectangles (see bar.py setMask).
+    // Event-driven: a change of any piece's shape or place asks for a refresh, at most once per frame. (It used to
+    // poll ten times a second for ever, which kept the bar from ever being idle.)
+    readonly property var maskItems: [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, composer]
+    function maskSoon() { if (!maskTimer.running) maskTimer.start() }
     Timer {
         id: maskTimer
-        interval: 100; repeat: true; running: true
+        interval: 16
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, composer]) {
+            for (const it of root.maskItems) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -343,6 +353,28 @@ Item {
             if (s !== last) { last = s; bridge.setMask(s) }
         }
     }
+    // Safety net while the bar is open: a slow check in case some move of a piece slipped past the signals.
+    Timer { interval: 1500; repeat: true; running: root.expanded; onTriggered: root.maskSoon() }
+    function watchMask() {
+        for (const it of root.maskItems) {
+            it.visibleChanged.connect(maskSoon); it.xChanged.connect(maskSoon); it.yChanged.connect(maskSoon)
+            it.widthChanged.connect(maskSoon); it.heightChanged.connect(maskSoon); it.scaleChanged.connect(maskSoon)
+        }
+        panel.xChanged.connect(maskSoon); panel.yChanged.connect(maskSoon)
+        maskSoon()
+    }
+    onWidthChanged: maskSoon()
+    onHeightChanged: maskSoon()
+
+    // The orb breathes (a one-pixel swell) only for a few seconds after something happens; idle, it is still, so a
+    // quiet bar draws no frames at all.
+    property bool calm: false
+    property int calmMs: 8000
+    property bool orbHover: false
+    function wake() { calm = false; calmTimer.restart() }
+    Timer { id: calmTimer; interval: root.calmMs; running: true; onTriggered: root.calm = true }
+    onHearingChanged: wake()
+    onOrbHoverChanged: wake()
 
     // ---------------------------------------------------------------- pieces
     // The orb: Nimbus's face in a circle; a cyan ring swells with your voice, a violet arc spins while she works.
@@ -365,7 +397,7 @@ Item {
             width: co.size; height: co.size
             scale: 1 + breathe.v
             QtObject { id: breathe; property real v: 0
-                SequentialAnimation on v { loops: Animation.Infinite; running: true
+                SequentialAnimation on v { loops: Animation.Infinite; running: co.visible && !root.calm
                     NumberAnimation { from: 0; to: 0.025; duration: 1800; easing.type: Easing.InOutSine }
                     NumberAnimation { from: 0.025; to: 0; duration: 1800; easing.type: Easing.InOutSine } } }
             Rectangle { anchors.fill: parent; radius: width / 2; color: "#0b1020"
@@ -401,6 +433,8 @@ Item {
         MouseArea {
             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
             acceptedButtons: Qt.LeftButton | Qt.RightButton
+            hoverEnabled: true
+            onContainsMouseChanged: root.orbHover = containsMouse
             property point p0
             property bool moved: false
             onPressed: m => { p0 = Qt.point(m.x, m.y); moved = false }

@@ -123,27 +123,47 @@ class Bridge(QObject):
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
 
-    def __init__(self, view: QQuickView, avatar: str, voice_on: bool) -> None:
+    def __init__(self, view: QQuickView | None, avatar: str, voice_on: bool) -> None:
         super().__init__()
-        self.view, self._avatar = view, avatar
+        self.view, self._avatar = view, avatar  # view may be set a little later: the children start before the window
         self.settings_path = DATA / "settings.json"
+        # Lines that arrive before the QML has connected to the signals are held, then replayed in order (flush()).
+        self._hold: list[tuple[str, str]] | None = []
+        self._hold_lock = threading.Lock()
         self.nimbusd = Child("nimbusd", [find_python(), str(ROOT / "nimbusd.py")], self._client_line, self._client_died,
                              quit_msg='{"cmd":"quit"}')
-        self.voice_proc = Child("voice", [find_python(), str(ROOT / "voice" / "listen.py")], self.voice.emit,
+        self.voice_proc = Child("voice", [find_python(), str(ROOT / "voice" / "listen.py")], self._voice_line,
                                 retries=3) if voice_on else None
 
     # lines arrive on reader threads; emitting a Signal from there is queued to the GUI thread by Qt
     def _client_line(self, line: str) -> None:
         if '"ev": "updated"' in line or '"ev":"updated"' in line:
             self.updated = True
-        self.client.emit(line)
+        self._deliver("client", line)
+
+    def _voice_line(self, line: str) -> None:
+        self._deliver("voice", line)
+
+    def _deliver(self, kind: str, line: str) -> None:
+        with self._hold_lock:
+            if self._hold is not None:
+                self._hold.append((kind, line))
+                return
+        (self.client if kind == "client" else self.voice).emit(line)
+
+    def flush(self) -> None:
+        """The QML is loaded and listening: replay what the children said while it was loading."""
+        with self._hold_lock:
+            held, self._hold = self._hold or [], None
+            for kind, line in held:
+                (self.client if kind == "client" else self.voice).emit(line)
 
     def _client_died(self) -> None:
         if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
             self.relaunch.emit()
             return
         # Same as the Linux bar: the run that was going is over, and the daemon comes back on its own.
-        self.client.emit(json.dumps({"ev": "exit", "data": {"ok": False, "error": "The agent stopped; restarting it"}}))
+        self._deliver("client", json.dumps({"ev": "exit", "data": {"ok": False, "error": "The agent stopped; restarting it"}}))
 
     avatarUrl = Property(str, lambda self: self._avatar, constant=True)
 
@@ -222,13 +242,21 @@ class Bridge(QObject):
 
 # ---------------------------------------------------------------- ResultCard
 
+QML_SHARED = ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
+              "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml")
+
 def build_qml(dest: Path) -> Path:
     """Place the Windows host and shared Qt Quick controls in one component directory."""
     dest.mkdir(parents=True, exist_ok=True)
-    (dest / "bar.qml").write_bytes((HERE / "bar.qml").read_bytes())
-    for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml"):
-        (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
+    pairs = [(HERE / "bar.qml", dest / "bar.qml")] + [(ROOT / "shell" / n, dest / n) for n in QML_SHARED]
+    for src, dst in pairs:
+        data = src.read_bytes()
+        try:
+            if dst.stat().st_size == len(data) and dst.read_bytes() == data:
+                continue  # unchanged: leave the file (and its mtime, which Qt's compiled-QML cache goes by) alone
+        except OSError:
+            pass
+        dst.write_bytes(data)
     return dest / "bar.qml"
 
 
@@ -413,12 +441,16 @@ def main() -> int:
     for f in (HERE / "fonts").glob("*.ttf"):
         QFontDatabase.addApplicationFont(str(f))
 
+    # The daemon and the voice process take seconds to come up (Python imports, the speech model), so they start
+    # first and boot while Qt builds the window and compiles the QML.
+    avatar = ROOT / "shell" / "assets" / "avatar.png"
+    bridge = Bridge(None, QUrl.fromLocalFile(str(avatar)).toString(), voice_on)
+
     view = QQuickView()
     view.setFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
     view.setColor(Qt.transparent)
     view.setResizeMode(QQuickView.SizeRootObjectToView)
-    avatar = ROOT / "shell" / "assets" / "avatar.png"
-    bridge = Bridge(view, QUrl.fromLocalFile(str(avatar)).toString(), voice_on)
+    bridge.view = view
 
     def relaunch() -> None:
         bridge.shutdown()
@@ -441,12 +473,16 @@ def main() -> int:
         for e in view.errors():
             print(e.toString(), file=sys.stderr)
         return 1
+    bridge.flush()
 
-    overlay = Overlay(app, bridge)  # noqa: F841  (kept alive for the app's lifetime)
     view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
     view.show()
     if WIN:
         exclude_from_capture(view)
+    # The pointer/drawing overlay (one window and one QML load per monitor) is built once the bar is on screen: the
+    # first thing it shows is a task's first step, seconds away, so it is off the path to a visible bar.
+    overlays: list = []
+    QTimer.singleShot(40, lambda: overlays.append(Overlay(app, bridge)))
 
     def talk() -> None:
         if not view.isVisible():

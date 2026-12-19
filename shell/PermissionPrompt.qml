@@ -67,7 +67,7 @@ Rectangle {
                 color: Qt.alpha(prompt.tint, 0.14)
                 Text {
                     anchors.centerIn: parent; color: prompt.tint
-                    readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
+                    readonly property bool icons: prompt.ui.iconFont
                     font.family: icons ? "Material Symbols Rounded" : prompt.ui.sans
                     font.pixelSize: 23
                     text: icons ? (prompt.review ? "shield" : "mouse") : "!"
