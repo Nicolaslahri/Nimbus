@@ -138,13 +138,19 @@ class Bridge:
     each request goes to the profile the user was in last (the extension reports focus and its window count)."""
 
     GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+    MAX_CONNS = 16             # browser profiles with the extension, plus a few handshakes in flight
+    MAX_FRAME = 16 * 1024 * 1024   # one message; a page state is a few hundred KB
+    HANDSHAKE_TIMEOUT = 5.0
+    HOSTS = ("127.0.0.1", "localhost", "[::1]")
 
     def __init__(self, port: int) -> None:
         self.port = port
         self.on_draw_event = None  # set by the daemon: called with {"draw_ev": "scroll"|"resize"|"layout"} from the page
         self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
         self.send_lock = threading.Lock()
-        self.waiting: dict[int, tuple[threading.Event, list]] = {}
+        self.lock_hs = threading.Lock()
+        self.handshaking = 0  # connections still in the handshake (they count toward MAX_CONNS)
+        self.waiting: dict[int, tuple[threading.Event, list, object]] = {}  # id -> (event, reply box, the client asked)
         self.n = 0
         threading.Thread(target=self._serve, daemon=True).start()
 
@@ -179,10 +185,26 @@ class Bridge:
         srv.listen(4)
         while True:
             c, _ = srv.accept()
+            with self.lock_hs:
+                busy = self.handshaking + len(self.clients) >= self.MAX_CONNS
+                if not busy:
+                    self.handshaking += 1
+            if busy:  # a local process opening sockets in a loop must not make threads without end
+                c.close()
+                continue
             threading.Thread(target=self._client, args=(c,), daemon=True).start()
+
+    def _allowed(self, lines: list[str], hdr: dict) -> bool:
+        """Only a browser extension asking for the loopback host: a web page's Origin is http(s), and a rebound DNS name
+        shows up in Host."""
+        host = hdr.get("host", "").lower()
+        host = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        return (lines[0] == "GET /hands HTTP/1.1" and host in self.HOSTS and "sec-websocket-key" in hdr
+                and hdr.get("origin", "").startswith(("chrome-extension://", "moz-extension://")))
 
     def _client(self, c: socket.socket) -> None:
         try:
+            c.settimeout(self.HANDSHAKE_TIMEOUT)  # a socket that goes quiet must not keep its thread for ever
             head = b""
             while b"\r\n\r\n" not in head:
                 chunk = c.recv(4096)
@@ -191,9 +213,7 @@ class Bridge:
                 head += chunk
             lines = head.decode(errors="replace").split("\r\n")
             hdr = {k.strip().lower(): v.strip() for k, v in (l.split(":", 1) for l in lines[1:] if ":" in l)}
-            # Only a browser extension may connect: a web page could reach 127.0.0.1 too, but its Origin is http(s).
-            if not lines[0].startswith("GET /hands ") or not hdr.get("origin", "").startswith(
-                    ("chrome-extension://", "moz-extension://")):
+            if not self._allowed(lines, hdr):
                 c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
                 c.close()
                 return
@@ -203,6 +223,10 @@ class Bridge:
         except Exception:  # noqa: BLE001
             c.close()
             return
+        finally:
+            with self.lock_hs:
+                self.handshaking -= 1
+        c.settimeout(None)
         first = not self.clients
         self.clients[c] = {"focus": 0.0, "windows": 1}
         if first:
@@ -218,6 +242,8 @@ class Bridge:
                     continue
                 if op in (1, 0):
                     buf += payload
+                    if len(buf) > self.MAX_FRAME:
+                        raise ConnectionError("message too large")
                     try:
                         msg = json.loads(buf)
                     except ValueError:
@@ -238,7 +264,7 @@ class Bridge:
                             info["windows"] = int(msg["windows"] or 0)
                         continue
                     w = self.waiting.get(msg.get("id"))
-                    if w:
+                    if w and w[2] is c and not w[1]:  # only the browser that was asked may answer, and only once
                         w[1].append(msg)
                         w[0].set()
         except Exception:  # noqa: BLE001
@@ -267,6 +293,8 @@ class Bridge:
             n = struct.unpack(">H", self._exact(c, 2))[0]
         elif n == 127:
             n = struct.unpack(">Q", self._exact(c, 8))[0]
+        if n > self.MAX_FRAME:  # never let a peer make us allocate gigabytes
+            raise ConnectionError("frame too large")
         mask = self._exact(c, 4) if b1 & 0x80 else b"\0\0\0\0"
         data = bytearray(self._exact(c, n))
         for i in range(n):
@@ -288,7 +316,7 @@ class Bridge:
         self.n += 1
         rid = self.n
         ev, box = threading.Event(), []
-        self.waiting[rid] = (ev, box)
+        self.waiting[rid] = (ev, box, c)
         try:
             self._send(c, json.dumps({"id": rid, "op": op, **kw}).encode())
             if not ev.wait(timeout):
