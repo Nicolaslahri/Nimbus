@@ -223,7 +223,7 @@ def time_far():
 class Rules(Base):
     def test_phrases(self):
         self.assertEqual(quick.match("add meeting tomorrow 5pm")[1]["do"], "add_event")
-        self.assertEqual(quick.match("reply to priya saying thanks")[1]["do"], "mail_reply")
+        self.assertEqual(quick.match("draft a reply to priya saying thanks")[1]["do"], "mail_reply")
         self.assertIsNone(quick.match("send it"))  # nothing waiting: not ours
         mailcal._set_pending("reply", {}, "x")
         self.assertEqual(quick.match("send it")[1]["do"], "confirm_pending")

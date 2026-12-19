@@ -1686,10 +1686,14 @@ def _mail(m):
     return {"do": "mail", "from": next((x for x in m.groups() if x), "").strip()}
 
 
-@rule(r"^(?:draft |write |send )?(?:a )?repl(?:y|ies) to\s+([a-z0-9 .@'-]+?)(?:'s (?:last |latest )?(?:e-?mail|mail|message))?"
+@rule(r"^((?:draft |write |send )?(?:a )?)repl(?:y|ies) to\s+([a-z0-9 .@'-]+?)((?:'s (?:last |latest )?(?:e-?mail|mail|message))?)"
       r"\s+(?:saying|that says|and say|with)\s+(.+)$")
 def _mail_reply(m):
-    return {"do": "mail_reply", "to": m.group(1).strip(), "text": m.group(2).strip()}
+    # A bare "reply to Sam with ..." is a chat reply when chats are set up (messaging.py); it is an email reply when it
+    # says draft/write/send or "'s email", or when only mail is connected.
+    if not (m.group(1) or m.group(3)) and (_messaging.available_services() or not mailcal.connected()):
+        return None
+    return {"do": "mail_reply", "to": m.group(2).strip(), "text": m.group(4).strip()}
 
 
 @rule(r"^(?:yes[ ,]*)?(?:please )?(?:send|add|create|confirm|go ahead(?: and (?:send|add))?)(?: it| that| the (?:reply|e-?mail|mail|draft|event|meeting))?(?: now)?$|^(?:yes|yep|yeah|sure)(?: please)?$")
