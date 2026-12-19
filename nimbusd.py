@@ -60,6 +60,7 @@ import sandbox  # noqa: E402  (sandboxed code runs)
 import sentences  # noqa: E402
 import devops  # noqa: E402
 import triggers  # noqa: E402
+import errhelp  # noqa: E402  (explain the error on screen, run the tests, watch a build)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -1186,6 +1187,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     dm = devops.match(text.strip())  # ports, Docker, homelab hosts: they confirm before changing anything
     if dm:
         return dm[0], [{"do": "devops", "args": dm[1]}]
+    eh = errhelp.match(text)
+    if eh:
+        return eh
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -2966,7 +2970,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "devops": "dns", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
-         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "flashcards": "style", "run_code": "terminal"}
+         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "flashcards": "style", "run_code": "terminal", "errhelp": "bug_report"}
 
 
 def page_element_line(e: dict) -> str:
@@ -3110,6 +3114,8 @@ class Task:
             return "Make flashcards" + (f" ({a['deck']})" if a.get("deck") else "")
         if do == "devops":
             return devops.LABELS.get(a["args"]["do"], a["args"]["do"])
+        if do == "errhelp":
+            return errhelp.LABELS.get(a.get("what"), "Explain the error")
         if do == "premiere":
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
@@ -3169,6 +3175,14 @@ class Task:
         except (KeyError, ValueError, TypeError):
             return None
         return None
+
+    def errhelp_ask(self, prompt: str) -> str:
+        """A text-only answer for errhelp (the quick-answer brain, no screenshot)."""
+        brain = self.d.take_answerer(self.d.model)
+        try:
+            return str(brain.ask([{"type": "text", "text": json.dumps({"question": prompt}, ensure_ascii=False)}]).get("answer") or "")
+        finally:
+            brain.close()
 
     # ---- doing
     def act(self, a: dict, windows: list[dict]) -> str:
@@ -3340,6 +3354,11 @@ class Task:
             return spotify_play(str(a.get("query", "")), bool(a.get("launch", True)))
         if do == "devops":
             return devops.run(a["args"], emit, confirm=self.confirm)  # asks first for anything that changes something
+        if do == "errhelp":
+            w = media_window()
+            return errhelp.run(a, errhelp.Context(emit=emit, confirm=self.confirm, ask=self.errhelp_ask, window=w, dry=self.dry,
+                                                  bridge_call=self.d.bridge.call if self.d.bridge.up else None,
+                                                  notify=quick.notify))
         if do == "quick":
             try:
                 return quick.run(a["args"], emit)
@@ -4175,7 +4194,7 @@ class Task:
                 return
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "devops", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())

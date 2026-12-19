@@ -107,6 +107,10 @@ async function handle(req) {
     case "unhighlight": return await inPage(tab.id, pageUnhighlight, []);
     case "probe": return await inPage(tab.id, pageProbe, [req.n || 0, req.selector || ""]);
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
+    case "console_errors": {   // the page's recent errors, kept by console_capture.js (only pages opened after the extension loaded)
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: () => (window.__nimbusErrors || []).slice(-12) });
+      return { url: tab.url, errors: (r && r.result) || [] };
+    }
     case "wait_load": await waitLoaded(tab.id, req.ms || 8000); return {};
     case "draw_anchor": case "draw_rects": case "draw_watch": return await handleDrawOp(req, tab.id, inPage);
     default: throw new Error("unknown op " + req.op);
