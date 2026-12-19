@@ -1,0 +1,4 @@
+{
+  "_note": "Median milliseconds per instant phrase through Task.go with everything mocked (tests/bench_speed_live.py). The test fails above 2x the budget, so 25 means 50 ms. Per-phrase overrides: {\"phrase name\": {\"budget_ms\": N}}.",
+  "_default_instant_ms": 25
+}

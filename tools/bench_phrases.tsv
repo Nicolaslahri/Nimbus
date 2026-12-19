@@ -1,0 +1,24 @@
+# phrase<TAB>tier<TAB>budget_ms<TAB>flags. instant: exit within budget, no model, no screenshot. model: first feedback within budget.
+# flags: risky = touches the screen, sound state or timers (needs --all); volume = changes the volume (saved and restored).
+what time is it	instant	50
+what is 15 percent of 80	instant	50
+clear drawings	instant	50
+set volume to 30 percent	instant	50	volume
+volume 30	instant	50	volume
+30% volume	instant	50	volume
+awaaz 30 karo	instant	50	volume
+what's my volume	instant	50	volume
+volume up	instant	50	volume
+open firefox	instant	100
+what's the weather	instant	100
+mute	instant	50	risky,volume
+unmute	instant	50	risky,volume
+set a timer for 10 minutes	instant	50	risky
+cancel timer	instant	50	risky
+scroll down	instant	50	risky
+go back	instant	50	risky
+close this tab	instant	50	risky
+open example.com in a new tab	instant	300	risky
+go to wikipedia.org	instant	300	risky
+show me where the clock is	model	1000
+what's on my screen	model	1000

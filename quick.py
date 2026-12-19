@@ -291,42 +291,90 @@ def answer_slot(slot: str, text: str, hint: str = "") -> str:
 
 
 _wx_cache: dict = {}
+_WX_FILE = os.path.join(os.path.dirname(_PLACES), "weather.json")  # speed-live: forecasts kept across restarts
+_wx_loaded = False
+_wx_busy: set = set()  # urls being refreshed right now
+_wx_lock = threading.Lock()
+
+
+def _wx_disk() -> None:
+    """Load the forecasts saved by an earlier run into _wx_cache (once): the first weather question after a start
+    then shows them at once instead of waiting on the network."""
+    global _wx_loaded
+    if _wx_loaded:
+        return
+    _wx_loaded = True
+    try:
+        with open(_WX_FILE, encoding="utf-8") as f:
+            for url, (ts, data) in json.load(f).items():
+                _wx_cache.setdefault(url, (float(ts), data))
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def _wx_fetch(url: str, timeout: float = 30):
+    """One forecast from the service; remembered in memory and on disk."""
+    r = get_json(url, timeout=timeout)
+    now = time.time()
+    with _wx_lock:
+        _wx_cache[url] = (now, r)
+        keep = dict(sorted(_wx_cache.items(), key=lambda kv: -kv[1][0])[:4])
+        try:
+            os.makedirs(os.path.dirname(_WX_FILE), exist_ok=True)
+            tmp = _WX_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({k: [v[0], v[1]] for k, v in keep.items()}, f)
+            os.replace(tmp, _WX_FILE)
+        except OSError:
+            pass
+    return r
+
+
+def _wx_refresh(url: str) -> None:
+    """Fetch a fresh forecast in the background (one at a time per url); failures are ignored."""
+    if url in _wx_busy:
+        return
+    _wx_busy.add(url)
+
+    def go():
+        try:
+            _wx_fetch(url)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            _wx_busy.discard(url)
+    threading.Thread(target=go, daemon=True).start()
+
+
+def _wx_url(p: dict) -> str:
+    return (f"https://api.open-meteo.com/v1/forecast?latitude={p['lat']:.3f}&longitude={p['lon']:.3f}"
+            "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day"
+            "&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min"
+            "&timezone=auto&forecast_days=3")
 
 
 def weather(where: str = "", day: str = "") -> dict:
     p = place_of(where)
-    url = (f"https://api.open-meteo.com/v1/forecast?latitude={p['lat']:.3f}&longitude={p['lon']:.3f}"
-           "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day"
-           "&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min"
-           "&timezone=auto&forecast_days=3")
-    # The weather service sometimes takes 5-30 s. A forecast under 15 minutes old is shown at once; a slow or failed
-    # request falls back to one up to 6 hours old, and a fresh one is fetched in the background for next time.
+    url = _wx_url(p)
+    # A forecast under 15 minutes old is shown at once. One up to 6 hours old (kept on disk across restarts, and
+    # refreshed at boot and hourly by prefetch_weather) is shown at once too, while a fresh one is fetched in the
+    # background for next time. Only with nothing saved does the answer wait for the network (a slow request falls back
+    # to nothing, so it waits up to 30 s).
+    _wx_disk()
     hit = _wx_cache.get(url)
-    if hit and time.time() - hit[0] < 900:
+    age = time.time() - hit[0] if hit else 0
+    if hit and age < 900:
         r = hit[1]
+    elif hit and age < 6 * 3600:
+        r = hit[1]
+        _wx_refresh(url)
     else:
-        box: list = []
-
-        def fetch():
-            try:
-                box.append(get_json(url, timeout=30))
-                _wx_cache[url] = (time.time(), box[0])
-            except Exception as e:  # noqa: BLE001
-                box.append(e)
-        th = threading.Thread(target=fetch, daemon=True)
-        th.start()
-        th.join(3.5 if hit and time.time() - hit[0] < 6 * 3600 else 30)
-        if box and not isinstance(box[0], Exception):
-            r = box[0]
-        elif hit:
-            r = hit[1]
-        elif box:
-            raise box[0]
-        else:
-            th.join(30)
-            if not box or isinstance(box[0], Exception):
-                raise RuntimeError("the weather service did not answer")
-            r = box[0]
+        try:
+            r = _wx_fetch(url, timeout=30)
+        except Exception:  # noqa: BLE001
+            if not hit:
+                raise RuntimeError("the weather service did not answer") from None
+            r = hit[1]  # older than 6 h, but better than nothing
     c = r["current"]
     cond, icon = WMO.get(c["weather_code"], ("", "cloud"))
     if not c.get("is_day", 1) and icon in ("clear_day", "partly_cloudy_day"):
@@ -342,6 +390,7 @@ def weather(where: str = "", day: str = "") -> dict:
                       "temp": round(r["hourly"]["temperature_2m"][i])})
     d = r["daily"]
     card = {"type": "weather", "place": p["name"], "temp": round(c["temperature_2m"]), "cond": cond, "icon": icon,
+            "age_min": round(age / 60) if age >= 900 else 0,
             "feels": round(c["apparent_temperature"]), "wind": round(c["wind_speed_10m"]),
             "low": round(d["temperature_2m_min"][0]), "high": round(d["temperature_2m_max"][0]), "hours": hours}
     if day == "tomorrow":
@@ -352,6 +401,29 @@ def weather(where: str = "", day: str = "") -> dict:
     else:
         say = f"{p['name']}: {round(c['temperature_2m'])} degrees, {cond.lower()}, feels like {card['feels']}."
     return {"say": say, "card": card}
+
+
+_wx_thread: threading.Thread | None = None
+
+
+def prefetch_weather(first_delay: float = 3.0, every: float = 3600.0, force: bool = False) -> threading.Thread | None:
+    """Start (once) a daemon thread that loads the forecast shortly after boot and then every hour, so a weather
+    question is answered from the cache. Does nothing under a test runner."""
+    global _wx_thread
+    if _wx_thread or (not force and ("unittest" in sys.modules or "pytest" in sys.modules or os.environ.get("NIMBUS_TEST"))):
+        return _wx_thread
+
+    def loop():
+        time.sleep(first_delay)
+        while True:
+            try:
+                _wx_fetch(_wx_url(place_of()))  # always fresh: the answer itself never waits on this
+            except Exception:  # noqa: BLE001  (no network, or no place chosen yet: try again next hour)
+                pass
+            time.sleep(every)
+    _wx_thread = threading.Thread(target=loop, daemon=True, name="wx-prefetch")
+    _wx_thread.start()
+    return _wx_thread
 
 
 def _config() -> dict:
@@ -1340,7 +1412,7 @@ def rule(pattern: str):
     return deco
 
 
-@rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
+@rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$|^(?:abhi\s+)?(?:kitne\s+baje\s+(?:hain?|hue)|time\s+kya\s+(?:hai|hua)|samay\s+kya\s+hai)(?:\s+abhi)?$")
 def _time(m):
     return {"do": "say_time"}
 
