@@ -493,7 +493,7 @@ except ImportError:  # pragma: no cover
 class BarTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
         import bar
         cls.bar = bar
 
