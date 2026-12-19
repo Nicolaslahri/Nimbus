@@ -45,7 +45,6 @@ FocusScope {
     function unfold() { if (isFolded) { isFolded = false; folded(false) } }
     readonly property bool wantsKeyboard: input.activeFocus     // host: KeyboardFocus OnDemand while true, None otherwise
     readonly property string text: input.text
-    readonly property alias field: input        // host: the text input (Esc and focus hand-offs)
     readonly property bool busy: ["transcribing", "thinking", "acting", "awaiting", "speaking"].indexOf(status) >= 0
     readonly property bool capturing: status === "listening" || status === "hearing"
     readonly property bool editable: !capturing && status !== "transcribing"

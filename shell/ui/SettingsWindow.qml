@@ -31,6 +31,7 @@ FocusScope {
     property bool indexLoading: fx.indexLoading === true
     property string indexError: fx.indexError !== undefined ? fx.indexError : ""
     property string appVersion: fx.appVersion !== undefined ? fx.appVersion : ""
+    property var attach: null               // function(sectionId, pageItem): the host binds live data and connects page signals
     property bool showClose: fx.showClose !== undefined ? fx.showClose : true
     readonly property int minimumWidth: 640
     readonly property int minimumHeight: 480
@@ -243,6 +244,7 @@ FocusScope {
                     source: modelData.source !== undefined && modelData.source !== "" ? Qt.resolvedUrl(modelData.source) : ""
                     visible: root.shown === modelData.id && !root.searching
                     query: ""
+                    attach: root.attach
                     Component.onCompleted: if (root.shown === modelData.id) wanted = true
                     Connections { target: root; function onShownChanged() { if (root.shown === pg.sectionId) pg.wanted = true } }
                     onRetry: reload()

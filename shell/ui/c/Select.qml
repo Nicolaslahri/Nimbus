@@ -15,7 +15,7 @@ T.ComboBox {
     focusPolicy: Qt.StrongFocus
     opacity: enabled ? 1 : 0.38
     Accessible.role: Accessible.ComboBox
-    Accessible.name: label !== "" ? label : displayText
+    Accessible.name: label
     Accessible.description: displayText
     readonly property var selectedValue: currentIndex >= 0 && model[currentIndex] !== undefined
         ? (model[currentIndex].value !== undefined ? model[currentIndex].value : model[currentIndex]) : undefined
