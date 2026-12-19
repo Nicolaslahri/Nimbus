@@ -11,17 +11,76 @@ import sys
 RATE = 16000
 
 
+class Resampler:
+    """Streaming mono s16le resampler (device rate to 16 kHz). Downsampling goes through a Kaiser-windowed-sinc low-pass
+    first, so energy above the new Nyquist (8 kHz) is removed instead of aliasing into the speech band. The filter
+    history and the fractional read position carry over between chunks, so chunk edges neither click nor stretch."""
+
+    TAPS = 63
+
+    def __init__(self, src_rate, dst_rate=RATE):
+        import numpy as np
+        self.np, self.src, self.dst = np, src_rate, dst_rate
+        self.step = src_rate / dst_rate
+        self.h = None
+        if dst_rate < src_rate:
+            fc = 0.45 * dst_rate / src_rate  # cycles per source sample; 0.45 of the output rate leaves a transition band
+            n = np.arange(self.TAPS) - (self.TAPS - 1) / 2
+            h = 2 * fc * np.sinc(2 * fc * n) * np.kaiser(self.TAPS, 8.0)
+            self.h = (h / h.sum()).astype(np.float32)
+        self.hist = np.zeros(self.TAPS - 1, np.float32)
+        self.carry = np.empty(0, np.float32)
+        self.pos = 0.0
+
+    def process(self, data: bytes) -> bytes:
+        np = self.np
+        if self.src == self.dst or not data:
+            return data
+        x = np.frombuffer(data[:len(data) // 2 * 2], np.int16).astype(np.float32)
+        if x.size == 0:
+            return b""
+        if self.h is not None:
+            both = np.concatenate([self.hist, x])
+            y = np.convolve(both, self.h, "valid")  # same length as x
+            self.hist = both[-(self.TAPS - 1):]
+        else:
+            y = x
+        yy = np.concatenate([self.carry, y])
+        last = yy.size - 1
+        if last < 0 or self.pos > last:
+            self.carry = yy[-1:]
+            self.pos -= max(last, 0)
+            return b""
+        k = int((last - self.pos) // self.step) + 1
+        idx = self.pos + self.step * np.arange(k)
+        out = np.interp(idx, np.arange(yy.size), yy)
+        self.pos = float(idx[-1] + self.step - last)
+        self.carry = yy[-1:]
+        return np.clip(np.rint(out), -32768, 32767).astype(np.int16).tobytes()
+
+
 def resample_s16(data: bytes, src_rate: int, dst_rate: int = RATE) -> bytes:
-    """Linear-interpolating resample of mono s16le bytes (device rate to 16 kHz). Good enough for speech recognition."""
-    import numpy as np
-    if src_rate == dst_rate or not data:
-        return data
-    a = np.frombuffer(data[:len(data) // 2 * 2], np.int16).astype(np.float32)
-    n = int(round(a.size * dst_rate / src_rate))
-    if n <= 1:
-        return b""
-    x = np.linspace(0, a.size - 1, n)
-    return np.interp(x, np.arange(a.size), a).astype(np.int16).tobytes()
+    """One-shot resample of a whole mono s16le buffer (use Resampler for a live stream)."""
+    return Resampler(src_rate, dst_rate).process(data)
+
+
+def pick_whisper(ct2, load, np, env, log):
+    """Windows model choice: the GPU when ctranslate2 sees one and its CUDA libraries really work, else a CPU model.
+    load(name, device, compute) builds the model. A missing cuBLAS/cuDNN often fails only at the first transcription, not
+    at load, so a one-second silent transcription runs before the GPU model is accepted."""
+    model = None
+    if ct2.get_cuda_device_count() > 0:
+        try:
+            types = ct2.get_supported_compute_types("cuda")
+            model = load(env.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda",
+                         "float16" if "float16" in types else "int8_float16" if "int8_float16" in types else "int8")
+            list(model.transcribe(np.zeros(RATE, np.float32), language="en", beam_size=1)[0])
+        except Exception as e:  # noqa: BLE001
+            model = None
+            log(f"GPU speech model failed, using the CPU: {e}")
+    if model is None:
+        model = load(env.get("NIMBUS_WHISPER", "small"), "cpu", "int8")
+    return model
 
 
 def downmix_s16(data: bytes, channels: int) -> bytes:
@@ -46,11 +105,13 @@ def cuda_dll_dirs(venvs, prefix=None):
     roots = [v for v in venvs if v]
     if prefix:
         roots.append(prefix)
-    found = []
+    found, seen = [], set()
     for v in roots:
         for pat in (("Lib", "site-packages", "nvidia", "*", "bin"), ("lib", "site-packages", "nvidia", "*", "bin")):
             for d in sorted(glob.glob(os.path.join(v, *pat))):
-                if d not in found:
+                # Windows paths are case-insensitive: Lib and lib are one folder, spelled as the glob pattern gave it
+                if os.path.normcase(os.path.normpath(d)) not in seen:
+                    seen.add(os.path.normcase(os.path.normpath(d)))
                     found.append(d)
     return found
 
@@ -71,6 +132,7 @@ class SDProc:
         self.dead = False
         self.stdout = self
         self.src_rate, self.channels = RATE, 1
+        self.resampler = None
         if device is None:
             device = parse_device(os.environ.get("NIMBUS_MIC"))
         self.stream = None
@@ -83,6 +145,7 @@ class SDProc:
                 ch = max(1, min(int(info["max_input_channels"]) or 1, 2))
                 self.stream = self._open(device, rate, ch, latency_ms)
                 self.src_rate, self.channels = rate, ch
+                self.resampler = Resampler(rate)
             except Exception:  # noqa: BLE001
                 raise first
         self.stream.start()
@@ -95,8 +158,8 @@ class SDProc:
         data = bytes(indata)
         if self.channels > 1:
             data = downmix_s16(data, self.channels)
-        if self.src_rate != RATE:
-            data = resample_s16(data, self.src_rate)
+        if self.resampler:
+            data = self.resampler.process(data)
         try:
             self.q.put_nowait(data)
         except queue.Full:

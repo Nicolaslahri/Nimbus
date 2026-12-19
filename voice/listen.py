@@ -10,7 +10,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get s
 import numpy as np
 
 WIN = sys.platform == "win32"
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # win_audio sits next to this file
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # mic_win sits next to this file
 if WIN:  # the bar reads our output as UTF-8; the Windows default code page would break Hindi
     for _s in (sys.stdin, sys.stdout):
         _s.reconfigure(encoding="utf-8")
@@ -23,8 +23,8 @@ VENVS = (os.environ.get("NIMBUS_VENV", ""),
 if WIN:
     # pip's nvidia-cublas/cudnn wheels put their DLLs in site-packages\nvidia\*\bin; ctranslate2 needs them findable.
     # (sys.prefix covers running straight from the venv's python.)
-    import win_audio
-    for d in win_audio.cuda_dll_dirs(VENVS, sys.prefix):
+    import mic_win
+    for d in mic_win.cuda_dll_dirs(VENVS, sys.prefix):
         try:
             os.add_dll_directory(d)
             os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
@@ -86,27 +86,14 @@ try:
     from faster_whisper import WhisperModel
     if WIN:
         # Use the GPU when ctranslate2 sees one and its CUDA libraries load; otherwise a smaller model on the CPU.
-        import ctranslate2
-        model = None
-        if ctranslate2.get_cuda_device_count() > 0:
-            try:
-                types = ctranslate2.get_supported_compute_types("cuda")
-                model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda",
-                              "float16" if "float16" in types else "int8_float16" if "int8_float16" in types else "int8")
-                # Missing cuBLAS/cuDNN DLLs often only fail at the first real transcription, not at load: try one now.
-                list(model.transcribe(np.zeros(RATE, np.float32), language="en", beam_size=1)[0])
-            except Exception as e:  # noqa: BLE001  (no cuBLAS/cuDNN: fall back rather than stay deaf)
-                model = None
-                print(f"GPU speech model failed, using the CPU: {e}", file=sys.stderr)
-        if model is None:
-            model = _load(os.environ.get("NIMBUS_WHISPER", "small"), "cpu", "int8")
+        import ctranslate2, mic_win
+        model = mic_win.pick_whisper(ctranslate2, _load, np, os.environ, lambda m: print(m, file=sys.stderr))
     else:
         model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", "float16")
 except Exception as e:  # noqa: BLE001
     say(error=f"speech model failed to load: {e}")
     sys.exit(1)
 
-RATE = 16000
 model_lock = threading.Lock()
 state = {"rec": None, "buf": bytearray(), "gen": 0, "last_partial": ""}
 buf_lock = threading.Lock()
@@ -142,8 +129,8 @@ def text_of(audio, final):
 
 def open_mic(latency_ms):
     if WIN:
-        import win_audio
-        return win_audio.SDProc(latency_ms)
+        import mic_win
+        return mic_win.SDProc(latency_ms)
     return subprocess.Popen(
         ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", f"--latency-msec={latency_ms}"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
