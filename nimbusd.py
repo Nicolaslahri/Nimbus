@@ -15,6 +15,7 @@ It runs for as long as the bar does, so every task starts warm:
 Protocol (the bar): stdin JSON lines
   {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
   {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
+  {"cmd":"dictation","action":"start"|"stop"|"toggle"|"text","text":"...","once":true}   (see dictation.py)
 stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
 """
 from __future__ import annotations
@@ -45,12 +46,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
+import grants  # noqa: E402  (folder grants, capability switches, activity log)
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import learning_hooks as lh  # noqa: E402  (self-learning; guarded, never raises)
 import feedback  # noqa: E402  (run ids, plain-words failures, heartbeat: what the bar shows)
 import video  # noqa: E402
 from goals import chess_board as goals_chess_board, engine as goals_engine, events as goals_events, limits as goals_limits, loop as goals_loop, manager as goals_manager, observe as goals_observe, phrases as goals_phrases, registry as goals_registry  # noqa: E402
+import flashcards
 import media_jobs
+import converse  # noqa: E402  (follow-up window and barge-in)
+import dictation  # noqa: E402
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 try:  # scheduler: runner (jobs run as real tasks; safety gate); optional, the daemon works without it
@@ -65,6 +70,14 @@ except Exception:  # noqa: BLE001
 
     def sched_classify(text, external=True):  # type: ignore[no-redef]
         return type("R", (), {"categories": set(), "matched": []})()
+import journal  # noqa: E402
+import region_ask  # noqa: E402  (circle-ask: drag a rectangle, then ask about it)
+import clipthat  # noqa: E402
+import sandbox  # noqa: E402  (sandboxed code runs)
+import sentences  # noqa: E402
+import devops  # noqa: E402
+import triggers  # noqa: E402
+import errhelp  # noqa: E402  (explain the error on screen, run the tests, watch a build)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -114,6 +127,7 @@ FB = feedback.Feedback()  # the run id and sequence number every event carries; 
 
 _JOB_CTX: dict | None = None  # scheduler: set while a scheduled job's task runs: {"id","name","says","exit","mute"}
 _JOB_TAGGED = ("step", "result", "card", "confirm", "exit", "draw")
+SAY_HOOK = None  # set by the daemon: sees every "say" (converse.py reads it aloud and opens the follow-up window)
 
 
 def emit(ev: str, data) -> None:
@@ -144,6 +158,11 @@ def _emit_raw(ev: str, data) -> None:
         if ev == "exit":
             FB.end(obj["run"])
     log_line(json.dumps(obj, ensure_ascii=False))
+    if ev == "say" and SAY_HOOK:  # converse.py reads it aloud and opens the follow-up window
+        try:
+            SAY_HOOK(data)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 FB.sink = emit
@@ -1219,6 +1238,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             got = [fast_path(p, bridge, overlay, last_app, whole=False, ctx=ctx) for p in parts]
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
+    fc = flashcards.match(t)
+    if fc:
+        return fc[0], [fc[1]]
     pq = premiere.match_quick(t)
     front = media_window() if (pq or VIDEO_WORDS.search(low) or re.search(r"\b(?:prox(?:y|ies)|sync|synchroni[sz]e|align)\b", low)) else None
     if pq and (pq[0] == "health" or premiere_front(front)):
@@ -1244,9 +1266,21 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
+    eh = errhelp.match(text)
+    if eh:
+        return eh
+    dm = devops.match(text.strip())  # ports, Docker, homelab hosts: they confirm before changing anything
+    if dm:
+        return dm[0], [{"do": "devops", "args": dm[1]}]
+    gm = grants.match(text)
+    if gm:
+        return gm[0], [gm[1]]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
+    if qm and qm[1].get("do") == "custom" and qm[1].get("kind") == "link" and re.match(r"^(?:search|look up|look for|find)\b", low) \
+            and (screen_site(ctx) or re.search(r"\byoutube\b", low)):
+        qm = None  # a site search: the page in front (or YouTube's own results) handles it below, screen first
     if qm and qm[1]["do"] == "media_extra" and qm[1]["what"] in ("seek", "restart") and bridge.up:
         vp = visible_player(mpris_players(), bridge)
         player = "chrome" if vp and vp["kind"] == "browser" else quick._active_player() or ""
@@ -1618,6 +1652,10 @@ Scheduling (run something later, on a repeat, or when something happens; jobs su
   "request" holds only the action to do later, never the time words (do not schedule inside a request). Sending, deleting, buying or shutting down is asked about when scheduled and again just before it runs.
 Drawing on the screen (an overlay over everything; it never touches the apps; v1 x,y,x2,y2,r,w,h in screenshot px still work):
 {DRAW}
+Data, conversion or calculation work (CSV/JSON/text crunching, file format conversion, maths) is best done by a script: \
+{{"do":"run_code","lang":"python"|"bash","code":"...","files":["/abs/input.csv"],"network":false,"timeout":20}}. It runs in an isolated \
+sandbox (read-only system, scratch folder, no network unless "network":true, time and memory limits) after the user approves \
+the code. Inputs in "files" are copied next to the script; files the script writes there come back as outputs. Print results to stdout.
 Drawings stay until cleared or 30 s. Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. For "where is X?" when X is on screen: one turn, a box on it plus an arrow and a short label, no clicks and no navigating. Follow the user's wishes on size, colour, position and wording exactly.
 Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
 "destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
@@ -3042,9 +3080,9 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause", "loop": "autorenew",
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "devops": "dns", "grants": "folder_managed", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause", "loop": "autorenew",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
-         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
+         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "flashcards": "style", "run_code": "terminal", "errhelp": "bug_report"}
 
 
 def page_element_line(e: dict) -> str:
@@ -3071,6 +3109,9 @@ class Task:
         self.why = ""
         self.escs: list[float] = []
         self.answers: dict[str, bool] = {}
+        self.always_ids: dict[str, bool] = {}
+        self.last_always = False
+        self.working = grants.working_from_text(text)  # the folder this task is about, shown on its card
         self.cv = threading.Condition()
         self.page: dict | None = None   # last page state from the extension
         self.premiere_seen = False      # Premiere's guide was sent this task
@@ -3129,11 +3170,12 @@ class Task:
         if len(self.escs) >= 2:
             self.stop("Esc pressed twice")
 
-    def answer_confirm(self, cid: str, ok: bool) -> None:
+    def answer_confirm(self, cid: str, ok: bool, always: bool = False) -> None:
         """The user's answer to a question (this used to be called `answer`, which the later answer(model, t0)
         below silently replaced: every Allow and Deny click went nowhere and the question timed out)."""
         with self.cv:
             self.answers[cid] = ok
+            self.always_ids[cid] = always and ok
             self.cv.notify_all()
 
     reply_confirm = answer_confirm  # the name the feedback tests use
@@ -3145,9 +3187,10 @@ class Task:
         """Words said while this task runs: True when a live review pause took them ("wait", "send now")."""
         return review_pause.hear(self, text, typed)
 
-    def confirm(self, summary: str) -> bool:
+    def confirm(self, summary: str, always: str | None = None) -> bool:
         """Ask the user. The bar is told what Nimbus is about to do (intent), shows the question (confirm) and then
-        how it ended: allowed, denied, or timeout (no answer is not a no)."""
+        how it ended: allowed, denied, or timeout (no answer is not a no). `always` names a folder: the prompt then
+        offers "Always allow" too, and last_always says whether that was the answer."""
         if self.unattended:  # scheduler: nobody to ask. Never wait 60 s and quietly say no: stop and report it as held
             raise HeldForConfirm(summary)
         cid = f"c{time.time_ns()}"
@@ -3155,12 +3198,13 @@ class Task:
         emit("intent", {"id": cid, "summary": summary.split("\n", 1)[0], "irreversible": irreversible, "tone": tone,
                         "timeout_s": feedback.CONFIRM_S, "step": self.cur_step})
         emit("confirm", {"id": cid, "summary": summary, "countdown_s": feedback.CONFIRM_S,
-                         "timeout_s": feedback.CONFIRM_S})
+                         "timeout_s": feedback.CONFIRM_S, **({"always": always} if always else {})})
         with self.waiting("confirm", "Waiting for your answer", feedback.CONFIRM_S):
             with self.cv:
                 self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=feedback.CONFIRM_S)
                 answered = cid in self.answers
                 ok = self.answers.get(cid, False) and not self.stopped
+                self.last_always = bool(ok and always and self.always_ids.get(cid))
         if self.stopped and not answered:
             self.last_confirm = ""  # a stop is not an answer; exit says so
             return False
@@ -3375,6 +3419,10 @@ class Task:
             return "Learned: " + str(a.get("fact", ""))[:70]
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
+        if do == "run_code":
+            return f"Run a {a.get('lang', 'python')} script" + (" (network on)" if a.get("network") else "")
+        if do == "grants":
+            return "Export the activity log" if a.get("op") == "export" else "Folder access"
         if do == "workspace":
             return f"Workspace {a.get('n') or a.get('rel')}"
         if do == "spotify":
@@ -3385,6 +3433,12 @@ class Task:
             return {"add": "Schedule", "list": "Scheduled jobs", "cancel": "Cancel job", "move": "Move job",
                     "pause": "Pause jobs", "resume": "Resume jobs", "run_now": "Run job now",
                     "delete": "Delete job"}.get(str(a.get("op", "add")), "Scheduler")
+        if do == "flashcards":
+            return "Make flashcards" + (f" ({a['deck']})" if a.get("deck") else "")
+        if do == "devops":
+            return devops.LABELS.get(a["args"]["do"], a["args"]["do"])
+        if do == "errhelp":
+            return errhelp.LABELS.get(a.get("what"), "Explain the error")
         if do == "premiere":
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
@@ -3445,6 +3499,14 @@ class Task:
             return None
         return None
 
+    def errhelp_ask(self, prompt: str) -> str:
+        """A text-only answer for errhelp (the quick-answer brain, no screenshot)."""
+        brain = self.d.take_answerer(self.d.model)
+        try:
+            return str(brain.ask([{"type": "text", "text": json.dumps({"question": prompt}, ensure_ascii=False)}]).get("answer") or "")
+        finally:
+            brain.close()
+
     # ---- doing
     def schedule_action(self, a: dict) -> str:
         """scheduler: the model's {"do":"schedule"} action. A scheduled job may not create more jobs (no loops)."""
@@ -3502,6 +3564,16 @@ class Task:
                 return "would ask you first (deletes something)"
             if not self.confirm(self.label(a)):
                 raise PermissionError("you said no")
+        blocked = grants.enforce(self, a)  # folder grants, switched-off abilities, permanent deletes
+        if blocked:
+            raise RuntimeError(blocked.removeprefix("FAILED: "))
+        if do == "grants":
+            say, card = grants.run_op(self.d.grants, a, self.working or "")
+            if card and card.get("type") == "grants":
+                emit("grants", {**card, "show": True})  # the folder access card, not a result card
+            elif card:
+                emit("card", card)
+            return say
         rp = review_pause.before(self, a, windows)  # the short hold before a send / post / submit
         if rp is not None and getattr(rp, "note", ""):
             return rp.note  # dry run: say what it would do
@@ -3544,6 +3616,21 @@ class Task:
         if do == "quiet":
             self.paused += quiet_others()
             return "ok"
+        if do == "run_code":
+            cfg = load_config()
+            try:
+                files = [str(f) for f in (a.get("files") or [])][:8]
+                net = bool(a.get("network"))
+                tmo = a.get("timeout")
+                if not self.confirm(sandbox.guard_summary(str(a.get("code", "")), str(a.get("lang", "python")), net, cfg, files, tmo)):
+                    raise PermissionError("you said no")
+                emit("status", "Running the script")
+                res = sandbox.run(str(a.get("code", "")), str(a.get("lang", "python")), network=net, timeout=tmo, files=files,
+                                  cfg=cfg, out_root=os.path.join(os.path.dirname(CONFIG), "sandbox-out"))
+            except sandbox.SandboxError as e:
+                return f"FAILED: {e}"
+            emit("card", sandbox.card(res))
+            return res.as_text()
         if do == "premiere":
             fn, args = str(a.get("fn", "")), a.get("args")
             if fn == "nimbusSyncCopy":
@@ -3648,6 +3735,13 @@ class Task:
             return said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")), bool(a.get("launch", True)))
+        if do == "devops":
+            return devops.run(a["args"], emit, confirm=self.confirm)  # asks first for anything that changes something
+        if do == "errhelp":
+            w = media_window()
+            return errhelp.run(a, errhelp.Context(emit=emit, confirm=self.confirm, ask=self.errhelp_ask, window=w, dry=self.dry,
+                                                  bridge_call=self.d.bridge.call if self.d.bridge.up else None,
+                                                  notify=quick.notify))
         if do == "schedule":  # scheduler: the model asked to create / list / move / cancel a job
             return self.schedule_action(a)
         if do == "quick":
@@ -3660,10 +3754,16 @@ class Task:
                 rest = q.question[len(head):].strip()
                 emit("card", {"type": "info", "icon": "help", "title": head, "text": rest or "Say or type it"})
                 emit("say", q.question)
+                self.d.converse.expect(getattr(q, "options", None) and "choice" or "text", skill="quick",
+                                       question=q.question, options=getattr(q, "options", None))
                 self.said = q.question
                 return "asked: " + q.question
         if do == "learn":
             return lh.learn(self.lctx, a)
+        if do == "flashcards":
+            win = desktop.active_window() or {}
+            return flashcards.run(a, self.d.bridge, lambda: make_brain(self.d.cfg, self.d.cfg.get("model", ""), None, flashcards.PROMPT),
+                                  emit, bool(BROWSERS.search(win.get("app", ""))))
         if do == "remember":
             saved = memory.remember(str(a.get("fact", "")), "learned")
             return "remembered: " + saved
@@ -3760,6 +3860,7 @@ class Task:
             time.sleep(min(300, int(a.get("ms", 300))) / 1000)  # the screen-settle after each turn does the real waiting
             return "ok"
         if do == "volume":
+            journal.note_volume_change("Muted or unmuted" if "mute" in a else "Changed the volume")
             if WIN:
                 if "set" in a:
                     winsys.volume_set(int(a["set"]))
@@ -4566,6 +4667,8 @@ class Task:
         t0 = time.time()
         self.t_start = t0
         self.model_name = model_name_for(self.d.cfg, model)
+        if self.working and not self.dry:
+            emit("status", "Working in " + self.working)  # the task's folder, shown with it
         if self.answer_pending(t0):
             return
         fw = self.windows()
@@ -4580,6 +4683,9 @@ class Task:
             if lh.rewritten(self.lctx):  # a taught "when I say X, treat it as Y"
                 self.text = lh.rewritten(self.lctx)
             self.text = lh.expand(self.lctx, self.text)  # taught meanings: "my work folder" -> its path
+            self.text = sentences.rewrite(self.text)  # a custom "prompt"/"skill" sentence becomes the words for the AI
+            if self.d.region_engine().handle_text(self.text):  # circle-ask, "describe my screen", or the question for a crop
+                return
         fp = (lm[0], lm[1]) if lm else fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
@@ -4602,7 +4708,7 @@ class Task:
             self.total = len([x for x in actions if x.get("do") != "clear_drawing"])  # known: the quick route is fixed
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -5189,6 +5295,7 @@ class Daemon:
         self.spare_lock = threading.Lock()
         self.model = self.cfg["model"]
         self.intent = Intent(self.cfg)
+        clipthat.set_titler(self._clip_title)
         self.last_task_end = 0.0
         self.history: list[dict] = []  # recent requests and what came of them, so follow-ups make sense
         self.armed_until = 0.0    # after a bare "Nimbus", the next thing said is for Nimbus until then
@@ -5202,6 +5309,13 @@ class Daemon:
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.last_bg: list | None = None   # the last background list sent (only changes are sent)
         self.goals = goals_manager.GoalManager(emit, self._goal_loop)  # "play chess and keep playing": see goals/
+        global SAY_HOOK
+        self.converse = converse.Converse(self.cfg, emit, speaker=converse.Speaker())
+        SAY_HOOK = self.converse.on_say
+        self.dict: dictation.Dictation | None = None  # dictation mode, built on first use
+        self.dict_gate: Brain | None = None
+        self.dict_lock = threading.Lock()
+        self.grants = grants.Grants()  # allowed folders, what Nimbus may do, and the activity log
         self.warm(self.model)
 
     def _make_loops(self):
@@ -5240,6 +5354,17 @@ class Daemon:
         if r.get("say"):
             emit("say", r["say"])
         return True
+
+    def _trigger_run(self, text: str) -> None:
+        """A trigger fired: run its action as if it was typed (instant command first; anything risky still asks)."""
+        qm = quick.match(text)
+        if qm and qm[1]["do"] != "trigger":  # a trigger never creates triggers
+            try:
+                quick.run(qm[1], emit)
+            except quick.NeedInfo:
+                pass
+            return
+        self.start({"cmd": "run", "text": text})
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -5282,6 +5407,30 @@ class Daemon:
             if old:
                 old.close()
         threading.Thread(target=go, daemon=True).start()
+
+    def region_engine(self) -> "region_ask.Engine":
+        """Circle-ask: built on first use (the picker, the one-shot vision call, clipboard and browser hooks)."""
+        eng = getattr(self, "_region", None)
+        if eng is None:
+            def ask(system: str, content: list) -> dict:
+                brain = make_brain(self.cfg, self.model, None, system)
+                try:
+                    return brain.ask(content)
+                finally:
+                    brain.close()
+            eng = self._region = region_ask.Engine(
+                emit, ask, lambda: self.screen.shot(),
+                lambda url: quick.card_action("open", url, emit),
+                lambda text: quick.card_action("copy", text, lambda *_: None),
+                os.path.dirname(LOG), picker=None if desktop.WIN else region_ask.ShellPicker(emit))
+        return eng
+
+    def _clip_title(self, prompt: str) -> str:
+        """A short clip title from the user's own model (the quick-answer brain); empty when it fails."""
+        brain = self.take_answerer(self.model)
+        r = brain.ask([{"type": "text", "text": json.dumps({"question": prompt + " Reply with only the title in the answer field."},
+                                                              ensure_ascii=False)}])
+        return str(r.get("answer") or "")
 
     def take_answerer(self, model: str):
         """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
@@ -5518,6 +5667,10 @@ class Daemon:
         emit("ack", {"run": run})                    # the bar knows Nimbus has it, within milliseconds
         if o.get("text"):
             self.last_request = dict(o)
+        if dictation.START_RE.match(str(o.get("text", ""))) or dictation.STOP_RE.match(str(o.get("text", ""))):
+            self.dictation_cmd({"action": "start" if dictation.START_RE.match(str(o["text"])) else "stop"})
+            self.end_run(run, "done", verified=True)
+            return
         if o.get("mode") != "dry-run" and self.loop_control(str(o.get("text", ""))):
             self.end_run(run, "done", verified=True)
             return
@@ -5563,7 +5716,8 @@ class Daemon:
 
         def go():
             try:
-                t.go(model)
+                with journal.task(t.text):  # what this task changes is one journal task ("undo the last task")
+                    t.go(model)
             except Exception as e:  # noqa: BLE001  (the bar must always get an ending, never a silent thread)
                 log_error("task go")
                 t.finish("stopped" if t.stopped else "failed", raw=str(e))
@@ -5572,6 +5726,8 @@ class Daemon:
                 if not t.finished:
                     t.finish("stopped" if t.stopped else "failed", raw="the task ended without a result")
                 self.task_done(t)
+                if t.said and not t.stopped:
+                    self.converse.after_answer("answer")
         threading.Thread(target=go, daemon=True).start()
 
     def task_done(self, t: "Task", request: str | None = None) -> None:
@@ -5615,7 +5771,8 @@ class Daemon:
             if scheduler is not None:
                 from scheduler import safety as sched_safety
                 sched_safety.set_scheduled(True)  # scheduler.match must not parse this stored request again
-            t.go(self.model)
+            with journal.task(text):
+                t.go(self.model)
         except HeldForConfirm as e:
             t.held = e.summary or t.held
         except Exception as e:  # noqa: BLE001
@@ -5751,17 +5908,52 @@ class Daemon:
         except Exception:  # noqa: BLE001
             log_error("scheduler start")
 
+    # ---- dictation mode (dictation.py): speech typed into the focused field
+    def _dict(self) -> "dictation.Dictation":
+        if self.dict is None:
+            dc = self.cfg.get("dictation") or {}
+            ask = dictation.http_asker(dc, os.path.dirname(CONFIG)) if dc.get("url") else self._dict_ask if dc.get("ai", True) else None
+            self.dict = dictation.Dictation(ask=ask, window=desktop.active_window, cfg=dc, emit=emit)
+        return self.dict
+
+    def _dict_ask(self, system: str, user: str) -> dict:
+        with self.dict_lock:  # one fast model session, started on first use and kept warm
+            if not self.dict_gate or not self.dict_gate.alive():
+                self.dict_gate = Brain((self.cfg.get("dictation") or {}).get("model", "claude-haiku-5-5"), None, system=system)
+            return self.dict_gate.ask([{"type": "text", "text": user}])
+
+    def dictation_cmd(self, o: dict) -> None:
+        """{"cmd":"dictation","action":"start"|"stop"|"toggle"|"text","text":"...","once":bool}"""
+        d, act = self._dict(), str(o.get("action", "toggle"))
+        try:
+            if act == "text":
+                r = d.handle(str(o.get("text", "")), once=bool(o.get("once")))
+            else:
+                r = {"start": d.start, "stop": d.stop, "toggle": d.toggle}.get(act, d.toggle)()
+        except Exception:  # noqa: BLE001
+            log_error("dictation")
+            emit("say", "Dictation failed, see the log")
+            return
+        if r.error:
+            emit("say", r.error)
+        elif r.note and act != "text":
+            emit("say", r.note)
+
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
         text = str(o.get("text", "")).strip()
         if SCHED_SAFETY is not None:
             SCHED_SAFETY.touch()  # scheduler: someone is here
+        if self.dict and self.dict.active:  # dictation: everything said goes into the field, no wake word
+            self.dictation_cmd({"action": "text", "text": text})
+            return
         if self.goals is not None and self.goals.active:  # live commands for a running goal come before everything else (stop, pause, slower, yes)
             handled, line = self.goals.handle_phrase(text)
             if handled:
                 self.goal_say(line)
                 emit("heard", {"text": text, "addressed": True, "running": True, "request": text, "how": "goal control", "ms": 0})
                 return
+        clipthat.note_speech(text)  # the last minute of speech titles the next clip
         t = self.task
         running = bool(t and getattr(t, "_running", False))
         log_line(json.dumps({"ev": "heard_in", "data": {"text": text, "running": running}}, ensure_ascii=False))
@@ -5799,6 +5991,13 @@ class Daemon:
         PRESENCE.start(self)
         windows = PRESENCE.windows
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
+        fu = self.converse.route(text)  # the follow-up window: first to the skill that just spoke
+        if fu and fu.plain and PRESENCE.playing and not PRESENCE.headset:
+            fu = None  # music or video playing: a bare follow-up could be lyrics, judge it normally
+        if fu:
+            emit("heard", {"text": text, "addressed": True, "running": running, "request": fu.request,
+                           "how": fu.how, "ms": round((time.time() - t0) * 1000), "consumed": fu.consumed})
+            return
         if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
             yes, request, how = True, text, "after wake word"
         elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8 \
@@ -5959,6 +6158,8 @@ class Daemon:
         try:
             if self.sched_card(str(o.get("what", "")), o.get("arg")):  # scheduler: countdown / held card buttons
                 return
+            if str(o.get("what", "")).startswith("region_"):
+                return self.region_engine().card_action(str(o["what"]), o.get("arg"))
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
@@ -6013,6 +6214,12 @@ class Daemon:
                 os._exit(0)
             time.sleep(3600)
 
+    def _converse_clock(self) -> None:
+        """Lets the follow-up window run out on its own (the ring goes away without any new event)."""
+        while True:
+            time.sleep(0.25)
+            self.converse.tick()
+
     def _overlay_watch(self) -> None:
         """Drawings follow their window / page and hide with it (drawing/follow.py)."""
         drawing_host.start_follow(self, hypr, active_window_address)
@@ -6023,6 +6230,7 @@ class Daemon:
         threading.Thread(target=self._overlay_watch, daemon=True).start()
         threading.Thread(target=self._bg_watch, daemon=True).start()
         threading.Thread(target=self._conn_watch, daemon=True).start()
+        threading.Thread(target=self._converse_clock, daemon=True).start()
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
         threading.Thread(target=spotify_token_keeper, daemon=True).start()
@@ -6034,6 +6242,9 @@ class Daemon:
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
         self.start_scheduler()  # scheduler: due jobs run through run_job
+        self.triggers = triggers.Triggers(self._trigger_run, notify=lambda n, a: emit("card", {
+            "type": "info", "icon": "bolt", "title": f"Trigger: {n}", "text": a, "quiet": True}))
+        self.triggers.start()
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", self.ready_payload())
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
@@ -6106,7 +6317,7 @@ class Daemon:
             elif cmd == "esc" and t and getattr(t, "_running", False):
                 t.esc()
             elif cmd == "confirm" and t:
-                t.answer_confirm(str(o.get("id", "")), o.get("ok") is True)
+                t.answer_confirm(str(o.get("id", "")), o.get("ok") is True, o.get("always") is True)
             elif cmd == "review" and t:  # the review pill's Cancel / Send now
                 t.answer_review(str(o.get("id", "")), str(o.get("do", "")))
             elif cmd == "review_settings":  # settings: a partial update (or none: just report the current ones)
@@ -6124,6 +6335,12 @@ class Daemon:
                 threading.Thread(target=self.sched_job_cmd, args=(o,), daemon=True).start()
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
+            elif cmd == "region_start":  # the region hotkey: drag a rectangle, then ask about it
+                threading.Thread(target=self.region_engine().select_then_ask, args=(str(o.get("text", "")),), daemon=True).start()
+            elif cmd in ("region_shown", "region", "region_cancel"):  # the shell's drag overlay answering
+                pk = self.region_engine().picker
+                if pk:
+                    pk.feed(o)
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":
@@ -6138,8 +6355,14 @@ class Daemon:
                 img = base64.b64decode(self.screen.shot())
                 open(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), "wb").write(img)
                 emit("snap", {"rects": desktop.OWN_RECTS})
+            elif cmd == "dictation":
+                threading.Thread(target=self.dictation_cmd, args=(o,), daemon=True).start()
             elif cmd == "heard":
                 threading.Thread(target=self.heard, args=(o,), daemon=True).start()
+            elif cmd == "bargein":  # the voice process heard the user talk over Nimbus: stop speaking, listen
+                self.converse.barge_in()
+            elif cmd == "voice":  # someone started or stopped talking: the follow-up window waits for them
+                self.converse.voice_activity(o.get("speaking") is True)
             elif cmd == "model":
                 self.model = o.get("model") or self.model
                 self.warm(self.model)
@@ -6169,6 +6392,18 @@ class Daemon:
                 threading.Thread(target=go_key, daemon=True).start()
             elif cmd in ("draw_cleared", "draw_click", "draw_step", "draw_expired", "ink_done", "pen_cancel"):
                 drawing_host.cmd(self, o)   # the overlay reports a click, step, expiry or finished pen stroke
+            elif cmd == "grants":  # settings card: state, or one change (folder add/remove, a switch) then state
+                op = o.get("op")
+                if op == "add" and o.get("path"):
+                    self.grants.add_folder(str(o["path"]), o.get("always") is True)
+                elif op == "remove" and o.get("path"):
+                    self.grants.remove_folder(str(o["path"]))
+                elif op == "toggle":
+                    self.grants.set_capability(str(o.get("name", "")), o.get("on") is True)
+                elif op == "export":
+                    say, _ = grants.run_op(self.grants, {"op": "export", "to": o.get("to", "")})
+                    emit("say", say)
+                emit("grants", self.grants.state(self.task.working or "" if self.task else ""))
             elif cmd == "keys":
                 emit("keys", api_keys(self.cfg))
             elif cmd == "connect":  # settings: a server address (and key) to add
@@ -6232,6 +6467,8 @@ def run_job_main(argv: list[str], daemon_factory=None, notify=None) -> int:
 if __name__ == "__main__":
     if "--run-job" in sys.argv:  # scheduler: an OS timer woke us for one job
         sys.exit(run_job_main(sys.argv))
+    if sys.argv[1:2] == ["sentences"]:  # nimbusd.py sentences test "phrase" | list | check
+        sys.exit(sentences.main(sys.argv[2:]))
     if "--once" in sys.argv:  # terminal test: nimbusd.py --once [--dry] "text"
         args = [a for a in sys.argv[1:] if not a.startswith("--")]
         d = Daemon()

@@ -72,7 +72,8 @@ def fake_draw_engine():
 def fake_daemon(brain):
     return SimpleNamespace(cfg={"max_turns": 30, "port": 8777}, screen=FakeScreen(), bridge=SimpleNamespace(up=False, has_window=False),
                            history=[], overlay_until=0.0, overlay=[], overlay_win="", pending=None, last_app="",
-                           last_task_end=0.0, last_window="", draw=fake_draw_engine(), take_brain=lambda m: brain, take_answerer=lambda m: brain)
+                           last_task_end=0.0, last_window="", draw=fake_draw_engine(), take_brain=lambda m: brain, take_answerer=lambda m: brain,
+                           region_engine=lambda: SimpleNamespace(handle_text=lambda t: False))
 
 
 class Harness(unittest.TestCase):
@@ -462,7 +463,8 @@ class DaemonSide(Harness):
         d.state_path = os.path.join(self.tmp, "state.json")
         d.armed_until = 0.0
         d.restarted, d.lost, d.changes_seen, d.sched_last, d.retry, d.last_request = False, [], set(), {}, {}, {}
-        d.last_bg = None
+        d.last_bg, d.dict, d.goals = None, None, None
+        d.converse = SimpleNamespace(route=lambda t: None, on_say=lambda t: None, after_answer=lambda k: None)
         d.warm = lambda m: None
         d.take_brain = lambda m: FakeBrain()
         d.take_answerer = lambda m: FakeBrain()

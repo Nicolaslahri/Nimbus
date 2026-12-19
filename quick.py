@@ -25,6 +25,7 @@ import urllib.parse
 import urllib.request
 
 import integrations
+import journal
 import memory
 
 HOME = os.path.expanduser("~")
@@ -1330,6 +1331,10 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
 
     def d(lua):
         sh("hyprctl", "dispatch", lua)
+    if what in ("minimize", "move"):
+        journal.note_window_change("move", address=sel)
+    elif what in ("maximize", "fullscreen"):
+        journal.note_window_change("mode", address=sel)
     if what == "minimize":
         d(f'hl.dsp.window.move({{workspace="special:minimized", follow=false{", " + win if win else ""}}})')
         return "Minimized"
@@ -1353,6 +1358,17 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
     raise ValueError(what)
 
 
+def undo_cmd(scope: str) -> dict:
+    """"Undo that" (the last change) or "undo the last task" (everything the last task changed)."""
+    r = journal.undo_task() if scope == "task" else journal.undo_last()
+    out = {"say": r["say"]}
+    if r.get("ok") or scope == "task":
+        tid = r.get("task") or (journal.find(r.get("id", "")) or {}).get("task")
+        if tid:
+            out["card"] = journal.card(tid, title="Undone" if r.get("ok") else "")
+    return out
+
+
 # ================================================================ the words
 
 ASKS = r"(?:what(?:'s|s| is)|tell me|show me|how(?:'s| is)|check|give me)?\s*(?:the\s+|my\s+)?"
@@ -1364,6 +1380,13 @@ def rule(pattern: str):
         RULES.append((re.compile(pattern, re.I), fn))
         return fn
     return deco
+
+
+@rule(r"^(?:(?:when|whenever|if|every time|each time|once)\s+.+|(?:list|show|what are)\s+(?:me\s+)?(?:all\s+)?(?:my\s+)?(?:triggers|automations)"
+      r"|what triggers do i have|(?:disable|turn off|pause|enable|turn on|resume)\s+(?:the\s+)?.*(?:trigger|automation).*)$")
+def _trigger_voice(m):  # event triggers: "when I plug in the monitor, move Chrome to it", "list my triggers", "disable ..."
+    import triggers
+    return triggers.voice_rule(m.string)
 
 
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
@@ -1631,6 +1654,28 @@ def _mail(m):
     return {"do": "mail", "from": next((x for x in m.groups() if x), "").strip()}
 
 
+@rule(r"^(?:clean ?up|sweep|declutter|tidy) (?:my )?(?:newsletters?|inbox newsletters?)$"
+      r"|^(?:find|show) (?:me )?(?:newsletters?|mailing lists?)(?: to unsubscribe(?: from)?)?$")
+def _unsub_scan(m):
+    return {"do": "unsub", "step": "scan"}
+
+
+@rule(r"^(?:unsubscribe|unsub)(?: me)?(?: from)? ((?:all|every|everything|top \d+|first \d+|\d+(?:\s*(?:to|-|through)\s*\d+)?)"
+      r"(?:(?:\s*,\s*|\s+and\s+|\s*,?\s*and\s+|\s+)\d+)*)(?: of them)?$")
+def _unsub_pick(m):
+    return {"do": "unsub", "step": "pick", "text": m.group(1)}
+
+
+@rule(r"^(?:yes,? )?confirm (?:the )?unsubscribe$|^(?:yes,? )?go ahead (?:and )?unsubscribe$")
+def _unsub_go(m):
+    return {"do": "unsub", "step": "confirm"}
+
+
+@rule(r"^cancel (?:the )?unsubscribe$|^(?:never ?mind|cancel) (?:the )?newsletter(?: cleanup)?$")
+def _unsub_no(m):
+    return {"do": "unsub", "step": "cancel"}
+
+
 @rule(r"^(?:e-?mail|write an? e-?mail to|send an? e-?mail to|compose an? e-?mail to|mail)\s+([a-z0-9 .@'-]+?)"
       r"(?:\s+(?:about|regarding|re)\s+(.+?))?(?:\s+(?:saying|that says|and say|telling (?:him|her|them))\s+(.+))?$")
 def _compose(m):
@@ -1648,6 +1693,26 @@ def _note(m):
 @rule(r"^(?:read|show|what are|open)\s+(?:me\s+)?my\s+notes$|^my notes$")
 def _notes(m):
     return {"do": "read_notes"}
+
+
+@rule(r"^undo(?:\s+(?:that|it|this|the\s+last\s+(?:thing|change|action)))?$|^(?:revert|take back|roll back)\s+(?:that|it)$")
+def _(m):
+    # A bare "undo" is also Ctrl+Z in an app: it is ours only when Nimbus changed something a moment ago, or when
+    # the words are explicit about the last change.
+    explicit = bool(re.search(r"last|revert|take back|roll back", m.group(0), re.I))
+    return {"do": "undo", "scope": "last"} if explicit or journal.has_recent(30) else None
+
+
+@rule(r"^(?:undo|revert|roll back)\s+(?:(?:the|my)\s+)?(?:last|previous)\s+task$|^undo\s+(?:that|the)\s+task$"
+      r"|^undo\s+(?:everything|all of that|all that)(?:\s+you\s+(?:just\s+)?did)?$")
+def _(m):
+    return {"do": "undo", "scope": "task"}
+
+
+@rule(r"^(?:what|show me what)\s+(?:did\s+you|have\s+you|you)\s+(?:just\s+)?(?:change|changed|do|did|done)\??$"
+      r"|^(?:show|open)\s+(?:me\s+)?(?:the\s+|my\s+)?(?:recent\s+changes|change\s+journal|journal|undo\s+list|history of changes)$")
+def _(m):
+    return {"do": "journal"}
 
 
 @rule(r"^(?:what(?:'s| is)\s+(?:in\s+)?)?(?:my\s+|the\s+)?clipboard(?:\s+say)?\??$|^what did i (?:just\s+)?copy\??$")
@@ -1698,6 +1763,31 @@ def _sched_match(t: str) -> dict | None:
         return scheduler.match(t)
     except Exception:  # noqa: BLE001
         return None
+@rule(r"^(?:clip\s+(?:that|it|this)|(?:save|make)\s+(?:that|this|a|the)\s+clip|save\s+clip)(?:\s+(?:please|now))?$")
+def _clip_that(m):
+    return {"do": "clip_that", "what": "save"}
+
+
+@rule(r"^(?:clip|save)\s+(?:the\s+)?last\s+(\d+|a|one|half a)\s*(seconds?|secs?|minutes?|mins?)$")
+def _clip_last(m):
+    n = {"a": 1, "one": 1, "half a": 0.5}.get(m.group(1).lower()) or int(m.group(1))
+    secs = int(n * (60 if m.group(2).lower().startswith("m") else 1))
+    return {"do": "clip_that", "what": "save", "secs": max(5, min(secs, 600))} if secs else None
+
+
+@rule(r"^(?:send|put|import|add)\s+(?:the\s+|my\s+)?(?:last|latest)\s+clip\s+(?:to|into|in)\s+(?:my\s+|the\s+)?premiere(?:\s+pro)?(?:\s+project)?$")
+def _clip_premiere(m):
+    return {"do": "clip_that", "what": "premiere"}
+
+
+@rule(r"^(start|stop)\s+(?:the\s+)?clip(?:ping)?\s+(?:buffer|recorder)$|^turn\s+(on|off)\s+(?:the\s+)?clip(?:ping)?\s+(?:buffer|recorder)$")
+def _clip_buffer(m):
+    return {"do": "clip_that", "what": "start" if (m.group(1) or m.group(2)).lower() in ("start", "on") else "stop"}
+
+
+@rule(r"^mark\s+(?:that|this)(?:\s+(?:as|:)\s*(.+))?$")
+def _clip_mark(m):
+    return {"do": "clip_that", "what": "marker", "label": (m.group(1) or "Marker").strip()}
 
 
 def match(text: str) -> tuple[str, dict] | None:
@@ -1707,13 +1797,23 @@ def match(text: str) -> tuple[str, dict] | None:
     sched = _sched_match(t)  # jobs: "in an hour ...", "every weekday ...", "cancel the 9 am one", "list my jobs"
     if sched:
         return LABELS["schedule"], sched
+    try:  # your own sentences first, then the built-in rules, then quicklinks (sentences.py; a broken file never blocks)
+        import sentences
+        hit = sentences.match(t)
+        if hit:
+            return hit
+    except Exception:  # noqa: BLE001
+        sentences = None
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
             args = fn(m)
             if args:
                 return LABELS.get(args["do"], args["do"]), args
-    return None
+    try:
+        return sentences.match_links(t) if sentences else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 LABELS = {"schedule": "Scheduling", "say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
@@ -1725,22 +1825,33 @@ LABELS = {"schedule": "Scheduling", "say_time": "Time", "say_date": "Date", "tim
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "unsub": "Newsletters", "undo": "Undo", "journal": "Changes", "clip_that": "Clip that", "trigger": "Trigger"}
 
 
 # ================================================================ doing it
 
 def run(a: dict, emit) -> str:
+    with journal.task(LABELS.get(a.get("do"), str(a.get("do", "")))):  # changes made by this command are one journal task
+        return _run(a, emit)
+
+
+def _run(a: dict, emit) -> str:
     do = a["do"]
     if do == "schedule":  # the scheduler speaks and shows its own cards through emit
         import scheduler
         return scheduler.run_action(a, emit) or "ok"
     r: dict | str
-    if do == "say_time":
+    if do == "clip_that":
+        import clipthat
+        r = clipthat.run(a, emit)
+    elif do == "say_time":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
                                                             "title": now.strftime(tf("%-I:%M %p")),
                                                             "text": now.strftime(tf("%A, %-d %B"))}}
+    elif do == "trigger":
+        import triggers
+        r = triggers.voice_run(a)
     elif do == "say_date":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("%A, %-d %B %Y")), "card": {"type": "info", "icon": "calendar_today",
@@ -1794,6 +1905,7 @@ def run(a: dict, emit) -> str:
     elif do == "screenshot":
         r = screenshot(a.get("kind", "screen"))
     elif do == "brightness":
+        journal.note_brightness_change("Changed the brightness")
         r = set_brightness(a["arg"])
     elif do == "radio":
         r = radio(a["what"], a["on"])
@@ -1861,6 +1973,15 @@ def run(a: dict, emit) -> str:
                                "calendar_url", a)
             title, text = integrations.SETUP[e.args[0]]
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "unsub":
+        import unsub
+        try:
+            step = a["step"]
+            r = (unsub.scan() if step == "scan" else unsub.dry_run(a["text"]) if step == "pick"
+                 else unsub.confirm(open_path) if step == "confirm" else unsub.cancel())
+        except integrations.NotSetUp as e:
+            title, text = integrations.SETUP[e.args[0]]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
     elif do == "add_event":
         start = None
         if a.get("day") or a.get("at"):
@@ -1890,6 +2011,14 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "undo":
+        r = undo_cmd(a.get("scope", "last"))
+    elif do == "journal":
+        c = journal.card()
+        r = {"say": "Nothing changed lately" if not c["items"] else "Here's what I changed", "card": c}
+    elif do == "custom":  # your sentences and quicklinks (sentences.py)
+        import sentences
+        r = sentences.perform(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -1912,8 +2041,11 @@ def card_action(what: str, arg, emit) -> None:
         if cancel_power():
             emit("card", {"type": "cancelled", "id": ""})
             emit("say", "Cancelled")
+    elif journal.card_action(what, arg, emit):
+        pass
     elif what == "copy":
         text = str(arg)
+        journal.note_clipboard_change(desc="Copied a note to the clipboard")
         if WIN:
             import winsys
             winsys.clipboard_set(text)
@@ -1924,6 +2056,9 @@ def card_action(what: str, arg, emit) -> None:
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
+    elif what in ("clip_delete", "clip_premiere"):
+        import clipthat
+        clipthat.card_action(what, arg, emit)
     elif what == "media_poll":
         try:
             emit_media(emit, now_playing()["card"])

@@ -110,6 +110,8 @@ async function handle(req) {
       const wins = await chrome.windows.getAll({ windowTypes: ["normal"], populate: true });
       return wins.map(w => ({ id: w.id, focused: w.focused, title: ((w.tabs || []).find(t => t.active) || {}).title || "" }));
     }
+    case "text": return await inPage(tab.id, () => ({ title: document.title, url: location.href,
+      selection: String(getSelection() || "").slice(0, 20000), text: (document.body ? document.body.innerText : "").slice(0, 60000) }));
     case "back": await chrome.tabs.goBack(tab.id); await waitLoaded(tab.id); return {};
     case "switch_tab": await chrome.tabs.update(req.tab, { active: true }); return {};   // does not raise the window
     case "close_tab": await chrome.tabs.remove(req.tab || tab.id); return {};
@@ -136,6 +138,10 @@ async function handle(req) {
       return { raw, view, url: tab.url };
     }
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
+    case "console_errors": {   // the page's recent errors, kept by console_capture.js (only pages opened after the extension loaded)
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: () => (window.__nimbusErrors || []).slice(-12) });
+      return { url: tab.url, errors: (r && r.result) || [] };
+    }
     case "wait_load": await waitLoaded(tab.id, req.ms || 8000); return {};
     case "draw_anchor": case "draw_rects": case "draw_watch": return await handleDrawOp(req, tab.id, inPage);
     default: throw new Error("unknown op " + req.op);

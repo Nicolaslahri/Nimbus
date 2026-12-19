@@ -241,8 +241,8 @@ class BarQmlTests(unittest.TestCase):
         c = self.js(self.root.property("confirm"))
         self.assertEqual(c["intent"], "Send this message to Priya")
         self.assertTrue(c["irreversible"])
-        QMetaObject.invokeMethod(self.root, "answer", Q_ARG("QVariant", False))
-        self.assertEqual(self.br.sent[-1], {"cmd": "confirm", "id": "c1", "ok": False})
+        QMetaObject.invokeMethod(self.root, "answer", Q_ARG("QVariant", False), Q_ARG("QVariant", False))
+        self.assertEqual(self.br.sent[-1], {"cmd": "confirm", "id": "c1", "ok": False, "always": False})
         self.assertIsNone(self.root.property("confirm"))
 
     def test_confirm_timeout_is_not_reported_as_a_no(self):

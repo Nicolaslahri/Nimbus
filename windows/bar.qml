@@ -19,6 +19,8 @@ Item {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
     property bool askDeletes: false
+    property var grants: null
+    property bool showGrants: false
     property var setup: null
     property bool setupHidden: false
     property string feedbackLevel: "normal"      // Quiet | Normal | Detailed (settings: Feedback)
@@ -74,9 +76,12 @@ Item {
     // ---- live state
     property bool busy: false
     property bool listening: false
+    property bool dictating: false   // dictation mode: speech is typed into the focused field, not run as a task
     property bool voiceReady: false
     property bool transcribing: false
     property bool hearing: false
+    property bool followUp: false           // the follow-up window is open: listening for a reply, no wake word needed
+    property string converseState: "idle"   // idle | speaking | listening (converse.py)
     property real level: 0
     property string partial: ""
     property string status: ""
@@ -188,6 +193,7 @@ Item {
         function onVoice(line) { root.onVoice(line) }
         function onToggled() { root.toggle() }
         function onTalkPressed() { root.talkDown() }
+        function onDictatePressed() { root.toClient({ cmd: "dictation", action: "toggle" }) }
         function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
     }
 
@@ -410,8 +416,21 @@ Item {
             root.rawChange = d
         } else if (o.ev === "undo_result") {
             root.undoRes = d
+        } else if (o.ev === "converse") {
+            root.followUp = d.state === "listening"
+            if (d.state !== root.converseState) {
+                root.converseState = d.state
+                toVoice(d.state === "speaking" && d.barge_in ? "tts on" : "tts off")   // the mic watches for talking-over only while Nimbus speaks
+            }
+        } else if (o.ev === "dictation") {
+            if (root.dictating !== (d.active === true)) {   // only on a change: every typed phrase reports too
+                root.dictating = d.active === true
+                root.status = root.dictating ? "Dictation on: speak, say “stop dictation” to end" : ""
+                toVoice(root.dictating || root.alwaysOn ? "auto on" : "auto off")
+            }
         } else if (o.ev === "heard") {
             // what the user sees (live words, "Didn't catch that", "Ignored · reason") comes from the reducer; here only the actions
+            if (d.consumed) { root.status = ""; return }   // a skill took the answer ("yes", "the second one")
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) {   // a new request replaces the running one: say so while it stops
                 root.queued = d.request
@@ -441,6 +460,9 @@ Item {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "grants") {
+            root.grants = d
+            if (d.show === true) root.showGrants = true
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "bridge") {
@@ -460,7 +482,7 @@ Item {
             // intent: the plain sentence the `intent` event gave (the reducer has it already); summary stays the technical line
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.timeout_s || d.countdown_s || 60)), t0: Date.now(),
                              intent: feedback.intent, irreversible: !!(feedback.needs && feedback.needs.irreversible),
-                             tone: feedback.needs ? feedback.needs.tone : "", takeover: d.takeover === true, kind: d.kind || "" }
+                             tone: feedback.needs ? feedback.needs.tone : "", takeover: d.takeover === true, kind: d.kind || "", always: d.always || "" }
             root.expanded = true
         } else if (o.ev === "review") {
             root.startReview(d)
@@ -482,9 +504,9 @@ Item {
         // conn, fail, control, bg: the reducer owns them (ConnectionNotice, FailureCard, RunControls, the pills)
     }
 
-    function answer(ok) {
+    function answer(ok, always) {
         if (!root.confirm) return
-        toClient({ cmd: "confirm", id: root.confirm.id, ok: ok })
+        toClient({ cmd: "confirm", id: root.confirm.id, ok: ok, always: always === true })
         feedback.answerLocal()
         root.confirm = null
     }
@@ -592,7 +614,8 @@ Item {
             root.status = root.alwaysOn ? "Ready: just say “Nimbus, …”" : "Ready: Ctrl+Alt+Space to talk"
             heardClear.interval = 6000; heardClear.restart()
         }
-        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
+        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0; toClient({ cmd: "voice", speaking: o.speaking }) }
+        if (o.bargein) { toClient({ cmd: "bargein" }); return }
         if (o.heard !== undefined) { toClient({ cmd: "heard", text: o.heard }); return }
         if (o.status !== undefined) { root.status = o.status; return }
         if (o.level !== undefined) root.level = o.level
@@ -604,6 +627,7 @@ Item {
             const t = o.final.trim()
             root.partial = t
             if (t === "") { root.status = "Didn't catch that"; heardClear.interval = 3500; heardClear.restart(); return }
+            if (root.dictating) { toClient({ cmd: "dictation", action: "text", text: t }); return }
             root.send(t)
         }
     }
@@ -674,6 +698,19 @@ Item {
             opacity: root.listening || root.hearing ? 0.35 + 0.65 * co.voice : 0
             Behavior on opacity { NumberAnimation { duration: 120 } }
             Behavior on width { NumberAnimation { duration: 90 } }
+        }
+        // Follow-up window: Nimbus is listening for a reply without the wake word. A calm pulsing ring until it runs out.
+        Rectangle {
+            anchors.centerIn: parent
+            width: co.size + 10; height: width; radius: width / 2
+            color: "transparent"; border.color: root.cyan; border.width: 2
+            visible: opacity > 0
+            opacity: root.followUp && !root.listening && !root.hearing ? ringPulse.v : 0
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            QtObject { id: ringPulse; property real v: 0.35
+                SequentialAnimation on v { loops: Animation.Infinite; running: root.followUp
+                    NumberAnimation { from: 0.35; to: 0.95; duration: 700; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 0.95; to: 0.35; duration: 700; easing.type: Easing.InOutSine } } }
         }
         Item {
             id: face
@@ -776,6 +813,7 @@ Item {
             ui: root
         }
 
+        GrantsCard { ui: root }
         SetupCard { id: setupCard; ui: root }
 
         GoalPill {

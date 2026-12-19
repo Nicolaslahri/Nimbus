@@ -63,8 +63,28 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Circle anything, then ask:** press Super+Alt+C (Windows: Ctrl+Alt+R) or say "circle this", drag a rectangle, then say
+  "what is this", "translate this", "copy the text", "explain this error" or "what font". Only the circled crop is sent to
+  the model, and the answer card has Copy text, Translate, Search web and Follow-up chips. "Describe my screen" reads out
+  what is on it. (Needs `slurp` on Linux without the shell overlay; `tesseract` makes "copy the text" instant.)
+- **Clips your gameplay:** say "clip that" and the last minute is saved from OBS's replay buffer (or gpu-screen-recorder /
+  ffmpeg), titled from what you just said, filed in a folder per game with a chapters file, and shown as a card with
+  Open, Premiere and Delete (Delete asks twice). "Send the last clip to my Premiere project" imports it.
+- **Solves data tasks by script:** "convert this CSV to JSON", "sum the column". Nimbus writes a small Python or bash
+  script, shows you the code, and runs it only after you allow it, in a sandbox (bubblewrap or Docker/Podman on Linux,
+  a Job Object jail on Windows): read-only system, scratch folder, no network unless that run asks for it and you
+  allow it, a time limit and a memory limit. Windows cannot block the network per process, so the prompt warns you
+  there. Settings go under `"sandbox"` in the config (`timeout_s`, `memory_mb`, `allow_network`, `enabled`).
+- **Dev ports, Docker and your homelab:** "what is on port 3000", "kill port 8080", "list containers", "why is jellyfin crashing",
+  "is the NAS up", "restart jellyfin on the server", "tailscale status". Read-only until you confirm; hosts come from `~/.ssh/config`
+  (optional `devops.json` in the Nimbus config folder for aliases, an allowlist, compose projects and wake-on-LAN MACs).
 - **Remembers you:** your city, your apps, how you like things done.
+- **Cleans your inbox of newsletters:** "clean up newsletters" lists senders by volume and open rate, "unsubscribe from 1 and 3" shows a dry run, "confirm unsubscribe" unsubscribes (one-click or a draft you send) and archives their mail.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
+- **Stays in its folders:** reads and writes only in Documents, Downloads and Desktop (and the folder a task is about) unless you
+  say yes, once or always. Deleting for good always asks. Files, browser, messages, shell and screen control each have a
+  switch, and every file touched and app driven goes to a tamper-evident log: say "show folder access" or "export the
+  activity log".
 
 ### Answers as cards, in milliseconds
 
@@ -98,6 +118,18 @@ extension while you watch.
 <img src="docs/img/ui/card-setup.png" alt="The first-run setup card" width="560">
 </div>
 
+## Event triggers
+
+"When I plug in the monitor, move Chrome to it." Say it and Nimbus saves a trigger in `~/.config/nimbus/triggers.toml`
+(`%APPDATA%\nimbus` on Windows). Say "list my triggers" or "disable the display connected trigger" to manage them.
+
+Types: `file_saved`, `display_connected`, `display_disconnected`, `window_opened`, `workspace_changed`, `wifi_joined`,
+`usb_plugged`, `battery_below`, `app_opened`, `download_finished`, `process_exit`. Each has a cooldown, an optional
+`match` filter, and an `action`: a sentence Nimbus would run, or `routine:NAME` (steps under `[routines.NAME]`).
+`{display}`, `{ssid}`, `{device}`, `{path}`, `{name}` and similar are filled in from the event. Actions run like typed
+requests, so anything that sends, posts, buys or deletes still asks first. Hyprland uses its event socket; other
+setups poll (sysfs, nmcli, WMI/PowerShell). macOS covers the polled types only.
+
 ## Install
 
 ```bash
@@ -112,6 +144,13 @@ edits get a `.bak-nimbus` copy.
 
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
+
+## Your own phrases and quicklinks
+
+Put sentences in `~/.config/nimbus/sentences.yaml` (see `docs/sentences.example.yaml`): `[turn] (on|off) the {room} (light|lamp)`
+bound to a shell command, a web request, a skill or a prompt. They run in milliseconds, with no AI. About 30 quicklinks
+come built in ("yt lo-fi beats", "gh nimbus", "maps pizza near me", "open imdb"); say "add a quicklink for my router at
+192.168.0.1" to add one. Check a phrase without running it: `python3 nimbusd.py sentences test "turn on the kitchen light"`.
 
 ## Brains
 
@@ -149,6 +188,50 @@ To change the MiniMax model or turn on vision for a model that has it:
 ```json
 {"presets": {"minimax": {"model": "MiniMax-M3", "vision": false}}}
 ```
+
+## Follow-up conversation
+
+After Nimbus asks or answers something, the microphone stays open for a few seconds (a pulsing ring around the orb
+shows it) and you can reply without saying "Nimbus": "yes", "the second one", "and tomorrow". A reply goes first to the
+skill that just spoke, and anything it cannot use is routed normally. If Nimbus speaks aloud and you talk over it, it
+stops and listens. Settings in `config.json` (all optional):
+
+```json
+"converse": {"enabled": true, "window_secs": 8, "after_answers": true, "barge_in": true, "tts": false}
+```
+
+`tts` reads answers aloud with speech-dispatcher or espeak (Linux), the built-in voice (Windows) or `say` (macOS). It is
+off by default; the window and ring work without it.
+
+## Dictation
+
+Speak and Nimbus types into whatever field has focus (a chat box, an email, a form, an editor). It is a separate mode
+from commands, so nothing you dictate is run as a task.
+
+- **Start:** Super+Alt+D on Hyprland (Ctrl+Alt+D on Windows), or say or type "start dictation". It keeps listening and
+  types each phrase until you say **stop dictation**. Super+Alt+S is push to dictate: hold, speak, release, and that
+  one phrase is typed.
+- **Cleanup:** a fast model removes "um" and "uh", fixes punctuation, and applies self-corrections ("Tuesday, no,
+  Wednesday" becomes "Wednesday"). Hinglish stays as you said it. The tone follows the app: casual in chat apps, formal
+  in mail, untouched in editors and terminals. If the model is slow or down, plain local rules do a lighter cleanup.
+- **Spoken editing, no AI:** "new line", "new paragraph", "scratch that" / "delete that" (takes back what was typed
+  last), "put that back", "select last sentence", "capitalize that", "spell out n i m b u s", and punctuation words
+  ("comma", "period", "question mark", "open quote", "open paren"...). Commands that delete only count when set off by a
+  pause ("see you at six, scratch that"), so "I will delete that file" is typed as written.
+- **Safe by design:** Nimbus never presses a bare Enter. "New line" is Shift+Enter in chat apps (Enter would send) and
+  does nothing in a terminal (Enter would run the command).
+
+Needs `wtype` (Wayland) or `ydotool`, which the installer adds; Windows uses SendInput. macOS has a best-effort
+adapter through System Events (needs the Accessibility permission). Settings go in `~/.config/nimbus/config.json`:
+
+```json
+"dictation": {"ai": true, "model": "claude-haiku-5-5", "tones": {"firefox": "casual", "Gmail": "formal"},
+              "punctuation_words": true, "spell_case": "upper", "model_timeout": 4,
+              "url": "http://localhost:8080/v1", "key_file": "~/.config/nimbus/dictation-key"}
+```
+
+`url` (an OpenAI-compatible server) replaces Claude for the cleanup pass; leave it out to use Claude Haiku. `"ai": false`
+uses the local cleanup only.
 
 ## Instant commands
 
@@ -239,6 +322,9 @@ Tell Nimbus to do something later or on a repeat and it runs the request for you
 If a phrase is unclear (am or pm, or what to do), Nimbus asks first. Risky jobs (sending, deleting, buying, power, bulk actions) get a yes/no card, and nothing runs until you say yes. Risky jobs are refused if you are away. A job the AI model creates must be made of your own words and cannot add a risk you did not say. Scheduled runs can never create more jobs, and they hold instead of asking for confirmations.
 
 Jobs are kept in your Nimbus data folder and survive restarts. Set `os_wake` in the `[scheduler]` config to register OS-level timers (systemd on Linux, schtasks on Windows) so a job still fires when the app is closed; they start `nimbusd.py --run-job <id>`.
+### Change journal and undo
+
+Nimbus keeps a journal of what it changed: file moves and renames, files sent to the trash (never `rm`), the clipboard, volume, brightness and window placement (Hyprland). Say "undo that" for the last change, "undo the last task" for everything the last task did, or "what did you change" for a card with a one-click Undo on every row. Undo never overwrites a file that is there now. The journal is a private file in Nimbus's state folder and entries expire after 14 days.
 
 ## Video editing
 
@@ -373,6 +459,21 @@ Say "keep scrolling slowly" and Nimbus keeps doing it until you say stop. No mod
 - **Safe:** every loop has a time limit, and ends when you move the mouse or type, switch away, the page ends, or the window closes. A full-screen game pauses input loops. Idle loops sleep instead of spinning the CPU.
 - **Code:** `loops/` (runtime, phrases, controller, drivers), `extension/loops/` (in-page engine), `shell/LoopPill.qml`, `LoopPanel.qml`, `LoopFeedback.qml`. Tests: `python -m unittest discover -s tests -p 'test_loops*.py'` and `node tests/loops_*.cjs`.
 - Read-along needs a system voice (espeak-ng or speech-dispatcher on Linux; built in on Windows and macOS).
+## Errors and tests
+
+Say these with a terminal, editor or browser in front. No AI round trip for the common cases.
+
+| Say | Does |
+|---|---|
+| "why did that fail", "what's this error" | Reads the visible error (terminal scrollback from tmux, kitty or WezTerm, then accessibility text, then OCR with `tesseract`; in a browser, the page's console errors through the extension), finds the repo, and answers in a card with a fix command. Known causes (missing Python or Node packages, a busy port, a script that isn't executable) are answered on your PC; anything else goes to your selected model, with keys and tokens removed first. |
+| "fix it" | Runs the card's fix in the repo **after you confirm**. Commands that need admin rights, delete files or publish things are never run. With no safe command it offers to open Claude Code in the repo with the error ("have Claude fix it" does that directly). |
+| "run the tests", "run the build" | Detects npm/pnpm/yarn, pytest or unittest, cargo, go or make, runs it in the background and speaks the result. "Run the tests in nimbus" picks another project. |
+| "rerun failed" | Reruns only the tests that failed last time (everything again where the runner cannot filter). |
+| "tell me when this build finishes", "tell me when cargo finishes" | Watches the terminal's foreground job, or the named program, until it exits. |
+
+If no text can be read, Nimbus falls back to the model looking at a screenshot. Install `tesseract` for OCR on Linux.
+Run logs are kept in `~/.local/state/nimbus/errhelp/` (readable by you only) and the last ones are pruned. Reload the browser
+extension once after updating so it starts recording console errors; it only keeps them in the page until you ask.
 
 ## Spotify
 
@@ -388,6 +489,7 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
+- `errhelp.py`: explain the error on screen, run the tests, watch a build
 - `desktop.py`: screen capture and input
 - `shell/`: the bar (Quickshell)
 - `voice/listen.py`: always-on listening and push to talk

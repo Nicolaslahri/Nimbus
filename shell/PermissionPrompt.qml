@@ -107,7 +107,7 @@ Rectangle {
             }
             Text {
                 Layout.fillWidth: true; font.family: prompt.ui.sans; font.pixelSize: 19; font.weight: Font.DemiBold
-                text: prompt.review ? "Allow this action?" : "Let Nimbus control your desktop?"
+                text: prompt.review ? (ui.confirm.always !== "" ? "Allow access outside your folders?" : "Allow this action?") : "Let Nimbus control your desktop?"
                 color: prompt.ui.ink
             }
         }
@@ -160,8 +160,15 @@ Rectangle {
                 onClicked: prompt.decide(false)
             }
             NimbusButton {
+                // an access outside the allowed folders: allow once (↵) or add the folder for good
+                visible: prompt.review && prompt.ui.confirm.always !== ""
+                ui: prompt.ui; selected: true; accent: prompt.tint; implicitHeight: 38
+                text: "Always allow"
+                onClicked: prompt.ui.answer(prompt.seconds > 0, true)
+            }
+            NimbusButton {
                 ui: prompt.ui; primary: true; accent: prompt.tint; implicitHeight: 38
-                text: prompt.review ? "Allow  ↵" : "Enable Drive"
+                text: prompt.review ? (prompt.ui.confirm.always !== "" ? "Allow once  ↵" : "Allow  ↵") : "Enable Drive"
                 onClicked: prompt.decide(true)
             }
         }

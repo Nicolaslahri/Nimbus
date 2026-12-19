@@ -20,9 +20,9 @@ Item {
     readonly property bool power: !!(d && d.countdown)
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
-        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet, job_scheduled: ui.cyan, job_countdown: ui.cyan, job_result: "#80e3bc",
-        job_held: "#ffca89", job_missed: "#ffca89"
+        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", journal: "#a9b8ff",
+        shot: "#91e7c0", clip: "#ff9ec2", answer: ui.violet, region: "#9fb4ff",
+        job_scheduled: ui.cyan, job_countdown: ui.cyan, job_result: "#80e3bc", job_held: "#ffca89", job_missed: "#ffca89"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -70,7 +70,7 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
+                            calc: calcC, convert: convertC, shot: shotC, clip: clipC, notes: notesC, journal: journalC, info: infoC, answer: answerC, region: regionC,
                             job: jobC, ring: ringC, job_countdown: schedCountdownC, job_scheduled: schedNoticeC,
                             job_result: schedNoticeC, job_held: schedNoticeC, job_missed: schedNoticeC })[card.kind] || infoC
     }
@@ -515,6 +515,41 @@ Item {
     }
 
     Component {
+        id: clipC
+        RowLayout {
+            id: clip
+            property bool armed: false
+            readonly property string path: card.d.path.replace(/\\/g, "/")
+            spacing: 20
+            Rectangle {
+                implicitWidth: 120; implicitHeight: 130; radius: 14; color: "#10121c"; border.color: card.tileLine
+                Sym { anchors.centerIn: parent; text: "videocam"; size: 40; color: card.tone }
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.action("open", card.d.path) }
+            }
+            ColumnLayout {
+                spacing: 10; Layout.fillWidth: true
+                Heading { icon: "check_circle"; caption: "Clipped" + (card.d.game ? " · " + card.d.game : "") }
+                Label { text: card.d.title || clip.path.split("/").pop(); size: 17; bold: true; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                Label { text: clip.path.split("/").pop(); color: card.ui.dim; size: 12; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                RowLayout {
+                    spacing: 8
+                    Action { symbol: "play_arrow"; text: "Open"; primary: true; onClicked: card.action("open", card.d.path) }
+                    Action { symbol: "movie_edit"; text: "Premiere"; onClicked: card.action("clip_premiere", card.d.path) }
+                    Action { symbol: "folder"; text: "Folder"; onClicked: card.action("open", card.d.folder) }
+                    Action {
+                        symbol: "delete"; text: clip.armed ? "Really delete?" : "Delete"
+                        onClicked: {
+                            if (clip.armed) card.action("clip_delete", { path: card.d.path, confirm: true })
+                            else { clip.armed = true; disarm.restart() }
+                        }
+                    }
+                    Timer { id: disarm; interval: 4000; onTriggered: clip.armed = false }
+                }
+            }
+        }
+    }
+
+    Component {
         id: notesC
         ColumnLayout {
             spacing: 10
@@ -540,6 +575,46 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
                         symbol: "content_copy"; fallback: "⧉"; hint: "Copy note"; selected: false
                         onClicked: card.action("copy", note.text)
+                    }
+                }
+            }
+        }
+    }
+
+    // What Nimbus changed: one row per change with its own revert button, and "Undo all" for a whole task.
+    Component {
+        id: journalC
+        ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Heading { icon: "history"; caption: card.d.title || "What I changed" }
+                Action {
+                    visible: !!card.d.can_undo_all; symbol: "undo"; text: "Undo all"; primary: true
+                    onClicked: card.action("journal_undo_task", card.d.task)
+                }
+            }
+            Label { text: "Nothing changed lately"; color: card.ui.dim; visible: !changes.count }
+            ListView {
+                id: changes
+                Layout.fillWidth: true; Layout.preferredHeight: Math.min(contentHeight, 258)
+                clip: true; spacing: 6; model: card.d.items || []
+                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                delegate: Rectangle {
+                    id: row
+                    required property var modelData
+                    width: changes.width - 10; height: Math.max(48, what.implicitHeight + 24); radius: 12
+                    color: card.tile
+                    opacity: row.modelData.undone ? 0.5 : 1
+                    Sym { x: 12; anchors.verticalCenter: parent.verticalCenter; text: row.modelData.icon || "history"; color: card.tone; size: 20 }
+                    Label {
+                        id: what; x: 44; width: parent.width - 150; anchors.verticalCenter: parent.verticalCenter
+                        text: row.modelData.text + "  ·  " + (row.modelData.undone ? "undone" : row.modelData.when)
+                        wrapMode: Text.Wrap; elide: Text.ElideNone; size: 14
+                    }
+                    Action {
+                        anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                        visible: !row.modelData.undone; symbol: "undo"; text: "Undo"; selected: false
+                        onClicked: card.action("journal_undo", row.modelData.id)
                     }
                 }
             }
@@ -577,6 +652,39 @@ Item {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
             ScrollText { value: card.d.text; limit: 255 }
+        }
+    }
+    // Circle-ask: the circled crop, what Nimbus made of it, and chips (Copy text, Translate, Search web, Follow-up).
+    Component {
+        id: regionC
+        ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Heading { icon: "crop_free"; caption: card.d.q || "Circle-ask" }
+            }
+            Rectangle {
+                visible: !!card.d.thumb
+                Layout.fillWidth: true; Layout.preferredHeight: Math.min(thumb.implicitHeight * Math.min(1, width / Math.max(1, thumb.implicitWidth)), 150)
+                radius: 10; clip: true; color: "#14ffffff"; border.color: card.tileLine
+                Image {
+                    id: thumb
+                    anchors.fill: parent; anchors.margins: 2
+                    source: card.d.thumb ? "file://" + card.d.thumb + "?" + card.d.t0 : ""
+                    fillMode: Image.PreserveAspectFit; cache: false; asynchronous: true
+                }
+            }
+            ScrollText { value: card.d.text || ""; limit: 190 }
+            Flow {
+                Layout.fillWidth: true; spacing: 6
+                Repeater {
+                    model: card.d.chips || []
+                    Action {
+                        required property var modelData
+                        text: modelData.label; symbol: modelData.icon
+                        onClicked: card.action(modelData.what, modelData.what === "region_copy" ? (card.d.copy || "") : null)
+                    }
+                }
+            }
         }
     }
 }
