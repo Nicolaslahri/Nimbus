@@ -308,6 +308,7 @@ function pageVideo(action, value) {   // injected alone into the page: no helper
 function pageMedia(action) {
   const v = [...document.querySelectorAll("video, audio")].sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight))[0];
   if (!v) throw new Error("no video or audio on this page");
+  if (action === "status") return { paused: v.paused };   // look only: is there media on this tab, and is it paused
   if (action === "play" || (action === "toggle" && v.paused)) v.play(); else v.pause();
   return { paused: v.paused };
 }
