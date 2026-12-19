@@ -64,6 +64,7 @@ import quick  # noqa: E402
 import hotpath  # noqa: E402  (keeps the instant-command path off slow external calls)
 import turn_note  # noqa: E402  (the compact per-turn note)
 import routing  # noqa: E402  (which path a request takes: instant, text, fast model, full model)
+import claude_warm  # noqa: E402  (fast Claude CLI launch flags, process reuse policy, latency log)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 desktop.list_windows = hotpath.once_per_request("list_windows", ttl=0.8)(desktop.list_windows)  # one window list per request
 desktop.desktop_apps = hotpath.remember_while_unchanged(desktop.desktop_apps)  # rescanned only when a directory changes
@@ -1746,18 +1747,15 @@ class Brain:
 
     def __init__(self, model: str, screen: Screen | None, system: str | None = None) -> None:
         self.model = model
+        system = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+        self.skey = claude_warm.system_key(system)
+        self.born, self.asks, self.dirty, self.closed, self.needs_reset = time.time(), 0, False, False, False
         self.p = subprocess.Popen(
-            [*claude_command(), "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json",
-             "--verbose", "--include-partial-messages", "--no-session-persistence",
-             # Nothing but the model: no tools, no MCP servers, no skills, no extended thinking.
-             # (Each of these cost seconds per turn: Claude would think or call a tool before answering.)
-             "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
-             "--setting-sources", "", "--settings", '{"alwaysThinkingEnabled":false}',
-             "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())],
+            [*claude_command(), *claude_warm.launch_args(model, system)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
             cwd=tempfile.gettempdir() if WIN else os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
             **({"creationflags": 0x08000000} if WIN else {}),  # CREATE_NO_WINDOW: no console flashing up
-            env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
+            env=claude_warm.child_env())  # answer straight away: no extended thinking, no telemetry chatter
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
         self.lines: queue.Queue = queue.Queue()
         self.ready = threading.Event()  # set once the warm-up turn is done (or there is none)
@@ -1784,6 +1782,9 @@ class Brain:
 
     def ask(self, content: list, on_action=None) -> dict:
         """One turn; if the reply is not the JSON object (it sometimes writes a stray tool call), ask once more."""
+        if self.needs_reset:  # a process kept from an earlier task: say where the new one starts
+            self.needs_reset = False
+            content = [{"type": "text", "text": json.dumps(claude_warm.RESET_NOTE)}, *content]
         r = self._ask(content, on_action)
         if r is None:
             r = self._ask([{"type": "text", "text": "That was not valid. Reply with the JSON object only, as the "
@@ -1799,6 +1800,17 @@ class Brain:
         # would block this write forever, before the reply timeout even starts. Write on the side, with a limit.
         msg = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
         err: list = []
+        self.asks += 1
+        t_turn = time.time()
+        self.dirty = True  # until this turn ends cleanly, the process may still be writing: not fit for the next task
+        while True:  # lines left over from an earlier turn would be taken for this one's answer
+            try:
+                stale = self.lines.get_nowait()
+            except queue.Empty:
+                break
+            if stale is None:
+                self.lines.put(None)
+                break
 
         def write():
             try:
@@ -1837,6 +1849,8 @@ class Brain:
                     raise RuntimeError(o.get("result") or "Claude error")
                 text = o.get("result") or ""
                 m = re.search(r"\{.*\}", text, re.S)
+                self.dirty = False
+                claude_warm.STATS.add("turn", (time.time() - t_turn) * 1000)
                 try:
                     return json.loads(m.group(0)) if m else None
                 except ValueError:
@@ -1846,7 +1860,13 @@ class Brain:
             raise RuntimeError("Claude is not signed in: run `claude` once in a terminal and log in")
         raise RuntimeError(f"Claude stopped: {err.strip() or 'no answer'}")
 
+    def reusable(self, want_model: str, want_skey: str) -> bool:
+        return claude_warm.reusable(alive=self.alive(), dirty=self.dirty, closed=self.closed, asks=self.asks,
+                                    born=self.born, model=self.model, want_model=want_model, skey=self.skey,
+                                    want_skey=want_skey)
+
     def close(self) -> None:
+        self.closed = True
         # End the process first: closing stdin while another thread is stuck writing to it could block too.
         try:
             self.p.terminate()
@@ -4426,7 +4446,7 @@ class Task:
             log_error("task")
             emit("exit", {"ok": False, "error": self.why or str(e)})
         finally:
-            brain.close()
+            self.d.release_brain(brain, model)
 
 
 # ================================================================ always-on: is the user talking to Nimbus?
@@ -4782,24 +4802,66 @@ class Daemon:
             time.sleep(20)
 
     def warm(self, model: str) -> None:
+        """Have a started Claude ready for the next task. The spare is published at once, so a task that comes before
+        the warm-up turn is done waits for that process instead of starting a cold one."""
+        t0 = time.time()
+        b = make_brain(self.cfg, model, self.screen)  # starting the process is quick: do it here, so a task right
+        with self.spare_lock:                         # after this call already finds it
+            old, self.spare = self.spare, b
+            self.spare_at = time.time()
+        if old:
+            old.close()
+
         def go():
-            b = make_brain(self.cfg, model, self.screen)
             if isinstance(b, (ApiBrain, CliBrain, AcpBrain)):  # an HTTP call, a CLI per turn, or ACP (warms itself)
-                with self.spare_lock:
-                    old, self.spare = self.spare, b
-                if old:
-                    old.close()
                 return
             try:  # one tiny turn: loads the model and caches the system prompt, so the real first turn is quick
                 b.ask([{"type": "text", "text": '{"warmup": true, "task": "nothing yet: answer {\\"see\\":\\"ready\\",\\"actions\\":[],\\"done\\":true}"}'}])
+                claude_warm.STATS.add("warm", (time.time() - t0) * 1000)
             except Exception:  # noqa: BLE001
                 pass
             b.ready.set()
-            with self.spare_lock:
-                old, self.spare = self.spare, b
-            if old:
-                old.close()
+            self.arm_retire(b)
         threading.Thread(target=go, daemon=True).start()
+
+    def arm_retire(self, b) -> None:
+        """An unused spare ends after a while (a Claude process is ~150 MB); ensure_warm() brings one back."""
+        def retire():
+            with self.spare_lock:
+                if self.spare is not b or time.time() - getattr(self, "spare_at", 0) < claude_warm.IDLE_RETIRE - 1:
+                    return
+                self.spare = None
+            b.close()
+        t = threading.Timer(claude_warm.IDLE_RETIRE, retire)
+        t.daemon = True
+        t.start()
+
+    def ensure_warm(self) -> None:
+        """Called when the user is clearly about to ask for something (speech heard, model picked)."""
+        with self.spare_lock:
+            b = self.spare
+        if b is None or not b.alive() or b.model != self.model:
+            self.warm(self.model)
+
+    def release_brain(self, b, model: str) -> None:
+        """A task is done with its Claude. A healthy one goes back as the spare for the next task (no start-up, no
+        warm-up turn, and nothing spawned in the background while the task ran); anything else is ended."""
+        if self.cfg.get("claude_reuse", True) and isinstance(b, Brain) and b.reusable(self.model, self._skey()):
+            b.needs_reset = True
+            with self.spare_lock:
+                keep = self.spare is None or not self.spare.alive()
+                if keep:
+                    self.spare, self.spare_at = b, time.time()
+            if keep:
+                self.arm_retire(b)
+                return
+        b.close()
+        if self.cfg.get("claude_reuse", True):
+            self.ensure_warm()
+
+    def _skey(self) -> str:
+        return claude_warm.system_key(SYSTEM.format(os=os_name(), iw=self.screen.iw, ih=self.screen.ih,
+                                                    layout=self.screen.layout_desc()))
 
     def take_answerer(self, model: str):
         """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
@@ -4849,13 +4911,20 @@ class Daemon:
             old.close()
 
     def take_brain(self, model: str) -> Brain:
+        t0 = time.time()
         with self.spare_lock:
             b, self.spare = self.spare, None
-        if not b or b.model != model or not b.alive():
+        if b is not None and isinstance(b, Brain) and not b.ready.is_set() and b.alive() and b.model == model:
+            if not b.ready.wait(8):  # its warm-up turn is already under way: finishing it beats starting over
+                b.close()            # ...unless it is stuck: two turns at once on one process would mix replies
+        if not b or b.model != model or not b.alive() or (
+                isinstance(b, Brain) and (b.dirty or b.closed or b.skey != self._skey())):
             if b:
                 b.close()
             b = make_brain(self.cfg, model, self.screen)
-        self.warm(model)  # the next task's
+        if not (self.cfg.get("claude_reuse", True) and isinstance(b, Brain)):
+            self.warm(model)  # the next task's (with reuse, this task's own Claude becomes it when the task ends)
+        claude_warm.STATS.add("take", (time.time() - t0) * 1000)
         return b
 
     def setup_browser(self, o: dict) -> dict | None:
@@ -5154,16 +5223,25 @@ class Daemon:
                 open(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), "wb").write(img)
                 emit("snap", {"rects": desktop.OWN_RECTS})
             elif cmd == "heard":
+                self.ensure_warm()  # speech is being picked up: have a Claude ready in case it is a task
                 threading.Thread(target=self.heard, args=(o,), daemon=True).start()
             elif cmd == "model":
                 self.model = o.get("model") or self.model
-                self.warm(self.model)
+                with self.spare_lock:  # a Claude started for the old model is of no use: end it now
+                    old = self.spare if self.spare is not None and self.spare.model != self.model else None
+                    if old:
+                        self.spare = None
+                if old:
+                    old.close()
+                self.ensure_warm()
             elif cmd == "fast_model":  # settings: a cheap model for simple tasks ("" turns it off)
                 fm = str(o.get("model") or "").strip()
                 self.cfg["fast_model"] = fm
                 save_config_value("fast_model", fm)
                 if fm:
                     threading.Thread(target=self._warm_fast, args=(fm,), daemon=True).start()
+            elif cmd == "brainstats":  # debug: how long Claude start-up and turns take
+                emit("debug", {"claude": claude_warm.STATS.summary()})
             elif cmd == "setup":  # first-run checklist: current state
                 emit("setup", setup_state(self.cfg, self.bridge.up))
             elif cmd == "signin":  # first-run checklist: open Claude's sign-in, report when it is done
