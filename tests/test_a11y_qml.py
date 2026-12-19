@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
 ROOT = Path(__file__).resolve().parent.parent
 try:
     from PySide6.QtCore import Qt, QObject, QUrl, Signal, Slot, Property, QCoreApplication, QTimer, QEventLoop
