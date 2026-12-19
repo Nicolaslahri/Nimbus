@@ -270,6 +270,8 @@ def register_hotkeys() -> list[str]:
         failed.append("Ctrl+Space")
     if not u.RegisterHotKey(None, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE):
         failed.append("Ctrl+Alt+Space")
+    if not u.RegisterHotKey(None, 3, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x41):  # Ctrl+Alt+A: actions on the selection
+        failed.append("Ctrl+Alt+A")
     return failed
 
 
@@ -475,10 +477,14 @@ def main() -> int:
         bridge.toggled.emit()
         bridge.shown.emit()
 
+    def actions_menu() -> None:
+        # No bring_to_front: the daemon copies the selection from the app that still has focus, then the card appears.
+        bridge.send(json.dumps({"cmd": "actions_menu"}) + "\n")
+
     filt = None
     if WIN:
         failed = register_hotkeys()
-        filt = HotkeyFilter({1: hotkey_toggle, 2: talk})
+        filt = HotkeyFilter({1: hotkey_toggle, 2: talk, 3: actions_menu})
         app.installNativeEventFilter(filt)
         if failed:
             QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
@@ -488,9 +494,12 @@ def main() -> int:
     menu = QMenu()
     act_show = QAction("Open / fold the bar", menu)
     act_show.triggered.connect(hotkey_toggle)
+    act_actions = QAction("Actions on the selection (Ctrl+Alt+A)", menu)
+    act_actions.triggered.connect(actions_menu)
     act_quit = QAction("Quit Nimbus", menu)
     act_quit.triggered.connect(app.quit)
     menu.addAction(act_show)
+    menu.addAction(act_actions)
     menu.addAction(act_quit)
     tray.setContextMenu(menu)
     tray.activated.connect(lambda r: hotkey_toggle() if r == QSystemTrayIcon.Trigger else None)

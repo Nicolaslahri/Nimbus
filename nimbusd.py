@@ -15,7 +15,7 @@ It runs for as long as the bar does, so every task starts warm:
 Protocol (the bar): stdin JSON lines
   {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
   {"cmd":"rewrite","preset":"proofread"|"instruction":"..."|"undo":true}
-  {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
+  {"cmd":"actions_menu"} {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
 stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
 """
 from __future__ import annotations
@@ -54,6 +54,7 @@ import review_pause  # noqa: E402  (the short hold before a send / post / submit
 import script_commands  # noqa: E402  (drop-in scripts: ~/.config/nimbus/scripts)
 import tutor  # noqa: E402  (guided 'show me how' walkthroughs)
 import vocab  # noqa: E402
+import actions_menu  # noqa: E402  (the selection/URL/file action chips)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -1169,6 +1170,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     sm = script_commands.match_meta(text) or script_commands.match(text)
     if sm:  # a script the user dropped in the scripts folder, or "make a script that ..."
         return sm[0], [sm[1]]
+    um = actions_menu.voice_match(t)  # "do translate on this", "what can I do with this"
+    if um:
+        return um[0], [{"do": "universal", "name": um[1]}]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -2947,7 +2951,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
          "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit",
-         "script": "terminal", "script_list": "terminal", "script_new": "terminal"}
+         "script": "terminal", "script_list": "terminal", "script_new": "terminal", "universal": "bolt"}
 
 
 def page_element_line(e: dict) -> str:
@@ -3338,6 +3342,10 @@ class Task:
                 self.said = said
                 return "PREMIERE: " + said
             emit("say", said)
+            self.said = said
+            return said
+        if do == "universal":
+            said = actions_menu.voice_run(str(a.get("name", "")), emit, ask=self.d.ask_ai)
             self.said = said
             return said
         if do == "spotify":
@@ -4945,8 +4953,30 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    def ask_ai(self, prompt: str, title: str = "") -> None:
+        """A text-only question to the user's AI, shown as an answer card (the actions menu's Summarise, Explain...)."""
+        emit("status", "Thinking…")
+        brain = self.take_answerer(self.model)
+        try:
+            r = brain.ask([{"type": "text", "text": json.dumps({"question": prompt[:12000], "time": time.strftime("%A %d %B %Y, %H:%M")},
+                                                                  ensure_ascii=False)}])
+        except Exception:  # noqa: BLE001
+            log_error("actions ask")
+            emit("say", "The AI did not answer, try again")
+            return
+        finally:
+            brain.close()
+        if not r.get("answer"):
+            emit("say", "The AI had nothing to say about that")
+            return
+        emit("card", {"type": "answer", "q": title or "Answer", "text": r["answer"]})
+        emit("say", r["answer"])
+
     def _card_action(self, o: dict) -> None:
         try:
+            if o.get("what") == "act":  # a chip on the actions card
+                actions_menu.card_action(o.get("arg"), emit, ask=self.ask_ai)
+                return
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
@@ -5079,6 +5109,8 @@ class Daemon:
             elif cmd == "rewrite":  # {"cmd":"rewrite","preset":"proofread"} or {"cmd":"rewrite","undo":true}
                 import rewrite
                 threading.Thread(target=rewrite.handle, args=(o, emit), daemon=True).start()
+            elif cmd == "actions_menu":  # the hotkey: read the selection, show the chips
+                threading.Thread(target=lambda: actions_menu.show_menu(emit), daemon=True).start()
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":

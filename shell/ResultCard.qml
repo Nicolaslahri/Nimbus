@@ -21,7 +21,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet
+        shot: "#91e7c0", answer: ui.violet, actions: ui.cyan
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -70,7 +70,7 @@ Item {
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            job: jobC, ring: ringC, actions: actionsC })[card.kind] || infoC
     }
 
     Component {
@@ -559,6 +559,41 @@ Item {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
             ScrollText { value: card.d.text; limit: 255 }
+        }
+    }
+    // The universal actions menu: what you selected, and the chips that fit it. Chips marked "confirm" ask first.
+    Component {
+        id: actionsC
+        ColumnLayout {
+            id: menu
+            readonly property var ask: card.d && card.d.confirm ? card.d.confirm : null
+            spacing: 12
+            RowLayout {
+                Heading { icon: menu.ask ? "help" : "bolt"; caption: card.d.title || "Actions" }
+                Label { visible: !menu.ask; text: (card.d.chips || []).length + " actions"; color: card.ui.dim; size: 13 }
+            }
+            Label {
+                Layout.fillWidth: true; text: card.d.preview || ""; color: card.ui.dim; size: 13
+                wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; visible: text !== ""
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
+            Flow {
+                Layout.fillWidth: true; spacing: 8; visible: !menu.ask
+                Repeater {
+                    model: card.d.chips || []
+                    delegate: Action {
+                        required property var modelData
+                        text: modelData.label; symbol: modelData.icon; fallback: "•"
+                        hint: modelData.confirm ? "Asks before it runs" : ""
+                        onClicked: card.action("act", { id: modelData.id })
+                    }
+                }
+            }
+            RowLayout {
+                visible: menu.ask !== null; spacing: 10
+                Action { text: "Confirm"; symbol: "check"; fallback: "✓"; primary: true; onClicked: card.action("act", { id: menu.ask.id, confirmed: true }) }
+                Action { text: "Cancel"; symbol: "close"; fallback: "×"; selected: false; onClicked: card.action("act", { id: "cancel" }) }
+            }
         }
     }
 }
