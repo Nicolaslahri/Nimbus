@@ -1,0 +1,300 @@
+what time is it
+what's the date today
+set a timer for 10 minutes
+timer for 5 minutes for pasta
+set a 25 minute timer
+start a 90 second timer
+remind me in 20 minutes to call mom
+remind me to stretch in 1 hour
+remind me at 5pm to send the invoice
+remind me to buy milk at 6:30 pm
+set an alarm for 7am
+cancel the timer
+cancel my reminder
+how much time is left
+show my timers
+what's the weather
+weather in Mumbai tomorrow
+is it going to rain today
+what's the forecast like in Delhi
+calculate 12 * 15
+what's 15% of 340
+what is 2+2
+convert 5 miles to km
+how many cups in a litre
+100 usd in inr
+how many feet are in a mile
+take a screenshot
+screenshot of the window
+grab a screenshot of the area
+set brightness to 40
+turn brightness up
+turn off wifi
+turn on bluetooth
+connect to my airpods
+disconnect my headphones
+switch audio output to headphones
+mute my mic
+unmute the microphone
+turn on do not disturb
+turn off dnd
+turn on night light
+lock the screen
+sleep
+open wifi settings
+what's eating my gpu
+who's using all my ram
+battery
+how much disk space is left
+what's my ip address
+what song is this
+skip forward 30 seconds
+rewind 10 seconds
+go back 15 seconds
+restart the song
+turn shuffle on
+remember that my wifi password is on the fridge
+forget that
+what do you know about me
+I live in Pune
+what's on my calendar
+when's my next meeting
+add dentist to my calendar tomorrow at 4pm
+do I have any new emails
+email Rahul about the invoice
+take a note buy batteries
+read my notes
+what's in my clipboard
+open my last download
+find the file budget
+minimize this window
+maximize the window
+move this to workspace 3
+force quit firefox
+close spotify
+pause
+play
+resume the music
+next song
+skip
+previous track
+stop
+volume up
+volume down by 20
+set volume to 35
+turn it louder
+mute
+unmute
+scroll down
+scroll up a lot
+new tab
+close this tab
+reopen closed tab
+go back
+reload the page
+zoom in
+undo that
+select all
+copy that
+paste
+save
+fullscreen
+close the window
+workspace 2
+go to workspace four
+open youtube
+open github in a new tab
+go to reddit
+open gmail
+visit youtube music
+open chrome
+launch spotify
+open the terminal
+open files
+open settings
+open discord app
+start steam
+play Blinding Lights on spotify
+play Starboy by The Weeknd
+play lofi beats
+play lofi hip hop on youtube
+put on some jazz
+search youtube for cats falling
+youtube cooking pasta
+find react tutorial on youtube and play it
+google best budget laptop 2026
+search for pizza near me
+go to nickflix.in
+open news.ycombinator.com
+skip the ad
+next chapter
+speed up the video
+set speed to 1.5x
+normal speed
+make the video fullscreen
+type hello there in claude
+write that I'll be late in discord
+tell claude to fix the build
+ask chatgpt what a monad is
+ask it to continue
+message Rahul on whatsapp I'm on my way
+whatsapp Mom saying call me back
+message Priya on discord are you coming tonight
+open claude and go to the Freefall chat and ask it to summarise
+go to the general channel in discord
+trim this from 0:10 to 0:45
+cut out 1:00 to 1:30
+cut the silences
+add captions
+add yellow captions to this video
+make it vertical
+make a short of this clip
+compress this for whatsapp
+extract the audio as mp3
+render for youtube shorts
+fix the loudness
+remove the retakes
+auto grade this clip
+color grade the sequence teal orange
+export grade as lut
+transcribe this video
+install ffmpeg
+check the premiere connection
+turn proxies on
+make proxies for the selected clips
+sync the clips by audio
+pause. what's eating my gpu
+DND on and put Blinding Lights on Spotify
+pause and then mute
+turn volume down, then lock the screen
+save a debug report
+clear that
+hey nimbus what time is it
+nimbus open youtube
+okay nimbus pause
+can you open youtube
+could you set a timer for 3 minutes please
+please turn the volume up
+would you mind taking a screenshot
+what's the capital of France
+who wrote Dune
+explain how a transformer works
+summarize this page
+write a python script that renames all files in a folder
+why is my build failing
+what does this error mean
+can you help me with my resume
+how do I undo a git commit
+tell me a joke
+what's the meaning of life
+translate good morning to Spanish
+read this article to me
+organize my downloads folder by type
+draft a reply to the last email from my boss
+find all pdfs bigger than 50 megabytes
+what should I cook tonight
+how tall is mount everest
+remind me what we talked about yesterday
+open the file I was editing
+fix the typo in the second paragraph
+rename these files to lowercase
+open Claude and click the new chat button and type hello
+mom I'm coming downstairs
+haha no way
+okay okay
+I'll be there by eight
+yeah that's what I said
+never gonna give you up never gonna let you down
+the second one
+yes do it
+a hundred
+thanks
+oh my god that was hilarious
+did you see the game last night
+what time are you getting here
+uh huh
+hmm let me think
+no no wait
+sorry I was talking to someone else
+can we do pizza tonight
+so anyway as I was saying
+subscribe and hit the bell icon
+welcome back to the channel
+hey guys today we're going to look at
+that's incredible
+I need to leave in ten minutes
+the meeting starts at three
+let's go
+one two three
+turn left at the next junction
+good night
+dim the lights in the room
+what is the speed of light
+who is the prime minister of India
+how many calories in a banana
+is the store open now
+show me my screen
+what's on this page
+what's this
+click the blue button
+double click the folder
+drag it to the left
+press enter
+type my email address
+scroll to the bottom of the page
+click on the search bar and type cats
+go to the second tab
+close all other tabs
+switch to chrome
+bring up the terminal
+alt tab
+open the downloads folder
+make the text bigger
+change the wallpaper to something dark
+set the wallpaper to a mountain
+install htop
+update the system
+restart the computer
+shut down in 30 minutes
+cancel the shutdown
+log out
+what's my cpu temperature
+play some music
+play my liked songs
+shuffle my playlist
+add this song to my favourites
+turn the lights off
+open the calculator
+how much is 20 dollars in rupees
+what's 7 times 8
+what day is it
+what's the date
+good morning
+nimbus
+hello
+stop talking
+be quiet
+repeat that
+say that again
+louder
+quieter
+do it again
+cancel that
+never mind
+what can you do
+help
+What time is it.
+please what's the date today
+set a timer for 10 minutes please
+Nimbus, timer for 5 minutes for pasta
+Nimbus, set a 25 minute timer
+Nimbus, start a 90 second timer
+Remind me in 20 minutes to call mom.
+Nimbus, remind me to stretch in 1 hour
+please remind me at 5pm to send the invoice
+Nimbus, remind me to buy milk at 6:30 pm
+Nimbus, set an alarm for 7am
+cancel the timer please
+cancel my reminder please
+Nimbus, how much time is left
+please show my timers
