@@ -222,3 +222,4 @@ Each line gives the branch and its latest commit.
 - `agents/extension`: 4fafb54 Rewrite the browser extension (Nimbus Hands 0.4.0) and move the bridge into its own module
 - `agents/universal-checkout`: 8a52c77 Add universal checkout: orders on any site
 - `agents/repo-setup`: d4a52c0 Set up a GitHub repo from a request
+- `agents/arc-anim`: 6a0bad8 Finish the arc scenes: review fixes, nine mark overlays, palette and view tweaks
