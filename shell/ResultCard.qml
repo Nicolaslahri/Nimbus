@@ -18,7 +18,7 @@ Item {
     onKindChanged: if (visible && kind) appear.restart()
     onDChanged: now = Date.now() / 1000
     readonly property bool power: !!(d && d.countdown)
-    readonly property color tone: ({
+    readonly property color tone: (d && d.tone === "violet") ? ui.violet : ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
         shot: "#91e7c0", answer: ui.violet
@@ -543,6 +543,7 @@ Item {
                     wrapMode: Text.Wrap; maximumLineCount: 2
                 }
                 ScrollText { value: card.d ? card.d.text || "" : ""; limit: 160 }
+                Label { visible: !!(card.d && card.d.footer); text: card.d ? card.d.footer || "" : ""; size: 12; color: card.ui.dim; Layout.fillWidth: true }
                 Meter { visible: card.power; value: card.power ? info.remaining / card.d.countdown : 0 }
             }
             Action { visible: card.power; symbol: "stop"; text: "Cancel"; primary: true; onClicked: card.action("cancel_power", null) }
