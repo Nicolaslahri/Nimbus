@@ -126,28 +126,48 @@ def list_linux():
     return devs
 
 
+# MME first: it resamples, so the 16 kHz mono stream always opens. WASAPI shared mode refuses a rate that is not the
+# device's mix format, and WDM-KS wants exclusive access.
+_SD_RANK = {"mme": 0, "windows directsound": 1, "windows wasapi": 2, "windows wdm-ks": 3}
+
+
+def _sd_key(name):
+    return name.strip()[:31].lower()  # MME truncates names to 31 characters; the same device in another API is longer
+
+
 def parse_sd_devices(devices, hostapis, default_in=None):
-    """sounddevice.query_devices()/query_hostapis() -> input devices; WASAPI copies preferred over MME/DirectSound dupes."""
-    rank = {"windows wasapi": 0, "windows wdm-ks": 1, "mme": 2, "windows directsound": 3}
+    """sounddevice.query_devices()/query_hostapis() -> input devices, one per physical device, id = its name.
+    The name, not the index: indices shift when a headset is plugged in, and a saved index would pick another mic."""
     best = {}
     for i, d in enumerate(devices):
         if d.get("max_input_channels", 0) < 1:
             continue
         api = hostapis[d.get("hostapi", 0)].get("name", "") if 0 <= d.get("hostapi", 0) < len(hostapis) else ""
         name = d.get("name", "").strip()
-        key = name[:31].lower()  # MME truncates names to 31 characters
-        r = rank.get(api.lower(), 9)
-        if key not in best or r < best[key][0]:
-            best[key] = (r, i, name)
-    out = [{"id": str(i), "name": n, "default": False} for _, i, n in sorted(best.values(), key=lambda t: t[1])]
-    ids = {o["id"] for o in out}
-    if default_in is not None and default_in >= 0:
-        dname = devices[default_in].get("name", "").strip()[:31].lower() if default_in < len(devices) else ""
-        for o in out:  # the default of the listed (preferred) copy, matched by name
-            if o["id"] == str(default_in) or o["name"][:31].lower() == dname:
+        r = _SD_RANK.get(api.lower(), 9)
+        if _sd_key(name) not in best or r < best[_sd_key(name)][0]:
+            best[_sd_key(name)] = (r, i, name)
+    out = [{"id": n, "name": n, "default": False} for _, i, n in sorted(best.values(), key=lambda t: t[1])]
+    if default_in is not None and 0 <= default_in < len(devices):
+        dkey = _sd_key(devices[default_in].get("name", ""))
+        for o in out:
+            if _sd_key(o["name"]) == dkey:
                 o["default"] = True
                 break
-    return out if ids else []
+    return out
+
+
+def sd_index(device, devices, hostapis):
+    """A saved device name -> the sounddevice index to open (best host API); None when it is not plugged in."""
+    best = None
+    for i, d in enumerate(devices):
+        if d.get("max_input_channels", 0) < 1 or _sd_key(d.get("name", "")) != _sd_key(device):
+            continue
+        api = hostapis[d.get("hostapi", 0)].get("name", "") if 0 <= d.get("hostapi", 0) < len(hostapis) else ""
+        r = _SD_RANK.get(api.lower(), 9)
+        if best is None or r < best[0]:
+            best = (r, i)
+    return best[1] if best else None
 
 
 def list_windows():

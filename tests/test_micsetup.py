@@ -35,7 +35,7 @@ class Devices(unittest.TestCase):
         self.assertEqual(micsetup.parse_pactl_sources("nope"), [])
         self.assertEqual(micsetup.parse_pw_dump("{"), [])
 
-    def test_windows_prefers_wasapi_and_drops_outputs(self):
+    def test_windows_prefers_mme_ids_are_names_and_drops_outputs(self):
         apis = [{"name": "MME"}, {"name": "Windows WASAPI"}]
         devs = [
             {"name": "Microphone (Realtek Audio)", "max_input_channels": 2, "hostapi": 0},
@@ -43,9 +43,19 @@ class Devices(unittest.TestCase):
             {"name": "Microphone (Realtek Audio)", "max_input_channels": 2, "hostapi": 1},
             {"name": "Headset Mic", "max_input_channels": 1, "hostapi": 1},
         ]
-        d = micsetup.parse_sd_devices(devs, apis, default_in=0)
-        self.assertEqual([x["id"] for x in d], ["2", "3"])
+        d = micsetup.parse_sd_devices(devs, apis, default_in=2)
+        self.assertEqual([x["id"] for x in d], ["Microphone (Realtek Audio)", "Headset Mic"])  # not indices: they shift
         self.assertTrue(d[0]["default"] and not d[1]["default"])
+
+    def test_windows_name_resolves_to_a_fresh_index(self):
+        apis = [{"name": "Windows WASAPI"}, {"name": "MME"}]
+        before = [{"name": "Microphone (Realtek Audio)", "max_input_channels": 2, "hostapi": 1}]
+        after = [{"name": "Headset Mic", "max_input_channels": 1, "hostapi": 0},
+                 {"name": "Microphone (Realtek Audio)", "max_input_channels": 2, "hostapi": 0},
+                 {"name": "Microphone (Realtek Audio)", "max_input_channels": 2, "hostapi": 1}]
+        self.assertEqual(micsetup.sd_index("Microphone (Realtek Audio)", before, apis), 0)
+        self.assertEqual(micsetup.sd_index("Microphone (Realtek Audio)", after, apis), 2)  # MME copy, not the WASAPI one
+        self.assertIsNone(micsetup.sd_index("Gone Mic", after, apis))
 
     def test_list_devices_never_raises(self):
         with mock.patch.object(micsetup, "WIN", True), mock.patch.object(micsetup, "list_windows", side_effect=RuntimeError):

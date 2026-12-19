@@ -139,6 +139,9 @@ class SDProc:
         self.closed = False
         self.stdout = self
         dev = device or micsetup.configured_device() or None  # a device index or name from sounddevice.query_devices()
+        if dev and not dev.isdigit():  # a saved device name -> its index (the same mic is listed once per host API)
+            i = micsetup.sd_index(dev, list(sd.query_devices()), list(sd.query_hostapis()))
+            dev = str(i) if i is not None else None  # unplugged: fall back to the system default
         self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", device=int(dev) if dev and dev.isdigit() else dev,
                                         blocksize=RATE * latency_ms // 1000, callback=self._cb)
         self.stream.start()
