@@ -51,6 +51,10 @@ Item {
         toVoice(on ? "auto on" : "auto off")
         saveSettings()
     }
+    property var widgetCatalog: []   // widget gallery for settings > Widgets (see widgets/)
+    property var widgetModels: []    // the widgets the user added, with live data
+    property var widgetConfirm: null // {cmd, uid, action, args, message}: ask before deleting
+    property string widgetMsg: ""
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
     property string connectMsg: ""
@@ -233,6 +237,12 @@ Item {
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "widgets") {
+            root.widgetCatalog = d.catalog || []; root.widgetModels = d.models || []; root.widgetMsg = ""
+        } else if (o.ev === "widget_confirm") {
+            root.widgetConfirm = d
+        } else if (o.ev === "widget_msg") {
+            root.widgetMsg = d.text || ""
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {

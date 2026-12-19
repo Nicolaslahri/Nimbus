@@ -1,0 +1,35 @@
+"""Glue between the bar's JSON messages (cmd: widgets, widget_add, ...) and the Host.
+
+`handle` returns [(event, data), ...] for the daemon to emit. Anything that deletes goes through a confirm round trip:
+the first call answers with a `widget_confirm` event, and only a repeat with "confirmed": true does the work."""
+from __future__ import annotations
+
+from .host import Host
+
+
+def snapshot(host: Host) -> tuple[str, dict]:
+    return "widgets", {"catalog": host.catalog(), "models": host.models()}
+
+
+def handle(host: Host, cmd: str, o: dict) -> list[tuple[str, dict]]:
+    out: list[tuple[str, dict]] = []
+    uid, confirmed = str(o.get("uid", "")), bool(o.get("confirmed"))
+    r: dict = {"ok": True}
+    if cmd == "widget_add":
+        r = host.add(str(o.get("type", "")), o.get("params") if isinstance(o.get("params"), dict) else None)
+    elif cmd == "widget_set":
+        r = host.set_params(uid, o.get("params") if isinstance(o.get("params"), dict) else {})
+    elif cmd == "widget_remove":
+        r = host.remove(uid, confirmed)
+        if r.get("needs_confirm"):
+            return [("widget_confirm", {"uid": uid, "cmd": "widget_remove", "message": r["message"]})]
+    elif cmd == "widget_act":
+        action = str(o.get("action", ""))
+        args = o.get("args") if isinstance(o.get("args"), dict) else {}
+        r = host.act(uid, action, args, confirmed)
+        if r.get("needs_confirm"):
+            return [("widget_confirm", {"uid": uid, "cmd": "widget_act", "action": action, "args": args, "message": r["message"]})]
+    if not r.get("ok", True):
+        out.append(("widget_msg", {"text": r.get("error") or "That did not work"}))
+    out.append(snapshot(host))
+    return out
