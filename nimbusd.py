@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
+import video  # noqa: E402
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
@@ -677,6 +678,38 @@ def yt_first(query: str) -> dict:
 CLAUSE_SPLIT = r"(?:[.;!?]\s+|\s*,?\s+and then\s+|\s*,?\s+then\s+|\s*,\s+and\s+|\s+and\s+(?=(?:turn|put|play|pause|set|open|do not|dnd|mute|unmute|remind|show|what|volume)\b))"
 
 
+VIDEO_WORDS = re.compile(r"\b(video|clip|recording|footage|mp4|mov|caption|subtitle|silence|pauses|vertical|short|reel|"
+                         r"tiktok|whatsapp|audio|sound|loudness|trim|render|export|reframe|9:16|retake|transcri)", re.I)
+_T = r"(\d[\d:.]*\s*(?:(?:h|hours?|m|mins?|minutes?|s|secs?|seconds?)\b\s*)*)"
+_IT = r"(?:\s+(?:this|it|the|my|that)(?:\s+(?:video|clip|recording|one))?)?"
+VIDEO_QUICK = [
+    (re.compile(rf"^(?:trim|keep){_IT}(?:\s+(?:from|to))?\s+{_T}\s*(?:to|-|–|until|till)\s*{_T}$"), lambda m: {"op": "trim", "start": m[1].strip(), "end": m[2].strip()}),
+    (re.compile(rf"^(?:cut|remove|delete)(?:\s+out)?{_IT}(?:\s+from)?\s+{_T}\s*(?:to|-|–|until|till)\s*{_T}$"), lambda m: {"op": "cut", "start": m[1].strip(), "end": m[2].strip()}),
+    (re.compile(rf"^(?:cut|remove|trim|delete|take out)(?:\s+out)?\s+(?:all\s+)?(?:the\s+)?(?:silences?|pauses|dead air|gaps)(?:\s+(?:from|in|out of){_IT})?$"), lambda m: {"op": "remove_silence"}),
+    (re.compile(rf"^(?:add|put|burn(?: in)?)\s+(?:some\s+)?(?:(yellow|white|boxed|box|highlighted|highlight|green|pop|word by word)\s+)?(?:captions|subtitles|subs)(?:\s+(?:to|on|in){_IT})?$"),
+     lambda m: {"op": "captions", **({"style": {"boxed": "box", "highlighted": "highlight", "green": "highlight-green", "word by word": "pop"}.get(m[1], m[1])} if m[1] else {})}),
+    (re.compile(rf"^(?:make|turn|convert)(?:{_IT})?(?:\s+into)?\s+(?:a\s+)?(?:vertical|portrait|9:16)(?:\s+(?:short|video|version))?$|^make (?:a\s+)?(?:vertical\s+)?short(?:\s+(?:of|from){_IT})?$"), lambda m: {"op": "target", "platform": "shorts"}),
+    (re.compile(rf"^(?:make|turn|convert)(?:{_IT})?(?:\s+into)?\s+(?:a\s+)?(square|1:1|4:5)(?:\s+(?:video|version))?$"), lambda m: {"op": "reframe", "aspect": "1:1" if m[1] in ("square", "1:1") else "4:5"}),
+    (re.compile(rf"^(?:compress|shrink|make){_IT}(?:\s+small(?:er)?)?(?:\s+(?:enough\s+)?(?:for|to send on|to send in|to send over)\s+whats ?app)$"), lambda m: {"op": "compress"}),
+    (re.compile(rf"^(?:extract|take out|rip|get|save|pull out)\s+(?:the\s+)?(?:audio|sound|music)(?:\s+(?:from|out of|of){_IT})?(?:\s+as\s+(?:an?\s+)?(mp3|m4a|wav|flac))?$"), lambda m: {"op": "extract_audio", **({"fmt": m[1]} if m[1] else {})}),
+    (re.compile(rf"^(?:render|export|ready|prepare|make){_IT}(?:\s+ready)?\s+for\s+(youtube shorts|youtube|shorts|reels|instagram reels|instagram|tiktok|tik tok)$"),
+     lambda m: {"op": "target", "platform": {"youtube shorts": "shorts", "instagram reels": "reels", "tik tok": "tiktok"}.get(m[1], m[1])}),
+    (re.compile(r"^(?:fix|even out|normalize|normalise|level)\s+(?:the\s+)?(?:loudness|(?:volume|audio|sound|levels)\s+(?:of|in)\s+(?:this|the|my)\s+(?:video|clip|recording))$"), lambda m: {"op": "loudness"}),
+    (re.compile(rf"^(?:remove|cut)\s+(?:the\s+)?(?:repeated takes|retakes|repeats|bad takes)(?:\s+(?:from|in){_IT})?$"), lambda m: {"op": "remove_retakes"}),
+]
+
+
+def video_quick(text: str) -> dict | None:
+    """An edit said plainly ("trim this from 0:10 to 0:45", "cut the silences", "add captions"): no model needed."""
+    t = re.sub(r"\s+", " ", text.strip().rstrip(".!?").lower())
+    t = re.sub(r"^(?:please|can you|could you|nimbus,?)\s+", "", t)
+    for rx, make in VIDEO_QUICK:
+        m = rx.match(t)
+        if m:
+            return make(m)
+    return None
+
+
 def premiere_front(w: dict | None) -> bool:
     """Is this window Premiere Pro itself (not a browser tab about it)?"""
     if not w:
@@ -705,8 +738,12 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
     pq = premiere.match_quick(t)
-    if pq and premiere_front(desktop.active_window()):
+    front = desktop.active_window() if (pq or VIDEO_WORDS.search(low)) else None
+    if pq and premiere_front(front):
         return pq[0], [{"do": "premiere_quick", "what": pq[0], "arg": pq[1]}]
+    va = video_quick(t) if not premiere_front(front) else None
+    if va:
+        return video.LABELS.get(va["op"], "Edit video"), [{"do": "edit_video", **va}]
     url = site_url(re.sub(r"\s+", " ", low))
     if url:
         action = {"do": "web_go", "url": url, "new_tab": True} if bridge.up else {"do": "open", "target": url}
@@ -2393,7 +2430,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
-         "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit"}
+         "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie"}
 
 
 class Task:
@@ -2411,6 +2448,7 @@ class Task:
         self.cv = threading.Condition()
         self.page: dict | None = None   # last page state from the extension
         self.premiere_seen = False      # Premiere's guide was sent this task
+        self.video_seen = False         # the video tools' guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
 
@@ -2507,6 +2545,11 @@ class Task:
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
             return f"Look up Premiere: {a.get('query', '')}"
+        if do == "edit_video":
+            extra = {"trim": f" {a.get('start', '')}–{a.get('end', '')}", "cut": f" {a.get('start', '')}–{a.get('end', '')}",
+                     "target": f" for {a.get('platform', '')}", "reframe": f" to {a.get('aspect', '')}",
+                     "cut_words": f": “{a.get('phrase', '')}”"}.get(a.get("op"), "")
+            return video.LABELS.get(a.get("op"), "Edit video") + extra + (f" · {os.path.basename(a['file'])}" if a.get("file") else "")
         if do == "premiere_quick":
             return {"marker": "Add a marker", "cut": "Cut all tracks at the playhead", "save": "Save the project",
                     "undo": "Undo", "goto": f"Go to {a.get('arg', '')}"}.get(a.get("what"), "Premiere")
@@ -2620,6 +2663,33 @@ class Task:
         if do == "premiere_find":
             hits = premiere.find(str(a.get("query", "")))
             return "\n".join(hits) if hits else "no Premiere function matches those words; try other words"
+        if do == "edit_video":
+            focus = desktop.active_window() or {}
+            try:
+                r = video.run(str(a.get("op", "")), {k: v for k, v in a.items() if k not in ("do", "op")},
+                              progress=lambda t: emit("status", t), stopped=lambda: self.stopped,
+                              window_title=str(focus.get("title", "")), text=self.text)
+            except video.VideoError as e:
+                said = f"Couldn't edit the video: {e}"
+                emit("say", said)
+                self.said = said
+                return ("FAILED: " if "which video" in str(e) else "VIDEO: ") + said
+            if r.get("out"):
+                folder = os.path.dirname(r["out"])
+                text = f"{r['name']} · {video.fmt_time(r['seconds'])} · {r['mb']} MB\n{folder}"
+                if r.get("warning"):
+                    text += "\n" + r["warning"]
+                emit("card", {"type": "info", "icon": "movie", "title": r["what"], "text": text})
+                said = f"{r['what']}. Saved as {r['name']}." + (" " + r["warning"] if r.get("warning") else "")
+            else:
+                said = r.get("what", "Done")
+                if r.get("pauses") or r.get("takes"):
+                    emit("card", {"type": "info", "icon": "movie", "title": said,
+                                  "text": "; ".join(f"{p[0]:.1f}–{p[1]:.1f} s" for p in r.get("pauses", [])[:12])
+                                  or "\n".join(f"{t['at']} {t['text']}" for t in r.get("takes", [])[:8])})
+            emit("say", said)
+            self.said = said
+            return "ok: " + json.dumps({k: v for k, v in r.items() if k != "ok"}, ensure_ascii=False)[:6000]
         if do == "premiere_quick":
             try:
                 said = premiere.quick(str(a.get("what", "")), str(a.get("arg", "")))
@@ -3264,14 +3334,14 @@ class Task:
             say, actions = fp
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
             if self.stopped:
                 emit("exit", {"ok": False, "error": self.why})
-            elif any(r.startswith("PREMIERE: ") for r in res):  # Premiere's own answer; clicking around would not help
-                emit("exit", {"ok": False, "error": next(r for r in res if r.startswith("PREMIERE: "))[10:]})
+            elif any(r.startswith(("PREMIERE: ", "VIDEO: ")) for r in res):  # its own answer; clicking around would not help
+                emit("exit", {"ok": False, "error": next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: "))).split(": ", 1)[1]})
             elif any("FAILED" in r for r in res):
                 emit("status", "Asking Claude…")
                 self.n = 0
@@ -3374,6 +3444,10 @@ class Task:
                 focused = next((w for w in windows if w["focused"]), None)
                 if focused and load_notes(focused["app"]):
                     note["app_notes"] = load_notes(focused["app"])
+                if not self.video_seen and VIDEO_WORDS.search(text):
+                    note["video_tools"] = {"how": video.GUIDE, "recent_videos": video.recent_media(),
+                                           "last_edited": video.state["last"] or None}
+                    self.video_seen = True
                 if not self.premiere_seen and (
                         premiere_front(focused) or premiere.is_premiere(text)):
                     note["premiere"] = premiere.context()  # once per task: the conversation keeps it

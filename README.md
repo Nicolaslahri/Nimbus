@@ -165,6 +165,32 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Video editing
+
+Nimbus edits video and audio files itself, with ffmpeg and the same local speech model it uses for your voice. No editor app, nothing uploaded. Every edit writes a new file next to the original (`talk (no silences).mp4`), and the next edit continues from it (`talk (no silences, captioned).mp4`).
+
+Instant, no AI:
+
+| Say | Does |
+|---|---|
+| "trim this from 0:10 to 0:45" | keeps only that part |
+| "cut out 1:00 to 1:20" | removes that part |
+| "cut the silences" | removes the pauses (cuts keep a little of each pause so words are not clipped) |
+| "add captions", "add yellow / boxed / highlighted / word by word captions" | burned-in captions timed to each word, plus an `.srt` |
+| "make a vertical short", "make it vertical" | 9:16 for Shorts, Reels and TikTok: blurred fill behind a landscape picture, -14 LUFS |
+| "make it square" | 1:1 |
+| "compress for WhatsApp" | fits under 16 MB |
+| "extract the audio", "... as wav" | the sound on its own |
+| "render for YouTube / Shorts / Reels / TikTok / Instagram" | the platform's shape, frame rate and -14 LUFS loudness, with a warning when it runs too long |
+| "normalize the loudness" | two-pass loudness to -14 LUFS |
+| "remove the retakes" | cuts the earlier take of each phrase said twice in a row |
+
+Through the AI: anything else, for example "cut where I say 'um so basically'", "make a 40 second short from where I say 'here's the trick' to 'and that's it'", "crop it vertical and keep the left side", "transcribe this", or several steps in one request.
+
+"This" is the file you name, else the file Nimbus last edited, else a player window's file, else the newest video in Videos, Downloads or the Desktop. It runs on the GPU when it can (NVENC, CUDA speech recognition). Esc stops a long render.
+
+On Windows the installer adds ffmpeg (winget), with a bundled copy (`imageio-ffmpeg`) as the fallback.
+
 ## Premiere Pro
 
 If Adobe Premiere Pro is installed (Windows or macOS), Nimbus sets itself up in it on its own, the way it installs its browser extension: it copies a small background panel into Premiere's extensions folder and allows unsigned panels (Adobe's `PlayerDebugMode` setting). Restart Premiere once and the setup checklist shows it as connected.
