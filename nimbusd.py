@@ -77,6 +77,7 @@ FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
 _out = threading.Lock()
+EMIT_HOOKS: list = []  # callables (ev, data) that see every event the daemon emits (phone dispatch)
 
 
 def load_config() -> dict:
@@ -94,6 +95,11 @@ def emit(ev: str, data) -> None:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    for hook in EMIT_HOOKS:
+        try:
+            hook(ev, data)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _key_path(path: str) -> str:
@@ -4954,6 +4960,11 @@ class Daemon:
         except Exception as e:  # noqa: BLE001
             log_line(f"orders tracker not started: {e}")
         threading.Thread(target=self.premiere_setup, daemon=True).start()
+        try:  # phone dispatch: an opt-in server on the tailnet/LAN, started here when config "dispatch" is enabled
+            import dispatch
+            self.dispatch = dispatch.attach(self, emit, EMIT_HOOKS, save_config_value)
+        except Exception:  # noqa: BLE001
+            log_error("dispatch")
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
@@ -5003,6 +5014,8 @@ class Daemon:
                         self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
                     except Exception:  # noqa: BLE001
                         pass
+            elif cmd == "dispatch" and getattr(self, "dispatch", None):  # pair|enable|disable|status|revoke
+                threading.Thread(target=self.dispatch.command, args=(o,), daemon=True).start()
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":
