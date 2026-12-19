@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
+import grants  # noqa: E402  (folder grants, capability switches, activity log)
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
@@ -804,6 +805,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
+    gm = grants.match(text)
+    if gm:
+        return gm[0], [gm[1]]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -2482,7 +2486,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "grants": "folder_managed", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
          "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
 
@@ -2499,6 +2503,9 @@ class Task:
         self.why = ""
         self.escs: list[float] = []
         self.answers: dict[str, bool] = {}
+        self.always_ids: dict[str, bool] = {}
+        self.last_always = False
+        self.working = grants.working_from_text(text)  # the folder this task is about, shown on its card
         self.cv = threading.Condition()
         self.page: dict | None = None   # last page state from the extension
         self.premiere_seen = False      # Premiere's guide was sent this task
@@ -2528,17 +2535,22 @@ class Task:
         if len(self.escs) >= 2:
             self.stop("Esc pressed twice")
 
-    def answer(self, cid: str, ok: bool) -> None:
+    def answer(self, cid: str, ok: bool, always: bool = False) -> None:
         with self.cv:
             self.answers[cid] = ok
+            self.always_ids[cid] = always and ok
             self.cv.notify_all()
 
-    def confirm(self, summary: str) -> bool:
+    def confirm(self, summary: str, always: str | None = None) -> bool:
+        """Ask the user. `always` names a folder: the prompt then offers "Always allow" too, and last_always says
+        whether that was the answer."""
         cid = f"c{time.time_ns()}"
-        emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
+        emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60, **({"always": always} if always else {})})
         with self.cv:
             self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=60)
-            return self.answers.get(cid, False) and not self.stopped
+            ok = self.answers.get(cid, False) and not self.stopped
+            self.last_always = bool(ok and always and self.always_ids.get(cid))
+            return ok
 
     # ---- labels and pointer targets
     def element(self, n) -> dict | None:
@@ -2590,6 +2602,8 @@ class Task:
             return "Learned: " + str(a.get("fact", ""))[:70]
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
+        if do == "grants":
+            return "Export the activity log" if a.get("op") == "export" else "Folder access"
         if do == "workspace":
             return f"Workspace {a.get('n')}"
         if do == "spotify":
@@ -2668,6 +2682,16 @@ class Task:
                 return "would ask you first (deletes something)"
             if not self.confirm(self.label(a)):
                 raise PermissionError("you said no")
+        blocked = grants.enforce(self, a)  # folder grants, switched-off abilities, permanent deletes
+        if blocked:
+            raise RuntimeError(blocked.removeprefix("FAILED: "))
+        if do == "grants":
+            say, card = grants.run_op(self.d.grants, a, self.working or "")
+            if card and card.get("type") == "grants":
+                emit("grants", {**card, "show": True})  # the folder access card, not a result card
+            elif card:
+                emit("card", card)
+            return say
         if do == "draw":
             d = self.drawing(a)
             emit("draw", d)
@@ -3433,6 +3457,8 @@ class Task:
 
     def go(self, model: str) -> None:
         t0 = time.time()
+        if self.working and not self.dry:
+            emit("status", "Working in " + self.working)  # the task's folder, shown with it
         if self.answer_pending(t0):
             return
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
@@ -3957,6 +3983,7 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.grants = grants.Grants()  # allowed folders, what Nimbus may do, and the activity log
         self.warm(self.model)
 
     def premiere_setup(self) -> None:
@@ -4294,7 +4321,7 @@ class Daemon:
             elif cmd == "esc" and t and getattr(t, "_running", False):
                 t.esc()
             elif cmd == "confirm" and t:
-                t.answer(str(o.get("id", "")), o.get("ok") is True)
+                t.answer(str(o.get("id", "")), o.get("ok") is True, o.get("always") is True)
             elif cmd == "ext_reload":  # after the extension's files changed on disk
                 for c in list(self.bridge.clients):  # every Chrome profile that runs it
                     try:
@@ -4348,6 +4375,18 @@ class Daemon:
                 threading.Thread(target=go_key, daemon=True).start()
             elif cmd == "draw_cleared":  # the user clicked the last drawing away
                 self.overlay_until, self.overlay = 0.0, []
+            elif cmd == "grants":  # settings card: state, or one change (folder add/remove, a switch) then state
+                op = o.get("op")
+                if op == "add" and o.get("path"):
+                    self.grants.add_folder(str(o["path"]), o.get("always") is True)
+                elif op == "remove" and o.get("path"):
+                    self.grants.remove_folder(str(o["path"]))
+                elif op == "toggle":
+                    self.grants.set_capability(str(o.get("name", "")), o.get("on") is True)
+                elif op == "export":
+                    say, _ = grants.run_op(self.grants, {"op": "export", "to": o.get("to", "")})
+                    emit("say", say)
+                emit("grants", self.grants.state(self.task.working or "" if self.task else ""))
             elif cmd == "keys":
                 emit("keys", api_keys(self.cfg))
             elif cmd == "connect":  # settings: a server address (and key) to add

@@ -65,6 +65,10 @@ How:
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
+- **Stays in its folders:** reads and writes only in Documents, Downloads and Desktop (and the folder a task is about) unless you
+  say yes, once or always. Deleting for good always asks. Files, browser, messages, shell and screen control each have a
+  switch, and every file touched and app driven goes to a tamper-evident log: say "show folder access" or "export the
+  activity log".
 
 ### Answers as cards, in milliseconds
 

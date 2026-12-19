@@ -27,6 +27,8 @@ ShellRoot {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
     property bool askDeletes: false
+    property var grants: null          // folder access state from nimbusd ("grants" event)
+    property bool showGrants: false
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
     property bool setupHidden: false
     // The monitor the bar lives on, bound to the live screen list: when a display sleeps or is unplugged, Quickshell
@@ -392,6 +394,9 @@ ShellRoot {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "grants") {
+            root.grants = d
+            if (d.show === true) root.showGrants = true
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
@@ -401,7 +406,7 @@ ShellRoot {
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "confirm") {
-            root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
+            root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now(), always: d.always || "" }
             root.expanded = true
         } else if (o.ev === "exit") {
             if (!d.ok && d.error) root.errorText = d.error
@@ -409,9 +414,9 @@ ShellRoot {
         }
     }
 
-    function answer(ok) {
+    function answer(ok, always) {
         if (!root.confirm) return
-        client.write(JSON.stringify({ cmd: "confirm", id: root.confirm.id, ok: ok }) + "\n")
+        client.write(JSON.stringify({ cmd: "confirm", id: root.confirm.id, ok: ok, always: always === true }) + "\n")
         root.confirm = null
     }
 
@@ -673,6 +678,11 @@ ShellRoot {
                 id: permission
                 ui: root
                 Layout.row: panel.down ? 53 : 0
+            }
+
+            GrantsCard {
+                ui: root
+                Layout.row: panel.down ? 52 : 1
             }
 
             SetupCard {

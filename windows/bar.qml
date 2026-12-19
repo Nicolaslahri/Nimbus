@@ -15,6 +15,8 @@ Item {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
     property bool askDeletes: false
+    property var grants: null
+    property bool showGrants: false
     property var setup: null
     property bool setupHidden: false
     property bool bridgeUp: false
@@ -240,6 +242,9 @@ Item {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "grants") {
+            root.grants = d
+            if (d.show === true) root.showGrants = true
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "bridge") {
@@ -249,7 +254,7 @@ Item {
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
             if (d && d.keys) root.keys = d.keys
         } else if (o.ev === "confirm") {
-            root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
+            root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now(), always: d.always || "" }
             root.expanded = true
         } else if (o.ev === "exit") {
             if (!d.ok && d.error) root.errorText = d.error
@@ -258,9 +263,9 @@ Item {
         // draw, bridge, snap: nothing to show on Windows yet
     }
 
-    function answer(ok) {
+    function answer(ok, always) {
         if (!root.confirm) return
-        toClient({ cmd: "confirm", id: root.confirm.id, ok: ok })
+        toClient({ cmd: "confirm", id: root.confirm.id, ok: ok, always: always === true })
         root.confirm = null
     }
 
@@ -431,6 +436,7 @@ Item {
             ui: root
         }
 
+        GrantsCard { ui: root }
         SetupCard { ui: root }
         ListView {
             id: jobStrip
