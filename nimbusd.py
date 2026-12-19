@@ -767,7 +767,7 @@ def premiere_front(w: dict | None) -> bool:
 
 
 # Words that ask for a new tab or window; without them, web pages open in the tab the user is looking at.
-NEW_TAB_ASKED = re.compile(r"\b(?:new|another|separate|second|other|fresh)\s+(?:browser\s+)?(?:tab|window)\b|\bin a tab\b|\bnaye? tab\b", re.I)
+NEW_TAB_ASKED = re.compile(r"\b(?:new|another|separate|second|other|fresh)\s+(?:browser\s+)?(?:tab|window)\b|\bin a tab\b|\bna(?:ya|ye|yi)\s+tab\b", re.I)
 
 
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
