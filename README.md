@@ -355,12 +355,124 @@ Nimbus can fill in and drive a checkout on a site it has never seen. It reads th
 
 Details, test commands and known gaps: `docs/checkout.md`.
 
+## Listening: what it hears, what it ignores
+
+Nimbus keeps the mic open, but it only acts on what was said **to it**. Everything else is weighed and thrown away:
+TV, YouTube and music (the speaker output is cancelled out of the mic and compared against it), other people in the
+room, its own voice, you talking on a call, background noise, half sentences, and the phrases Whisper invents in
+silence ("Thanks for watching", "Subtitles by ..."). Real commands are never dropped: a follow-up works without the
+wake word while a conversation is open, "stop" and "wait" interrupt it while it speaks or works, and Hindi and
+Hinglish work like English.
+
+**It cannot get stuck.** Every stage has a deadline and a heartbeat; a watchdog forces the listener back to idle when
+anything hangs (a recording that never ends, a decode that never returns, a mic that disappears, a lost "done"
+message from a task or from speech), restarts the part that broke, and as a last resort restarts the whole listener.
+If the new listener keeps crashing it falls back to the old one by itself.
+
+**What the bar shows.** A small dot on the orb for the listening state, and a short peek when something is ignored:
+
+| Shown | Meaning |
+|---|---|
+| (nothing) | listening, the normal state |
+| *Hearing you* / *Listening for a follow-up* / *Speaking* / *Working* | what it is doing right now |
+| *ignored: TV audio* (also *my own voice*, *not your voice*, *talking to someone else*, *unfinished sentence*, *noise*, *you are on a call*) | the last thing it heard and why it was not for Nimbus |
+| *Not listening until 14:32* | muted by voice or by the key |
+| *Learning your voice (1/3)* | enrolment in progress |
+
+Hover the orb to see the state at any time.
+
+**Things you can say** (after the wake word, or in a follow-up):
+
+- "stop listening for 10 minutes" (also "mute yourself for an hour", "go quiet for 5 minutes"; no time means 30
+  minutes, and pressing the talk key brings it back at once; it stays muted across a restart)
+- "why did you ignore that" (also "what did you just ignore"; the answer appears in the bar)
+- "listen to me only": the first time it asks for three sentences to learn your voice, after that only your voice
+  counts, even with the wake word. "listen to everyone" turns it off again. Enrolment stops by itself after 90 s.
+
+**Settings.** The defaults need no setup. Optional file `~/.config/nimbus/listening.toml`:
+
+```toml
+profile = "tv"            # quiet | tv | headset: "tv" is stricter, and asks for your voice when a TV is on
+[wake]
+threshold = 0.6
+[speaker]
+required = false          # the same switch as "listen to me only"
+```
+
+Any key can also be set with `NIMBUS_<SECTION>_<KEY>` (for example `NIMBUS_ADDRESSEE_ACT=0.8`); the old
+`NIMBUS_WHISPER`, `NIMBUS_LANGS` and `NIMBUS_MIC` still work. `NIMBUS_LISTEN=legacy` runs the old single-file
+listener (`voice/listen_legacy.py`). `NIMBUS_SPEAK=1` tells the listener that every answer is spoken aloud.
+
+**Is it any good?** The test harness replays synthetic scenes (TV, two people talking, a call, its own TTS, silence
+that makes Whisper hallucinate, devices that vanish, hung decodes) and reports false accepts per hour, missed
+commands, latency and stuck time (a scene file goes to `harness run <file>`; the two below need none):
+
+```
+python -m voice.listening.harness chaos --n 200
+python -m voice.listening.harness soak --hours 2
+python -m unittest discover -s tests
+```
+
+The listener talks to the bar in JSON lines (`voice/listen.py` documents them at the top); the stages live in
+`voice/listening/` and only talk to each other through `core.py`.
+
+## Installing things
+
+Just say what you want, in your own words. Nimbus works out the intent, finds the right source (official repo, Flathub,
+winget, pip, npm, a GitHub release and so on), installs it, checks that it works, and tells you in one line.
+
+- "install vlc", "instal vlc", "vlc laga do", "mujhe vlc chahiye", "can you download discord", "i want spotify on my pc"
+- "I need a video editor", "something to take screenshots", "record my screen" (it picks a sensible tool)
+- "python package for excel files", "get the obs extension"
+- "remove obs", "obs hata do", "get rid of discord", "undo that install"
+
+Root steps go through the system's own prompt (polkit on Linux, UAC on Windows). Nimbus never reads or types a password.
+If no polkit agent is running it prints the `sudo pacman ...` line for you to run yourself. If a source fails
+verification, Nimbus retries the same product from another source, never a different package that only sounds similar.
+More detail in `docs/installer.md`.
+
+## When Nimbus asks first
+
+Nimbus does not ask for routine things. It asks exactly once, with a yes or no card, only for these:
+
+- Paying or ordering something.
+- Sending a message to someone you did not name.
+- Deleting for good (empty trash, `rm -rf` outside temp, `find -delete`, `shutil.rmtree` on your data).
+- Force-pushing, or publishing something publicly.
+- Running code from an unknown source with administrator rights (`curl | sh` as root, unsigned installers).
+- Installing from a low-trust source, such as an AUR package with few votes. Answering no stops before any clone or build.
+- Removing something the system needs to run, system-wide destructive changes, turning off a firewall or other security
+  service, and sharing private data off this computer.
+
+Normal installs from official repos, well-voted AUR packages, pip, npm, winget and the like never ask. In settings,
+`ask_before` set to "more" makes Nimbus also ask for any outgoing message, delete, install or write outside your folders.
+
+## Set up a GitHub repo
+
+Say "set up github.com/owner/name", "set up owner/name" or describe it ("go to GitHub, find a markdown notes app and
+install it"). Nimbus finds the repo, downloads it, works out the steps and shows you a plan card. Nothing runs until
+you approve that card.
+
+- **Isolated.** Each app lives in its own folder with its own environment. Nothing is installed system-wide unless a
+  step needs it, and then the OS asks for admin rights itself (pkexec on Linux, UAC on Windows). Nimbus never types
+  your password.
+- **Checked first.** Nimbus reads the repo for hidden code and risky steps (download-and-run, disabled TLS checks,
+  privileged containers, edits to your shell startup or `.ssh`) and skips or refuses them. A repo flagged for hidden
+  code is refused unless your own request says "run anyway".
+- **Fixes itself, within limits.** If a step fails, Nimbus reads the log and tries another way, up to a few times.
+  Any new command is shown and approved like the first ones. It stops at a command and time limit.
+- **Secrets stay yours.** If the app needs an API key, Nimbus asks on the card and writes it only to that app's env
+  file.
+- **Verified and launchable.** Nimbus starts the app, checks it responds, and leaves a launcher.
+
+Afterwards: "run NAME", "stop NAME", "update NAME", "uninstall NAME", or "list my apps".
+
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
 - `desktop.py`: screen capture and input
 - `shell/`: the bar (Quickshell)
-- `voice/listen.py`: always-on listening and push to talk
+- `voice/listen.py`: always-on listening and push to talk (a thin shell over `voice/listening/`; `voice/listen_legacy.py` is the fallback)
 - `extension/`: the browser extension (Nimbus Hands); `nimbus_bridge.py`: its local websocket server
 - Logs: `~/.cache/nimbus.log`
 

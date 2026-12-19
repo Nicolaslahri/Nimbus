@@ -1,0 +1,5 @@
+Name                 Id                         Version  Match          Source
+----------------------------------------------------------------------------------
+OBS Studio           OBSProject.OBSStudio       30.2.3   Tag: recorder  winget
+OBS Studio Beta      OBSProject.OBSStudio.Beta  31.0.0                  winget
+Obsidian             Obsidian.Obsidian          1.7.7    Moniker: obs   winget

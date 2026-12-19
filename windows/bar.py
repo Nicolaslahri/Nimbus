@@ -234,7 +234,9 @@ def build_qml(dest: Path) -> Path:
     (dest / "bar.qml").write_text(bar.replace('import "../shell/arc"', 'import "arc"'), encoding="utf-8")
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
                  "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
-                 "ReviewPill.qml", "ReviewBadge.qml"):
+                 "ReviewPill.qml", "ReviewBadge.qml", "ListenChip.qml",
+                 "RepoStack.qml", "RepoCard.qml", "RepoHead.qml", "RepoMono.qml", "RepoPlanCard.qml", "RepoPickCard.qml",
+                 "SecretPrompt.qml", "ElevatePrompt.qml", "AppsPanel.qml", "RepoJobCard.qml"):
         (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
     return dest / "bar.qml"
 

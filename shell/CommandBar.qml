@@ -10,7 +10,7 @@ Rectangle {
     readonly property bool working: recording || ui.busy
     readonly property bool driving: ui.mode === "drive"
     readonly property bool drafted: editor.text.trim() !== ""
-    readonly property bool blocked: ui.askConsent || ui.confirm !== null
+    readonly property bool blocked: ui.confirm !== null || (!!ui.repo && ui.repo.modal)
     implicitHeight: 116
     radius: 25
     transformOrigin: Item.Bottom

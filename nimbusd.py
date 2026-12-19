@@ -51,7 +51,14 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import instant_cmds  # noqa: E402  # speed-live: volume set/read, missing app, clear drawings
+import screen_gate  # noqa: E402  # speed-live: screenshot gate, draw label, silent clear
+import where_is  # noqa: E402  # speed-live: 'show me where X is' without the model
+import vision_answer  # noqa: E402  # speed-live: describe-only requests (short prompt, small picture, streamed first sentence)
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
+from voice import listen_commands  # noqa: E402  (spoken commands about the listener itself)
+from safety import risk as safety_risk, settings as safety_settings  # noqa: E402
+import repo_setup  # noqa: E402  (set up a GitHub repo on this PC)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -74,6 +81,8 @@ if WIN:
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
     LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
+LOG_DEFAULT = LOG  # speed-live: the real log; NIMBUS_LOG may point elsewhere (tests and benchmarks use a temp file)
+LOG = os.environ.get("NIMBUS_LOG") or LOG  # speed-live
 DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
@@ -140,6 +149,64 @@ def emit(ev: str, data) -> None:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    if ev == "say" and isinstance(data, str) and data.strip():
+        if SPEAKING.aloud:
+            SPEAKING.begin(data)
+        else:   # shown, not spoken: still a reply, so a follow-up needs no wake word (and a question expects its answer)
+            listen_cmd("reply " + " ".join(data.split())[:300])
+
+
+# ---------------------------------------------------------------- what the listener must know (voice/listen.py)
+def listen_cmd(line: str) -> None:
+    """A line for the listener's stdin; the bar relays it (`voice` event). Never raises."""
+    try:
+        emit("voice", {"line": line})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+class Speaking:
+    """Tells the listener when Nimbus makes sound, so it can tell its own voice from the user's and so that
+    "stop" can interrupt it. A TTS engine calls begin(text, secs) / end(); with NIMBUS_SPEAK=1 every `say`
+    counts as spoken for its estimated length. Overlapping calls extend the same stretch; a lost end() is
+    covered by the timer, so the listener can never be left thinking Nimbus talks for ever."""
+
+    MAX_S = 60.0
+
+    def __init__(self) -> None:
+        self.aloud = os.environ.get("NIMBUS_SPEAK", "").lower() in ("1", "true", "yes")
+        self._lock = threading.Lock()
+        self._timer: threading.Timer | None = None
+        self._on = False
+
+    @staticmethod
+    def estimate(text: str) -> float:
+        return min(Speaking.MAX_S, max(0.8, len(text.split()) / 2.6 + 0.4))   # about 155 words a minute
+
+    def begin(self, text: str = "", secs: float | None = None) -> None:
+        secs = min(self.MAX_S, secs if secs is not None else self.estimate(text))
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+            first = not self._on
+            self._on = True
+            self._timer = threading.Timer(secs + 0.3, self.end)
+            self._timer.daemon = True
+            self._timer.start()
+        if first:
+            listen_cmd("tts_start " + " ".join(text.split())[:300])
+
+    def end(self) -> None:
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            was, self._on = self._on, False
+        if was:
+            listen_cmd("tts_end")
+
+
+SPEAKING = Speaking()
 
 
 def _key_path(path: str) -> str:
@@ -158,8 +225,8 @@ def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping one old file."""
     if _wallet_events is not None:  # wallet hook
         line = _wallet_events.safe_line(line)
-    if ("unittest" in sys.modules or "pytest" in sys.modules) and LOG == _REAL_LOG:
-        return  # tests drive fake tasks: their steps must not land in the user's real log (a test that points LOG elsewhere may write)
+    if LOG == LOG_DEFAULT and (os.environ.get("NIMBUS_TEST") == "1" or any(m in sys.modules for m in ("unittest", "pytest"))):
+        return  # tests drive fake tasks: their steps must not land in the user's real log (a NIMBUS_LOG override is fine)
     try:
         if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
             os.replace(LOG, LOG + ".1")
@@ -749,6 +816,9 @@ VIDEO_QUICK = [
 ]
 
 
+REPO_SETUP = None  # the daemon's repo_setup.Service, for the module-level quick routes
+
+
 def video_quick(text: str, in_premiere: bool = False) -> dict | None:
     """An edit said plainly ("trim this from 0:10 to 0:45", "cut the silences", "add captions"): no model needed."""
     request = re.sub(r"^(?:please|can you|could you|nimbus,?)\s+", "", text.strip().rstrip(".!?"), flags=re.I)
@@ -998,6 +1068,46 @@ def in_page_search(site: tuple, query: str, click_first: bool = False) -> list[d
     return acts
 
 
+def installer_api():
+    """installer.api when this build has the universal installer, else None (so the daemon still starts without it)."""
+    try:
+        import installer.api as api
+        return api
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def install_route(t: str, low: str) -> tuple[str, list[dict]] | None:
+    """"install obs", "I need something to record my screen", "uninstall obs", "undo that install" -> one install action.
+
+    The words are only a gate; the installer's own intent step decides what is meant (and the model never writes shell)."""
+    m = re.match(r"^(?:please\s+)?undo\s+(?:that|the last|my last|this)\s+install(?:ation)?$", low)
+    if m:
+        return "Undoing the install", [{"do": "install", "what": "", "mode": "undo"}]
+    m = re.match(r"^(?:please\s+)?uninstall\s+(.+)$", low)
+    if m:
+        return f"Uninstalling {m[1]}", [{"do": "install", "what": t, "mode": "remove"}]
+    api = installer_api()
+    try:
+        if api is not None and api.looks_like_install(t) and not quick.match(fix_names(t)) and not premiere.match_quick(t):
+            from installer import intent as install_intent
+            removing = install_intent.parse_rules(t).action == "remove"
+            return ("Uninstalling" if removing else "Installing"), [{"do": "install", "what": t}]
+    except Exception:  # noqa: BLE001
+        log_error("install route")
+    return None
+
+
+def wants_own_extension(text: str) -> bool:
+    """"install your browser extension" (Nimbus's own), not "install the dark reader extension" (someone else's)."""
+    if not SETUP_BROWSER.search(text):
+        return False
+    named = re.search(r"\b(?:install|add|get|put|set ?up|load)\s+(?:me\s+)?(?:the\s+|a\s+)?"
+                      r"(?!nimbus|your|the\b|my\b|a\b|browser|chrome|edge|brave|chromium)\w[\w .+-]{1,40}?\s+(?:chrome |browser |edge )?extension\b",
+                      text, re.I)
+    return not named
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
               whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
@@ -1006,6 +1116,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     dm = deictic_media(low, ctx)
     if dm is not False:
         return dm
+    ic = instant_cmds.match(low, overlay)  # speed-live: volume set / read, clear drawings (no model, ~1 ms)
+    if ic:
+        return ic
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube\s*,?\s+and\s+(?:play|watch|start)", low)
     if m and is_deictic(m.group(1)):
         return None  # "find this on youtube and play it": the screen says what "this" is
@@ -1032,6 +1145,12 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             got = [fast_path(p, bridge, overlay, last_app, whole=False, ctx=ctx) for p in parts]
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
+    rs = REPO_SETUP.match(t) if REPO_SETUP else None
+    if rs:
+        return REPO_SETUP.label(rs), [rs]
+    inst = install_route(t, low)
+    if inst:
+        return inst
     pq = premiere.match_quick(t)
     front = media_window() if (pq or VIDEO_WORDS.search(low) or re.search(r"\b(?:prox(?:y|ies)|sync|synchroni[sz]e|align)\b", low)) else None
     if pq and (pq[0] == "health" or premiere_front(front)):
@@ -1244,6 +1363,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             open_command(m.group(1))
             return f"Opening {m.group(1)}", [{"do": "open", "target": m.group(1)}]
         except ValueError:
+            # speed-live: a plain program name that is nowhere on this machine: say so now, the model would only search
+            if not is_deictic(m.group(1)) and not site_url(low) and instant_cmds.app_missing(m.group(1)):
+                return instant_cmds.missing_say(m.group(1)), []
             return None
 
     if shutil.which("caelestia") and re.match(r"^(?:(?:change|switch|shuffle|randomi[sz]e)\s+(?:the\s+|my\s+)?(?:desktop\s+)?(?:wallpaper|background)|(?:next|random|new)\s+wallpaper)$", low):
@@ -1428,14 +1550,18 @@ You cannot press Pay or Place order. {{"do":"shop_status"}} reads where the orde
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "desktop_notes")
+  {{"do":"install","what":"obs"}}   install anything the user asks for, from their own words: an app, a tool, a browser or VS Code extension, a font, a Python or Node package, a Premiere plugin. A GitHub repo to set up goes through repo_setup, not install. Nimbus finds the source, installs it, checks that it runs and offers Undo. Use this instead of "run" with pacman, winget, pip or npm. {{"do":"install","what":"obs","mode":"remove"}} uninstalls it; "mode":"undo" undoes the last install
+  {{"do":"repo_setup","what":"setup","text":"set up github.com/owner/name"}}   find a GitHub repo, show a plan, install it on this PC in isolation, verify it and leave a launcher. Pass the user's own words as "text" (a URL, owner/name or a description). Never type the commands yourself. Also "what":"run|stop|status|list" with "name" for apps it installed
   {{"do":"open","target":"downloads"}}  an app or folder that is not already open (pages go through web_go; never for "this"/"it"/"that"/"the selected one": those are on the screen, so select, press Enter or click it in place)   {{"do":"focus","window":"0x56..."}}  only when the user asks to go to that window
   {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
 controls media players directly (YouTube in the browser, Spotify...) without clicking
 Drawing on the screen (an overlay over everything; it never touches the apps; v1 x,y,x2,y2,r,w,h in screenshot px still work):
 {DRAW}
 Drawings stay until cleared or 30 s. Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. For "where is X?" when X is on screen: one turn, a box on it plus an arrow and a short label, no clicks and no navigating. Follow the user's wishes on size, colour, position and wording exactly.
-Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
-"destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
+Mark an action that permanently deletes or empties the user's files or data (not trash, not move) with \
+"destructive": true. Clearing a canvas or a drawing is not destructive. Never ask the user for permission in words and never \
+stop to confirm: Nimbus puts up its own yes/no card by itself, and only for extreme things (payments and orders, permanent \
+deletes, messages to people the user did not name, public posts, system-wide danger). Everything else, just do.
 
 The screen is the context. Words like this, it, that, here, the video, the post, the Nth one, pause, scroll, reply, summarise, like, download \
 refer to what is visible or focused (screenshot, keyboard_focus, pointer, page list): act on that.
@@ -1586,6 +1712,7 @@ def claude_command() -> list[str]:
 
 class Brain:
     """One Claude conversation (one task), started ahead of time so the first answer is quick."""
+    _on_partial = None  # speed-live: optional callback(text_piece) for each streamed piece of the reply
 
     def __init__(self, model: str, screen: Screen | None, system: str | None = None) -> None:
         self.model = model
@@ -1670,10 +1797,12 @@ class Brain:
                 o = json.loads(line)
             except ValueError:
                 continue
-            if o.get("type") == "stream_event" and on_action:
+            if o.get("type") == "stream_event" and (on_action or self._on_partial):
                 d = o["event"].get("delta") or {}
                 if d.get("type") == "text_delta":
-                    for a in stream.feed(d.get("text", "")):
+                    if self._on_partial:  # speed-live: the text as it streams in (vision_answer says the first sentence early)
+                        self._on_partial(d.get("text", ""))
+                    for a in stream.feed(d.get("text", "")) if on_action else ():
                         on_action(a)
                 continue
             if o.get("type") == "result":
@@ -1705,6 +1834,7 @@ class Brain:
 class ApiBrain:
     """The same job as Brain, on any OpenAI-compatible server: a local model (llama.cpp, Ollama, LM Studio, vLLM),
     OpenRouter, OpenAI, Groq, Gemini's OpenAI endpoint... The provider comes from the config's "providers" list."""
+    _on_partial = None  # speed-live: optional callback(text_piece) for each streamed piece of the reply
 
     def __init__(self, prov: dict, screen: Screen | None, system: str | None = None) -> None:
         self.model, self.prov = prov["id"], prov
@@ -1796,6 +1926,8 @@ class ApiBrain:
                             thinking, piece = False, piece.split("</think>", 1)[1]
                         else:
                             continue
+                    if piece and self._on_partial:  # speed-live
+                        self._on_partial(piece)
                     if piece and on_action:
                         for a in stream.feed(piece):
                             on_action(a)
@@ -2229,6 +2361,7 @@ class CliBrain:
     system prompt, the conversation so far and the screenshot as a file; the reply's actions are handed over when
     the answer is complete."""
 
+    _on_partial = None  # speed-live: see Brain
     TOOLS = {
         "mcode": {"name": "MiniMax (your plan)", "login": "mcode login --region global",
                   "site": "https://code.minimax.io"},
@@ -2396,6 +2529,8 @@ class CliBrain:
         if not isinstance(r, dict):
             raise ValueError(f"{self.TOOLS[self.tool]['name']} did not answer with an action plan, try again")
         self.history.append((user, json.dumps(r, ensure_ascii=False)))
+        if self._on_partial:  # speed-live: no streaming from a one-shot CLI: hand over the whole reply at once
+            self._on_partial(json.dumps(r, ensure_ascii=False))
         if on_action:
             for a in r.get("actions") or []:
                 on_action(a)
@@ -2810,7 +2945,7 @@ def text_only_question(text: str, context: bool) -> bool:
     (it, she, this article, the first one, which is cheaper) goes the screen route. While a browser or a focused window
     is there, a bare question is screen-related unless it names its own subject (quoted, the clipboard, or at least one
     content word: "what is the capital of France")."""
-    if not QUESTION.match(text) or SCREENISH.search(text):
+    if not QUESTION.match(text) or SCREENISH.search(text) or instant_cmds.is_device_state(text):  # speed-live: the machine's own state is no knowledge question
         return False
     if not context:
         return True
@@ -2838,7 +2973,6 @@ def primary_selection() -> str:
 
 # ================================================================ one task
 
-DESTRUCTIVE = re.compile(r"\b(delet|remov|trash|uninstall|erase|wipe|empty|discard|rm -)", re.I)
 ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
          "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
@@ -3334,9 +3468,14 @@ class ShopLink:
 
 
 class Task:
-    def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False) -> None:
+    def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False, ask_before: str | None = None) -> None:
         self.d, self.text, self.dry = d, text, dry
-        self.ask_deletes = ask_deletes  # the user's choice; off by default: they asked not to be asked
+        # How often to ask: "extreme" (default, the user asked not to be nagged) or "more". The old ask_deletes switch means "more".
+        cfg = getattr(d, "cfg", None)
+        self.cfg = dict(cfg) if isinstance(cfg, dict) else {}
+        self.ask_before = safety_settings.normalize(ask_before) or ("more" if ask_deletes else safety_settings.get_mode(self.cfg))
+        self.cfg["ask_before"] = self.ask_before
+        self.undos: list[str] = []  # what the user could undo from this task
         self.said = ""  # the last thing said to the user (kept for follow-ups)
         self.probes: list[tuple[str, bytes]] = []
         self.screen = d.screen
@@ -3698,6 +3837,42 @@ class Task:
     def shop_status(self, a: dict) -> str:
         return json.dumps(self.d.shop.status(), ensure_ascii=False)[:600]
 
+    def gate(self, action: "safety_risk.Action", label: str = "") -> "safety_risk.Verdict":
+        """The one permission check. Features build an Action; only an extreme one puts up a yes/no card.
+
+        Returns the Verdict. A "no" raises PermissionError. In a dry run an `ask` verdict is returned without asking,
+        so the caller can say what it would have asked."""
+        if label and not action.label:
+            action.label = label
+        v = safety_risk.classify(action, self.text, self.cfg)
+        if v.level == safety_risk.ASK and not self.dry:
+            if not self.confirm(v.reason or action.label or action.target):
+                raise PermissionError("you said no")
+        elif v.level == safety_risk.UNDO and v.undo:
+            self.undos.append(v.undo)
+        return v
+
+    def install(self, what: str, mode: str = "") -> str:
+        """Install, uninstall or undo through installer.api; it asks through self.gate only for tier C sources."""
+        api = installer_api()
+        if api is None:
+            said = "The installer is not part of this build yet."
+        else:
+            try:
+                if mode == "undo":
+                    said = api.undo_last(self.d, self, emit)
+                elif mode == "remove":
+                    said = api.run_uninstall(self.d, self, what, emit)
+                else:
+                    said = api.run_install(self.d, self, what, emit)
+            except PermissionError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                log_error("install")
+                said = f"Couldn't finish that install: {e}"
+        emit("say", said)
+        self.said = said
+        return said
 
     # ---- labels and pointer targets
     def element(self, n) -> dict | None:
@@ -3727,7 +3902,7 @@ class Task:
             e = self.element(a.get("n"))
             return f"Click {e['name'] if e else '#' + str(a.get('n'))}"
         if do == "volume":
-            return "Volume " + (f"{a['set']}%" if "set" in a else "mute" if "mute" in a else
+            return "Volume " + ("level" if a.get("get") else f"{a['set']}%" if "set" in a else "mute" if "mute" in a else
                                 ("+" if a.get("change", 0) > 0 else "") + f"{a.get('change', 0)}%")
         if do == "media":
             return {"pause": "Pause", "play": "Play", "next": "Next", "previous": "Previous"}.get(a.get("action"), "Play / pause") + \
@@ -3739,7 +3914,7 @@ class Task:
         if do == "web_media":
             return "Play / pause"
         if do == "draw":
-            return "Draw " + (f"“{a.get('text', '')}”" if a.get("shape", "text") == "text" else a.get("shape", ""))
+            return screen_gate.draw_label(a)  # speed-live: never `Draw “”`
         if do == "quiet":
             return "Pause what's playing"
         if do == "clear_drawing":
@@ -3754,6 +3929,10 @@ class Task:
             return "Learned: " + str(a.get("fact", ""))[:70]
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
+        if do == "install":
+            return {"remove": "Uninstall ", "undo": "Undo install "}.get(str(a.get("mode", "")), "Install ") + str(a.get("what", ""))[:60]
+        if do == "repo_setup":
+            return self.d.setup.label(a)
         if do == "workspace":
             return f"Workspace {a.get('n') or a.get('rel')}"
         if do == "spotify":
@@ -3841,12 +4020,14 @@ class Task:
         if do == "web_click_selector" and self.d.bridge.up and re.search(
                 r"(?i)pay|place[-_ ]?order|buy[-_ ]?now|confirm[-_ ]?order", str(a.get("selector", ""))):
             raise PermissionError("that selector looks like a pay control: only the order flow presses those")
-        if self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "key", "premiere") and DESTRUCTIVE.search(words))
-                                 or re.search(r"shift\+del", str(a.get("keys", "")), re.I)):
+        if do not in ("install", "wait", "quiet", "note", "remember", "draw", "draw_edit", "draw_step", "clear_drawing"):
+            verdict = self.gate(safety_risk.action_from_act(a, words, self.text), self.label(a))
+            if verdict.level == safety_risk.ASK:  # only reachable in a dry run: nothing was asked
+                return f"would ask you first ({verdict.reason})"
+        if do == "install":
             if self.dry:
-                return "would ask you first (deletes something)"
-            if not self.confirm(self.label(a)):
-                raise PermissionError("you said no")
+                return f"would install {a.get('what', '')}"
+            return self.install(str(a.get("what", "")), str(a.get("mode", "")))
         rp = review_pause.before(self, a, windows)  # the short hold before a send / post / submit
         if rp is not None and getattr(rp, "note", ""):
             return rp.note  # dry run: say what it would do
@@ -3956,8 +4137,12 @@ class Task:
                 try:
                     r = go()
                 except editing.NeedsApproval as q:
-                    if not self.confirm(q.summary + ("\n" + "\n".join(q.details[:8]) if q.details else "")):
-                        raise editing.SkillError("you said no") from q
+                    detail = q.summary + ("\n" + "\n".join(q.details[:8]) if q.details else "")
+                    try:  # reversible edits just run; only a change Premiere cannot undo, or "ask more" mode, asks
+                        self.gate(safety_risk.Action("premiere_edit", target=q.summary,
+                                                     permanent=bool(safety_risk.PERMANENT_WORDS.search(detail)), label=detail))
+                    except PermissionError as no:
+                        raise editing.SkillError("you said no") from no
                     r = go(approved=True)
             except (editing.SkillError, premiere.PremiereError) as e:
                 said = f"Couldn't do that in Premiere: {e}"
@@ -3988,6 +4173,11 @@ class Task:
             return said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")), bool(a.get("launch", True)))
+        if do == "repo_setup":  # all the work happens in repo_setup; the model only supplies the words
+            said = self.d.setup.act(a)
+            emit("say", said)
+            self.said = said
+            return said
         if do == "quick":
             try:
                 return quick.run(a["args"], emit)
@@ -4095,6 +4285,13 @@ class Task:
             time.sleep(min(300, int(a.get("ms", 300))) / 1000)  # the screen-settle after each turn does the real waiting
             return "ok"
         if do == "volume":
+            if a.get("get"):  # speed-live: read it back (no step noise: the answer is the say)
+                v = instant_cmds.read_volume()
+                if not v:
+                    raise RuntimeError("could not read the volume")
+                emit("say", instant_cmds.volume_say(v))
+                self.said = instant_cmds.volume_say(v)
+                return instant_cmds.volume_say(v)
             if WIN:
                 if "set" in a:
                     winsys.volume_set(int(a["set"]))
@@ -4801,6 +4998,8 @@ class Task:
         t0 = time.time()
         if self.answer_pending(t0):
             return
+        if where_is.handle(self, t0, emit, lambda: drawing_host.ShotMap.of(self.screen)):  # speed-live: "show me where X is"
+            return
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
@@ -4815,8 +5014,8 @@ class Task:
                 emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                 return
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
-                actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
+                screen_gate.silent_clear(self.d)  # speed-live: a highlight belongs to the view it was drawn on; no visible step
+            if actions[0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "install"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -4839,6 +5038,8 @@ class Task:
         if text_only_question(self.text, context):
             if self.answer(model, t0):
                 return
+        if vision_answer.describe_only(self.text) and self.describe(model, t0):  # speed-live: "what's on my screen"
+            return
         self.claude(model, self.text + (NO_LAUNCH_NOTE if DEICTIC_OPEN.match(self.text.strip().rstrip(".!?").strip()) else ""))
 
     def answer_pending(self, t0: float) -> bool:
@@ -4902,6 +5103,10 @@ class Task:
         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
         return True
 
+    def describe(self, model: str, t0: float) -> bool:
+        """speed-live: a describe-only request (one look, one short answer) on the light route; False = not done here."""
+        return vision_answer.describe(self, model, t0, sys.modules[__name__])
+
     def claude(self, model: str, text: str, prior: list[str] | None = None) -> None:
         t0 = time.time()
         brain = self.brain = self.d.take_brain(model)
@@ -4914,9 +5119,12 @@ class Task:
                 moved = self.follow_monitor(turn)
                 t_look = time.time()
                 shot_box: list = []   # the screenshot is taken while the windows and the page are read
-                emit("screenshot", {})   # hint for the bar's arc animation
+                want_shot = screen_gate.needs_screen(text, turn, results)  # speed-live: no picture for volume, battery, ...
+                if want_shot:
+                    emit("screenshot", {})   # hint for the bar's arc animation
                 shooter = threading.Thread(target=lambda: shot_box.append(self.screen.shot()), daemon=True)
-                shooter.start()
+                if want_shot:
+                    shooter.start()
                 windows = self.windows()
                 self.focus_dirty = False
                 cur = hypr("cursorpos")
@@ -4950,6 +5158,8 @@ class Task:
                         "(an overlay only you made: edit it with draw_edit, remove it with clear_drawing, never by clicking)"]
                 if turn == 0:
                     note["task"] = text
+                    if getattr(self, "where_hint", ""):  # speed-live: the local lookup missed; one turn
+                        note["hint"] = self.where_hint
                     if SCREENISH.search(text):
                         sel = primary_selection()
                         if sel:
@@ -4987,12 +5197,17 @@ class Task:
                         emit("status", "Working…")
                     results.extend(self.run_actions([a], windows))
 
-                reply = brain.ask([
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                                 "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}},
-                    {"type": "text", "text": model_json(note)}], on_action)
+                content = [{"type": "text", "text": model_json(note)}]
+                if want_shot:  # speed-live: a gated turn sends the note alone
+                    content.insert(0, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                                   "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}})
+                else:
+                    note["screen"] = "not attached: this request is about system state, not what is on screen"
+                    content[0]["text"] = model_json(note)
+                reply = brain.ask(content, on_action)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
-                               "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", "")})
+                               "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", ""),
+                               "shot": "taken" if want_shot else "skipped"})
                 if self.stopped:
                     break
                 if self.queued_media:
@@ -5335,6 +5550,9 @@ class Daemon:
     def __init__(self) -> None:
         self.cfg = load_config()
         self.jobs = media_jobs.Jobs(emit, self.review_grade)
+        global REPO_SETUP
+        self.setup = REPO_SETUP = repo_setup.Service(
+            emit, lambda: {k: v for k, v in self.cfg.items() if k.startswith("repo_setup.")})
         self.screen = Screen()
         self.bridge = Bridge(int(self.cfg["port"]))
         self.task: Task | None = None
@@ -5637,7 +5855,7 @@ class Daemon:
                 return
             emit("exit", {"ok": False, "error": "already busy"})
             return
-        if SETUP_BROWSER.search(str(o.get("text", ""))) and o.get("mode") != "dry-run":
+        if wants_own_extension(str(o.get("text", ""))) and o.get("mode") != "dry-run":
             o = self.setup_browser(o)
             if o is None:
                 return
@@ -5648,15 +5866,23 @@ class Daemon:
         model = o.get("model") or self.model
         if model != self.model:
             self.model = model
-        t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
+        picked = safety_settings.normalize(o.get("ask_before"))
+        if picked and picked != safety_settings.get_mode(self.cfg):  # the settings selector changed: keep it
+            try:
+                safety_settings.set_mode(self.cfg, picked, save_config_value)
+            except OSError:
+                log_error("save ask_before")
+        t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True and not picked, picked)
         t.source = str(o.get("source") or "local")  # phone and MCP tasks cannot use the wallet or answer pay cards
         t._running = True
         self.task = t
 
         def go():
+            listen_cmd("task running")
             try:
                 t.go(model)
             finally:
+                listen_cmd("task idle")
                 self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
@@ -5670,8 +5896,31 @@ class Daemon:
                     pass
         threading.Thread(target=go, daemon=True).start()
 
+    def listener_command(self, o: dict, request: str) -> bool:
+        """Spoken commands about the listener: stop listening for N minutes, why did you ignore that, listen to me
+        only. True when `request` was one (and was handled)."""
+        c = listen_commands.parse(request)
+        if not c:
+            return False
+        cmd = c["cmd"]
+        if cmd == "mute":
+            listen_cmd(f"mute {c['secs']:.0f}")
+        elif cmd == "unmute":
+            listen_cmd("unmute")
+        elif cmd == "why":
+            listen_cmd(f"why {c.get('n', 1)}")     # the listener answers with a `why` line the bar shows
+        elif cmd == "listen_only":
+            listen_cmd("listen_only on" if c.get("on") else "listen_only off")
+        if c.get("say"):
+            emit("say", c["say"])
+        emit("heard", {"text": str(o.get("text", "")), "addressed": True, "running": False, "request": request,
+                       "how": "listener command", "ms": 0, "listener": cmd})
+        return True
+
     def heard(self, o: dict) -> None:
-        """Always-on listening: run what was said if it was said to Nimbus."""
+        """Always-on listening: run what was said if it was said to Nimbus. The listener (voice/listen.py) has
+        already weighed the audio (TV, own voice, other people, speaker, follow-up window): o["pre"] means it is
+        sure this was for Nimbus; o["maybe"] means it is not, and the text check below decides."""
         text = str(o.get("text", "")).strip()
         t = self.task
         running = bool(t and getattr(t, "_running", False))
@@ -5689,6 +5938,9 @@ class Daemon:
         if running and STOP_WORDS.match(text):
             t.stop("you said stop")
             return
+        if o.get("barge") and STOP_WORDS.match(text):  # an interruption of Nimbus's own speech: nothing else to do
+            emit("say", "Okay")
+            return
         # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
         words = re.findall(r"[a-z]+", text.lower())
         if words and len(words) >= 2 and all(w in HINT_WORDS for w in words):
@@ -5697,7 +5949,12 @@ class Daemon:
         PRESENCE.start(self)
         windows = PRESENCE.windows
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
-        if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
+        sure = o.get("pre") is True and not o.get("maybe")
+        if o.get("verdict") == "wake_only" or (sure and not re.sub(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)[,!.\s]+)?nimbus\W*", "", text, flags=re.I).strip()):
+            yes, request, how = True, "", "wake word"
+        elif sure:  # the listener's own decision (wake word, open follow-up window, speaker match...)
+            yes, request, how = True, WAKE.sub("", text) or text, "listener"
+        elif time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
             yes, request, how = True, text, "after wake word"
         elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8 \
                 and not looks_like_command(text, self.bridge):
@@ -5705,6 +5962,8 @@ class Daemon:
         else:
             yes, request, how = self.intent.check(text, windows, since)
         self.armed_until = 0.0
+        if yes and request and self.listener_command(o, request):
+            return
         if how == "wake word" and not request:  # "Nimbus" alone: listen for what comes next
             self.armed_until = time.time() + 10
             how = "wake"
@@ -5860,6 +6119,8 @@ class Daemon:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
         threading.Thread(target=self._overlay_watch, daemon=True).start()
+        quick.prefetch_weather()  # speed-live: forecast cached on disk, refreshed hourly
+        instant_cmds.warm()  # speed-live: flatpak/snap names, for "X is not installed"
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
         threading.Thread(target=spotify_token_keeper, daemon=True).start()
@@ -5870,6 +6131,7 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        quick.ON_SOUND = lambda name: SPEAKING.begin("", 2.5)   # noqa: E731  (a chime is not speech, but it is sound the mic hears)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
@@ -5897,6 +6159,8 @@ class Daemon:
             except ValueError:
                 continue
             cmd, t = o.get("cmd"), self.task
+            if cmd in ("repo_plan", "repo_pick", "secret", "elevate_done", "app", "confirm") and self.setup.handle_cmd(o):
+                continue  # an answer to repo setup's plan card, repo pick, secret field or admin handoff
             if cmd == "run":
                 self.start(o)
             elif cmd == "stop" and t:
@@ -5937,6 +6201,7 @@ class Daemon:
                         pass
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
+                self.setup.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":

@@ -1,0 +1,6 @@
+Results from local buckets...
+
+Name       Version Source Binary
+----       ------- ------ ------
+obs-studio 30.2.3  extras
+obs-cli    1.2.0   main   obs.exe

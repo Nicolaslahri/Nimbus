@@ -75,10 +75,24 @@ Item {
 
     Component {
         id: jobC
+        Loader {   // video jobs and "set up a repo" jobs have different bodies
+            sourceComponent: card.d && card.d.kind === "repo_setup" ? repoJobC : mediaJobC
+        }
+    }
+    Component {
+        id: mediaJobC
         JobCard {
             ui: card.ui
             payload: card.d
             onAction: (what, arg) => card.ui.toClient({cmd: "job", what: what, id: arg})
+        }
+    }
+    Component {
+        id: repoJobC
+        RepoJobCard {
+            ui: card.ui
+            payload: card.d
+            onAction: (what, arg) => what === "dismiss" ? card.action("dismiss", null) : card.ui.toClient({cmd: "job", what: what, id: arg})
         }
     }
 
