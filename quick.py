@@ -607,7 +607,11 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
         return [(k, f"{v / 1024:.1f} GB" if v >= 1024 else f"{v} MB")
                 for k, v in sorted(seen.items(), key=lambda kv: -kv[1])[:n]]
     if WIN:
-        return []
+        try:
+            import winsys
+            return winsys.top_processes(what, n)
+        except Exception:  # noqa: BLE001
+            return []
     key = "%cpu" if what == "cpu" else "rss"
     out = subprocess.run(["ps", "-eo", f"comm,{key}", f"--sort=-{key}", "--no-headers"], capture_output=True,
                          text=True, timeout=3).stdout

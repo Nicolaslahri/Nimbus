@@ -34,12 +34,23 @@ HOME = os.path.expanduser("~")
 
 # ================================================================ small helpers
 
+_PS_EXE: str | None = None
+
+
+def ps_exe() -> str:
+    """Full path of Windows PowerShell, looked up once (shutil.which scans PATH, and ps() runs on hot paths)."""
+    global _PS_EXE
+    if _PS_EXE is None:
+        _PS_EXE = shutil.which("powershell") or "powershell"
+    return _PS_EXE
+
+
 def ps(script: str, timeout: float = 15, env: dict | None = None) -> subprocess.CompletedProcess:
     """Run PowerShell (the Windows one, no profile, no window) and return the finished process; stdout is text."""
     full = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ProgressPreference='SilentlyContinue';"
             "$ErrorActionPreference='Stop';" + script)
     enc = base64.b64encode(full.encode("utf-16-le")).decode()
-    r = subprocess.run([shutil.which("powershell") or "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+    r = subprocess.run([ps_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
                         "Bypass", "-EncodedCommand", enc], capture_output=True, timeout=timeout,
                        creationflags=NO_WINDOW, stdin=subprocess.DEVNULL, env=env)
     r.stdout = (r.stdout or b"").decode("utf-8", "replace").strip()
@@ -439,7 +450,20 @@ def set_default_output(endpoint_id: str) -> None:
 
 # ================================================================ brightness
 
+_WMI_NONE_UNTIL = 0.0  # no WMI panel (desktop PC): do not spawn PowerShell for it again for a while
+
+
 def _wmi_brightness() -> int | None:
+    global _WMI_NONE_UNTIL
+    if time.monotonic() < _WMI_NONE_UNTIL:
+        return None
+    v = _wmi_brightness_ps()
+    if v is None:
+        _WMI_NONE_UNTIL = time.monotonic() + 300
+    return v
+
+
+def _wmi_brightness_ps() -> int | None:
     r = ps("(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness")
     return int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.strip()[:1].isdigit() else None
 
@@ -496,12 +520,32 @@ _TOAST = ("[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifi
           "[Windows.UI.Notifications.ToastNotification]::new($x))")
 
 
+def _toast_inproc(title: str, body: str) -> bool:
+    """The same toast through the winrt packages, in this process: about 1 ms instead of a PowerShell spawn (300 ms
+    plus its CPU). False when the packages are missing or Windows refuses, so the caller falls back to PowerShell."""
+    if os.environ.get("NIMBUS_TOAST_PS"):
+        return False
+    try:
+        from winrt.windows.data.xml.dom import XmlDocument
+        from winrt.windows.ui.notifications import ToastNotification, ToastNotificationManager
+        from xml.sax.saxutils import escape
+        doc = XmlDocument()
+        doc.load_xml('<toast duration="long"><visual><binding template="ToastGeneric"><text>' + escape(title)
+                     + "</text><text>" + escape(body) + '</text></binding></visual><audio silent="true"/></toast>')
+        ToastNotificationManager.create_toast_notifier(_PS_AUMID).show(ToastNotification(doc))
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def toast(title: str, body: str = "", wait: bool = False) -> int:
     """Show a Windows toast (as 'Windows PowerShell', the one app id every PC has). Returns PowerShell's exit code
     when wait=True, else 0 straight away."""
+    if _toast_inproc(title, body):
+        return 0
     env = {**os.environ, "NIMBUS_TITLE": title, "NIMBUS_BODY": body}
     enc = base64.b64encode(("$ErrorActionPreference='Stop';" + _TOAST).encode("utf-16-le")).decode()
-    cmd = [shutil.which("powershell") or "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    cmd = [ps_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
            "-EncodedCommand", enc]
     if wait:
         return subprocess.run(cmd, env=env, capture_output=True, timeout=20, creationflags=NO_WINDOW,
@@ -658,8 +702,21 @@ def radios(kinds: tuple, on: bool | None = None) -> list[tuple[str, bool]]:
     return res
 
 
+_BT_CACHE: tuple[float, list[str]] = (0.0, [])
+
+
 def bt_devices() -> list[str]:
-    """Names of paired Bluetooth devices (what Windows lists under Bluetooth in the device manager)."""
+    """Names of paired Bluetooth devices (what Windows lists under Bluetooth in the device manager). Cached 10 s:
+    the query is a PowerShell spawn."""
+    global _BT_CACHE
+    if time.monotonic() - _BT_CACHE[0] < 10 and _BT_CACHE[0]:
+        return list(_BT_CACHE[1])
+    names = _bt_devices_ps()
+    _BT_CACHE = (time.monotonic(), names)
+    return list(names)
+
+
+def _bt_devices_ps() -> list[str]:
     r = ps("Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName } | "
            "Select-Object -ExpandProperty FriendlyName", timeout=15)
     skip = re.compile(r"enumerator|radio|adapter|transport|^microsoft|generic|avrcp|rfcomm|service|gatt|wireless bluetooth|intel", re.I)
@@ -791,18 +848,63 @@ def window_pid(hwnd: int) -> int:
     return pid.value
 
 
+_EXE_CACHE: dict[int, tuple[float, str]] = {}
+
+
+def pid_exe(pid: int) -> str:
+    """'spotify.exe' for a process id ('' when unknown). Cached 30 s per pid, successes and misses alike: finding a
+    window by app name asks this for every window, and each ask is OpenProcess + QueryFullProcessImageName."""
+    now = time.monotonic()
+    hit = _EXE_CACHE.get(pid)
+    if hit and now - hit[0] < 30:
+        return hit[1]
+    a = api()
+    name = ""
+    h = a.k.OpenProcess(0x1000, False, pid) if pid else None  # PROCESS_QUERY_LIMITED_INFORMATION
+    if h:
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = a.w.DWORD(1024)
+            name = os.path.basename(buf.value) if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
+        finally:
+            a.k.CloseHandle(h)
+    if len(_EXE_CACHE) > 512:
+        _EXE_CACHE.clear()
+    _EXE_CACHE[pid] = (now, name)
+    return name
+
+
 def window_exe(hwnd: int) -> str:
     """'spotify.exe' for the program that owns this window ('' when unknown)."""
-    a = api()
-    h = a.k.OpenProcess(0x1000, False, window_pid(hwnd))  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
-        return ""
-    try:
-        buf = ctypes.create_unicode_buffer(1024)
-        size = a.w.DWORD(1024)
-        return os.path.basename(buf.value) if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
-    finally:
-        a.k.CloseHandle(h)
+    return pid_exe(window_pid(hwnd))
+
+
+def top_processes(what: str, n: int = 3) -> list[tuple[str, str]]:
+    """The programs using the most CPU or RAM, summed per program name: [(name, amount)]. psutil, no tasklist/wmic."""
+    import psutil
+    agg: dict[str, float] = {}
+    if what == "cpu":
+        procs = list(psutil.process_iter(["name"]))
+        for p in procs:
+            try:
+                p.cpu_percent(None)
+            except psutil.Error:
+                pass
+        time.sleep(0.25)
+        cores = psutil.cpu_count() or 1
+        for p in procs:
+            try:
+                agg[p.info["name"] or "?"] = agg.get(p.info["name"] or "?", 0) + p.cpu_percent(None) / cores
+            except psutil.Error:
+                continue
+        agg.pop("System Idle Process", None)
+        return [(k, f"{v:.0f}%") for k, v in sorted(agg.items(), key=lambda kv: -kv[1])[:n]]
+    for p in psutil.process_iter(["name", "memory_info"]):
+        mi = p.info.get("memory_info")
+        if mi:
+            agg[p.info["name"] or "?"] = agg.get(p.info["name"] or "?", 0) + mi.rss
+    return [(k, f"{v / 1073741824:.1f} GB" if v >= 1073741824 else f"{v / 1048576:.0f} MB")
+            for k, v in sorted(agg.items(), key=lambda kv: -kv[1])[:n]]
 
 
 _SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}

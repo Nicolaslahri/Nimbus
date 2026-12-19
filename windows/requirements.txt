@@ -14,4 +14,6 @@ winrt-Windows.Media
 winrt-Windows.Media.Control
 winrt-Windows.Storage.Streams
 winrt-Windows.Devices.Radios
+winrt-Windows.UI.Notifications  # in-process toasts (falls back to PowerShell without it)
+winrt-Windows.Data.Xml.Dom
 imageio-ffmpeg     # a bundled ffmpeg for video editing, when ffmpeg itself is not installed
