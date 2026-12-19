@@ -45,6 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
+import skillpacks  # noqa: E402  (installable SKILL.md packs)
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
@@ -4293,6 +4294,10 @@ class Task:
                     note["premiere"] = premiere.context()  # once per task: the conversation keeps it
                     note["premiere"]["editing_skills"] = {"how": editing.GUIDE, "skills": editing.find_tools(text)}
                     self.premiere_seen = True
+                packs = skillpacks.find(text)
+                if packs:
+                    note["installed_skills"] = {"how": "Read a skill's SKILL.md and follow it; its scripts are not run for you.",
+                                                "skills": packs}
                 web = self.page_note(windows)
                 if web:
                     note["browser"] = web
@@ -5131,6 +5136,9 @@ class Daemon:
 if __name__ == "__main__":
     if sys.argv[1:2] == ["scripts"]:  # python3 nimbusd.py scripts new|list|path|run
         sys.exit(script_commands.main(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "skill":  # nimbusd.py skill add|list|update|remove|enable|disable ...
+        import skillpacks
+        sys.exit(skillpacks.main(sys.argv[2:]))
     if "--once" in sys.argv:  # terminal test: nimbusd.py --once [--dry] "text"
         args = [a for a in sys.argv[1:] if not a.startswith("--")]
         d = Daemon()

@@ -312,6 +312,19 @@ Beyond the basics above, Nimbus has about 40 editing skills (`editing/`), each a
 
 **Status, honestly:** these skills are tested against a simulated Premiere (fake object models in Python and Node, about 1,650 tests), not yet on a real Windows Premiere. Premiere's scripting behaves differently across versions: keyframe time base, interpolation codes, audio level scale and undo counts are assumptions that every skill reads back and reports as unverified instead of claiming success. Expect to find small things on first real use, and report them.
 
+## Skill packs
+
+Install extra skills from a git URL or a folder. Claude-style `SKILL.md` folders (front matter with a name and description, optional `scripts/` and `references/`), `skills/*/SKILL.md` bundles and Leon `skill.json` skills work unchanged.
+
+```
+python3 nimbusd.py skill add https://github.com/someone/their-skill.git     # or a folder, or a SKILL.md file
+python3 nimbusd.py skill list | update [name] | remove <name> | enable <name> | disable <name> | show <name>
+```
+
+Or say or type **"install skill from <url or path>"**. Nimbus reviews the pack, tells you what it asks for, and installs only after you say **"confirm skill install"**.
+
+Every file is read before anything is installed. A pack that uses the network, starts programs or writes files must declare it (`permissions: [network, shell, filesystem-write]` in its SKILL.md, or `allowed-tools` such as WebFetch or Bash); undeclared use is refused. Some things are refused even when declared: piping a download into a shell, reading SSH keys or Nimbus' own settings, hidden or encoded code, installing itself to run later, links, compiled files, and text that tells the assistant to hide things from you. An update that asks for new permissions waits for your yes, and a bad update leaves the installed copy alone. Installed packs live in `~/.config/nimbus/skills/<name>/` (`%APPDATA%\\nimbus\\skills` on Windows) with a `.nimbus-pack.json` file recording where they came from. Nimbus shows matching `SKILL.md` files to the assistant; it never runs a pack's scripts for you.
+
 ## Spotify
 
 "play bohemian rhapsody by queen" plays it in the Spotify app directly. For reliable lookups add a free Spotify
