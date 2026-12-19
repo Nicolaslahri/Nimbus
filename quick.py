@@ -1591,6 +1591,38 @@ def _home(m):
 DAYWORD = r"(today|tonight|tomorrow|this week|(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))"
 
 
+@rule(r"^(?:what(?:'s| is)|how(?:'s| is)) (?:on )?my day(?: (?:looking|like|look like))?(?: today)?\??$|^(?:what(?:'s| is) )?(?:my |the )?(?:daily|morning) (?:brief(?:ing)?|summary|rundown)$"
+      r"|^(?:brief me|(?:give me |show me )?(?:my )?(?:day(?:'s)? (?:brief|rundown|summary)|daily brief(?:ing)?)|catch me up)$")
+def _brief(m):
+    return {"do": "brief", "act": "show"}
+
+
+@rule(r"^(?:set|schedule|show|send|give)(?: me)?(?: up)?(?: my| the)? (?:daily|morning) brief(?:ing)?(?: (?:for|at|every day at|each day at|every morning at))\s+([\d:.]+\s*(?:am|pm|a\.m\.|p\.m\.)?|noon)$"
+      r"|^(?:brief me|show my day)(?: every (?:day|morning))? at ([\d:.]+\s*(?:am|pm)?|noon)$")
+def _brief_time(m):
+    return {"do": "brief", "act": "set_time", "at": next(x for x in m.groups() if x)}
+
+
+@rule(r"^(?:turn off|stop|disable|cancel)(?: my| the)? (?:daily|morning) brief(?:ing)?$")
+def _brief_off(m):
+    return {"do": "brief", "act": "off"}
+
+
+@rule(r"^(?:turn on|enable)? ?(?:reading|read)(?: out| aloud)?(?: my| the)? (?:daily|morning) brief(?:ing)?(?: aloud| out loud)?$|^(?:daily|morning) brief(?:ing)? (?:out loud|aloud|spoken)$")
+def _brief_speak_on(m):
+    return {"do": "brief", "act": "speak_on"}
+
+
+@rule(r"^(?:don'?t read|stop reading)(?: out| aloud)?(?: my| the)? (?:daily|morning) brief(?:ing)?(?: aloud| out loud)?$")
+def _brief_speak_off(m):
+    return {"do": "brief", "act": "speak_off"}
+
+
+@rule(r"^(?:when is |what(?:'s| is) )?(?:my |the )?(?:daily|morning) brief(?:ing)? (?:set|time|settings?|status)\??$")
+def _brief_status(m):
+    return {"do": "brief", "act": "status"}
+
+
 @rule(r"^(?:what(?:'s| is)(?: on)? my (?:calendar|schedule|agenda)|what do i have(?: on| planned)?|what(?:'s| is) planned|"
       r"do i have (?:any |anything )?(?:meetings?|events?|plans|anything)(?: planned)?|(?:show )?my (?:calendar|schedule|agenda)|"
       r"what(?:'s| is) (?:on )?(?:the |my )?(?:calendar|schedule|agenda)(?: for)?)\s*(?:for\s+)?" + DAYWORD + r"?\??$")
@@ -1711,7 +1743,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", **clipboard_hist.LABELS}
+          "mail": "Mail", "compose": "New email", "brief": "Daily brief", **clipboard_hist.LABELS}
 
 
 # ================================================================ doing it
@@ -1838,6 +1870,14 @@ def run(a: dict, emit) -> str:
         place = answer_slot("weather_place", a["text"])
         r = {"say": f"Home city set to {place}", "card": {"type": "info", "icon": "home_pin", "title": place,
                                                          "text": "Used for weather from now on"}}
+    elif do == "brief":
+        import brief
+        act = a.get("act", "show")
+        if act == "show":
+            emit("status", "Gathering your day")
+            r = brief.build()
+        else:
+            r = brief.configure("set_time" if act == "set_time" else act, a.get("at", ""))
     elif do in ("agenda", "next_event", "mail"):
         try:
             r = (integrations.agenda(a["day"]) if do == "agenda" else integrations.next_event() if do == "next_event"

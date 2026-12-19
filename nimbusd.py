@@ -72,6 +72,7 @@ import routing  # noqa: E402  (which path a request takes: instant, text, fast m
 import claude_warm  # noqa: E402  (fast Claude CLI launch flags, process reuse policy, latency log)
 import reliability  # noqa: E402
 import replyparse  # noqa: E402
+import brief  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 desktop.list_windows = hotpath.once_per_request("list_windows", ttl=0.8)(desktop.list_windows)  # one window list per request
 desktop.desktop_apps = hotpath.remember_while_unchanged(desktop.desktop_apps)  # rescanned only when a directory changes
@@ -5458,6 +5459,7 @@ class Daemon:
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
         quick.clipboard_hist.start_watcher()  # last 50 copies, this PC only; off with "turn off clipboard history"
+        brief.start_scheduler(emit)  # the optional daily brief, at the time the user set
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         models0 = model_list(self.cfg)
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": models0,
