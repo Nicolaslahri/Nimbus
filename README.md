@@ -75,6 +75,9 @@ How:
   a Job Object jail on Windows): read-only system, scratch folder, no network unless that run asks for it and you
   allow it, a time limit and a memory limit. Windows cannot block the network per process, so the prompt warns you
   there. Settings go under `"sandbox"` in the config (`timeout_s`, `memory_mb`, `allow_network`, `enabled`).
+- **Dev ports, Docker and your homelab:** "what is on port 3000", "kill port 8080", "list containers", "why is jellyfin crashing",
+  "is the NAS up", "restart jellyfin on the server", "tailscale status". Read-only until you confirm; hosts come from `~/.ssh/config`
+  (optional `devops.json` in the Nimbus config folder for aliases, an allowlist, compose projects and wake-on-LAN MACs).
 - **Remembers you:** your city, your apps, how you like things done.
 - **Cleans your inbox of newsletters:** "clean up newsletters" lists senders by volume and open rate, "unsubscribe from 1 and 3" shows a dry run, "confirm unsubscribe" unsubscribes (one-click or a draft you send) and archives their mail.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
