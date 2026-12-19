@@ -76,6 +76,10 @@ ShellRoot {
     property string pendingText: ""          // waits for the drive consent card
     property bool askConsent: false
     property var confirm: null                // {id, summary, countdown_s, t0}
+    property bool paused: false               // the task is held: "You moved the mouse", Pause, or "pause"
+    property string pauseReason: ""
+    property var stepWait: null               // {id, label}: step mode is waiting for Next / Skip / Stop
+    property bool stepMode: false
     property real talkDownAt: 0
     property real lastEsc: 0
 
@@ -266,6 +270,7 @@ ShellRoot {
         {
             root.busy = false
             root.confirm = null
+            root.paused = false; root.stepWait = null
             pointerHide.restart()
             root.status = st
             if (root.queued !== "") { const q = root.queued; root.queued = ""; Qt.callLater(() => root.send(q)) }
@@ -286,7 +291,7 @@ ShellRoot {
         root.busy = true
         input.text = ""
         if (!client.running) { root.busy = false; root.errorText = "The agent is starting, try again"; client.running = true; return }
-        client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes }) + "\n")
+        client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes, step_mode: root.stepMode }) + "\n")
     }
 
     function stepFor(line) {
@@ -353,6 +358,7 @@ ShellRoot {
             cardFade.interval = d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
+            root.stepWait = null
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
             steps.append({ cid: d.id, label: d.label, icon: d.icon, st: "running", detail: "" })
             const pts = d.points || []
@@ -363,6 +369,16 @@ ShellRoot {
                 root.px = pts[0][0]; root.py = pts[0][1]
                 if (d.icon === "ads_click") rippleTimer.restart()
             }
+        } else if (o.ev === "paused") {
+            root.paused = true; root.pauseReason = d.reason || ""; root.expanded = true; root.trayShown = true
+        } else if (o.ev === "step_mode") {
+            root.stepMode = d.on === true
+        } else if (o.ev === "resumed") {
+            root.paused = false
+        } else if (o.ev === "step_wait") {
+            root.stepWait = { id: d.id, label: d.label }; root.expanded = true; root.trayShown = true
+            const pts = d.points || []
+            if (pts.length > 0) { root.pointerLabel = d.label; root.pointerShown = true; pointerHide.stop(); root.px = pts[0][0]; root.py = pts[0][1] }
         } else if (o.ev === "result") {
             const i = findStep(d.id)
             if (i >= 0) {
@@ -560,6 +576,7 @@ ShellRoot {
         saveSettings()
         toClient({ cmd: "model", model: id })
     }
+    function setStepMode(on) { root.stepMode = on; toClient({ cmd: "step_mode", on: on }) }
     function toClient(message) { client.write(JSON.stringify(message) + "\n") }
     // Nimbus palette: deep navy glass, cyan to violet accent.
     readonly property color glass: "#f51b1d30"

@@ -225,9 +225,15 @@ class Hands:
         self.moved = 0.0
         self.esc_at = 0.0
         self.held: list[int] = []
+        self.on_move = None  # takeover.MouseWatch.note_agent_move: tells the watcher where we put the pointer
+
+    def _note(self, x: int, y: int) -> None:
+        if self.on_move:
+            self.on_move(x, y)
 
     def move(self, lx: int, ly: int) -> None:
         self.at, self.moved = (lx, ly), time.time()
+        self._note(lx, ly)
         if not self.dry:
             dispatch(f"hl.dsp.cursor.move({{x={lx},y={ly}}})")
             # A warp is not motion: X11 (XWayland) apps such as Spotify ignore a click that comes without real
@@ -236,6 +242,7 @@ class Hands:
             run("ydotool", "mousemove", "-x", "-1", "-y", "0", check=False)
             time.sleep(0.03)
             self.moved = time.time()
+            self._note(lx, ly)
 
     def click(self, button: str = "left", count: int = 1) -> None:
         if self.dry:
@@ -296,6 +303,7 @@ class Hands:
                     x = round(last[0] + (p[0] - last[0]) * i / steps)
                     y = round(last[1] + (p[1] - last[1]) * i / steps)
                     dispatch(f"hl.dsp.cursor.move({{x={x},y={y}}})")
+                    self._note(x, y)
                 last = p
             self.at, self.moved = last, time.time()
         finally:
@@ -747,10 +755,12 @@ class _WinHands(Hands):
 
     def move(self, lx: int, ly: int) -> None:
         self.at, self.moved = (lx, ly), time.time()
+        self._note(lx, ly)
         if not self.dry:
             _win_send_mouse(lx, ly)
             time.sleep(0.03)  # let the target see the pointer arrive before a click follows
             self.moved = time.time()
+            self._note(lx, ly)
 
     def _btn(self, n: int, down: bool) -> None:
         _win_input(_win_mouse_item(_MOUSE["down" if down else "up"][n]))
