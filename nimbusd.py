@@ -884,6 +884,32 @@ def media_window():
 quick.VISIBLE_PLAYER = lambda: (lambda vp: vp["player"]["bus"] if vp and vp["kind"] == "mpris" else None)(visible_player(mpris_players()))
 
 
+target_window = desktop.target_window  # the window "this" / "it" / "here" mean: what the user is on, never Nimbus
+
+
+def visible_chat_app() -> str:
+    """A chat app showing on the workspace the user is on (the one in front first), else "". "ask it to ..." means that."""
+    ws = desktop.list_windows()
+    cur = target_window(ws)
+    if not cur:
+        return ""
+    best = None
+    for w in ws:
+        if w.get("workspace") != cur.get("workspace") or target_window([w]) is None:
+            continue
+        m = re.search(CHAT_APPS, w.get("class", "") + " " + w.get("title", ""), re.I)
+        if m and (best is None or w.get("recent", 99) < best[0]):
+            best = (w.get("recent", 99), m.group(0).lower())
+    return best[1] if best else ""
+
+
+# "open this / that / it / the selected one / the second result": act on what is on the screen, never launch an app.
+DEICTIC_OPEN = re.compile(r"^(?:open|launch|start|show)\s+(?:(?:this|that)(?: file| item| one)?|it|the selected(?: one| file| item)?|"
+                          r"the (?:first|second|third|\d+(?:st|nd|rd|th)) (?:one|file|result))$", re.I)
+NO_LAUNCH_NOTE = ("\n(\"this\", \"it\" and \"that\" mean what is selected or showing on the screen. Act on that in place "
+                  "(select it, press Enter, double-click it, click the result); do not launch or switch to another app.)")
+
+
 def premiere_front(w: dict | None) -> bool:
     """Is this window Premiere Pro itself (not a browser tab about it)?"""
     if not w:
@@ -954,6 +980,8 @@ def deictic_media(low: str, ctx: "ScreenCtx | None"):
     url, host = (ctx.tab_url, ctx.tab_host) if ctx and ctx.browser else ("", "")
     page = bool(url)
     on_yt = "youtube.com" in host or "youtu.be" in host
+    if verb == "open" and not on_yt:
+        return False  # "open this" off YouTube: the file or item on screen (DEICTIC_OPEN below)
     n = ordinal_of(arg)
     nxt = re.match(r"^(?:the\s+)?(?:next|another)\b", arg)
     if on_yt and ("/watch" in url or "youtu.be" in host or "/shorts" in url):
@@ -1150,9 +1178,13 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         return f"Opening {name.strip()} in {app}", acts
     # "ask it to ...", "tell it ...", "type ... there": the app the last request ended in
     m = re.match(lead + r"(?:ask|tell)\s+(?:it|him|her|them)\s+(?:to\s+)?(.+)$", t2, re.I)
-    if m and last_app and re.search(CHAT_APPS, last_app, re.I) and find_app_window(last_app):
-        x = m.group(1).strip()
-        return f"Typing in {last_app}", [{"do": "type_in", "app": last_app, "text": x[0].upper() + x[1:], "send": True}]
+    if m:
+        chat = visible_chat_app()  # the chat on screen beats the one the last request ended in
+        if not chat and last_app and re.search(CHAT_APPS, last_app, re.I) and find_app_window(last_app):
+            chat = last_app
+        if chat:
+            x = m.group(1).strip()
+            return f"Typing in {chat}", [{"do": "type_in", "app": chat, "text": x[0].upper() + x[1:], "send": True}]
 
     # Discord: "message Rahul on Discord hey are you coming", "tell Rahul on discord ..."
     m = re.match(lead + r"(?:message|dm|text|tell|send)\s+(?:a message to\s+)?(.+?)\s+(?:on|in)\s+discord\s*[,:]?\s+(?:that\s+)?(.+)$", t2, re.I)
@@ -1179,6 +1211,11 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         text_ = re.sub(r"\s*,?\s*(?:and\s+)?(?:send it|press enter|hit enter|and run it)\.?$", "", text_, flags=re.I)
         return f"Typing in {app}", [{"do": "type_in", "app": app, "text": text_, "send": send}]
 
+    m = re.match(r"^(?:(?:go|switch|move|jump|take me)\s+(?:back\s+)?to\s+)?(?:the\s+)?(next|previous|prev|other|last)\s+"
+                 r"(?:workspace|desktop)$", low)
+    if m:
+        rel = {"next": "next", "previous": "prev", "prev": "prev", "other": "other", "last": "other"}[m.group(1)]
+        return f"{rel.capitalize()} workspace", [{"do": "workspace", "rel": rel}]
     m = re.match(r"^(?:(?:go|switch|move|jump|take me)\s+(?:back\s+)?to\s+)?(?:the\s+)?(?:workspace|desktop)\s+"
                  r"(?:number\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$", low)
     if m:
@@ -1265,6 +1302,13 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     if m:
         return f"Opening {m.group(1)}", [{"do": "open", "target": m.group(1)}]
 
+    if DEICTIC_OPEN.match(low):  # the file or item on screen, not an app called "this"
+        w = target_window()
+        # Return opens only what is already selected; "the second result" is not selected, so the model clicks it.
+        if (w and FILE_MANAGERS.search(w.get("class", "")) and not re.search(r"\b(?:first|second|third|\d+(?:st|nd|rd|th))\b", low)
+                and low.split()[0] != "show"):
+            return "Opening the selection", [{"do": "key", "keys": "Return"}]
+        return None  # the model gets it with the no-launch note (Task.go)
     m = re.match(r"^(?:open|launch|start|show)(?:\s+(?:the|my))?\s+(.+?)(?:\s+app)?$", low)
     if m and (len(m.group(1).split()) > 4 or re.search(r"\b(?:and|then|click|press|type|close)\b|,", m.group(1))):
         m = None  # "open X and click Y": more than opening, the model plans it
@@ -1305,7 +1349,7 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         r"reset\s+zoom": "ctrl+0", r"undo(?:\s+that)?": "ctrl+z", r"redo": "ctrl+shift+z",
         r"select\s+all": "ctrl+a", r"copy(?:\s+(?:that|it))?": "ctrl+c", r"paste(?:\s+(?:it|that))?": "ctrl+v",
         r"save(?:\s+(?:it|this|the file))?": "ctrl+s", r"(?:go\s+)?full\s*screen": "f11",
-        r"(?:close|quit)(?:\s+(?:this|the))?\s+(?:window|app)": "",
+        r"(?:close|quit)(?:\s+(?:this|the|that))?\s+(?:window|app)|(?:close|quit)\s+(?:this|that|it)(?:\s+one)?": "",
     }
     for pat, k in keys.items():
         if re.fullmatch(pat, low):
@@ -1450,7 +1494,7 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "desktop_notes")
-  {{"do":"open","target":"downloads"}}  an app name, folder or URL   {{"do":"focus","window":"0x56..."}}
+  {{"do":"open","target":"downloads"}}  an app name, folder or URL (never for "this"/"it"/"that"/"the selected one": those are on the screen, so select, press Enter or click it in place)   {{"do":"focus","window":"0x56..."}}
   {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
 controls media players directly (YouTube in the browser, Spotify...) without clicking
 Drawing on the screen (an overlay over everything; it never touches the apps; screenshot pixels):
@@ -2929,7 +2973,7 @@ class Task:
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
         if do == "workspace":
-            return f"Workspace {a.get('n')}"
+            return f"Workspace {a.get('n') or a.get('rel')}"
         if do == "spotify":
             return f"Spotify: {a.get('query', '')}"
         if do == "quick":
@@ -3044,6 +3088,8 @@ class Task:
                 h.button(False)
             return "ok"
         if do == "workspace":
+            if a.get("rel"):
+                return desktop.switch_workspace_rel(str(a["rel"]))
             return desktop.switch_workspace(int(a.get("n", 1)))
         if do == "quiet":
             quiet_others()
@@ -3195,6 +3241,7 @@ class Task:
             h.scroll(int(a.get("notches", 5)))
             return f"scrolled {w['class'] if w else 'under the pointer'}"
         if do == "close_window":
+            desktop.focus_target_window()  # not Nimbus's own bar, which may hold the keyboard
             dispatch("hl.dsp.window.close()")
             return "ok"
         if do == "note":
@@ -3209,6 +3256,7 @@ class Task:
             h.type(str(a.get("text", "")))
             return "ok"
         if do == "key":
+            desktop.focus_target_window()  # keys meant for the app on screen must not land in Nimbus's own bar
             in_browser = any(w["focused"] and BROWSERS.search(w["app"]) for w in windows)  # ctrl+n is "new file" elsewhere
             if in_browser and {k.strip() for k in str(a.get("keys", "")).lower().split("+")} in NEW_TAB_KEYS and not NEW_TAB_ASKED.search(self.text):
                 return "skipped: that opens a new tab or window and none was asked for"
@@ -4003,7 +4051,7 @@ class Task:
         if QUESTION.match(self.text) and not SCREENISH.search(self.text):
             if self.answer(model, t0):
                 return
-        self.claude(model, self.text)
+        self.claude(model, self.text + (NO_LAUNCH_NOTE if DEICTIC_OPEN.match(self.text.strip().rstrip(".!?").strip()) else ""))
 
     def answer_pending(self, t0: float) -> bool:
         """The last instant command asked something ("Which city are you in?"): this request may be the answer."""

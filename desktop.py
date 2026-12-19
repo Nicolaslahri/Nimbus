@@ -401,6 +401,23 @@ def switch_workspace(n: int) -> str:
     return "ok" if r.returncode == 0 else f"FAILED: {(r.stdout + r.stderr).strip()[:200]}"
 
 
+def switch_workspace_rel(rel: str) -> str:
+    """Next / previous / other (the one before) workspace, relative to the one on screen."""
+    if WIN:
+        return "FAILED: relative workspaces are not built for Windows yet"
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        ws = {"next": "e+1", "prev": "e-1", "other": "previous"}[rel]
+        r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{workspace="{ws}"}})'], capture_output=True, text=True)
+        if r.stdout.strip() != "ok":
+            r = subprocess.run(["hyprctl", "dispatch", "workspace", ws], capture_output=True, text=True)
+    elif os.environ.get("SWAYSOCK"):
+        r = subprocess.run(["swaymsg", "workspace", {"next": "next", "prev": "prev", "other": "back_and_forth"}[rel]],
+                           capture_output=True, text=True)
+    else:
+        return "FAILED: no way to step workspaces found on this desktop"
+    return "ok" if r.returncode == 0 else f"FAILED: {(r.stdout + r.stderr).strip()[:200]}"
+
+
 # ---------------------------------------------------------------- windows, any desktop
 # One shape for every desktop: {"address", "class", "title", "at": [x, y], "size": [w, h], "workspace", "recent"}
 # (recent: 0 = the focused window, higher = longer ago). New code uses these instead of hyprctl directly.
@@ -504,6 +521,52 @@ def focus_window(address: str) -> None:
 def active_window() -> dict | None:
     ws = list_windows()
     return min(ws, key=lambda w: w["recent"]) if ws else None
+
+
+OWN_CLASS = re.compile(r"^nimbus(?:$|[-_. ])", re.I)
+
+
+def is_own_window(w: dict) -> bool:
+    """Is this window Nimbus itself (its bar or overlay)? Words like "close this" never mean that."""
+    if OWN_CLASS.match(str(w.get("class", ""))):
+        return True
+    if WIN:
+        try:
+            import winsys
+            return winsys.window_pid(int(w["address"])) in {os.getpid(), os.getppid()}
+        except Exception:  # noqa: BLE001
+            return False
+    return False
+
+
+def target_window(windows: list[dict] | None = None) -> dict | None:
+    """The window the user is looking at: the most recently focused one that is not Nimbus and not hidden away.
+    "this", "it", "here" and an empty target all mean this window."""
+    best = None
+    for w in (windows if windows is not None else list_windows()):
+        if is_own_window(w) or str(w.get("workspace", "")) == "special:minimized":
+            continue
+        if SESSION == "windows":
+            try:
+                import winsys
+                if w.get("class") in winsys._SHELL_CLASSES:
+                    continue
+            except Exception:  # noqa: BLE001
+                pass
+        if best is None or w.get("recent", 99) < best.get("recent", 99):
+            best = w
+    return best
+
+
+def focus_target_window() -> dict | None:
+    """The window above, brought back to the keyboard if Nimbus's own window holds it, so keys and closes land there."""
+    ws = list_windows()
+    w = target_window(ws)
+    cur = min(ws, key=lambda x: x.get("recent", 99)) if ws else None
+    if w and cur and cur is not w and is_own_window(cur):
+        focus_window(w["address"])
+        time.sleep(0.1)
+    return w
 
 
 # ================================================================ Windows
