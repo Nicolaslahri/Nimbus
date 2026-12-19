@@ -1,0 +1,51 @@
+{
+ "name": "cookie_accept_plain",
+ "action": {
+  "do": "web_click",
+  "n": 2
+ },
+ "ctx": {
+  "page": {
+   "url": "https://news.example.com/",
+   "typed": false,
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Accept all",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 2,
+     "role": "button",
+     "name": "Accept",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 3,
+     "role": "button",
+     "name": "OK",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": null
+ }
+}

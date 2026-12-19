@@ -1,0 +1,14 @@
+{
+ "name": "discord_keyboard",
+ "action": {
+  "do": "discord",
+  "to": "rahul",
+  "text": "coming?"
+ },
+ "ctx": {},
+ "expect": {
+  "category": "message",
+  "label": "Sending to Rahul…",
+  "score": 1.0
+ }
+}

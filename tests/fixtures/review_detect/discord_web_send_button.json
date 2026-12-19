@@ -1,0 +1,44 @@
+{
+ "name": "discord_web_send_button",
+ "action": {
+  "do": "web_click",
+  "n": 2
+ },
+ "ctx": {
+  "page": {
+   "url": "https://discord.com/channels/@me/1234",
+   "title": "Rahul - Discord",
+   "typed": true,
+   "elements": [
+    {
+     "n": 1,
+     "role": "textbox",
+     "name": "Message @Rahul",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ],
+     "value": "coming?"
+    },
+    {
+     "n": 2,
+     "role": "button",
+     "name": "Send",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": "message",
+  "label": "Sending to Rahul…",
+  "score": 0.9
+ }
+}
