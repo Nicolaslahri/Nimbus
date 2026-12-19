@@ -355,6 +355,17 @@ class Acting(Base):
             ha.toggle_entity("cover.garage_door")      # opening a garage door from a button is not allowed
         self.assertEqual(len(self.fake.calls), 1)
 
+    def test_card_button_locks_an_unlocked_lock(self):
+        self.fake.states["lock.front_door"]["state"] = "unlocked"
+        ha.discover(force=True)
+        ha.toggle_entity("lock.front_door")
+        self.assertEqual(self.fake.calls[-1][:2], ("lock", "lock"))
+
+    def test_setting_a_garage_door_position_asks_first(self):
+        with self.assertRaises(ha.Confirm):
+            ha.act("set", "garage door", 100)
+        ha.act("set", "living blinds", 30)       # ordinary covers need no question
+
 
 class Questions(Base):
     def setUp(self):
@@ -502,6 +513,11 @@ class Flows(Base):
         self.assertIsNone(q2)
         self.assertEqual(self.fake.calls[-1][2]["entity_id"], "light.bedroom_lamp")
         self.assertEqual(dict(out)["card"]["entity"], "light.bedroom_lamp")
+
+    def test_unrelated_phrase_is_not_a_no(self):
+        with self.assertRaises(ValueError) as c:
+            quick.answer_slot("ha_confirm", "what time is it", "")
+        self.assertNotIsInstance(c.exception, quick.Declined)
 
     def test_ambiguity_both(self):
         self.connect()

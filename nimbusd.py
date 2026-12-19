@@ -3473,6 +3473,8 @@ class Task:
         if looks_like_command(self.text, self.d.bridge):  # a new request instead of an answer
             self.d.pending = None
             return False
+        if p["slot"] == "ha_token":
+            self.secret = True    # the pasted token must not end up in the history that is sent along with later requests
         try:
             value = quick.answer_slot(p["slot"], self.text, p.get("hint", ""))
         except quick.Declined as e:
@@ -4139,7 +4141,7 @@ class Daemon:
             try:
                 t.go(model)
             finally:
-                self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
+                self.history = (self.history + [{"at": time.time(), "request": "(a secret)" if getattr(t, "secret", False) else t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
                 t.hands.release()

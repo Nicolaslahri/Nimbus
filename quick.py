@@ -287,9 +287,11 @@ def answer_slot(slot: str, text: str, hint: str = "") -> str:
         homeassistant.save_config(token=text)
         return "saved"
     if slot == "ha_confirm":
-        if not YES.match(text):
+        if YES.match(text):
+            return "yes"
+        if NO.match(text):
             raise Declined("Okay, I won't")
-        return "yes"
+        raise ValueError("Say yes or no")   # anything longer than that is treated as a new request by the caller
     if slot == "ha_pick":
         return homeassistant.set_pick(text)
     if YES.match(text) and hint:
@@ -301,6 +303,9 @@ def answer_slot(slot: str, text: str, hint: str = "") -> str:
         t = integrations.check_calendar_url(text)
     memory.set_slot(slot, t)
     return t
+
+
+NO = re.compile(r"^\W*(no|nope|nah|cancel|stop|don'?t|never ?mind|negative)\b", re.I)
 
 
 def YES_HINT(text: str, hint: str) -> str:
@@ -2040,7 +2045,7 @@ def ha_run(a: dict) -> dict | str:
             return ha.ask(a["target"], a.get("want", ""), set(a.get("domains") or ()) or None)
         doms = set(a.get("domains") or ())
         if a.get("multi"):
-            parts = [ha.act(op, n, a.get("value"), True, domains=doms) for n in a["multi"]]
+            parts = [ha.act(op, n, a.get("value"), bool(a.get("confirmed")), domains=doms) for n in a["multi"]]
             say = parts[0]["say"] if len(parts) == 1 else f"Done, {len(parts)} devices"
             return {"say": say, "card": {"type": "notes", "title": say, "icon": "home", "items": [p["say"] for p in parts]}}
         return ha.act(op, a["target"], a.get("value"), bool(a.get("confirmed")), domains=doms)

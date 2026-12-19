@@ -542,7 +542,7 @@ def icon_for(e: dict) -> str:
     d, a = e["domain"], e.get("attrs") or {}
     on = is_on(e)
     return {"light": "lightbulb", "switch": "power", "fan": "mode_fan", "cover": "blinds",
-            "climate": "thermostat", "lock": "lock_open" if on is False and e["state"] != "locked" else "lock",
+            "climate": "thermostat", "lock": "lock_open" if e["state"] == "unlocked" else "lock",
             "media_player": "tv", "scene": "palette", "script": "play_circle", "automation": "automation",
             "vacuum": "cleaning_services", "humidifier": "humidity_percentage", "input_boolean": "toggle_on",
             "siren": "notifications_active", "weather": "partly_cloudy_day", "person": "person",
@@ -636,13 +636,16 @@ def sensitive_cover(e: dict) -> bool:
         SENSITIVE_COVERS & set(tokens(e["name"])))
 
 
-def needs_confirm(e: dict, op: str) -> str:
+def needs_confirm(e: dict, op: str, value=None) -> str:
     """The question to ask first, or "" when the action is harmless."""
     d, a = e["domain"], e.get("attrs") or {}
     if d == "lock" and op in ("unlock", "on", "open"):
         return f"Unlock {e['name']}?"
-    if d == "cover" and op in ("open", "on", "toggle") and sensitive_cover(e):
+    if d == "cover" and sensitive_cover(e) and (op in ("open", "on", "toggle") or (op == "set" and value not in (None, 0))):
         return f"Open {e['name']}?"
+    if d in ("switch", "input_boolean", "script", "automation", "siren") and op in ("on", "toggle", "open") \
+            and {"garage", "gate"} & set(tokens(e["name"])):   # many garage and gate openers are plain switches
+        return f"Switch on {e['name']}?"
     return ""
 
 
@@ -652,7 +655,7 @@ def act(op: str, target: str, value=None, confirmed: bool = False, everyone: boo
     ents = resolve(target, (set(domains) & CONTROLLABLE) if domains else CONTROLLABLE, everyone)
     if not confirmed:
         for e in ents:
-            q = needs_confirm(e, op)
+            q = needs_confirm(e, op, value)
             if q:
                 raise Confirm(q)
     done, skipped = [], []
@@ -708,7 +711,7 @@ def toggle_entity(entity_id: str) -> dict:
     on = is_on(e)
     op = "off" if on else "on"
     if e["domain"] == "lock":
-        op = "lock" if on is False and e["state"] != "locked" else "unlock"
+        op = "unlock" if e["state"] == "locked" else "lock"
     if e["domain"] == "cover":
         op = "close" if on else "open"
     if needs_confirm(e, op):
