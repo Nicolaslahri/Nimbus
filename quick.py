@@ -1836,6 +1836,13 @@ def run(a: dict, emit) -> str:
 
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
+    if what.startswith("sketch_"):  # the camera's sketch-to-page card: Save as..., Open preview
+        try:
+            from camera.features import sketch_to_ui
+        except Exception:  # noqa: BLE001  (the camera layer is optional)
+            return
+        sketch_to_ui.handle_card_action(what, arg, emit)
+        return
     if what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
