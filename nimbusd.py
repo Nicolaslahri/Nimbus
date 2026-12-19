@@ -704,6 +704,14 @@ def video_quick(text: str, in_premiere: bool = False) -> dict | None:
     """An edit said plainly ("trim this from 0:10 to 0:45", "cut the silences", "add captions"): no model needed."""
     request = re.sub(r"^(?:please|can you|could you|nimbus,?)\s+", "", text.strip().rstrip(".!?"), flags=re.I)
     t = re.sub(r"\s+", " ", request.lower())
+    if in_premiere:
+        if re.fullmatch(r"(?:sync|synchroni[sz]e|align) (?:the |my |these )?(?:selected )?(?:clips by audio|audio(?: (?:to|with) (?:the )?(?:video|camera))?|external audio|camera and (?:mic|audio)|these clips by waveform)",t):
+            return {"op":"premiere_sync"}
+        proxies = re.fullmatch(r"(?:make|create|generate|build) (?:a )?(?:proxy|proxies)(?: for (?:the )?(selected clips?|these clips|this clip|all (?:the )?clips|(?:whole |entire |this )?(?:sequence|timeline)))?", t)
+        if proxies:
+            target = proxies[1] or "selected clips"
+            scope = "one" if target == "this clip" else "selected" if target in ("selected clip","selected clips","these clips") else "all"
+            return {"op":"premiere_proxies","scope":scope}
     scoped = premiere.clip_grade_request(t, in_premiere)
     if scoped:
         return scoped
@@ -777,11 +785,11 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
     pq = premiere.match_quick(t)
-    front = media_window() if (pq or VIDEO_WORDS.search(low)) else None
-    if pq and premiere_front(front):
+    front = media_window() if (pq or VIDEO_WORDS.search(low) or re.search(r"\b(?:prox(?:y|ies)|sync|synchroni[sz]e|align)\b", low)) else None
+    if pq and (pq[0] == "health" or premiere_front(front)):
         return pq[0], [{"do": "premiere_quick", "what": pq[0], "arg": pq[1]}]
     va = video_quick(t, premiere_front(front))
-    if va and premiere_front(front) and va["op"] not in ("grade", "sequence_grade", "install_tool"):
+    if va and premiere_front(front) and va["op"] not in ("grade", "sequence_grade", "premiere_proxies", "premiere_sync", "install_tool"):
         va = None
     if va:
         return video.LABELS.get(va["op"], "Edit video"), [{"do": "edit_video", **va}]
@@ -2594,7 +2602,8 @@ class Task:
             return video.LABELS.get(a.get("op"), "Edit video") + extra + (f" · {os.path.basename(a['file'])}" if a.get("file") else "")
         if do == "premiere_quick":
             return {"marker": "Add a marker", "cut": "Cut all tracks at the playhead", "save": "Save the project",
-                    "undo": "Undo", "goto": f"Go to {a.get('arg', '')}"}.get(a.get("what"), "Premiere")
+                    "health": "Check Premiere connection", "navigate": "Move Premiere playhead", "proxy_status": "Check proxy links",
+                    "proxy": "Turn proxy playback " + a.get("arg",""), "undo": "Undo", "goto": f"Go to {a.get('arg', '')}"}.get(a.get("what"), "Premiere")
         if do == "open_chat":
             return f"Open “{a.get('name', '')}” in {a.get('app', '')}"
         if do == "discord":
@@ -2696,6 +2705,10 @@ class Task:
             return "ok"
         if do == "premiere":
             fn, args = str(a.get("fn", "")), a.get("args")
+            if fn == "nimbusSyncCopy":
+                return "FAILED: Use edit_video premiere_sync and wait for review."
+            if fn == "nimbusAttachGenerated":
+                return "FAILED: Use edit_video premiere_proxies and wait for the user to approve the batch."
             if fn in ("nimbusGradeCopy", "nimbusGradeFrames"):
                 return "FAILED: Use edit_video sequence_grade and wait for the user to approve the preview."
             try:

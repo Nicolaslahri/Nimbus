@@ -29830,3 +29830,285 @@ function nimbusGradeCopy(argsJson) {
         return _err("Sequence grade failed: " + e.message + cleanup);
     }
 }
+
+// Resolve against the live sequence in the same dispatch as the seek. Frame
+// numbers are zero-based offsets from sequence start, independent of display timecode.
+function nimbusNavigate(argsJson) {
+    try {
+        var q = JSON.parse(argsJson), seq = app.project && app.project.activeSequence;
+        if (!seq) return _err("Open a Premiere sequence first");
+        var ticks = Number(seq.timebase);
+        if (!(ticks > 0) || !isFinite(ticks)) return _err("Cannot read the sequence timebase");
+        function frame(time) { return Math.round(Number(time.ticks) / ticks); }
+        var current = frame(seq.getPlayerPosition()), end = Math.round(Number(seq.end) / ticks);
+        if (!isFinite(current) || !isFinite(end) || end <= 0) return _err("Empty or unreadable sequence");
+        var goal = null, forward = q.delta > 0, i, t, clip, start, stop;
+        function consider(value) {
+            if (forward ? value > current && (goal === null || value < goal)
+                        : value < current && (goal === null || value > goal)) goal = value;
+        }
+        if (q.kind === "frame" || q.kind === "seconds") {
+            goal = current + Math.round(q.delta * (q.kind === "frame" ? 1 : 254016000000 / ticks));
+        } else if (q.kind === "in" || q.kind === "out") {
+            goal = frame(q.kind === "in" ? seq.getInPointAsTime() : seq.getOutPointAsTime());
+            if (goal < 0 || goal > end) return _err("No valid " + q.kind + " point");
+        } else if (q.kind === "marker" || q.kind === "named") {
+            var marker = seq.markers && seq.markers.getFirstMarker();
+            while (marker) {
+                if (q.kind === "marker") consider(frame(marker.start));
+                else if (String(marker.name).toLowerCase() === String(q.name).toLowerCase()) {
+                    if (goal !== null) return _err("More than one marker has that name");
+                    goal = frame(marker.start);
+                }
+                marker = seq.markers.getNextMarker(marker);
+            }
+        } else if (q.kind === "edge" && (q.scope === "timeline" || q.scope === "sequence")) {
+            goal = q.end ? end : 0;
+        } else {
+            var tracks = q.audio ? seq.audioTracks : seq.videoTracks, numbered = [], found = 0;
+            var problems = null;
+            if (q.kind === "offline" || q.kind === "missing" || q.kind === "broken") {
+                problems = {};
+                var inventory = _nimbusProxySources(seq,"all").items;
+                for (var r=0; r<inventory.length; r++) {
+                    var source = inventory[r];
+                    if (q.kind === "offline" ? source.offline :
+                        q.kind === "broken" ? source.status === "broken link" : source.status === "missing")
+                        problems["i"+source.id] = true;
+                }
+            }
+            if (q.track && (q.track < 1 || q.track > tracks.numTracks)) return _err("Track does not exist");
+            for (t=0; t<tracks.numTracks; t++) {
+                if (q.track && t !== q.track-1) continue;
+                var clips = tracks[t].clips;
+                for (i=0; i<clips.numItems; i++) {
+                    clip = clips[i];
+                    start = frame(clip.start);
+                    stop = frame(clip.end);
+                    if (problems) {
+                        if (clip.projectItem && problems["i"+clip.projectItem.nodeId]) consider(start);
+                    } else if (q.kind === "cut" || q.kind === "clip") {
+                        if (q.kind === "cut" || forward || stop <= current) consider(start);
+                        if (q.kind === "cut") consider(stop);
+                    } else if (q.kind === "number") numbered.push(start);
+                    else if (q.kind === "edge") {
+                        if (q.scope === "clip" ? start <= current && current < stop : clip.isSelected()) {
+                            found++;
+                            var value = q.end ? stop-1 : start;
+                            if (goal === null || (q.end ? value > goal : value < goal)) goal = value;
+                        }
+                    }
+                }
+            }
+            if (q.kind === "number") {
+                numbered.sort(function(a,b){return a-b;});
+                if (!(q.number >= 1 && q.number <= numbered.length)) return _err("Clip number outside timeline");
+                goal = numbered[q.number-1];
+            }
+            if (found > 1 && q.scope !== "selection") return _err("Multiple clips match. Select one clip.");
+        }
+        if (goal === null || !isFinite(goal)) return _err("No matching " + q.kind + " in this direction or scope");
+        goal = Math.min(end,Math.max(0,goal));
+        if (goal !== current) seq.setPlayerPosition(String(goal*ticks));
+        var actual = frame(seq.getPlayerPosition());
+        if (actual !== goal) return _err("Premiere did not reach frame " + goal);
+        return _ok({frame:actual, seconds:actual*ticks/254016000000});
+    } catch (e) { return _err("Navigation failed: " + e.message); }
+}
+
+// Timeline indices are not project-bin indices. Use the project item's persistent
+// node ID, and resolve it again immediately before attaching generated media.
+function _nimbusProxySources(seq, scope) {
+    var rows = [], selected = [], under = [], seen = {}, items = [], refs = {};
+    var head = _timeToSeconds(seq.getPlayerPosition()), i, t, c;
+    for (t=0; t<seq.videoTracks.numTracks; t++) {
+        var clips = seq.videoTracks[t].clips;
+        for (i=0; i<clips.numItems; i++) {
+            c = clips[i];
+            rows.push(c);
+            if (c.isSelected && c.isSelected()) selected.push(c);
+            if (_timeToSeconds(c.start) <= head && head < _timeToSeconds(c.end)) under.push(c);
+        }
+    }
+    if (scope === "selected") {
+        if (!selected.length) throw new Error("Select video clips in the timeline first");
+        rows = selected;
+    } else if (scope === "one") {
+        if (selected.length) rows = selected;
+        else if (rows.length !== 1) rows = under;
+        if (rows.length !== 1) throw new Error("Select exactly one video clip");
+    } else if (scope !== "all") throw new Error("Choose one, selected or all clips");
+    for (i=0; i<rows.length; i++) {
+        c = rows[i];
+        var item = c.projectItem, id = item && String(item.nodeId || "");
+        if (id && seen["i"+id]) continue;
+        if (id) { seen["i"+id] = true; refs["i"+id] = item; }
+        var row = {id:id || "",name:String(c.name || "Clip"),path:"",status:"unsupported",offline:false};
+        items.push(row);
+        try {
+            if (!id || !item.getMediaPath || (item.isSequence && item.isSequence()) ||
+                (c.isAdjustmentLayer && c.isAdjustmentLayer())) continue;
+            row.path = String(item.getMediaPath() || "");
+            if (!row.path) continue;
+            row.offline = !!(item.isOffline && item.isOffline()) || !(new File(row.path)).exists;
+            var state = _mcpReadProxyState(item);
+            if (state.error) { row.status = "unknown"; continue; }
+            if (state.hasProxy) row.status = state.proxyFileExists ? "ready" : "broken link";
+            else if (row.offline) row.status = "offline";
+            else if (item.attachProxy && item.canProxy && item.canProxy()) row.status = "missing";
+        } catch (ignore) { row.status = "unknown"; }
+    }
+    return {items:items,refs:refs};
+}
+
+function nimbusProxyInventory(argsJson) {
+    try {
+        var seq = app.project && app.project.activeSequence;
+        if (!seq) return _err("Open a Premiere sequence first");
+        var request = JSON.parse(argsJson);
+        var sources = _nimbusProxySources(seq,request.scope || "all");
+        var mode = app.getEnableProxies ? app.getEnableProxies() : null;
+        return _ok({id:String(seq.sequenceID),project:String(app.project.path || ""),
+                    enabled:mode === 1 ? true : mode === 0 ? false : null,items:sources.items});
+    } catch (e) { return _err("Proxy check failed: " + e.message); }
+}
+
+function nimbusAttachGenerated(argsJson) {
+    var count = 0;
+    try {
+        var q = JSON.parse(argsJson), seq = app.project && app.project.activeSequence;
+        if (!seq || String(seq.sequenceID) !== q.id || String(app.project.path || "") !== q.project)
+            return _err("Active project or sequence changed. Proxies left unattached.");
+        var live = _nimbusProxySources(seq,q.scope), byId = {}, i;
+        if (!q.links || !q.links.length) return _err("No proxy links supplied");
+        for (i=0; i<live.items.length; i++) byId["i"+live.items[i].id] = live.items[i];
+        // Validate the whole batch before changing the first project item.
+        for (i=0; i<q.links.length; i++) {
+            var link = q.links[i], row = byId["i"+link.id];
+            if (!row || row.status !== "missing" || row.path !== link.path)
+                return _err("Source, selection or proxy links changed. Check proxies again.");
+            if (!/[\\\/]Nimbus Proxies[\\\/][0-9a-f]{24}_Proxy\.mov$/i.test(link.proxy) ||
+                !(new File(link.proxy)).exists || _mcpProxyPathKey(link.proxy) === _mcpProxyPathKey(row.path))
+                return _err("Invalid generated proxy file");
+            delete byId["i"+link.id];
+        }
+        for (i=0; i<q.links.length; i++) {
+            var target = q.links[i], item = live.refs["i"+target.id];
+            if (item.attachProxy(target.proxy,0) !== 0) throw new Error("Premiere refused " + item.name);
+            var after = _mcpReadProxyState(item);
+            if (!after.proxyFileExists || !after.hasProxy || _mcpProxyPathKey(after.proxyPath) !== _mcpProxyPathKey(target.proxy))
+                throw new Error("Cannot verify the proxy for " + item.name);
+            count++;
+        }
+        return _ok({attached:count});
+    } catch (e) { return _err(count + " proxy links verified before failure. Check proxy status. " + e.message); }
+}
+
+// Read-only host probe adapted from hetpatel-11's discovery.ts (MIT).
+function nimbusReadiness() {
+    try {
+        var project = app.project, seq = project && project.activeSequence;
+        var readOnly = null;
+        if (project && project.path) {
+            var projectFile = new File(project.path);
+            if (projectFile.exists) readOnly = projectFile.readonly === true;
+        }
+        return _ok({status:seq ? "ready" : project && project.name ? "no_sequence" : "no_project",
+                    version:String(app.version || ""),build:String(app.build || ""),
+                    project:project ? String(project.name || "") : "",readOnly:readOnly,
+                    sequence:seq ? String(seq.name) : "",sequenceId:seq ? String(seq.sequenceID) : "",
+                    playhead_seconds:seq ? _timeToSeconds(seq.getPlayerPosition()) : null});
+    } catch (e) { return _err("Premiere readiness check failed: " + e.message); }
+}
+
+function _nimbusSyncRow(seq,audio,t,i) {
+    var track = (audio ? seq.audioTracks : seq.videoTracks)[t], c = track.clips[i];
+    var item = c.projectItem, path = item && item.getMediaPath && item.getMediaPath();
+    var start = _timeToSeconds(c.start), duration = _timeToSeconds(c.end)-start;
+    var input = _timeToSeconds(c.inPoint);
+    if (!path || (item.isSequence && item.isSequence()) || (item.isOffline && item.isOffline()) ||
+        (c.getSpeed && Math.abs(c.getSpeed()-1) > .0001) || (c.isSpeedReversed && c.isSpeedReversed()) ||
+        Math.abs(_timeToSeconds(c.outPoint)-input-duration) > .05)
+        throw new Error("Use online, normal-speed source clips for sync");
+    if (audio && track.isLocked && track.isLocked()) throw new Error("Unlock the external audio track first");
+    return {track:t,index:i,path:String(path),item:String(item.nodeId),start:start,duration:duration,inPoint:input};
+}
+
+function nimbusSyncSelection() {
+    try {
+        var seq = app.project && app.project.activeSequence;
+        if (!seq || !(Number(seq.timebase)>0)) return _err("Open a sequence with a valid frame rate");
+        var selected = [], camera = null, external = null, i, t, k;
+        for (k=0;k<2;k++) {
+            var tracks = k ? seq.audioTracks : seq.videoTracks;
+            for (t=0;t<tracks.numTracks;t++) {
+                var clips = tracks[t].clips;
+                for (i=0;i<clips.numItems;i++) {
+                    if (!clips[i].isSelected()) continue;
+                    var row = _nimbusSyncRow(seq,k,t,i);
+                    if (k) selected.push(row);
+                    else if (camera) return _err("Select a single camera clip");
+                    else camera = row;
+                }
+            }
+        }
+        if (!camera) return _err("Select a camera clip with scratch audio");
+        for (i=0;i<selected.length;i++) {
+            if (selected[i].path === camera.path) continue;
+            if (external) return _err("Select only one external audio clip");
+            external = selected[i];
+        }
+        if (!external) return _err("Select an external recording alongside the camera clip");
+        return _ok({id:String(seq.sequenceID),project:String(app.project.path || ""),
+                    camera:camera,audio:external,timebase:String(seq.timebase)});
+    } catch (e) { return _err("Cannot inspect sync selection: " + e.message); }
+}
+
+function _nimbusSyncDestination(seq,snap,target) {
+    var a = snap.audio, v = snap.camera, items = seq.audioTracks[a.track].clips;
+    if (JSON.stringify(_nimbusSyncRow(seq,true,a.track,a.index)) !== JSON.stringify(a) ||
+        JSON.stringify(_nimbusSyncRow(seq,false,v.track,v.index)) !== JSON.stringify(v))
+        throw new Error("Sync sources changed");
+    for (var i=0;i<items.numItems;i++) {
+        if (i === a.index) continue;
+        if (_timeToSeconds(items[i].start) < Math.max(target,a.start)+a.duration-.00001 &&
+            _timeToSeconds(items[i].end) > Math.min(target,a.start)+.00001)
+            throw new Error("Move the external recording to an empty track before syncing");
+    }
+}
+
+function nimbusSyncCopy(argsJson) {
+    var original = app.project && app.project.activeSequence, copy = null;
+    try {
+        var q = JSON.parse(argsJson), snap = q.snapshot, live = JSON.parse(nimbusSyncSelection());
+        if (!live.success || JSON.stringify(live.data) !== JSON.stringify(snap))
+            return _err("Selection or timeline changed. Analyze again.");
+        if (typeof q.target !== "number" || !isFinite(q.target) || q.target < 0) return _err("Invalid sync target");
+        _nimbusSyncDestination(original,snap,q.target);
+        var ids = _mcpCaptureSequenceIds();
+        original.clone();
+        if (app.project.sequences.numSequences !== ids.__mcpCount+1) return _err("Cannot identify sync copy");
+        var candidate = _mcpFindNewSequence(ids);
+        if (!candidate || !candidate.sequenceID || ids[String(candidate.sequenceID)]) return _err("Cannot verify sync copy");
+        copy = candidate;
+        copy.name = original.name + " - Nimbus sync";
+        var activation = _mcpActivateSequenceAndVerify(copy);
+        if (activation.error) throw new Error(activation.error);
+        _nimbusSyncDestination(copy,snap,q.target);
+        var a = snap.audio, v = snap.camera;
+        var result = JSON.parse(moveClip("audio",a.track,a.index,q.target));
+        if (!result.success) throw new Error(result.error);
+        var moved = _nimbusSyncRow(copy,true,a.track,a.index);
+        if (moved.item !== a.item || Math.abs(moved.start-q.target) > Number(snap.timebase)/508032000000 ||
+            JSON.stringify(_nimbusSyncRow(copy,false,v.track,v.index)) !== JSON.stringify(v))
+            throw new Error("Could not verify audio position and camera timing");
+        return _ok({verified:true,name:String(copy.name),start:moved.start});
+    } catch (e) {
+        var cleanup = "";
+        if (copy) {
+            _mcpActivateSequenceAndVerify(original);
+            cleanup = _mcpDeleteSequenceQuietly(copy) ? " Partial copy removed." : " Inspect the partial copy.";
+        }
+        return _err("Sync failed: " + e.message + cleanup);
+    }
+}

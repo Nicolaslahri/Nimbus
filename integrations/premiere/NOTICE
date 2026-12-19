@@ -6,7 +6,7 @@ Its license is in panel/LICENSE.
 
 Changes for Nimbus: the extension id and names (com.nimbus.premiere, "Nimbus"),
 the default port (9811), the token location (~/.nimbus/premiere-token) and the
-panel's link. The ExtendScript library (panel/src/host/) is unchanged.
+panel's link. The ExtendScript library also includes Nimbus timeline and workflow functions.
 
 panel/src/CSInterface.js is Adobe's CEP interface library and keeps Adobe's own
 header and terms.
@@ -16,3 +16,9 @@ MIT License, with its license in that folder.
 
 catalog.json lists the library's functions, with descriptions taken from the
 original project's tool descriptions and the library's own comments.
+
+Search ranking, host readiness checks and waveform alignment are adapted from
+https://github.com/hetpatel-11/adobe_premiere_pro_mcp at 66931f5eb0481dcb36633adaa244e8b9114874d0
+(src/tools/search.ts, src/tools/domains/discovery.ts, src/utils/audio-sync.ts).
+Copyright (c) 2025-2026 hetpatel-11, MIT. See panel/LICENSE-hetpatel-11.md.
+Nimbus uses a cached Python index, a direct CEP probe and NumPy for local audio analysis.

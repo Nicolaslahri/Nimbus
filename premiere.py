@@ -12,6 +12,9 @@ Premiere picks the panel up on its next start.
 from __future__ import annotations
 
 import base64
+from collections import Counter, defaultdict
+from functools import lru_cache
+import math
 import glob
 import hashlib
 import json
@@ -307,9 +310,11 @@ def _request(action: str, params: dict, timeout: float, stopped=None) -> object:
     msg = json.dumps({"action": action, "params": params, "requestId": rid})
     for attempt in (0, 1):  # a kept connection may have died with Premiere: reconnect once
         ws = _conn["ws"]
+        sending = False
         try:
             if ws is None or ws.disconnected.is_set():
                 ws = _conn["ws"] = _WS(PORT, token(), min(timeout, 3.0))
+            sending = True
             ws.send_text(msg)
             reply = ws.response(rid, timeout, stopped)
         except PermissionError as e:  # the panel refused the token: reconnecting will not help
@@ -321,8 +326,19 @@ def _request(action: str, params: dict, timeout: float, stopped=None) -> object:
             _conn["ws"] = None
             if isinstance(e, InterruptedError):
                 raise PremiereError(str(e)) from e
+            if sending and params.get("function_name") == "nimbusSyncCopy":
+                raise PremiereError("Connection lost. Check for a synced copy before retrying.") from e
+            if params.get("function_name") == "nimbusAttachGenerated":
+                raise PremiereError("Connection lost. Check proxy status before retrying.") from e
+            if params.get("function_name") == "nimbusNavigate":
+                raise PremiereError("Connection lost. Check the playhead before retrying.") from e
             if params.get("function_name") == "nimbusGradeCopy":
                 raise PremiereError("Premiere disconnected. Check for a graded copy before retrying.") from e
+            # A lost reply is not evidence that Premiere discarded the command.
+            if sending and action == "evalCommand" and params.get("function_name") not in {
+                    "nimbusReadiness", "nimbusSyncSelection", "nimbusGradeTimeline", "nimbusProxyInventory",
+                    "getPlayheadPosition", "getTimelineState", "getSelectedClips", "getProjectState"}:
+                raise PremiereError("No confirmation from Premiere. Check the result before retrying.") from e
             if attempt or isinstance(e, socket.timeout):
                 raise PremiereError(_why_down(e)) from e
             continue
@@ -386,28 +402,87 @@ _catalog: list = []
 def catalog() -> list:
     if not _catalog:
         try:
-            _catalog.extend(json.load(open(CATALOG_PATH, encoding="utf-8")))
+            with open(CATALOG_PATH, encoding="utf-8") as source:
+                _catalog.extend(json.load(source))
         except (OSError, ValueError):
             pass
     return _catalog
 
 
+# Adapted from hetpatel-11's src/tools/search.ts (MIT, integrations/premiere/NOTICE).
+_ALIASES = {
+    "razorClip": "cut split blade razor",
+    "razorAllTracks": "cut split blade all tracks",
+    "getTimelineState": "current active sequence timeline tracks",
+    "goToNextEditPoint": "jump next cut",
+    "goToPreviousEditPoint": "jump previous cut",
+    "toggleProxies": "proxy playback switch enable disable originals",
+    "getProxyPath": "proxy file location",
+    "createVerticalVersion": "vertical portrait reels tiktok shorts",
+    "applyVideoEffect": "lumetri exposure blur filter",
+    "setClipSpeed": "slow motion faster reverse playback speed",
+    "duckMusicUnderDialogue": "duck background music speech",
+    "queueInMediaEncoder": "render export ame media encoder output",
+    "relinkMedia": "missing offline media reconnect",
+    "importMedia": "ingest bring files footage",
+    "insertClip": "place insert put clip on sequence",
+    "trimClipEnd": "shorten extend duration outpoint length",
+    "trimClipStart": "shorten inpoint beginning",
+    "lumetriAutoWhiteBalance": "remove color cast white balance",
+}
+_STOP = frozenset("a an the to of on for and please this my".split())
+
+
+def _tokens(text):
+    text = re.sub(r"([a-z0-9])([A-Z])",r"\1 \2",text)
+    return [w for w in re.findall("[a-z0-9]+",text.lower()) if w not in _STOP]
+
+
+@lru_cache(maxsize=1)
+def _index():
+    # Precompute BM25 contributions once, then visit only postings for matched terms.
+    postings = defaultdict(list)
+    lengths, labels, exact = [], [], {}
+    for i,(fn,params,desc) in enumerate(catalog()):
+        exact[fn.lower()] = i
+        labels.append(f"{fn}({', '.join(params)}): {desc[:160]}")
+        tokens = _tokens(fn)*3 + _tokens(desc+" "+" ".join(params)+" "+_ALIASES.get(fn,""))
+        lengths.append(len(tokens))
+        for word,freq in Counter(tokens).items():
+            postings[word].append((i,freq))
+    n = len(labels)
+    avg = sum(lengths)/max(1,n) or 1
+    for word,rows in postings.items():
+        idf = math.log1p((n-len(rows)+.5)/(len(rows)+.5))
+        postings[word] = [(i,idf*freq*2.2/(freq+1.2*(.25+.75*lengths[i]/avg))) for i,freq in rows]
+    return postings,labels,exact
+
+
 def find(query: str, limit: int = 14) -> list[str]:
-    """Host functions matching the words, best first: 'name(params): what it does'."""
-    words = [w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 1]
-    if not words:
-        return []
-    scored = []
-    for fn, params, desc in catalog():
-        name = re.sub(r"([A-Z])", r" \1", fn).lower()
-        hay = (name + " " + desc).lower()
-        s = sum(3 if w in name else 1 for w in words if w in hay)
-        if s:
-            scored.append((-s, len(fn), f"{fn}({', '.join(params)}): {desc[:160]}"))
-    return [x[2] for x in sorted(scored)[:limit]]
+    """Rank real bridge signatures. No model, file access or network on warm searches."""
+    postings,labels,exact = _index()
+    query = query.strip()[:500]
+    scores = Counter()
+    for word in dict.fromkeys(_tokens(query)):
+        for i,weight in postings.get(word,()):
+            scores[i] += weight
+    if query.lower() in exact:
+        scores[exact[query.lower()]] += 1000
+    return [labels[i] for i,_ in scores.most_common(min(25,max(0,limit)))]
 
 
 GUIDE = """Adobe Premiere Pro is controlled directly through the Nimbus panel inside it (exact, no clicking):
+  For waveform sync use {"do":"edit_video","op":"premiere_sync"} with one selected camera clip and external audio.
+  Wait for Sync copy. Never substitute syncAudioToVideo or syncAllAudioToVideo, which only align clip starts.
+  For connection diagnostics use nimbusReadiness. Inspect status before editing. Do not repeat an uncertain edit.
+  Navigation: nimbusNavigate with kind cut, clip, marker or frame and delta 1 or -1, or kind seconds with signed delta.
+  Use kind offline, missing or broken to find the next or previous offline original, missing proxy or broken proxy link.
+  Cuts default to video edits, track is 1-based (0 means all), audio true targets audio. kind named takes exact marker name.
+  Use kind edge with scope timeline, selection or clip and end true/false. Never razor or select clips just to navigate.
+  Proxies: nimbusProxyInventory with scope all, selected or one checks distinct timeline sources, offline originals and broken links.
+  toggleProxies(enabled) changes playback only. It never makes new files. Prefer originals for grading and final quality checks.
+  For requested proxy creation use {"do":"edit_video","op":"premiere_proxies","scope":"selected"} (one, selected or all).
+  Proxy links affect every use of that source. Never replace a master, detach an existing link or relink by filename alone.
   For color correction of the whole timeline use {"do":"edit_video","op":"sequence_grade"}.
   Set scope to all, selected, selected_one, one, playhead or number. For number, pass number (1-based).
   Optional track is 1-based. Default to one grade per clip. Set detect_cuts true only for explicit internal scene detection.
@@ -435,16 +510,37 @@ Read the timeline (getTimelineState / getClipsOnTrack) before editing clips by i
 Exports and other long jobs can take minutes; tell the user when one starts. Never close or delete projects unless asked."""
 
 
+def readiness():
+    """Read live host, project, sequence and CTI in one call. Never wait behind an export."""
+    if not _lock.acquire(blocking=False):
+        return {"status":"busy", "message":"Premiere is handling another command. Wait before retrying."}
+    try:
+        result = _request("evalCommand",{"function_name":"nimbusReadiness","args_json":"{}"},2.5)
+        if not isinstance(result,dict) or not result.get("status"):
+            return {"status":"unavailable","message":"Restart Premiere to load the updated Nimbus extension."}
+        return result
+    except PremiereError as exc:
+        return {"status":"unavailable","message":str(exc)}
+    finally:
+        _lock.release()
+
+
+def _health_text(data):
+    if data.get("message"):
+        return data["message"]
+    status = data["status"]
+    prefix = "Premiere " + str(data.get("version",""))
+    if status == "no_project":
+        return prefix + " is responding. Open a project."
+    if status == "no_sequence":
+        return prefix + " · " + data["project"] + " · Open a sequence."
+    return (f"{prefix} · {data['project']} · {data['sequence']} · {data['playhead_seconds']:.2f} s"
+            + (" · Project file is read-only" if data.get("readOnly") else ""))
+
+
 def context() -> dict:
-    """What the model sees when Premiere is in front: how to drive it, and whether the panel is answering."""
-    up = ping()
-    note: dict = {"how": GUIDE, "panel": "connected" if up else _why_down(OSError())}
-    if up:
-        try:
-            note["playhead_seconds"] = call("getPlayheadPosition", timeout=3)
-        except PremiereError:
-            pass
-    return note
+    data = readiness()
+    return {"how": GUIDE, "panel":data["status"], **data}
 
 
 def is_premiere(app: str) -> bool:
@@ -480,8 +576,90 @@ def _seconds(text: str) -> float | None:
     return total if found else None
 
 
+_NUMBERS = dict(zip("one two three four five six seven eight nine ten".split(), range(1,11)))
+
+
+def _navigation(text):
+    """Parse only explicit timeline commands. Resolve positions inside Premiere in one round trip."""
+    target = re.sub(r"^(?:go|jump|skip|move(?: the playhead)?) to (?:the )?", "", text)
+    target = re.sub(r" on (video|audio) track (\d+)$",lambda m:f" on {m[1][0]}{m[2]}",target)
+    target = re.sub(r" of (?:this|the current|the) clip$", " of clip",target)
+    m = re.fullmatch(r"(next|previous|prev) (offline clip|missing proxy|broken proxy|clip without a proxy|clip with a missing proxy)(?: on v([1-9]\d*))?",target)
+    if m:
+        return dict(kind="offline" if m[2]=="offline clip" else "broken" if m[2]=="broken proxy" else "missing",
+                    delta=1 if m[1]=="next" else -1,track=int(m[3] or 0))
+    m = re.fullmatch(r"(next|previous|prev) (cut|edit(?: point)?|marker|frame|clip)(?: on (?:track )?([va])\s*([1-9]\d*))?", target)
+    if m:
+        direction, kind, group, track = m.groups()
+        if track and kind in ("frame","marker"):
+            return None
+        return dict(kind="cut" if kind.startswith("edit") else kind,
+                    delta=1 if direction=="next" else -1, audio=group=="a", track=int(track or 0))
+    m = re.fullmatch(r"(?:go |jump |skip |move(?: the playhead)? |step )?(forward|ahead|back|backward|backwards) (\d+(?:\.\d+)?|\w+) (frames?|seconds?|minutes?)", text)
+    if not m:
+        rev = re.fullmatch(r"(?:go |jump |step |move )?(\d+(?:\.\d+)?|\w+) (frames?|seconds?|minutes?) (forward|ahead|back|backward|backwards)",text)
+        if rev:
+            return _navigation(f"{rev[3]} {rev[1]} {rev[2]}")
+    if m:
+        value = str(_NUMBERS.get(m[2],m[2]))
+        if not re.fullmatch(r"\d{1,6}(?:\.\d+)?",value):
+            return None
+        frames = m[3].startswith("frame")
+        if frames and "." in value:
+            return None
+        return dict(kind="frame" if frames else "seconds",
+                    delta=float(value)*(-1 if m[1].startswith("back") else 1)*(60 if m[3].startswith("minute") else 1))
+    if target == text:
+        return None
+    m = re.fullmatch(r"(start|beginning|end)(?: of (?:the |this )?(sequence|timeline|selected clip|selection|clip))?",target)
+    if m:
+        return dict(kind="edge", end=m[1]=="end", scope=m[2] or "timeline")
+    if target in ("in point","out point"):
+        return dict(kind=target.split()[0])
+    m = re.fullmatch(r"clip (?:number )?([1-9]\d*)(?: on ([va])\s*([1-9]\d*))?",target)
+    if m:
+        return dict(kind="number", number=int(m[1]), audio=m[2]=="a",track=int(m[3] or 0))
+    m = re.fullmatch(r"marker (?:called |named )?(.+)",target)
+    if m:
+        return dict(kind="named",name=m[1])
+    return None
+
+
+def _proxy_summary(data):
+    mode = {True:"on",False:"off"}.get(data.get("enabled"),"unknown")
+    items = data["items"]
+    issues = [row for row in items if row["status"] != "ready"]
+    offline = sum(row["offline"] for row in items)
+    message = f"Proxy playback {mode} · {len(items)-len(issues)}/{len(items)} sources ready"
+    if offline:
+        message += f" · {offline} originals offline"
+    if issues:
+        message += " · " + ", ".join(f"{r['name']} ({r['status']})" for r in issues[:3])
+        if len(issues)>3:
+            message += f" +{len(issues)-3} more"
+    return message
+
+
 def quick(what: str, arg: str = "") -> str:
     """The instant commands' work; returns what to tell the user."""
+    if what == "health":
+        return _health_text(readiness())
+    if what == "navigate":
+        try:
+            move = json.loads(arg)
+        except ValueError as exc:
+            raise PremiereError("Invalid navigation request") from exc
+        result = call("nimbusNavigate",move,timeout=10)
+        return f"Playhead at {result['seconds']:.3f} s · frame {result['frame']}"
+    if what == "proxy_status":
+        return _proxy_summary(call("nimbusProxyInventory",{"scope":arg},timeout=10))
+    if what == "proxy":
+        if arg not in ("on","off"):
+            raise PremiereError("Choose proxy playback on or off")
+        result = call("toggleProxies",{"enabled":arg=="on"},timeout=5)
+        if not result.get("verified") or result.get("proxiesEnabled") != (arg=="on"):
+            raise PremiereError("Premiere did not confirm proxy playback")
+        return "Proxy playback on for linked media" if arg=="on" else "Proxy playback off"
     if what == "marker":
         t = _playhead()
         call("addSequenceMarker", {"time": t, "name": arg})
@@ -518,6 +696,19 @@ QUICK = [
 def match_quick(text: str) -> tuple[str, str] | None:
     """(what, argument) for an instant Premiere command; the argument keeps the user's capitals."""
     t = text.strip().rstrip(".!?").strip()
+    t = re.sub(r"^(?:please |can you |could you )","",t,flags=re.I)
+    low = re.sub(r"\s+", " ", t.lower())
+    if re.fullmatch(r"(?:(?:check|verify|test|diagnose) (?:the )?premiere(?: pro)?(?: connection| bridge| status)?|is premiere(?: pro)? (?:connected|ready|responding)|premiere status)",low):
+        return "health",""
+    if re.fullmatch(r"(?:(?:turn|switch) on (?:the )?|enable |use |switch to )(?:proxies|proxy playback|proxy media)|(?:proxies|proxy playback) on|turn proxies on",low):
+        return "proxy","on"
+    if re.fullmatch(r"(?:(?:turn|switch) off (?:the )?|disable )(?:proxies|proxy playback)|(?:proxies|proxy playback) off|turn proxies off|(?:use|switch (?:back )?to) (?:the )?(?:originals|original media|full[ -]resolution media)",low):
+        return "proxy","off"
+    if re.fullmatch(r"(?:check |show |audit )?(?:missing proxies|proxy status|proxies)(?: (?:for|on) (?:the )?(?:selected clips|this clip|timeline|sequence))?|are proxies (?:on|enabled)|which clips (?:need|are missing) proxies",low):
+        return "proxy_status", "selected" if "selected" in low else "one" if "this clip" in low else "all"
+    move = _navigation(low)
+    if move:
+        return "navigate",json.dumps(move)
     for rx, what in QUICK:
         m = rx.match(t.lower())
         if m:

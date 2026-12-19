@@ -78,6 +78,20 @@ class Job:
                     else:
                         self.update(state="running", stage="Preparing")
                 import media_tools
+                if self.op == "premiere_sync":
+                    import premiere_sync
+                    if resume:
+                        premiere_sync.apply(self)
+                    else:
+                        premiere_sync.prepare(self)
+                    return
+                if self.op == "premiere_proxies":
+                    import premiere_proxies
+                    if resume:
+                        premiere_proxies.generate(self)
+                    else:
+                        premiere_proxies.prepare(self)
+                    return
                 if self.op == "install_tool":
                     self.update(label=str(self.args["name"]),stages=["Download","Checking","Installed"])
                     media_tools.ensure(self.args["name"], self)
@@ -238,7 +252,7 @@ class Jobs:
         with self.lock:
             active = [j for j in self.items.values() if not j.cancel.is_set()
                       and j.data["state"] in ("queued", "running")]
-            existing = next((j for j in active if op == j.op == "sequence_grade"
+            existing = next((j for j in active if op == j.op and op in ("sequence_grade","premiere_proxies","premiere_sync")
                              and j.plan is None and j.args == args and j.title == title), None)
             if existing is None:
                 job = Job(self, op, args, text, title)
@@ -281,7 +295,7 @@ class Jobs:
     def approve_only(self, what="render"):
         with self.lock:
             waiting = [j for j in self.items.values() if j.data["state"] == "preview"]
-            if any(j.op == "sequence_grade" for j in waiting):
+            if any(j.op in ("sequence_grade","premiere_proxies","premiere_sync") for j in waiting):
                 return False  # A spoken "go" must never modify a Premiere project.
         if len(waiting) == 1:
             self.action(what, waiting[0].id)

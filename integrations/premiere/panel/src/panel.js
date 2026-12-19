@@ -63,7 +63,7 @@
     };
 
     // In-flight command timers: requestId -> start timestamp
-    var commandTimers = {};
+    var commandTimers = Object.create(null);
 
     // ---------------------------------------------------------------------------
     // UI element references
@@ -174,6 +174,10 @@
 
         if (uptimeDisplay) uptimeDisplay.textContent = hh + ":" + mm + ":" + ss;
 
+        if (activeConnections.size && Object.keys(commandTimers).length) {
+            updateStatus(true, activeConnections.size);
+        }
+
         // Short uptime for stats card
         if (statUptimeShort) {
             if (h > 0) {
@@ -218,7 +222,12 @@
         count = count || 0;
         if (connected) {
             statusDot.className = "status-dot connected";
-            statusLabel.textContent = "Connected";
+            var ids = Object.keys(commandTimers);
+            var oldest = ids.length ? commandTimers[ids[0]] : null;
+            var seconds = oldest ? Math.floor((Date.now() - oldest.start) / 1000) : 0;
+            statusLabel.textContent = seconds >= 2 ? "Waiting for Premiere · " + seconds + "s" : "Connected";
+            statusLabel.title = oldest ? oldest.label : "Bridge connected";
+            if (seconds >= 2) statusDot.className = "status-dot connecting";
         } else {
             statusDot.className = "status-dot";
             statusLabel.textContent = "Disconnected";
@@ -318,8 +327,7 @@
 
         // Track stats
         stats.commandsExecuted++;
-        stats.lastCommand = action;
-        commandTimers[requestId] = Date.now();
+        stats.lastCommand = label;
         updateStatsUI();
 
         var builder = ACTION_MAP[action];
@@ -340,13 +348,15 @@
             return;
         }
 
+        commandTimers[requestId] = {start:Date.now(),label:label};
         csInterface.evalScript(script, function (rawResult) {
             // Measure response time
             if (commandTimers[requestId]) {
-                var elapsed = Date.now() - commandTimers[requestId];
+                var elapsed = Date.now() - commandTimers[requestId].start;
                 stats.totalResponseTime += elapsed;
                 stats.responseCount++;
                 delete commandTimers[requestId];
+                updateStatus(activeConnections.size > 0, activeConnections.size);
             }
 
             // ExtendScript returns "EvalScript error." on failure

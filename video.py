@@ -114,7 +114,7 @@ AUDIO_OUT = ["-c:a", "aac", "-b:a", "192k"]
 
 # ================================================================ what a file is
 
-def probe(path: str, stopped=None) -> dict:
+def probe(path: str, stopped=None, *, stream_details=False) -> dict:
     """Duration, size, frame rate and whether there is sound, read from ffmpeg's own report (no ffprobe needed)."""
     if not os.path.isfile(path):
         raise VideoError(f"no such file: {path}")
@@ -138,6 +138,13 @@ def probe(path: str, stopped=None) -> dict:
     a = re.search(r"Audio: (\w+)", t)
     if a:
         info["audio_codec"] = a.group(1)
+    if stream_details:
+        streams = [line for line in t.splitlines() if "Stream #" in line]
+        info["video_streams"] = sum(" Video: " in line for line in streams)
+        audio = [line for line in streams if " Audio: " in line]
+        layouts = [re.search(r"(\d+) Hz, ([^,]+),",line) for line in audio]
+        info["audio_known"] = all(layouts)
+        info["audio_layouts"] = [m.groups() for m in layouts if m]
     return info
 
 
@@ -1162,7 +1169,7 @@ OPS = {
     "captions": captions, "reframe": reframe, "loudness": loudness, "extract_audio": extract_audio,
     "compress": compress, "target": target, "short": short, "info": info_text,
 }
-LABELS = {"sequence_grade": "Premiere sequence", "scene_grade": "Scene by scene", "grade": "Color grade", "recipe": "Video recipe", "install_tool": "Install tool", "trim": "Trim", "cut": "Cut out a part", "remove_silence": "Cut the silences", "cut_words": "Cut words",
+LABELS = {"premiere_sync": "Sync by waveform", "premiere_proxies": "Premiere proxies", "sequence_grade": "Premiere sequence", "scene_grade": "Scene by scene", "grade": "Color grade", "recipe": "Video recipe", "install_tool": "Install tool", "trim": "Trim", "cut": "Cut out a part", "remove_silence": "Cut the silences", "cut_words": "Cut words",
           "remove_retakes": "Remove repeated takes", "captions": "Add captions", "reframe": "Change the shape",
           "loudness": "Even out the sound", "extract_audio": "Take out the sound", "compress": "Compress",
           "target": "Render", "short": "Make a short", "info": "Look at the video", "transcript": "Transcript"}

@@ -154,15 +154,15 @@ ColumnLayout {
         visible: !job.finished || !!job.j.output
         Caption {
             Layout.fillWidth: true
-            text: job.confirming ? (job.j.sidecar ? "Delete video and subtitles?" : "Delete the output file?") : job.preview ? (job.sharing ? "Share stills?" : "Drag to compare") :
+            text: job.confirming ? (job.j.sidecar ? "Delete video and subtitles?" : "Delete the output file?") : job.preview ? (job.j.reviewHint ? job.j.reviewHint : job.sharing ? "Share stills?" : "Drag to compare") :
                   [job.j.stage, job.j.speed, job.j.eta].filter(Boolean).join("  ·  ")
         }
         Action { visible: !job.finished && !job.j.committing; text: "Cancel"; onClicked: job.action("cancel", job.key) }
         Action { visible: job.preview && !!job.j.review; text: job.sharing ? "Send stills" : "AI review"
             hint: "Send the request, measurements and two stills to the selected AI for up to two review rounds"
             onClicked: { if (job.sharing) job.action("review", job.key); job.sharing = !job.sharing } }
-        Action { visible: job.preview; text: "Stats"; onClicked: job.action("stats", job.key) }
-        Action { visible: job.preview; text: "Scopes"; onClicked: job.action("scopes", job.key) }
+        Action { visible: job.preview && !job.j.reviewHint; text: "Stats"; onClicked: job.action("stats", job.key) }
+        Action { visible: job.preview && !job.j.reviewHint; text: "Scopes"; onClicked: job.action("scopes", job.key) }
         Action { visible: job.preview && !!job.j.canExport; text: "Save LUT"
             hint: "Save this preview as a .cube file instead of rendering"
             onClicked: job.action("export", job.key) }
