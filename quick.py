@@ -1884,6 +1884,9 @@ def card_action(what: str, arg, emit) -> None:
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
+    elif what in ("doc_add_note", "doc_invoice"):
+        from camera.features import doc_scan  # the document scanner's card buttons
+        doc_scan.handle_action(what, arg, emit)
     elif what == "media_poll":
         try:
             c = now_playing()["card"]
