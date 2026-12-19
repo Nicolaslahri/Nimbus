@@ -1,0 +1,33 @@
+{
+ "title": "My pull requests",
+ "icon": "merge",
+ "size": "large",
+ "accent": "green",
+ "refresh": 300,
+ "place": {
+  "corner": "bottom-right"
+ },
+ "sources": {
+  "prs": {
+   "type": "github_prs",
+   "user": "octocat",
+   "role": "author",
+   "state": "open",
+   "max": 5
+  }
+ },
+ "blocks": [
+  {
+   "type": "text",
+   "text": "{prs.count} open",
+   "size": "title",
+   "bold": true
+  },
+  {
+   "type": "list",
+   "from": "prs.items",
+   "max": 5,
+   "empty": "No open pull requests"
+  }
+ ]
+}

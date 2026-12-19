@@ -1,0 +1,32 @@
+{
+ "title": "Bitcoin",
+ "icon": "currency_bitcoin",
+ "size": "medium",
+ "accent": "orange",
+ "refresh": 120,
+ "place": {
+  "corner": "top-right"
+ },
+ "sources": {
+  "btc": {
+   "type": "crypto",
+   "coin": "bitcoin",
+   "currency": "usd",
+   "history": true
+  }
+ },
+ "blocks": [
+  {
+   "type": "value",
+   "label": "BTC / USD",
+   "value": "{btc.price|currency:USD}",
+   "sub": "{btc.change|signed:2}% in 24h",
+   "trend": "{btc.change}"
+  },
+  {
+   "type": "spark",
+   "from": "btc.history",
+   "label": "Last 24 hours"
+  }
+ ]
+}

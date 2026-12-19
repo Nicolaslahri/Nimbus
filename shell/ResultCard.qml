@@ -21,7 +21,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet
+        shot: "#91e7c0", answer: ui.violet, widget: "#83e4fa"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -63,14 +63,14 @@ Item {
         border.color: card.ui.hairline
     }
     // Keep power cancellation separate from an ordinary card dismissal.
-    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job"; onClicked: card.action("dismiss", null) }
+    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job" && card.kind !== "widget"; onClicked: card.action("dismiss", null) }
 
     Loader {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            job: jobC, ring: ringC, widget: widgetC })[card.kind] || infoC
     }
 
     Component {
@@ -79,6 +79,15 @@ Item {
             ui: card.ui
             payload: card.d
             onAction: (what, arg) => card.ui.toClient({cmd: "job", what: what, id: arg})
+        }
+    }
+
+    Component {
+        id: widgetC
+        WidgetCard {
+            ui: card.ui
+            d: card.d
+            onAction: (what, arg) => card.action(what, arg)
         }
     }
 

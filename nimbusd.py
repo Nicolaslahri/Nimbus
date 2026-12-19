@@ -4024,6 +4024,15 @@ class Daemon:
         if old:
             old.close()
 
+    def widget_llm(self, note: dict) -> dict:
+        """One question to the chosen AI for the widget generator: its own system prompt, no screenshot."""
+        brain = make_brain(self.cfg, self.model, None, note["system"])
+        try:
+            return brain.ask([{"type": "text", "text": json.dumps({k: v for k, v in note.items() if k != "system"},
+                                                                  ensure_ascii=False)}])
+        finally:
+            brain.close()
+
     def take_brain(self, model: str) -> Brain:
         with self.spare_lock:
             b, self.spare = self.spare, None
@@ -4259,6 +4268,8 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        import widget_ai
+        widget_ai.LLM = self.widget_llm
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})

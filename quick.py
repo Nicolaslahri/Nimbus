@@ -1639,6 +1639,12 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+@rule(r"^(.+)$")
+def _widget(m):  # last in line: AI-made desktop widgets ("make me a widget that shows ...", "make it smaller")
+    import widget_ai
+    return widget_ai.match(m.group(1))
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1661,7 +1667,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "widget": "Widget"}
 
 
 # ================================================================ doing it
@@ -1823,6 +1829,10 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "widget":
+        import widget_ai
+        r = widget_ai.command(a, emit)  # emits its own card and speech
+        return r
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -1836,6 +1846,10 @@ def run(a: dict, emit) -> str:
 
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
+    if str(what).startswith("widget_"):
+        import widget_ai
+        widget_ai.card_action(what, arg, emit)
+        return
     if what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]

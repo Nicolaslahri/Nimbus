@@ -1,0 +1,31 @@
+{
+ "title": "System",
+ "icon": "memory",
+ "size": "medium",
+ "accent": "cyan",
+ "refresh": 15,
+ "place": {
+  "corner": "bottom-right"
+ },
+ "sources": {
+  "sys": {
+   "type": "system"
+  }
+ },
+ "blocks": [
+  {
+   "type": "progress",
+   "label": "CPU",
+   "value": "{sys.cpu}",
+   "max": 100,
+   "text": "{sys.cpu|round:0}%"
+  },
+  {
+   "type": "progress",
+   "label": "Memory",
+   "value": "{sys.ram}",
+   "max": 100,
+   "text": "{sys.ram|round:0}%"
+  }
+ ]
+}
