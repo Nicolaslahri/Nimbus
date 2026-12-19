@@ -363,7 +363,9 @@ class OverlayScreen(QObject):
     def _check_click(self) -> None:
         import ctypes
         from PySide6.QtGui import QCursor
-        down = bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
+        gas = ctypes.windll.user32.GetAsyncKeyState
+        gas.argtypes, gas.restype = [ctypes.c_int], ctypes.c_short  # a SHORT: the high bit is the sign, not part of a wider int
+        down = bool(gas(0x01) & 0x8000)
         was, self._down = self._down, down
         if not down or was:
             return
