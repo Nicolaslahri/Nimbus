@@ -257,12 +257,14 @@ def register_hotkeys() -> list[str]:
     """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns."""
     import ctypes
     u = ctypes.windll.user32
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE = 0x1, 0x2, 0x4000, 0x20
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE, VK_R = 0x1, 0x2, 0x4000, 0x20, 0x52
     failed = []
     if not u.RegisterHotKey(None, 1, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE):
         failed.append("Ctrl+Space")
     if not u.RegisterHotKey(None, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE):
         failed.append("Ctrl+Alt+Space")
+    if not u.RegisterHotKey(None, 3, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_R):  # circle-ask
+        failed.append("Ctrl+Alt+R")
     return failed
 
 
@@ -455,6 +457,9 @@ def main() -> int:
 
     # The window stays up (collapsed it is only the orb, everything else click-through); the hotkey expands or
     # folds the bar in QML, and takes the keyboard so you can type at once.
+    def region_ask() -> None:  # Ctrl+Alt+R: drag a rectangle, then ask about it (the daemon runs the picker)
+        bridge.send(json.dumps({"cmd": "region_start"}) + "\n")
+
     def hotkey_toggle() -> None:
         bring_to_front(view)
         bridge.toggled.emit()
@@ -463,7 +468,7 @@ def main() -> int:
     filt = None
     if WIN:
         failed = register_hotkeys()
-        filt = HotkeyFilter({1: hotkey_toggle, 2: talk})
+        filt = HotkeyFilter({1: hotkey_toggle, 2: talk, 3: region_ask})
         app.installNativeEventFilter(filt)
         if failed:
             QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
