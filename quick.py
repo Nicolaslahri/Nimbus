@@ -1468,6 +1468,17 @@ def _mic(m):
     return {"do": "mic", "state": {"mute": "on", "unmute": "off", "off": "on", "on": "off"}[g]}
 
 
+@rule(r"^(?:turn|switch|put|set|start|stop|enable|disable)\s+(on|off)?\s*(?:my\s+|the\s+)?(?:game|gaming)\s+mode\s*(on|off)?$"
+      r"|^(?:game|gaming)\s+mode\s*(on|off)?$|^(?:enter|exit|leave|start|stop|end)\s+(?:game|gaming)\s+mode$")
+def _game_mode(m):
+    t = m.group(0).lower()
+    g = next((x for x in m.groups() if x), "").lower()
+    on = {"on": True, "off": False}.get(g)
+    if on is None:
+        on = True if re.match(r"(?:turn|switch|put|set|start|enable|enter)\b", t) else False if re.match(r"(?:stop|disable|exit|leave|end)\b", t) else None
+    return {"do": "game_mode", "on": on}
+
+
 @rule(r"^(?:turn\s+|switch\s+)?(on|off|enable|disable|toggle)\s+(?:do not disturb|dnd|notifications)$"
       r"|^(?:turn|switch)\s+(?:do not disturb|dnd)\s+(on|off)$|^(?:do not disturb|dnd)(?:\s+(on|off))?$"
       r"|^(silence|mute|unmute|unsilence) (?:my |the )?notifications$")
@@ -1690,7 +1701,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
           "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
-          "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
+          "night": "Night light", "game_mode": "Game mode", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
@@ -1772,6 +1783,9 @@ def run(a: dict, emit) -> str:
         r = mic_mute(a["state"])
     elif do == "dnd":
         r = dnd(a["on"])
+    elif do == "game_mode":
+        import gamemode
+        r = gamemode.command(a["on"])
     elif do == "night":
         r = night_light(a["on"])
     elif do == "lock":
