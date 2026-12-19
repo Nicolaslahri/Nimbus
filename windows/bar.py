@@ -228,7 +228,7 @@ def build_qml(dest: Path) -> Path:
     (dest / "bar.qml").write_bytes((HERE / "bar.qml").read_bytes())
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
                  "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
-                 "CameraDot.qml", "CameraCard.qml"):
+                 "CameraDot.qml", "CameraCard.qml", "GestureHud.qml"):
         (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
     return dest / "bar.qml"
 

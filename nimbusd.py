@@ -93,7 +93,8 @@ def emit(ev: str, data) -> None:
     with _out:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
-    log_line(line)
+    if ev != "gesture":  # which hand signs were made is never written down
+        log_line(line)
 
 
 def _key_path(path: str) -> str:
@@ -519,6 +520,15 @@ def find_app_window(app: str, strict: bool = False) -> dict | None:
         if not best or (score, -c.get("recent", 99)) > best[0]:
             best = ((score, -c.get("recent", 99)), c)
     return best[1] if best else None
+
+
+def toggle_sink_mute() -> str:
+    """Mute or unmute the speakers (a hand gesture uses this)."""
+    if WIN:
+        winsys.media_key("mute")
+        return "toggled mute"
+    run("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle")
+    return "toggled mute"
 
 
 def media_control(action: str, hint: str = "") -> str:
@@ -2542,12 +2552,18 @@ class Task:
             self.answers[cid] = ok
             self.cv.notify_all()
 
-    def confirm(self, summary: str) -> bool:
+    def confirm(self, summary: str, destructive: bool = False) -> bool:
         cid = f"c{time.time_ns()}"
+        # Hand gestures may answer this prompt, but never confirm one that deletes or spends money (see camera/gesture_logic).
+        self.d.pending_confirm = {"id": cid, "summary": summary, "destructive": destructive}
         emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
-        with self.cv:
-            self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=60)
-            return self.answers.get(cid, False) and not self.stopped
+        try:
+            with self.cv:
+                self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=60)
+                return self.answers.get(cid, False) and not self.stopped
+        finally:
+            if (self.d.pending_confirm or {}).get("id") == cid:
+                self.d.pending_confirm = None
 
     # ---- labels and pointer targets
     def element(self, n) -> dict | None:
@@ -2675,7 +2691,7 @@ class Task:
                                  or re.search(r"shift\+del", str(a.get("keys", "")), re.I)):
             if self.dry:
                 return "would ask you first (deletes something)"
-            if not self.confirm(self.label(a)):
+            if not self.confirm(self.label(a), destructive=True):
                 raise PermissionError("you said no")
         if do == "draw":
             d = self.drawing(a)
@@ -3976,9 +3992,12 @@ class Daemon:
         self.overlay_win = ""   # the window a drawing was made over; switching away clears it
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
+        self.pending_confirm: dict | None = None  # the permission prompt waiting for a yes or no (gestures read this)
         if camera:  # opens nothing: the camera only opens when the user has turned a feature on and asks for it
             try:
                 camera.configure(emit=emit)
+                from camera.features import gesture_keys  # noqa: PLC0415
+                gesture_keys.set_actions(gesture_keys.daemon_actions(self, emit, media_control, toggle_sink_mute))
                 camera_router.boot()
             except Exception:  # noqa: BLE001
                 log_error("camera boot")

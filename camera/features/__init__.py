@@ -48,12 +48,21 @@ class FeatureSpec:
     run: Callable[[FeatureContext, str], Result]
     description: str = ""
     start_loop: Callable | None = None    # optional: called once at daemon boot, only if the user has granted this feature
+    open_phrases: list = field(default_factory=list)  # subset of phrases that run even without consent (never open the camera)
     _compiled: list = field(default_factory=list, repr=False)
+    _open_compiled: list = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z][a-z0-9_-]*", self.id or ""):
             raise CameraError(f"bad feature id {self.id!r}")
         self._compiled = [re.compile(p, re.I) for p in self.phrases]
+        self._open_compiled = [re.compile(p, re.I) for p in self.open_phrases]
+
+    def is_open(self, text: str) -> bool:
+        """True when text is one of the phrases that may run without consent (turning off, or explaining). The broker
+        still refuses a lease without consent, so this can never open a camera."""
+        t = (text or "").strip()
+        return any(rx.search(t) for rx in self._open_compiled)
 
 
 registry: dict = {}
