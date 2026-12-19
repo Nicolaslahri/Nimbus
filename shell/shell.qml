@@ -8,6 +8,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Widgets
+import "draw" as Draw
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
@@ -375,9 +376,8 @@ ShellRoot {
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
-        } else if (o.ev === "draw") {
-            if (d.clear) drawings.clear()
-            else drawings.append({ did: d.id, json: JSON.stringify(d) })
+        } else if (o.ev === "draw2") {   // drawing v2 (shell/draw/DrawOverlay.qml): upsert / remove / clear / pen
+            drawOverlay.handle(d)
         } else if (o.ev === "debug") {
             root.showSettings = false
             root.expanded = true
@@ -418,14 +418,11 @@ ShellRoot {
     Timer { id: rippleTimer; interval: 480; onTriggered: root.ripple++ }
     Timer { id: pointerHide; interval: 1600; onTriggered: root.pointerShown = false }
 
-    ListModel { id: drawings }
-    property int drawRev: 0
-    function dismissDrawing(id) {
-        removeDrawing(id)
-        if (drawings.count === 0) client.write(JSON.stringify({ cmd: "draw_cleared" }) + "\n")
-    }
-    function removeDrawing(id) {
-        for (let i = 0; i < drawings.count; i++) if (drawings.get(i).did === id) { drawings.remove(i); return }
+    // ---- drawing v2: one click-through overlay window per monitor; takes clicks only on a drawing's own hit regions
+    Draw.DrawOverlay {
+        id: drawOverlay
+        family: root.sans
+        onToDaemon: (msg) => client.write(JSON.stringify(msg) + "\n")
     }
 
     // ================================================================ pointer companion
@@ -438,67 +435,7 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus-pointer"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        // takes clicks only on Nimbus's drawings: a click on one dismisses it
-        mask: Region {
-            Region { item: hit0 } Region { item: hit1 } Region { item: hit2 } Region { item: hit3 }
-            Region { item: hit4 } Region { item: hit5 } Region { item: hit6 } Region { item: hit7 }
-        }
-        MouseArea {  // a click on drawing 0 dismisses it
-            id: hit0
-            readonly property var a: { root.drawRev; return 0 < drawings.count ? annos.itemAt(0) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 1 dismisses it
-            id: hit1
-            readonly property var a: { root.drawRev; return 1 < drawings.count ? annos.itemAt(1) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 2 dismisses it
-            id: hit2
-            readonly property var a: { root.drawRev; return 2 < drawings.count ? annos.itemAt(2) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 3 dismisses it
-            id: hit3
-            readonly property var a: { root.drawRev; return 3 < drawings.count ? annos.itemAt(3) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 4 dismisses it
-            id: hit4
-            readonly property var a: { root.drawRev; return 4 < drawings.count ? annos.itemAt(4) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 5 dismisses it
-            id: hit5
-            readonly property var a: { root.drawRev; return 5 < drawings.count ? annos.itemAt(5) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 6 dismisses it
-            id: hit6
-            readonly property var a: { root.drawRev; return 6 < drawings.count ? annos.itemAt(6) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 7 dismisses it
-            id: hit7
-            readonly property var a: { root.drawRev; return 7 < drawings.count ? annos.itemAt(7) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
+        mask: Region {}   // the pointer window never takes clicks; drawings have their own windows (Draw.DrawOverlay)
         Rectangle {
             visible: root.islandGhost
             x: root.islandGX; y: root.islandGY
@@ -510,21 +447,7 @@ ShellRoot {
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
         }
-        visible: root.busy || root.pointerShown || drawings.count > 0 || root.dragGhost || root.islandGhost
-
-        // ---- drawings (text, arrows, circles, boxes) the agent puts over the screen
-        Repeater {
-            id: annos
-            model: drawings
-            onItemAdded: root.drawRev++
-            onItemRemoved: root.drawRev++
-            delegate: Annotation {
-                required property string json
-                d: JSON.parse(json)
-                family: root.sans
-                onExpired: root.removeDrawing(d.id)
-            }
-        }
+        visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost
 
         CursorGuide {
             ui: root

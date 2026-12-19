@@ -340,6 +340,7 @@ class Overlay:
     def __init__(self, app, bridge) -> None:
         rects = _monitor_rects() if WIN else {}
         self.screens = []
+        self.draw_screens = []
         for sc in app.screens():
             g, dpr = sc.geometry(), sc.devicePixelRatio() or 1.0
             rect = rects.get(sc.name()) or (round(g.x() * dpr), round(g.y() * dpr),
@@ -352,6 +353,13 @@ class Overlay:
             for e in o.view.errors():
                 print("overlay:", e.toString(), file=sys.stderr)
             self.screens.append(o)
+            # ---- drawing v2 (windows/draw_hits.py, windows/draw_overlay.qml): one masked window per monitor ----
+            try:
+                from draw_hits import DrawScreen
+                self.draw_screens.append(DrawScreen(sc, rect, sc.name(), HERE / "draw_overlay.qml", bridge,
+                                                    lambda obj: bridge.send(json.dumps(obj))))
+            except Exception as e:  # noqa: BLE001  (drawings still work through the v1 overlay if this fails)
+                print("draw overlay:", e, file=sys.stderr)
 
 
 POSITION = DATA / "position.json"

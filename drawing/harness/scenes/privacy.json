@@ -1,0 +1,8 @@
+{"actions": [
+ {"do":"draw","shapes":[
+  {"shape":"blur","at":{"mark":"m6"}},
+  {"shape":"label","at":{"mark":"m6"},"text":"Hidden for privacy","color":"dim"},
+  {"shape":"ink","points":[[640,500],[700,470],[780,520],[860,470],[930,515]],"color":"violet","width":5},
+  {"shape":"text","text":"Almost done","at":{"px":[640,640]},"size":60,"font":"hand"}
+ ]}
+]}
