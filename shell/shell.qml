@@ -828,7 +828,14 @@ ShellRoot {
         // Clickable: the orb's ellipse (never its glow), its stop chip and every visible card, plus the bar while it is open.
         // Old look: the 60 px capsule, or the whole bar and its cards when opened. Eight slots cover the card stack.
         mask: Region {
-            Region { item: root.heroOn ? orb.hit : null; shape: RegionShape.Ellipse }
+            // explicit geometry, bound to the orb's own position: an item-only Region kept the spot from before the orb settled, so clicks fell through
+            Region {
+                shape: RegionShape.Ellipse
+                x: root.heroOn ? orb.x + orb.hit.x : 0
+                y: root.heroOn ? orb.y + orb.hit.y : 0
+                width: root.heroOn ? orb.hit.width : 0
+                height: root.heroOn ? orb.hit.height : 0
+            }
             Region { item: root.heroOn ? orb.stopChip : null }
             Region { item: root.barShown ? composer : (root.heroOn ? null : capsule) }
             Region { item: stack.hitItems.length > 0 ? stack.hitItems[0] : null }
