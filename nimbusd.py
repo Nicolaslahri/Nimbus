@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import task_history  # noqa: E402  (searchable record of what Nimbus did; redacted, retention in settings)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -89,6 +90,10 @@ def emit(ev: str, data) -> None:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    try:
+        task_history.observe(ev, data)
+    except Exception:  # noqa: BLE001  (history must never break a task)
+        pass
 
 
 def _key_path(path: str) -> str:
@@ -4108,6 +4113,9 @@ class Daemon:
         if self.task and not self.task.stopped and getattr(self.task, "_running", False):
             emit("exit", {"ok": False, "error": "already busy"})
             return
+        o, again = self.history_request(o)
+        if o is None:
+            return
         if SETUP_BROWSER.search(str(o.get("text", ""))) and o.get("mode") != "dry-run":
             o = self.setup_browser(o)
             if o is None:
@@ -4122,11 +4130,17 @@ class Daemon:
         t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
         t._running = True
         self.task = t
+        task_history.begin(t.text, o.get("mode") or "drive", "repeat" if again else "", self.cfg)
 
         def go():
             try:
-                t.go(model)
+                if again and again["sensitive"] and not t.dry and not t.confirm(f"Do this again? {t.text}"):
+                    t.stop("you said no")
+                    emit("say", "Okay, I won't repeat it.")
+                else:
+                    t.go(model)
             finally:
+                task_history.finish(t.why or ("done" if not t.stopped else "stopped"), t.said)
                 self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
@@ -4139,6 +4153,46 @@ class Daemon:
                 except Exception:  # noqa: BLE001
                     pass
         threading.Thread(target=go, daemon=True).start()
+
+    def history_request(self, o: dict):
+        """"Repeat that", "what did you do at 3pm": answered from the task history. Returns (request, repeat info);
+        request is None when it was answered here, or the earlier request's text to run again."""
+        try:
+            h = task_history.intercept(str(o.get("text", "")), cfg=self.cfg)
+        except Exception:  # noqa: BLE001
+            log_error("history intercept")
+            return o, None
+        if h is None:
+            return o, None
+        if h["kind"] == "repeat":
+            return {**o, "text": h["text"]}, h
+        emit("say", h["say"])
+        if h.get("open"):
+            emit("history", {**task_history.for_bar(h.get("query", "")), "open": True})
+        emit("exit", {"ok": True, "ms": 0})
+        return None, None
+
+    def history_command(self, o: dict) -> None:
+        """The history page: search, settings, export, clear."""
+        try:
+            what = o.get("what", "list")
+            if what == "set":
+                for k, v in task_history.valid_setting(o.get("privacy"), o.get("days")).items():
+                    save_config_value(k, v)
+                    self.cfg[k] = v
+                task_history.prune(task_history.settings(self.cfg)["days"])
+            elif what == "clear":
+                n = task_history.clear()
+                emit("history", {**task_history.for_bar(cfg=self.cfg), "note": f"Cleared {n} task{'s' if n != 1 else ''}"})
+                return
+            elif what == "export":
+                path = task_history.export_file(str(o.get("format", "json")), str(o.get("q", "")))
+                emit("history", {**task_history.for_bar(str(o.get("q", "")), cfg=self.cfg), "note": "Saved " + path})
+                return
+            emit("history", task_history.for_bar(str(o.get("q", ""))[:80], cfg=self.cfg))
+        except Exception as e:  # noqa: BLE001
+            log_error("history command")
+            emit("history", {"items": [], "q": "", "total": 0, "error": str(e), **task_history.settings(self.cfg)})
 
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
@@ -4301,6 +4355,8 @@ class Daemon:
                         self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
                     except Exception:  # noqa: BLE001
                         pass
+            elif cmd == "history":
+                threading.Thread(target=self.history_command, args=(o,), daemon=True).start()
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":

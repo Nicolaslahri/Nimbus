@@ -54,6 +54,8 @@ Item {
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
     property string connectMsg: ""
+    property var history: ({ items: [], total: 0, privacy: "full", days: 90 })   // the History page: rows + settings
+    property string historyNote: ""
 
     property var jobs: ({})
     // ---- live state
@@ -233,6 +235,10 @@ Item {
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "history") {
+            root.history = d
+            root.historyNote = d.error ? d.error : (d.note || "")
+            if (d.open) { root.page = 3; root.expanded = true; root.showSettings = true }
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {
