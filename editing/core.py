@@ -305,18 +305,29 @@ def _words(s: str) -> list[str]:
     return [w for w in re.findall(r"[a-z0-9]+", s.lower()) if w not in ("the", "a", "an", "to", "of", "and", "or", "this", "it")]
 
 
+_INDEX: dict = {"key": None}
+
+
+def _index():
+    """The search index over the skills, built once (it was rebuilt on every turn); rebuilt if the registry changes."""
+    key = tuple(TOOLS)
+    if _INDEX["key"] != key:
+        docs = [(t, _words(" ".join([t.name, t.description, " ".join(t.params), " ".join(t.keywords)]))) for t in TOOLS.values()]
+        df: dict[str, int] = {}
+        for _, d in docs:
+            for w in set(d):
+                df[w] = df.get(w, 0) + 1
+        _INDEX.update(key=key, val=(docs, sum(len(d) for _, d in docs) / len(docs) if docs else 0.0, df))
+    return _INDEX["val"]
+
+
 def find_tools(query: str, limit: int = 8) -> list[dict]:
     """BM25 over the skills' names, descriptions, params and keywords: the few the AI needs for this request."""
-    docs = [(t, _words(" ".join([t.name, t.description, " ".join(t.params), " ".join(t.keywords)]))) for t in TOOLS.values()]
+    docs, avg, df = _index()
     if not docs:
         return []
     q = _words(query)
     n = len(docs)
-    avg = sum(len(d) for _, d in docs) / n
-    df: dict[str, int] = {}
-    for _, d in docs:
-        for w in set(d):
-            df[w] = df.get(w, 0) + 1
     scored = []
     for t, d in docs:
         s = 0.0

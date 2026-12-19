@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import turn_note  # noqa: E402  (the compact per-turn note)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -1111,7 +1112,7 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"type_in","app":"claude","text":"...","send":true}}   type into an app's message box (chat apps, terminals)
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
-fastest way for files, system settings and anything with a command line (see "desktop_notes")
+fastest way for files, system settings and anything with a command line (see "This machine" at the end)
   {{"do":"open","target":"downloads"}}  an app name, folder or URL   {{"do":"focus","window":"0x56..."}}
   {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
 controls media players directly (YouTube in the browser, Spotify...) without clicking
@@ -1166,6 +1167,11 @@ learned before comes back as "what_you_know_about_the_user": follow it.
 
 if WIN:
     SYSTEM = SYSTEM.replace("(Hyprland)", "(Windows)").replace("(bash)", "(PowerShell)")
+
+# Facts about this machine never change within a run, so they ride in the system prompt (identical every task: cached
+# by Claude and by servers that reuse prompt prefixes) instead of in the first note of every task.
+if DESKTOP_NOTES:
+    SYSTEM += "\nThis machine:\n" + "\n".join("- " + n for n in DESKTOP_NOTES).replace("{", "{{").replace("}", "}}") + "\n"
 
 _CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
 
@@ -2504,6 +2510,7 @@ class Task:
         self.premiere_seen = False      # Premiere's guide was sent this task
         self.queued_media = False
         self.video_seen = False         # the video tools' guide was sent this task
+        self.note_state = turn_note.NoteState()  # what the model already has this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
 
@@ -3423,13 +3430,7 @@ class Task:
             return {"browser": f"unreadable ({e})"}
         page = st.get("page") or {}
         self.page, self.win = page, win
-        els = [f"{e['n']} {e['role']} “{e['name']}”" + (f" value=“{e['value']}”" if e.get("value") else "") +
-               (" (focused)" if e.get("focused") else "") for e in page.get("elements", [])]
-        return {"browser_window": win["id"], "url": st.get("url"), "title": st.get("title"),
-                "tabs": [f"{t['id']}{' (active)' if t['active'] else ''} {t['title']}" for t in st.get("tabs", [])][:15],
-                "page_error": page.get("error"),
-                "scroll": f"{page.get('scrollY', 0)}/{page.get('height', 0)}",
-                "elements": els}
+        return turn_note.page_view(st, win)
 
     def go(self, model: str) -> None:
         t0 = time.time()
@@ -3541,50 +3542,34 @@ class Task:
                 shooter.start()
                 windows = self.windows()
                 cur = hypr("cursorpos")
-                kf = next((w for w in windows if w["focused"]), None)
-                note: dict = {"keyboard_focus": f"{kf['app']}: {kf['title']}" if kf else "nothing",
-                              "windows": [{k: w[k] for k in ("id", "app", "title", "box", "workspace", "focused")}
-                                          for w in windows],
-                              "pointer": self.screen.to_image(cur["x"], cur["y"])}
-                if moved:
-                    note["screen_changed"] = moved
                 others = self.other_monitors()
-                if others:
-                    note["other_monitors"] = others
                 focused = next((w for w in windows if w["focused"]), None)
-                if focused and load_notes(focused["app"]):
-                    note["app_notes"] = load_notes(focused["app"])
+                video_note = premiere_note = None
                 if not self.video_seen and VIDEO_WORDS.search(text):
-                    note["video_tools"] = {"how": video.GUIDE, "recent_videos": video.recent_media(),
-                                           "last_edited": video.state["last"] or None}
+                    video_note = {"how": turn_note.squeeze(video.GUIDE),
+                                  "recent_videos": turn_note.media_view(video.recent_media()),
+                                  "last_edited": video.state["last"] or None}
                     self.video_seen = True
                 if not self.premiere_seen and (
                         premiere_front(focused) or premiere.is_premiere(text)):
-                    note["premiere"] = premiere.context()  # once per task: the conversation keeps it
-                    note["premiere"]["editing_skills"] = {"how": editing.GUIDE, "skills": editing.find_tools(text)}
+                    premiere_note = premiere.context()  # once per task: the conversation keeps it
+                    if premiere_note.get("panel") == premiere_note.get("status"):
+                        premiere_note.pop("panel")  # the same word as "status"
+                    premiere_note["how"] = turn_note.squeeze(premiere_note.get("how", ""))
+                    premiere_note["editing_skills"] = {"how": editing.GUIDE,
+                                                       "skills": turn_note.skills_view(editing.find_tools(text))}
                     self.premiere_seen = True
                 web = self.page_note(windows)
-                if web:
-                    note["browser"] = web
-                if time.time() < self.d.overlay_until and self.d.overlay:
-                    note["your_drawings_on_screen"] = self.d.overlay[-8:] + [
-                        "(an overlay only you made: remove it with clear_drawing, never by clicking)"]
-                if turn == 0:
-                    note["task"] = text
-                    recent = [h for h in self.d.history if time.time() - h["at"] < 900][-6:]
-                    if recent:
-                        note["recent_conversation"] = [
-                            {"user": h["request"], "you": h["said"], "result": h["result"]} for h in recent] + [
-                            "(The task may continue one of these: \"then the wallpapers\", \"the second one\", \"do it again\".)"]
-                    if DESKTOP_NOTES:
-                        note["desktop_notes"] = DESKTOP_NOTES
-                    mem = memory.for_model()
-                    if mem:
-                        note["what_you_know_about_the_user"] = mem
-                    if self.dry:
-                        note["mode"] = "dry run: nothing really happens; plan as if each action worked, then finish"
-                else:
-                    note["last_actions"] = results
+                recent = [h for h in self.d.history if time.time() - h["at"] < 900][-6:]
+                note = turn_note.build(
+                    self.note_state, turn=turn, text=text, windows=windows,
+                    pointer=self.screen.to_image(cur["x"], cur["y"]), moved=moved, others=others,
+                    notes_for_app=load_notes, focused_app=focused["app"] if focused else "",
+                    video=video_note, premiere=premiere_note, web=web,
+                    drawings=(self.d.overlay[-8:] + ["(an overlay only you made: remove it with clear_drawing, never by clicking)"]
+                              if time.time() < self.d.overlay_until and self.d.overlay else None),
+                    history=recent, memory=memory.for_model() if turn == 0 else None, dry=self.dry,
+                    last_results=results)
                 ts = time.time()
                 look_ms = round((ts - t_look) * 1000)
                 emit("status", "Thinking…")
@@ -3603,7 +3588,7 @@ class Task:
                 reply = brain.ask([
                     {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                  "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}},
-                    {"type": "text", "text": json.dumps(note, ensure_ascii=False)}], on_action)
+                    {"type": "text", "text": turn_note.dumps(note)}], on_action)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
                                "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", "")})
                 if self.stopped:
