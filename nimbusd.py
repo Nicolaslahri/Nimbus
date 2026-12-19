@@ -76,6 +76,7 @@ import replyparse  # noqa: E402
 import brief  # noqa: E402
 import filefinder  # noqa: E402  (find/open/tidy files)
 import layouts  # noqa: E402  (save and restore workspace layouts)
+import screen_text  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 desktop.list_windows = hotpath.once_per_request("list_windows", ttl=0.8)(desktop.list_windows)  # one window list per request
 desktop.desktop_apps = hotpath.remember_while_unchanged(desktop.desktop_apps)  # rescanned only when a directory changes
@@ -1285,6 +1286,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             got = [fast_path(p, bridge, overlay, last_app, whole=False, ctx=ctx) for p in parts]
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
+    stx = screen_text.match(t)
+    if stx:
+        return stx[0], [stx[1]]
     pq = premiere.match_quick(t)
     front = media_window() if (pq or VIDEO_WORDS.search(low) or re.search(r"\b(?:prox(?:y|ies)|sync|synchroni[sz]e|align)\b", low)) else None
     if pq and (pq[0] == "health" or premiere_front(front)):
@@ -3203,7 +3207,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "files": "folder_open", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
-         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
+         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "screen_text": "document_scanner"}
 
 
 def page_element_line(e: dict) -> str:
@@ -3333,6 +3337,8 @@ class Task:
             return {"tidy": "Tidy " + str(a.get("folder", "")), "undo": "Undo the cleanup"}.get(a.get("op"), "Find files")
         if do == "layout":
             return {"save": "Save layout", "restore": "Set up layout", "delete": "Delete layout"}.get(a.get("op"), "Layouts")
+        if do == "screen_text":
+            return screen_text.LABELS.get(a.get("op"), "Read the screen")
         if do == "premiere":
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
@@ -3588,6 +3594,10 @@ class Task:
         if do == "remember":
             saved = memory.remember(str(a.get("fact", "")), "learned")
             return "remembered: " + saved
+        if do == "screen_text":
+            if self.dry:
+                return "would read the text on the screen"
+            return screen_text.run(a, emit, lambda prompt: make_brain(self.d.cfg, self.model, None, prompt), self.confirm)
         if do == "debug_report":
             path = debug_report(self.d)
             emit("debug", {"path": path})
@@ -4412,6 +4422,7 @@ class Task:
         return note
 
     def go(self, model: str) -> None:
+        self.model = model
         t0 = time.time()
         if self.answer_pending(t0):
             return
@@ -4440,7 +4451,7 @@ class Task:
                 return
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "files"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "files", "screen_text"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
