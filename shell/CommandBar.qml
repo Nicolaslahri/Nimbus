@@ -73,7 +73,7 @@ Rectangle {
                              || bar.ui.status === "Didn't catch that" ? bar.ui.status : "Ask Nimbus anything…"
             Accessible.name: "Ask Nimbus"
             onAccepted: bar.ui.send(text)
-            onTextEdited: if (bar.ui.showSettings) bar.ui.showSettings = false
+            onTextEdited: { if (bar.ui.showSettings) bar.ui.showSettings = false; bar.ui.mentionQuery(text) }
             Keys.onEscapePressed: bar.ui.pressEsc()
         }
         Column {
@@ -141,7 +141,25 @@ Rectangle {
             enabled: !bar.working
             onClicked: bar.openPage(1)
         }
-        Item { Layout.fillWidth: true }
+        Item {
+            Layout.fillWidth: true; implicitHeight: 32; clip: true
+            Row {
+                anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                visible: !bar.working && ui.mentionItems.length > 0
+                Repeater {
+                    model: ui.mentionItems.slice(0, 4)
+                    NimbusButton {
+                        required property var modelData
+                        ui: bar.ui
+                        text: modelData.insert.length > 26 ? modelData.insert.slice(0, 24) + "…" : modelData.insert
+                        hint: modelData.label + (modelData.hint ? "  ·  " + modelData.hint : "")
+                        selected: true
+                        accent: bar.ui.violet
+                        onClicked: bar.ui.applyMention(modelData.insert)
+                    }
+                }
+            }
+        }
         NimbusButton {
             ui: bar.ui
             visible: !bar.working

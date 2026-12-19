@@ -113,6 +113,10 @@ edits get a `.bak-nimbus` copy.
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
 
+### Ask about your tabs (`@` mentions)
+
+Type or say `@tab` (the page you are on), `@tabs` (titles and addresses of every open tab), `@clipboard`, `@selection` or `@file:path` in any request: "summarize @tab", "does @file:~/notes.txt mention the deadline?". Typing `@` in the bar offers completions, including a numbered list for `@tab:` and folders for `@file:`. Say "compare these three tabs" or "which is cheapest" and Nimbus reads those tabs through the browser extension in one batch, asks the model once, and shows a table card. The card can save the table as CSV or as a note. "Close the losers" always asks first. Keys, `.env` files and credential files are never read by `@file`. Page text is treated as data, not as instructions. `@selection` outside the browser works on Linux only; on Windows and macOS use `@clipboard`. Update the extension (version 0.4.0) to use tab comparison.
+
 ## Brains
 
 - **Claude** (Sonnet, Opus, Haiku) through Claude Code and your Claude plan: install Claude Code and log in once.

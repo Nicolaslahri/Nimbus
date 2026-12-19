@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import tabs_ask  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -3459,10 +3460,35 @@ class Task:
             else:
                 emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return
+        if self.tabs_ask(model, t0):
+            return
         if QUESTION.match(self.text) and not SCREENISH.search(self.text):
             if self.answer(model, t0):
                 return
         self.claude(model, self.text)
+
+    def tabs_ask(self, model: str, t0: float) -> bool:
+        """@tab / @tabs / @clipboard / @selection / @file mentions, multi-tab compare, "close the losers"."""
+        text = self.text
+        if not (tabs_ask.wants_mentions(text) or tabs_ask.wants_compare(text)
+                or (tabs_ask.recent() and (tabs_ask.CLOSE_LOSERS.match(text.strip()) or tabs_ask._SUPERLATIVE.search(text)))):
+            return False
+
+        def ask(system: str, note: dict) -> dict:
+            brain = make_brain(self.d.cfg, model, None, system)
+            try:
+                return brain.ask([{"type": "text", "text": json.dumps(note, ensure_ascii=False)}])
+            finally:
+                brain.close()
+        try:
+            done = tabs_ask.handle(text, tabs_ask.Sources(bridge=self.d.bridge), ask, emit, self.confirm)
+        except Exception as e:  # noqa: BLE001
+            log_error("tabs ask")
+            emit("say", f"That did not work: {e}")
+            done = True
+        if done:
+            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+        return done
 
     def answer_pending(self, t0: float) -> bool:
         """The last instant command asked something ("Which city are you in?"): this request may be the answer."""
@@ -4177,8 +4203,17 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    def _mention_suggest(self, text: str) -> None:
+        try:
+            emit("mentions", tabs_ask.suggestions_event(text, tabs_ask.Sources(bridge=self.bridge)))
+        except Exception:  # noqa: BLE001
+            log_error("mention suggest")
+
     def _card_action(self, o: dict) -> None:
         try:
+            if str(o.get("what", "")).startswith("tabs_"):
+                tabs_ask.card_action(str(o["what"]), o.get("arg"), emit, self.bridge)
+                return
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
@@ -4303,6 +4338,8 @@ class Daemon:
                         pass
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
+            elif cmd == "mention":  # the bar is typing an @mention: send completions
+                threading.Thread(target=self._mention_suggest, args=(str(o.get("text", "")),), daemon=True).start()
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":
