@@ -752,53 +752,13 @@ def bt_devices() -> list[tuple[str, str]]:
 
 
 def bt_connect(name: str, on: bool = True) -> str:
-    want = re.sub(r"\b(my|the)\b", "", name.lower()).strip()
-    devs = bt_devices()
-    alias = {"headphones": ("headphone", "buds", "airpods", "wh-", "wf-", "headset", "earbuds", "jbl", "sony", "bose"),
-             "earbuds": ("buds", "airpods", "wf-", "earbuds"), "speaker": ("speaker", "jbl", "soundlink", "boom"),
-             "mouse": ("mouse", "mx"), "keyboard": ("keyboard", "keys"),
-             "soundbars": ("soundbar", "ht-", "sonos", "bar"), "controllers": ("controller", "dualsense", "xbox", "gamepad", "pad"),
-             "phones": ("iphone", "phone", "galaxy", "pixel")}
-    keys = alias.get(want.rstrip("s") + "s", alias.get(want, ())) + (want,)
-    hit = next(((mac, n) for mac, n in devs if any(k in n.lower() for k in keys)), None)
-    if not hit:
-        known = ", ".join(n for _, n in devs[:6]) or "none"
-        raise RuntimeError(f"no paired Bluetooth device like '{name}' (paired: {known})")
-    if WIN:  # Windows has no command that connects a paired device: open its Bluetooth page, the click is one tap
-        os.startfile("ms-settings:bluetooth")  # noqa: S606
-        return f"Opened Bluetooth settings: press {'Connect' if on else 'Disconnect'} on {hit[1]}"
-    sh("bluetoothctl", "power", "on")
-    out = sh("bluetoothctl", "connect" if on else "disconnect", hit[0], timeout=12)
-    ok = ("successful" in out.lower()) or (not on and "Successful" in out) or "Connected: yes" in out
-    if not ok and on:
-        raise RuntimeError(f"{hit[1]} did not connect: {out.splitlines()[-1] if out else 'no answer'}")
-    return f"{'Connected' if on else 'Disconnected'} {hit[1]}"
+    import audio_devices  # outputs, per-app routing and Bluetooth live there (Linux, Windows, macOS adapters)
+    return audio_devices.bluetooth_device(name, on)
 
 
 def audio_output(name: str) -> str:
-    if WIN:
-        import winsys
-        sinks = winsys.audio_outputs()
-    else:
-        st = sh("wpctl", "status")
-        sinks = re.findall(r"^\s*│?\s*\*?\s*(\d+)\.\s+(.+?)\s*\[vol", st.split("Sinks:")[1].split("Sources:")[0], re.M) \
-            if "Sinks:" in st else []
-    want = name.lower()
-    headsets = ("headphone", "headset", "buds", "airpods", "arctis", "steelseries", "hyperx", "razer", "corsair",
-                "astro", "jabra", "sennheiser", "bose", "beats", "wh-", "wf-", "nova", "cloud", "logitech g", "pro x", "usb")
-    alias = {"headphones": headsets, "headphone": headsets, "headset": headsets, "earbuds": headsets,
-             "speakers": ("speaker", "analog", "line", "soundbar", "ht-", "sonos", "edifier", "creative"),
-             "soundbar": ("soundbar", "ht-", "sonos", "bar"), "tv": ("hdmi", "tv"),
-             "hdmi": ("hdmi", "displayport"), "monitor": ("hdmi", "displayport")}
-    keys = alias.get(want, ()) + (want,)
-    hit = next(((i, n) for i, n in sinks if any(k in n.lower() for k in keys)), None)
-    if not hit:
-        raise RuntimeError(f"no audio output like '{name}' (have: {', '.join(n for _, n in sinks)})")
-    if WIN:
-        winsys.set_default_output(hit[0])
-    else:
-        sh("wpctl", "set-default", hit[0])
-    return f"Audio → {hit[1]}"
+    import audio_devices
+    return audio_devices.switch_default(name)
 
 
 def mic_mute(state: str) -> str:
@@ -1435,6 +1395,44 @@ def _audio(m):
     return {"do": "audio_out", "name": next(x for x in m.groups() if x)}
 
 
+DEV = (r"(?:headphones?|headset|earbuds?|earphones?|airpods|buds|speakers?|soundbar|tv|hdmi|monitor|bluetooth(?: speaker)?|usb(?: headset)?"
+       r"|[\w' -]*(?:headphones|speakers|headset|buds))")
+
+
+@rule(r"^(?:what(?:'s| is| are)\s+)?(?:show\s+|list\s+|open\s+)?(?:me\s+)?(?:my\s+|the\s+)?(?:audio|sound)\s+(?:outputs?|devices?)(?:\s+(?:are there|do i have))?$"
+      r"|^(?:where(?:'s| is) (?:my |the )?(?:sound|audio) (?:playing|going|coming out))$|^(?:show|list)\s+(?:my\s+)?(?:output devices|bluetooth devices|speakers and headphones)$"
+      r"|^(?:what(?:'s| is)\s+)?(?:my\s+|the\s+)?(?:default\s+)?(?:audio|sound)\s+output(?:\s+device)?$")
+def _audio_list(m):
+    return {"do": "audio_list", "focus": "bluetooth" if "bluetooth" in m.group(0).lower() else ""}
+
+
+@rule(r"^(?:play|put|move|send|route|switch|output)\s+(?!(?:the\s+)?(?:sound|audio|music|sounds)\b)(.+?)(?:'s)?(?:\s+(?:sound|audio))?\s+(?:on|to|through|via|over)\s+(?:my\s+|the\s+)?("
+      + DEV + r")$")
+def _audio_app(m):
+    app = re.sub(r"^(?:the\s+)?", "", m.group(1).strip(), flags=re.I)
+    if not app:
+        return None
+    return {"do": "audio_app", "app": app, "name": m.group(2)}
+
+
+@rule(r"^(?:set|turn|put|make)\s+(?:my\s+|the\s+)?(" + DEV + r")\s+(?:volume\s+)?(?:to|at)\s+(\d{1,3})\s*(?:%|percent)?$"
+      r"|^(?:set|turn)\s+(?:my\s+|the\s+)?(" + DEV + r")\s+volume\s+(?:to\s+)?(\d{1,3})\s*(?:%|percent)?$"
+      r"|^(?:turn|put)\s+(?:my\s+|the\s+)?(" + DEV + r")\s+volume\s+(up|down)$"
+      r"|^(?:turn\s+)?(?:my\s+|the\s+)?(" + DEV + r")\s+volume\s+(up|down)$"
+      r"|^(?:turn|put)\s+(?:my\s+|the\s+)?(" + DEV + r")\s+(up|down)$")
+def _audio_vol(m):
+    g = [x for x in m.groups() if x]
+    dev, val = g[0], g[1].lower()
+    if val in ("up", "down"):
+        return {"do": "audio_vol", "name": dev, "delta": 10 if val == "up" else -10}
+    return {"do": "audio_vol", "name": dev, "pct": min(100, int(val))}
+
+
+@rule(r"^(mute|unmute)\s+(?:my\s+|the\s+)?(" + DEV + r")$")
+def _audio_mute(m):
+    return {"do": "audio_mute", "name": m.group(2), "state": m.group(1).lower() == "mute"}
+
+
 @rule(r"^(mute|unmute)\s+(?:my\s+|the\s+)?(?:mic|microphone)$|^(?:turn|switch)\s+(on|off)\s+(?:my\s+|the\s+)?(?:mic|microphone)$")
 def _mic(m):
     g = next(x for x in m.groups() if x).lower()
@@ -1655,7 +1653,8 @@ def match(text: str) -> tuple[str, dict] | None:
 LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
           "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
-          "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
+          "bluetooth": "Bluetooth", "audio_out": "Audio output", "audio_list": "Audio devices",
+          "audio_app": "Audio output", "audio_vol": "Volume", "audio_mute": "Volume", "mic": "Microphone", "dnd": "Do not disturb",
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
@@ -1734,6 +1733,18 @@ def run(a: dict, emit) -> str:
         r = bt_connect(a["name"], a["on"])
     elif do == "audio_out":
         r = audio_output(a["name"])
+    elif do in ("audio_list", "audio_app", "audio_vol", "audio_mute"):
+        import audio_devices
+        if do == "audio_list":
+            r = audio_devices.card(a.get("focus", ""))
+        elif do == "audio_app":
+            r = audio_devices.route_app(a["app"], a["name"])
+        elif do == "audio_mute":
+            r = audio_devices.mute_device(a["name"], a["state"])
+        elif "pct" in a:
+            r = audio_devices.set_device_volume(a["name"], a["pct"])
+        else:
+            r = audio_devices.nudge_device_volume(a["name"], a["delta"])
     elif do == "mic":
         r = mic_mute(a["state"])
     elif do == "dnd":
@@ -1836,6 +1847,10 @@ def run(a: dict, emit) -> str:
 
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
+    if what.startswith("audio_"):
+        import audio_devices
+        audio_devices.card_action(what, arg, emit)
+        return
     if what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
