@@ -30,6 +30,16 @@ class Fallback(unittest.TestCase):
         self.assertFalse(wn._winrt_ok)
         wn._winrt_ok = True
 
+    def test_transient_error_does_not_disable_winrt(self):
+        wn._winrt_ok = True
+        with mock.patch.object(wn, "_show_winrt", side_effect=OSError), mock.patch.object(wn, "_show_powershell", return_value=0):
+            wn.toast("a")
+        self.assertTrue(wn._winrt_ok)
+
+    def test_surrogates_and_noncharacters_stripped(self):
+        x = wn.toast_xml("a\ud800b\uffff", "c")
+        minidom.parseString(x.encode("utf-8"))
+
     def test_winrt_success_skips_powershell(self):
         with mock.patch.object(wn, "_show_winrt") as w, mock.patch.object(wn, "_show_powershell") as ps:
             wn.toast("a")

@@ -19,7 +19,8 @@ _MAX_TITLE, _MAX_BODY = 200, 1000
 def _clean(s, limit: int) -> str:
     s = "" if s is None else str(s)
     # XML 1.0 forbids most control characters; one in the text makes LoadXml throw
-    s = "".join(ch for ch in s if ch in "\t\n\r" or ord(ch) >= 32)
+    s = "".join(ch for ch in s if ch in "\t\n\r" or (ord(ch) >= 32 and not 0xD800 <= ord(ch) <= 0xDFFF
+                                                         and ord(ch) not in (0xFFFE, 0xFFFF)))
     return s[:limit]
 
 
@@ -87,9 +88,11 @@ def toast(title: str, body: str = "", wait: bool = False) -> int:
         try:
             _show_winrt(xml)
             return 0
-        except Exception:
-            with _lock:
+        except ImportError:  # packages missing: stop trying. Any other error (a transient COM failure) only
+            with _lock:      # sends this one toast down the PowerShell path
                 _winrt_ok = False
+        except Exception:
+            pass
     return _show_powershell(xml, wait)
 
 
