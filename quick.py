@@ -930,11 +930,18 @@ _pending_power: dict = {}
 
 def _win_sleep() -> None:
     """Sleep, not hibernate: `rundll32 powrprof.dll,SetSuspendState 0,1,0` hibernates when hibernation is enabled
-    (the Windows default), so call the API directly with bHibernate=FALSE."""
+    (the Windows default), so call the API directly with bHibernate=FALSE. If that fails, ask .NET for a Suspend."""
     try:
-        ctypes.WinDLL("powrprof").SetSuspendState(0, 1, 0)  # hibernate=False, forceCritical=True, disableWakeEvent=False
+        fn = ctypes.WinDLL("powrprof").SetSuspendState
+        fn.argtypes = [ctypes.c_ubyte] * 3
+        fn.restype = ctypes.c_ubyte
+        if fn(0, 1, 0):  # hibernate=False, forceCritical=True, disableWakeEvent=False
+            return
     except (OSError, AttributeError):
-        subprocess.Popen(POWER["sleep"], creationflags=0x08000000, stdin=subprocess.DEVNULL)
+        pass
+    import winsys
+    winsys.ps("Add-Type -AssemblyName System.Windows.Forms; "
+              "[System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)", timeout=30)
 
 
 def power(what: str, emit) -> str:
