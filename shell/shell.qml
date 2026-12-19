@@ -172,6 +172,14 @@ ShellRoot {
         }
     }
 
+    // The settings window (shell/ui): opens with `settingsApp`, or Ctrl+, in the window itself.
+    SettingsApp { id: settingsApp; ui: root }
+    GlobalShortcut {
+        appid: "nimbus"; name: "settings"
+        description: "Nimbus: open the settings window"
+        onPressed: settingsApp.open("")
+    }
+
     // ---------------------------------------------------------------- shortcuts
     GlobalShortcut {
         appid: "nimbus"; name: "talk"
@@ -201,6 +209,7 @@ ShellRoot {
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
+        function settingsApp(section: string): void { settingsApp.open(section || "general") }
     }
 
     function toggle() {

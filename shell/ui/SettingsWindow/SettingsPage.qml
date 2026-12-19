@@ -25,6 +25,7 @@ Item {
     property real maxContentWidth: 720
     property real minContentWidth: 360
     property string pendingKey: ""
+    property var attach: null              // host hook function(sectionId, item): bind data and connect signals after load
     property int attempt: 0
     readonly property bool loaded: loader.status === Loader.Ready
     readonly property real scrollY: flick.contentY
@@ -89,6 +90,7 @@ Item {
                     if (item.sectionId !== undefined) item.sectionId = root.sectionId
                     if (item.embedded !== undefined) item.embedded = true
                     if (item.query !== undefined) item.query = Qt.binding(function () { return root.query })
+                    if (root.attach) root.attach(root.sectionId, item)
                     if (root.pendingKey !== "" && typeof item.focusSetting === "function") {
                         item.focusSetting(root.pendingKey); root.pendingKey = ""
                     }
