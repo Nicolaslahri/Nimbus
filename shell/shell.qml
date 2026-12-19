@@ -537,11 +537,14 @@ ShellRoot {
         client.write(JSON.stringify({ cmd: "card", what: what, arg: arg }) + "\n")
         cardFade.restart()
     }
-    Timer { id: trayFade; interval: 4500; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) root.trayShown = false }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
-    onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { trayFade.restart(); foldTimer.restart() } }
-    onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) trayFade.restart() }
-    onErrorTextChanged: if (errorText !== "") { trayShown = true; trayFade.interval = 8000; trayFade.restart() }
+    // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 40 s (hover holds it longer)
+    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(40000, 2500 + w * 330)) }
+    function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
+    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
+    onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
+    onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
     onExpandedChanged: { if (!expanded) showSettings = false; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
 
     PanelWindow {
