@@ -212,7 +212,8 @@ def vclip(name, s, e, **kw):
 class Handlers(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.env = mock.patch.dict(os.environ, {"NIMBUS_GRAPHICS_DIR": self.tmp})
+        self.env = mock.patch.dict(os.environ, {"NIMBUS_GRAPHICS_DIR": self.tmp, "NIMBUS_CAPTIONS_DIR": os.path.join(self.tmp, "caps"),
+                                                "NIMBUS_CAPTIONS_CONFIG": os.path.join(self.tmp, "none.json")})
         self.env.start()
         self.rendered = []
 
@@ -238,6 +239,8 @@ class Handlers(unittest.TestCase):
                     "count": len(items), "verifiedCount": len(items) if verified else 0, "verified": verified}
         f.on("nimbusCaptionsPlace", place)
         f.on("nimbusCaptionsTrackFromSrt", lambda a: {"verified": True, "tracksBefore": 0, "tracksAfter": 1, "cues": 2})
+        f.on("nimbusCaptionsApplySrt", lambda a: {"verified": True, "tracksBefore": 0, "tracksAfter": 1, "cues": 2, "replaced": 0,
+                                                  "staleLeft": 0, "undoSteps": 1})
         f.on("nimbusCaptionsRemove", lambda a: {"removed": len(self._ours(f)), "found": len(self._ours(f))})
         return f
 
@@ -328,20 +331,21 @@ class Handlers(unittest.TestCase):
     def test_selected_clip_wins_and_speed_maps(self):
         tl = make_timeline(video=[[vclip("A", 0, 3), vclip("B", 3, 6, inPoint=1.0, outPoint=4.0, selected=True)]])
         f = self.fake(tl)
-        msg = run_tool("captions_add", {"kind": "styled", "dry_run": True}, f.context())
+        seen = []
+        with mock.patch.object(C, "transcribe_media", lambda p, l, c: seen.append(p) or SPEECH):
+            msg = run_tool("captions_add", {"kind": "styled"}, f.context())
         self.assertIn("1 selected clip", msg)
-        self.assertFalse(f.called("nimbusCaptionsPlace"))
-        self.assertEqual(self.rendered, [])
+        self.assertEqual(seen, ["/media/B.mp4"])
 
     def test_track_scope(self):
         tl = make_timeline(video=[[vclip("A", 0, 3)]], audio=[[vclip("M", 0, 3, mediaPath="/m/music.mp3")], [vclip("D", 0, 3)]])
         f = self.fake(tl)
         seen = []
         with mock.patch.object(C, "transcribe_media", lambda p, l, c: seen.append(p) or SPEECH):
-            run_tool("captions_add", {"kind": "styled", "scope": "track", "track": "a2", "dry_run": True}, f.context())
+            run_tool("captions_add", {"kind": "styled", "scope": "track", "track": "a2"}, f.context())
         self.assertEqual(seen, ["/media/D.mp4"])
         with self.assertRaises(SkillError):
-            run_tool("captions_add", {"kind": "styled", "scope": "track", "track": "v9", "dry_run": True}, f.context())
+            run_tool("captions_add", {"kind": "styled", "scope": "track", "track": "v9"}, f.context())
 
     def test_no_clips_and_no_speech(self):
         f = self.fake(make_timeline())
@@ -366,7 +370,8 @@ class Handlers(unittest.TestCase):
     def test_native_track(self):
         f = self.fake()
         msg = run_command(*match("add hinglish captions"), ctx=f.context())
-        call = f.called("nimbusCaptionsTrackFromSrt")[0]
+        call = f.called("nimbusCaptionsApplySrt")[0]
+        self.assertTrue(call["replace"])
         self.assertTrue(call["srtPath"].endswith(".srt"))
         with open(call["srtPath"], encoding="utf-8") as fh:
             srt = fh.read()
@@ -376,7 +381,7 @@ class Handlers(unittest.TestCase):
 
     def test_native_track_unconfirmed_is_not_claimed(self):
         f = self.fake()
-        f.on("nimbusCaptionsTrackFromSrt", lambda a: {"verified": False, "readable": False, "tracksBefore": -1, "tracksAfter": -1, "cues": -1})
+        f.on("nimbusCaptionsApplySrt", lambda a: {"verified": False, "readable": False, "tracksBefore": -1, "tracksAfter": -1, "cues": -1})
         msg = run_command(*match("add captions"), ctx=f.context())
         self.assertIn("would not confirm", msg)
         self.assertNotIn("Added a caption track", msg)
@@ -388,7 +393,7 @@ class Handlers(unittest.TestCase):
             run_command(*match("add hindi captions"), ctx=f.context())
             run_command(*match("add hinglish captions"), ctx=f.context())
             run_command(*match("add english captions"), ctx=f.context())
-        self.assertEqual(seen, ["hi", "", "en"])
+        self.assertEqual(seen, ["hi", "hinglish", "en"])
         with self.assertRaises(SkillError):
             run_tool("captions_add", {"language": "klingon"}, f.context())
 
@@ -433,6 +438,123 @@ class Handlers(unittest.TestCase):
                 run_command(*match("add styled captions"), ctx=f.context())
         self.assertFalse(f.called("nimbusCaptionsPlace"))
         self.assertFalse(f.called("nimbusCaptionsRemove"))
+
+
+class HinglishRouting(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.cfg = os.path.join(self.tmp, "captions.json")
+        self.env = mock.patch.dict(os.environ, {"NIMBUS_GRAPHICS_DIR": self.tmp, "NIMBUS_CAPTIONS_DIR": os.path.join(self.tmp, "caps"),
+                                                "NIMBUS_CAPTIONS_CONFIG": self.cfg})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.seen = []
+
+        def fake(path, lang, ctx, script=None):
+            self.seen.append((path, lang, script))
+            return [dict(w) for w in SPEECH]
+        p = mock.patch.object(C, "transcribe_media", fake)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def fake_pr(self, tl=None):
+        f = FakePremiere(tl or make_timeline(video=[[vclip("A", 0, 6)]], audio=[[vclip("A", 0, 6)]]))
+        f.on("nimbusCaptionsApplySrt", {"verified": True, "tracksBefore": 0, "tracksAfter": 1, "cues": 2, "replaced": 0, "staleLeft": 0})
+        return f
+
+    def test_routing_phrases(self):
+        for text, name in [("captions in hinglish", "captions_hinglish"), ("hindi captions in english letters", "captions_hinglish"),
+                           ("write hindi in english letters", "captions_hinglish"), ("add captions in roman script", "captions_hinglish"),
+                           ("captions in devanagari", "captions_devanagari"), ("write hindi in devanagari", "captions_devanagari"),
+                           ("add devanagari captions", "captions_devanagari"), ("add hinglish captions", "captions_add"),
+                           ("set this clip's caption language to english", "captions_clip_language")]:
+            m = match(text)
+            self.assertIsNotNone(m, text)
+            self.assertEqual(m[0].name, name, text)
+
+    def test_hinglish_phrases_write_roman(self):
+        for text in ("captions in hinglish", "hindi captions in english letters", "write hindi in english letters"):
+            self.seen.clear()
+            run_command(*match(text), ctx=self.fake_pr().context())
+            self.assertEqual([(l, s) for _, l, s in self.seen], [("hinglish", "roman")], text)
+
+    def test_devanagari_phrase(self):
+        run_command(*match("captions in devanagari"), ctx=self.fake_pr().context())
+        self.assertEqual([(l, s) for _, l, s in self.seen], [("hi", "devanagari")])
+
+    def test_plain_hinglish_is_a_mode_not_auto_detect(self):
+        run_command(*match("add hinglish captions"), ctx=self.fake_pr().context())
+        self.assertEqual(self.seen[0][1], "hinglish")
+        self.assertEqual(C._lang("mixed"), "hinglish")
+        self.assertEqual(C._lang("auto"), "")
+
+    def test_tool_script_and_bad_script(self):
+        run_tool("captions_add", {"language": "hi", "script": "devanagari"}, self.fake_pr().context())
+        self.assertEqual((self.seen[0][1], self.seen[0][2]), ("hi", "devanagari"))
+        with self.assertRaises(SkillError):
+            run_tool("captions_add", {"language": "hi", "script": "klingon"}, self.fake_pr().context())
+
+    def test_per_clip_override_on_the_clip(self):
+        tl = make_timeline(video=[[vclip("A", 0, 3, language="en"), vclip("B", 3, 6)]])
+        run_command(*match("captions in hinglish"), ctx=self.fake_pr(tl).context())
+        self.assertEqual(sorted((p, l) for p, l, _ in self.seen), [("/media/A.mp4", "en"), ("/media/B.mp4", "hinglish")])
+
+    def test_per_clip_override_from_the_config_file(self):
+        with open(self.cfg, "w", encoding="utf-8") as fh:
+            json.dump({"clip_languages": {"B.mp4": "hi"}}, fh)
+        tl = make_timeline(video=[[vclip("A", 0, 3), vclip("B", 3, 6)]])
+        run_command(*match("captions in hinglish"), ctx=self.fake_pr(tl).context())
+        self.assertEqual(sorted((p, l) for p, l, _ in self.seen), [("/media/A.mp4", "hinglish"), ("/media/B.mp4", "hi")])
+
+    def test_set_clip_language_writes_the_config(self):
+        tl = make_timeline(video=[[vclip("A", 0, 3, selected=True), vclip("B", 3, 6)]])
+        msg = run_command(*match("set this clip's caption language to english"), ctx=self.fake_pr(tl).context())
+        with open(self.cfg, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["clip_languages"], {"/media/A.mp4": "en"})
+        self.assertIn("1 clip", msg)
+
+    def test_same_media_two_modes_is_transcribed_twice(self):
+        tl = make_timeline(video=[[vclip("A", 0, 3, language="en"), vclip("A", 3, 6, mediaPath="/media/A.mp4")]])
+        run_command(*match("captions in hinglish"), ctx=self.fake_pr(tl).context())
+        self.assertEqual(sorted(l for _, l, _ in self.seen), ["en", "hinglish"])
+
+
+class TranscribeMediaRouting(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.cfg = os.path.join(self.tmp, "captions.json")
+        env = mock.patch.dict(os.environ, {"NIMBUS_CAPTIONS_CONFIG": self.cfg})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.ctx = FakePremiere().context()
+
+    def test_plain_modes_use_video_transcribe(self):
+        with mock.patch.object(C.video, "transcribe", return_value=[{"w": "hi", "s": 0, "e": 1}]) as t, \
+                mock.patch.object(C.hinglish, "transcribe") as h:
+            C.transcribe_media("/m/a.mp4", "", self.ctx)
+            C.transcribe_media("/m/a.mp4", "en", self.ctx)
+        self.assertEqual([c.args[3] for c in t.call_args_list], ["", "en"])
+        h.assert_not_called()
+
+    def test_hindi_modes_use_hinglish(self):
+        with mock.patch.object(C.video, "transcribe") as t, \
+                mock.patch.object(C.hinglish, "transcribe", return_value=[{"w": "haan", "s": 0, "e": 1}]) as h:
+            out = C.transcribe_media("/m/a.mp4", "hinglish", self.ctx, "roman")
+            C.transcribe_media("/m/a.mp4", "hi", self.ctx, "devanagari")
+        t.assert_not_called()
+        self.assertEqual(out[0]["w"], "haan")
+        self.assertEqual([(c.args[1], c.args[2]) for c in h.call_args_list], [("hinglish", "roman"), ("hi", "devanagari")])
+
+    def test_english_with_vocabulary_uses_hinglish_path(self):
+        with open(self.cfg, "w", encoding="utf-8") as fh:
+            json.dump({"vocabulary": ["Shopify"]}, fh)
+        with mock.patch.object(C.video, "transcribe") as t, \
+                mock.patch.object(C.hinglish, "transcribe", return_value=[{"w": "Shopify", "s": 0, "e": 1}]) as h:
+            C.transcribe_media("/m/a.mp4", "en", self.ctx)
+        t.assert_not_called()
+        self.assertEqual(h.call_args.args[1], "en")
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")

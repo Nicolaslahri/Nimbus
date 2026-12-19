@@ -255,6 +255,8 @@ Downloads use publisher checksums or Git blob IDs. Nimbus stores verified versio
 
 If Adobe Premiere Pro is installed on Windows, Nimbus sets itself up in it on its own, the way it installs its browser extension: it copies a small background panel into Premiere's extensions folder and allows unsigned panels (Adobe's `PlayerDebugMode` setting). Close Premiere before starting the updated Nimbus build, then reopen Premiere. Drag the **Nimbus for Premiere Pro** window by its native title bar. It floats independently and cannot dock. Reopen it from **Window → Extensions → Nimbus for Premiere Pro**.
 
+Setup, the safety model, every feature with example phrases (English and Hinglish) and the known limits are in [docs/PREMIERE.md](docs/PREMIERE.md). The Windows install steps are in [docs/WINDOWS.md](docs/WINDOWS.md).
+
 Then, with Premiere in front:
 
 - Instant, no AI: "add a marker", "add a marker called intro", "cut here" (razor all tracks at the playhead), "go to 1:30", "save the project", "undo".
@@ -270,23 +272,32 @@ Then, with Premiere in front:
 
 Check sync before editing, especially for variable frame rate or interpreted footage. If an attachment fails mid-batch, run “check proxy status” before retrying. Previously attached files stay in place.
 
-The panel listens on 127.0.0.1 only, refuses browser pages, and needs a random token Nimbus keeps in `~/.nimbus/premiere-token`. Steps that remove things ask first when "Ask before deleting" is on.
+The panel listens on 127.0.0.1 by default, refuses browser pages, and needs a random token Nimbus keeps in `~/.nimbus/premiere-token`. To reach Premiere on another machine, set `NIMBUS_PREMIERE_HOST` on the Nimbus side and a `bind` address on the Premiere side (read the security note in [docs/PREMIERE.md](docs/PREMIERE.md) first). Nimbus asks before deleting media or project items. It does not ask before timeline edits, because every edit is recorded as one operation that "undo everything you just did" takes back, and an automatic snapshot of the sequence is taken first so you can restore it.
 
 The panel and its Premiere scripting library come from [AdobePremiereProMCP](https://github.com/ayushozha/AdobePremiereProMCP) by Ayush Ojha (MIT); see `integrations/premiere/NOTICE`.
 
 #### Premiere editing skills
 
-Beyond the basics above, Nimbus has about 40 editing skills (`editing/`), each a tested multi-step operation that reads the timeline, changes it, checks the result and takes part in "undo everything you just did". Say it in your own words; these are examples.
+Beyond the basics above, Nimbus has 55 editing skill modules (`editing/`), each a tested multi-step operation that reads the timeline, changes it, checks the result and takes part in "undo everything you just did". Say it in your own words; these are examples.
 
-- **Everyday**: "undo the last 3 things you did", "select all green label clips", "lock v1", "add a red marker here", "mark in", "go to the next gap", "duplicate this sequence", "list my sequences", "organize the project".
-- **Rough cut**: "cut at 10 seconds", "trim 10 frames off the start", "remove the silences from the timeline", "remove the filler words" (Hindi and Hinglish too), "find my retakes", "keep the best takes", "multicam cut this podcast", "j cut", "close the gaps", "add a cross dissolve to every cut", "speed this up twice", "zoom in slightly", "add a keyframe on scale".
+- **Everyday**: "undo the last 3 things you did", "select all green label clips", "lock v1", "add a red marker here", "mark in", "go to the next gap", "duplicate this sequence", "list my sequences", "organize the project", "take a snapshot", "restore the last snapshot".
+- **Rough cut**: "cut at 10 seconds", "trim 10 frames off the start", "ripple delete this", "remove the silences from the timeline", "remove the filler words" (Hindi and Hinglish too), "find my retakes", "keep the best takes", "multicam cut this podcast", "j cut", "close the gaps", "add a cross dissolve to every cut", "speed this up twice", "zoom in slightly", "add a keyframe on scale".
+- **Cut by what you said**: "find where I say free shipping", "delete the sentence about shipping", "keep only the part about pricing", "remove everything before hello everyone".
+- **Social**: "zoom in every 4 seconds", "punch in on the important words", "make the hook first", "check the first 3 seconds".
+- **Repeat**: "do that again", "a bit more", "same on the next clip", "do that to all clips on v2", "thoda aur", "ek baar aur".
 - **Audio**: "make this louder", "match the dialogue to -16 LUFS", "balance the mics", "duck the music", "clean up the audio", "remove the hum", "check for clipping", "fade this out".
-- **Captions and graphics**: "add captions", "add word by word captions", "add a lower third for John Smith, CEO", "add a hook title saying Stop scrolling", "put b-roll here", "auto reframe", "make 3 shorts".
-- **Colour**: "what log profile is this", "convert the log footage to Rec 709", "match all clips to this one", "copy grade to all clips", "stabilize this".
-- **QC and export**: "run qc", "mark the issues", "check my cuts", "export for youtube", "export for shorts", "is this ready to export".
+- **Captions and graphics**: "add captions", "add hinglish captions", "add word by word captions", "fix caption 14 to say Shopify", "add a lower third for John Smith, CEO", "add a hook title saying Stop scrolling", "put b-roll here", "auto reframe", "make 3 shorts".
+- **Colour**: "what log profile is this", "convert the log footage to Rec 709", "apply lut Moody", "match all clips to this one", "copy grade to all clips", "stabilize this".
+- **Client notes**: "import these notes", "next note", "mark this note done", "list open notes", "export notes".
+- **Project setup**: "ingest D:\Shoots\Acme", "set up project for client Acme", "attach proxies", "what is offline", "drive moved from e to f".
+- **QC and export**: "run qc", "mark the issues", "check my cuts", "export for youtube, reels and shorts", "export all formats", "check the export", "is the timeline ready to export".
+- **Product videos**: "make a video for each product in this sheet", "product videos for the first 5 rows", "har product ka video banao".
+- **After Effects**: "send this clip to after effects", "import all comps from title.aep", "bring in the after effects render".
 - **Workflows** (several skills in one go, on a copy of your sequence, asks once, reports each step, stoppable): "turn this podcast into a polished episode, five vertical shorts, captions, balanced audio, ready for YouTube", "clean up this talking head video", "prepare this for youtube".
 
-**Status, honestly:** these skills are tested against a simulated Premiere (fake object models in Python and Node, about 1,650 tests), not yet on a real Windows Premiere. Premiere's scripting behaves differently across versions: keyframe time base, interpolation codes, audio level scale and undo counts are assumptions that every skill reads back and reports as unverified instead of claiming success. Expect to find small things on first real use, and report them.
+Not possible today: editing native caption text by script, Time Remapping, Frame.io V4, and Adobe's "Replace With After Effects Composition".
+
+**Status, honestly:** the editing skills are tested against simulated Premiere responses (fake object models and recorded style responses in Python and Node), not yet on a real Windows Premiere or After Effects. As of this writing the editing package has 438 instant commands and 230 AI tools (counted by importing `editing`), and the Python test suite has 3,191 tests (plus Node tests of the ExtendScript files). Premiere's scripting behaves differently across versions, and some calls are not in Adobe's documentation, so those are marked `UNVERIFIED` in the code, listed in a capability table, and exercised by a smoke script you run on the Windows laptop (`python tools\editing_smoke.py`, see [docs/EDITING-SMOKE.md](docs/EDITING-SMOKE.md)). Every skill reads its change back and says "unverified" instead of claiming success. Expect to find small things on first real use, and report them.
 
 ## Spotify
 

@@ -8,6 +8,10 @@ Run from the Nimbus folder (Premiere open with a project for the live checks):
 
 Prints PASS / FAIL / SKIP per check and exits 1 when anything FAILs. Nothing here edits a project:
 the live checks only read the playhead and ping the panel. Secrets are never printed.
+
+This file is now a thin wrapper: running it starts tools/editing_smoke.py with --app premiere --read-only (the full runner:
+every tools/smoke_checks file, timings, a report; run that one without --read-only for the editing checks on a scratch
+sequence). run() below is the old offline-capable check list, kept for tests/test_premiere_windows.py.
 """
 from __future__ import annotations
 
@@ -145,5 +149,24 @@ def run(install: bool = False, offline: bool = False, out=print) -> int:
     return 1 if failed else 0
 
 
+def main(argv=None) -> int:
+    """Delegate to tools/editing_smoke.py: --app premiere --read-only plus whatever flags were given (--install, --json, ...)."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--offline" in argv:  # the old offline mode: the original check list, no connection
+        return run("--install" in argv, True)
+    tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools")
+    sys.path.insert(0, tools)
+    import editing_smoke
+    flags, skip = [], False
+    for a in argv:  # drop --read-only and any --app X / --app=X: the wrapper pins both
+        if skip:
+            skip = False
+        elif a == "--app":
+            skip = True
+        elif a != "--read-only" and not a.startswith("--app="):
+            flags.append(a)
+    return editing_smoke.main(["--app", "premiere", "--read-only"] + flags)
+
+
 if __name__ == "__main__":
-    sys.exit(run("--install" in sys.argv, "--offline" in sys.argv))
+    sys.exit(main())

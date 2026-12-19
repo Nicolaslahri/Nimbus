@@ -341,15 +341,12 @@ function nimbusSpeedFreeze(nodeId, trackIndex, clipIndex, at, seconds) {
     var sequenceBefore = _nimbusSecs(_nimbusTry(function () { return { ticks: seq.end }; }, 0));
     // 1. split at the playhead (not needed when the playhead is on the first frame)
     if (at > st.start + tol) {
-        try {
-            app.enableQE();
-            var qs = qe.project.getActiveSequence();
-            var tc = String(Math.round(Math.round(at / frame) * frame * NIMBUS_SPEED_TPS));
-            for (i = 0; i < tracksToCut.length; i++) {
-                var qt = (tracksToCut[i].type === "audio") ? qs.getAudioTrackAt(tracksToCut[i].index) : qs.getVideoTrackAt(tracksToCut[i].index);
-                qt.razor(tc); report.mutations++;
-            }
-        } catch (eCut) { return _err("Could not split the clip at the playhead: " + (eCut.message || eCut)); }
+        for (i = 0; i < tracksToCut.length; i++) {
+            var rz = _nimbusRazorAt(seq, tracksToCut[i].type, tracksToCut[i].index, at);
+            if (!rz.ok) return _err("Could not split the clip at the playhead: " + rz.error);
+            if (!rz.already) report.mutations++;
+            report.razorForm = rz.form;
+        }
         var rf = null, vt = seq.videoTracks[found.trackIndex], j;
         for (j = 0; j < vt.clips.numItems; j++) if (Math.abs(_nimbusSecs(vt.clips[j].start) - at) <= tol) rf = vt.clips[j];
         if (!rf) return _err("The split did not land on the playhead (is the track locked?)");

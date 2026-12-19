@@ -167,9 +167,10 @@ class Pure(unittest.TestCase):
         self.assertTrue(any("gap" in x for x in w))
         self.assertTrue(any("silent" in x for x in w))
 
-    def test_check_vertical_needs_vertical_sequence(self):
-        b, _ = self._check(tl_ok(), key="vertical")
-        self.assertIn("9x16", b[0])
+    def test_check_vertical_on_horizontal_sequence_warns_not_blocks(self):
+        b, w = self._check(tl_ok(), key="vertical")
+        self.assertEqual(b, [])
+        self.assertTrue(any("9x16 copy" in x for x in w), w)
         b, w = self._check(tl_ok(width=1080, height=1920), key="vertical")
         self.assertEqual((b, w), ([], []))
 
@@ -211,6 +212,9 @@ def fake(tl=None, pre=None, **kw):
                                                           "bytes": 142_000_000, "seconds": 1.0, "verified": True}))
     f.on("nimbusExportFrame", kw.get("frame") or (lambda a: {"outputPath": json.loads(a["specJson"])["outputPath"], "bytes": 90_000,
                                                               "verified": True, "format": json.loads(a["specJson"])["format"]}))
+    f.on("nimbusDeliverableSequence", kw.get("copy") or (lambda a: {"id": "S-9x16", "name": a["name"], "width": a["width"], "height": a["height"],
+                                                                      "method": "fill", "scaled": 2, "failed": [], "problems": [], "verified": True}))
+    f.on("nimbusDeliverableEpr", lambda a: {"outputPath": a["outputPath"], "rewritten": ["width", "height"], "verified": True})
     return f
 
 
@@ -262,20 +266,23 @@ class Handlers(unittest.TestCase):
             self.assertEqual(spec["presetPath"], preset_path, text)
             self.assertTrue(spec["outputPath"].endswith(ext), text)
 
-    def test_vertical_blocks_horizontal_sequence(self):
+    def test_vertical_on_horizontal_sequence_makes_a_copy_not_a_block(self):
         f = fake()
-        with self.assertRaises(SkillError) as e:
-            self.run_text("export for shorts", f)
-        self.assertIn("9x16", str(e.exception))
-        self.assertEqual(f.called("nimbusExportRun"), [])
+        msg = self.run_text("export for shorts", f)
+        self.assertIn("Edit 9x16", msg)
+        copy = f.called("nimbusDeliverableSequence")[0]
+        self.assertEqual((copy["width"], copy["height"], copy["ratio"], copy["name"]), (1080, 1920, "9:16", "Edit 9x16"))
+        spec = json.loads(f.called("nimbusExportRun")[0]["specJson"])
+        self.assertEqual(spec["sequenceID"], "S-9x16")
+        self.assertTrue(spec["presetPath"].endswith("nimbus_shorts_1080x1920.epr"))
         f = fake(tl_ok(width=1080, height=1920))
         msg = self.run_text("export for reels", f)
         self.assertIn("Vertical 9x16", msg)
         self.assertEqual(json.loads(f.called("nimbusExportRun")[0]["specJson"])["presetPath"], "/p/ms_high.epr")
 
     def test_force_overrides_blocker_and_says_so(self):
-        f = fake()
-        msg = ex.run_export(f.context(), "vertical", force=True)
+        f = fake(pre=prep(offline=[{"name": "Cam A.mov", "path": "E:/x.mov"}]))
+        msg = ex.run_export(f.context(), "youtube_1080", force=True)
         self.assertIn("forced past", msg)
         self.assertTrue(f.called("nimbusExportRun"))
 

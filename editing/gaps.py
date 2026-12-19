@@ -347,6 +347,17 @@ def _nothing_text(plan: Plan, fps: float, what: str) -> str:
     return f"No {what} to close." + _skipped_text(plan, fps)
 
 
+def _report_method(method) -> None:
+    """Tell the capability table which rung of the ripple ladder actually worked (editing/capabilities.py, P01)."""
+    if method not in ("remove_ripple", "move", "rewrite"):
+        return
+    try:
+        from . import capabilities
+        capabilities.report("ripple_remove", method, True)
+    except Exception:       # table missing or unwritable: never block an edit
+        pass
+
+
 def _apply(ctx, plan: Plan, label_text: str) -> str:
     """Run the plan in one verified call and say what happened."""
     tl = ctx.timeline()
@@ -355,8 +366,11 @@ def _apply(ctx, plan: Plan, label_text: str) -> str:
     payload = [{"t": m.kind, "k": m.track, "i": m.index, "name": m.name, "s": m.s / fps, "e": m.e / fps,
                 "ns": m.ns / fps} for m in ordered]
     with ctx.group(label_text):
+        # one Premiere undo entry per clip with trackItem.move; two (start and end) when only the rewrite rung worked
         r = ctx.change("nimbusGapsApply", {"movesJson": json.dumps(payload), "tolerance": _tolerance(fps)},
-                       undo_steps=max(1, 2 * len(ordered)), timeout=60 + len(ordered))
+                       undo_steps=lambda res: max(1, len(ordered) * (1 if (res or {}).get("method") == "move" else 2)),
+                       timeout=60 + len(ordered))
+        _report_method((r or {}).get("method"))
         if not r or not r.get("verified") or r.get("moved") != len(ordered):
             raise SkillError("Premiere did not confirm the clip moves; check the timeline (undo if it looks wrong)")
         # independent read-back: every moved clip must sit where the plan says
@@ -377,6 +391,8 @@ def _apply(ctx, plan: Plan, label_text: str) -> str:
         out += " Every track shifted together, so sync is kept."
     elif plan.drift:
         out += " " + ", ".join(sorted(plan.drift, key=_label_order)) + " did not move."
+    if (r or {}).get("method") == "rewrite":
+        out += " Only the slow start/end rewrite worked in this Premiere, so transitions next to moved clips may need a look."
     return out + _skipped_text(plan, fps)
 
 

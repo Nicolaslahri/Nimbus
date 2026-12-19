@@ -27,13 +27,49 @@ var _NIMBUS_KF_ALIASES = {
     "transform anchor point": ["transform", "anchor point"]
 };
 
-// Interpolation codes for setInterpolationTypeAtKey (Premiere's KF_Interp_Mode_*): Linear 0, Time 1, Hold 4, Bezier 5.
-var _NIMBUS_KF_MODES = { "linear": 0, "time": 1, "hold": 4, "bezier": 5, "auto_bezier": 5, "continuous_bezier": 5 };
+// Interpolation codes for setInterpolationTypeAtKey. Adobe docs: 0 Linear, 4 Hold, 5 Bezier, 6 Time; 1, 2 and 3 are obsolete
+// and must never be written. The table is read from the capability cache (_nimbusCap("interp_codes")) with these defaults.
+// Unknown mode names are an error, never a guess. "Ease" and "smooth" are not modes: they are sampled curves (nimbusKeyframesEase).
+var _NIMBUS_KF_DEFAULT_CODES = { "linear": 0, "hold": 4, "bezier": 5, "time": 6 };
+var NIMBUS_KF_EASE_KEYS = 16;   // an eased move is at most this many keys, both ends included
 
 // ------------------------------------------------------------------ helpers
 
 function _nimbusKfIsArr(x) {
     return Object.prototype.toString.call(x) === "[object Array]";
+}
+
+// A capability from the P01 table, or null when the table is not there or has no answer.
+function _nimbusKfCap(key) {
+    try {
+        if (typeof _nimbusCap === "function") {
+            var v = _nimbusCap(key);
+            return (v === undefined) ? null : v;
+        }
+    } catch (e) { /* no capability table */ }
+    return null;
+}
+
+// {linear, hold, bezier, time} -> code. Cached values win unless they are an obsolete code (1..3) or not a number.
+function _nimbusKfCodes() {
+    var out = {}, k, c = _nimbusKfCap("interp_codes");
+    for (k in _NIMBUS_KF_DEFAULT_CODES) if (_NIMBUS_KF_DEFAULT_CODES.hasOwnProperty(k)) out[k] = _NIMBUS_KF_DEFAULT_CODES[k];
+    if (typeof c === "string") { try { c = JSON.parse(c); } catch (pe) { c = null; } }
+    if (c && typeof c === "object") {
+        for (k in _NIMBUS_KF_DEFAULT_CODES) {
+            if (!_NIMBUS_KF_DEFAULT_CODES.hasOwnProperty(k) || c[k] === undefined || c[k] === null) continue;
+            var n = Number(c[k]);
+            if (!isNaN(n) && n >= 0 && !(n >= 1 && n <= 3)) out[k] = n;
+        }
+    }
+    return out;
+}
+
+// {code} for a mode name, or {error}.
+function _nimbusKfCodeFor(mode) {
+    var codes = _nimbusKfCodes(), m = _nimbusKfNorm(mode);
+    if (codes.hasOwnProperty(m)) return { code: codes[m], mode: m };
+    return { error: "Unknown interpolation \"" + mode + "\" (use linear, hold, bezier or time)" };
 }
 
 function _nimbusKfNorm(s) {
@@ -222,20 +258,207 @@ function _nimbusKfResolve(spec, baseVal, seq) {
 }
 
 // Set interpolation at one key; read it back when Premiere allows. Returns {ok, verified, error}.
+// handles: Premiere keeps its default Bezier handles; handle influence is not scriptable (UNVERIFIED on every build).
 function _nimbusKfSetInterp(param, time, mode) {
-    var code = _NIMBUS_KF_MODES.hasOwnProperty(mode) ? _NIMBUS_KF_MODES[mode] : null;
-    if (code === null) return { ok: false, error: "Unknown interpolation " + mode };
-    try { param.setInterpolationTypeAtKey(time, code, true); }
+    var cf = _nimbusKfCodeFor(mode);
+    if (cf.error) return { ok: false, error: cf.error };
+    try { param.setInterpolationTypeAtKey(time, cf.code, true); }
     catch (e) { return { ok: false, error: "Premiere refused interpolation: " + e.message }; }
-    // Smooth variants: ask for auto / continuous bezier handles where this build exposes them.
-    try {
-        if (mode === "auto_bezier" && param.setTemporalAutoBezierAtKey) param.setTemporalAutoBezierAtKey(time, true);
-        if (mode === "continuous_bezier" && param.setTemporalContinuousBezierAtKey) param.setTemporalContinuousBezierAtKey(time, true);
-    } catch (e2) { /* optional refinement */ }
     var verified = null;
-    try { if (param.getInterpolationTypeAtKey) verified = (Number(param.getInterpolationTypeAtKey(time)) === code); } catch (e3) { verified = null; }
+    try { if (param.getInterpolationTypeAtKey) verified = (Number(param.getInterpolationTypeAtKey(time)) === cf.code); } catch (e3) { verified = null; }
     return { ok: true, verified: verified };
 }
+
+// Which time base this parameter's keys are in. Keys written by Nimbus can be media time (clip in-point + offset, the
+// default) or clip time (0 = clip start); pick the one that puts every key inside the clip. "media" when it cannot tell.
+function _nimbusKfBaseFor(clip, param) {
+    var raw = _nimbusTry(function () { return param.getKeys(); }, null);
+    if (!raw || !raw.length) return "media";
+    var start = _nimbusSecs(clip.start), end = _nimbusSecs(clip.end), bases = ["media", "clip", "sequence"];
+    for (var b = 0; b < bases.length; b++) {
+        var all = true;
+        for (var i = 0; i < raw.length; i++) {
+            var t = _nimbusKfToSeq(clip, _nimbusSecs(raw[i]), bases[b]);
+            if (t < start - 0.05 || t > end + 0.05) { all = false; break; }
+        }
+        if (all) return bases[b];
+    }
+    return "media";
+}
+
+function _nimbusKfSecList(param) {
+    var raw = _nimbusTry(function () { return param.getKeys(); }, null), out = [];
+    for (var i = 0; raw && i < raw.length; i++) out.push(_nimbusSecs(raw[i]));
+    return out;
+}
+
+function _nimbusKfNear(list, s, tol) {
+    for (var i = 0; i < list.length; i++) if (Math.abs(list[i] - s) <= tol) return true;
+    return false;
+}
+
+// Remove keys that were not there before and are not wanted (turning keyframes on can leave a key of its own; a failed
+// attempt can leave keys at the wrong time).
+function _nimbusKfRemoveStray(param, before, wantedSecs, tol) {
+    var raw = _nimbusTry(function () { return param.getKeys(); }, null), n = 0;
+    for (var i = 0; raw && i < raw.length; i++) {
+        var s = _nimbusSecs(raw[i]);
+        if (_nimbusKfNear(before, s, tol) || _nimbusKfNear(wantedSecs, s, tol)) continue;
+        try { param.removeKey(raw[i]); n++; } catch (e) { /* leave it */ }
+    }
+    return n;
+}
+
+// One attempt at writing items [{t: sequence seconds, v}] in a given order and time base. order "tv_first" =
+// setTimeVarying(true), addKey, setValueAtKey (what zoom.jsx does); "add_first" = addKey first, then setTimeVarying(true),
+// re-add whatever got dropped, setValueAtKey. Returns {wanted, errs}.
+function _nimbusKfAttempt(c, param, items, base, order, fresh) {
+    var wanted = [], errs = [], i, p, ops = 0;
+    for (i = 0; i < items.length; i++) {
+        p = _nimbusKfToParam(c.clip, items[i].t, base);
+        wanted.push({ t: items[i].t, p: p, kt: _secondsToTime(p), v: items[i].v });
+    }
+    // ops counts every call that can add a Premiere undo step (it is what "undo" later steps back over)
+    try {
+        var have0 = _nimbusKfSecList(param);
+        if (order === "tv_first") {
+            if (!param.isTimeVarying()) { param.setTimeVarying(true); ops++; }
+            for (i = 0; i < wanted.length; i++) {
+                if (_nimbusKfNear(have0, wanted[i].p, 0.002)) continue;     // a key is already there: adding again can throw
+                try { param.addKey(wanted[i].kt); ops++; } catch (ae) { errs.push("add at " + wanted[i].t + ": " + ae.message); }
+            }
+        } else {
+            // a failed earlier attempt left keyframing on with no keys: switch it off so add-first starts from a plain value
+            if (fresh && param.isTimeVarying()) { try { param.setTimeVarying(false); ops++; } catch (fe) { /* carry on */ } }
+            for (i = 0; i < wanted.length; i++) {
+                if (_nimbusKfNear(have0, wanted[i].p, 0.002)) continue;
+                try { param.addKey(wanted[i].kt); ops++; } catch (ae2) { /* keyframing may need to be on first */ }
+            }
+            if (!param.isTimeVarying()) { param.setTimeVarying(true); ops++; }
+            var have = _nimbusKfSecList(param);
+            for (i = 0; i < wanted.length; i++) {
+                if (_nimbusKfNear(have, wanted[i].p, 0.002)) continue;
+                try { param.addKey(wanted[i].kt); ops++; } catch (ae3) { errs.push("add at " + wanted[i].t + ": " + ae3.message); }
+            }
+        }
+        for (i = 0; i < wanted.length; i++) {
+            if (wanted[i].v === null || wanted[i].v === undefined) continue;
+            try { param.setValueAtKey(wanted[i].kt, wanted[i].v, true); ops++; } catch (se) { errs.push("value at " + wanted[i].t + ": " + se.message); }
+        }
+    } catch (e) { errs.push(e.message); }
+    return { wanted: wanted, errs: errs, ops: ops };
+}
+
+// Compare what Premiere holds with what was asked: {missing, badValue, keys (sequence-time rows for wanted keys)}.
+function _nimbusKfCheck(c, param, wanted, base, tolSec) {
+    var keys = _nimbusKfKeys(c.clip, param, base), missing = 0, bad = 0, rows = [];
+    for (var i = 0; i < wanted.length; i++) {
+        var found = null;
+        for (var k = 0; k < keys.length; k++) if (Math.abs(keys[k].t - wanted[i].t) <= tolSec) { found = keys[k]; break; }
+        if (!found) { missing++; continue; }
+        rows.push({ wanted: wanted[i], key: found });
+        if (wanted[i].v !== null && wanted[i].v !== undefined && !_nimbusKfClose(_nimbusKfValueAt(param, found.time), wanted[i].v)) bad++;
+    }
+    return { missing: missing, badValue: bad, rows: rows };
+}
+
+// Write keys and prove they are there. Tries setTimeVarying-first then add-first (the order named by the capability
+// "time_varying_first" goes first), and the requested time base then the other one (clip-time vs media-time matters for
+// generated media: adjustment layers and titles have a one-hour in-point). Whatever works is reported:
+// {ok, order, timeBase, tried, errs, rows, interpErrs, interpVerified}. Existing keys are never removed.
+// UNVERIFIED on a real Premiere: that both orders exist as distinct behaviors; the smoke check records which one works.
+function _nimbusKfWriteKeys(c, param, items, base, interpMode, fps) {
+    var tol = Math.min(0.5 / (fps > 0 ? fps : 30), 0.02), before = _nimbusKfSecList(param), tried = [], i, b, o;
+    var orders = (_nimbusKfCap("time_varying_first") === false) ? ["add_first", "tv_first"] : ["tv_first", "add_first"];
+    var bases = [base], inPt = _nimbusSecs(c.clip.inPoint);
+    if (base !== "sequence" && Math.abs(inPt) > 1e-6) bases.push(base === "media" ? "clip" : "media");
+    var last = null, ops = 0;
+    for (b = 0; b < bases.length; b++) {
+        for (o = 0; o < orders.length; o++) {
+            var at = _nimbusKfAttempt(c, param, items, bases[b], orders[o], before.length === 0);
+            var wantedSecs = [];
+            ops += at.ops;
+            for (i = 0; i < at.wanted.length; i++) wantedSecs.push(at.wanted[i].p);
+            ops += _nimbusKfRemoveStray(param, before, wantedSecs, 0.002);
+            var chk = _nimbusKfCheck(c, param, at.wanted, bases[b], tol);
+            tried.push({ order: orders[o], timeBase: bases[b], missing: chk.missing, badValue: chk.badValue, errors: at.errs.length });
+            last = { at: at, chk: chk, order: orders[o], base: bases[b] };
+            if (chk.missing === 0 && chk.badValue === 0 && at.errs.length === 0) { b = bases.length; break; }
+            if (chk.missing > 0) {
+                // wrong place or dropped: remove what this attempt left so the next one starts from the same keys
+                ops += _nimbusKfRemoveStray(param, before, [], 0.002);
+            }
+        }
+    }
+    var ok = last.chk.missing === 0 && last.chk.badValue === 0 && last.at.errs.length === 0;
+    var interpErrs = [], interpVerified = true;
+    if (ok && interpMode) {
+        for (i = 0; i < last.chk.rows.length; i++) {
+            var r = _nimbusKfSetInterp(param, last.chk.rows[i].key.time, interpMode);
+            if (!r.ok) { interpErrs.push(r.error); continue; }
+            ops++;
+            if (r.verified === false) interpVerified = false;
+            else if (r.verified === null && interpVerified === true) interpVerified = null;
+        }
+    }
+    return { ok: ok, order: last.order, timeBase: last.base, tried: tried, errs: last.at.errs, rows: last.chk.rows,
+        missing: last.chk.missing, badValue: last.chk.badValue, interpErrs: interpErrs, interpVerified: interpVerified, ops: ops };
+}
+
+// Read-back is not proof on Premiere 26.2+ (keys can exist in the script model and not show). true only when the
+// capability probe has shown a read-back that matches the Effect Controls; null otherwise.
+function _nimbusKfProof() {
+    return _nimbusKfCap("keys_readback") === true ? true : null;
+}
+
+// Cubic ease curves, progress 0..1 -> eased progress 0..1. in = slow start (cubic in), out = slow end (cubic out),
+// in_out = slow both ends (cubic in-out, what zoom.jsx / zoom.py use), smooth = sine in-out (a softer, more even in-out than the cubic: lower peak speed).
+function _nimbusKfEase(style, x) {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    if (style === "in") return x * x * x;
+    if (style === "out") { var u = 1 - x; return 1 - u * u * u; }
+    if (style === "smooth") return 0.5 - 0.5 * Math.cos(Math.PI * x);
+    if (x < 0.5) return 4 * x * x * x;
+    var w = -2 * x + 2;
+    return 1 - (w * w * w) / 2;
+}
+
+// The keys strictly between two key times (sequence seconds), on whole frames, at most NIMBUS_KF_EASE_KEYS in the run
+// counting both ends: [{t, e}] with e = eased progress. Fewer than 2 frames apart = none.
+function _nimbusKfSamples(t0, t1, fps, style) {
+    var out = [], frames = Math.round((t1 - t0) * fps);
+    if (!(t1 > t0) || frames < 2) return out;
+    var n = Math.min(NIMBUS_KF_EASE_KEYS - 1, frames), lastT = t0;
+    for (var i = 1; i < n; i++) {
+        var ft = Math.round((t0 + (t1 - t0) * i / n) * fps) / fps;
+        if (ft <= lastT + 1e-6 || ft >= t1 - 1e-6) continue;
+        out.push({ t: ft, e: _nimbusKfEase(style, (ft - t0) / (t1 - t0)) });
+        lastT = ft;
+    }
+    return out;
+}
+
+// v0 + (v1 - v0) * e for numbers and number arrays; null when the value is not numeric.
+function _nimbusKfLerp(v0, v1, e) {
+    var i, out;
+    if (_nimbusKfIsArr(v0) || (v0 && typeof v0 === "object" && v0.length !== undefined)) {
+        if (!v1 || v1.length !== v0.length) return null;
+        out = [];
+        for (i = 0; i < v0.length; i++) {
+            var a = Number(v0[i]), b = Number(v1[i]);
+            if (isNaN(a) || isNaN(b)) return null;
+            out.push(a + (b - a) * e);
+        }
+        return out;
+    }
+    if (typeof v0 === "boolean" || typeof v1 === "boolean" || v0 === null || v1 === null) return null;
+    var x = Number(v0), y = Number(v1);
+    if (isNaN(x) || isNaN(y)) return null;
+    return x + (y - x) * e;
+}
+
+function _nimbusKfSameVal(a, b) { return _nimbusKfClose(a, b); }
 
 function _nimbusKfInRange(t, fromSec, toSec) {
     var f = (fromSec === undefined || fromSec === null || Number(fromSec) < 0) ? -1e9 : Number(fromSec);
@@ -262,7 +485,7 @@ function nimbusKeyframesInspect(trackType, trackIndex, clipIndex, prop) {
         if (want === "" || want === "all") {
             var animated = _nimbusKfAnimated(c.clip);
             for (var i = 0; i < animated.length; i++) {
-                var keys = _nimbusKfRows(c.clip, animated[i].param, base);
+                var keys = _nimbusKfRows(c.clip, animated[i].param, _nimbusKfBaseFor(c.clip, animated[i].param));
                 rows.push({ component: animated[i].compName, property: animated[i].paramName, keyCount: keys.length, keys: keys });
             }
             return _ok({ clip: String(c.clip.name), start: _nimbusSecs(c.clip.start), end: _nimbusSecs(c.clip.end), animated: rows });
@@ -272,19 +495,22 @@ function nimbusKeyframesInspect(trackType, trackIndex, clipIndex, prop) {
         var val = _nimbusTry(function () { return f.param.getValue(); }, null);
         return _ok({ clip: String(c.clip.name), start: _nimbusSecs(c.clip.start), end: _nimbusSecs(c.clip.end),
             component: f.compName, property: f.paramName, animated: !!_nimbusTry(function () { return f.param.isTimeVarying(); }, false),
-            value: val, keys: _nimbusKfRows(c.clip, f.param, base) });
+            value: val, keys: _nimbusKfRows(c.clip, f.param, _nimbusKfBaseFor(c.clip, f.param)) });
     } catch (e) { return _err("nimbusKeyframesInspect failed: " + e.message); }
 }
 
 // ------------------------------------------------------------------ set
 
 // Add keyframes. keysJson = [{time: sequence seconds, value: number | [x,y] | {mul}|{add}|{dx,dy} | null (keep current)}].
-// interp (optional): linear | hold | bezier | auto_bezier | continuous_bezier, applied to the added keys.
+// interp (optional): linear | hold | bezier | time, applied to the added keys (bezier = Premiere's default handles).
+// Writes through _nimbusKfWriteKeys: tries the capability's preferred call order, then the other, and the other time base,
+// and reports which worked (order, timeBase). readbackProof is null unless the capability table says read-back is proof.
 function nimbusKeyframesSet(trackType, trackIndex, clipIndex, prop, keysJson, interp, timeBase) {
     try {
         var c = _nimbusKfClip(trackType, trackIndex, clipIndex);
         if (c.error) return _err(c.error);
         var base = timeBase || "media", specs;
+        if (interp) { var cf = _nimbusKfCodeFor(interp); if (cf.error) return _err(cf.error); }
         try { specs = JSON.parse(String(keysJson || "[]")); } catch (pe) { return _err("Invalid keyframes: " + pe.message); }
         if (!specs.length) return _err("No keyframes given");
         if (_nimbusKfPos(_nimbusKfNorm(prop), "transform") === 0) {
@@ -295,38 +521,24 @@ function nimbusKeyframesSet(trackType, trackIndex, clipIndex, prop, keysJson, in
         var f = _nimbusKfFind(c.clip, prop, c.trackType);
         if (f.error) return _err(f.error);
         var start = _nimbusSecs(c.clip.start), end = _nimbusSecs(c.clip.end), fps = _nimbusKfFps(c.seq);
-        var baseVal = _nimbusTry(function () { return f.param.getValue(); }, null);
-        var ops = 0, i;
+        var baseVal = _nimbusTry(function () { return f.param.getValue(); }, null), i;
         for (i = 0; i < specs.length; i++) {
             var tt = Number(specs[i].time);
             if (isNaN(tt) || tt < start - 0.001 || tt > end + 0.001) return _err("Keyframe time " + specs[i].time + " s is outside the clip (" + start + " to " + end + " s)");
         }
-        if (!f.param.isTimeVarying()) { f.param.setTimeVarying(true); ops++; }
-        var wanted = [], failed = [];
+        var items = [];
         for (i = 0; i < specs.length; i++) {
-            var seqT = Math.min(Math.max(Number(specs[i].time), start), end);
-            var kt = _secondsToTime(_nimbusKfToParam(c.clip, seqT, base));
-            try { f.param.addKey(kt); ops++; } catch (ae) { failed.push("add at " + seqT + ": " + ae.message); continue; }
-            var v = _nimbusKfResolve(specs[i].value, baseVal, c.seq);
-            if (v !== null) {
-                try { f.param.setValueAtKey(kt, v, true); ops++; } catch (se) { failed.push("value at " + seqT + ": " + se.message); continue; }
-            }
-            if (interp) {
-                var r = _nimbusKfSetInterp(f.param, kt, interp);
-                if (!r.ok) failed.push(r.error); else ops++;
-            }
-            wanted.push({ t: seqT, v: v });
+            items.push({ t: Math.min(Math.max(Number(specs[i].time), start), Math.max(start, end - 1 / fps)), v: _nimbusKfResolve(specs[i].value, baseVal, c.seq) });
         }
-        // read back: every wanted key exists (within half a frame) and holds its value
-        var keys = _nimbusKfKeys(c.clip, f.param, base), verified = failed.length === 0, tol = 0.5 / fps;
-        for (i = 0; i < wanted.length; i++) {
-            var found = null;
-            for (var k = 0; k < keys.length; k++) if (Math.abs(keys[k].t - wanted[i].t) <= tol) { found = keys[k]; break; }
-            if (!found) { verified = false; continue; }
-            if (wanted[i].v !== null && !_nimbusKfClose(_nimbusKfValueAt(f.param, found.time), wanted[i].v)) verified = false;
-        }
-        return _ok({ component: f.compName, property: f.paramName, added: wanted.length, failed: failed, verified: verified,
-            ops: ops, timeBase: base, keys: _nimbusKfRows(c.clip, f.param, base) });
+        var w = _nimbusKfWriteKeys(c, f.param, items, base, interp || "", fps);
+        var failed = w.errs.concat(w.interpErrs);
+        if (w.missing > 0) failed.push(w.missing + " keyframe(s) did not appear after trying both call orders and both time bases");
+        if (w.badValue > 0) failed.push(w.badValue + " keyframe value(s) did not read back");
+        var verified = w.ok && w.interpErrs.length === 0 && w.interpVerified !== false;
+        var useBase = w.timeBase;
+        return _ok({ component: f.compName, property: f.paramName, added: w.rows.length, failed: failed, verified: verified,
+            ops: w.ops, timeBase: useBase, order: w.order, tried: w.tried,
+            interpVerified: interp ? w.interpVerified : null, readbackProof: _nimbusKfProof(), keys: _nimbusKfRows(c.clip, f.param, useBase) });
     } catch (e) { return _err("nimbusKeyframesSet failed: " + e.message); }
 }
 
@@ -347,19 +559,21 @@ function _nimbusKfEnsureTransform(c) {
 
 // ------------------------------------------------------------------ interpolation (ease / smooth / hold / linear)
 
-// mode: linear | hold | bezier | auto_bezier | continuous_bezier. prop: a property or "all" (everything animated).
+// mode: linear | hold | bezier | time (codes from the capability table; bezier = Premiere's default handles). prop: a property or "all" (everything animated).
 // side: both | in (every key except the first, where motion arrives) | out (every key except the last, where motion leaves).
 // fromSec/toSec: sequence seconds, -1 = open ended.
 function nimbusKeyframesInterp(trackType, trackIndex, clipIndex, prop, mode, side, fromSec, toSec) {
     try {
         var c = _nimbusKfClip(trackType, trackIndex, clipIndex);
         if (c.error) return _err(c.error);
+        var cf = _nimbusKfCodeFor(mode);
+        if (cf.error) return _err(cf.error);
         var l = _nimbusKfList(c.clip, prop, c.trackType);
         if (l.error) return _err(l.error);
-        var base = "media", results = [], total = 0, ops = 0, allOk = true, anyUnknown = false;
+        var results = [], total = 0, ops = 0, allOk = true, anyUnknown = false;
         for (var n = 0; n < l.list.length; n++) {
             var item = l.list[n];
-            var keys = _nimbusKfKeys(c.clip, item.param, base), sel = [], i;
+            var keys = _nimbusKfKeys(c.clip, item.param, _nimbusKfBaseFor(c.clip, item.param)), sel = [], i;
             for (i = 0; i < keys.length; i++) if (_nimbusKfInRange(keys[i].t, fromSec, toSec)) sel.push(keys[i]);
             var s = side || "both";
             if (sel.length > 1 && s === "in") sel = sel.slice(1);
@@ -377,9 +591,73 @@ function nimbusKeyframesInterp(trackType, trackIndex, clipIndex, prop, mode, sid
             results.push({ component: item.compName, property: item.paramName, keys: keys.length, applied: ok, errors: bad });
         }
         if (!results.length) return _err("Nothing is animated on this clip");
-        return _ok({ mode: mode, side: side || "both", applied: total, properties: results, ops: ops,
-            verified: allOk ? (anyUnknown ? null : true) : false });
+        return _ok({ mode: cf.mode, code: cf.code, side: side || "both", applied: total, properties: results, ops: ops,
+            verified: allOk ? (anyUnknown ? null : true) : false, readbackProof: _nimbusKfProof() });
     } catch (e) { return _err("nimbusKeyframesInterp failed: " + e.message); }
+}
+
+// ------------------------------------------------------------------ ease (sampled curves)
+
+// Ease the moves between existing keyframes by sampling the curve into linear keys, so the motion is a true ease whatever
+// Premiere does with Bezier handles (their influence is not scriptable). style: in (slow start) | out (slow end) |
+// in_out | smooth. Each pair of neighbouring keys inside [fromSec, toSec] (sequence seconds, -1 = open) becomes up to
+// NIMBUS_KF_EASE_KEYS keys on whole frames; the first and last key of every pair stay exactly where and what they were.
+// Every key of the eased run is set to linear. Easing an already eased run eases each small piece again: ease once.
+// prop: a property or "all". Non-numeric properties (checkboxes, colors) are skipped and listed.
+function nimbusKeyframesEase(trackType, trackIndex, clipIndex, prop, style, fromSec, toSec) {
+    try {
+        var st = _nimbusKfNorm(style).replace(/[ -]/g, "_");
+        if (st === "ease" || st === "easy_ease" || st === "both") st = "in_out";
+        if (st !== "in" && st !== "out" && st !== "in_out" && st !== "smooth") return _err("Unknown ease \"" + style + "\" (use in, out, in_out or smooth)");
+        var lin = _nimbusKfCodeFor("linear");
+        var c = _nimbusKfClip(trackType, trackIndex, clipIndex);
+        if (c.error) return _err(c.error);
+        var l = _nimbusKfList(c.clip, prop, c.trackType);
+        if (l.error) return _err(l.error);
+        var fps = _nimbusKfFps(c.seq), results = [], added = 0, ops = 0, allOk = true, unknownInterp = false, order = null, timeBase = null;
+        for (var n = 0; n < l.list.length; n++) {
+            var item = l.list[n], p = item.param, base = _nimbusKfBaseFor(c.clip, p);
+            var keys = _nimbusKfKeys(c.clip, p, base), i, j;
+            var row = { component: item.compName, property: item.paramName, segments: 0, added: 0, skipped: "", errors: [] };
+            var vals = [];
+            for (i = 0; i < keys.length; i++) vals.push(_nimbusKfValueAt(p, keys[i].time));
+            var items = [], runKeys = [];
+            for (i = 0; i + 1 < keys.length; i++) {
+                if (!(_nimbusKfInRange(keys[i].t, fromSec, toSec) && _nimbusKfInRange(keys[i + 1].t, fromSec, toSec))) continue;
+                var smp = _nimbusKfSamples(keys[i].t, keys[i + 1].t, fps, st), seg = 0;
+                if (_nimbusKfLerp(vals[i], vals[i + 1], 0.5) === null) { row.skipped = "values are not numbers"; continue; }
+                if (_nimbusKfSameVal(vals[i], vals[i + 1])) { row.skipped = "values do not change"; continue; }
+                runKeys.push(keys[i]); runKeys.push(keys[i + 1]);
+                for (j = 0; j < smp.length; j++) { items.push({ t: smp[j].t, v: _nimbusKfLerp(vals[i], vals[i + 1], smp[j].e) }); seg++; }
+                row.segments++;
+            }
+            if (items.length) {
+                var w = _nimbusKfWriteKeys(c, p, items, base, "linear", fps);
+                ops += w.ops;
+                if (!w.ok || w.interpErrs.length || w.interpVerified === false) allOk = false;
+                if (w.interpVerified === null) unknownInterp = true;
+                if (w.missing > 0) row.errors.push(w.missing + " sampled key(s) did not appear");
+                if (w.badValue > 0) row.errors.push(w.badValue + " sampled value(s) did not read back");
+                for (j = 0; j < w.errs.length; j++) row.errors.push(w.errs[j]);
+                for (j = 0; j < w.interpErrs.length; j++) row.errors.push(w.interpErrs[j]);
+                row.added = w.rows.length;
+                added += w.rows.length;
+                order = w.order; timeBase = w.timeBase;
+            }
+            // the keys the moves start and end on leave linear too, so no Bezier handle softens the sampled curve
+            for (i = 0; i < runKeys.length; i++) {
+                var rk = _nimbusKfKeys(c.clip, p, timeBase || base), hit = null;
+                for (j = 0; j < rk.length; j++) if (Math.abs(rk[j].t - runKeys[i].t) < 0.0005) { hit = rk[j]; break; }
+                if (hit) { var ri = _nimbusKfSetInterp(p, hit.time, "linear"); if (!ri.ok) row.errors.push(ri.error); else ops++; }
+            }
+            if (row.errors.length) allOk = false;
+            row.keys = _nimbusKfRows(c.clip, p, timeBase || base).length;
+            results.push(row);
+        }
+        if (!results.length) return _err("Nothing is animated on this clip");
+        return _ok({ style: st, added: added, properties: results, ops: ops, verified: allOk ? (unknownInterp ? null : true) : false,
+            order: order, timeBase: timeBase, readbackProof: _nimbusKfProof(), linearCode: lin.code });
+    } catch (e) { return _err("nimbusKeyframesEase failed: " + e.message); }
 }
 
 // ------------------------------------------------------------------ clear
@@ -392,9 +670,9 @@ function nimbusKeyframesClear(trackType, trackIndex, clipIndex, prop, fromSec, t
         if (c.error) return _err(c.error);
         var l = _nimbusKfList(c.clip, prop, c.trackType);
         if (l.error) return _err(l.error);
-        var base = "media", cleared = [], removedTotal = 0, ops = 0, allOk = true;
+        var cleared = [], removedTotal = 0, ops = 0, allOk = true;
         for (var n = 0; n < l.list.length; n++) {
-            var item = l.list[n], p = item.param;
+            var item = l.list[n], p = item.param, base = _nimbusKfBaseFor(c.clip, p);
             var keys = _nimbusKfKeys(c.clip, p, base), kill = [], i, keep = null;
             for (i = 0; i < keys.length; i++) if (_nimbusKfInRange(keys[i].t, fromSec, toSec)) kill.push(keys[i]);
             var full = (kill.length === keys.length);
@@ -454,28 +732,20 @@ function nimbusKeyframesRemap(trackIndex, clipIndex, pointsJson, interp, timeBas
             if (!(Number(pts[i].speed) > 0)) return _err("Speed must be above 0%");
             if (Number(pts[i].time) < start - 0.001 || Number(pts[i].time) > end + 0.001) return _err("Speed point outside the clip");
         }
-        param.setTimeVarying(true); ops++;
-        var failed = [], want = [];
-        for (i = 0; i < pts.length; i++) {
-            var seqT = Math.min(Math.max(Number(pts[i].time), start), end);
-            var kt = _secondsToTime(_nimbusKfToParam(c.clip, seqT, base));
-            try {
-                param.addKey(kt); ops++;
-                param.setValueAtKey(kt, Number(pts[i].speed), true); ops++;
-                if (interp) { var r = _nimbusKfSetInterp(param, kt, interp); if (r.ok) ops++; else failed.push(r.error); }
-                want.push({ t: seqT, v: Number(pts[i].speed) });
-            } catch (ke) { failed.push("point at " + seqT + ": " + ke.message); }
-        }
-        var keys = _nimbusKfKeys(c.clip, param, base), verified = failed.length === 0, tol = 0.5 / _nimbusKfFps(c.seq);
-        for (i = 0; i < want.length; i++) {
-            var hit = null;
-            for (var k = 0; k < keys.length; k++) if (Math.abs(keys[k].t - want[i].t) <= tol) { hit = keys[k]; break; }
-            if (!hit || !_nimbusKfClose(_nimbusKfValueAt(param, hit.time), want[i].v)) verified = false;
-        }
+        if (interp) { var cf = _nimbusKfCodeFor(interp); if (cf.error) return _err(cf.error); }
+        var items = [];
+        for (i = 0; i < pts.length; i++) items.push({ t: Math.min(Math.max(Number(pts[i].time), start), Math.max(start, end - 1 / _nimbusKfFps(c.seq))), v: Number(pts[i].speed) });
+        var w = _nimbusKfWriteKeys(c, param, items, base, interp || "", _nimbusKfFps(c.seq));
+        ops += w.ops;
+        var failed = w.errs.concat(w.interpErrs);
+        if (w.missing > 0) failed.push(w.missing + " speed key(s) did not appear");
+        if (w.badValue > 0) failed.push(w.badValue + " speed value(s) did not read back");
+        var verified = w.ok && w.interpErrs.length === 0 && w.interpVerified !== false;
+        base = w.timeBase;
         var again = _nimbusKfClip("video", trackIndex, clipIndex);
         var lenAfter = again.error ? lenBefore : _nimbusSecs(again.clip.end) - _nimbusSecs(again.clip.start);
         return _ok({ available: true, keys: _nimbusKfRows(c.clip, param, base), failed: failed, verified: verified, ops: ops,
-            lengthBefore: lenBefore, lengthAfter: lenAfter });
+            order: w.order, timeBase: base, readbackProof: _nimbusKfProof(), lengthBefore: lenBefore, lengthAfter: lenAfter });
     } catch (e) { return _err("nimbusKeyframesRemap failed: " + e.message); }
 }
 

@@ -80,15 +80,12 @@ function _nimbusTakesRazor(seq, row, time, tol, out) {
     var rows = _nimbusTakesRows(row.track), hit = false, i;
     for (i = 0; i < rows.length; i++) if (time > rows[i].start + tol && time < rows[i].end - tol) hit = true;
     if (!hit) return true;
-    try {
-        app.enableQE();
-        var qeSeq = qe.project.getActiveSequence();
-        var qt = (row.type === "audio") ? qeSeq.getAudioTrackAt(row.index) : qeSeq.getVideoTrackAt(row.index);
-        if (!qt || !qt.razor) { out.problems.push(_nimbusTakesLabel(row) + ": Premiere's razor is not available"); return false; }
-        qt.razor(_nimbusTakesTicks(seq, time));
-    } catch (e) { out.problems.push(_nimbusTakesLabel(row) + ": razor failed (" + (e.message || e) + ")"); return false; }
-    var after = _nimbusTakesRows(row.track), edge = false;
-    for (i = 0; i < after.length; i++) if (Math.abs(after[i].start - time) <= tol) edge = true;
+    var rz = _nimbusRazorAt(seq, row.type, row.index, time);
+    if (!rz.ok) { out.problems.push(_nimbusTakesLabel(row) + ": razor failed (" + rz.error + ")"); return false; }
+    if (rz.form !== "none") out.razorForm = rz.form;
+    out.undoSteps += (rz.undoSteps || 1) - 1;
+    var after = _nimbusTakesRows(row.track), edge = false, snapped = _nimbusRazorSnapSeconds(seq, time);
+    for (i = 0; i < after.length; i++) if (Math.abs(after[i].start - snapped) <= tol) edge = true;
     if (after.length !== rows.length + 1 || !edge) {
         out.problems.push(_nimbusTakesLabel(row) + ": the cut at " + time + " s could not be verified");
         return false;
@@ -171,7 +168,7 @@ function nimbusTakesApply(planJson) {
     var seq = app.project ? app.project.activeSequence : null;
     if (!seq) return _err("No active sequence: open a sequence in the timeline");
     var ranges = plan.ranges || [];
-    var out = { done: 0, total: ranges.length, removedSeconds: 0, removedClips: 0, problems: [], undoSteps: 0,
+    var out = { razorForm: null, done: 0, total: ranges.length, removedSeconds: 0, removedClips: 0, problems: [], undoSteps: 0,
                 lengthBefore: 0, lengthAfter: 0, sequence: String(seq.name || ""), verified: false };
     if (!ranges.length) { out.verified = true; return _ok(out); }
     var tol = _nimbusTakesTol(seq), tracks = _nimbusTakesTracks(seq), i, j, k;

@@ -1,0 +1,323 @@
+{
+  "name": "pr_no_media",
+  "about": "Empty project and no generated clip possible: everything that needs the scratch sequence is untested, with the reason",
+  "app": {
+    "version": "25.6.0",
+    "build": "61"
+  },
+  "fps": [
+    25,
+    1
+  ],
+  "dropFormat": -1,
+  "media": false,
+  "behaviour": {
+    "qe": true,
+    "razor_timecode": [
+      ";"
+    ],
+    "razor_ticks": true,
+    "start_write": "ok",
+    "set_value": "ok",
+    "speed": true,
+    "ripple_remove": "ok",
+    "move": "delta",
+    "time_varying_first": true,
+    "interp": {
+      "0": true,
+      "4": true,
+      "5": true,
+      "6": true
+    },
+    "import_mgt": true,
+    "caption_track": true,
+    "encoder": true,
+    "lut": true
+  },
+  "expect": {
+    "caps": {
+      "qe": null,
+      "razor_form": null,
+      "set_value": null,
+      "clip_start_write": null,
+      "speed_set": null,
+      "ripple_remove": "rewrite",
+      "encoder_batch": true,
+      "import_mgt": true,
+      "caption_track": true
+    },
+    "failed": [],
+    "untested": [
+      "qe_sequence",
+      "razor_timecode",
+      "razor_ticks",
+      "clip_start_write",
+      "set_value",
+      "speed_set",
+      "ripple_remove",
+      "move",
+      "time_varying_first",
+      "interp_0",
+      "interp_4",
+      "interp_5",
+      "interp_6",
+      "lut_recipe"
+    ]
+  },
+  "response": {
+    "skipped": false,
+    "key": "25.6.0|61",
+    "version": "25.6.0",
+    "build": "61",
+    "rows": [
+      {
+        "id": "qe_enable",
+        "label": "app.enableQE() gives a qe object",
+        "doc": "documented",
+        "ok": true,
+        "form": "enableQE=0",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "qe_sequence",
+        "label": "qe.project.getActiveSequence()",
+        "doc": "unverified",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "razor_timecode",
+        "label": "QE track.razor('HH;MM;SS;FF', true, true)",
+        "doc": "unverified",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "razor_ticks",
+        "label": "QE track.razor(ticks string)",
+        "doc": "unverified",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "clip_start_write",
+        "label": "trackItem.start = Time",
+        "doc": "unverified",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "set_value",
+        "label": "component param setValue + readback",
+        "doc": "documented",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "speed_set",
+        "label": "QE clip.setSpeed",
+        "doc": "unverified",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "ripple_remove",
+        "label": "trackItem.remove(true, true) closes the gap",
+        "doc": "documented",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "move",
+        "label": "trackItem.move(Time)",
+        "doc": "unverified",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "time_varying_first",
+        "label": "setTimeVarying(true) before addKey keeps keys",
+        "doc": "unverified",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "interp_0",
+        "label": "setInterpolationTypeAtKey code 0 (linear)",
+        "doc": "documented",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "interp_4",
+        "label": "setInterpolationTypeAtKey code 4 (hold)",
+        "doc": "documented",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "interp_5",
+        "label": "setInterpolationTypeAtKey code 5 (bezier)",
+        "doc": "documented",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "interp_6",
+        "label": "setInterpolationTypeAtKey code 6 (time)",
+        "doc": "documented",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      },
+      {
+        "id": "import_mgt",
+        "label": "sequence.importMGT exists",
+        "doc": "documented",
+        "ok": true,
+        "form": "typeof seq.importMGT = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "caption_track",
+        "label": "sequence.createCaptionTrack exists",
+        "doc": "unverified",
+        "ok": true,
+        "form": "typeof seq.createCaptionTrack = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "encoder_batch",
+        "label": "app.encoder.startBatch exists",
+        "doc": "documented",
+        "ok": true,
+        "form": "typeof app.encoder.startBatch = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "encoder_encode",
+        "label": "app.encoder.encodeSequence exists",
+        "doc": "documented",
+        "ok": true,
+        "form": "typeof app.encoder.encodeSequence = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "lut_recipe",
+        "label": "Lumetri Color 'Input LUT' property present",
+        "doc": "unverified",
+        "ok": null,
+        "form": "",
+        "error": "untested: no media in this project and a generated clip could not be made: import any clip, then recheck",
+        "ms": 0
+      }
+    ],
+    "caps": {
+      "qe": null,
+      "razor_form": null,
+      "razor_tc_sep": null,
+      "set_value": null,
+      "clip_start_write": null,
+      "speed_set": null,
+      "time_varying_first": null,
+      "import_mgt": true,
+      "caption_track": true,
+      "keys_time_base": null,
+      "ripple_remove": "rewrite",
+      "move_semantics": null,
+      "interp_codes": {
+        "linear": null,
+        "hold": null,
+        "bezier": null,
+        "time": null
+      },
+      "encoder_batch": true,
+      "lut_recipe": null,
+      "version": "25.6.0",
+      "build": "61"
+    },
+    "rungs": {
+      "qe": {
+        "native": null
+      },
+      "razor_form": {
+        "timecode": null,
+        "ticks": null,
+        "clone_trim": null
+      },
+      "set_value": {
+        "native": null
+      },
+      "clip_start_write": {
+        "native": null
+      },
+      "speed_set": {
+        "native": null
+      },
+      "time_varying_first": {
+        "native": null
+      },
+      "import_mgt": {
+        "native": true
+      },
+      "caption_track": {
+        "native": true
+      },
+      "ripple_remove": {
+        "remove_ripple": null,
+        "move": null,
+        "rewrite": null
+      },
+      "interp_codes": {
+        "linear": null,
+        "hold": null,
+        "bezier": null,
+        "time": null
+      },
+      "encoder_batch": {
+        "native": true
+      },
+      "lut_recipe": {
+        "path_index": null
+      }
+    },
+    "scratch": {
+      "media": "none",
+      "created": false,
+      "deleted": false,
+      "restored": true,
+      "error": "no media in this project and a generated clip could not be made: import any clip, then recheck"
+    },
+    "totalMs": 0
+  }
+}

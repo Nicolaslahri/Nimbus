@@ -52,15 +52,12 @@ function _nimbusFillersRazor(seq, type, index, time, tol, out) {
     var rows = _nimbusFillersRows(track), i, hit = false;
     for (i = 0; i < rows.length; i++) { if (time > rows[i].start + tol && time < rows[i].end - tol) hit = true; }
     if (!hit) return true;
-    try {
-        app.enableQE();
-        var qeSeq = qe.project.getActiveSequence();
-        var qt = (type === "audio") ? qeSeq.getAudioTrackAt(index) : qeSeq.getVideoTrackAt(index);
-        if (!qt || !qt.razor) { out.problems.push(label + ": Premiere's razor is not available"); return false; }
-        qt.razor(_nimbusFillersTicks(seq, time));
-    } catch (e) { out.problems.push(label + ": razor failed (" + (e.message || e) + ")"); return false; }
-    var after = _nimbusFillersRows(track), edge = false;
-    for (i = 0; i < after.length; i++) { if (Math.abs(after[i].start - time) <= tol) edge = true; }
+    var rz = _nimbusRazorAt(seq, type, index, time);
+    if (!rz.ok) { out.problems.push(label + ": razor failed (" + rz.error + ")"); return false; }
+    if (rz.form !== "none") out.razorForm = rz.form;
+    out.undoSteps += (rz.undoSteps || 1) - 1;
+    var after = _nimbusFillersRows(track), edge = false, snapped = _nimbusRazorSnapSeconds(seq, time);
+    for (i = 0; i < after.length; i++) { if (Math.abs(after[i].start - snapped) <= tol) edge = true; }
     if (after.length !== rows.length + 1 || !edge) {
         out.problems.push(label + ": the cut at " + time + " s could not be verified");
         return false;
@@ -128,6 +125,22 @@ function _nimbusFillersDelta(ranges, start, tol) {
 // Move every clip after the first range left, once each, left to right; each move is read back.
 function _nimbusFillersShift(seq, type, index, ranges, tol, out) {
     var label = _nimbusFillersLabel(type, index);
+    // Native ripple first (02_ripple.jsx, P04), right to left so earlier ranges keep their times. If one range
+    // fails, the ranges to its right are already closed; the rewrite below handles only the rest.
+    if (typeof _nimbusRippleClose === "function") {
+        var k, natMoved = 0;
+        for (k = ranges.length - 1; k >= 0; k--) {
+            var rc = null;
+            try { rc = _nimbusRippleClose(seq, type, index, ranges[k].start, ranges[k].end); } catch (eRc) { rc = null; }
+            if (!rc || !rc.ok) break;
+            natMoved += Number(rc.moved) || 0;
+            out.undoSteps += Number(rc.moved) || 1;
+            out.rippleMethod = rc.method;
+        }
+        out.movedClips += natMoved;
+        if (k < 0) return true;
+        ranges = ranges.slice(0, k + 1);
+    }
     var rows = _nimbusFillersRows(_nimbusFillersTrack(seq, type, index));
     var moved = 0;
     for (var i = 0; i < rows.length; i++) {
@@ -195,7 +208,7 @@ function nimbusFillersApply(planJson) {
     var seq = app.project ? app.project.activeSequence : null;
     if (!seq) return _err("No active sequence: open a sequence in the timeline");
     var ranges = plan.ranges || [], tracks = plan.tracks || [], fadeFrames = Number(plan.fadeFrames) || 0;
-    var out = { problems: [], undoSteps: 0, removedClips: 0, movedClips: 0, removedSeconds: 0, verified: false,
+    var out = { problems: [], undoSteps: 0, removedClips: 0, movedClips: 0, removedSeconds: 0, verified: false, razorForm: null, rippleMethod: null,
                 fades: { applied: 0, skipped: 0, failed: 0, tracks: [], note: "" } };
     var tol = _nimbusFillersTol(seq), i, t, tk;
     if (!ranges.length) { out.problems.push("nothing to cut"); return _ok(out); }

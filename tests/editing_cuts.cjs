@@ -39,7 +39,7 @@ function world(video, audio) {
     const qeSeq = { getVideoTrackAt: i => ({ razor: razor(video[i]) }), getAudioTrackAt: i => ({ razor: razor(audio[i]) }) }
     const ctx = { Time, app: { project: { activeSequence: seq }, enableQE() {} }, qe: { project: { getActiveSequence: () => qeSeq } } }
     vm.runInNewContext(host(), ctx)
-    return { seq, run: plan => JSON.parse(ctx.mcpDispatch('nimbusCutsApply', JSON.stringify({ planJson: JSON.stringify(plan) }))) }
+    return { seq, ctx, run: plan => JSON.parse(ctx.mcpDispatch('nimbusCutsApply', JSON.stringify({ planJson: JSON.stringify(plan) }))) }
 }
 const spans = tr => tr.clips.map(c => [c.name, +c._st.s.toFixed(3), +c._st.e.toFixed(3)])
 
@@ -124,4 +124,25 @@ const spans = tr => tr.clips.map(c => [c.name, +c._st.s.toFixed(3), +c._st.e.toF
     const r = JSON.parse(ctx.mcpDispatch('nimbusCutsApply', JSON.stringify({ planJson: '{}' })))
     assert.equal(r.success, false)
 }
+// 8. the native ripple hook (P04) is tried first; when it fails or is missing the rewrite closes the hole
+for (const mode of ['native', 'fails', 'missing']) {
+    const v1 = makeTrack('V1', [['A', 0, 5], ['B', 5, 9], ['C', 9, 12]])
+    const w = world([v1], [])
+    const calls = []
+    if (mode === 'native') w.ctx._nimbusRippleClose = (seq, type, index, s, e) => {
+        calls.push([type, index, s, e])
+        v1.clips.filter(c => c._st.s >= e - 1e-6).forEach(c => { c._st.s -= e - s; c._st.e -= e - s })
+        return { ok: true, method: 'remove_ripple', moved: 2, error: '' }
+    }
+    else if (mode === 'fails') w.ctx._nimbusRippleClose = () => ({ ok: false, method: '', moved: 0, error: 'nope' })
+    else w.ctx._nimbusRippleClose = undefined
+    const r = w.run({ razors: [{ type: 'video', index: 0, time: 3 }, { type: 'video', index: 0, time: 7 }],
+        removes: [{ type: 'video', index: 0, start: 3, end: 7 }], shifts: [{ type: 'video', index: 0, start: 3, end: 7 }] })
+    assert.equal(r.data.verified, true, mode + JSON.stringify(r.data))
+    assert.deepEqual(spans(v1), [['A', 0, 3], ['B', 3, 5], ['C', 5, 8]], mode)
+    assert.equal(r.data.razorForm, 'ticks')
+    if (mode === 'native') { assert.deepEqual(calls, [['video', 0, 3, 7]]); assert.equal(r.data.rippleMethod, 'remove_ripple') }
+    else assert.equal(r.data.rippleMethod, null)
+}
+
 console.log('Passed: cuts host (razor, remove, ripple shift, locks, verification)')

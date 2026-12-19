@@ -86,5 +86,8 @@ class FakePremiere:
     def called(self, fn: str) -> list[dict]:
         return [a for f, a in self.calls if f == fn]
 
+    safety = False      # True: ctx.group takes snapshots and fingerprints like the real thing (round-trip-counting tests leave it off)
+
     def context(self, **kw) -> Context:
+        kw.setdefault("safety", self.safety)
         return Context(call=self, **kw)
