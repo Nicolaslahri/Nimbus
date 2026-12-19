@@ -231,3 +231,4 @@ Each line gives the branch and its latest commit.
 - `agents/onboarding`: e38c1f0 Add guided onboarding: first-run wizard, detection, first wins, Windows setup
 - `agents/phone`: 6335012 Add Nimbus on your phone: installable PWA, secure gateway and PC pairing
 - `agents/talkback`: fa146b1 Add optional Talkback: spoken replies with streaming TTS
+- `agents/winfix`: 0c792d7 Windows port: fix the four failures from the real Windows 11 test run (fixes from the real Windows laptop run)
