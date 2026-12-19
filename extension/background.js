@@ -88,6 +88,10 @@ async function handle(req) {
     case "media": return await inPage(tab.id, pageMedia, [req.action || "toggle"]);
     case "video": return await inPage(tab.id, pageVideo, [req.action || "", req.value === undefined ? null : req.value]);
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
+    case "console_errors": {   // the page's recent errors, kept by console_capture.js (only pages opened after the extension loaded)
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: () => (window.__nimbusErrors || []).slice(-12) });
+      return { url: tab.url, errors: (r && r.result) || [] };
+    }
     case "wait_load": await waitLoaded(tab.id, req.ms || 8000); return {};
     default: throw new Error("unknown op " + req.op);
   }

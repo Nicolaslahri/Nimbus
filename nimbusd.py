@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import errhelp  # noqa: E402  (explain the error on screen, run the tests, watch a build)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -804,6 +805,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
+    eh = errhelp.match(text)
+    if eh:
+        return eh
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -2484,7 +2488,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
-         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
+         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "errhelp": "bug_report"}
 
 
 class Task:
@@ -2596,6 +2600,8 @@ class Task:
             return f"Spotify: {a.get('query', '')}"
         if do == "quick":
             return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
+        if do == "errhelp":
+            return errhelp.LABELS.get(a.get("what"), "Explain the error")
         if do == "premiere":
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
@@ -2655,6 +2661,14 @@ class Task:
         except (KeyError, ValueError, TypeError):
             return None
         return None
+
+    def errhelp_ask(self, prompt: str) -> str:
+        """A text-only answer for errhelp (the quick-answer brain, no screenshot)."""
+        brain = self.d.take_answerer(self.d.model)
+        try:
+            return str(brain.ask([{"type": "text", "text": json.dumps({"question": prompt}, ensure_ascii=False)}]).get("answer") or "")
+        finally:
+            brain.close()
 
     # ---- doing
     def act(self, a: dict, windows: list[dict]) -> str:
@@ -2813,6 +2827,11 @@ class Task:
             return said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
+        if do == "errhelp":
+            w = media_window()
+            return errhelp.run(a, errhelp.Context(emit=emit, confirm=self.confirm, ask=self.errhelp_ask, window=w, dry=self.dry,
+                                                  bridge_call=self.d.bridge.call if self.d.bridge.up else None,
+                                                  notify=quick.notify))
         if do == "quick":
             try:
                 return quick.run(a["args"], emit)
@@ -3444,7 +3463,7 @@ class Task:
             say, actions = fp
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "errhelp"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())

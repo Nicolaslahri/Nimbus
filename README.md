@@ -259,6 +259,22 @@ The panel listens on 127.0.0.1 only, refuses browser pages, and needs a random t
 
 The panel and its Premiere scripting library come from [AdobePremiereProMCP](https://github.com/ayushozha/AdobePremiereProMCP) by Ayush Ojha (MIT); see `integrations/premiere/NOTICE`.
 
+## Errors and tests
+
+Say these with a terminal, editor or browser in front. No AI round trip for the common cases.
+
+| Say | Does |
+|---|---|
+| "why did that fail", "what's this error" | Reads the visible error (terminal scrollback from tmux, kitty or WezTerm, then accessibility text, then OCR with `tesseract`; in a browser, the page's console errors through the extension), finds the repo, and answers in a card with a fix command. Known causes (missing Python or Node packages, a busy port, a script that isn't executable) are answered on your PC; anything else goes to your selected model, with keys and tokens removed first. |
+| "fix it" | Runs the card's fix in the repo **after you confirm**. Commands that need admin rights, delete files or publish things are never run. With no safe command it offers to open Claude Code in the repo with the error ("have Claude fix it" does that directly). |
+| "run the tests", "run the build" | Detects npm/pnpm/yarn, pytest or unittest, cargo, go or make, runs it in the background and speaks the result. "Run the tests in nimbus" picks another project. |
+| "rerun failed" | Reruns only the tests that failed last time (everything again where the runner cannot filter). |
+| "tell me when this build finishes", "tell me when cargo finishes" | Watches the terminal's foreground job, or the named program, until it exits. |
+
+If no text can be read, Nimbus falls back to the model looking at a screenshot. Install `tesseract` for OCR on Linux.
+Run logs are kept in `~/.local/state/nimbus/errhelp/` (readable by you only) and the last ones are pruned. Reload the browser
+extension once after updating so it starts recording console errors; it only keeps them in the page until you ask.
+
 ## Spotify
 
 "play bohemian rhapsody by queen" plays it in the Spotify app directly. For reliable lookups add a free Spotify
@@ -273,6 +289,7 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
+- `errhelp.py`: explain the error on screen, run the tests, watch a build
 - `desktop.py`: screen capture and input
 - `shell/`: the bar (Quickshell)
 - `voice/listen.py`: always-on listening and push to talk
