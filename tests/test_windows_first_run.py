@@ -549,6 +549,8 @@ class InstallScripts(unittest.TestCase):
             self.assertNotIn(phrase, ps, phrase)
         # the one place cmd.exe may still appear is behind the opt-in switch
         for m in re.finditer(r"cmd\.exe", ps):
+            if "rmdir" in ps[m.start():ps.index("\n", m.start())]:
+                continue   # -Uninstall: the detached command that deletes the folder this script runs from
             before = ps[:m.start()]
             self.assertIn("$OpenClaudeSignin", before[before.rindex("if ("):], "cmd.exe outside the opt-in switch")
 

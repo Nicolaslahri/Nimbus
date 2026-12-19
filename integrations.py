@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 
 import memory
+import win_store
 
 UA = {"User-Agent": "Nimbus desktop assistant"}
 _cache: dict = {}
@@ -184,9 +185,12 @@ def day_bounds(day: str) -> tuple[dt.datetime, dt.datetime, str]:
     return today, today + dt.timedelta(days=1), "Today"
 
 
+_tf = win_store.tf  # not quick.tf: quick imports this module
+
+
 def _when(e: dict, with_day: bool = False) -> str:
-    day = e["start"].strftime("%a %-d · ") if with_day else ""
-    return day + ("All day" if e["all_day"] else e["start"].strftime("%-I:%M %p").replace(":00 ", " "))
+    day = e["start"].strftime(_tf("%a %-d · ")) if with_day else ""
+    return day + ("All day" if e["all_day"] else e["start"].strftime(_tf("%-I:%M %p")).replace(":00 ", " "))
 
 
 def agenda(day: str = "today") -> dict:
@@ -231,10 +235,16 @@ def add_event_url(title: str, start: dt.datetime | None, all_day: bool = False, 
 
 # ================================================================ mail (IMAP)
 
+def _read_secret(path: str) -> str:
+    """The first line of a password file; utf-8-sig so a Notepad-saved BOM is not part of the password."""
+    with open(os.path.expanduser(path), encoding="utf-8-sig") as f:
+        return f.read().strip()
+
+
 def _mail_cfg() -> dict:
     try:
-        cfg = json.load(open(os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
-                                          "nimbus", "config.json")))
+        with open(os.path.join(os.path.dirname(memory.PATH), "config.json"), encoding="utf-8-sig") as f:  # %APPDATA%\\nimbus on Windows
+            cfg = json.load(f)
     except (OSError, ValueError):
         cfg = {}
     m = cfg.get("mail") or {}
@@ -247,7 +257,7 @@ def _mail_cfg() -> dict:
                              "zohomail.in": "imap.zoho.in"}.get(m["user"].split("@")[-1].lower(), "")
     if not host:
         raise NotSetUp("mail")
-    return {"host": host, "user": m["user"], "password": open(os.path.expanduser(m["password_file"])).read().strip()}
+    return {"host": host, "user": m["user"], "password": _read_secret(m["password_file"])}
 
 
 def _dec(s: str) -> str:
@@ -300,6 +310,6 @@ SETUP = {
     "calendar": ("Paste your calendar's secret iCal address", "Google Calendar: Settings, click your calendar, "
                  "\"Secret address in iCal format\". Outlook and Zoho have the same. Type or paste it here."),
     "mail": ("Mail needs a one-time setup", "Make an app password at your mail provider, save it in a file, and add "
-             "\"mail\": {\"user\": \"you@gmail.com\", \"password_file\": \"~/.config/nimbus/mail-password\"} "
-             "to ~/.config/nimbus/config.json"),
+             "\"mail\": {\"user\": \"you@gmail.com\", \"password_file\": \"<config folder>/mail-password\"} "
+             "to config.json in the Nimbus config folder (~/.config/nimbus, or %APPDATA%\\nimbus on Windows)"),
 }

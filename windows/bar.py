@@ -26,7 +26,16 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 WIN = sys.platform == "win32"
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import win_bar_support as support  # noqa: E402  (Qt-free helpers: autostart, single instance, drawing bookkeeping)
 ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+import win_dpi  # noqa: E402  (pure DPI/monitor arithmetic shared with desktop.py)
+
+if WIN:
+    # Per-monitor v2 is Qt 6's default; stating it keeps the overlay maths right even if that default moves.
+    os.environ.setdefault("QT_QPA_PLATFORM", "windows:dpiawareness=2")
+    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
 DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
 FIRST_RUN = DATA / "first-run.json"      # written by install.ps1 (and read here); see read_first_run()
@@ -46,6 +55,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--no-voice", action="store_true")
     ap.add_argument("--first-run", action="store_true")
     ap.add_argument("--setup", action="store_true")
+    ap.add_argument("--relaunched", action="store_true")   # an update started this bar: wait for the old one to let go
     ap.add_argument("--settings", nargs="?", const="setup", default=None)
     ns, rest = ap.parse_known_args(argv)
     ns.rest = rest
@@ -85,6 +95,36 @@ def wizard_wanted(args: argparse.Namespace, first_run: dict | None) -> bool:
     return bool(args.first_run or args.setup or (first_run and not first_run.get("consumed")))
 
 
+_u32 = None
+
+
+def user32():
+    """user32 with the argument and return types of every call this bar makes. Without them ctypes passes a handle as a
+    32-bit int, which is only right while handles happen to be small."""
+    global _u32
+    if _u32 is None:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetAsyncKeyState.argtypes = (ctypes.c_int,)
+        u.GetAsyncKeyState.restype = ctypes.c_short
+        u.RegisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT)
+        u.RegisterHotKey.restype = wintypes.BOOL
+        u.SetWindowDisplayAffinity.argtypes = (wintypes.HWND, wintypes.DWORD)
+        u.SetWindowDisplayAffinity.restype = wintypes.BOOL
+        u.SetForegroundWindow.argtypes = (wintypes.HWND,)
+        u.SetForegroundWindow.restype = wintypes.BOOL
+        u.GetMonitorInfoW.argtypes = (wintypes.HMONITOR, ctypes.c_void_p)
+        u.GetMonitorInfoW.restype = wintypes.BOOL
+        u.EnumDisplayMonitors.argtypes = (wintypes.HDC, ctypes.POINTER(wintypes.RECT), ctypes.c_void_p, wintypes.LPARAM)
+        u.EnumDisplayMonitors.restype = wintypes.BOOL
+        _u32 = u
+    return _u32
+
+
+_user32_module = user32   # register_hotkeys() has a parameter of the same name
+
+
 def find_python() -> str:
     """The venv python.exe the installer made; else the interpreter we run in (pythonw has no console streams)."""
     for v in (os.environ.get("NIMBUS_VENV", ""), str(DATA / "venv")):
@@ -110,15 +150,22 @@ class Child:
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
-        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+        # NIMBUS_BAR_PID: the venv python.exe is a launcher, so the daemon's parent is not the bar; this lets the daemon
+        # tell the bar's window from the user's (list / focus / close / screenshots must skip it).
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
+               "NIMBUS_BAR_PID": str(os.getpid())}
         quick = 0
         DATA.mkdir(parents=True, exist_ok=True)
         self.errlog = DATA / f"{self.name}-errors.log"   # tracebacks and warnings: what a debug report needs
         while not self.stopping:
             t0 = time.time()
+            err = None
             try:
-                if self.errlog.exists() and self.errlog.stat().st_size > 1_000_000:
-                    os.replace(self.errlog, self.errlog.with_suffix(".log.1"))
+                try:
+                    if self.errlog.exists() and self.errlog.stat().st_size > 1_000_000:
+                        os.replace(self.errlog, self.errlog.with_suffix(".log.1"))
+                except OSError:  # Windows refuses to replace a file another process still holds: keep appending
+                    pass
                 err = open(self.errlog, "ab")
                 self.proc = subprocess.Popen(
                     self.argv, cwd=str(ROOT), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -130,6 +177,9 @@ class Child:
                         self.on_line(line)
             except OSError as e:
                 self.on_line(json.dumps({"error": f"{self.name}: {e}"}))
+            finally:
+                if err:  # the child has its own handle; ours would block log rotation on Windows
+                    err.close()
             if self.stopping:
                 return
             if self.on_exit:
@@ -192,16 +242,22 @@ class Bridge(QObject):
         self.hotkey_failures: list[dict] = []   # kept for the whole session, so the wizard can show them whenever it opens
         self.user32 = None
         self.settings_path = DATA / "settings.json"
+        self.draws = support.DrawTracker()
         self.nimbusd = Child("nimbusd", [find_python(), str(ROOT / "nimbusd.py")], self._client_line, self._client_died,
                              quit_msg='{"cmd":"quit"}')
         self.voice_proc = Child("voice", [find_python(), str(ROOT / "voice" / "listen.py")], self.voice.emit,
-                                retries=3) if voice_on else None
+                                self._voice_died, retries=3) if voice_on else None
 
     # lines arrive on reader threads; emitting a Signal from there is queued to the GUI thread by Qt
     def _client_line(self, line: str) -> None:
         if '"ev": "updated"' in line or '"ev":"updated"' in line:
             self.updated = True
+        self.draws.on_line(line)
         self.client.emit(line)
+
+    def _voice_died(self) -> None:
+        # Like the Linux bar: the speech side is gone until it restarts, so nothing is listening any more.
+        self.voice.emit(json.dumps({"ready": False, "listening": False, "speaking": False}))
 
     def _client_died(self) -> None:
         if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
@@ -364,13 +420,19 @@ class Bridge(QObject):
         def step():
             p = QCursor.pos()
             v.setPosition(origin.x() + p.x() - start.x(), origin.y() + p.y() - start.y())
-            if not (ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000):  # left button released
+            if not (user32().GetAsyncKeyState(0x01) & 0x8000):  # left button released
                 timer.stop()
                 timer.deleteLater()
                 place(v, (v.x(), v.y()))  # pulled back if the bar was dropped off every screen
                 save_position(v)
         timer.timeout.connect(step)
         timer.start()
+
+    @Slot(str, bool)
+    def drawingGone(self, did: str, clicked: bool) -> None:
+        """The overlay removed a drawing. A click on the last one tells the daemon, like the Linux bar does."""
+        if self.draws.gone(did, clicked):
+            self.nimbusd.write(json.dumps({"cmd": "draw_cleared"}))
 
     @Slot()
     def resetPosition(self) -> None:
@@ -542,27 +604,63 @@ def fix_command(cmd: str) -> dict | None:
     return None
 
 
+def _write_if_changed(dst: Path, data: bytes) -> None:
+    """Write dst only when its bytes differ (see _copy_if_changed)."""
+    try:
+        if dst.stat().st_size == len(data) and dst.read_bytes() == data:
+            return
+    except OSError:
+        pass
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(data)
+
+
+def _copy_if_changed(src: Path, dst: Path) -> None:
+    """Write dst only when its bytes differ. Qt keeps a compiled copy of every QML file and trusts it while the file's
+    modified time is unchanged; rewriting identical files on each start made it compile all of them again each time."""
+    data = src.read_bytes()
+    try:
+        if dst.stat().st_size == len(data) and dst.read_bytes() == data:
+            return
+    except OSError:
+        pass
+    dst.write_bytes(data)
+
+
 def build_qml(dest: Path) -> Path:
     """Place the Windows host and the shared Qt Quick files in one component directory."""
     dest.mkdir(parents=True, exist_ok=True)
     import shutil
     # The arc animations (shell/arc) are imported as "arc" by the shared files and as "../shell/arc" by bar.qml.
     # Copy the folder beside the others so both resolve, and point bar.qml at the copy.
-    shutil.copytree(ROOT / "shell" / "arc", dest / "arc", dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("__pycache__"))
-    bar = (HERE / "bar.qml").read_text(encoding="utf-8")
-    (dest / "bar.qml").write_text(bar.replace('import "../shell/arc"', 'import "arc"'), encoding="utf-8")
+    arc_src = ROOT / "shell" / "arc"
+    for src in sorted(arc_src.rglob("*")):
+        if src.is_file() and "__pycache__" not in src.parts:
+            out = dest / "arc" / src.relative_to(arc_src)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            _copy_if_changed(src, out)
+    bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"')
+    _write_if_changed(dest / "bar.qml", bar.encode("utf-8"))
     # Every top-level shell file except the Linux host itself: the cards, the panel, the buttons.
     for f in sorted((ROOT / "shell").glob("*.qml")):
         if f.name != "shell.qml":
-            (dest / f.name).write_bytes(f.read_bytes())
-    # the shared UI surfaces and tokens (Theme, Type, BarShell, OnboardingWizard/**, SettingsWindow/** ...) live in ./ui
-    ui = dest / "ui"
-    if ui.exists():
-        shutil.rmtree(ui)
-    shutil.copytree(ROOT / "shell" / "ui", ui, ignore=shutil.ignore_patterns("__pycache__"))
+            _copy_if_changed(f, dest / f.name)
+    # the shared UI surfaces and tokens (Theme, Type, BarShell, OnboardingWizard/**, SettingsWindow/** ...) live in ./ui.
+    # Copied file by file and only when the bytes differ, so Qt's compiled-QML cache stays valid between starts.
+    ui, ui_src = dest / "ui", ROOT / "shell" / "ui"
+    keep = set()
+    for src in sorted(ui_src.rglob("*")):
+        if src.is_file() and "__pycache__" not in src.parts:
+            rel = src.relative_to(ui_src)
+            keep.add(rel)
+            (ui / rel).parent.mkdir(parents=True, exist_ok=True)
+            _copy_if_changed(src, ui / rel)
     for name, text in WRAPPERS.items():
-        (ui / name).write_text(text, encoding="utf-8")
+        keep.add(Path(name))
+        _write_if_changed(ui / name, text.encode("utf-8"))
+    for old in sorted(ui.rglob("*"), reverse=True) if ui.exists() else []:   # files that left shell/ui must not linger
+        if old.is_file() and old.relative_to(ui) not in keep:
+            old.unlink(missing_ok=True)
     return dest / "bar.qml"
 
 
@@ -663,8 +761,7 @@ def register_hotkeys(hotkeys: dict | None = None, user32=None) -> list[dict]:
     """Register the toggle (id 1) and talk (id 2) shortcuts. Returns one `hotkey_result` per shortcut that another
     program already owns (each with a free alternative when one is found); an empty list means both are bound."""
     if user32 is None:
-        import ctypes
-        user32 = ctypes.windll.user32
+        user32 = _user32_module()
     hk = hotkeys or load_hotkeys()
     failed = []
     for hid, name in ((1, "toggle"), (2, "talk")):
@@ -699,13 +796,20 @@ def rebind_hotkey(user32, name: str, combo: str, current: dict) -> dict:
     return hotkey_result(combo, False, alternative=alt)
 
 
-def exclude_from_capture(view: QQuickView) -> None:
-    """Keep the bar out of screenshots (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+): the model must not see its own bar."""
-    import ctypes
-    try:
-        ctypes.windll.user32.SetWindowDisplayAffinity(int(view.winId()), 0x11)
-    except OSError:
-        pass
+def exclude_from_capture(view: QQuickView) -> bool:
+    """Keep the bar out of screenshots (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+): the model must not see its own bar.
+    Before 2004 that flag is refused, so fall back to WDA_MONITOR (the bar shows as a black box in a capture rather
+    than as a second copy of itself). Says on stderr when neither worked; returns whether one did."""
+    hwnd = int(view.winId())
+    u = user32()
+    for flag in (0x11, 0x01):  # WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR
+        try:
+            if u.SetWindowDisplayAffinity(hwnd, flag):
+                return True
+        except OSError:
+            break
+    print("nimbus bar: could not hide the bar from screenshots", file=sys.stderr)
+    return False
 
 
 # ---------------------------------------------------------------- overlay: the pointer and drawings
@@ -724,11 +828,11 @@ def _monitor_rects() -> dict:
     def cb(hmon, _hdc, _rc, _lp):
         mi = MONITORINFOEXW()
         mi.cbSize = ctypes.sizeof(MONITORINFOEXW)
-        if ctypes.windll.user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+        if user32().GetMonitorInfoW(hmon, ctypes.byref(mi)):
             r = mi.rcMonitor
             out[mi.szDevice] = (r.left, r.top, r.right, r.bottom)
         return 1
-    ctypes.windll.user32.EnumDisplayMonitors(None, None, proc(cb), 0)
+    user32().EnumDisplayMonitors(None, None, proc(cb), 0)
     return out
 
 
@@ -740,7 +844,7 @@ class OverlayScreen(QObject):
         super().__init__()
         self.screen = screen
         self.rect = rect  # physical (l, t, r, b)
-        self._dpr = screen.devicePixelRatio() or 1.0
+        self._dpr = win_dpi.screen_dpr(rect, self._geo(), screen.devicePixelRatio() or 1.0)
         self.view = QQuickView()
         self.view.setFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
                            | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
@@ -749,38 +853,108 @@ class OverlayScreen(QObject):
         self.view.setScreen(screen)
         self.view.setGeometry(screen.geometry())
         self._shown_once = False
+        self._hit_cls = None
+        self._hits: list = []  # pooled HitWindows (windows/overlay_hits.py): clicking a drawing dismisses it
 
-    dpr = Property(float, lambda self: self._dpr, constant=True)
+    def _geo(self) -> tuple:
+        g = self.screen.geometry()
+        return g.x(), g.y(), g.width(), g.height()
+
+    def refresh(self, rect) -> None:
+        """The monitor changed (resolution, scaling, moved): take its new physical rect and scale."""
+        self.rect = rect
+        self._dpr = win_dpi.screen_dpr(rect, self._geo(), self.screen.devicePixelRatio() or 1.0)
+        self.dprChanged.emit()
+
+    dprChanged = Signal()
+    dpr = Property(float, lambda self: self._dpr, notify=dprChanged)
 
     @Slot(float, float, result="QVariantMap")
     def local(self, x: float, y: float) -> dict:
-        l, t, r, b = self.rect
-        return {"x": (x - l) / self._dpr, "y": (y - t) / self._dpr, "on": l <= x < r and t <= y < b}
+        return win_dpi.to_local(x, y, self.rect, self._dpr)
+
+    dismissed = Signal(str)  # the user clicked drawing <id> away
+
+    @Slot("QVariantList")
+    def setHits(self, rects) -> None:
+        """QML says where each drawing can be clicked (window coordinates); lay one small hit window over each."""
+        from overlay_hits import make_hit_window_class, plan_hits
+        if self._hit_cls is None:
+            self._hit_cls = make_hit_window_class()
+        g = self.screen.geometry()
+        plan = plan_hits(rects, g.width(), g.height())
+        while len(self._hits) < len(plan):
+            self._hits.append(self._hit_cls(self.dismissed.emit))
+        for i, w in enumerate(self._hits):
+            if i >= len(plan):
+                w.did = ""
+                w.hide()
+                continue
+            did, x, y, ww, hh = plan[i]
+            w.did = did
+            w.setScreen(self.screen)
+            w.setGeometry(g.x() + x, g.y() + y, ww, hh)
+            if not w.isVisible():
+                w.show()
+                if WIN and not getattr(w, "_excluded", False):
+                    exclude_from_capture(w)
+                    w._excluded = True
+            else:
+                w.update()
 
     @Slot(bool)
     def setActive(self, on: bool) -> None:
+        if not on:
+            self.setHits([])
         if on:
-            self.view.setGeometry(self.screen.geometry())
+            try:
+                if WIN:  # scaling can change while Nimbus runs: re-read this monitor before drawing on it
+                    r = win_dpi.match_screen_rect(self.screen.name(), self._geo(),
+                                                  self.screen.devicePixelRatio() or 1.0, _monitor_rects())
+                    if r != self.rect:
+                        self.refresh(r)
+                self.view.setGeometry(self.screen.geometry())
+            except RuntimeError:  # the QScreen was unplugged; Overlay.build() replaces this one shortly
+                return
             self.view.show()
             if not self._shown_once and WIN:
                 exclude_from_capture(self.view)  # the model must not mistake the pointer for part of the page
             self._shown_once = True
         else:
             self.view.hide()
+            self.setHits([])
 
 
 class Overlay:
     def __init__(self, app, bridge) -> None:
-        rects = _monitor_rects() if WIN else {}
+        self.app, self.bridge = app, bridge
+        self.screens: list[OverlayScreen] = []
+        self.build()
+        # Docking, unplugging or a resolution change adds or removes screens: one overlay window per current monitor.
+        app.screenAdded.connect(lambda *_: QTimer.singleShot(500, self.build))
+        app.screenRemoved.connect(lambda *_: QTimer.singleShot(500, self.build))
+
+    def build(self) -> None:
+        for o in self.screens:
+            o.view.hide()
+            o.view.deleteLater()
+            o.deleteLater()
         self.screens = []
+        for d in getattr(self, "draw_screens", []):
+            try:
+                d.view.hide()
+                d.view.deleteLater()
+                d.deleteLater()
+            except Exception:  # noqa: BLE001
+                pass
         self.draw_screens = []
-        for sc in app.screens():
+        rects = _monitor_rects() if WIN else {}
+        for sc in self.app.screens():
             g, dpr = sc.geometry(), sc.devicePixelRatio() or 1.0
-            rect = rects.get(sc.name()) or (round(g.x() * dpr), round(g.y() * dpr),
-                                            round((g.x() + g.width()) * dpr), round((g.y() + g.height()) * dpr))
+            rect = win_dpi.match_screen_rect(sc.name(), (g.x(), g.y(), g.width(), g.height()), dpr, rects)
             o = OverlayScreen(sc, rect)
             ctx = o.view.rootContext()
-            ctx.setContextProperty("bridge", bridge)
+            ctx.setContextProperty("bridge", self.bridge)
             ctx.setContextProperty("ov", o)
             o.view.setSource(QUrl.fromLocalFile(str(HERE / "overlay.qml")))
             for e in o.view.errors():
@@ -789,8 +963,8 @@ class Overlay:
             # ---- drawing v2 (windows/draw_hits.py, windows/draw_overlay.qml): one masked window per monitor ----
             try:
                 from draw_hits import DrawScreen
-                self.draw_screens.append(DrawScreen(sc, rect, sc.name(), HERE / "draw_overlay.qml", bridge,
-                                                    lambda obj: bridge.send(json.dumps(obj))))
+                self.draw_screens.append(DrawScreen(sc, rect, sc.name(), HERE / "draw_overlay.qml", self.bridge,
+                                                    lambda obj: self.bridge.send(json.dumps(obj))))
             except Exception as e:  # noqa: BLE001  (drawings still work through the v1 overlay if this fails)
                 print("draw overlay:", e, file=sys.stderr)
 
@@ -815,7 +989,7 @@ def place(view: QQuickView, pos) -> None:
 
 def load_position():
     try:
-        d = json.loads(POSITION.read_text())
+        d = json.loads(POSITION.read_text("utf-8"))
         return d["x"], d["y"]
     except (OSError, ValueError, KeyError):
         return None
@@ -824,7 +998,7 @@ def load_position():
 def save_position(view: QQuickView) -> None:
     try:
         POSITION.parent.mkdir(parents=True, exist_ok=True)
-        POSITION.write_text(json.dumps({"x": view.x(), "y": view.y()}))
+        POSITION.write_text(json.dumps({"x": view.x(), "y": view.y()}), "utf-8")
     except OSError:
         pass
 
@@ -835,17 +1009,30 @@ def bring_to_front(view: QQuickView) -> None:
     view.requestActivate()
     if WIN:
         import ctypes
-        ctypes.windll.user32.SetForegroundWindow(int(view.winId()))
+        user32().SetForegroundWindow(int(view.winId()))
 
 
 def main() -> int:
     if WIN:  # one bar at a time
         import ctypes
-        ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\NimbusBar")
-        if ctypes.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateMutexW.restype = ctypes.c_void_p
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+        # a bar started by an update's relaunch waits for the old one to let go of the mutex
+        wait = 15.0 if "--relaunched" in sys.argv else 0.0
+        if not support.acquire_single_instance(lambda: k.CreateMutexW(None, False, "Local\\NimbusBar"),
+                                               ctypes.get_last_error, wait, close=k.CloseHandle):
             return 0
     args = parse_args(sys.argv[1:])
     voice_on = args.voice
+
+    # Where Qt keeps its compiled QML: in our own data folder, so it works when the app folder cannot be written to.
+    cache = DATA / "qmlcache"
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("QML_DISK_CACHE_PATH", str(cache))
+    except OSError:
+        pass
 
     app = QApplication([sys.argv[0], *args.rest])
     app.setApplicationName("Nimbus")
@@ -866,8 +1053,8 @@ def main() -> int:
         bridge.shutdown()
         flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         # an update restarts the bar quietly: the wizard flags are for the first start only
-        again = [a for a in sys.argv[1:] if a not in ("--first-run", "--setup")]
-        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *again], cwd=str(ROOT),
+        again = [a for a in sys.argv[1:] if a not in ("--first-run", "--setup", "--relaunched")]
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *again, "--relaunched"], cwd=str(ROOT),
                          creationflags=flags, close_fds=True)
         app.quit()
     bridge.relaunch.connect(relaunch)
@@ -886,7 +1073,13 @@ def main() -> int:
             print(e.toString(), file=sys.stderr)
         return 1
 
-    overlay = Overlay(app, bridge)  # noqa: F841  (kept alive for the app's lifetime)
+    keep: dict = {}  # holds the overlay for the app's lifetime
+
+    def make_overlay() -> None:
+        keep["overlay"] = Overlay(app, bridge)
+    # One Qt Quick window per monitor, each compiling and running overlay.qml: built after the bar is on screen, so
+    # it does not delay the first paint (a pointer or drawing is never wanted in the first moments).
+    QTimer.singleShot(500, make_overlay)
     view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
     view.show()
     if WIN:
@@ -907,7 +1100,7 @@ def main() -> int:
     filt = None
     if WIN:
         import ctypes
-        bridge.user32 = ctypes.windll.user32
+        bridge.user32 = user32()
         failed = register_hotkeys(bridge.hotkeys, bridge.user32)
         filt = HotkeyFilter({1: hotkey_toggle, 2: talk})
         app.installNativeEventFilter(filt)
@@ -916,18 +1109,45 @@ def main() -> int:
         for res in failed:
             QTimer.singleShot(1500, lambda r=res: bridge.client.emit(json.dumps({"ev": "hotkey_result", "data": r})))
 
-    tray = QSystemTrayIcon(QIcon(str(avatar)), app)
+    ico = HERE / "nimbus.ico"
+    tray = QSystemTrayIcon(QIcon(str(ico if ico.exists() else avatar)), app)
     menu = QMenu()
     act_show = QAction("Open / fold the bar", menu)
     act_show.triggered.connect(hotkey_toggle)
     act_setup = QAction("Set up Nimbus", menu)
     act_setup.triggered.connect(lambda: (bring_to_front(view), bridge.openWizard.emit("")))
+    act_talk = QAction("Talk (Ctrl+Alt+Space)", menu)
+    act_talk.triggered.connect(talk)
     act_settings = QAction("Settings", menu)
-    act_settings.triggered.connect(lambda: (bring_to_front(view), bridge.openSettings.emit("")))
+
+    def open_settings() -> None:
+        bring_to_front(view)
+        bridge.openSettings.emit("")
+        bridge.shown.emit()
+    act_settings.triggered.connect(open_settings)
+    act_debug = QAction("Save a debug report", menu)
+    act_debug.triggered.connect(lambda: (bring_to_front(view), bridge.send(json.dumps({"cmd": "debug"}))))
+    act_auto = QAction("Start with Windows", menu)
+    act_auto.setCheckable(True)
+
+    run_ps = support.run_powershell
+
+    def toggle_autostart(on: bool) -> None:
+        now = support.set_autostart(on, Path(__file__).resolve(),
+                                    [a for a in sys.argv[1:] if a not in ("--first-run", "--setup", "--relaunched")], find_python(), run_ps)
+        act_auto.setChecked(now)
+        if now != on:
+            bridge.client.emit(json.dumps({"ev": "status", "data": "Could not change Start with Windows"}))
+    act_auto.triggered.connect(toggle_autostart)
     act_quit = QAction("Quit Nimbus", menu)
     act_quit.triggered.connect(app.quit)
-    for a in (act_show, act_setup, act_settings, act_quit):
-        menu.addAction(a)
+    for a_ in (act_show, act_talk, act_setup, act_settings, act_debug):
+        menu.addAction(a_)
+    if WIN:
+        menu.aboutToShow.connect(lambda: act_auto.setChecked(support.autostart_enabled()))
+        menu.addAction(act_auto)
+    menu.addSeparator()
+    menu.addAction(act_quit)
     tray.setContextMenu(menu)
     tray.activated.connect(lambda r: hotkey_toggle() if r == QSystemTrayIcon.Trigger else None)
     tray.setToolTip("Nimbus")

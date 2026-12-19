@@ -44,13 +44,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
+import setup_checks  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
+import win_uia  # noqa: E402  (UI Automation controls list; inert off Windows)
 import media_jobs
 import nimbus_onboarding as onboarding  # noqa: E402  (setup detection and first-run state)
 from nimbus_onboarding import detect as _ob_detect  # noqa: E402
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
+import win_proc  # noqa: E402
+import win_models  # noqa: E402
+import win_store  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -69,6 +74,8 @@ if WIN:
     LOG = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "nimbus.log")
     for _d in (os.path.dirname(CONFIG), os.path.dirname(LOG)):
         os.makedirs(_d, exist_ok=True)
+    import win_perf  # noqa: E402
+    win_perf.install()  # shutil.which remembers its answers: the PATH scan is slow on Windows
     import winsys  # noqa: E402
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
@@ -83,7 +90,7 @@ _out = threading.Lock()
 def load_config() -> dict:
     cfg = dict(DEFAULTS)
     try:
-        cfg.update(json.load(open(CONFIG, encoding="utf-8")))
+        cfg.update(json.loads(win_store.read_text(CONFIG)))  # BOM-safe: Notepad adds one
     except (OSError, ValueError):
         pass
     return cfg
@@ -116,8 +123,7 @@ def log_line(line: str) -> None:
     if "unittest" in sys.modules or "pytest" in sys.modules:
         return  # tests drive fake tasks: their steps must not land in the user's real log
     try:
-        if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
-            os.replace(LOG, LOG + ".1")
+        win_store.rotate_log(LOG)
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%m-%d %H:%M:%S')} {line}\n")
     except OSError:
@@ -171,9 +177,18 @@ class Bridge:
 
     def _serve(self) -> None:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # On Windows SO_REUSEADDR lets a second process share the port and steal connections: bind exclusively.
+        srv.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR) if WIN
+                       else socket.SO_REUSEADDR, 1)
         try:
-            srv.bind(("127.0.0.1", self.port))
+            for i in range(10):  # a restarted daemon can race the old one's socket closing
+                try:
+                    srv.bind(("127.0.0.1", self.port))
+                    break
+                except OSError:
+                    if i == 9:
+                        raise
+                    time.sleep(0.5)
         except OSError as e:
             emit("bridge", {"connected": False, "error": f"port {self.port}: {e}"})
             return
@@ -303,6 +318,7 @@ class Bridge:
 
 
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
+NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
 
 
 def norm_url(u: str) -> str:
@@ -554,17 +570,32 @@ def find_app_window(app: str, strict: bool = False) -> dict | None:
     aliases = {"terminal": ("kitty", "foot", "alacritty", "wezterm", "konsole", "gnometerminal", "ghostty", "xterm"),
                "browser": ("chrome", "chromium", "firefox", "brave", "zen"), "chrome": ("googlechrome", "chromium"),
                "files": ("nautilus", "thunar", "dolphin", "nemo"), "code": ("code", "vscodium", "cursor")}
-    wants = (want,) + aliases.get(want, ())
+    if WIN:  # Windows' own names (win_windows) plus window classes that are program names here
+        import win_windows
+        extra = {"terminal": ("windowsterminal", "cmd", "powershell", "pwsh", "conhost", "wezterm", "alacritty"),
+                 "browser": ("chrome", "msedge", "firefox", "brave", "vivaldi", "opera"), "chrome": ("googlechrome",),
+                 "edge": ("msedge",), "files": ("explorer",), "explorer": ("explorer",), "code": ("code", "cursor"),
+                 "calculator": ("calculator", "calc"), "notepad": ("notepad",)}
+        wants = tuple(dict.fromkeys(win_windows.aliases_for(want) + extra.get(want, ())))
+    else:
+        wants = (want,) + aliases.get(want, ())
     best = None
     for c in desktop.list_windows():
         cls = re.sub(r"[^a-z0-9]", "", c.get("class", "").lower())
         title = re.sub(r"[^a-z0-9]", "", c.get("title", "").lower())
         if WIN:  # a Win32 class is "Chrome_WidgetWin_1" for half the apps: the program's own name tells them apart
-            try:
-                cls += " " + re.sub(r"[^a-z0-9]", "", winsys.window_exe(int(c["address"])).lower().removesuffix(".exe"))
-            except Exception:  # noqa: BLE001
-                pass
-        if any(w in cls for w in wants):
+            exe = c.get("exe")  # cached by the window list: no process opened per window per call
+            if exe is None:
+                try:
+                    exe = winsys.window_exe(int(c["address"]))
+                except Exception:  # noqa: BLE001
+                    exe = ""
+            exe_n = re.sub(r"[^a-z0-9]", "", exe.lower().removesuffix(".exe"))
+            cls += " " + exe_n
+        else:
+            exe_n = ""
+        # on Windows the alternatives are whole program names ("wt"): substring matching them would hit anything
+        if want in cls or (exe_n and exe_n in wants[1:]) or (not WIN and any(w in cls for w in wants)):
             score = 2
         elif want in title and not strict:
             score = 1
@@ -792,10 +823,16 @@ def site_url(low: str) -> str | None:
 
 def active_window_address() -> str:
     """The focused window on Hyprland ("" elsewhere or when it cannot be told)."""
-    if WIN or not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+    if WIN:  # the foreground window's handle, the same "address" the window list uses
+        try:
+            w = desktop.active_window()
+            return str(w["address"]) if w and w.get("recent") == 0 else ""  # 0: really the foreground one
+        except Exception:  # noqa: BLE001
+            return ""
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return ""
     try:
-        return json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True,
+        return json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                          timeout=2).stdout or "{}").get("address", "")
     except (OSError, ValueError, subprocess.SubprocessError):
         return ""
@@ -809,6 +846,11 @@ def quiet_others() -> list[str]:
     Returns the buses it paused, so a request that turns out to be about what was playing can resume them."""
     paused: list[str] = []
     if WIN:
+        try:
+            import win_audio
+            win_audio.pause_playing()
+        except Exception:  # noqa: BLE001  (no winrt: nothing to pause through)
+            pass
         return paused
     for p in mpris_players():
         if p["status"] == "Playing":
@@ -951,6 +993,8 @@ def premiere_front(w: dict | None) -> bool:
     if not w:
         return False
     app = str(w.get("app") or w.get("class") or "")
+    if WIN:  # a browser tab titled "Premiere" must not count when the owning exe cannot be read
+        return not BROWSERS.search(app) and not NON_PREMIERE_WIN.search(app) and premiere.window_is_premiere(w)
     return not BROWSERS.search(app) and premiere.is_premiere(app + " " + str(w.get("title", "")))
 
 
@@ -1369,7 +1413,7 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     if m:
         return f"Volume {m.group(1)}%", [{"do": "volume", "set": int(m.group(1))}]
     if re.match(r"^(?:mute|unmute)(?:\s+(?:the\s+)?(?:sound|audio|volume))?$", low):
-        return low.capitalize(), [{"do": "volume", "mute": "toggle"}]
+        return low.capitalize(), [{"do": "volume", "mute": "off" if low.startswith("unmute") else "on"}]
 
 
     m = re.match(r"^scroll\s+(up|down)(?:\s+(?:a\s+)?(lot|little|bit|\d+))?$", low)
@@ -1416,7 +1460,7 @@ def os_name() -> str:
         import platform
         return f"Windows {platform.release()}"
     try:
-        for line in open("/etc/os-release"):
+        for line in open("/etc/os-release", encoding="utf-8", errors="replace"):
             if line.startswith("PRETTY_NAME="):
                 return line.split("=", 1)[1].strip().strip('"')
     except OSError:
@@ -1490,16 +1534,6 @@ def save_note(app: str, text: str) -> None:
 
 
 # ================================================================ Claude
-
-def os_name() -> str:
-    if sys.platform.startswith("win"):
-        import platform
-        return f"Windows {platform.release()}"
-    try:
-        return re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release").read(), re.M).group(1)
-    except Exception:  # noqa: BLE001
-        return "Linux"
-
 
 SYSTEM = """You are the hands of a desktop assistant on the user's {os} PC (Hyprland). Each turn you get a \
 screenshot of the monitor ({layout}), the open windows (boxes in screenshot pixels), the results of your last \
@@ -1597,27 +1631,35 @@ SYSTEM = SYSTEM.replace("{DRAW}", DRAW_PROMPT.replace("{", "{{").replace("}", "}
 
 if WIN:
     SYSTEM = SYSTEM.replace("(Hyprland)", "(Windows)").replace("(bash)", "(PowerShell)")
+    SYSTEM += """
+Windows controls: when the note has "ui" (the front window's real buttons, fields and links, read through UI Automation), \
+prefer these over aiming at pixels; the numbers are valid for this turn only:
+  {{"do":"ui_click","n":12,"label":"Save"}}  optional "button":"right", "count":2 (those use the mouse)   \
+{{"do":"ui_type","n":14,"text":"report.docx","enter":true}}  replaces a field's text directly (focuses it, selects all and types when it cannot); a control missing from this turn's list fails: use x,y
+"""
 
 _CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
 
 
 def _end_children(*_a) -> None:
     for c in _CHILDREN:
-        try:
-            c.terminate()
-        except Exception:  # noqa: BLE001
-            pass
+        win_proc.kill_tree(c)  # the whole tree on Windows (a cmd.exe wrapper's child too); terminate() elsewhere
     if _a:  # called as a signal handler
         os._exit(0)
 
 
 import atexit, signal  # noqa: E401,E402
 atexit.register(_end_children)
-for _sig in (signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)):
+for _sig in (signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM), getattr(signal, "SIGBREAK", signal.SIGTERM)):
     try:
         signal.signal(_sig, _end_children)
     except Exception:  # noqa: BLE001
         pass
+if WIN:
+    # A console close, logoff or shutdown is not a signal on Windows; and a hard kill runs no handler at all, so
+    # every Claude child also lives in a job object that ends with this process.
+    win_proc.install_console_handler(lambda: _end_children(1))
+    win_proc.install_kill_job()
 
 
 class ActionStream:
@@ -1683,6 +1725,7 @@ def claude_command() -> list[str]:
             f = os.path.join(base, *rel.split("/"))
             if os.path.exists(f):
                 return [f] if f.endswith(".exe") else [shutil.which("node") or "node", f]
+        return win_proc.launcher(exe)  # pnpm/scoop/other layouts: read the shim itself
     return [exe]
 
 
@@ -1691,19 +1734,30 @@ class Brain:
 
     def __init__(self, model: str, screen: Screen | None, system: str | None = None) -> None:
         self.model = model
+        cmdline = claude_command()
+        sysprompt = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+        # Through cmd.exe a command line holds 8191 characters: a long system prompt goes in a file instead.
+        self._sysfile = None
+        sysarg = ["--system-prompt", sysprompt]
+        if WIN and (win_proc.via_cmd(cmdline) or len(sysprompt) > win_proc.arg_limit(cmdline) - 2500):  # cmd.exe also mangles its quotes
+            fd, self._sysfile = tempfile.mkstemp(prefix="nimbus-sys-", suffix=".txt")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(sysprompt)
+            sysarg = ["--system-prompt-file", self._sysfile]
         self.p = subprocess.Popen(
-            [*claude_command(), "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json",
+            [*cmdline, "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json",
              "--verbose", "--include-partial-messages", "--no-session-persistence",
              # Nothing but the model: no tools, no MCP servers, no skills, no extended thinking.
              # (Each of these cost seconds per turn: Claude would think or call a tool before answering.)
              "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
              "--setting-sources", "", "--settings", '{"alwaysThinkingEnabled":false}',
-             "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())],
+             *sysarg],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
-            cwd=tempfile.gettempdir() if WIN else os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
-            **({"creationflags": 0x08000000} if WIN else {}),  # CREATE_NO_WINDOW: no console flashing up
-            env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
+            errors="replace", cwd=tempfile.gettempdir() if WIN else os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
+            **win_proc.popen_flags(),  # CREATE_NO_WINDOW: no console flashing up
+            env=win_proc.child_env({"MAX_THINKING_TOKENS": "0"}))  # answer straight away, no extended thinking
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
+        win_proc.track_child(self.p)
         self.lines: queue.Queue = queue.Queue()
         self.ready = threading.Event()  # set once the warm-up turn is done (or there is none)
         self.err_tail = ""
@@ -1793,10 +1847,13 @@ class Brain:
 
     def close(self) -> None:
         # End the process first: closing stdin while another thread is stuck writing to it could block too.
-        try:
-            self.p.terminate()
-        except Exception:  # noqa: BLE001
-            pass
+        win_proc.kill_tree(self.p)
+        if getattr(self, "_sysfile", None):
+            try:
+                os.remove(self._sysfile)
+            except OSError:
+                pass
+            self._sysfile = None
         try:
             self.p.stdin.close()
         except Exception:  # noqa: BLE001
@@ -1812,7 +1869,7 @@ class ApiBrain:
         self.key = prov.get("key", "")
         if prov.get("key_file"):
             try:
-                self.key = open(_key_path(prov["key_file"]), encoding="utf-8").read().strip()
+                self.key = open(_key_path(prov["key_file"]), encoding="utf-8-sig").read().strip()
             except OSError:
                 pass
         elif prov.get("key_env"):
@@ -1923,58 +1980,106 @@ class ApiBrain:
 
 
 _FIND_CACHE: dict = {}
+_FIND_PENDING: dict = {}  # tool -> (time, folders still to look in) after a search that ran out of time
+
+
+_DEEP_SKIP = ("node_modules", ".git", "cache", "Cache", "logs", "site-packages", "__pycache__", "locales")
+# a Python install's own library folders: skipped only next to a python executable, because a tool may well live under
+# some other folder that happens to be called Lib or Doc (Programs\X\Lib\bin)
+_PY_SKIP = ("Lib", "DLLs", "Include", "tcl", "Doc")
+_PY_EXES = ("python.exe", "pythonw.exe", "python", "python3")
+_DEEP_BUDGET = 2.0  # seconds one search of the big folders may take
+_DEEP_MISS_TTL = 300  # a tool that was not found there is not searched for again for this long
+_DEEP_RESUME_TTL = 15  # a search that ran out of time carries on from where it stopped, but not more often than this
+_DEEP_DEPTH = 5
+
+
+def _deep_search(names: set, queue: list, tool: str, stop: float) -> tuple[str | None, list]:
+    """Breadth first over the folders in `queue` ([(path, depth)]), so shallow folders of every root are seen before
+    the deep part of any one of them. Returns (hit, folders left): the list is empty when the search finished."""
+    i = 0
+    while i < len(queue):
+        if i and time.monotonic() > stop:  # always at least one folder per call, so a resumed search makes progress
+            break
+        cur, depth = queue[i]
+        i += 1
+        try:
+            with os.scandir(cur) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        files = {e.name for e in entries if not e.is_dir(follow_symlinks=False)}
+        hit_name = next((n for n in sorted(names) if n in files), None)
+        if hit_name and (tool != "mcode" or "minimax" in cur.lower() or "programs" not in cur.lower()):
+            return os.path.join(cur, hit_name), []
+        if depth + 1 >= _DEEP_DEPTH:
+            continue
+        is_python = any(x in files for x in _PY_EXES)
+        for e in entries:
+            if e.is_dir(follow_symlinks=False) and e.name not in _DEEP_SKIP and not (is_python and e.name in _PY_SKIP):
+                queue.append((os.path.join(cur, e.name), depth + 1))
+    return None, queue[i:]
 
 
 def find_cli(tool: str) -> str | None:
     """The tool on PATH, or wherever its installer or desktop app put it (a PATH change only reaches new logins,
-    and the Windows installers and the desktop app each use their own folders). Searched a few levels deep, at most
-    once a minute per tool."""
+    and the Windows installers and the desktop app each use their own folders). The usual folders are checked on every
+    call (a few file checks); the big ones are searched a few levels deep, within a time limit. A search that finishes
+    without a hit is remembered for five minutes; one that runs out of time carries on from where it stopped on a
+    later call, so a tool in a huge or late folder is still found. A hit is kept for as long as the file is there."""
     import shutil
-    if shutil.which(tool):
-        return shutil.which(tool)
+    found = shutil.which(tool)
+    if found:
+        return found
     hit = _FIND_CACHE.get(tool)
-    if hit and time.time() - hit[0] < 60:
-        return hit[1]
+    if hit and hit[1]:
+        if os.path.isfile(hit[1]):
+            return hit[1]
+        hit = None  # the file went away: search again rather than trust a stale miss window
     home = os.path.expanduser("~")
     env = os.environ.get
     names = {tool + ".exe", tool + ".cmd", tool + ".bat"} if WIN else {tool}
     exact = [os.path.join(home, ".local", "bin"), os.path.join(home, ".npm-global", "bin"),
              os.path.join(env("APPDATA", ""), "npm"), os.path.join(home, ".bun", "bin"),
              os.path.join(env("LOCALAPPDATA", ""), "pnpm"), os.path.join(home, "scoop", "shims")]
-    deep = [os.path.join(home, ".minimax-code"), os.path.join(home, ".minimax"), os.path.join(home, ".codex"),
-            os.path.join(env("LOCALAPPDATA", ""), "Programs"), os.path.join(env("LOCALAPPDATA", ""), "MiniMax"),
-            os.path.join(env("LOCALAPPDATA", ""), "minimax-code"), os.path.join(env("PROGRAMFILES", ""), "MiniMax"),
-            os.path.join(env("PROGRAMFILES", ""), "MiniMax Code")]
-    found = None
     for d in exact:
-        for n in names:
+        for n in sorted(names):
             if d and os.path.isfile(os.path.join(d, n)):
-                found = os.path.join(d, n)
-                break
-        if found:
-            break
-    for root in ([] if found else deep):
-        if not root or not os.path.isdir(root):
-            continue
-        base = root.count(os.sep)
-        for cur, dirs, files in os.walk(root):
-            if cur.count(os.sep) - base >= 5:
-                dirs[:] = []
-            dirs[:] = [x for x in dirs if x not in ("node_modules", ".git", "cache", "Cache", "logs")]
-            hit_name = next((n for n in names if n in files), None)
-            if hit_name and (tool != "mcode" or "minimax" in cur.lower() or "programs" not in cur.lower()):
-                found = os.path.join(cur, hit_name)
-                break
-        if found:
-            break
-    _FIND_CACHE[tool] = (time.time(), found)
+                _FIND_CACHE[tool] = (time.time(), os.path.join(d, n))
+                _FIND_PENDING.pop(tool, None)
+                return _FIND_CACHE[tool][1]
+    pending = _FIND_PENDING.get(tool)
+    if pending:
+        if time.time() - pending[0] < _DEEP_RESUME_TTL:
+            return None
+        queue = pending[1]
+    elif hit and time.time() - hit[0] < _DEEP_MISS_TTL:
+        return None
+    else:
+        deep = [os.path.join(home, ".minimax-code"), os.path.join(home, ".minimax"), os.path.join(home, ".codex"),
+                os.path.join(env("LOCALAPPDATA", ""), "Programs"), os.path.join(env("LOCALAPPDATA", ""), "MiniMax"),
+                os.path.join(env("LOCALAPPDATA", ""), "minimax-code"), os.path.join(env("PROGRAMFILES", ""), "MiniMax"),
+                os.path.join(env("PROGRAMFILES", ""), "MiniMax Code")]
+        queue = [(r, 0) for r in deep if r and os.path.isdir(r)]
+    found, left = _deep_search(names, list(queue), tool, time.monotonic() + _DEEP_BUDGET)
+    if found or not left:
+        _FIND_PENDING.pop(tool, None)
+        _FIND_CACHE[tool] = (time.time(), found)
+    else:
+        _FIND_PENDING[tool] = (time.time(), left)  # not a miss yet: the rest is still to be looked at
     return found
 
 
 def claude_signed_in() -> bool:
     """Claude Code keeps its login in ~/.claude/.credentials.json; the file must hold a login that is still good, not just
-    exist (an API key in the environment also works)."""
-    return bool(os.environ.get("ANTHROPIC_API_KEY")) or _ob_detect.claude_login()["valid"]
+    exist (an API key or OAuth token in the environment also works). Newer Claude Code builds keep the account in
+    ~/.claude.json instead of the credentials file: that counts when the credentials file is simply absent."""
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        return True
+    login = _ob_detect.claude_login()
+    if login["valid"]:
+        return True
+    return login["reason"] == "missing" and setup_checks.claude_signed_in()
 
 
 def setup_state(cfg: dict, bridge_up: bool) -> dict:
@@ -1983,7 +2088,8 @@ def setup_state(cfg: dict, bridge_up: bool) -> dict:
     has_claude = bool(find_cli("claude"))
     others = [m for m in model_list(cfg) if m[0] not in {c[0] for c in CLAUDE_MODELS}]
     return {"ai": (has_claude and claude_signed_in()) or bool(others), "claude": has_claude,
-            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up, **premiere.state()}
+            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up, **premiere.state(),
+            **setup_checks.extras()}
 
 
 def open_signin() -> str:
@@ -1992,14 +2098,7 @@ def open_signin() -> str:
     import shutil
     have = find_cli("claude")
     if WIN:
-        if have:
-            script = f"Write-Host 'Sign in to Claude in the browser window that opens, then close this window.'; & '{have}'"
-        else:
-            script = ("Write-Host 'Installing Claude Code (Anthropic''s installer)...'; irm https://claude.ai/install.ps1 | iex; "
-                      "Write-Host ''; Write-Host 'Now sign in to Claude in the browser window that opens, then close this window.'; "
-                      "& \"$env:USERPROFILE\\.local\\bin\\claude.exe\"")
-        subprocess.Popen(["powershell", "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
-                         creationflags=0x00000010)  # CREATE_NEW_CONSOLE
+        subprocess.Popen(setup_checks.signin_argv(have), creationflags=0x00000010)  # CREATE_NEW_CONSOLE
         return "ok"
     run_it = have or "claude"
     cmd = (f"'{run_it}'" if have else
@@ -2025,14 +2124,9 @@ def browser_exe() -> str | None:
     """Chrome, then Edge, then Chromium (the extension works in any of them)."""
     import shutil
     if WIN:
-        bases = [os.environ.get(k, "") for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
-        for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe",
-                    r"Chromium\Application\chrome.exe", r"BraveSoftware\Brave-Browser\Application\brave.exe"):
-            for b in bases:
-                f = os.path.join(b, rel)
-                if b and os.path.isfile(f):
-                    return f
-        return shutil.which("chrome") or shutil.which("msedge")
+        import win_browser_ext
+        b = win_browser_ext.pick()
+        return b["exe"] if b else (shutil.which("chrome") or shutil.which("msedge"))
     for name in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "microsoft-edge-stable",
                  "brave-browser", "brave"):
         if shutil.which(name):
@@ -2068,12 +2162,12 @@ class AcpAgent:
     def __init__(self, tool: str) -> None:
         self.tool = tool
         exe = find_cli(tool) or tool
-        pre = ["cmd.exe", "/c"] if WIN and exe.lower().endswith((".cmd", ".bat")) else []
-        self.p = subprocess.Popen(pre + [exe, "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.p = subprocess.Popen([*win_proc.launcher(exe), "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                  cwd=acp_workdir(), creationflags=0x08000000 if WIN else 0,
-                                  env={**os.environ, "MCODE_DISABLE_TELEMETRY": "1"})
+                                  cwd=acp_workdir(), **win_proc.popen_flags(),
+                                  env=win_proc.child_env({"MCODE_DISABLE_TELEMETRY": "1"}))
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
+        win_proc.track_child(self.p)
         self.n = 0
         self.waiting: dict = {}
         self.updates: dict = {}  # session id -> queue of session/update payloads
@@ -2338,7 +2432,8 @@ class CliBrain:
         tool, _, self.choice = tool.partition("#")  # "codex#gpt-6.1-sol": a model picked in the bar
         self.tool, self.model = tool, f"cli:{tool}" + (f"#{self.choice}" if self.choice else "")
         self.exe = find_cli(tool) or tool
-        self.pre = ["cmd.exe", "/c"] if WIN and self.exe.lower().endswith((".cmd", ".bat")) else []
+        launch = win_proc.launcher(self.exe) if WIN else [self.exe]  # a shim becomes node + its script (no cmd.exe)
+        self.pre, self.exe = launch[:-1], launch[-1]
         self.system = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
         self.history: list[tuple[str, str]] = []  # (user text, assistant reply) per earlier turn
         self.ready = threading.Event()
@@ -2353,7 +2448,7 @@ class CliBrain:
         self.closed = True
         p = self.proc
         if p and p.poll() is None:
-            p.kill()
+            win_proc.kill_tree(p)
 
     _variant: dict = {}  # tool -> index of the call shape that worked
     _session: dict = {}  # tool -> the chat (session id) Nimbus keeps using, instead of a new chat per message
@@ -2380,9 +2475,13 @@ class CliBrain:
               "--input-format", "json", *att], json.dumps({"prompt": prompt})),
             ([self.exe, "exec", "--output-format", "json", "--input", "-", *att], prompt),
             ([self.exe, "exec", "--input", "-", *att], prompt),
-            ([self.exe, "exec", *att, prompt[-30000:]], ""),  # prompt as an argument (Windows caps it near 32k)
+            ([self.exe, "exec", *att, prompt[-self._argcap():]], ""),  # prompt as an argument (Windows caps it near 32k)
         ] + ([([self.exe, "exec", "--input", "-", *[x for f in files for x in ("--file", f)]], prompt)]
              if self.choice else [])  # this version has no --model: the plan's default model
+
+    def _argcap(self) -> int:
+        """Characters of prompt that fit in the command line (cmd.exe allows far less than a direct start)."""
+        return max(1000, min(30000, win_proc.arg_limit(self.pre) - 1500)) if WIN else 30000
 
     def _argv(self, files: list[str]) -> list[str]:
         # Low reasoning effort: the default thinks for seconds before every step.
@@ -2450,10 +2549,12 @@ class CliBrain:
                 argv, stdin = shapes[i]
                 self.proc = subprocess.Popen(self.pre + argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                              text=True, encoding="utf-8", errors="replace", cwd=tmp,
-                                             creationflags=0x08000000 if WIN else 0)
+                                             env=win_proc.child_env(), **win_proc.popen_flags())
+                win_proc.track_child(self.proc)
                 try:
                     out, err = self.proc.communicate(stdin, timeout=TURN_TIMEOUT * 2)
                 except subprocess.TimeoutExpired:
+                    win_proc.kill_tree(self.proc)
                     self.proc.kill()
                     raise TimeoutError(f"{self.TOOLS[self.tool]['name']} did not answer in {TURN_TIMEOUT * 2} s")
                 bad_call = self.proc.returncode == 2 or re.search(
@@ -2503,7 +2604,7 @@ class CliBrain:
 # ---------------------------------------------------------------- local and home-server models
 # Ollama and LM Studio on this PC are found by themselves; other servers (a home server, OpenRouter, a vLLM box...)
 # are added once in settings ("connect" below) and kept in the config's "servers" list.
-LOCAL_SERVERS = [("Ollama", "http://127.0.0.1:11434/v1"), ("LM Studio", "http://127.0.0.1:1234/v1")]
+LOCAL_SERVERS = win_models.local_servers()
 VISION = re.compile(r"vl\b|vl[-:]|vision|llava|gemma-?3|minicpm-?v|pixtral|moondream|qwen2\.5-?vl|qwen3-?vl|"
                     r"internvl|mistral-small-3|llama-?4|gpt-4o|gpt-4\.1|gpt-5|claude|gemini|bonsai", re.I)
 _found: dict = {"t": 0.0, "list": []}
@@ -2570,7 +2671,7 @@ def connect(cfg: dict, text: str) -> dict:
 def save_config_value(key: str, value) -> None:
     """Change one key of the user's config.json (a .bak of the previous file is kept)."""
     try:
-        cur = json.load(open(CONFIG, encoding="utf-8"))
+        cur = json.load(open(CONFIG, encoding="utf-8-sig"))
     except (OSError, ValueError):
         cur = {}
     if os.path.exists(CONFIG):
@@ -2633,7 +2734,7 @@ def preset_key(pid: str, cfg: dict | None = None) -> str:
     if os.environ.get(pre.get("key_env", "")):
         return os.environ[pre["key_env"]].strip()
     try:
-        return open(_key_path(pre["key_file"]), encoding="utf-8").read().strip()
+        return open(_key_path(pre["key_file"]), encoding="utf-8-sig").read().strip()
     except OSError:
         return ""
 
@@ -2828,12 +2929,13 @@ def _cli_models(tool: str) -> list[tuple[str, str]]:
                    if m.get("visibility", "list") == "list" and m.get("slug")][:8]
         elif tool == "mcode":
             exe = find_cli(tool)
-            pre = ["cmd.exe", "/c"] if WIN and exe and exe.lower().endswith((".cmd", ".bat")) else []
+            pre = win_proc.launcher(exe)[:-1] if WIN and exe else []
+            exe = win_proc.launcher(exe)[-1] if WIN and exe else exe
             text = ""
             for args in (["provider", "list", "--json"], ["exec", "--help"]):
                 try:
                     r = subprocess.run(pre + [exe, *args], capture_output=True, text=True, timeout=6, encoding="utf-8",
-                                       errors="replace", **({"creationflags": 0x08000000} if WIN else {}))
+                                       errors="replace", env=win_proc.child_env(), **win_proc.popen_flags())
                     text += r.stdout + r.stderr
                 except (OSError, subprocess.SubprocessError):
                     pass
@@ -2937,7 +3039,7 @@ def primary_selection() -> str:
 # ================================================================ one task
 
 DESTRUCTIVE = re.compile(r"\b(delet|remov|trash|uninstall|erase|wipe|empty|discard|rm -)", re.I)
-ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
+ICONS = {"ui_click": "ads_click", "ui_type": "keyboard", "click": "ads_click", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
          "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
@@ -3029,6 +3131,42 @@ class Task:
                 return e
         return None
 
+    def ui_elem(self, a: dict):
+        """The UI Automation control an action names (by number from this turn's list, else by name), or None."""
+        snap = win_uia.current()   # only the list shown this turn, for the window still in front
+        if not snap:
+            return None
+        return snap.get(a.get("n")) or snap.find(a.get("name") or a.get("label") or "")
+
+    def act_ui(self, a: dict) -> str:
+        e = self.ui_elem(a)
+        if not e:
+            return "FAILED: no such control in this turn's list; look at the screenshot and use x,y instead"
+        h = self.hands
+        typing = a.get("do") == "ui_type"
+        mouse = a.get("do") == "ui_click" and (a.get("button", "left") != "left" or int(a.get("count", 1)) > 1)
+        if mouse:
+            how = "point" if win_uia.alive(e) else "stale"
+        else:
+            how = win_uia.act(e, "type" if typing else "press", str(a.get("text", "")))
+        if how == "stale":   # never click the old coordinates of a control that is gone or has moved
+            return "FAILED: that control is gone or moved; look at the new screenshot and use x,y instead"
+        if how == "point" or (how == "focused" and typing):
+            cx, cy = e.center
+            h.move(cx, cy)
+            time.sleep(0.06)
+            if how == "point":
+                self.probe(f"{max(self.screen.x, cx - 160)},{max(self.screen.y, cy - 100)} 320x200")
+                h.click(a.get("button", "left"), int(a.get("count", 1)))
+            if typing:
+                if how == "point":
+                    time.sleep(0.1)
+                h.keys("ctrl+a")   # replace what is there, as SetValue would
+                h.type(str(a.get("text", "")))
+        if typing and a.get("enter"):
+            h.keys("Return")   # the field has the focus: SetValue is preceded by SetFocus, the others click or focus it
+        return "ok" if how != "busy" else "ok (sent; the app is still busy, maybe a dialog opened)"
+
     def label(self, a: dict) -> str:
         do = a.get("do")
         if do in ("type", "web_type"):
@@ -3048,6 +3186,10 @@ class Task:
         if do == "web_click":
             e = self.element(a.get("n"))
             return f"Click {e['name'] if e else '#' + str(a.get('n'))}"
+        if do in ("ui_click", "ui_type"):
+            u = self.ui_elem(a)
+            what = a.get("label") or (u.name if u else "") or f"#{a.get('n')}"
+            return f"Type in {what}" if do == "ui_type" else f"Click {what}"
         if do == "volume":
             return "Volume " + (f"{a['set']}%" if "set" in a else "mute" if "mute" in a else
                                 ("+" if a.get("change", 0) > 0 else "") + f"{a.get('change', 0)}%")
@@ -3124,6 +3266,9 @@ class Task:
                 return list(self.screen.to_layout(a["x"], a["y"]))
             if do == "stroke" and a.get("points"):
                 return list(self.screen.to_layout(*a["points"][0]))
+            if do in ("ui_click", "ui_type"):
+                u = self.ui_elem(a)
+                return list(u.center) if u else None
             if do in ("web_click", "web_type") and self.win and self.page:
                 e = self.element(a.get("n"))
                 if not e:
@@ -3168,6 +3313,8 @@ class Task:
             lx, ly = self.screen.to_layout(a["x"], a["y"])
             h.move(lx, ly)
             return "ok"
+        if do in ("ui_click", "ui_type"):
+            return self.act_ui(a)
         if do in ("click", "scroll", "drag"):
             lx, ly = self.screen.to_layout(a["x"], a["y"])
             h.move(lx, ly)
@@ -3324,9 +3471,9 @@ class Task:
             return self.type_in(str(a.get("app", "")), str(a.get("text", "")), a.get("send", True))
         if do == "run":
             cmd = str(a.get("cmd", "")).strip()
-            shell = ["powershell", "-NoProfile", "-Command", cmd] if sys.platform.startswith("win") else ["bash", "-lc", cmd]
-            p = subprocess.run(shell, capture_output=True, text=True, timeout=20,
-                               cwd=HOME, stdin=subprocess.DEVNULL)
+            shell = win_proc.powershell_argv(cmd) if WIN else ["bash", "-lc", cmd]
+            p = subprocess.run(shell, capture_output=True, text=True, timeout=20, encoding="utf-8", errors="replace",
+                               cwd=HOME, stdin=subprocess.DEVNULL, **win_proc.popen_flags())
             out = (p.stdout + ("\n[stderr] " + p.stderr if p.stderr.strip() else "")).strip()
             if p.returncode != 0:
                 return f"FAILED (exit {p.returncode}): {out[:1500] or '(no output)'}"
@@ -3406,7 +3553,7 @@ class Task:
                 if "set" in a:
                     winsys.volume_set(int(a["set"]))
                 elif "mute" in a:
-                    winsys.volume_mute(None)
+                    winsys.volume_mute({"on": True, "off": False}.get(str(a["mute"]).lower()))  # "toggle" or anything else flips it
                 else:
                     winsys.volume_change(int(a.get("change", 10)))
                 return "ok"
@@ -3414,7 +3561,7 @@ class Task:
             if "set" in a:
                 run("wpctl", "set-volume", sink, f"{max(0, min(150, int(a['set'])))}%")
             elif "mute" in a:
-                run("wpctl", "set-mute", sink, "toggle")
+                run("wpctl", "set-mute", sink, {"on": "1", "off": "0"}.get(str(a["mute"]).lower(), "toggle"))
             else:
                 c = int(a.get("change", 10))
                 run("wpctl", "set-volume", "-l", "1.0", sink, f"{abs(c)}%{'+' if c > 0 else '-'}")
@@ -3882,7 +4029,7 @@ class Task:
         m = re.match(r'xdg-open "\$\(xdg-user-dir (\w+)\)"$', cmd)
         if m:
             try:
-                return subprocess.run(["xdg-user-dir", m.group(1)], capture_output=True, text=True, timeout=3).stdout.strip()
+                return subprocess.run(["xdg-user-dir", m.group(1)], capture_output=True, text=True, timeout=3, encoding="utf-8", errors="replace").stdout.strip()
             except (OSError, subprocess.SubprocessError):
                 return ""
         m = re.match(r"xdg-open '(/[^']*)'$", cmd)
@@ -4247,8 +4394,13 @@ class Task:
                     note["premiere"]["editing_skills"] = {"how": editing.GUIDE, "skills": editing.find_tools(text)}
                     self.premiere_seen = True
                 web = self.page_note(windows)
+                win_uia.forget()   # last turn's control numbers must never resolve against this turn
                 if web:
                     note["browser"] = web
+                elif WIN:  # the page list covers a browser with the extension; otherwise list the window's own controls
+                    ui = win_uia.turn_note(lambda x, y: self.screen.to_image(x, y))
+                    if ui:
+                        note["ui"] = ui
                 if isinstance(self.d.draw, drawing_host.DrawEngine) and self.d.draw.open():
                     note["your_drawings"] = self.d.draw.context() + [
                         "(an overlay only you made: edit it with draw_edit, remove it with clear_drawing, never by clicking)"]
@@ -4402,8 +4554,8 @@ def mic_is_headset() -> bool:
             v = False
     else:
         try:
-            name = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=2).stdout.strip()
-            info = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True, timeout=2).stdout
+            name = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2).stdout.strip()
+            info = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2).stdout
             block = next((b for b in info.split("\n\n") if f"Name: {name}" in b), "")
             v = bool(HEADSET.search(name + " " + "\n".join(l for l in block.splitlines()
                                                             if re.search(r"Description|form_factor|bus =", l))))
@@ -4484,7 +4636,7 @@ class Intent:
         key = ""
         if c.get("key_file"):
             try:
-                key = open(_key_path(c["key_file"]), encoding="utf-8").read().strip()
+                key = open(_key_path(c["key_file"]), encoding="utf-8-sig").read().strip()
             except OSError:
                 pass
         body = json.dumps({"model": c.get("model", ""), "max_tokens": 3, "temperature": 0,
@@ -4571,7 +4723,13 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
 
     def cmd(*a: str) -> str:
         try:
-            return subprocess.run(a, capture_output=True, text=True, timeout=5).stdout.strip()[:300]
+            argv = list(a)
+            if WIN and argv:  # claude/node may be .cmd shims, which CreateProcess cannot start by bare name
+                exe = shutil.which(argv[0]) or argv[0]
+                argv = win_proc.launcher(exe) + argv[1:]
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=5, encoding="utf-8", errors="replace",
+                               **win_proc.popen_flags())
+            return r.stdout.strip()[:300]
         except Exception as e:  # noqa: BLE001
             return f"({e.__class__.__name__})"
     here = os.path.dirname(os.path.abspath(__file__))
@@ -4590,7 +4748,7 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
             "hyprland": cmd("hyprctl", "version", "-j")[:200] if shutil.which("hyprctl") else None,
             "ydotoold_running": bool(cmd("pgrep", "-x", "ydotoold")),
             "uinput_writable": os.access("/dev/uinput", os.W_OK)}),
-        "gpu": cmd("nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader") if shutil.which("nvidia-smi") else None,
+        "gpu": cmd(win_models.nvidia_smi(), "--query-gpu=name,driver_version", "--format=csv,noheader") if win_models.nvidia_smi() else None,
         "desktop_notes": DESKTOP_NOTES,
         "windows": [{"class": w["class"], "size": w["size"]} for w in desktop.list_windows()][:20],
     }
@@ -4665,6 +4823,8 @@ class Daemon:
             "config_dir": os.path.dirname(CONFIG), "log": log_line, "log_path": LOG, "signin": open_signin,
             "api_keys": lambda: [k["name"] for k in api_keys(self.cfg) if k["has"]],
             "servers": lambda: len(self.cfg.get("servers", [])) + len(self.cfg.get("providers", []))})
+        if WIN:
+            win_uia.warm()   # load the UI Automation type library now, not inside the first turn's deadline
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -4675,6 +4835,7 @@ class Daemon:
             r = premiere.install()
         except Exception as e:  # noqa: BLE001
             r = f"failed: {e}"
+        setup_checks.panel_result = r
         log_line(json.dumps({"ev": "premiere_install", "data": r}))
         if r == "installed" and premiere.premiere_running():
             emit("say", "Premiere Pro is set up for Nimbus: restart Premiere once to use it.")
@@ -4754,9 +4915,15 @@ class Daemon:
             emit("exit", {"ok": False, "error": "No Chrome, Edge or Chromium found. Install Chrome, then ask again."})
             return None
         page = "edge://extensions" if "edge" in os.path.basename(exe).lower() else "chrome://extensions"
+        dev_hint = "If the 'Developer mode' switch (top right) is off, turn it on."
+        if WIN:
+            import win_browser_ext
+            b = win_browser_ext.pick()
+            if b:
+                page, dev_hint = b["page"], win_browser_ext.picker_hint(b)
         try:
             subprocess.Popen([exe, "--new-window", page], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             creationflags=0x08000000 if WIN else 0)
+                             creationflags=win_proc.NO_WINDOW if WIN else 0)
         except OSError as e:
             emit("exit", {"ok": False, "error": f"Could not open the browser: {e}"})
             return None
@@ -4774,7 +4941,7 @@ class Daemon:
                   "In the folder dialog press Ctrl+L, type the folder path, press Enter, then confirm the folder "
                   "(the Select / Open button).")
         text = (f"Install your own browser extension. The {page} page has just been opened in a new browser window. "
-                "1) If the 'Developer mode' switch (top right) is off, turn it on. "
+                f"1) {dev_hint} "
                 "2) Click 'Load unpacked'. "
                 f"3) {picker} The folder path is: {folder} "
                 "4) If the browser asks to confirm, accept. You are done when a 'Nimbus' card shows on the page. "
@@ -4941,6 +5108,7 @@ class Daemon:
                 while self.jobs.active() or (self.task and not self.task.stopped and getattr(self.task, "_running", False)):
                     time.sleep(5)
                 time.sleep(2)
+                _end_children()  # os._exit skips atexit: end the Claude children first
                 os._exit(0)
             time.sleep(3600)
 
@@ -5036,6 +5204,13 @@ class Daemon:
                 self.warm(self.model)
             elif cmd == "setup":  # first-run checklist: current state
                 emit("setup", setup_state(self.cfg, self.bridge.up))
+            elif cmd == "setup_fix":  # first-run checklist: a fix button (Premiere panel, microphone settings)
+                def go_fix(what=str(o.get("what", ""))):
+                    msg = setup_checks.fix(what)
+                    if msg:
+                        emit("say", msg)
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+                threading.Thread(target=go_fix, daemon=True).start()
             elif cmd == "signin":  # first-run checklist: open Claude's sign-in, report when it is done
                 def signin():
                     r = open_signin()
@@ -5045,6 +5220,7 @@ class Daemon:
                     for _ in range(600):  # up to 10 minutes
                         time.sleep(1)
                         if claude_signed_in():
+                            _FIND_CACHE.clear()
                             emit("models", {"models": model_list(self.cfg), "model": self.model})
                             emit("setup", setup_state(self.cfg, self.bridge.up))
                             return
@@ -5091,5 +5267,8 @@ if __name__ == "__main__":
         d.start({"cmd": "run", "text": " ".join(args), "mode": "dry-run" if "--dry" in sys.argv else "drive"})
         while d.task and getattr(d.task, "_running", False):
             time.sleep(0.1)
+        sys.exit(0)
+    if not win_proc.acquire_single_instance():  # a second daemon would fight the first over the bar's pipe and the mic
+        log_line("another nimbusd is already running; exiting")
         sys.exit(0)
     Daemon().loop()

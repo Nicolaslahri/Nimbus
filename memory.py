@@ -13,20 +13,16 @@ import sys
 import threading
 import time
 
-if sys.platform.startswith("win"):  # next to config.json: %APPDATA%\\nimbus
-    PATH = os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"),
-                        "nimbus", "memory.json")
-else:
-    PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config")),
-                        "nimbus", "memory.json")
+import win_store
+
+PATH = os.path.join(win_store.config_dir(), "memory.json")  # next to config.json (%APPDATA%\\nimbus on Windows)
 MAX_FACTS = 80
 _lock = threading.Lock()
 
 
 def _load() -> dict:
-    try:
-        d = json.load(open(PATH, encoding="utf-8"))
-    except (OSError, ValueError):
+    d = win_store.read_json(PATH, {})  # tolerates a BOM from Notepad / PowerShell
+    if not isinstance(d, dict):
         d = {}
     d.setdefault("facts", [])
     d.setdefault("slots", {})
@@ -34,12 +30,7 @@ def _load() -> dict:
 
 
 def _save(d: dict) -> None:
-    os.makedirs(os.path.dirname(PATH), exist_ok=True)
-    tmp = PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, indent=1, ensure_ascii=False)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, PATH)
+    win_store.write_json_atomic(PATH, d, private=True, indent=1)
 
 
 def _words(s: str) -> set[str]:

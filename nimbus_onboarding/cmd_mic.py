@@ -43,7 +43,7 @@ MODEL_MB = {"tiny": 75, "base": 145, "small": 484, "medium": 1530, "large-v3": 3
 # ----------------------------------------------------------------- small seams (tests replace these)
 def _run(*cmd: str, timeout: float = 1.5) -> tuple[int, str]:
     try:
-        p = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(list(cmd), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         return p.returncode, p.stdout
     except (OSError, subprocess.SubprocessError):
         return 127, ""

@@ -442,6 +442,9 @@ class ListenCase(unittest.TestCase):
                 if device in FakeWhisper.fail_for:
                     raise RuntimeError(f"Library libcublas.so.12 is not found ({device})")
                 self_outer.built.append((name, device, compute_type))
+
+            def transcribe(s, audio, **kw):   # the silent GPU sanity check after a CUDA load
+                return iter(()), None
         self_outer = self
         self.Whisper = FakeWhisper
         fw = types.ModuleType("faster_whisper")

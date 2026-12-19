@@ -178,13 +178,13 @@ def step_of(d, stem):
 
 def load_fixtures(root: Path):
     """Base fixture plus every other file's `steps` entries; extras = [(step, scenario, spec)] from `ui` / `states`."""
-    base = json.loads((root / "wizard.json").read_text())
+    base = json.loads((root / "wizard.json").read_text("utf-8"))
     base["extras"] = []
     for f in sorted(root.glob("*.json")):
         if f.name == "wizard.json":
             continue
         try:
-            extra = json.loads(f.read_text())
+            extra = json.loads(f.read_text("utf-8"))
         except ValueError:
             continue
         if not isinstance(extra, dict):
@@ -300,7 +300,7 @@ def host_for(src_url, after=""):
 def kit_host(inner_qml):
     """Wrap a standalone item (kit scene) in the host so it gets the canvas, margins and Look settings."""
     path = Path(tempfile.mkdtemp(prefix="nimbus-kit-")) / "Kit.qml"
-    path.write_text(inner_qml)
+    path.write_text(inner_qml, "utf-8")
     return host_for(path.as_uri()), path
 
 

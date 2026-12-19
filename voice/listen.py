@@ -16,6 +16,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get s
 import numpy as np
 
 WIN = sys.platform == "win32"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # win_mic sits next to this file
 if WIN:  # the bar reads our output as UTF-8; the Windows default code page would break Hindi
     for _s in (sys.stdin, sys.stdout):
         _s.reconfigure(encoding="utf-8")
@@ -27,13 +28,14 @@ VENVS = (os.environ.get("NIMBUS_VENV", ""),
          os.path.expanduser("~/AI/caller/.venv"))
 if WIN:
     # pip's nvidia-cublas/cudnn wheels put their DLLs in site-packages\nvidia\*\bin; ctranslate2 needs them findable.
-    for v in VENVS:
-        for d in glob.glob(os.path.join(v, "Lib", "site-packages", "nvidia", "*", "bin")) if v else []:
-            try:
-                os.add_dll_directory(d)
-                os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
-            except OSError:
-                pass
+    # (sys.prefix covers running straight from the venv's python.)
+    import win_mic
+    for d in win_mic.cuda_dll_dirs(VENVS, sys.prefix):
+        try:
+            os.add_dll_directory(d)
+            os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+        except OSError:
+            pass
 else:
     base = next((os.path.join(v, "lib") for v in VENVS if v and os.path.isdir(v)), sys.prefix + "/lib")
     for pat in ("*/site-packages/nvidia/cublas/lib/libcublasLt.so.12", "*/site-packages/nvidia/cublas/lib/libcublas.so.12",
@@ -52,9 +54,10 @@ VLOG = os.path.join(os.path.join(os.environ.get("LOCALAPPDATA", os.path.expandus
 def vlog(msg):
     """What the listener heard or threw away (for debug reports)."""
     try:
+        os.makedirs(os.path.dirname(VLOG), exist_ok=True)
         if os.path.exists(VLOG) and os.path.getsize(VLOG) > 2_000_000:
             os.replace(VLOG, VLOG + ".1")
-        with open(VLOG, "a") as f:
+        with open(VLOG, "a", encoding="utf-8") as f:  # Hindi text: the Windows default code page would raise
             f.write(time.strftime("%m-%d %H:%M:%S ") + msg + "\n")
     except OSError:
         pass
@@ -173,7 +176,7 @@ def _download(name: str):
     set_status("downloading", pct=None, detail=None)  # size and percent follow once the files are listed
     say(status=f"Downloading the speech model ({name}, once)\u2026")
 
-    sink = open(os.devnull, "w")
+    sink = open(os.devnull, "w", encoding="utf-8")
 
     class Bar(hf_tqdm):
         def __init__(self, *a, **kw):
@@ -196,10 +199,14 @@ def _download(name: str):
         sink.close()
 
 
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")  # Windows without developer mode cannot symlink the cache
+RATE = 16000
+
+
 def _load(name: str, device: str, compute: str):
     path = name if _cached(name) else _download(name)  # the first start downloads it: say so, not look deaf for minutes
     set_status("loading", device=device, detail=name)
-    return WhisperModel(path, device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0)
+    return WhisperModel(path, device=device, compute_type=compute, cpu_threads=min(8, max(2, (os.cpu_count() or 4) // 2)) if device == "cpu" else 0)
 
 
 def probe_gpu() -> int:
@@ -209,6 +216,16 @@ def probe_gpu() -> int:
         return int(ctranslate2.get_cuda_device_count())
     except Exception:  # noqa: BLE001
         return 0
+
+
+def gpu_compute() -> str:
+    """float16 where the card has it, else the closest int8 variant (never raises)."""
+    try:
+        import ctranslate2
+        types = ctranslate2.get_supported_compute_types("cuda")
+        return "float16" if "float16" in types else "int8_float16" if "int8_float16" in types else "int8"
+    except Exception:  # noqa: BLE001
+        return "float16"
 
 
 model = None
@@ -230,7 +247,7 @@ def load_engine() -> bool:
     forced = os.environ.get("NIMBUS_WHISPER")
     tries, fallback = [], None
     if probe_gpu() > 0:
-        tries.append((forced or "large-v3-turbo", "cuda", "float16"))
+        tries.append((forced or "large-v3-turbo", "cuda", gpu_compute()))
     else:
         fallback = "no_gpu"
     tries.append((forced or "small", "cpu", "int8"))
@@ -238,6 +255,8 @@ def load_engine() -> bool:
     for name, device, compute in tries:
         try:
             model = _load(name, device, compute)
+            if device == "cuda":  # missing cuBLAS/cuDNN often fails only at the first transcription, not at load
+                list(model.transcribe(np.zeros(RATE, np.float32), language="en", beam_size=1)[0])
         except Exception as e:  # noqa: BLE001  (no cuBLAS/cuDNN, no VRAM, offline: try the next one rather than stay deaf)
             err = e
             print(f"speech model {name} on {device} failed: {e}", file=sys.stderr)
@@ -252,7 +271,6 @@ def load_engine() -> bool:
     return False
 
 
-RATE = 16000
 model_lock = threading.Lock()
 state = {"rec": None, "buf": bytearray(), "gen": 0, "last_partial": ""}
 buf_lock = threading.Lock()
@@ -286,53 +304,6 @@ def text_of(audio, final):
     return " ".join(s.text.strip() for s in segs).strip()
 
 
-class SDProc:
-    """The bits of a parec Popen the code below uses (stdout.read, terminate, wait), fed by sounddevice on Windows."""
-
-    def __init__(self, latency_ms):
-        import sounddevice as sd
-        self.q = queue.Queue()
-        self.buf = bytearray()
-        self.closed = False
-        self.stdout = self
-        dev = MIC["id"] or None  # a device index or name from sounddevice.query_devices()
-        self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", device=int(dev) if dev and dev.isdigit() else dev,
-                                        blocksize=RATE * latency_ms // 1000, callback=self._cb)
-        self.stream.start()
-
-    def _cb(self, indata, frames, t, status):
-        self.q.put(bytes(indata))
-
-    def read(self, n=-1):
-        if n is None or n < 0:  # whatever is left
-            while not self.q.empty():
-                self.buf.extend(self.q.get_nowait())
-            out = bytes(self.buf)
-            self.buf.clear()
-            return out
-        while len(self.buf) < n:
-            if self.closed and self.q.empty():
-                break
-            try:
-                self.buf.extend(self.q.get(timeout=0.1))
-            except queue.Empty:
-                pass
-        out = bytes(self.buf[:n])
-        del self.buf[:n]
-        return out
-
-    def terminate(self):
-        self.closed = True
-        try:
-            self.stream.stop()
-            self.stream.close()
-        except Exception:  # noqa: BLE001
-            pass
-
-    def wait(self):
-        pass
-
-
 def _config_mic() -> str:
     """The input device picked in setup (config.json key "mic"), used when NIMBUS_MIC is not set."""
     base = (os.environ.get("APPDATA") or os.path.expanduser("~")) if WIN else os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
@@ -348,7 +319,8 @@ MIC = {"id": os.environ.get("NIMBUS_MIC") or _config_mic()}
 
 def open_mic(latency_ms):
     if WIN:
-        return SDProc(latency_ms)
+        import win_mic
+        return win_mic.SDProc(latency_ms, device=win_mic.parse_device(MIC["id"]))
     cmd = ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", f"--latency-msec={latency_ms}"]
     if MIC["id"]:
         cmd.append(f"--device={MIC['id']}")  # a PipeWire source name from `pactl list sources short`
@@ -496,6 +468,10 @@ def auto_loop(gen):
                     continue
                 threading.Thread(target=hear, args=(audio, secs), daemon=True).start()
     proc.terminate()
+    if auto["gen"] == gen and auto["on"]:  # the device vanished (unplugged, driver reset), nobody asked to stop
+        auto["on"] = False
+        say(error="microphone stopped (device removed?)")
+        say(auto=False)
 
 
 def hear(audio, secs):

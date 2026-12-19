@@ -124,7 +124,7 @@ def main() -> int:
         guess = REPO / "tools" / "fixtures" / (args.qml.stem.lower() + ".json")
         fx = guess if guess.exists() else None
     if fx is not None:
-        fixture = json.loads(fx.read_text())
+        fixture = json.loads(fx.read_text("utf-8"))
 
     qInstallMessageHandler(lambda mode, ctx, msg: print("QT:", msg, file=sys.stderr))
     app = QGuiApplication(sys.argv[:1])

@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -91,7 +92,7 @@ console.log(JSON.stringify(r));
 
 class PageStateJs(unittest.TestCase):
     def test_viewport_order_selection_video(self):
-        if subprocess.run(["which", "node"], capture_output=True).returncode:
+        if shutil.which("node") is None:
             self.skipTest("node missing")
         out = subprocess.run(["node", "-e", JS, os.path.join(ROOT, "extension", "background.js")],
                              capture_output=True, text=True, timeout=20)

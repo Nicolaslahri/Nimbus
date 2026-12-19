@@ -97,7 +97,7 @@ _out_cache: tuple[float, bool] | None = None
 
 def _run(argv: list[str], timeout: float = 1.5) -> str:
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout).stdout or ""
+        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout).stdout or ""
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -367,7 +367,7 @@ def cmd_tts_install(d, payload=None) -> None:
 
     def go() -> None:
         try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=600)
+            r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
             ok = r.returncode == 0
         except (OSError, subprocess.SubprocessError):
             ok = False

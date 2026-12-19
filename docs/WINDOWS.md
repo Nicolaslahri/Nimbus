@@ -1,22 +1,150 @@
 # Nimbus on Windows
 
-Windows 10 and 11. Nothing needs administrator rights, and everything lives under your own profile.
+Status: the Windows code was written and unit-tested on Linux (312 tests, Windows APIs faked). It has not yet run on a
+real Windows machine. Section 4 is the checklist for that first run; report failures with **Save debug report**.
 
-## Install
+## 1. Install
 
-Either download `Nimbus-Setup.exe` from the releases page, or paste this into PowerShell:
+Requirements: Windows 10 1809 (build 17763) or newer, 64-bit (x64 or ARM64 through emulation). No admin rights and no
+preinstalled Python.
 
-```powershell
-irm https://raw.githubusercontent.com/Nicolaslahri/Nimbus/main/windows/get.ps1 | iex
+| Way | Command |
+| --- | --- |
+| Installer | Run `Nimbus-Setup.exe` (built by `.github/workflows/windows.yml` from `windows\nimbus.iss`). |
+| PowerShell | `irm https://raw.githubusercontent.com/Nicolaslahri/Nimbus/main/windows/get.ps1 \| iex` |
+| Checkout | `powershell -ExecutionPolicy Bypass -File windows\install.ps1` |
+
+`install.ps1` switches: `-NoVoice`, `-Cuda`, `-NoFont`, `-NoStartup`, `-Elevated` (start with admin rights through a
+scheduled task), `-NoClaude`, `-NoSignIn`, `-Launch`, `-DryRun`, `-Uninstall [-Purge]`. Environment: `NIMBUS_NO_VOICE`,
+`NIMBUS_NO_CLAUDE`, `NIMBUS_NO_LAUNCH`, `NIMBUS_VENV`, `NIMBUS_WHISPER` (speech model).
+
+What it puts where (all under your profile):
+
+- `%LOCALAPPDATA%\nimbus\uv`, `\python`, `\venv`: uv, its Python 3.12 and the virtual environment.
+- `%LOCALAPPDATA%\nimbus\install.log`: transcript of the install. Read it first when setup fails.
+- `%APPDATA%\nimbus`: settings and memory (kept on uninstall unless you choose otherwise).
+- Start menu and Start-up shortcuts (or the `Nimbus` scheduled task with `-Elevated`).
+
+### Dependencies
+
+`windows\requirements.txt` is the single list used by `install.ps1` and by the updater. Lower bounds only; uv picks the
+newest build for Python 3.12.
+
+- Core: Pillow, numpy, PySide6 (the bar), psutil, packaging, send2trash, mss (screen capture), imageio-ffmpeg (bundled
+  ffmpeg).
+- Windows only (`sys_platform == "win32"` markers): pycaw and comtypes (volume, per-app audio, UI Automation), monitorcontrol
+  (brightness), pyvda (virtual desktops), winrt-* (media session, radios, toasts, notification list).
+- Voice (`requirements-voice.txt`, skipped with `-NoVoice`): sounddevice, faster-whisper. With an NVIDIA GPU the installer
+  also adds `nvidia-cublas-cu12` and `nvidia-cudnn-cu12` (about 1 GB) and uses `large-v3-turbo`; otherwise `small` on CPU.
+- Optional, not installed: dxcam (`NIMBUS_CAPTURE=dxcam`). Everything else lazily imports its Windows packages, so a
+  missing one disables only that feature (PowerShell fallbacks exist for toasts and radios).
+- Not Python: Claude Code (installed by Anthropic's own installer unless `-NoClaude`), the Material Symbols icon font
+  (downloaded to `windows\fonts`; cards show names as text without it).
+
+## 2. What is at parity with Linux
+
+Bar and result cards (same QML), hotkeys (Ctrl+Space, Ctrl+Alt+Space), typed and spoken requests, drawing overlay,
+screenshots (multi-monitor, ultrawide split, per-window capture), mouse and keyboard control with high-DPI and
+multi-monitor coordinates, UI Automation grounding, window list/focus/move/close, virtual desktops, app launch
+(Start menu, UWP, aliases), volume and per-app volume, media keys and now-playing, brightness, Wi-Fi/Bluetooth,
+notifications and toasts, clipboard (text and files), recycle bin, reveal/open-with, system info and top processes,
+browser extension helper, video editing and media tools (ffmpeg), Premiere panel setup, auto-update with rollback,
+Claude CLI on Windows (npm shims, job object, tree kill), local model discovery (Ollama, LM Studio, llama.cpp).
+
+## 3. Known gaps
+
+- Nothing here has run on real Windows. Expect first-run breakage, especially in `win_uia.py`, `win_notifications.py`
+  and the QML overlay.
+- Click-to-dismiss on drawings uses per-drawing hit windows; verify that a click on a drawing does not swallow a click
+  meant for the app underneath.
+- Apps running as administrator ignore input from a normal Nimbus (UIPI). Use the `-Elevated` option.
+- Do not disturb turns off notification banners only; Night light opens its settings page; Bluetooth connect opens the
+  Bluetooth page.
+- Reading the notification list needs the user's permission in Windows (Settings > Privacy > Notifications) and may be empty.
+- Brightness works on external monitors only when DDC/CI is enabled in the monitor menu.
+- DXGI capture (dxcam) returns nothing for protected or exclusive-fullscreen content.
+- The installer is unsigned: SmartScreen shows "unknown publisher".
+- ARM64: the uv build is native but some wheels (PySide6, faster-whisper's ctranslate2) may fall back or be missing.
+- macOS is a separate, smaller effort: see `docs/MACOS.md`.
+
+## 4. Manual test checklist (real Windows PC)
+
+Tick each; note the failing step and attach **Save debug report** (bar settings) or `%LOCALAPPDATA%\nimbus\*-errors.log`.
+
+Install
+1. [ ] Run Nimbus-Setup.exe (or the PowerShell line) on a clean user. No admin prompt appears. `install.log` ends without `!!`.
+2. [ ] Start menu has Nimbus; Start-up shortcut exists; the bar starts and the tray icon shows.
+3. [ ] Run the installer again: it says "already there", settings kept. Run with `-DryRun`: changes nothing.
+4. [ ] Claude sign-in window opens once; after signing in, a typed question gets an answer.
+
+Bar and input
+5. [ ] Ctrl+Space opens and closes the bar; it is absent from "take a screenshot and describe it" output.
+6. [ ] Move the bar to a second monitor with different scaling (125% vs 100%): it stays crisp and clickable.
+7. [ ] "Open Notepad and type hello": app opens, text typed. Repeat with non-ASCII text (e.g. cafe with an accent, emoji).
+8. [ ] "Click the Start button", "scroll down", a drag in Paint, a key combo (Win+D then Win+D).
+9. [ ] Draw on screen ("circle the clock"): drawing appears; click it to dismiss; a click next to it reaches the app below.
+
+Voice
+10. [ ] Ctrl+Alt+Space, say "what time is it", tap again: transcript and answer appear. First use triggers the mic permission.
+11. [ ] On an NVIDIA PC the log says GPU; on others CPU. `NIMBUS_MIC` picks another device.
+
+System
+12. [ ] Volume up/down/mute; "mute Chrome" mutes only Chrome; play music and "pause", "next track", "what's playing".
+13. [ ] Brightness (laptop panel and, if DDC/CI is on, an external monitor); Wi-Fi and Bluetooth on/off.
+14. [ ] "Show a notification saying hi" (toast appears); "what notifications do I have".
+15. [ ] Windows: list, focus Notepad, maximize, move to desktop 2, close. "System info" and "what uses the most memory".
+16. [ ] Clipboard: copy a file in Explorer, "what's on my clipboard"; "reveal it", "delete it" goes to the Recycle Bin.
+17. [ ] A path with spaces and non-Latin characters in the user name or folder opens correctly.
+
+Apps and web
+18. [ ] "Open Spotify/Calculator/Settings" (Store app and classic app); "open example.com".
+19. [ ] Load the extension unpacked in Chrome/Edge (install.ps1 puts the folder on the clipboard); "what is on this page" works.
+20. [ ] As a normal-privilege Nimbus, click a window running as administrator: expect it to be ignored; with `-Elevated` it works.
+
+Media
+21. [ ] "Trim the first 5 seconds of <video>" produces a file; "color correct" a photo previews and saves a PNG.
+22. [ ] With Premiere installed (closed first): start Nimbus, open Premiere, Window > Extensions > Nimbus for Premiere Pro.
+
+Lifecycle
+23. [ ] Start two Nimbus instances: the second exits. Quit from tray: no python processes left; apps Nimbus launched stay open.
+24. [ ] Sleep and wake the PC: hotkey and tray still work.
+25. [ ] Updater: with `auto_update` true, point at a newer commit; it backs up, updates, restarts; a forced failure rolls back.
+26. [ ] Uninstall from Settings > Apps: venv and shortcuts go; settings stay if you choose No; `schtasks /Query /TN Nimbus` fails.
+
+## 5. Premiere Pro on Windows
+
+Nimbus controls Premiere Pro through a small panel that runs inside Premiere and talks to Nimbus over `127.0.0.1`.
+
+### Set up
+
+1. Install Premiere Pro (the normal installer; Nimbus finds `Adobe Premiere Pro.exe` in Program Files or the `App Paths` registry key).
+2. Start Nimbus. It copies the panel to `%APPDATA%\Adobe\CEP\extensions\com.nimbus.premiere` and sets `PlayerDebugMode=1` under `HKCU\Software\Adobe\CSXS.9` to `CSXS.16` so Premiere loads an unsigned panel. A locked-down registry policy only skips the versions it blocks.
+3. Restart Premiere. Open **Window > Extensions > Nimbus**.
+
+If Premiere is open while the panel updates, Windows may refuse the folder swap. Nimbus keeps the old panel and says so; close Premiere and try again.
+
+### The shared token
+
+The panel only accepts requests that carry a random token stored in `%USERPROFILE%\.nimbus\premiere-token`. The folder is restricted to your account and SYSTEM (by account SID, before the token is written). If that step cannot be applied, the folder keeps its normal permissions.
+
+### Which window counts as Premiere
+
+Nimbus checks which program owns the front window, so an Explorer window titled "Premiere projects" or a browser tab about Premiere does not trigger Premiere commands. If the owner cannot be read, only the window class is trusted, never the title.
+
+### Check the setup
+
+```
+python windows\premiere_smoke.py            # full check, Premiere running
+python windows\premiere_smoke.py --offline  # skip checks that need Premiere running
+python windows\premiere_smoke.py --install  # install or refresh the panel first
 ```
 
-Both do the same thing: they fetch Python (through `uv`) and the packages into `%LOCALAPPDATA%\nimbus`, add a Start menu entry and a start-up shortcut, install Claude Code if it is missing, and start Nimbus. The first time this takes a few minutes, because the speech model is a download.
+Each line is PASS, FAIL or SKIP; the exit code is 1 when any check fails. On Linux and macOS the Windows-only checks fail by design.
 
-### SmartScreen
+## 6. First run and the setup wizard
 
-Windows may say it does not know this app. That is SmartScreen reacting to a program it has not seen many times. Choose **More info**, then **Run anyway**. The setup program says the same thing on its first page.
+SmartScreen: Windows may say it does not know this app. Choose **More info**, then **Run anyway**.
 
-## First run
 
 When the install ends, Nimbus is already open and shows its setup wizard above the bar. You do not have to open a terminal or sign in anywhere else.
 
@@ -30,7 +158,7 @@ Close the wizard at any time. Nothing is lost: the small card above the bar says
 
 When it works you see "Nimbus is open. Press Ctrl+Alt+Space to talk." in the installer window. Ctrl+Space opens or folds the bar. The tray icon has **Set up Nimbus**, **Settings** and **Quit**.
 
-## Where things are
+### Where things are
 
 | What | Where |
 | --- | --- |
@@ -43,7 +171,7 @@ When it works you see "Nimbus is open. Press Ctrl+Alt+Space to talk." in the ins
 
 If the installer fails it says what went wrong in one sentence and where the log is. The window never closes on you with the reason lost: the same text is in `install.log`. The wizard's **Settings > Setup** page links to it. Run the installer again to retry; it skips what is already done, and a repair never replays the wizard.
 
-## Run setup again
+### Run setup again
 
 * Tray icon, then **Set up Nimbus**, reopens the wizard where you left it.
 * Tray icon, then **Settings**, then **Setup**, lists every step with its state and a **Fix** or **Set up** button. **Run full setup again** replays the whole wizard.
@@ -51,10 +179,10 @@ If the installer fails it says what went wrong in one sentence and where the log
 
 Installer switches for scripted installs: `-NoVoice`, `-NoClaude`, `-NoStartup`, `-Elevated` (see below), `-NoPause`, and `-OpenClaudeSignin`, which opens the old Claude Code sign-in window. By default sign-in happens in the wizard.
 
-## Apps that run as administrator
+### Apps that run as administrator
 
 Windows does not let a normal program click or type into an app running as administrator. To control those too, tick the box in the setup program, or pass `-Elevated`. Windows asks for permission once. Nimbus then starts with administrator rights at sign-in (a scheduled task named Nimbus).
 
-## Uninstall
+### Uninstall
 
 Settings, Apps, Nimbus. This stops Nimbus, removes the scheduled task, the shortcuts, the Python environment and the app folder. Your config in `%APPDATA%\nimbus` stays.
