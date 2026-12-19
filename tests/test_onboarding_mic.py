@@ -113,7 +113,8 @@ class LinuxDevices(Env):
         mic.mic_select(self.d, {"id": "alsa_input.pci-0000_00_1f.3.analog-stereo"})
         self.assertEqual(json.load(open(self.cfg))["mic"], "alsa_input.pci-0000_00_1f.3.analog-stereo")
         self.assertEqual(self.d.of("mic_devices")[-1]["selected"], "alsa_input.pci-0000_00_1f.3.analog-stereo")
-        self.assertEqual(os.stat(self.cfg).st_mode & 0o777, 0o600)
+        if sys.platform != "win32":  # Windows has no 0600 mode bits
+            self.assertEqual(os.stat(self.cfg).st_mode & 0o777, 0o600)
 
     def test_a_stale_saved_choice_falls_back_to_the_default(self):
         mic._save_config("mic", "gone-device")
@@ -858,7 +859,7 @@ class StepMicQml(unittest.TestCase):
         wiz = os.path.join(ROOT, "shell", "ui", "OnboardingWizard")
         cls.qml = os.path.join(tempfile.mkdtemp(), "H.qml")
         with open(cls.qml, "w") as f:
-            f.write(HARNESS % {"wiz": "file://" + wiz})
+            f.write(HARNESS % {"wiz": __import__("pathlib").Path(wiz).as_uri()})
 
     def setUp(self):
         self.warnings = []

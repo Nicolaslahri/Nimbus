@@ -291,6 +291,8 @@ class BrowserDetection(unittest.TestCase):
         self.assertEqual([(b["id"], b["path"]) for b in got],
                          [("chrome", "/usr/bin/google-chrome-stable"), ("brave", "/usr/bin/brave-browser")])
 
+    @unittest.skipIf(sys.platform == "win32", ".desktop files are Linux only")
+
     def test_linux_desktop_file_when_the_binary_is_not_on_path(self):
         files = {"/usr/share/applications/microsoft-edge.desktop"}
         got = cp.detect_browsers("linux", which=lambda n: None, exists=lambda p: p in files, env={},

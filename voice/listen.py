@@ -19,7 +19,7 @@ WIN = sys.platform == "win32"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # win_mic sits next to this file
 if WIN:  # the bar reads our output as UTF-8; the Windows default code page would break Hindi
     for _s in (sys.stdin, sys.stdout):
-        _s.reconfigure(encoding="utf-8")
+        getattr(_s, "reconfigure", lambda **k: None)(encoding="utf-8")  # a test may swap in a StringIO
 
 # The venv the installer made (CUDA libraries for faster-whisper live in it); an older location as fallback.
 VENVS = (os.environ.get("NIMBUS_VENV", ""),

@@ -425,7 +425,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WIZ = os.path.join(REPO, "shell", "ui", "OnboardingWizard")
 HOST_QML = """
 import QtQuick
-import "file://%s"
+import "%s"
 Item {
     id: host
     property var sent: []
@@ -441,7 +441,7 @@ Item {
         onSkip: host.skipped++
     }
 }
-""" % WIZ
+""" % __import__("pathlib").Path(WIZ).as_uri()
 
 KEYS = [{"id": "openai", "name": "OpenAI", "has": False, "hint": "", "help": "platform.openai.com/api-keys", "env": False},
         {"id": "groq", "name": "Groq", "has": False, "hint": "", "help": "console.groq.com/keys", "env": False}]

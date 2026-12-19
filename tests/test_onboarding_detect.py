@@ -96,6 +96,8 @@ class Brain(Base):
         self.assertEqual(r["status"], "fail")
         self.assertEqual(r["data"]["via"], [])
 
+    @unittest.skipIf(sys.platform == "win32", "fixture fakes a POSIX home and a KDE desktop")
+
     def test_claude_cli_and_good_login(self):
         self.cli()
         r = detect.run_check("brain")
@@ -165,6 +167,7 @@ class Probe(unittest.TestCase):
 
 
 class Builtins(Base):
+    @unittest.skipIf(sys.platform == "win32", "fixture fakes a POSIX home and a KDE desktop")
     def test_os_desktop_python_log(self):
         with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "KDE", "XDG_SESSION_TYPE": "wayland"}):
             os.environ.pop("HYPRLAND_INSTANCE_SIGNATURE", None)

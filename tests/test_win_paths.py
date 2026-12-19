@@ -239,7 +239,8 @@ class SubprocessDecoding(unittest.TestCase):
             quick.top_users("gpu")
         self.assertEqual(info, {"name": "RTX 4090", "util": 12, "used": 3000, "total": 24000})
         self.assertTrue(calls)
-        self.assertTrue(all(c.get("encoding") == "utf-8" for c in calls), calls)
+        # winsys.ps runs in bytes mode and decodes UTF-8 itself, so only text-mode calls need the encoding
+        self.assertTrue(all(c.get("encoding") == "utf-8" for c in calls if c.get("text")), calls)
 
     def test_top_users_parses_real_windows_nvidia_smi_output(self):
         import quick

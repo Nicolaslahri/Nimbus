@@ -331,11 +331,11 @@ class QmlSmoke(unittest.TestCase):
         from PySide6.QtQuick import QQuickView
 
         app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
-        ui = (ROOT / "shell" / "ui").as_posix()
+        ui = (ROOT / "shell" / "ui").as_uri()
         host = """
 import QtQuick
-import "file://%s/OnboardingWizard"
-import "file://%s"
+import "%s/OnboardingWizard"
+import "%s"
 Item {
     width: 700; height: 1400
     SetupPage { id: page; objectName: "page"; width: 640

@@ -68,7 +68,7 @@ class Base(unittest.TestCase):
         Path(self.path).write_text(json.dumps(doc))
 
     def read(self):
-        return json.loads(Path(self.path).read_text())
+        return json.loads(Path(self.path).read_text(encoding="utf-8"))
 
     def next(self, key="browser_words", **extra):
         n = len(self.d.tips())
@@ -276,7 +276,7 @@ class Offers(Base):
         Path(self.path).write_text("{not json")
         self.assertIsNone(self.next("browser_words"))
         T.tips_dismiss(self.d, {"id": "browser_extension"})
-        self.assertEqual(Path(self.path).read_text(), "{not json")
+        self.assertEqual(Path(self.path).read_text(encoding="utf-8"), "{not json")
 
 
 class Dismissals(Base):
@@ -492,7 +492,7 @@ class Listing(Base):
 
 class FixtureFile(unittest.TestCase):
     def test_fixture_matches_catalog_shape(self):
-        fx = json.loads(FIXTURE.read_text())
+        fx = json.loads(FIXTURE.read_text(encoding="utf-8"))
         self.assertIn("offer", fx)
         self.assertIn("items", fx)
         for it in fx["items"]:

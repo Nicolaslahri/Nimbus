@@ -18,7 +18,7 @@ sys.path.insert(0, str(REPO))
 
 from nimbus_onboarding import cmd_permissions as cp  # noqa: E402
 
-FX = json.loads((REPO / "tests" / "fixtures" / "onboarding" / "permissions.json").read_text())
+FX = json.loads((REPO / "tests" / "fixtures" / "onboarding" / "permissions.json").read_text(encoding="utf-8"))
 
 
 class Daemon:
@@ -434,7 +434,7 @@ class PrimerStateMachine(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp()
         for f in wiz.glob("*.qml"):  # a private copy: Look, Btn, Glyph, Txt and both Permission files
             shutil.copy(f, cls.tmp)
-        qd = (wiz / "qmldir").read_text()
+        qd = (wiz / "qmldir").read_text(encoding="utf-8")
         if "PermissionStatus" not in qd:
             qd += "PermissionStatus 1.0 PermissionStatus.qml\n"
         (Path(cls.tmp) / "qmldir").write_text(qd)
@@ -609,6 +609,9 @@ def run_install(*args, extra_bins=(), env=None):
     return p, root, home
 
 
+@unittest.skipIf(sys.platform == "win32", "install.sh is a bash script")
+
+
 class InstallScript(unittest.TestCase):
     def tearDown(self):
         patch.stopall()
@@ -643,7 +646,7 @@ class InstallScript(unittest.TestCase):
             last = out.strip().splitlines()[-1]
             self.assertIn("Quickshell is missing", last)
             self.assertIn("quickshell.org", last)
-            marker = json.loads((home / ".config" / "nimbus" / "first-run.json").read_text())
+            marker = json.loads((home / ".config" / "nimbus" / "first-run.json").read_text(encoding="utf-8"))
             self.assertEqual(set(marker), {"fromInstaller", "os", "claudeNew", "voice", "logPath"})
             self.assertEqual((marker["fromInstaller"], marker["os"], marker["voice"], marker["claudeNew"]), (True, "linux", False, False))
             self.assertTrue(marker["logPath"].endswith("install.log"))
@@ -681,7 +684,7 @@ class InstallScript(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
 
     def test_speech_model_download_is_in_the_script(self):
-        text = INSTALL.read_text()
+        text = INSTALL.read_text(encoding="utf-8")
         self.assertIn("download_model", text)
         self.assertIn("large-v3-turbo", text)
         self.assertIn("first-run.json", text)

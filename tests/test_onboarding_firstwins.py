@@ -13,7 +13,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-FIX = json.loads((ROOT / "tests/fixtures/onboarding/firstwins.json").read_text())
+FIX = json.loads((ROOT / "tests/fixtures/onboarding/firstwins.json").read_text(encoding="utf-8"))
 WIZ = ROOT / "shell/ui/OnboardingWizard"
 
 # Load by path so the logic tests do not depend on the package service (it is not running here).
@@ -390,7 +390,7 @@ class StepTryQmlTests(unittest.TestCase):
         d = Path(cls.tmp.name)
         for f in WIZ.glob("*.qml"):
             shutil.copy(f, d / f.name)
-        q = (WIZ / "qmldir").read_text()
+        q = (WIZ / "qmldir").read_text(encoding="utf-8")
         for n in ("SampleChip", "WinBanner"):
             if f"{n} 1.0" not in q:
                 q += f"{n} 1.0 {n}.qml\n"
@@ -500,7 +500,7 @@ class StepTryQmlTests(unittest.TestCase):
 
 class NoFakesTests(unittest.TestCase):
     def test_python_never_produces_a_result(self):
-        src = (ROOT / "nimbus_onboarding/cmd_firstwins.py").read_text()
+        src = (ROOT / "nimbus_onboarding/cmd_firstwins.py").read_text(encoding="utf-8")
         for banned in ('"card"', '"say"', '"result"', "dry-run", "dry_run"):
             self.assertNotIn(f"_emit(daemon, {banned}", src)
         for line in src.splitlines():
@@ -508,7 +508,7 @@ class NoFakesTests(unittest.TestCase):
                 self.assertTrue(any(f'"{ev}"' in line for ev in ("tryit", "first_win")), line)
 
     def test_qml_has_no_scripted_demo(self):
-        s = (WIZ / "StepTry.qml").read_text()
+        s = (WIZ / "StepTry.qml").read_text(encoding="utf-8")
         self.assertIn('send("run"', s)
         self.assertNotIn("dry-run", s)
         self.assertNotIn("setTimeout", s)
@@ -516,11 +516,11 @@ class NoFakesTests(unittest.TestCase):
     def test_qml_has_no_hex_literals_outside_look(self):
         import re
         for n in ("StepTry", "SampleChip", "WinBanner"):
-            self.assertIsNone(re.search(r'"#[0-9a-fA-F]{3,8}"', (WIZ / f"{n}.qml").read_text()), n)
+            self.assertIsNone(re.search(r'"#[0-9a-fA-F]{3,8}"', (WIZ / f"{n}.qml").read_text(encoding="utf-8")), n)
 
     def test_qml_never_shows_the_time_to_win(self):
         for n in ("StepTry", "WinBanner"):
-            s = (WIZ / f"{n}.qml").read_text()
+            s = (WIZ / f"{n}.qml").read_text(encoding="utf-8")
             self.assertNotIn("timeToWin", s)
             self.assertNotIn(".ms", s)
 

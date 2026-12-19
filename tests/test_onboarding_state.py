@@ -69,6 +69,8 @@ class StateFile(unittest.TestCase):
         self.d = self.tmp.name
         self.addCleanup(self.tmp.cleanup)
 
+    @unittest.skipIf(sys.platform == "win32", "Windows keeps state in %APPDATA%, not XDG_CONFIG_HOME")
+
     def test_path_follows_the_config_folder(self):
         with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.d}):
             self.assertEqual(state.config_dir(), os.path.join(self.d, "nimbus"))
@@ -100,10 +102,10 @@ class StateFile(unittest.TestCase):
 
     def test_write_is_atomic(self):
         state.save(state.fresh(), self.d)
-        before = Path(self.d, "onboarding.json").read_text()
+        before = Path(self.d, "onboarding.json").read_text(encoding="utf-8")
         with mock.patch.object(state.os, "replace", side_effect=OSError("disk")):
             self.assertFalse(state.save({**state.fresh(), "phase": "done"}, self.d))
-        self.assertEqual(Path(self.d, "onboarding.json").read_text(), before)  # old file untouched
+        self.assertEqual(Path(self.d, "onboarding.json").read_text(encoding="utf-8"), before)  # old file untouched
         self.assertEqual([f for f in os.listdir(self.d) if f.endswith(".tmp")], [])  # no litter
 
     def test_concurrent_saves_never_leave_a_torn_file(self):
@@ -125,7 +127,7 @@ class StateFile(unittest.TestCase):
         s["api_key"] = SECRET
         s["tips"]["seen"].append("fine")
         state.save(s, self.d)
-        raw = Path(self.d, "onboarding.json").read_text()
+        raw = Path(self.d, "onboarding.json").read_text(encoding="utf-8")
         self.assertNotIn(SECRET, raw)
         self.assertIn("fine", raw)
 
@@ -573,7 +575,7 @@ class Secrets(ServiceCase):
         ob._log(f"a part logged the key {SECRET}")
         every = json.dumps(self.daemon.events) + "\n".join(self.logs) + json.dumps(o)
         for f in Path(self.d).iterdir():
-            every += f.read_text() if f.name == "onboarding.json" else ""
+            every += f.read_text(encoding="utf-8") if f.name == "onboarding.json" else ""
         self.assertTrue(self.daemon.events)
         self.assertNotIn(SECRET, every)
         self.assertNotIn("SECRETKEY", every)
@@ -585,7 +587,7 @@ class Fixture(unittest.TestCase):
     the real resolver: if this fails, run `python3 tests/test_onboarding_state.py --regen`."""
 
     def test_fixture_matches_the_resolver(self):
-        self.assertEqual(json.loads(FIXTURE.read_text()), build_fixture())
+        self.assertEqual(json.loads(FIXTURE.read_text(encoding="utf-8")), build_fixture())
 
 
 def build_fixture():
