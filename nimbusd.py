@@ -3041,6 +3041,9 @@ class Task:
                 if near:
                     dispatch(f'hl.dsp.focus({{window="address:{near}"}})')
                     time.sleep(0.3)  # the extension hears the focus, so its active tab is this window's
+                if self.page_has_typed_text(br, a["url"]):  # a navigation would throw the typed text away
+                    br.call("navigate", url=a["url"], newTab=True, timeout=15)
+                    return "opened in a new tab: the page you are on has text you typed"
                 br.call("navigate", url=a["url"], newTab=False, timeout=15)
                 if not near:
                     self.raise_browser(windows)
@@ -3379,6 +3382,18 @@ class Task:
         time.sleep(0.1)
         h.keys("enter")
         return "ok (check the screenshot that it went to the right chat)"
+
+    @staticmethod
+    def page_has_typed_text(br, url: str) -> bool:
+        """Does the active tab hold text the user typed (a draft, a half-filled form) that loading `url` would lose?"""
+        try:
+            st = br.call("state", timeout=3, max=1) or {}
+        except Exception:  # noqa: BLE001
+            return False
+        if not st.get("dirty"):
+            return False
+        norm = lambda u: re.sub(r"^https?://(?:www\.)?|[#/]+$", "", str(u or "")).lower()  # noqa: E731
+        return norm(st.get("url")) != norm(url)
 
     @staticmethod
     def browser_window_here() -> str | None:

@@ -56,3 +56,15 @@ class DeicticPlay(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TypedTextGuard(unittest.TestCase):
+    def test_dirty_page_gets_a_new_tab(self):
+        br = mock.Mock()
+        br.call.return_value = {"dirty": True, "url": "https://mail.example.com/compose"}
+        self.assertTrue(nimbusd.Task.page_has_typed_text(br, "https://www.youtube.com/"))
+        self.assertFalse(nimbusd.Task.page_has_typed_text(br, "mail.example.com/compose"))
+        br.call.return_value = {"dirty": False, "url": "https://x.com/"}
+        self.assertFalse(nimbusd.Task.page_has_typed_text(br, "https://www.youtube.com/"))
+        br.call.side_effect = RuntimeError("down")
+        self.assertFalse(nimbusd.Task.page_has_typed_text(br, "https://www.youtube.com/"))

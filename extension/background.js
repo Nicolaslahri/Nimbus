@@ -64,7 +64,9 @@ async function handle(req) {
         .map(t => ({ id: t.id, title: (t.title || "").slice(0, 60), url: (t.url || "").slice(0, 120), active: t.active }));
       let page = null;
       try { page = await inPage(tab.id, pageState, [req.max || 120]); } catch (e) { page = { error: String(e.message || e) }; }
-      return { url: tab.url, title: tab.title, tabs, page };
+      let dirty = false;   // typed text a navigation would throw away (a draft, a form half filled in)
+      try { dirty = !!(await inPage(tab.id, pageDirty, [])); } catch (e) { /* no page to read */ }
+      return { url: tab.url, title: tab.title, tabs, page, dirty };
     }
     case "navigate": {
       const url = /^[a-z]+:/.test(req.url) ? req.url : "https://" + req.url;
@@ -94,6 +96,19 @@ async function handle(req) {
 }
 
 // ---- functions run inside the page (they must be self-contained)
+
+function pageDirty() {
+  return [...document.querySelectorAll("textarea, input, [contenteditable=''], [contenteditable=true]")].some(el => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return false;
+    const type = (el.type || "text").toLowerCase();
+    if (el.tagName === "INPUT" && !["text", "email", "tel", "url", "number", "password"].includes(type)) return false;
+    if (type === "password" && !el.value) return false;
+    if (el.closest("[role=search], form[role=search]") || el.getAttribute("role") === "searchbox" || /^(?:q|query|search|search_query)$/i.test(el.name || "")) return false;
+    const v = el.isContentEditable ? (el.innerText || "") : (el.value || "");
+    return v.trim().length > 2 && el !== document.body;
+  });
+}
 
 function pageState(max) {
   const sel = 'a[href], button, input, textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem],' +
