@@ -63,6 +63,10 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Remembers your meetings:** "what did we decide about pricing", "every time Priya mentioned the deadline" answer from your
+  saved meeting notes and transcripts (`~/.config/nimbus/meetings/<meeting>/notes.md`, indexed on your PC), with the meeting
+  and timestamp for every line. Five minutes before a calendar event a briefing card shows who is coming, the agenda and
+  open action items from past meetings with the same people; "brief me for my next meeting" does it on demand.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 

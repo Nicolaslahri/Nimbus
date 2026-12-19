@@ -4260,6 +4260,11 @@ class Daemon:
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
         threading.Thread(target=self.premiere_setup, daemon=True).start()
+        try:
+            import meeting_archive  # reindexes new meeting notes, shows the briefing card 5 minutes before a calendar event
+            meeting_archive.start_watcher(emit, self.cfg)
+        except Exception:  # noqa: BLE001
+            pass
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
