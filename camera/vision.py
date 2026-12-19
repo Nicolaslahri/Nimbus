@@ -40,9 +40,17 @@ class Endpoint:
 
 
 def _is_local_host(host: str) -> bool:
-    h = (host or "").lower()
-    return (h in ("localhost", "::1") or h.endswith((".local", ".home", ".lan", ".localhost")) or h.startswith(("127.", "10.", "192.168."))
-            or bool(re.match(r"172\.(1[6-9]|2\d|3[01])\.", h)) or "." not in h)
+    """True only for a machine on this computer or its own network. A hostname that merely starts with digits
+    ("10.example.com", "192.168.evil.net") is a public name and counts as cloud."""
+    import ipaddress  # noqa: PLC0415
+    h = (host or "").strip().strip("[]").lower().rstrip(".")
+    if not h:
+        return False
+    try:
+        ip = ipaddress.ip_address(h.split("%", 1)[0])
+    except ValueError:
+        return h == "localhost" or h.endswith((".local", ".home", ".lan", ".localhost")) or "." not in h
+    return ip.is_loopback or ip.is_private or ip.is_link_local
 
 
 def encode_jpeg(image_bgr) -> bytes:
