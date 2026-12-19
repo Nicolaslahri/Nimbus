@@ -220,3 +220,4 @@ Each line gives the branch and its latest commit.
 - `agents/smart-loops`: 07ac5e0 Add smart loops: chess, Lichess and template-driven goals
 - `agents/windows`: 20af73f Force offscreen Qt in UI tests so no real windows open
 - `agents/extension`: 4fafb54 Rewrite the browser extension (Nimbus Hands 0.4.0) and move the bridge into its own module
+- `agents/universal-checkout`: 8a52c77 Add universal checkout: orders on any site
