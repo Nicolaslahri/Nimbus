@@ -270,6 +270,17 @@ developer app's keys (developer.spotify.com → Create app):
 
 Without them Nimbus opens Spotify's search and clicks the top result.
 
+## Cloud files and your phone
+
+- "find the budget in Dropbox", "open my CV from Google Drive", "search OneDrive for tax return": looks in the
+  provider's sync folder on your PC (Drive for desktop, OneDrive, Dropbox; also folders listed under `cloud_folders`
+  in `config.json`) and opens the best match. For files that are online only, save a token in `cloud.json` in the
+  Nimbus config folder (`~/.config/nimbus` or `%APPDATA%\nimbus`); those open in your browser.
+- "send this file to my phone", "send my last download to my phone", "save report.pdf to Telegram saved messages":
+  uses KDE Connect (Linux, or Windows with KDE Connect installed), Telegram (a bot token and chat id in `phone.json`,
+  or a Telethon login for real Saved Messages), or on Windows opens Phone Link and shows the file to drag in.
+  Nimbus always asks "Send ... ? Say yes" first. Both files are kept private (chmod 600) in the config folder.
+
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
