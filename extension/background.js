@@ -99,10 +99,10 @@ function pageState(max) {
   const sel = 'a[href], button, input, textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem],' +
     '[role=checkbox], [role=option], [role=searchbox], [role=textbox], [role=combobox], [role=switch], [contenteditable=""],' +
     '[contenteditable=true], [onclick], ytd-video-renderer a#video-title, [tabindex]:not([tabindex="-1"])';
-  const out = [];
+  const cand = [];
   const seen = new Set();
-  let n = 0;
   document.querySelectorAll("[data-ffn]").forEach(e => e.removeAttribute("data-ffn"));
+  // viewport only, then reading order (top to bottom, left to right), and only then the cap: it must never drop what is on screen
   for (const el of document.querySelectorAll(sel)) {
     if (seen.has(el)) continue;
     seen.add(el);
@@ -117,17 +117,63 @@ function pageState(max) {
       (el.innerText || "").replace(/\s+/g, " ").trim() || el.getAttribute("alt") || el.value || "";
     name = String(name).slice(0, 70);
     if (!name && !["text", "search", "textarea", "textbox", "searchbox", "combobox"].includes(role)) continue;
-    n += 1;
+    cand.push({ el, r, tag, role, name });
+  }
+  cand.sort((a, b) => (Math.round(a.r.top / 8) - Math.round(b.r.top / 8)) || (a.r.left - b.r.left));
+  const out = [];
+  const results = new Map();   // result card -> its ordinal, for "the second one"
+  const cards = "ytd-video-renderer, ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, li.g, .g, article";
+  for (const c of cand) {
+    if (out.length >= max) break;
+    const { el, r, tag, role, name } = c;
+    const n = out.length + 1;
     el.setAttribute("data-ffn", String(n));
     const item = { n, role, name, box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] };
+    const card = el.closest(cards);
+    const par = el.parentElement ? el.parentElement.tagName.toLowerCase() : "";
+    if (card && (el.id === "video-title" || /^h[1-6]$/.test(par) || el.querySelector("h1, h2, h3"))) {
+      if (!results.has(card)) results.set(card, results.size + 1);
+      item.result = results.get(card);
+    }
     if (tag === "input" || tag === "textarea") item.value = String(el.value || "").slice(0, 40);
     if (el === document.activeElement) item.focused = true;
     out.push(item);
-    if (out.length >= max) break;
   }
+  let selection = "", visible = "", video = null;
+  try { selection = String(getSelection().toString()).slice(0, 1000); } catch (e) { /* none */ }
+  try {
+    const parts = [];
+    const root = document.querySelector("main, [role=main], article") || document.body;
+    const walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT);
+    let len = 0;
+    for (let t = walker.nextNode(); t && len < 3000; t = walker.nextNode()) {
+      const txt = (t.nodeValue || "").replace(/\s+/g, " ").trim();
+      const pe = t.parentElement;
+      if (!txt || !pe || /^(script|style|noscript)$/i.test(pe.tagName)) continue;
+      const pr = pe.getBoundingClientRect();
+      if (pr.width < 1 || pr.height < 1 || pr.bottom < 0 || pr.top > innerHeight || pr.right < 0 || pr.left > innerWidth) continue;
+      const ps = getComputedStyle(pe);
+      if (ps.visibility === "hidden" || ps.display === "none") continue;
+      parts.push(txt); len += txt.length + 1;
+    }
+    visible = parts.join(" ").slice(0, 3000);
+  } catch (e) { /* none */ }
+  try {
+    const vids = Array.from(document.querySelectorAll("video")).filter(v => {
+      const vr = v.getBoundingClientRect();
+      return vr.width > 80 && vr.height > 50 && vr.bottom > 0 && vr.top < innerHeight;
+    });
+    const v = vids.find(x => !x.paused) || vids[0];
+    if (v) {
+      const t = document.querySelector("h1.ytd-watch-metadata, h1.title, h1");
+      video = { title: String((t && t.innerText) || document.title || "").trim().slice(0, 120),
+                currentTime: Math.round(v.currentTime || 0), duration: Math.round(v.duration || 0), paused: !!v.paused };
+    }
+  } catch (e) { /* none */ }
   return {
     elements: out, scrollY: Math.round(scrollY), height: document.documentElement.scrollHeight,
     viewport: [innerWidth, innerHeight], chrome: [outerWidth - innerWidth, outerHeight - innerHeight], zoom: devicePixelRatio,
+    selection, visible_text: visible, video,
   };
 }
 
