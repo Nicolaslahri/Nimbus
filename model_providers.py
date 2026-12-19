@@ -34,7 +34,36 @@ STORE = "custom-providers.json"
 NOT_CHAT = re.compile(r"embed|rerank|whisper|tts|transcribe|moderation|dall-e|image|imagen|veo|audio|realtime|guard|aqa",
                       re.I)
 
-_urlopen = urllib.request.urlopen  # tests replace this
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib copies every header (the API key too) to wherever a redirect points. Drop the key headers when the
+    target is another site, or the same site on plain http, so a key never leaves the provider it was typed for."""
+    KEYS = ("authorization", "x-api-key", "x-goog-api-key")
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is None:
+            return None
+        a, b = urllib.parse.urlparse(req.full_url), urllib.parse.urlparse(newurl)
+        if (a.scheme, a.netloc) != (b.scheme, b.netloc):
+            for h in list(new.headers):
+                if h.lower() in self.KEYS:
+                    del new.headers[h]
+            for h in list(new.unredirected_hdrs):
+                if h.lower() in self.KEYS:
+                    del new.unredirected_hdrs[h]
+        return new
+
+
+_opener = urllib.request.build_opener(_SafeRedirect)
+
+
+def _safe_urlopen(req, timeout=None):
+    return _opener.open(req, timeout=timeout)
+
+
+_urlopen = _safe_urlopen  # tests replace this
 
 
 # ---------------------------------------------------------------- small helpers
@@ -74,6 +103,20 @@ def clean_url(url: str) -> str:
     if p.scheme not in ("http", "https") or not p.hostname:
         raise ValueError("The URL must start with http:// or https://")
     return url
+
+
+def _private_or_https(url: str) -> bool:
+    """True for https, or http to this PC / a home network / a bare LAN name (where a key never crosses the internet)."""
+    import ipaddress
+    p = urllib.parse.urlparse(url)
+    if p.scheme == "https":
+        return True
+    host = (p.hostname or "").lower()
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private or ip.is_loopback or ip in ipaddress.ip_network("100.64.0.0/10")  # + Tailscale
+    except ValueError:
+        return "." not in host or host.endswith((".local", ".lan", ".home", ".internal", ".ts.net"))
 
 
 def candidate_bases(kind: str, url: str) -> list[str]:
@@ -426,6 +469,9 @@ def add_provider(cdir: str, name: str, kind: str, url: str, key: str = "", model
         bases = candidate_bases(kind, url)
     except ValueError as e:
         return {"ok": False, "error": str(e)}
+    if key and not all(_private_or_https(b) for b in bases):
+        return {"ok": False, "error": "Not saved: that address is plain http on the internet, so the key would travel "
+                                       "unencrypted. Use https://"}
     models, base, last = [], "", ""
     for b in bases:
         try:

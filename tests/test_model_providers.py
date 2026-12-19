@@ -190,6 +190,24 @@ class Store(unittest.TestCase):
                 mock.patch.object(mp, "_urlopen", fake_net({"/models": self.listing(["m1"])})):
             self.assertTrue(mp.add_provider(self.d, "Win", "openai", "http://h/v1", "abcdefgh")["ok"])
 
+    def test_key_over_plain_http_on_the_internet_is_refused(self):
+        with mock.patch.object(mp, "_urlopen", fake_net({"/models": lambda: self.listing(["m1"])})):
+            r = mp.add_provider(self.d, "Open", "openai", "http://api.example.com/v1", "abcdefgh")
+            self.assertFalse(r["ok"])
+            self.assertEqual(mp.load_custom(self.d), [])
+            self.assertTrue(mp.add_provider(self.d, "Lan", "openai", "http://192.168.0.62:8090/v1", "abcdefgh")["ok"])
+            self.assertTrue(mp.add_provider(self.d, "Tls", "openai", "https://api.example.com/v1", "abcdefgh")["ok"])
+
+    def test_redirect_to_another_site_drops_the_key(self):
+        h = mp._SafeRedirect()
+        req = mp.urllib.request.Request("https://a.example/v1/models", headers={"Authorization": "Bearer k", "x-api-key": "k"})
+        new = h.redirect_request(req, None, 302, "Found", {}, "https://b.example/steal")
+        self.assertEqual([k.lower() for k in new.headers if k.lower() in ("authorization", "x-api-key")], [])
+        same = h.redirect_request(req, None, 302, "Found", {}, "https://a.example/v1/other")
+        self.assertIn("authorization", [k.lower() for k in same.headers])
+        down = h.redirect_request(req, None, 302, "Found", {}, "http://a.example/v1/other")
+        self.assertNotIn("authorization", [k.lower() for k in down.headers])
+
     def test_refused_key_is_not_saved(self):
         with mock.patch.object(mp, "_urlopen", fake_net({"/models": http_err(401)})):
             r = mp.add_provider(self.d, "Bad", "openai", "http://h/v1", "wrongkey1")
