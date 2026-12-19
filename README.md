@@ -76,6 +76,7 @@ How:
   "asks before deleting" still apply. Routines are listed in `routines.json` in the Nimbus config folder:
   `{"routines": [{"name": "Morning", "steps": ["volume 30", "what's the weather"]}]}`. Only instant steps run from a
   routine; a step that needs the assistant, or that powers off or forgets something, stops it.
+- **Remembers what it did:** say "repeat that" or "what did you do at 3pm", or open Settings, History to search, run again, export (JSON, CSV, Markdown) or clear. Secrets are blanked before anything is saved, and you choose what is recorded (everything, requests only, off) and for how long (7, 30, 90 days, forever). It stays on your PC, in `history.db` next to `config.json`.
 
 ### Answers as cards, in milliseconds
 

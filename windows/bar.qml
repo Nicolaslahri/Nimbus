@@ -74,6 +74,8 @@ Item {
     property var widgetConfirm: null
     property string keyMsg: ""
     property string connectMsg: ""
+    property var history: ({ items: [], total: 0, privacy: "full", days: 90 })   // the History page: rows + settings
+    property string historyNote: ""
 
     property var jobs: ({})
     // ---- live state
@@ -312,6 +314,10 @@ Item {
             root.galleryConfirm = d
         } else if (o.ev === "gallery_msg") {
             root.galleryMsg = d.text || ""
+        } else if (o.ev === "history") {
+            root.history = d
+            root.historyNote = d.error ? d.error : (d.note || "")
+            if (d.open) { root.page = 7; root.expanded = true; root.showSettings = true }
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {

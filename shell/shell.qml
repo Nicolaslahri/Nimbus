@@ -50,6 +50,8 @@ ShellRoot {
     property var widgetConfirm: null // a yes/no the widget runtime is asking: {token, id, kind, prompt}
     property string keyMsg: ""
     property string connectMsg: ""   // result of "Connect a server" in settings
+    property var history: ({ items: [], total: 0, privacy: "full", days: 90 })   // the History page: rows + settings
+    property string historyNote: ""
     property real orbCX: -1
     property real orbCY: -1
     property bool dragGhost: false   // while the orb is dragged, a copy follows the cursor; the bar moves on release
@@ -444,6 +446,10 @@ ShellRoot {
             root.galleryConfirm = d
         } else if (o.ev === "gallery_msg") {
             root.galleryMsg = d.text || ""
+        } else if (o.ev === "history") {
+            root.history = d
+            root.historyNote = d.error ? d.error : (d.note || "")
+            if (d.open) { root.page = 7; root.expanded = true; root.showSettings = true }
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {
