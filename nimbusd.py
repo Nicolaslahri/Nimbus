@@ -52,6 +52,7 @@ import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import receivables  # noqa: E402
 import clipper  # noqa: E402
+import risk_gate  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -3167,6 +3168,13 @@ class Task:
         rp = review_pause.before(self, a, windows)  # the short hold before a send / post / submit
         if rp is not None and getattr(rp, "note", ""):
             return rp.note  # dry run: say what it would do
+        if do in ("click", "web_click", "web_click_selector"):  # risk gate: countdown and commit step before final controls
+            ctl = str(a.get("label") or name or a.get("text") or "")
+            verdict = risk_gate.shared().before_action(
+                ctl, show=lambda c: emit("risk", c), dry=self.dry,
+                confirm=lambda c: self.confirm(risk_gate.card_summary(c)))
+            if not verdict.allow:
+                raise PermissionError(verdict.reason or "stopped by the risk gate")
         if do in ("draw", "draw_edit", "draw_step", "clear_drawing"):   # drawing v2 (drawing/engine.py)
             return drawing_host.act(self, a)
         if self.dry and do not in ("wait",):
@@ -4829,6 +4837,10 @@ class Daemon:
                 emit("say", "Choose an action on the preview you want.")
                 emit("exit", {"ok": True, "ms": 0})
                 return
+        if risk_gate.shared().hear(str(o.get("text", ""))):  # spoken "wait" during a risk-gate countdown
+            emit("say", "Cancelled")
+            emit("exit", {"ok": True, "ms": 0})
+            return
         if o.get("mode") != "dry-run" and self.quiz.intercept(str(o.get("text", ""))):  # quiz me: see quiz.py
             emit("exit", {"ok": True, "ms": 0})
             return
