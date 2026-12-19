@@ -5,14 +5,16 @@
 #
 #   * After PROBE_MS of quiet it asks the caller for a quick "probe" transcript of what was said so far.
 #   * The caller reports the text back with hint(). If it is one of a few unmistakable one-shot commands
-#     ("pause", "next song"), the utterance ends at once. If it reads like a finished sentence (ends in . ? !), it
-#     ends after DONE_MS. Anything else (cut off mid-sentence, "and", "uh") keeps the full QUIET_MS wait.
+#     ("pause", "next song"), the utterance ends after SAFE_MS (450). If it reads like a finished sentence (ends in . ? !), it
+#     ends after DONE_MS (one short
+#     sentence only, up to 10 words). Anything else (cut off mid-sentence, "and", "uh") keeps the full QUIET_MS wait.
 #   * If speech starts again before the end, the probe is simply dropped. If not, the probe text is the answer, so
 #     the full transcription after the end is skipped (the decode ran while the user was still in the silence).
 #
 # Tuning, all optional (milliseconds): NIMBUS_ENDPOINT_MS (full wait, 1100), NIMBUS_ENDPOINT_DONE_MS (after a
-# finished sentence, 750), NIMBUS_PROBE_MS (when to probe, 300; 0 turns probes and the shortcuts off).
-import os, re
+# finished sentence, 800), NIMBUS_SAFE_MS (450), NIMBUS_PROBE_MS (when to
+# probe, 300; 0 turns probes and the shortcuts off).
+import os, re, threading
 import numpy as np
 
 RATE = 16000
@@ -29,7 +31,7 @@ def _ms(name, default):
 class Tuning:
     def __init__(self):
         self.quiet = _ms("NIMBUS_ENDPOINT_MS", 1100) // 20
-        self.done = min(self.quiet, _ms("NIMBUS_ENDPOINT_DONE_MS", 750) // 20)
+        self.done = min(self.quiet, _ms("NIMBUS_ENDPOINT_DONE_MS", 800) // 20)
         self.probe = _ms("NIMBUS_PROBE_MS", 300) // 20  # 0: off
         self.onset = 4            # frames of voice before an utterance starts (80 ms)
         self.preroll = 15         # frames kept from before it started (300 ms)
@@ -50,6 +52,9 @@ _SAFE = {p for p in SAFE_PHRASES}
 _UNFINISHED_TAIL = re.compile(r"(?:\b(?:and|then|to|the|a|an|my|of|in|on|at|for|with|but|or|so|uh|um|erm|like|open|play|set|go|put)\W*|[,;:…-]|\.\.\.)$", re.I)
 
 
+DONE_WORDS = 10
+
+
 def norm(text):
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", text.lower())).strip()
 
@@ -63,7 +68,10 @@ def classify(text):
     n = re.sub(r"^(?:hey |ok |okay )?nimbus ", "", n)
     if n in _SAFE:
         return "safe"
-    if t[-1:] in ".!?" and not _UNFINISHED_TAIL.search(t) and len(norm(t).split()) >= 2:
+    # A short single sentence. Longer text or several sentences may well be followed by more after a breath (people
+    # pause about a second between sentences), so those keep the full wait and are never split.
+    if (t[-1:] in ".!?" and not _UNFINISHED_TAIL.search(t) and 2 <= len(norm(t).split()) <= DONE_WORDS
+            and not re.search(r"[.!?]\s+\S", t)):
         return "done"
     return "open"
 
@@ -90,8 +98,13 @@ class Endpointer:
         self.probed = None       # token of the probe sent in this silence, until speech resumes
         self.hinted = None       # (token, kind) once the caller answered
         self.carry = b""
+        self.lock = threading.Lock()  # hint() comes from the probe's thread
 
     def reset(self):
+        with self.lock:
+            self._reset()
+
+    def _reset(self):
         self.pre, self.seg = [], bytearray()
         self.voiced = self.quiet = 0
         self.talking = False
@@ -101,22 +114,24 @@ class Endpointer:
 
     def hint(self, token, text):
         """The caller's probe transcript arrived (any thread). Shortens the wait when the text allows it."""
-        if token != self.probed or not self.talking:
-            return
         kind = classify(text)
-        self.hinted = (token, kind)
-        if kind == "safe":
-            self.limit = self.t.safe
-        elif kind == "done":
-            self.limit = max(self.t.probe, self.t.done)
+        with self.lock:
+            if token != self.probed or not self.talking:
+                return
+            self.hinted = (token, kind)
+            if kind == "safe":
+                self.limit = self.t.safe
+            elif kind == "done":
+                self.limit = max(self.t.probe, self.t.done)
 
     def feed(self, data):
         ev = []
-        data = self.carry + data
-        n = len(data) // (FRAME * 2) * (FRAME * 2)
-        self.carry = data[n:]
-        for i in range(0, n, FRAME * 2):
-            self._frame(data[i:i + FRAME * 2], ev)
+        with self.lock:
+            data = self.carry + data
+            n = len(data) // (FRAME * 2) * (FRAME * 2)
+            self.carry = data[n:]
+            for i in range(0, n, FRAME * 2):
+                self._frame(data[i:i + FRAME * 2], ev)
         return ev
 
     def _frame(self, data, ev):

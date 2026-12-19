@@ -76,7 +76,7 @@ class Endpointing(unittest.TestCase):
         r = Run(answer="Open Spotify.")
         r.play(0.2, 0.0); r.play(1.0, 0.3); r.play(2.0, 0.0)
         end = r.end()
-        self.assertAlmostEqual(end[2] - 1.2, 0.75, delta=0.05)
+        self.assertAlmostEqual(end[2] - 1.2, 0.8, delta=0.05)
         self.assertEqual(end[1]["reason"], "early")
         self.assertIsNotNone(end[1]["token"])
 
@@ -100,7 +100,7 @@ class Endpointing(unittest.TestCase):
     def test_speech_after_probe_invalidates_it(self):
         r = Run(answer="Open Spotify.")
         r.play(0.2, 0.0); r.play(1.0, 0.3)
-        r.play(0.4, 0.0)       # past the probe point, then more speech before the 0.75 s
+        r.play(0.4, 0.0)       # past the probe point, then more speech before the 0.8 s
         r.play(1.0, 0.3)
         r.play(2.0, 0.0)
         ends = [e for e in r.events if e[0] == "end"]
@@ -160,6 +160,8 @@ class Classify(unittest.TestCase):
         self.assertEqual(c(""), "open")
         self.assertEqual(c("Set a timer for ten minutes,"), "open")
         self.assertEqual(c("Hello."), "open")  # a single word that is not a command
+        self.assertEqual(c("Good afternoon, this is Ashford, calling on behalf of Master Nicholas, and one more thing."), "open")
+        self.assertEqual(c("Open Spotify. Then play lo-fi."), "open")  # two sentences: more may follow
 
 
 class SafeListMatchesDaemon(unittest.TestCase):
