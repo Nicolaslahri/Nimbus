@@ -154,6 +154,8 @@ To change the MiniMax model or turn on vision for a model that has it:
 
 Everyday requests skip the model and finish in well under a second, with a card in the bar:
 
+- **Hindi and Hinglish**, in Latin letters or Devanagari: "gaana chalao", "volume badhao", "YouTube kholo", "5 minute ka timer lagao", "kal ka mausam", "subah 7 baje ka alarm lagao", "10 minute baad yaad dilana ki chai bana lo", "गाना बंद करो". `hinglish.py` rewrites these into the English commands below before matching, so everything on this list works in Hindi too.
+
 - **Time and date**; **timers** ("set a 5 minute timer for pasta"), **reminders** ("remind me at 6 pm to call mom", "remind me in 20 minutes to stretch"), "cancel the timer", "how much time is left". Timers survive a restart.
 - **Weather** ("what's the weather", "weather in Mumbai tomorrow", "is it going to rain"), from Open-Meteo, no key needed. Set `"weather_place"` in the config to skip IP location.
 - **Maths and conversions**: "15% of 240", "twelve times seven", "5 miles in km", "70 fahrenheit in celsius", "100 dollars to rupees" (live rates from frankfurter.app).

@@ -46,6 +46,7 @@ import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
+import hinglish  # noqa: E402  (Hindi/Hinglish phrasings -> the English commands below)
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
@@ -768,6 +769,12 @@ def premiere_front(w: dict | None) -> bool:
 
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
               whole: bool = True) -> tuple[str, list[dict]] | None:
+    if not isinstance(text, hinglish.Translated):  # "gaana chalao", "5 minute ka timer lagao", Devanagari too
+        hn = hinglish.normalize(text)
+        if hn:
+            got = fast_path(hn, bridge, overlay, last_app, whole)
+            if got:
+                return got
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
     t = text.rstrip(".!?").strip()
     low = t.lower()
@@ -3686,6 +3693,8 @@ Answer with one word: other (clearly not for the assistant) or assistant."""
 def looks_like_command(text: str, bridge) -> bool:
     """Is this a request of its own ("open YouTube in Chrome"), not the answer to a question Nimbus asked?"""
     t = text.strip()
+    if hinglish.normalize(t):
+        return True
     if len(t.split()) > 8 or quick.match(t) or COMMAND.match(t) or site_url(t.lower().rstrip(".!?")):
         return True
     try:

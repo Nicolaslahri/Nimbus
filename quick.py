@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import hinglish
 import integrations
 import memory
 
@@ -1640,6 +1641,8 @@ def _closeapp(m):
 
 
 def match(text: str) -> tuple[str, dict] | None:
+    if not isinstance(text, hinglish.Translated):
+        text = hinglish.normalize(text) or text
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
