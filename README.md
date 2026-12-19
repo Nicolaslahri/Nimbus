@@ -66,6 +66,12 @@ How:
 - **Sticky notes:** “make a sticky note: buy milk”, “add eggs to my sticky”, “check off milk on my sticky”, “pin my sticky”, “make my sticky pink”. Edit text and checklist items in place on the card, pick a colour, pin to keep it on screen. Stored in `stickies.json` in the Nimbus config folder. Deleting always asks first.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
+- **Quick actions palette:** press **Ctrl+K** in the bar (or click *Quick actions*) and type: it searches instant
+  commands, widgets, apps, recent files, your routines and what you ran lately as you type. Up/Down or Tab move,
+  Enter runs, Esc closes. Apps, files and routines open at once; commands go through the normal path, so consent and
+  "asks before deleting" still apply. Routines are listed in `routines.json` in the Nimbus config folder:
+  `{"routines": [{"name": "Morning", "steps": ["volume 30", "what's the weather"]}]}`. Only instant steps run from a
+  routine; a step that needs the assistant, or that powers off or forgets something, stops it.
 
 ### Answers as cards, in milliseconds
 

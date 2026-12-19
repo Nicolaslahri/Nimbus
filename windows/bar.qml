@@ -27,12 +27,14 @@ Item {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !reviewLive
+    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !askConsent && !confirm && !reviewLive
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
+    readonly property var palette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
+    PaletteModel { id: paletteModel; ui: root }
     onAskConsentChanged: if (askConsent) {
         showSettings = false
     }
-    onListeningChanged: if (listening) showSettings = false
+    onListeningChanged: if (listening) { showSettings = false; paletteModel.close() }
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
     function fitModel() {
@@ -164,6 +166,7 @@ Item {
     }
 
     function pressEsc() {
+        if (paletteModel.open) { paletteModel.close(); return }
         if (root.reviewLive) { root.reviewAnswer("cancel"); return }     // one Esc ends the pause; two still stop the task
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
@@ -262,6 +265,8 @@ Item {
                 steps.setProperty(i, "st", d.ok ? "ok" : "fail")
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
+        } else if (o.ev === "palette") {
+            paletteModel.onResults(d)
         } else if (o.ev === "heard") {
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }
@@ -446,7 +451,7 @@ Item {
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
     Timer { id: foldTimer; interval: 9000
-        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: {
         if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() }
         else { fadeTray(); foldTimer.restart(); if (expanded) Qt.callLater(() => input.forceActiveFocus()) }
@@ -462,7 +467,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, reviewPill, suggestCard, composer]) {
+            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, paletteCard, settingsCard, reviewPill, suggestCard, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -619,6 +624,11 @@ Item {
             ui: root
             entries: steps
             includeStatus: true
+        }
+
+        QuickPalette {
+            id: paletteCard
+            ui: root
         }
 
         AssistantPanel {

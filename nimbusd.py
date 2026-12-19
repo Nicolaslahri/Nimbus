@@ -15,6 +15,7 @@ It runs for as long as the bar does, so every task starts warm:
 Protocol (the bar): stdin JSON lines
   {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
   {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
+  {"cmd":"palette","q":"fire","seq":3} -> {"ev":"palette"}; {"cmd":"palette_run","id":..} (palette.py)
 stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
 """
 from __future__ import annotations
@@ -43,6 +44,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
+import palette  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
@@ -4919,6 +4921,18 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    def _palette(self, o: dict) -> None:
+        try:
+            emit("palette", palette.on_query(o))
+        except Exception:  # noqa: BLE001
+            log_error("palette search")
+
+    def _palette_run(self, o: dict) -> None:
+        try:
+            palette.on_run(o, emit)
+        except Exception:  # noqa: BLE001
+            log_error("palette run")
+
     def _card_action(self, o: dict) -> None:
         try:
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
@@ -5061,6 +5075,10 @@ class Daemon:
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
+            elif cmd == "palette":  # the quick actions box: search as you type
+                threading.Thread(target=self._palette, args=(o,), daemon=True).start()
+            elif cmd == "palette_run":
+                threading.Thread(target=self._palette_run, args=(o,), daemon=True).start()
             elif cmd == "bar":
                 desktop.OWN_RECTS = [r for r in o.get("rects", []) if r.get("w", 0) > 0 and r.get("h", 0) > 0]
             elif cmd == "debug":
