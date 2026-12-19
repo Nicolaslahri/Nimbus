@@ -406,6 +406,11 @@ Rectangle {
                     text: "Remove"; implicitWidth: 86; implicitHeight: 36
                     onClicked: { panel.ui.keyMsg = "Removing…"; panel.ui.toClient({cmd: "apikey_remove", provider: provs.chosen}) }
                 }
+                Action {
+                    visible: modelPage.chosenKey !== null && modelPage.chosenKey.has
+                    text: "Test"; implicitWidth: 66; implicitHeight: 36
+                    onClicked: { panel.ui.providerMsg = "Testing " + modelPage.chosenKey.name + "…"; panel.ui.toClient({cmd: "provider_test", provider: provs.chosen}) }
+                }
             }
             Caption {
                 readonly property var k: modelPage.chosenKey
@@ -415,6 +420,77 @@ Rectangle {
                       : (k && k.help ? "Get a key at " + k.help : ""))
                 Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+            }
+            Caption {
+                visible: text !== ""; text: panel.ui.providerMsg
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight
+            }
+            RowLayout {
+                spacing: 10
+                Action {
+                    text: addForm.visible ? "Close" : "Add any provider"; implicitHeight: 34; implicitWidth: 150
+                    onClicked: addForm.visible = !addForm.visible
+                }
+                Action {
+                    text: "Find local models"; implicitHeight: 34; implicitWidth: 150
+                    onClicked: { panel.ui.providerMsg = "Looking for Ollama, LM Studio…"; panel.ui.toClient({cmd: "provider_detect"}) }
+                }
+            }
+            ColumnLayout {  // a provider by URL: OpenAI-compatible, Anthropic-compatible or Gemini
+                id: addForm
+                visible: false
+                Layout.fillWidth: true; spacing: 8
+                property string kind: "openai"
+                Row {
+                    spacing: 6
+                    Repeater {
+                        model: [["openai", "OpenAI-compatible"], ["anthropic", "Anthropic-compatible"], ["gemini", "Gemini"]]
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property bool picked: addForm.kind === modelData[0]
+                            implicitWidth: kindText.implicitWidth + 22; implicitHeight: 28; radius: 14
+                            color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : Qt.rgba(1, 1, 1, 0.06)
+                            border.color: picked ? panel.ui.cyan : "transparent"
+                            Text {
+                                id: kindText; anchors.centerIn: parent; text: parent.modelData[1]
+                                font.family: panel.ui.sans; font.pixelSize: 12; color: panel.ui.ink
+                            }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: addForm.kind = parent.modelData[0]
+                            }
+                        }
+                    }
+                }
+                Repeater {
+                    id: fields
+                    model: [["provName", "Name, like My gateway", false], ["provUrl", addForm.kind === "gemini" ? "Base URL (empty = Google's)" : "Base URL, like https://host/v1", false],
+                            ["provKey", "API key (empty for a local server)", true], ["provModels", "Model names, only if it has no model list", false]]
+                    delegate: TextField {
+                        required property var modelData
+                        Layout.fillWidth: true; implicitHeight: 38
+                        leftPadding: 12
+                        echoMode: modelData[2] ? TextInput.Password : TextInput.Normal
+                        font.family: panel.ui.sans; font.pixelSize: 13
+                        placeholderText: modelData[1]
+                        placeholderTextColor: panel.ui.dim; color: panel.ui.ink
+                        background: Rectangle { radius: 11; color: "#101220"; border.color: parent.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    }
+                }
+                Action {
+                    primary: true; text: "Check and add"; implicitWidth: 130; implicitHeight: 36
+                    onClicked: {
+                        var f = {provName: fields.itemAt(0), provUrl: fields.itemAt(1), provKey: fields.itemAt(2), provModels: fields.itemAt(3)}
+                        if (!f.provName.text.trim()) { f.provName.forceActiveFocus(); return }
+                        if (addForm.kind !== "gemini" && !f.provUrl.text.trim()) { f.provUrl.forceActiveFocus(); return }
+                        panel.ui.providerMsg = "Checking…"
+                        panel.ui.toClient({cmd: "provider_add", kind: addForm.kind, name: f.provName.text.trim(),
+                                           url: f.provUrl.text.trim() || "https://generativelanguage.googleapis.com/v1beta",
+                                           key: f.provKey.text.trim(), models: f.provModels.text.trim()})
+                        f.provKey.clear()
+                    }
+                }
             }
         }
         ColumnLayout {

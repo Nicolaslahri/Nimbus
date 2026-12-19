@@ -43,6 +43,7 @@ ShellRoot {
     property string keyMsg: ""
     property var apis: []            // connected REST APIs for settings: [{name, base_url, auth, has_secret, ops, writes}]
     property string apiMsg: ""
+    property string providerMsg: ""  // result of Add / Test / Find local models in settings
     property string connectMsg: ""   // result of "Connect a server" in settings
     property real orbCX: -1
     property real orbCY: -1
@@ -478,6 +479,15 @@ ShellRoot {
             root.apis = d || []
         } else if (o.ev === "api") {
             root.apiMsg = d.message || ""
+        } else if (o.ev === "provider") {
+            if (d.action === "detect")
+                root.providerMsg = d.local && d.local.length ? "On this PC: " + d.local.map(x => x.name + " (" + x.models.length + ")").join(", ")
+                                                              : "No local model server found. Start Ollama or LM Studio first."
+            else if (d.action === "test")
+                root.providerMsg = d.ok ? (d.name || "Provider") + " works: " + d.model + " answered in " + d.ms + " ms"
+                                        : (d.name || "Provider") + ": " + d.error
+            else
+                root.providerMsg = d.ok ? "Added " + d.name + ": " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
         } else if (o.ev === "apikey") {
             root.keyMsg = d.ok ? (d.removed ? "Removed." + (d.note || "") : "Saved: " + d.models + " " + d.name + " model" + (d.models === 1 ? "" : "s") + " now in the list")
                                : d.error

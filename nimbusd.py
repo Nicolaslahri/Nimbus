@@ -48,6 +48,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import offline  # noqa: E402  (no-internet mode: local model, queue, status)
+import model_providers  # noqa: E402  (custom / native-format providers, local server detection, test button)
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import ptt  # noqa: E402  (push-to-talk hotkey setting and its Hyprland/Windows adapters)
@@ -74,6 +75,7 @@ if WIN:
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
     LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
+CONFIG_DIR = os.path.dirname(CONFIG)  # also holds the custom providers and their key files
 DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
@@ -1838,7 +1840,7 @@ class ApiBrain:
         self.messages = [{"role": "system", "content": sysmsg}]
         # Reasoning models (Qwen 3, DeepSeek R1, gpt-oss...) think for many seconds before the first action unless
         # told not to; each server spells it differently. Servers that reject the fields get them dropped (see _ask).
-        self.no_think = {} if prov.get("think") else {
+        self.no_think = {} if prov.get("think") or prov.get("kind") in model_providers.NATIVE else {
             "chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none", "think": False}
         self.ready = threading.Event()
         self.ready.set()
@@ -1880,13 +1882,15 @@ class ApiBrain:
         self.messages.append({"role": "user", "content": self._content(content)})
         body = {"model": self.prov["model"], "messages": self.messages, "stream": True, "temperature": 0.2,
                 "max_tokens": self.prov.get("max_tokens", 1500), **self.no_think, **self.prov.get("extra", {})}
-        req = urllib.request.Request(self.prov["url"].rstrip("/") + "/chat/completions",
-                                     data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json",
-                                              **({"Authorization": f"Bearer {self.key}"} if self.key else {})})
+        req = model_providers.native_request(self.prov, self.key, body)  # Anthropic / Gemini formats
+        if req is None:
+            req = urllib.request.Request(self.prov["url"].rstrip("/") + "/chat/completions",
+                                         data=json.dumps(body).encode(),
+                                         headers={"Content-Type": "application/json",
+                                                  **({"Authorization": f"Bearer {self.key}"} if self.key else {})})
         stream, text, thinking = ActionStream(), "", False
         try:
-            with urllib.request.urlopen(req, timeout=TURN_TIMEOUT) as r:
+            with model_providers.open_stream(req, self.prov.get("kind", "openai"), TURN_TIMEOUT) as r:
                 for raw in r:
                     if self.closed:
                         raise RuntimeError("stopped")
@@ -2518,7 +2522,7 @@ class CliBrain:
 # ---------------------------------------------------------------- local and home-server models
 # Ollama and LM Studio on this PC are found by themselves; other servers (a home server, OpenRouter, a vLLM box...)
 # are added once in settings ("connect" below) and kept in the config's "servers" list.
-LOCAL_SERVERS = [("Ollama", "http://127.0.0.1:11434/v1"), ("LM Studio", "http://127.0.0.1:1234/v1")]
+LOCAL_SERVERS = model_providers.local_servers()  # Ollama (honours OLLAMA_HOST), LM Studio, llama.cpp, Jan
 VISION = re.compile(r"vl\b|vl[-:]|vision|llava|gemma-?3|minicpm-?v|pixtral|moondream|qwen2\.5-?vl|qwen3-?vl|"
                     r"internvl|mistral-small-3|llama-?4|gpt-4o|gpt-4\.1|gpt-5|claude|gemini|bonsai", re.I)
 _found: dict = {"t": 0.0, "list": []}
@@ -2795,7 +2799,37 @@ def api_keys(cfg: dict) -> list:
         k = preset_key(pid, cfg)
         out.append({"id": pid, "name": pre["name"], "has": bool(k), "hint": ("…" + k[-4:]) if len(k) > 12 else "",
                     "help": pre.get("help", ""), "env": bool(os.environ.get(pre["key_env"]))})
-    return out
+    return out + model_providers.key_rows(CONFIG_DIR)
+
+
+def provider_command(cmd: str, o: dict, cfg: dict) -> dict:
+    """Settings: add a custom provider, test any provider, or look for local servers. Always returns a result dict."""
+    mp = model_providers
+    if cmd == "provider_detect":
+        found = mp.detect_local()
+        found_providers(cfg, fresh=True)
+        return {"ok": True, "action": "detect", "local": found}
+    if cmd == "provider_add":
+        r = mp.add_provider(CONFIG_DIR, str(o.get("name", "")), str(o.get("kind", "openai")), str(o.get("url", "")),
+                            str(o.get("key", "")), str(o.get("models", "")))
+        return {**r, "action": "add"}
+    pid = str(o.get("provider", ""))  # provider_test: a custom provider, a built-in preset, or a detected server's URL
+    sp = mp.custom_spec(CONFIG_DIR, pid)
+    if sp is None and pid in PRESETS:
+        pre = {**PRESETS[pid], **(cfg.get("presets", {}).get(pid) or {})}
+        key = preset_key(pid, cfg)
+        if not key:
+            return {"ok": False, "action": "test", "provider": pid, "error": f"No {pre['name']} key saved yet"}
+        sp = mp.spec("openai", pre["url"], key, pre.get("model", ""), name=pre["name"], models=pre.get("models"),
+                     **({"list": pre["list"]} if pre.get("list") else {}))
+    elif sp is None and o.get("url"):
+        sp = mp.spec("openai", str(o["url"]), str(o.get("key", "")), name=str(o.get("name", "")) or "the server")
+    if sp is None:
+        return {"ok": False, "action": "test", "provider": pid, "error": "Unknown provider"}
+    r = mp.test_provider(sp)
+    if r.get("ok") and mp.is_custom(CONFIG_DIR, pid):
+        _try(mp.refresh_models, CONFIG_DIR, pid)  # a good test is a good moment to pick up new models
+    return {**r, "action": "test", "provider": pid, "name": sp.get("name", pid)}
 
 
 def providers(cfg: dict) -> list:
@@ -2822,6 +2856,7 @@ def providers(cfg: dict) -> list:
         for m in (p.get("models") or got.get("models") or []):
             out.append({**base, "id": f"key:{pid}#{m}", "model": m, "name": f"{m} · {p['name']}",
                         "vision": p.get("vision", True)})
+    out += model_providers.custom_entries(CONFIG_DIR)  # providers the user added by URL (any OpenAI / Anthropic / Gemini API)
     return out + found_providers(cfg)
 
 
@@ -5244,10 +5279,22 @@ class Daemon:
                             emit("setup", setup_state(self.cfg, self.bridge.up))
                             return
                 threading.Thread(target=signin, daemon=True).start()
+            elif cmd in ("provider_add", "provider_test", "provider_detect"):  # settings: any model provider
+                def go_prov(o=o, cmd=cmd):
+                    r = provider_command(cmd, o, self.cfg)
+                    emit("provider", r)
+                    emit("keys", api_keys(self.cfg))
+                    emit("models", {"models": model_list(self.cfg), "model": self.model})
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+                threading.Thread(target=go_prov, daemon=True).start()
             elif cmd in ("apikey", "apikey_remove"):  # settings: add (checked first) or remove a provider's API key
                 def go_key(o=o, cmd=cmd):
                     pid = str(o.get("provider", ""))
-                    r = save_api_key(pid, str(o.get("key", "")), self.cfg) if cmd == "apikey" else remove_api_key(pid)
+                    if model_providers.is_custom(CONFIG_DIR, pid):
+                        r = (model_providers.set_key(CONFIG_DIR, pid, str(o.get("key", ""))) if cmd == "apikey"
+                             else model_providers.remove_provider(CONFIG_DIR, pid))
+                    else:
+                        r = save_api_key(pid, str(o.get("key", "")), self.cfg) if cmd == "apikey" else remove_api_key(pid)
                     emit("apikey", r)
                     emit("keys", api_keys(self.cfg))
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
