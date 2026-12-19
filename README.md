@@ -63,6 +63,9 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Dev ports, Docker and your homelab:** "what is on port 3000", "kill port 8080", "list containers", "why is jellyfin crashing",
+  "is the NAS up", "restart jellyfin on the server", "tailscale status". Read-only until you confirm; hosts come from `~/.ssh/config`
+  (optional `devops.json` in the Nimbus config folder for aliases, an allowlist, compose projects and wake-on-LAN MACs).
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
