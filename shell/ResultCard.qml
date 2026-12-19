@@ -21,7 +21,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", journal: "#a9b8ff",
-        shot: "#91e7c0", answer: ui.violet, region: "#9fb4ff"
+        shot: "#91e7c0", clip: "#ff9ec2", answer: ui.violet, region: "#9fb4ff"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -69,7 +69,7 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, journal: journalC, info: infoC, answer: answerC, region: regionC,
+                            calc: calcC, convert: convertC, shot: shotC, clip: clipC, notes: notesC, journal: journalC, info: infoC, answer: answerC, region: regionC,
                             job: jobC, ring: ringC })[card.kind] || infoC
     }
 
@@ -491,6 +491,41 @@ Item {
                     spacing: 8
                     Action { symbol: "open_in_new"; text: "Open"; primary: true; onClicked: card.action("open", card.d.path) }
                     Action { symbol: "folder"; text: "Show folder"; onClicked: card.action("open", shot.path.substring(0, shot.path.lastIndexOf("/"))) }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: clipC
+        RowLayout {
+            id: clip
+            property bool armed: false
+            readonly property string path: card.d.path.replace(/\\/g, "/")
+            spacing: 20
+            Rectangle {
+                implicitWidth: 120; implicitHeight: 130; radius: 14; color: "#10121c"; border.color: card.tileLine
+                Sym { anchors.centerIn: parent; text: "videocam"; size: 40; color: card.tone }
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.action("open", card.d.path) }
+            }
+            ColumnLayout {
+                spacing: 10; Layout.fillWidth: true
+                Heading { icon: "check_circle"; caption: "Clipped" + (card.d.game ? " · " + card.d.game : "") }
+                Label { text: card.d.title || clip.path.split("/").pop(); size: 17; bold: true; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                Label { text: clip.path.split("/").pop(); color: card.ui.dim; size: 12; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                RowLayout {
+                    spacing: 8
+                    Action { symbol: "play_arrow"; text: "Open"; primary: true; onClicked: card.action("open", card.d.path) }
+                    Action { symbol: "movie_edit"; text: "Premiere"; onClicked: card.action("clip_premiere", card.d.path) }
+                    Action { symbol: "folder"; text: "Folder"; onClicked: card.action("open", card.d.folder) }
+                    Action {
+                        symbol: "delete"; text: clip.armed ? "Really delete?" : "Delete"
+                        onClicked: {
+                            if (clip.armed) card.action("clip_delete", { path: card.d.path, confirm: true })
+                            else { clip.armed = true; disarm.restart() }
+                        }
+                    }
+                    Timer { id: disarm; interval: 4000; onTriggered: clip.armed = false }
                 }
             }
         }

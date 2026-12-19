@@ -52,6 +52,7 @@ import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import journal  # noqa: E402
 import region_ask  # noqa: E402  (circle-ask: drag a rectangle, then ask about it)
+import clipthat  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -4647,6 +4648,7 @@ class Daemon:
         self.spare_lock = threading.Lock()
         self.model = self.cfg["model"]
         self.intent = Intent(self.cfg)
+        clipthat.set_titler(self._clip_title)
         self.last_task_end = 0.0
         self.history: list[dict] = []  # recent requests and what came of them, so follow-ups make sense
         self.armed_until = 0.0    # after a bare "Nimbus", the next thing said is for Nimbus until then
@@ -4717,6 +4719,13 @@ class Daemon:
                 lambda text: quick.card_action("copy", text, lambda *_: None),
                 os.path.dirname(LOG), picker=None if desktop.WIN else region_ask.ShellPicker(emit))
         return eng
+
+    def _clip_title(self, prompt: str) -> str:
+        """A short clip title from the user's own model (the quick-answer brain); empty when it fails."""
+        brain = self.take_answerer(self.model)
+        r = brain.ask([{"type": "text", "text": json.dumps({"question": prompt + " Reply with only the title in the answer field."},
+                                                              ensure_ascii=False)}])
+        return str(r.get("answer") or "")
 
     def take_answerer(self, model: str):
         """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
@@ -4864,6 +4873,7 @@ class Daemon:
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
         text = str(o.get("text", "")).strip()
+        clipthat.note_speech(text)  # the last minute of speech titles the next clip
         t = self.task
         running = bool(t and getattr(t, "_running", False))
         if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):

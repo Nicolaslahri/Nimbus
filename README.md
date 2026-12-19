@@ -67,6 +67,9 @@ How:
   "what is this", "translate this", "copy the text", "explain this error" or "what font". Only the circled crop is sent to
   the model, and the answer card has Copy text, Translate, Search web and Follow-up chips. "Describe my screen" reads out
   what is on it. (Needs `slurp` on Linux without the shell overlay; `tesseract` makes "copy the text" instant.)
+- **Clips your gameplay:** say "clip that" and the last minute is saved from OBS's replay buffer (or gpu-screen-recorder /
+  ffmpeg), titled from what you just said, filed in a folder per game with a chapters file, and shown as a card with
+  Open, Premiere and Delete (Delete asks twice). "Send the last clip to my Premiere project" imports it.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Cleans your inbox of newsletters:** "clean up newsletters" lists senders by volume and open rate, "unsubscribe from 1 and 3" shows a dry run, "confirm unsubscribe" unsubscribes (one-click or a draft you send) and archives their mail.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
