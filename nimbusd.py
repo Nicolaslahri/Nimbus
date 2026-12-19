@@ -2858,15 +2858,44 @@ QUESTION = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:what|who|whom|whose|when
                       r"summari[sz]e (?:what i copied|my clipboard|the clipboard)|give me (?:a|an|some|ideas)|"
                       r"write (?:me )?(?:a|an) (?:short )?(?:poem|joke|haiku|story|reply|caption)|"
                       r"what(?:'s| is) the (?:meaning|definition|difference))\b", re.I)
-SCREENISH = re.compile(r"\b(this|that|these|those|here|screen|page|site|website|window|tab|video|picture|image|"
-                       r"photo|popup|pop-up|button|menu|error|selected|highlighted|open|it says|on my)\b", re.I)
+SCREENISH = re.compile(r"\b(this|that|these|those|here|it|he|she|they|them|one|ones|first|second|third|left|right|same|"
+                       r"screen|page|site|website|window|tab|video|picture|image|photo|popup|pop-up|button|menu|error|"
+                       r"article|email|mail|thread|message|chat|comment|post|text|code|file|document|chart|table|"
+                       r"price|cheaper|playing|selected|highlighted|word|sentence|line|open|it says|on my)\b", re.I)
+_QWORDS = set("what whats what's who whom whose when why which how is are was were does did do can should a an the of in on "
+              "to for and or me you i my your tell about give define explain translate mean means meaning there be it's "
+              "nimbus hey please mean much many long far old big soon".split())
+
+
+def text_only_question(text: str, context: bool) -> bool:
+    """A question to answer from knowledge alone, without a screenshot. Anything that points at what is on screen
+    (it, she, this article, the first one, which is cheaper) goes the screen route. While a browser or a focused window
+    is there, a bare question is screen-related unless it names its own subject (quoted, the clipboard, or at least one
+    content word: "what is the capital of France")."""
+    if not QUESTION.match(text) or SCREENISH.search(text):
+        return False
+    if not context:
+        return True
+    if re.search(r"\b(?:you|your|yourself)\b", text, re.I):  # "how are you", "what can you do": about Nimbus, not the page
+        return True
+    if re.search(r"[\"“”']\S.*?[\"“”']|\b(clipboard|copied)\b", text):
+        return True
+    return len([w for w in re.findall(r"[\w'-]+", text.lower()) if w not in _QWORDS]) >= 1
 ANSWER_PROMPT = """You are Nimbus, a voice assistant on the user's desktop. You get a question as JSON (maybe with \
 the clipboard text, the current time and the recent conversation). Answer it directly and briefly: one to three short \
 sentences, plain text, no markdown, no preamble. Longer only when they ask for something long (a poem, a list, a \
-summary). Answer in the language the question is in. If answering needs looking at their screen or doing something on \
-the computer, do not answer: set needs_screen. Use what you know about the user when it helps. When the user tells you \
+summary). Answer in the language the question is in. If the question could refer to something the user is looking \
+at (it, this, she, the first one, "is it safe"), or answering needs the screen or doing something on the computer, do not \
+answer: set needs_screen. Use what you know about the user when it helps. When the user tells you \
 a lasting fact or preference about themselves, add "remember": "one short line in third person".
 Reply with ONE JSON object: {"answer": "...", "needs_screen": false}"""
+
+
+def primary_selection() -> str:
+    """The text highlighted anywhere on screen (Wayland primary selection); empty when unavailable."""
+    if WIN or not quick.have("wl-paste"):
+        return ""
+    return quick.sh("wl-paste", "-p", "-n", timeout=1.5)[:2000]
 
 
 # ================================================================ one task
@@ -2886,6 +2915,7 @@ def page_element_line(e: dict) -> str:
     """One page-list line for the model; the box lets it count first/second/left/top in visual order."""
     box = e.get("box")
     return (f"{e['n']} {e['role']} “{e['name']}”" + (f" value=“{e['value']}”" if e.get("value") else "") +
+            (f" result#{e['result']}" if e.get("result") else "") +
             (" (focused)" if e.get("focused") else "") +
             (f" [{','.join(str(int(v)) for v in box)}]" if box and len(box) == 4 else ""))
 
@@ -4032,6 +4062,12 @@ class Task:
                 "elements": els}
         if focus_note:
             note["browser_state"] = "browser (not focused, on this workspace)"
+        if page.get("selection"):
+            note["selection"] = page["selection"]
+        if page.get("visible_text"):
+            note["visible_text"] = page["visible_text"]
+        if page.get("video"):
+            note["video"] = page["video"]
         return note
 
     def go(self, model: str) -> None:
@@ -4068,7 +4104,9 @@ class Task:
             else:
                 emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return
-        if QUESTION.match(self.text) and not SCREENISH.search(self.text):
+        windows = self.windows()
+        context = bool(self.d.bridge.up or any(w["focused"] for w in windows))
+        if text_only_question(self.text, context):
             if self.answer(model, t0):
                 return
         self.claude(model, self.text + (NO_LAUNCH_NOTE if DEICTIC_OPEN.match(self.text.strip().rstrip(".!?").strip()) else ""))
@@ -4180,6 +4218,10 @@ class Task:
                         "(an overlay only you made: remove it with clear_drawing, never by clicking)"]
                 if turn == 0:
                     note["task"] = text
+                    if SCREENISH.search(text):
+                        sel = primary_selection()
+                        if sel:
+                            note["primary_selection"] = sel
                     recent = [h for h in self.d.history if time.time() - h["at"] < 900][-6:]
                     if recent:
                         note["recent_conversation"] = [
