@@ -1,0 +1,508 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) Nimbus contributors. See LICENSE.
+"""The wallet service: the only process that decrypts. JSON-RPC (one JSON object per line) over a unix socket
+(Linux) or named pipe (Windows), with per-session tokens that map to roles.
+
+Roles and what they may call:
+  ui      unlock, create_vault, lock, forget_all, put_item, delete_item, set_settings, plus everything daemon may
+  daemon  nimbusd: status, lock, list_hints, authorize_fill, approve_items, revoke_task, audit_tail, audit_append,
+          events. It never receives a secret value; authorize_fill returns a one-time nonce.
+  host    the Native Messaging host: release_fill only. The value goes back over Native Messaging to the extension.
+
+HONEST LIMIT: the tokens are 0600 files, so any process running as the same user can read them. They stop other
+users and accidental clients, not same-user malware (threat T7). Requests are never logged: unlock carries the master
+password and release_fill returns a secret."""
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import secrets
+import socket
+import struct
+import sys
+import threading
+import time
+from collections import deque
+from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
+
+from . import events as wevents
+from . import redact
+from .audit import AuditLog
+from .backends.base import BackendUnavailable, Locked, NotFound, OriginRefused, SecretBuf
+from .config import Settings, load_settings, runtime_dir, save_settings, wallet_dir
+from .lock import LockManager
+from .models import FillRole, Handle, InvalidHandle, WalletError
+
+NONCE_TTL_S = 30.0
+MAX_LINE = 1 << 20
+
+
+class NotApproved(WalletError):
+    pass
+
+
+class BadRequest(WalletError):
+    pass
+
+
+ROLE_METHODS = {
+    "host": {"release_fill"},
+    "daemon": {"status", "lock", "list_hints", "authorize_fill", "approve_items", "revoke_task", "audit_tail",
+               "audit_append", "events"},
+    "ui": {"status", "lock", "list_hints", "authorize_fill", "approve_items", "revoke_task", "audit_tail", "events",
+           "unlock", "create_vault", "forget_all", "put_item", "delete_item", "set_settings", "set_binding"},
+}
+DAEMON_AUDIT_ACTIONS = {"order_started", "confirm_shown", "confirm_yes", "pay_clicked", "order_placed"}
+_ERR_CODES = ((Locked, "locked"), (NotFound, "not_found"), (OriginRefused, "origin_refused"), (NotApproved, "not_approved"),
+              (BackendUnavailable, "unavailable"), (InvalidHandle, "bad_request"), (BadRequest, "bad_request"), (ValueError, "bad_request"))
+
+
+def origin_of(url: Any) -> Optional[str]:
+    """scheme://host[:port] of a URL, or None for opaque or unusable ones (about:blank, data:, empty)."""
+    if not isinstance(url, str) or not url:
+        return None
+    try:
+        u = urlsplit(url)
+        if u.scheme not in ("https", "http") or not u.hostname:
+            return None
+        port = u.port
+    except ValueError:
+        return None
+    default = 443 if u.scheme == "https" else 80
+    return f"{u.scheme}://{u.hostname.lower()}" + (f":{port}" if port and port != default else "")
+
+
+class WalletService:
+    def __init__(self, backend: Any, settings: Optional[Settings] = None, audit: Optional[AuditLog] = None, *,
+                 clock: Callable[[], float] = time.monotonic, lock_manager: Optional[LockManager] = None,
+                 tokens: Optional[dict[str, str]] = None) -> None:
+        self.backend = backend
+        self.settings = settings or Settings()
+        self.audit = audit or AuditLog()
+        self._clock = clock
+        self._mu = threading.RLock()
+        self._nonces: dict[str, dict] = {}
+        self._approved: dict[str, dict[str, float]] = {}   # task -> handle -> expires
+        self._events: deque = deque(maxlen=200)
+        self._seq = 0
+        self.tokens = tokens or {r: secrets.token_urlsafe(32) for r in ROLE_METHODS}
+        self.lockman = lock_manager or LockManager(self._auto_lock, self.settings.autolock_s)
+        self.lockman.on_lock = self._auto_lock
+        wevents.set_failure_audit(lambda ev, why: self.audit.append("event_dropped", reason=f"{ev}.{why}"[:60].lower()))
+
+    # ------------------------------------------------------------ plumbing
+    def _event(self, ev: str, data: dict) -> None:
+        try:
+            clean = wevents.sanitize(ev, {**data, "at": round(time.time(), 1)})
+        except Exception as e:  # noqa: BLE001
+            self.audit.append("event_dropped", reason=type(e).__name__.lower()[:40])
+            return
+        with self._mu:
+            self._seq += 1
+            self._events.append({"seq": self._seq, "ev": ev, "data": clean})
+
+    def role_for(self, token: Any) -> Optional[str]:
+        if not isinstance(token, str):
+            return None
+        found = None
+        for role, t in self.tokens.items():   # compare all, no early exit
+            if hmac.compare_digest(t.encode(), token.encode()):
+                found = role
+        return found
+
+    def handle_request(self, req: Any) -> dict:
+        """One request in, one response out. Never raises; error text is scrubbed and carries no internals."""
+        rid = req.get("id") if isinstance(req, dict) else None
+        try:
+            if not isinstance(req, dict):
+                raise BadRequest("request must be an object")
+            role = self.role_for(req.get("token"))
+            if role is None:
+                return {"id": rid, "ok": False, "error": {"code": "auth", "message": "bad token"}}
+            method, params = req.get("method"), req.get("params") or {}
+            if method not in ROLE_METHODS[role] or not isinstance(params, dict):
+                return {"id": rid, "ok": False, "error": {"code": "forbidden", "message": f"{role} may not call {str(method)[:40]}"}}
+            return {"id": rid, "ok": True, "result": getattr(self, "m_" + method)(**params)}
+        except TypeError as e:
+            return {"id": rid, "ok": False, "error": {"code": "bad_request", "message": "bad parameters"}}
+        except Exception as e:  # noqa: BLE001
+            code = next((c for cls, c in _ERR_CODES if isinstance(e, cls)), "error")
+            msg = redact.scrub_line(str(e))[:200] if code != "error" else "internal error"
+            err = {"code": code, "message": msg}
+            if isinstance(e, OriginRefused):
+                err["reason"] = e.reason
+            return {"id": rid, "ok": False, "error": err}
+
+    def _need_unlocked(self) -> None:
+        if self.backend.status().get("state") != "unlocked":
+            raise Locked("wallet is locked")
+
+    def _auto_lock(self, reason: str) -> None:
+        self._lock(reason)
+
+    def _lock(self, reason: str) -> None:
+        with self._mu:
+            self.backend.lock()
+            self._nonces.clear()
+            self._approved.clear()
+            self.lockman.disarm()
+        self.audit.append("lock", reason=reason)
+
+    # ------------------------------------------------------------ methods (m_*)
+    def m_status(self) -> dict:
+        st = self.backend.status()
+        return {"backend": st, "locked": st.get("state") != "unlocked", "autolock_s": self.settings.autolock_s,
+                "store_cvv": self.settings.store_cvv, "audit_ok": self.audit.verify()[0]}
+
+    def m_unlock(self, password: Optional[str] = None, mode: str = "password") -> dict:
+        try:
+            if mode == "os":
+                if self.settings.unlock_mode != "os":
+                    raise Locked("OS unlock is not enabled in settings")
+                self.backend.unlock_with_os()
+            else:
+                if not isinstance(password, str) or not password:
+                    raise BadRequest("password required")
+                with SecretBuf(password, "master") as pw:
+                    self.backend.unlock(pw)
+        except Locked as e:
+            self.audit.append("unlock_failed", reason="locked" if "attempts" in str(e) else "auth", mode=mode)
+            raise
+        self.lockman.arm()
+        self.audit.append("unlock", mode=mode, outcome="ok")
+        return {"state": "unlocked"}
+
+    def m_create_vault(self, password: str) -> dict:
+        if not isinstance(password, str) or len(password) < 10:
+            raise BadRequest("master password must be at least 10 characters")
+        with SecretBuf(password, "master") as pw:
+            self.backend.create(pw)
+        self.lockman.arm()
+        self.audit.append("unlock", mode="create", outcome="ok")
+        return {"state": "unlocked"}
+
+    def m_lock(self) -> dict:
+        self._lock("manual")
+        return {"state": "locked"}
+
+    def m_forget_all(self, confirm: str = "") -> dict:
+        if confirm != "FORGET ALL":
+            raise BadRequest('forget_all needs confirm="FORGET ALL"')
+        with self._mu:
+            fa = getattr(self.backend, "forget_all", None)
+            fa() if fa else self.backend.lock()
+            self._nonces.clear()
+            self._approved.clear()
+            self.lockman.disarm()
+            redact.clear_registry()
+        self.audit.append("forget_all", outcome="ok")   # the audit log itself is kept
+        return {"state": "uninitialised"}
+
+    def m_list_hints(self) -> list[dict]:
+        self._need_unlocked()
+        return [self.backend.hint(h).to_dict() for h in self.backend.list_handles()]
+
+    def m_approve_items(self, task: str, handles: list) -> dict:
+        self._need_unlocked()
+        if not isinstance(task, str) or not task or len(task) > 64 or not isinstance(handles, list) or len(handles) > 20:
+            raise BadRequest("task and a short list of handles required")
+        hs = [Handle.parse(h) for h in handles]
+        for h in hs:
+            self.backend.hint(h)   # NotFound if it does not exist
+        exp = self._clock() + self.settings.approval_ttl_s
+        with self._mu:
+            self._approved.setdefault(task, {}).update({str(h): exp for h in hs})
+        for h in hs:
+            self.audit.append("approve", handle=str(h), task=task)
+        self.lockman.touch()
+        return {"approved": [str(h) for h in hs], "expires_in_s": self.settings.approval_ttl_s}
+
+    def m_revoke_task(self, task: str) -> dict:
+        with self._mu:
+            self._approved.pop(task, None)
+            for n in [n for n, v in self._nonces.items() if v["task"] == task]:
+                del self._nonces[n]
+        return {"ok": True}
+
+    def _is_approved(self, task: str, handle: Handle) -> bool:
+        exp = self._approved.get(task, {}).get(str(handle))
+        return exp is not None and self._clock() < exp
+
+    def m_authorize_fill(self, handle: str, role: str, tab: int, frame: int, task: str) -> dict:
+        self._need_unlocked()
+        h, r = Handle.parse(handle), FillRole(role)
+        if not h.allows(r):
+            raise BadRequest(f"{r.value} does not apply to {h}")
+        if not isinstance(tab, int) or not isinstance(frame, int) or isinstance(tab, bool) or isinstance(frame, bool):
+            raise BadRequest("tab and frame must be integers")
+        with self._mu:
+            if not self._is_approved(task, h):
+                raise NotApproved(f"{h} is not approved for this task")
+            self.backend.hint(h)
+            now = self._clock()
+            for n in [n for n, v in self._nonces.items() if v["exp"] <= now]:
+                del self._nonces[n]
+            nonce = secrets.token_urlsafe(24)
+            self._nonces[nonce] = {"handle": h, "role": r, "tab": tab, "frame": frame, "task": task, "exp": now + NONCE_TTL_S}
+        self.lockman.touch()
+        return {"nonce": nonce, "expires_in_s": NONCE_TTL_S}
+
+    def m_release_fill(self, nonce: str, origin: str, frame_url: str = "", role: str = "", tab: Optional[int] = None,
+                       frame: Optional[int] = None) -> dict:
+        """Native host only. The nonce is consumed whatever happens. The reply is the only place a secret leaves."""
+        with self._mu:
+            n = self._nonces.pop(nonce, None) if isinstance(nonce, str) else None
+        if n is None or self._clock() >= n["exp"]:
+            raise NotApproved("unknown, used or expired nonce")
+        h, r = n["handle"], n["role"]
+        meta = {"handle": str(h), "role": r.value, "origin": origin if isinstance(origin, str) else "", "tab": n["tab"],
+                "frame": n["frame"], "task": n["task"]}
+
+        def refuse(reason: str) -> OriginRefused:
+            self.audit.append("fill_refused", reason=reason, **meta)
+            self._event("wallet_refused", {**meta, "reason": reason,
+                                           "warning": f"Nimbus refused to fill {h} on {meta['origin'][:60]}: {reason}"})
+            return OriginRefused(reason)
+
+        if r.value != role or (tab is not None and tab != n["tab"]) or (frame is not None and frame != n["frame"]):
+            raise refuse("request_mismatch")
+        if origin_of(frame_url) is None:
+            raise refuse("frame_url_unknown")
+        if origin_of(frame_url) != origin or not isinstance(origin, str):
+            raise refuse("frame_origin_mismatch")
+        try:
+            self._need_unlocked()
+        except Locked:
+            raise refuse("locked") from None
+        if not self._is_approved(n["task"], h):
+            raise refuse("not_approved")
+        try:
+            buf = self.backend.get_fill(h, r, origin)
+        except OriginRefused as e:
+            raise refuse(e.reason) from None
+        except NotFound:
+            self.audit.append("fill_refused", reason="not_stored", **meta)
+            raise
+        try:
+            value = buf.expose_str()
+        finally:
+            buf.wipe()
+        self.audit.append("fill", outcome="ok", **meta)
+        self._event("wallet_fill", {**meta, "outcome": "ok"})
+        self.lockman.touch()
+        return {"value": value}
+
+    def m_audit_tail(self, n: int = 50) -> list[dict]:
+        return self.audit.tail(n)
+
+    def m_audit_append(self, action: str, **fields: Any) -> dict:
+        if action not in DAEMON_AUDIT_ACTIONS:
+            raise BadRequest("not an auditable shop action")
+        e = self.audit.append(action, **{k: v for k, v in fields.items() if k in ("handle", "origin", "outcome", "reason", "task", "cart_hash", "total", "merchant", "order_id", "tab", "frame")})
+        return {"seq": e["seq"]}
+
+    def m_events(self, since: int = 0) -> list[dict]:
+        with self._mu:
+            return [e for e in self._events if e["seq"] > since]
+
+    def m_put_item(self, handle: str, fields: dict, origins: Optional[list] = None, payment_iframe_origins: Optional[list] = None,
+                   label: str = "") -> dict:
+        from .models import OriginBinding
+        self._need_unlocked()
+        self.backend.put(Handle.parse(handle), fields, OriginBinding(list(origins or []), list(payment_iframe_origins or [])), label=label)
+        self.lockman.touch()
+        return {"hint": self.backend.hint(Handle.parse(handle)).text}
+
+    def m_delete_item(self, handle: str) -> dict:
+        self._need_unlocked()
+        self.backend.delete(Handle.parse(handle))
+        return {"ok": True}
+
+    def m_set_binding(self, handle: str, origins: list, payment_iframe_origins: Optional[list] = None) -> dict:
+        from .models import OriginBinding
+        self._need_unlocked()
+        self.backend.set_binding(Handle.parse(handle), OriginBinding(list(origins), list(payment_iframe_origins or [])))
+        return {"ok": True}
+
+    def m_set_settings(self, **changes: Any) -> dict:
+        merged = {**self.settings.to_dict(), **changes}
+        new = Settings.from_dict(merged)
+        self.settings = new
+        self.lockman.set_idle(new.autolock_s)
+        save_settings(new)
+        return {"autolock_s": new.autolock_s}
+
+
+# ---------------------------------------------------------------- transports
+
+def _peer_ok(conn: socket.socket) -> bool:
+    if not hasattr(socket, "SO_PEERCRED"):
+        return True
+    try:
+        pid, uid, gid = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+        return uid == os.getuid()
+    except OSError:
+        return False
+
+
+def _serve_conn(svc: WalletService, conn: socket.socket) -> None:
+    with conn:
+        if not _peer_ok(conn):
+            return
+        buf = b""
+        conn.settimeout(30)
+        try:
+            while True:
+                while b"\n" not in buf:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        return
+                    buf += chunk
+                    if len(buf) > MAX_LINE:
+                        return
+                line, buf = buf.split(b"\n", 1)
+                try:
+                    req = json.loads(line)
+                except ValueError:
+                    req = None
+                resp = svc.handle_request(req)
+                conn.sendall(json.dumps(resp).encode() + b"\n")
+        except (OSError, socket.timeout):
+            return
+
+
+def socket_path() -> str:
+    return os.path.join(runtime_dir(), "wallet.sock")
+
+
+def serve_unix(svc: WalletService, path: Optional[str] = None) -> "tuple[socket.socket, threading.Thread]":
+    path = path or socket_path()
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o177)
+    try:
+        srv.bind(path)
+    finally:
+        os.umask(old)
+    os.chmod(path, 0o600)
+    srv.listen(8)
+
+    def loop() -> None:
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=_serve_conn, args=(svc, c), daemon=True).start()
+    t = threading.Thread(target=loop, name="wallet-rpc", daemon=True)
+    t.start()
+    return srv, t
+
+
+def serve_pipe(svc: WalletService, name: Optional[str] = None) -> threading.Thread:  # pragma: no cover  (Windows only)
+    """Named pipe transport. UNTESTED on Windows in this repo's CI: needs a Windows run before it is relied upon."""
+    from multiprocessing.connection import Listener
+    addr = name or r"\\.\pipe\nimbus-wallet-" + os.environ.get("USERNAME", "user")
+    lis = Listener(addr, family="AF_PIPE", authkey=svc.tokens["daemon"].encode())
+
+    def loop() -> None:
+        while True:
+            try:
+                c = lis.accept()
+                req = json.loads(c.recv_bytes(MAX_LINE))
+                c.send_bytes(json.dumps(svc.handle_request(req)).encode())
+                c.close()
+            except Exception:  # noqa: BLE001
+                continue
+    t = threading.Thread(target=loop, daemon=True)
+    t.start()
+    return t
+
+
+class WalletClient:
+    """For nimbusd (role daemon), the UI (ui) and the native host (host)."""
+
+    def __init__(self, token: str, path: Optional[str] = None, timeout: float = 10.0) -> None:
+        self.token, self.path, self.timeout = token, path or socket_path(), timeout
+        self._n = 0
+
+    def call(self, method: str, **params: Any) -> Any:
+        self._n += 1
+        req = {"id": self._n, "token": self.token, "method": method, "params": params}
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(self.timeout)
+        try:
+            s.connect(self.path)
+            s.sendall(json.dumps(req).encode() + b"\n")
+            data = b""
+            while not data.endswith(b"\n"):
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+        except OSError as e:
+            raise BackendUnavailable("wallet service unreachable") from e
+        finally:
+            s.close()
+        resp = json.loads(data)
+        if not resp.get("ok"):
+            err = resp.get("error", {})
+            raise WalletRPCError(err.get("code", "error"), err.get("message", ""), err.get("reason"))
+        return resp["result"]
+
+
+class WalletRPCError(WalletError):
+    def __init__(self, code: str, message: str, reason: Optional[str] = None) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code, self.reason = code, reason
+
+
+def write_tokens(svc: WalletService, directory: Optional[str] = None) -> dict[str, str]:
+    """Per-session token files (0600), one per role. Returns role -> path."""
+    d = directory or runtime_dir()
+    out = {}
+    for role, tok in svc.tokens.items():
+        p = os.path.join(d, f"{role}.token")
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(tok)
+        out[role] = p
+    return out
+
+
+def make_backend(settings: Settings) -> Any:
+    if settings.backend == "local":
+        from .backends.local import LocalVault
+        return LocalVault(store_cvv=lambda: load_settings().store_cvv)
+    import importlib
+    try:
+        return importlib.import_module(f"wallet.backends.{settings.backend}").create(settings)
+    except (ImportError, AttributeError) as e:
+        raise BackendUnavailable(f"backend {settings.backend!r} is not installed") from e
+
+
+def main(argv: Optional[list] = None) -> int:
+    redact.install_logging_hook()
+    redact.install_crash_hooks()
+    settings = load_settings()
+    svc = WalletService(make_backend(settings), settings)
+    write_tokens(svc)
+    srv, t = serve_unix(svc)
+    svc.lockman.start()
+    sys.stdout.write(json.dumps({"ready": True, "socket": socket_path()}) + "\n")
+    sys.stdout.flush()
+    try:
+        t.join()
+    except KeyboardInterrupt:
+        pass
+    svc._lock("shutdown")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

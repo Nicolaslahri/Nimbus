@@ -74,6 +74,22 @@ TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
 _out = threading.Lock()
 
+# --- wallet redaction hooks (begin): every sink goes through wallet.redact; if redaction fails the data is dropped
+try:
+    from wallet import events as _wallet_events, redact as _wallet_redact
+    _wallet_redact.install_logging_hook()
+    _wallet_redact.install_crash_hooks()
+except Exception:  # noqa: BLE001  (the wallet package is optional; without it there are no wallet secrets to leak)
+    _wallet_events = None
+
+
+def model_json(note) -> str:
+    """json.dumps for anything sent to the model: deep-scrubbed first."""
+    if _wallet_events is None:
+        return json.dumps(note, ensure_ascii=False)
+    return _wallet_events.safe_model_json(note)
+# --- wallet redaction hooks (end)
+
 
 def load_config() -> dict:
     cfg = dict(DEFAULTS)
@@ -85,6 +101,11 @@ def load_config() -> dict:
 
 
 def emit(ev: str, data) -> None:
+    if _wallet_events is not None:  # wallet hook: allow-listed schemas for wallet events, deep scrub for the rest
+        safe = _wallet_events.safe_event(ev, data)
+        if safe is None:
+            return  # redaction failed: drop the event, never emit it raw
+        ev, data = safe
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     with _out:
         sys.stdout.write(line + "\n")
@@ -103,6 +124,8 @@ def _key_path(path: str) -> str:
 
 def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping one old file."""
+    if _wallet_events is not None:  # wallet hook
+        line = _wallet_events.safe_line(line)
     try:
         if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
             os.replace(LOG, LOG + ".1")
@@ -4183,7 +4206,7 @@ class Task:
             note["recent_conversation"] = [{"user": h["request"], "you": h["said"]} for h in recent]
         brain = self.d.take_answerer(model)
         try:
-            r = brain.ask([{"type": "text", "text": json.dumps(note, ensure_ascii=False)}])
+            r = brain.ask([{"type": "text", "text": model_json(note)}])
         except Exception:  # noqa: BLE001
             log_error("answer")
             return False
@@ -4286,7 +4309,7 @@ class Task:
                 reply = brain.ask([
                     {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                  "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}},
-                    {"type": "text", "text": json.dumps(note, ensure_ascii=False)}], on_action)
+                    {"type": "text", "text": model_json(note)}], on_action)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
                                "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", "")})
                 if self.stopped:
