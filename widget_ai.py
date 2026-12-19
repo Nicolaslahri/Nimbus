@@ -69,7 +69,7 @@ def config_dir() -> str:
 
 
 def widgets_dir() -> str:
-    return os.path.join(config_dir(), "widgets")
+    return os.path.join(config_dir(), "ai-widgets")
 
 
 def _private_write(path: str, text: str) -> None:

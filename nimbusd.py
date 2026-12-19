@@ -5081,6 +5081,13 @@ class Daemon:
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+            elif cmd == "gallery" or cmd.startswith("gallery_"):  # settings > Gallery (see widget_gallery/)
+                def go_widgets(o=o, cmd=cmd):
+                    import widget_gallery.bridge as wb
+                    self._widget_host = getattr(self, "_widget_host", None) or wb.Host()
+                    for ev, data in wb.run(self._widget_host, cmd, o):
+                        emit(ev, data)
+                threading.Thread(target=go_widgets, daemon=True).start()
             elif cmd == "quit":
                 break
         if self.task:

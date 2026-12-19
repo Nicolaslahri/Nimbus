@@ -52,6 +52,10 @@ Item {
         toVoice(on ? "auto on" : "auto off")
         saveSettings()
     }
+    property var galleryCatalog: []   // widget gallery for settings > Gallery (see widget_gallery/)
+    property var galleryModels: []    // the widgets the user added, with live data
+    property var galleryConfirm: null // {cmd, uid, action, args, message}: ask before deleting
+    property string galleryMsg: ""
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property var widgetList: []      // desktop widgets for the settings list (windows/widgets_win.py draws them)
     property var widgetTemplates: []
@@ -259,6 +263,12 @@ Item {
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "gallery") {
+            root.galleryCatalog = d.catalog || []; root.galleryModels = d.models || []; root.galleryMsg = ""
+        } else if (o.ev === "gallery_confirm") {
+            root.galleryConfirm = d
+        } else if (o.ev === "gallery_msg") {
+            root.galleryMsg = d.text || ""
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {
