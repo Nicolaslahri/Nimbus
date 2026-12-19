@@ -483,12 +483,15 @@ def write_scan(img) -> str:
     """Write exactly one PNG with a datestamped name under ~/Pictures/Nimbus scans and return its path."""
     d = save_dir()
     os.makedirs(d, exist_ok=True)
+    if os.name == "posix":
+        os.chmod(d, 0o700)  # scans are IDs, receipts, letters: this folder is for the user alone
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     data = png_bytes(img)
     for n in range(100):
         path = os.path.join(d, f"scan_{stamp}{'' if n == 0 else '_' + str(n)}.png")
         try:
-            with open(path, "xb") as fh:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # owner-only from the first byte
+            with os.fdopen(fd, "wb") as fh:
                 fh.write(data)
             return path
         except FileExistsError:

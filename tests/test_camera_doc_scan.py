@@ -341,6 +341,16 @@ class Flow(RunCase):
         self.assertIn(files[0], self.cards[-1]["text"])
         self.assertEqual(len(self.broker.leases), 1)                     # saving never reopens the camera
 
+    @unittest.skipIf(os.name != "posix", "file modes are a POSIX thing")
+    def test_saved_scan_and_its_folder_are_owner_only(self):
+        import stat
+        doc_scan.run(self.ctx(), "scan this page")
+        self.confirm_answer = True
+        doc_scan.run(self.ctx(), "save this scan")
+        path = self.files()[0]
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode), 0o700)
+
     def test_save_with_nothing_scanned_or_after_kill_or_expiry(self):
         res = doc_scan.run(self.ctx(), "save this scan")
         self.assertFalse(res.ok)
