@@ -18,7 +18,7 @@ Item {
     onKindChanged: if (visible && kind) appear.restart()
     onDChanged: now = Date.now() / 1000
     readonly property bool power: !!(d && d.countdown)
-    readonly property color tone: ({
+    readonly property color tone: (d && d.tone) ? d.tone : ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
         shot: "#91e7c0", answer: ui.violet
@@ -543,6 +543,26 @@ Item {
                     wrapMode: Text.Wrap; maximumLineCount: 2
                 }
                 ScrollText { value: card.d ? card.d.text || "" : ""; limit: 160 }
+                // Scan preview: a data URI held in memory by the camera feature, never a file.
+                Image {
+                    visible: !!(card.d && card.d.preview)
+                    source: card.d && card.d.preview ? card.d.preview : ""
+                    Layout.preferredWidth: 160; Layout.preferredHeight: 110
+                    fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 320
+                }
+                // Buttons a feature put on the card: [{label, icon, what, arg}], sent back through card.action.
+                Flow {
+                    visible: !!(card.d && card.d.actions && card.d.actions.length)
+                    Layout.fillWidth: true; spacing: 8
+                    Repeater {
+                        model: card.d && card.d.actions ? card.d.actions : []
+                        Action {
+                            required property var modelData
+                            text: modelData.label; symbol: modelData.icon || ""
+                            onClicked: card.action(modelData.what, modelData.arg)
+                        }
+                    }
+                }
                 Meter { visible: card.power; value: card.power ? info.remaining / card.d.countdown : 0 }
             }
             Action { visible: card.power; symbol: "stop"; text: "Cancel"; primary: true; onClicked: card.action("cancel_power", null) }
