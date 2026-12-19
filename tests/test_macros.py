@@ -187,6 +187,8 @@ class WithDaemon(unittest.TestCase):
         t.page = {"elements": [{"n": 1, "role": "button", "name": "Go"}, {"n": 2, "role": "textbox", "name": "Password"}]}
         t.d = Mock()
         t.d.bridge.up = True
+        import takeover, verify
+        t.gate, t.budget, t.observer = takeover.Gate(False, lambda *a: None), verify.Budget(40, 3), None  # what Task.__init__ makes
         t.point = lambda a: None
         t.act = Mock(return_value="ok")
         with patch.object(nimbusd, "emit"):

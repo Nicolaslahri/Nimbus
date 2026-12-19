@@ -267,15 +267,12 @@ def handle(text: str) -> tuple[str, list[dict]] | None:
         return say(("Macros: " + ", ".join(ns)) if ns else "No macros yet. Do a task, then say “save that as <name>”")
     m = FORGET.match(t)
     if m:
-        if not get(m.group(1)):
-            return None   # maybe it is a routine of that name (routines.py answers)
-        forget(m.group(1))
-        return say(f"Forgot “{norm(m.group(1))}”")
+        return say(f"Forgot “{norm(m.group(1))}”" if forget(m.group(1)) else f"No macro called “{norm(m.group(1))}”")
     m = SHOW.match(t)
     if m:
         mac = get(m.group(1))
         if not mac:
-            return None   # maybe it is a routine of that name (routines.py answers)
+            return say(f"No macro called “{norm(m.group(1))}”")
         steps = mac["steps"]
         return say(f"“{norm(m.group(1))}”: " + "; ".join(f"{i}. {label(s)}" for i, s in enumerate(steps[:12], 1)) +
                    (" ..." if len(steps) > 12 else ""))

@@ -4621,7 +4621,10 @@ class Task:
                     emit("result", {"id": sid, "ok": True})
                     results.append(f"{self.label(a)}: {r}{took}")
                     if not self.dry:
-                        macros.record(self, a, windows, el)
+                        try:
+                            macros.record(self, a, windows, el)
+                        except Exception:  # noqa: BLE001  (a recorder slip must never fail an action that worked)
+                            log_error("macro record")
             except review_pause.ReviewCancelled as e:  # stopped in the review pause: the batch ends, the model is told
                 emit("result", {"id": sid, "ok": False, "error": e.user_text})
                 results.append(f"{self.label(a)}: {e.model_note()}")

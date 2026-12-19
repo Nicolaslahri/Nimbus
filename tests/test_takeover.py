@@ -238,6 +238,7 @@ class TaskIntegration(unittest.TestCase):
         t.cv = threading.Condition()
         t.gate = Gate(step)
         t.dry = False
+        t.recorded, t.rec_secret = [], False
         t.budget = verify.Budget(40, 3)   # Task.__init__ makes these; the shell skips it
         t.point = lambda a: None
         t.label = lambda a: a["do"]
