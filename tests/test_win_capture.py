@@ -90,8 +90,21 @@ class Capture(unittest.TestCase):
         wc.draw_cursor(im2, 100, 100, pos=(500, 500))
         self.assertIsNone(im2.getbbox())
 
-    def test_cursor_pos_none_on_linux(self):
-        self.assertIsNone(wc.cursor_pos())
+    def test_cursor_pos_none_when_user32_is_missing(self):
+        with mock.patch.object(wc.ctypes, "WinDLL", side_effect=OSError, create=True):  # what Linux does
+            self.assertIsNone(wc.cursor_pos())
+
+    def test_cursor_pos_reads_cursorinfo_and_hides_when_flag_clear(self):
+        def user32(flags, x, y):
+            def get(ref):
+                ci = ref._obj
+                ci.flags, ci.pt.x, ci.pt.y = flags, x, y
+                return 1
+            return mock.Mock(GetCursorInfo=get)
+        with mock.patch.object(wc.ctypes, "WinDLL", create=True, return_value=user32(1, 30, 40)):
+            self.assertEqual(wc.cursor_pos(), (30, 40))
+        with mock.patch.object(wc.ctypes, "WinDLL", create=True, return_value=user32(0, 30, 40)):  # CURSOR_SHOWING clear
+            self.assertIsNone(wc.cursor_pos())
 
     def test_grab_window_falls_back_when_printwindow_black(self):
         black = Image.new("RGB", (20, 20), (0, 0, 0))

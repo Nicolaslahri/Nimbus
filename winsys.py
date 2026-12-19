@@ -239,7 +239,10 @@ async def _describe(s, current: bool, art: bool) -> dict:
         length = (tl.end_time - tl.start_time).total_seconds()
         pos = tl.position.total_seconds()
         if d["status"] == "Playing":  # the position was true at last_updated_time: move it on to now
-            pos += max(0.0, (datetime.now(timezone.utc) - tl.last_updated_time).total_seconds())
+            stamp = tl.last_updated_time
+            if stamp.tzinfo is None:  # a naive time from the winrt projection is UTC
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            pos += max(0.0, (datetime.now(timezone.utc) - stamp).total_seconds())
         d["len"] = max(0.0, length)
         d["pos"] = max(0.0, min(pos, length) if length > 0 else pos)
     except Exception:  # noqa: BLE001
@@ -727,7 +730,12 @@ def lock() -> None:
     api().u.LockWorkStation()
 
 
-POWER = {"sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+# `rundll32 powrprof.dll,SetSuspendState 0,1,0` hibernates whenever hibernation is switched on (the default on most
+# PCs); the .NET call with 'Suspend' really sleeps. quick._win_sleep calls powrprof directly and falls back to this.
+_SLEEP_CMD = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+              "Add-Type -AssemblyName System.Windows.Forms; "
+              "[System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false) | Out-Null"]
+POWER = {"sleep": _SLEEP_CMD,
          "hibernate": ["shutdown", "/h"], "restart": ["shutdown", "/r", "/t", "0"], "shut down": ["shutdown", "/s", "/t", "0"],
          "log out": ["shutdown", "/l"]}
 POWER["suspend"] = POWER["sleep"]
@@ -859,7 +867,7 @@ def top_window() -> int | None:
     """The window the user is working in: the front-most one that is not Nimbus' own bar (which has the keyboard focus
     while a command is typed) and not the desktop or taskbar."""
     import desktop
-    own = {os.getpid(), os.getppid()}
+    own = desktop.own_pids()
     best = None
     for w in desktop.list_windows():
         if w.get("class") in _SHELL_CLASSES:

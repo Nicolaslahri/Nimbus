@@ -611,6 +611,22 @@ def _win_cursor() -> tuple[int, int]:
     return p.x, p.y
 
 
+def own_pids() -> set[int]:
+    """Process ids whose windows are Nimbus's own: this process, its parent and the bar itself. The venv's python.exe
+    is a launcher that starts the real interpreter as a child, so the parent is the launcher and the bar is the
+    grandparent: the bar passes its own id down in NIMBUS_BAR_PID."""
+    out = {os.getpid()}
+    try:
+        out.add(os.getppid())
+    except OSError:  # Windows: the parent has already exited (a launcher that handed over) and its id is gone
+        pass
+    try:
+        out.add(int(os.environ.get("NIMBUS_BAR_PID", "")))
+    except ValueError:
+        pass
+    return out
+
+
 def _win_focused_monitor() -> tuple[str, int, int, int, int]:
     """The monitor of the window in front (where the user works), unless that is Nimbus's own bar: then the one under
     the pointer (they just clicked or spoke to the bar there). Else the primary one."""
@@ -621,7 +637,7 @@ def _win_focused_monitor() -> tuple[str, int, int, int, int]:
         fg = W.u.GetForegroundWindow()
         pid = W.wintypes.DWORD()
         W.u.GetWindowThreadProcessId(fg, W.ctypes.byref(pid))
-        if fg and pid.value not in (os.getpid(), os.getppid()):
+        if fg and pid.value not in own_pids():
             r = W.wintypes.RECT()
             W.u.GetWindowRect(fg, W.ctypes.byref(r))
             cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
@@ -684,7 +700,15 @@ def _win_dispatch(lua: str) -> None:
             raise RuntimeError(r)
         return
     if "hl.dsp.window.close()" in lua:
-        W.u.PostMessageW(W.u.GetForegroundWindow(), 0x0010, 0, 0)  # WM_CLOSE: the app may still ask to save
+        # The window in front is usually Nimbus's own bar (it has the keyboard while a command is typed): close the
+        # window the user was working in instead.
+        target = W.u.GetForegroundWindow()
+        try:
+            import winsys
+            target = winsys.top_window() or target
+        except Exception:  # noqa: BLE001
+            pass
+        W.u.PostMessageW(target, 0x0010, 0, 0)  # WM_CLOSE: the app may still ask to save
         return
     raise RuntimeError(f"hyprctl dispatch not available on Windows: {lua[:80]}")
 
@@ -925,10 +949,17 @@ _WIN_ALIASES = {"files": "explorer", "file manager": "explorer", "file explorer"
 # Apps that start through a URL scheme (the Store or per-user installs have no stable .exe on PATH).
 _WIN_SCHEMES = {"spotify": "spotify:", "discord": "discord:", "steam": "steam:", "whatsapp": "whatsapp:",
                 "telegram": "tg:", "slack": "slack:"}
-_WIN_CSIDL = {"DESKTOP": 0x00, "DOCUMENTS": 0x05, "MUSIC": 0x0D, "VIDEOS": 0x0E, "PICTURES": 0x27}
+_WIN_CSIDL = {"DESKTOP": 0x10, "DOCUMENTS": 0x05, "MUSIC": 0x0D, "VIDEOS": 0x0E, "PICTURES": 0x27}
 
 
 def _win_folder(key: str) -> str:
+    try:  # the Known Folders API knows Downloads too, and follows OneDrive and a moved folder
+        import winsys
+        path = winsys.known_folder({"DOWNLOAD": "downloads"}.get(key, key.lower()))
+        if path and os.path.isdir(path):
+            return path
+    except Exception:  # noqa: BLE001
+        pass
     if key in _WIN_CSIDL:
         try:
             W = _win()

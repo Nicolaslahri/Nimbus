@@ -3,6 +3,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import win_uia as U  # noqa: E402
@@ -131,10 +132,10 @@ class Backend(unittest.TestCase):
         self.assertEqual(U.act(s.elems[0], "press", timeout=0.05), "busy")
 
     def test_linux_unavailable(self):
-        self.assertFalse(U.WIN)
-        U._factory = U._Backend
-        self.assertFalse(U.available())
-        self.assertIsNone(U.snapshot())
+        with mock.patch.object(U, "WIN", False):  # real Windows has WIN true: pose as Linux
+            U._factory = U._Backend
+            self.assertFalse(U.available())
+            self.assertIsNone(U.snapshot())
 
 
 if __name__ == "__main__":

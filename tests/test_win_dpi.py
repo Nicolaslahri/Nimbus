@@ -39,7 +39,8 @@ class Awareness(unittest.TestCase):
         self.assertEqual(u2.SetProcessDpiAwarenessContext.calls, [])
 
     def test_already_set_by_qt(self):
-        self.assertEqual(win_dpi.ensure_process_dpi_aware(FakeUser32(ctx=FakeFn(0)), None, force=True), "already")
+        self.assertEqual(win_dpi.ensure_process_dpi_aware(FakeUser32(ctx=FakeFn(0)), None, force=True,
+                                                          last_error=lambda: 5), "already")  # ERROR_ACCESS_DENIED
 
     def test_falls_back_to_shcore_then_legacy(self):
         self.assertEqual(win_dpi.ensure_process_dpi_aware(FakeUser32(), FakeShcore(0), force=True), "v1")

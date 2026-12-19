@@ -11,18 +11,33 @@ CTX_UNAWARE, CTX_SYSTEM, CTX_PER_MONITOR, CTX_PER_MONITOR_V2 = -1, -2, -3, -4
 _state: str | None = None
 
 
-def ensure_process_dpi_aware(user32=None, shcore=None, force: bool = False) -> str:
+ERROR_ACCESS_DENIED = 5
+
+
+def _last_error() -> int | None:
+    """The Win32 error of the call just made (needs a WinDLL built with use_last_error), None where unknown."""
+    try:
+        import ctypes
+        return ctypes.get_last_error()
+    except AttributeError:
+        return None
+
+
+def ensure_process_dpi_aware(user32=None, shcore=None, force: bool = False, last_error=_last_error) -> str:
     """Make this process per-monitor DPI aware, once, before any window or screen query is made.
 
     Without it every Win32 geometry call is virtualised on scaled displays, so window boxes, screenshots and clicks
     disagree. Tries the Windows 10 1703+ API, then the 8.1 one, then the old system-wide flag. Returns which one
-    took: "v2", "v1", "system", "already" (Qt or the host set it first, which is fine) or "none"."""
+    took: "v2", "v1", "system", "already" (Qt or the host set it first, which is fine) or "none".
+
+    A refusal only counts as "already" when Windows says ACCESS_DENIED (the awareness is fixed). Any other failure
+    (an unsupported or invalid context) moves on to the next, older API instead of being reported as success."""
     global _state
     if _state is not None and not force:
         return _state
     if user32 is None:
         import ctypes
-        user32 = ctypes.WinDLL("user32")
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
         try:
             shcore = ctypes.WinDLL("shcore")
         except OSError:
@@ -33,22 +48,28 @@ def ensure_process_dpi_aware(user32=None, shcore=None, force: bool = False) -> s
         user32.SetProcessDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
         user32.SetProcessDpiAwarenessContext.restype = ctypes.c_int
         if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(CTX_PER_MONITOR_V2)):
-            state = "v2"
-        else:
-            state = "already"  # ERROR_ACCESS_DENIED: the awareness was fixed already (manifest, Qt, a parent call)
+            _state = "v2"
+            return _state
+        err = last_error()
+        if err is None or err == ERROR_ACCESS_DENIED:
+            _state = "already"  # the awareness was fixed already (manifest, Qt, a parent call)
+            return _state
     except (AttributeError, OSError):
+        pass
+    try:
+        hr = shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE; 0 = S_OK
+        if hr == 0:
+            state = "v1"
+        elif (hr & 0xFFFFFFFF) == 0x80070005:  # E_ACCESSDENIED: already set
+            state = "already"
+    except (AttributeError, OSError):
+        pass
+    if state == "none":
         try:
-            hr = shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE; 0 = S_OK
-            if hr == 0:
-                state = "v1"
-            elif (hr & 0xFFFFFFFF) == 0x80070005:  # E_ACCESSDENIED: already set
-                state = "already"
+            user32.SetProcessDPIAware()
+            state = "system"
         except (AttributeError, OSError):
-            try:
-                user32.SetProcessDPIAware()
-                state = "system"
-            except (AttributeError, OSError):
-                pass
+            pass
     _state = state
     return state
 

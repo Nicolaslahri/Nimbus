@@ -1347,7 +1347,7 @@ def _win_window_cmd(what: str, target: str, ws: str) -> str:
     import win_windows
     import winsys
     if target:
-        w = win_windows.find_window(target, skip_pids={os.getpid(), os.getppid()})
+        w = win_windows.find_window(target, skip_pids=desktop.own_pids())
         if not w:
             raise RuntimeError(f"no window like {target}")
         hwnd = int(w["address"])

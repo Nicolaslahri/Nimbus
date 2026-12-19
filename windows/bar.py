@@ -36,6 +36,33 @@ DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
 
 
+_u32 = None
+
+
+def user32():
+    """user32 with the argument and return types of every call this bar makes. Without them ctypes passes a handle as a
+    32-bit int, which is only right while handles happen to be small."""
+    global _u32
+    if _u32 is None:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetAsyncKeyState.argtypes = (ctypes.c_int,)
+        u.GetAsyncKeyState.restype = ctypes.c_short
+        u.RegisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT)
+        u.RegisterHotKey.restype = wintypes.BOOL
+        u.SetWindowDisplayAffinity.argtypes = (wintypes.HWND, wintypes.DWORD)
+        u.SetWindowDisplayAffinity.restype = wintypes.BOOL
+        u.SetForegroundWindow.argtypes = (wintypes.HWND,)
+        u.SetForegroundWindow.restype = wintypes.BOOL
+        u.GetMonitorInfoW.argtypes = (wintypes.HMONITOR, ctypes.c_void_p)
+        u.GetMonitorInfoW.restype = wintypes.BOOL
+        u.EnumDisplayMonitors.argtypes = (wintypes.HDC, ctypes.POINTER(wintypes.RECT), ctypes.c_void_p, wintypes.LPARAM)
+        u.EnumDisplayMonitors.restype = wintypes.BOOL
+        _u32 = u
+    return _u32
+
+
 def find_python() -> str:
     """The venv python.exe the installer made; else the interpreter we run in (pythonw has no console streams)."""
     for v in (os.environ.get("NIMBUS_VENV", ""), str(DATA / "venv")):
@@ -61,7 +88,10 @@ class Child:
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
-        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+        # NIMBUS_BAR_PID: the venv python.exe is a launcher, so the daemon's parent is not the bar; this lets the daemon
+        # tell the bar's window from the user's (list / focus / close / screenshots must skip it).
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
+               "NIMBUS_BAR_PID": str(os.getpid())}
         quick = 0
         DATA.mkdir(parents=True, exist_ok=True)
         self.errlog = DATA / f"{self.name}-errors.log"   # tracebacks and warnings: what a debug report needs
@@ -200,7 +230,7 @@ class Bridge(QObject):
         def step():
             p = QCursor.pos()
             v.setPosition(origin.x() + p.x() - start.x(), origin.y() + p.y() - start.y())
-            if not (ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000):  # left button released
+            if not (user32().GetAsyncKeyState(0x01) & 0x8000):  # left button released
                 timer.stop()
                 timer.deleteLater()
                 place(v, (v.x(), v.y()))  # pulled back if the bar was dropped off every screen
@@ -296,8 +326,7 @@ class HotkeyFilter(QAbstractNativeEventFilter):
 
 def register_hotkeys() -> list[str]:
     """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns."""
-    import ctypes
-    u = ctypes.windll.user32
+    u = user32()
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE = 0x1, 0x2, 0x4000, 0x20
     failed = []
     if not u.RegisterHotKey(None, 1, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE):
@@ -307,13 +336,20 @@ def register_hotkeys() -> list[str]:
     return failed
 
 
-def exclude_from_capture(view: QQuickView) -> None:
-    """Keep the bar out of screenshots (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+): the model must not see its own bar."""
-    import ctypes
-    try:
-        ctypes.windll.user32.SetWindowDisplayAffinity(int(view.winId()), 0x11)
-    except OSError:
-        pass
+def exclude_from_capture(view: QQuickView) -> bool:
+    """Keep the bar out of screenshots (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+): the model must not see its own bar.
+    Before 2004 that flag is refused, so fall back to WDA_MONITOR (the bar shows as a black box in a capture rather
+    than as a second copy of itself). Says on stderr when neither worked; returns whether one did."""
+    hwnd = int(view.winId())
+    u = user32()
+    for flag in (0x11, 0x01):  # WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR
+        try:
+            if u.SetWindowDisplayAffinity(hwnd, flag):
+                return True
+        except OSError:
+            break
+    print("nimbus bar: could not hide the bar from screenshots", file=sys.stderr)
+    return False
 
 
 # ---------------------------------------------------------------- overlay: the pointer and drawings
@@ -332,11 +368,11 @@ def _monitor_rects() -> dict:
     def cb(hmon, _hdc, _rc, _lp):
         mi = MONITORINFOEXW()
         mi.cbSize = ctypes.sizeof(MONITORINFOEXW)
-        if ctypes.windll.user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+        if user32().GetMonitorInfoW(hmon, ctypes.byref(mi)):
             r = mi.rcMonitor
             out[mi.szDevice] = (r.left, r.top, r.right, r.bottom)
         return 1
-    ctypes.windll.user32.EnumDisplayMonitors(None, None, proc(cb), 0)
+    user32().EnumDisplayMonitors(None, None, proc(cb), 0)
     return out
 
 
@@ -498,7 +534,7 @@ def bring_to_front(view: QQuickView) -> None:
     view.requestActivate()
     if WIN:
         import ctypes
-        ctypes.windll.user32.SetForegroundWindow(int(view.winId()))
+        user32().SetForegroundWindow(int(view.winId()))
 
 
 def main() -> int:
