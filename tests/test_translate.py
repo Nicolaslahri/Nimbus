@@ -361,7 +361,7 @@ class SelectionAdapters(unittest.TestCase):
             if after_copy is not None:
                 clip["v"] = after_copy
         patches = [mock.patch.dict(sys.modules, {"winsys": winsys}), mock.patch.object(translate_os, "WIN", True),
-                   mock.patch.object(translate_os, "_press_ctrl_c", press), mock.patch.object(translate_os.time, "sleep")]
+                   mock.patch.object(translate_os, "_press_ctrl_c", press), mock.patch.object(translate_os, "_clipboard_has_non_text", return_value=False), mock.patch.object(translate_os.time, "sleep")]
         return clip, patches
 
     def test_windows_copies_and_restores_the_clipboard(self):
@@ -647,6 +647,38 @@ Rectangle {{
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertRegex(r.stdout, r"COLORS (\d+)")
         self.assertGreater(int(r.stdout.split()[-1]), 20)
+
+
+class ReviewFixes(unittest.TestCase):
+    def test_screen_translations_are_left_to_claude(self):
+        for t in ("translate this page to Hindi", "translate the conversation to Hindi", "translate the document", "how do you say the page in Hindi"):
+            self.assertIsNone(translate.match(t), t)
+        self.assertEqual(translate.match("translate good morning to Hindi")[1]["text"], "good morning")
+
+    def test_set_endpoint_never_overwrites_an_unreadable_config(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(translate.translate_os, "config_dir", return_value=d):
+            path = os.path.join(d, "config.json")
+            open(path, "w").write("{broken")
+            with self.assertRaises(translate.TranslateError):
+                translate.set_endpoint("http://x/v1", "m", "k")
+            self.assertEqual(open(path).read(), "{broken")
+            os.remove(path)
+            kf = translate.set_endpoint("http://x/v1", "m", "k")
+            self.assertEqual(json.load(open(path))["translate"]["model"], "m")
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(os.stat(kf).st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+
+    def test_windows_selection_leaves_non_text_clipboard_alone(self):
+        fake = types.SimpleNamespace(clipboard_get=mock.Mock(return_value=""), clipboard_set=mock.Mock())
+        with mock.patch.object(translate.translate_os, "WIN", True), mock.patch.dict(sys.modules, {"winsys": fake}), \
+                mock.patch.object(translate.translate_os, "_clipboard_has_non_text", return_value=True):
+            self.assertEqual(translate.translate_os.selection(), ("", ""))
+        fake.clipboard_set.assert_not_called()
+
+    def test_subtitles_child_writes_utf8(self):
+        src = open(os.path.join(ROOT, "voice", "subtitles.py"), encoding="utf-8").read()
+        self.assertIn('reconfigure(encoding="utf-8")', src)
 
 
 if __name__ == "__main__":

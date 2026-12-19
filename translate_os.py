@@ -88,6 +88,12 @@ def _press_ctrl_c() -> None:  # Windows only: the one place that sends a keystro
     u.keybd_event(VK_CONTROL, 0, UP, 0)
 
 
+def _clipboard_has_non_text() -> bool:
+    import ctypes
+    u = ctypes.windll.user32  # type: ignore[attr-defined]
+    return u.CountClipboardFormats() > 0 and not u.IsClipboardFormatAvailable(13)  # 13 = CF_UNICODETEXT
+
+
 def selection() -> tuple[str, str]:
     """(text, source) where source is "selection", "clipboard" (nothing selected, used the clipboard) or "".
 
@@ -95,6 +101,8 @@ def selection() -> tuple[str, str]:
     so the adapter copies with Ctrl+C and puts the previous clipboard back. macOS has neither: it uses the clipboard."""
     if WIN:
         import winsys
+        if _clipboard_has_non_text():  # an image or files on the clipboard would be wiped by the copy trick: leave them
+            return "", ""
         before = winsys.clipboard_get()
         sentinel = f"​{time.time_ns()}​"
         try:

@@ -58,6 +58,10 @@ def transcribe(model, audio, to_en: bool):
 
 
 def main(argv=None, source=None, model=None) -> int:
+    try:  # Windows pipes default to the ANSI code page; the daemon reads UTF-8 (Hindi, Arabic, ... would crash cp1252)
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--to", default="en")
     args = ap.parse_args(argv)

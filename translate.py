@@ -196,7 +196,13 @@ def set_endpoint(url: str, model: str, key: str = "", pair: tuple[str, str] | No
     into config.json. Returns the key file's path ("" when there is no key)."""
     d = translate_os.config_dir()
     path = os.path.join(d, "config.json")
-    cfg = load_config()
+    try:
+        with open(path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except FileNotFoundError:
+        cfg = {}
+    except (OSError, ValueError) as e:  # a config we cannot read must not be overwritten with a near-empty one
+        raise TranslateError("config.json could not be read, so I left it alone.") from e
     sect: dict = {"url": url, "model": model}
     if pair:
         sect["pair"] = list(pair)
@@ -206,7 +212,8 @@ def set_endpoint(url: str, model: str, key: str = "", pair: tuple[str, str] | No
         translate_os.write_private(keyfile, key)
         sect["key_file"] = "~/.config/nimbus/translate-key"
     cfg["translate"] = sect
-    translate_os.write_private(path, json.dumps(cfg, indent=2, ensure_ascii=False))
+    translate_os.write_private(path + ".tmp", json.dumps(cfg, indent=2, ensure_ascii=False))
+    os.replace(path + ".tmp", path)
     return keyfile
 
 
@@ -571,6 +578,10 @@ def _q(s: str) -> str:
 
 
 _SUBW = r"(?:subtitles?|captions?|subs)"
+# "translate this page to Hindi" is about what is on the screen, not the words "this page": leave it to Claude, who can see it
+_NOT_TEXT = (r"(?!(?:the\s+|this\s+|that\s+|my\s+|these\s+|those\s+)?(?:whole\s+|entire\s+|current\s+)?"
+             r"(?:page|web\s?page|website|site|tab|app|window|video|file|document|doc|screen|article|email|e-?mail|chat|message|"
+             r"thread|conversation|subtitles?|captions?|slides?|presentation|pdf|image|picture|photo)s?\b)")
 _RULES = [
     ("subs_off", re.compile(r"^(?:stop|hide|turn off|disable|close|end|remove|kill)\s+(?:the\s+)?(?:live\s+)?" + _SUBW + r"$"
                             r"|^stop translating (?:the\s+)?(?:system\s+)?(?:audio|sound|video)$", re.I)),
@@ -591,11 +602,11 @@ _RULES = [
                              r"(?:\s+(?:to|into|in)\s+(" + LANG_RX + r"))?$", re.I)),
     ("clipboard", re.compile(r"^translate\s+(?:the\s+|my\s+)?(?:clipboard|copied(?:\s+text)?|what\s+i(?:'ve)?\s+copied)"
                              r"(?:\s+(?:to|into|in)\s+(" + LANG_RX + r"))?$", re.I)),
-    ("text_from", re.compile(r"^translate\s+(.+?)\s+from\s+(" + LANG_RX + r")\s+(?:to|into)\s+(" + LANG_RX + r")$", re.I)),
-    ("text_to", re.compile(r"^translate\s+(.+?)\s+(?:to|into|in)\s+(" + LANG_RX + r")$", re.I)),
-    ("text_lead", re.compile(r"^translate\s+(?:to|into|in)\s+(" + LANG_RX + r")\s*[:,\-]?\s+(.+)$", re.I)),
-    ("say", re.compile(r"^how\s+(?:do|would|can|could)\s+(?:you|i|we)\s+say\s+(.+?)\s+in\s+(" + LANG_RX + r")$", re.I)),
-    ("text_auto", re.compile(r"^translate\s+(?!(?:the\s+)?(?:page|website|site|tab|app|window|video|file|document|screen)\b)(.+)$", re.I)),
+    ("text_from", re.compile(r"^translate\s+" + _NOT_TEXT + r"(.+?)\s+from\s+(" + LANG_RX + r")\s+(?:to|into)\s+(" + LANG_RX + r")$", re.I)),
+    ("text_to", re.compile(r"^translate\s+" + _NOT_TEXT + r"(.+?)\s+(?:to|into|in)\s+(" + LANG_RX + r")$", re.I)),
+    ("text_lead", re.compile(r"^translate\s+(?:to|into|in)\s+(" + LANG_RX + r")\s*[:,\-]?\s+" + _NOT_TEXT + r"(.+)$", re.I)),
+    ("say", re.compile(r"^how\s+(?:do|would|can|could)\s+(?:you|i|we)\s+say\s+" + _NOT_TEXT + r"(.+?)\s+in\s+(" + LANG_RX + r")$", re.I)),
+    ("text_auto", re.compile(r"^translate\s+" + _NOT_TEXT + r"(.+)$", re.I)),
 ]
 
 
