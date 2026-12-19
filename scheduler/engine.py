@@ -342,6 +342,15 @@ class Engine:
                 for attr in ("grace_s", "name", "request"):
                     v = getattr(spec, attr, None) if not isinstance(spec, Trigger) else None
                     if v:
+                        if attr == "request" and v != j.request:
+                            # a different thing to do: the old yes does not carry over to it
+                            j.confirmed_at = None
+                            try:
+                                from .safety import classify
+                                j.risk = sorted(classify(v).categories)
+                            except Exception:  # noqa: BLE001
+                                j.risk = []
+                            j.needs_confirm = bool(j.risk)
                         setattr(j, attr, v)
                 j.next_run = nxt
                 j.finished_at = None

@@ -22,10 +22,16 @@ Item {
     property var models: [["claude-sonnet-5-5", "", "Sonnet 5.5"], ["claude-opus-5-5", "", "Opus 5.5"], ["claude-haiku-5-5", "", "Haiku 5.5"]]
     property bool expanded: false
     property bool showSettings: false
+    property var schedJobs: []       // scheduler rows for JobsPanel
+    property int schedCount: 0
+    property bool showJobs: false    // the Scheduled panel
+    onShowJobsChanged: if (showJobs) showSettings = false; else foldTimer.restart()
+    function toggleJobs() { root.expanded = true; root.showJobs = !root.showJobs }
+    function jobCmd(op, id, when) { toClient({ cmd: "job", op: op, id: id, when: when || undefined }) }
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
-    onShowSettingsChanged: if (!showSettings) foldTimer.restart()
+    readonly property bool showResults: !settingsCard.visible && !jobsPanel.visible && !askConsent && !confirm
+    onShowSettingsChanged: if (showSettings) showJobs = false; else foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
     }
@@ -208,11 +214,16 @@ Item {
             if (d.type === "cancelled") { if (root.card && (!d.id || root.card.id === d.id)) root.card = null; return }
             if (d.quiet) return                       // updates for the Linux island only
             d.t0 = Date.now() / 1000
+            if (d.type === "job_countdown") { root.showJobs = false; root.showSettings = false }
             if (d.type === "media") d.id = "media"
             root.card = d
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "ring" ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
+            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "ring" ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
+        } else if (o.ev === "jobs") {
+            // scheduler snapshot (scheduler/ui.py): rows for the Scheduled panel, optional open flag
+            root.schedJobs = d.jobs || []; root.schedCount = d.count || 0
+            if (d.open) { root.expanded = true; root.showSettings = false; root.showJobs = true }
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
             steps.append({ cid: d.id, label: d.label, st: "running", detail: "" })
@@ -266,6 +277,8 @@ Item {
 
     function cardAction(what, arg) {
         if (what === "dismiss") { root.card = null; return }
+        if (what === "job_dismiss") { root.card = null; return }
+        if (what === "job_edit") { root.card = null; root.expanded = true; root.showJobs = true; return }
         toClient({ cmd: "card", what: what, arg: arg })
         cardFade.restart()
     }
@@ -318,14 +331,14 @@ Item {
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
     Timer { id: foldTimer; interval: 9000
-        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.showJobs && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: {
         if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() }
         else { fadeTray(); foldTimer.restart(); if (expanded) Qt.callLater(() => input.forceActiveFocus()) }
     }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
-    onExpandedChanged: { if (!expanded) showSettings = false; else if (!busy) foldTimer.restart() }
+    onExpandedChanged: { if (!expanded) { showSettings = false; showJobs = false } else if (!busy) foldTimer.restart() }
 
     // The window is a fixed size and click-through everywhere except these rectangles (see bar.py setMask).
     Timer {
@@ -334,7 +347,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, composer]) {
+            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, jobsPanel, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -481,6 +494,15 @@ Item {
             field: composer.field
             windows: true
             onQuitRequested: bridge.quit()
+        }
+
+        JobsPanel {
+            id: jobsPanel
+            ui: root
+            open: root.showJobs && root.expanded
+            jobs: root.schedJobs
+            onJob: (op, id, when) => root.jobCmd(op, id, when)
+            onCloseRequested: root.showJobs = false
         }
 
         // ---- collapsed: just the orb

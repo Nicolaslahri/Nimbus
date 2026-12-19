@@ -127,7 +127,10 @@ class Trigger:
             raise ValidationError("count/until only apply to repeating triggers")
 
     def to_dict(self) -> dict:
-        return {f.name: getattr(self, f.name) for f in fields(self) if getattr(self, f.name) is not None}
+        global _TRIG_FIELDS
+        if _TRIG_FIELDS is None:
+            _TRIG_FIELDS = tuple(f.name for f in fields(self))
+        return {n: v for n in _TRIG_FIELDS if (v := getattr(self, n)) is not None}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Trigger":
@@ -160,6 +163,10 @@ class RunResult:
     text: str = ""
     held_reason: Optional[str] = None
     duration_s: float = 0.0
+
+
+_JOB_FIELDS: Optional[tuple] = None
+_TRIG_FIELDS: Optional[tuple] = None
 
 
 @dataclass
@@ -220,16 +227,19 @@ class Job:
         self.trigger.validate()
 
     def to_dict(self) -> dict:
+        global _JOB_FIELDS
+        if _JOB_FIELDS is None:  # dataclasses.fields() per call made saving 1,000 jobs take seconds
+            _JOB_FIELDS = tuple(f.name for f in fields(self))
         d: dict = {}
-        for f in fields(self):
-            v = getattr(self, f.name)
-            if f.name == "trigger":
+        for name in _JOB_FIELDS:
+            v = getattr(self, name)
+            if name == "trigger":
                 v = v.to_dict()
-            elif f.name == "history":
+            elif name == "history":
                 v = [h.to_dict() for h in v]
             elif isinstance(v, Enum):
                 v = v.value
-            d[f.name] = v
+            d[name] = v
         return d
 
     @classmethod

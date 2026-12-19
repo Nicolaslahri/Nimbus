@@ -151,6 +151,16 @@ Rectangle {
             onClicked: bar.openPage(2)
         }
         NimbusButton {
+            objectName: "jobsButton"
+            ui: bar.ui
+            visible: !bar.working
+            symbol: "event_upcoming"; fallback: "◷"
+            text: ui.schedCount > 0 ? String(ui.schedCount) : ""
+            hint: "Scheduled jobs"
+            selected: ui.showJobs
+            onClicked: { ui.showJobs = !ui.showJobs; if (!ui.showJobs) editor.forceActiveFocus() }
+        }
+        NimbusButton {
             ui: bar.ui
             visible: ui.listening && !ui.transcribing
             text: "Cancel"; onClicked: ui.stop()

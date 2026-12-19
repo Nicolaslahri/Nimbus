@@ -47,6 +47,18 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+try:  # scheduler: runner (jobs run as real tasks; safety gate); optional, the daemon works without it
+    import scheduler  # noqa: E402
+    from scheduler.safety import SAFETY as SCHED_SAFETY, HeldForConfirm, classify as sched_classify  # noqa: E402
+except Exception:  # noqa: BLE001
+    scheduler = None  # type: ignore[assignment]
+    SCHED_SAFETY = None
+
+    class HeldForConfirm(PermissionError):  # type: ignore[no-redef]
+        summary = ""
+
+    def sched_classify(text, external=True):  # type: ignore[no-redef]
+        return type("R", (), {"categories": set(), "matched": []})()
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -83,7 +95,26 @@ def load_config() -> dict:
     return cfg
 
 
+_JOB_CTX: dict | None = None  # scheduler: set while a scheduled job's task runs: {"id","name","says","exit","mute"}
+_JOB_TAGGED = ("step", "result", "card", "confirm", "exit", "draw")
+
+
 def emit(ev: str, data) -> None:
+    ctx = _JOB_CTX  # scheduler: tag everything the job's task shows with the job, keep what it said, mute it when away
+    if ctx is not None:
+        if ev == "say" and isinstance(data, str):
+            ctx["says"].append(data)
+            if ctx["mute"]:
+                log_line(json.dumps({"ev": "say(muted: user away)", "data": data}, ensure_ascii=False))
+                return
+        elif ev == "exit" and isinstance(data, dict):
+            ctx["exit"] = data
+        if ev in _JOB_TAGGED and isinstance(data, dict):
+            data = {**data, "scheduled": ctx["id"], "job": ctx["name"]}
+    _emit_raw(ev, data)
+
+
+def _emit_raw(ev: str, data) -> None:
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     with _out:
         sys.stdout.write(line + "\n")
@@ -1115,6 +1146,10 @@ fastest way for files, system settings and anything with a command line (see "de
   {{"do":"open","target":"downloads"}}  an app name, folder or URL   {{"do":"focus","window":"0x56..."}}
   {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
 controls media players directly (YouTube in the browser, Spotify...) without clicking
+Scheduling (run something later, on a repeat, or when something happens; jobs survive restarts):
+  {{"do":"schedule","op":"add","when":"in 1 hour","request":"pause the music and lock the screen"}}   "when": the user's own time words ("in 20 minutes", "every weekday at 9", "tomorrow 6pm"); optional "rrule":"FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=9;BYMINUTE=0" (wins over "when"), "at_iso":"2026-12-20T18:00:00" (local time), "event":{{"type":"job_finished","match":{{}}}} (run when something finishes), "name":"short label", "kind":"task|notify" (notify = only a reminder text)
+  {{"do":"schedule","op":"list|cancel|move|pause|resume|run_now|delete","which":"the 9 am one","when":"10"}}   manage jobs ("which" names one by time, words or "it"; "all" for every job)
+  "request" holds only the action to do later, never the time words (do not schedule inside a request). Sending, deleting, buying or shutting down is asked about when scheduled and again just before it runs.
 Drawing on the screen (an overlay over everything; it never touches the apps; screenshot pixels):
   {{"do":"draw","shape":"text","text":"YES I CAN","x":X,"y":Y,"size":140,"color":"#ff4d4d"}}   size = letter height in screenshot px; x,y = the text's centre. Optional "align":"left", "box":true (text on a dark pill), "font":"serif"|"mono"
   {{"do":"draw","shape":"arrow","x":X1,"y":Y1,"x2":X2,"y2":Y2,"color":"#ffd84d"}}   points at x2,y2
@@ -2503,6 +2538,10 @@ class Task:
         self.page: dict | None = None   # last page state from the extension
         self.premiere_seen = False      # Premiere's guide was sent this task
         self.queued_media = False
+        self.scheduled: str | None = None   # scheduler: id of the job this task runs for (None: the user asked)
+        self.unattended = False             # scheduler: nobody is there to answer a confirmation
+        self.job_confirmed = True           # scheduler: the user said yes to this job (creation or countdown)
+        self.held: str | None = None        # scheduler: what was waiting for a yes when the task stopped
         self.video_seen = False         # the video tools' guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
@@ -2534,6 +2573,8 @@ class Task:
             self.cv.notify_all()
 
     def confirm(self, summary: str) -> bool:
+        if self.unattended:  # scheduler: nobody to ask. Never wait 60 s and quietly say no: stop and report it as held
+            raise HeldForConfirm(summary)
         cid = f"c{time.time_ns()}"
         emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
         with self.cv:
@@ -2596,6 +2637,10 @@ class Task:
             return f"Spotify: {a.get('query', '')}"
         if do == "quick":
             return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
+        if do == "schedule":
+            return {"add": "Schedule", "list": "Scheduled jobs", "cancel": "Cancel job", "move": "Move job",
+                    "pause": "Pause jobs", "resume": "Resume jobs", "run_now": "Run job now",
+                    "delete": "Delete job"}.get(str(a.get("op", "add")), "Scheduler")
         if do == "premiere":
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
@@ -2657,13 +2702,50 @@ class Task:
         return None
 
     # ---- doing
+    def schedule_action(self, a: dict) -> str:
+        """scheduler: the model's {"do":"schedule"} action. A scheduled job may not create more jobs (no loops)."""
+        if scheduler is None:
+            raise RuntimeError("scheduling is not available")
+        if self.scheduled and str(a.get("op", "add")) == "add":
+            return "a scheduled job cannot schedule other jobs"
+        from scheduler import safety as sched_safety
+        sched_safety.set_confirmer(self.confirm)  # so "Schedule it anyway?" uses this task's confirm card
+        sched_safety.set_user_text(getattr(self, "text", "") or "")  # a model-made job must be made of what the user said, not of a page
+        try:
+            r = scheduler.run_action(a, emit)
+        except NotImplementedError:
+            msg = "Scheduling is not installed yet"
+            emit("say", msg)
+            self.said = msg
+            return msg
+        finally:
+            sched_safety.set_confirmer(None)
+            sched_safety.set_user_text(None)
+        if isinstance(r, str) and r:
+            self.said = r
+            return r
+        return "ok"
+
+    def sched_gate(self, a: dict, words: str) -> bool:
+        """scheduler: a job the user never confirmed must not send, delete, buy or power off without a yes at run time."""
+        if not self.scheduled or self.job_confirmed or self.dry:
+            return False
+        do = a.get("do")
+        if do in ("discord", "whatsapp") or (do == "type_in" and a.get("send")) or a.get("destructive"):
+            return True
+        if do in ("run", "type", "web_type", "key", "click", "web_click", "open", "quick", "premiere", "type_in",
+                  "premiere_quick", "edit_video", "premiere_cmd"):
+            text = f"{words} {a.get('cmd', '')} {a.get('args', '')} {a.get('what', '')}"
+            return bool(sched_classify(text, external=False).categories)
+        return False
+
     def act(self, a: dict, windows: list[dict]) -> str:
         do = a.get("do")
         h, br = self.hands, self.d.bridge
         name = (self.element(a.get("n")) or {}).get("name", "") if do in ("web_click", "web_type") else ""
         words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target", "fn")) + " " + name
-        if self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "key", "premiere") and DESTRUCTIVE.search(words))
-                                 or re.search(r"shift\+del", str(a.get("keys", "")), re.I)):
+        if (self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "key", "premiere") and DESTRUCTIVE.search(words))
+                                  or re.search(r"shift\+del", str(a.get("keys", "")), re.I))) or self.sched_gate(a, words):
             if self.dry:
                 return "would ask you first (deletes something)"
             if not self.confirm(self.label(a)):
@@ -2813,6 +2895,8 @@ class Task:
             return said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
+        if do == "schedule":  # scheduler: the model asked to create / list / move / cancel a job
+            return self.schedule_action(a)
         if do == "quick":
             try:
                 return quick.run(a["args"], emit)
@@ -3399,6 +3483,12 @@ class Task:
                 r = self.act(a, windows)
                 emit("result", {"id": sid, "ok": True})
                 results.append(f"{self.label(a)}: {r}")
+            except HeldForConfirm as e:  # scheduler: needs a yes and nobody is there: stop, the runner reports it held
+                self.held = e.summary or self.label(a)
+                emit("result", {"id": sid, "ok": False, "error": "held: waiting for your OK"})
+                results.append(f"{self.label(a)}: HELD, needs the user's OK")
+                self.stop("held: needs your OK")
+                break
             except PermissionError as e:
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: the user said no")
@@ -3467,6 +3557,8 @@ class Task:
     def answer_pending(self, t0: float) -> bool:
         """The last instant command asked something ("Which city are you in?"): this request may be the answer."""
         p = self.d.pending
+        if self.scheduled:  # scheduler: a stored request is never the answer to a question asked earlier
+            return False
         if not p or time.time() > p["until"]:
             self.d.pending = None
             return False
@@ -3956,6 +4048,7 @@ class Daemon:
         self.overlay_win = ""   # the window a drawing was made over; switching away clears it
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
+        self._job_lock = threading.Lock()  # scheduler: starting a job's task and checking busy are one step
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
 
@@ -4095,6 +4188,8 @@ class Daemon:
             brain.close()
 
     def start(self, o: dict) -> None:
+        if SCHED_SAFETY is not None:
+            SCHED_SAFETY.touch()  # scheduler: someone is here
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
@@ -4127,22 +4222,184 @@ class Daemon:
             try:
                 t.go(model)
             finally:
-                self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
-                                                 "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
-                t._running = False
-                t.hands.release()
-                self.last_task_end = time.time()
-                try:
-                    aw = desktop.active_window() or {}
-                    self.last_window = aw.get("address", "") or self.last_window
-                    self.last_app = aw.get("class", "") or self.last_app
-                except Exception:  # noqa: BLE001
-                    pass
+                self.task_done(t)
         threading.Thread(target=go, daemon=True).start()
+
+    def task_done(self, t: "Task", request: str | None = None) -> None:
+        self.history = (self.history + [{"at": time.time(), "request": request or t.text, "said": t.said,
+                                         "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
+        t._running = False
+        t.hands.release()
+        self.last_task_end = time.time()
+        try:
+            aw = desktop.active_window() or {}
+            self.last_window = aw.get("address", "") or self.last_window
+            self.last_app = aw.get("class", "") or self.last_app
+        except Exception:  # noqa: BLE001
+            pass
+
+    # ---- scheduler: the runner's side of the daemon
+    def busy(self) -> bool:
+        t = self.task
+        return bool(t and not t.stopped and getattr(t, "_running", False))
+
+    def run_job(self, job, text: str, unattended: bool = False, confirmed: bool = False):
+        """Run a scheduled job's stored request as a real task, synchronously on the runner's thread. Same route as a
+        spoken request (instant command when fast_path matches, else the model). Returns a scheduler RunResult."""
+        from scheduler.model import RunResult
+        global _JOB_CTX
+        t0 = time.time()
+        with self._job_lock:
+            if self.busy():
+                return RunResult("busy_timeout", "Nimbus is busy with another task")
+            t = Task(self, text, False, True)
+            t.scheduled, t.unattended, t.job_confirmed = job.id, unattended, bool(confirmed)
+            t._running = True
+            self.task = t
+            ctx = {"id": job.id, "name": job.name, "says": [], "exit": None, "mute": unattended}
+            _JOB_CTX = ctx
+        _emit_raw("scheduled", {"id": job.id, "name": job.name, "state": "start", "request": text})
+        err = ""
+        sched_safety = None
+        try:
+            if scheduler is not None:
+                from scheduler import safety as sched_safety
+                sched_safety.set_scheduled(True)  # scheduler.match must not parse this stored request again
+            t.go(self.model)
+        except HeldForConfirm as e:
+            t.held = e.summary or t.held
+        except Exception as e:  # noqa: BLE001
+            log_error(f"scheduled job {job.id}")
+            err = str(e) or type(e).__name__
+        finally:
+            _JOB_CTX = None
+            if sched_safety is not None:
+                sched_safety.set_scheduled(False)
+            self.task_done(t, f"[scheduled job {job.name}] {text}")
+            _emit_raw("scheduled", {"id": job.id, "name": job.name, "state": "end"})
+        dur = time.time() - t0
+        said = (ctx["says"][-1] if ctx["says"] else t.said or "").strip()
+        ex = ctx["exit"] or {}
+        if t.held:
+            return RunResult("held", said, held_reason=t.held, duration_s=dur)
+        if t.stopped and t.why in ("cancelled", "stopped", "you said stop"):
+            return RunResult("cancelled", t.why, duration_s=dur)
+        if err or ex.get("ok") is False:
+            return RunResult("failed", err or str(ex.get("error") or t.why or "it did not work"), duration_s=dur)
+        return RunResult("ok", said or "done", duration_s=dur)
+
+    def cancel_job(self, job_id: str) -> None:
+        t = self.task
+        if t is not None and getattr(t, "scheduled", None) == job_id:
+            t.stop("cancelled")
+
+    def sched_runner(self):
+        return getattr(getattr(scheduler, "SCHED", None), "runner", None) if scheduler else None
+
+    def sched_cancel_countdowns(self) -> bool:
+        r = self.sched_runner()
+        return bool(r and hasattr(r, "cancel_countdowns") and r.cancel_countdowns())
+
+    def sched_card(self, what: str, arg) -> bool:
+        """Buttons on the scheduler's cards. True when handled here."""
+        r = self.sched_runner()
+        jid = str(arg or "")
+        if what in ("job_cancel", "job_run_now", "job_skip", "job_skip_once"):
+            choice = {"job_cancel": "cancel", "job_run_now": "run_now", "job_skip": "skip_once",
+                      "job_skip_once": "skip_once"}[what]
+            if r and r.answer(jid, choice):
+                return True
+            if what == "job_run_now" and scheduler and scheduler.SCHED.engine:  # a held or missed job: run it now
+                scheduler.SCHED.engine.fire_now(jid)
+                return True
+        return False
+
+    def sched_job_cmd(self, o: dict) -> None:
+        """{"cmd":"job","op":...} from the Scheduled panel: list | cancel | pause | resume | run_now | move | delete | skip | restore."""
+        try:
+            from scheduler import ui as sched_ui
+            msg = sched_ui.parse_job_cmd(o)
+            eng = scheduler.SCHED.engine
+            if msg is None or eng is None:
+                return
+            op, jid = msg["op"], msg.get("id")
+            if op == "list":
+                self.sched_snapshot(open_panel=True)
+                return
+            if op == "move":
+                from scheduler import commands as sched_cmds
+                emit_fn = lambda ev, data=None: emit(ev, data) if isinstance(ev, str) else None  # noqa: E731
+                sched_cmds.run_action({"do": "schedule", "op": "move", "which": jid, "when": msg.get("when")}, emit_fn)
+            elif op == "cancel":
+                eng.cancel(jid)
+            elif op == "delete":
+                eng.delete(jid)
+            elif op == "pause":
+                eng.pause(jid)
+            elif op == "resume":
+                eng.resume(jid)
+            elif op == "restore":
+                eng.restore(jid)
+            elif op in ("run_now", "skip"):
+                r = self.sched_runner()
+                if not (r and r.answer(jid, "run_now" if op == "run_now" else "skip_once")) and op == "run_now":
+                    eng.fire_now(jid)
+            self.sched_snapshot()
+        except Exception:  # noqa: BLE001
+            log_error("scheduler job command")
+
+    def sched_snapshot_soon(self) -> None:
+        """Coalesce a burst of store changes (1,000 jobs, a catch-up) into one snapshot."""
+        t = getattr(self, "_snap_timer", None)
+        if t is not None and t.is_alive():
+            return
+        self._snap_timer = threading.Timer(0.25, self.sched_snapshot)
+        self._snap_timer.daemon = True
+        self._snap_timer.start()
+
+    def sched_snapshot(self, open_panel: bool = False) -> None:
+        """Send the Scheduled panel its rows (the bar shows them in JobsPanel)."""
+        try:
+            from scheduler import ui as sched_ui
+            st = scheduler.SCHED.store
+            if st is not None:
+                ev, data = sched_ui.ev_jobs(st.all(), open_panel=open_panel)
+                _emit_raw(ev, data)
+        except Exception:  # noqa: BLE001
+            log_error("scheduler snapshot")
+
+    def _sched_emit(self, ev: dict) -> None:
+        ev = dict(ev)
+        name = ev.pop("ev", "job_event")
+        _emit_raw(name, ev["data"] if set(ev) == {"data"} else ev)
+
+    def start_scheduler(self) -> None:
+        if scheduler is None:
+            return
+        cfg = self.cfg.get("scheduler") or {}
+        if cfg.get("enabled", True) is False:
+            return
+        try:
+            scheduler.configure(cfg)
+            tz = cfg.get("tz")
+            from scheduler import create as sched_create
+            sched_create.configure(cfg)
+            scheduler.start(self, emit=self._sched_emit, tz=None if tz in (None, "auto") else tz)
+            scheduler.SCHED.engine.add_hook("changed", self.sched_snapshot_soon)  # keep the panel's rows current
+            self.sched_snapshot()
+            if cfg.get("os_wake"):  # jobs also get a systemd user timer / Windows scheduled task, so they fire while closed
+                from scheduler import os_wake
+                w = os_wake.get()
+                if w.available():
+                    w.attach(scheduler.SCHED.engine)
+        except Exception:  # noqa: BLE001
+            log_error("scheduler start")
 
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
         text = str(o.get("text", "")).strip()
+        if SCHED_SAFETY is not None:
+            SCHED_SAFETY.touch()  # scheduler: someone is here
         t = self.task
         running = bool(t and getattr(t, "_running", False))
         if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):
@@ -4150,6 +4407,9 @@ class Daemon:
                            "how": "grade approval", "ms": 0})
             return
         if STOP_WORDS.match(text) and quick.cancel_power():
+            emit("say", "Cancelled")
+            return
+        if STOP_WORDS.match(text) and self.sched_cancel_countdowns():  # scheduler: "cancel" during a job's countdown
             emit("say", "Cancelled")
             return
         if running and STOP_WORDS.match(text):
@@ -4179,6 +4439,8 @@ class Daemon:
 
     def _card_action(self, o: dict) -> None:
         try:
+            if self.sched_card(str(o.get("what", "")), o.get("arg")):  # scheduler: countdown / held card buttons
+                return
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
@@ -4259,6 +4521,7 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        self.start_scheduler()  # scheduler: due jobs run through run_job
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
@@ -4291,6 +4554,8 @@ class Daemon:
                 t.stop("stopped")
             elif cmd == "esc" and quick.cancel_power():
                 emit("say", "Cancelled")
+            elif cmd == "esc" and self.sched_cancel_countdowns():  # scheduler: a job's run-time countdown card
+                emit("say", "Cancelled")
             elif cmd == "esc" and t and getattr(t, "_running", False):
                 t.esc()
             elif cmd == "confirm" and t:
@@ -4301,6 +4566,8 @@ class Daemon:
                         self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
                     except Exception:  # noqa: BLE001
                         pass
+            elif cmd == "job" and "op" in o and scheduler is not None:  # scheduler panel buttons
+                threading.Thread(target=self.sched_job_cmd, args=(o,), daemon=True).start()
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":
@@ -4362,13 +4629,53 @@ class Daemon:
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
             elif cmd == "quit":
                 break
+        if scheduler is not None:  # scheduler: stop the engine and any countdown
+            try:
+                r = self.sched_runner()
+                if r is not None and hasattr(r, "stop"):
+                    r.stop()
+                scheduler.stop()
+            except Exception:  # noqa: BLE001
+                pass
         if self.task:
             self.task.stop("the bar closed")
         if self.spare:
             self.spare.close()
 
 
+def run_job_main(argv: list[str], daemon_factory=None, notify=None) -> int:
+    """`nimbusd.py --run-job <id>`: the OS timer (systemd user timer / Task Scheduler) fires a job while Nimbus is closed.
+    Runs that one job headless through the same Runner as the daemon (unattended: nothing risky runs without a yes),
+    prints one JSON line and exits. 0 = handled (ran, not due, already claimed, held), 1 = error."""
+    try:
+        from scheduler import os_wake
+        from scheduler.runner import Runner
+        i = argv.index("--run-job")
+        jid = argv[i + 1] if len(argv) > i + 1 else ""
+        os_wake._check_id(jid)
+    except Exception as e:  # noqa: BLE001
+        print(json.dumps({"status": "error", "text": f"bad --run-job call: {e}"}))
+        return 1
+    say = notify or (lambda text: quick.notify("Nimbus", text))
+    runner = None
+    try:
+        d = (daemon_factory or Daemon)()
+        from scheduler.store import JobStore
+        store = JobStore()
+        runner = Runner(d, store, lambda ev: None, notify=lambda t, b="": say(f"{t}: {b}" if b else t))
+        out = os_wake.run_job_headless(jid, store=store, runner=runner, notify=say)
+    except Exception as e:  # noqa: BLE001
+        out = {"status": "error", "text": f"{type(e).__name__}: {e}"}
+    finally:
+        if runner is not None:
+            runner.stop()
+    print(json.dumps(out))
+    return 1 if out.get("status") in ("error", "missing") else 0
+
+
 if __name__ == "__main__":
+    if "--run-job" in sys.argv:  # scheduler: an OS timer woke us for one job
+        sys.exit(run_job_main(sys.argv))
     if "--once" in sys.argv:  # terminal test: nimbusd.py --once [--dry] "text"
         args = [a for a in sys.argv[1:] if not a.startswith("--")]
         d = Daemon()

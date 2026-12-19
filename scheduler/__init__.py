@@ -95,13 +95,21 @@ def configure(cfg: Optional[dict] = None) -> None:
 
 def _commands() -> Any:
     try:
-        return importlib.import_module(".commands", __name__)
+        c = importlib.import_module(".commands", __name__)
     except ImportError:
         return None
+    try:
+        importlib.import_module(".create", __name__).install()  # the "add" op and the creation matcher (idempotent)
+    except Exception:  # noqa: BLE001
+        pass
+    return c
 
 
 def match(text: str) -> Optional[dict]:
     """quick.match hook: a {"do":"schedule",...} action for scheduling/management phrases, else None."""
+    from . import safety
+    if safety.in_scheduled_run():  # a stored request is never parsed again: no loops, no job from stored text
+        return None
     c = _commands()
     return c.match(text) if c and hasattr(c, "match") else None
 
@@ -111,4 +119,6 @@ def run_action(action: dict, emit: Callable[[dict], Any]) -> Any:
     c = _commands()
     if not c or not hasattr(c, "run_action"):
         raise NotImplementedError("scheduler.commands is not installed")
-    return c.run_action(action, emit)
+    from . import safety
+    # a scheduled job (nobody answering) must never get to ask, confirm or create: anything needing a yes holds
+    return c.run_action(action, emit, attended=not safety.in_scheduled_run())

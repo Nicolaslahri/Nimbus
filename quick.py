@@ -1639,10 +1639,21 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+def _sched_match(t: str) -> dict | None:
+    try:
+        import scheduler  # optional: the daemon works without it
+        return scheduler.match(t)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    sched = _sched_match(t)  # jobs: "in an hour ...", "every weekday ...", "cancel the 9 am one", "list my jobs"
+    if sched:
+        return LABELS["schedule"], sched
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1652,7 +1663,7 @@ def match(text: str) -> tuple[str, dict] | None:
     return None
 
 
-LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
+LABELS = {"schedule": "Scheduling", "say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
           "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
@@ -1668,6 +1679,9 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
 
 def run(a: dict, emit) -> str:
     do = a["do"]
+    if do == "schedule":  # the scheduler speaks and shows its own cards through emit
+        import scheduler
+        return scheduler.run_action(a, emit) or "ok"
     r: dict | str
     if do == "say_time":
         now = dt.datetime.now()

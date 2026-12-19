@@ -11,6 +11,7 @@ import contextlib
 import copy
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -43,6 +44,34 @@ def default_state_dir() -> str:
     if sys.platform.startswith("win"):
         return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local"), "nimbus", "state")
     return os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(home, ".local", "state")), "nimbus")
+
+
+_ID_OK = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+_NUM_FIELDS = ("created_at", "next_run", "last_run", "pause_until", "finished_at", "last_claim")
+_TRIG_NUM = ("at", "dtstart", "until", "count", "interval_s")
+
+
+def _isnum(v: Any) -> bool:
+    return v is None or (isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e13)
+
+
+def sane(j: Job) -> bool:
+    """A record from disk that the engine can compare, sort and format without raising. Anything else is dropped on
+    load: one hand-edited or half-written job must never stop every other job from firing."""
+    if not isinstance(j.id, str) or not _ID_OK.match(j.id):
+        return False
+    if not all(isinstance(getattr(j, f), str) for f in ("name", "request", "tz")):
+        return False
+    if not all(_isnum(getattr(j, f)) for f in _NUM_FIELDS):
+        return False
+    t = j.trigger
+    if not all(_isnum(getattr(t, f)) for f in _TRIG_NUM):
+        return False
+    if t.rrule is not None and not isinstance(t.rrule, str):
+        return False
+    if t.event is not None and not isinstance(t.event, dict):
+        return False
+    return isinstance(j.history, list) and isinstance(j.risk, list)
 
 
 class _FileLock:
@@ -93,6 +122,7 @@ class JobStore:
         self._rlock = threading.RLock()
         self._flock = _FileLock(os.path.join(self.dir, "jobs.lock"))
         self._jobs: dict[str, Job] = {}
+        self._frag: dict[str, tuple] = {}  # job id -> (version, json) for _save
         self._sig: Optional[tuple] = None
         self._cbs: list[Callable[[], None]] = []
         self._dirty = False
@@ -119,12 +149,15 @@ class JobStore:
         for rec in data["jobs"]:
             try:
                 j = Job.from_dict(rec)
+                if not sane(j):
+                    continue
                 out[j.id] = j
-            except ValidationError:
-                continue  # one bad record must not lose the rest
+            except (ValidationError, AttributeError, TypeError, ValueError, KeyError):
+                continue  # one bad record (a string, null, wrong types) must not lose the rest
         return out
 
     def _load(self) -> None:
+        self._frag.clear()
         sig = self._stat_sig()
         if sig is None:
             self._jobs, self._sig = {}, None
@@ -158,9 +191,19 @@ class JobStore:
             with contextlib.suppress(OSError):
                 shutil.copy2(self.path, self.path + ".bak")
         tmp = f"{self.path}.tmp{os.getpid()}"
-        payload = {"version": model.SCHEMA_VERSION, "jobs": [j.to_dict() for j in self._jobs.values()]}
+        # Each job's JSON is cached under its version: saving after one change re-encodes one job, not all of them
+        # (1,000 jobs x 2,000 saves was O(n^2) and took a minute). _touch bumps the version on every mutation.
+        cache, frags = self._frag, []
+        for jid, j in self._jobs.items():
+            c = cache.get(jid)
+            if c is None or c[0] != j.version:
+                c = cache[jid] = (j.version, json.dumps(j.to_dict(), sort_keys=True, separators=(",", ":")))
+            frags.append(c[1])
+        for jid in [k for k in cache if k not in self._jobs]:
+            del cache[jid]
+        data = '{"jobs":[' + ",".join(frags) + '],"version":' + str(model.SCHEMA_VERSION) + "}"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, indent=1, sort_keys=True)
+            fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, self.path)
@@ -290,6 +333,7 @@ class JobStore:
         with self._txn():
             if job_id in self._jobs:
                 del self._jobs[job_id]
+                self._frag.pop(job_id, None)
                 self._dirty = True
                 return True
             return False

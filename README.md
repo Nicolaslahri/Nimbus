@@ -165,6 +165,20 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Scheduled tasks
+
+Tell Nimbus to do something later or on a repeat and it runs the request for you at that time, using the same commands you would say out loud.
+
+- "in 1 hour pause the music", "in 10 minutes mute the mic"
+- "tomorrow at 6 pm remind me to call mom"
+- "every day at 9 am open the calendar", "every weekday at 8:30 am take a screenshot"
+- "at 11 pm every night turn on do not disturb"
+- Manage them: "what is scheduled", "cancel the 9 am job", "move it to 10", plus Run now, Pause and Delete in the Scheduled panel.
+
+If a phrase is unclear (am or pm, or what to do), Nimbus asks first. Risky jobs (sending, deleting, buying, power, bulk actions) get a yes/no card, and nothing runs until you say yes. Risky jobs are refused if you are away. A job the AI model creates must be made of your own words and cannot add a risk you did not say. Scheduled runs can never create more jobs, and they hold instead of asking for confirmations.
+
+Jobs are kept in your Nimbus data folder and survive restarts. Set `os_wake` in the `[scheduler]` config to register OS-level timers (systemd on Linux, schtasks on Windows) so a job still fires when the app is closed; they start `nimbusd.py --run-job <id>`.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.
