@@ -1780,6 +1780,10 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    import webwatch  # page / price / restock watchers ("watch this price, tell me under 5000")
+    ww = webwatch.parse(t)
+    if ww:
+        return LABELS["webwatch"], ww
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1802,7 +1806,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "skill_install": "Skill pack", "skill_confirm": "Skill pack", "breaks": "Breaks", "finance": "Money",
           "subs_list": "Subscriptions", "subs_remind": "Renewal reminders",
           "budget_set": "Budget", "budget_status": "Budgets", "budget_remove": "Budget", "category_rule": "Category",
-          "subs_dismiss": "Subscriptions", "voice_click": "Voice click"}
+          "subs_dismiss": "Subscriptions", "voice_click": "Voice click", "webwatch": "Web watch"}
 
 
 # ================================================================ doing it
@@ -1987,6 +1991,9 @@ def run(a: dict, emit) -> str:
         return rewrite.handle(a, emit)
     elif do == "voice_click":
         r = voice_click.run(a, emit)
+    elif do == "webwatch":
+        import webwatch
+        r = webwatch.run(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -2005,6 +2012,9 @@ def card_action(what: str, arg, emit) -> None:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()
         emit("card", {"type": "cancelled", "id": arg})
+    elif what.startswith("watch_"):
+        import webwatch
+        webwatch.card_action(what, arg, emit)
     elif what == "cancel_power":
         if cancel_power():
             emit("card", {"type": "cancelled", "id": ""})

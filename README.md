@@ -245,6 +245,24 @@ Add your own in `~/.config/nimbus/actions.json` (`%APPDATA%\nimbus\actions.json`
 
 `for` is any of `text url file trace json measure`; `run` is `url`, `shell` (an argument list, never a shell string),
 `ask`, or `builtin`. Add `"confirm": true` to make a chip ask first. An entry with a built-in's `id` replaces it.
+## Watch a price, a restock or a page
+
+Open a product page and say it: "watch this price, tell me under 5000", "tell me when this is back in stock", "tell me
+when this page changes". Nimbus reads the page now (the baseline), then checks it every 30 minutes (say "every 2
+hours" to change that; never faster than once a minute) and raises a card and a desktop notification when your
+condition is met.
+
+- **Price**: finds the price from the page's structured data, meta tags or price elements, or from a CSS selector you
+  give ("... using selector .buy .amount"). With no number it tells you on any drop. A price drawn only by JavaScript
+  is not found; Nimbus says so instead of watching nothing.
+- **Restock**: reads the stock text or the page's availability data.
+- **Change**: compares the page's text; a model decides whether the change matters, so clocks and banners stay quiet.
+- **"show my wishlist"** lists everything watched, each with a sparkline of the prices seen. **"price history"** (or
+  "price history of the lamp") draws the full line with the lowest and highest. **"stop watching the lamp"** stops
+  polling and keeps the history. **"check my wishlist now"** checks everything immediately.
+- Pages are fetched through the browser extension (your cookies and region) when it is connected, else plain HTTP.
+  Nimbus only ever reads: it never clicks, adds to a cart or buys anything.
+- Everything is in `webwatch.db` in the state folder, owner-readable only. `python3 webwatch.py list` prints it.
 
 ## Video editing
 

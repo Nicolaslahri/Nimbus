@@ -61,7 +61,21 @@ async function inPage(tabId, func, args = []) {
   return r && r.result;
 }
 
+// Hidden, read-only GET of a page with the browser's own cookies and region, for the web watcher. No tab is opened,
+// the page's scripts do not run, and nothing is clicked or submitted.
+async function hiddenFetch(req) {
+  if (!/^https?:\/\//i.test(req.url || "")) throw new Error("only http and https pages");
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch(req.url, { credentials: "include", redirect: "follow", signal: ctl.signal, cache: "no-store" });
+    const text = (await r.text()).slice(0, 2000000);
+    return { status: r.status, url: r.url, text };
+  } finally { clearTimeout(timer); }
+}
+
 async function handle(req) {
+  if (req.op === "fetch") return await hiddenFetch(req);
   const tab = await activeTab(req.windowId);
   switch (req.op) {
     case "state": {

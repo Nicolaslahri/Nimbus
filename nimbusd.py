@@ -4746,6 +4746,25 @@ class Daemon:
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
 
+    def start_webwatch(self) -> None:
+        """Page / price / restock watchers: poll in the background; pages come through the browser extension's hidden
+        fetch when it is connected, a model judges whether a page change matters, "this page" is the active tab."""
+        import webwatch
+
+        def judge(prompt: str) -> str | None:
+            brain = self.take_answerer(self.model)
+            try:
+                return str(brain.ask([{"type": "text", "text": json.dumps({"question": prompt}, ensure_ascii=False)}]).get("answer") or "")
+            finally:
+                brain.close()
+
+        def current_url() -> str:
+            try:
+                return str(self.bridge.call("state", timeout=4, max=1).get("url") or "")
+            except Exception:  # noqa: BLE001
+                return ""
+        webwatch.attach(emit, fetcher=webwatch.extension_fetcher(self.bridge), judge=judge, current_url=current_url)
+
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
         tell the checklist once the panel answers. Premiere reads new panels when it starts."""
@@ -5082,6 +5101,7 @@ class Daemon:
             breaks.start(emit)
         except Exception as e:  # never let a nudge problem stop the assistant
             print(f"breaks: {e}", file=sys.stderr)
+        self.start_webwatch()
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
