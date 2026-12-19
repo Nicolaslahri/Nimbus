@@ -303,6 +303,21 @@ ShellRoot {
     }
     function d_ok(i) { return root.status.startsWith("Done") ? "ok" : "skip" }
 
+    // @mentions: the daemon completes what is being typed (@tab, @tabs, @clipboard, @selection, @file:path)
+    property var mentionItems: []
+    function mentionQuery(t) {
+        if (/(^|\s)@[^\s@]*$/.test(t || "")) client.write(JSON.stringify({ cmd: "mention", text: t }) + "\n")
+        else if (mentionItems.length) mentionItems = []
+    }
+    function applyMention(ins) {
+        const t = input.text.replace(/@[^\s@]*$/, ins)
+        const open = /[:\/]$/.test(ins)
+        input.text = open ? t : t + " "
+        input.cursorPosition = input.text.length
+        mentionItems = []
+        input.forceActiveFocus()
+        if (open) mentionQuery(input.text)
+    }
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
@@ -313,6 +328,7 @@ ShellRoot {
         root.status = "Thinking…"
         root.busy = true
         input.text = ""
+        mentionItems = []
         if (!client.running) { root.busy = false; root.errorText = "The agent is starting, try again"; client.running = true; return }
         client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes }) + "\n")
     }
@@ -429,6 +445,8 @@ ShellRoot {
                                     if (d.keys) root.keys = d.keys }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
+        } else if (o.ev === "mentions") {
+            root.mentionItems = (d && d.items && /(^|\s)@[^\s@]*$/.test(input.text) && input.text.endsWith(d.token)) ? d.items : []
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true

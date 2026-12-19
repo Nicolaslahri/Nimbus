@@ -52,6 +52,7 @@ import meeting_capture
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import mail_followup  # noqa: E402
+import tabs_ask  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -4136,12 +4137,37 @@ class Task:
             else:
                 emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return
+        if self.tabs_ask(model, t0):
+            return
         windows = self.windows()
         context = bool(self.d.bridge.up or any(w["focused"] for w in windows))
         if text_only_question(self.text, context):
             if self.answer(model, t0):
                 return
         self.claude(model, self.text + (NO_LAUNCH_NOTE if DEICTIC_OPEN.match(self.text.strip().rstrip(".!?").strip()) else ""))
+
+    def tabs_ask(self, model: str, t0: float) -> bool:
+        """@tab / @tabs / @clipboard / @selection / @file mentions, multi-tab compare, "close the losers"."""
+        text = self.text
+        if not (tabs_ask.wants_mentions(text) or tabs_ask.wants_compare(text)
+                or (tabs_ask.recent() and (tabs_ask.CLOSE_LOSERS.match(text.strip()) or tabs_ask._SUPERLATIVE.search(text)))):
+            return False
+
+        def ask(system: str, note: dict) -> dict:
+            brain = make_brain(self.d.cfg, model, None, system)
+            try:
+                return brain.ask([{"type": "text", "text": json.dumps(note, ensure_ascii=False)}])
+            finally:
+                brain.close()
+        try:
+            done = tabs_ask.handle(text, tabs_ask.Sources(bridge=self.d.bridge), ask, emit, self.confirm)
+        except Exception as e:  # noqa: BLE001
+            log_error("tabs ask")
+            emit("say", f"That did not work: {e}")
+            done = True
+        if done:
+            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+        return done
 
     def answer_pending(self, t0: float) -> bool:
         """The last instant command asked something ("Which city are you in?"): this request may be the answer."""
@@ -4881,8 +4907,17 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    def _mention_suggest(self, text: str) -> None:
+        try:
+            emit("mentions", tabs_ask.suggestions_event(text, tabs_ask.Sources(bridge=self.bridge)))
+        except Exception:  # noqa: BLE001
+            log_error("mention suggest")
+
     def _card_action(self, o: dict) -> None:
         try:
+            if str(o.get("what", "")).startswith("tabs_"):
+                tabs_ask.card_action(str(o["what"]), o.get("arg"), emit, self.bridge)
+                return
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
@@ -5021,6 +5056,8 @@ class Daemon:
             elif cmd == "meeting":  # the hotkey: toggle (or start, stop, mark, status)
                 threading.Thread(target=self._card_action, args=({"what": "meeting_" + str(o.get("what") or "toggle"),
                                                                   "arg": o.get("arg")},), daemon=True).start()
+            elif cmd == "mention":  # the bar is typing an @mention: send completions
+                threading.Thread(target=self._mention_suggest, args=(str(o.get("text", "")),), daemon=True).start()
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":

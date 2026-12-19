@@ -21,7 +21,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet
+        shot: "#91e7c0", answer: ui.violet, table: "#9debd0"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -69,7 +69,7 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC, table: tableC,
                             job: jobC, ring: ringC })[card.kind] || infoC
     }
 
@@ -570,6 +570,78 @@ Item {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
             ScrollText { value: card.d.text; limit: 255 }
+        }
+    }
+
+    // Side-by-side comparison of several tabs ("compare these three tabs"). Closing tabs asks first, on the card.
+    Component {
+        id: tableC
+        ColumnLayout {
+            id: tbl
+            property bool sure: false
+            readonly property var cols: card.d.columns || []
+            readonly property var losers: card.d.losers || []
+            spacing: 10
+            Timer { id: unsure; interval: 6000; onTriggered: tbl.sure = false }
+            RowLayout {
+                Heading { icon: "table_chart"; caption: card.d.title || "Comparison" }
+                Label { text: (card.d.rows || []).length + " tabs"; color: card.ui.dim; size: 13 }
+            }
+            Label {
+                visible: !!card.d.verdict; text: card.d.verdict || ""; Layout.fillWidth: true
+                wrapMode: Text.Wrap; elide: Text.ElideNone; size: 15
+            }
+            RowLayout {
+                Layout.fillWidth: true; Layout.leftMargin: 10; Layout.rightMargin: 20; spacing: 8
+                Label { text: "Tab"; Layout.preferredWidth: 150; color: card.ui.dim; size: 12; bold: true }
+                Repeater {
+                    model: tbl.cols
+                    Label { required property string modelData; text: modelData; Layout.fillWidth: true; Layout.preferredWidth: 90; color: card.ui.dim; size: 12; bold: true }
+                }
+            }
+            ListView {
+                id: rows
+                Layout.fillWidth: true; Layout.preferredHeight: Math.min(contentHeight, 230)
+                clip: true; spacing: 5; model: card.d.rows || []
+                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                delegate: Rectangle {
+                    id: line
+                    required property var modelData
+                    width: rows.width - 10; height: Math.max(46, rowItems.implicitHeight + 16); radius: 12
+                    color: modelData.winner ? Qt.alpha(card.tone, 0.14) : card.tile
+                    border.color: modelData.winner ? Qt.alpha(card.tone, 0.5) : "transparent"
+                    RowLayout {
+                        id: rowItems
+                        x: 10; y: 8; width: parent.width - 20; spacing: 8
+                        ColumnLayout {
+                            Layout.preferredWidth: 150; spacing: 1
+                            Label { text: (line.modelData.winner ? "★ " : "") + line.modelData.name; Layout.fillWidth: true; bold: true; size: 13 }
+                            Label { text: line.modelData.url; Layout.fillWidth: true; color: card.ui.dim; size: 11 }
+                        }
+                        Repeater {
+                            model: line.modelData.cells
+                            Label { required property string modelData; text: modelData; Layout.fillWidth: true; Layout.preferredWidth: 90; size: 13; wrapMode: Text.Wrap; elide: Text.ElideNone }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 6
+                Action { symbol: "download"; text: "Save as CSV"; selected: false; onClicked: card.action("tabs_save_csv", { csv: card.d.csv }) }
+                Action { symbol: "edit_note"; text: "Save as note"; selected: false; onClicked: card.action("tabs_save_note", { note: card.d.note }) }
+                Item { Layout.fillWidth: true }
+                Action {
+                    visible: tbl.losers.length > 0
+                    symbol: tbl.sure ? "check" : "tab_close"
+                    text: tbl.sure ? "Yes, close " + tbl.losers.length : "Close the losers"
+                    primary: tbl.sure
+                    hint: tbl.sure ? "Closes: " + (card.d.loser_names || []).join(", ") : "Asks first"
+                    onClicked: {
+                        if (!tbl.sure) { tbl.sure = true; unsure.restart() }
+                        else { tbl.sure = false; card.action("tabs_close_losers", { ids: tbl.losers, confirmed: true }) }
+                    }
+                }
+            }
         }
     }
 }
