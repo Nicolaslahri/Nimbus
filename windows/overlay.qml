@@ -16,7 +16,7 @@ Item {
     property int ripple: 0
     property bool busy: false
 
-    readonly property bool active: (busy && pointerOn) || (pointerShown && pointerOn) || drawings.count > 0
+    readonly property bool active: (busy && pointerOn) || (pointerShown && pointerOn) || drawings.count > 0 || subtitles.visible
     onActiveChanged: ov.setActive(active)
 
     ListModel { id: drawings }   // {did, json} for drawings whose anchor is on this monitor
@@ -60,6 +60,8 @@ Item {
                 if (d.size) t.size = sz(d.size)
                 if (d.width) t.width = Math.max(2, sz(d.width))
                 drawings.append({ did: d.id, json: JSON.stringify(t) })
+            } else if (o.ev === "subtitle") {
+                subtitles.show(d)
             } else if (o.ev === "exit") {
                 root.busy = false
                 pointerHide.restart()
@@ -81,6 +83,8 @@ Item {
             onExpired: root.removeDrawing(d.id)
         }
     }
+
+    Nimbus.Subtitles { id: subtitles; family: "Segoe UI" }
 
     Nimbus.CursorGuide {
         ui: root

@@ -165,6 +165,18 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Live translation
+
+Hindi and English out of the box (any pair of 25 languages in the config), on Linux and Windows:
+
+- **Selected text, the clipboard, or words you say**: "translate the selection to Hindi", "translate the clipboard", "translate good morning to Hindi", "how do you say thank you in Hindi". With no language named, Nimbus flips between your pair: Hindi (Devanagari or typed in Latin letters) comes out as English, English as Hindi. The result is a card with a Copy button.
+- **Interpreter mode**: "start interpreter mode between Hindi and English". Every sentence you hear is translated into the other language instead of being treated as a command, until you say "stop translating". "Translate what I say to Hindi" does it for one sentence. For languages other than English and Hindi, add them to `NIMBUS_LANGS` (for example `en,hi,es`) so speech recognition listens for them.
+- **Subtitles for the sound playing on the PC** (a film, a call, a stream): "show English subtitles", "translate the audio to Hindi", "stop subtitles". Speech is recognised on your PC with Whisper and drawn at the bottom of the screen. Into English it needs no model at all. Linux uses `parec`; Windows uses the `soundcard` package (in `requirements-voice.txt`); macOS needs BlackHole and `NIMBUS_LOOPBACK_DEVICE`.
+
+The text goes to the model Nimbus already uses. To use another one, add an OpenAI-compatible endpoint to `config.json`:
+`"translate": {"url": "http://localhost:8080/v1", "model": "qwen", "key_file": "~/.config/nimbus/translate-key", "pair": ["en", "hi"]}`
+(the key file is a separate file, mode 600). With `argostranslate` installed and `"engine": "offline"`, nothing leaves the PC.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.

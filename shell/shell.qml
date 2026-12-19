@@ -375,6 +375,8 @@ ShellRoot {
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
+        } else if (o.ev === "subtitle") {
+            subtitles.show(d)
         } else if (o.ev === "draw") {
             if (d.clear) drawings.clear()
             else drawings.append({ did: d.id, json: JSON.stringify(d) })
@@ -510,7 +512,7 @@ ShellRoot {
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
         }
-        visible: root.busy || root.pointerShown || drawings.count > 0 || root.dragGhost || root.islandGhost
+        visible: root.busy || root.pointerShown || drawings.count > 0 || root.dragGhost || root.islandGhost || subtitles.visible
 
         // ---- drawings (text, arrows, circles, boxes) the agent puts over the screen
         Repeater {
@@ -525,6 +527,8 @@ ShellRoot {
                 onExpired: root.removeDrawing(d.id)
             }
         }
+
+        Subtitles { id: subtitles; family: root.sans }
 
         CursorGuide {
             ui: root

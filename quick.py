@@ -1643,6 +1643,11 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    if re.search(r"translat|interpret|subtitle|caption|\bsubs\b|\bsay\b", t, re.I):
+        import translate  # live translation: its own grammar (translate.py)
+        tr = translate.match(t)
+        if tr:
+            return tr
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1661,7 +1666,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "translate": "Translating"}
 
 
 # ================================================================ doing it
@@ -1823,6 +1828,9 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "translate":
+        import translate
+        return translate.run(a, emit)  # emits its own card and answer
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
