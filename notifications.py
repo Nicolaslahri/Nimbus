@@ -81,12 +81,18 @@ def classify(app: str, summary: str, body: str = "", urgency: int = 1, category:
     return 1
 
 
+_CODE_CONTEXT = re.compile(r"\b(?:code|otp|passcode|password|pin|one[- ]time|verification|security|2fa|token)\b", re.I)
+_CODE_DIGITS = re.compile(r"\b(?:[A-Z]{1,3}-)?\d{3}[- ]?\d{3,5}\b|\b\d{4,8}\b")
+
+
 def make_note(app: str, summary: str, body: str = "", urgency: int = 1, category: str = "",
               ts: float | None = None) -> dict:
     ts = time.time() if ts is None else ts
     clean = lambda s: re.sub(r"<[^>]+>", "", re.sub(r"\s+", " ", str(s or ""))).strip()  # noqa: E731
     app = clean(app) or "Unknown"
     summary, body = clean(summary), clean(body)
+    if _CODE_CONTEXT.search(f"{summary} {body}"):  # the code and the words that give it away may sit in different fields
+        summary, body = _CODE_DIGITS.sub("••••", summary), _CODE_DIGITS.sub("••••", body)
     return {"id": f"{int(ts * 1000)}-{abs(hash((app, summary, body))) % 10**6}", "ts": ts, "app": app,
             "summary": summary[:200], "body": body[:500], "prio": classify(app, summary, body, urgency, category),
             "held": "", "seen": False}
@@ -571,8 +577,9 @@ def install(quick_module) -> None:
     import re as _re
     q = quick_module
     rules = [
-        (r"^(?:what|anything)(?:'s| is| did| have)?\s*(?:i\s+)?(?:miss(?:ed)?|happened)(?:\s+(?:in|over|during|for)\s+the\s+(?:last|past)\s+(.+?))?(?: while i was (?:away|out|gone|busy))?$"
-         r"|^(?:what\s+)?(?:did i\s+)?miss(?:ed)?(?:\s+(?:in|over|during)\s+the\s+(?:last|past)\s+(.+?))?$"
+        (r"^what(?:'s| is| did| have)?\s*i\s+miss(?:ed)?(?:\s+(?:in|over|during|for)\s+the\s+(?:last|past)\s+(.+?))?(?: while i was (?:away|out|gone|busy))?$"
+         r"|^(?:did i|have i)\s+miss(?:ed)?\s+(?:anything|something)(?:\s+(?:in|over|during)\s+the\s+(?:last|past)\s+(.+?))?$"
+         r"|^what happened while i was (?:away|out|gone|busy)$"
          r"|^(?:any|show|read|check|list)(?: me)?(?: my| the)?(?: new| unread| missed)?\s*notifications?(?:\s+(?:from|in)\s+the\s+(?:last|past)\s+(.+?))?$"
          r"|^(?:do i have|have i got)\s+(?:any\s+)?(?:new\s+)?notifications?$",
          lambda m: {"do": "notif_missed", "window": next((x for x in m.groups() if x), "")}),
@@ -586,11 +593,12 @@ def install(quick_module) -> None:
         (r"^(?:mute|silence|hold|block)\s+(?:notifications\s+from|notifications\s+for)\s+(.+)$"
          r"|^(?:mute|silence)\s+(.+?)\s+notifications$",
          lambda m: {"do": "notif_mute", "app": next(x for x in m.groups() if x).strip(), "on": True}),
-        (r"^(?:unmute|unsilence|unblock)\s+(?:notifications\s+from\s+)?(.+?)(?:\s+notifications)?$",
-         lambda m: {"do": "notif_mute", "app": m.group(1).strip(), "on": False}
-         if not _re.match(r"^(?:my |the )?notifications$", m.group(1)) else None),
-        (r"^(?:always allow|let through|priority app|vip app)\s+(?:notifications\s+from\s+)?(.+?)(?:\s+notifications)?$",
-         lambda m: {"do": "notif_vip", "app": m.group(1).strip(), "on": True}),
+        # "notifications" must be in the phrase: a bare "unmute the mic" or "unmute sound" belongs to the device commands
+        (r"^(?:unmute|unsilence|unblock)\s+notifications\s+from\s+(.+)$|^(?:unmute|unsilence|unblock)\s+(.+?)\s+notifications$",
+         lambda m: {"do": "notif_mute", "app": next(x for x in m.groups() if x).strip(), "on": False}),
+        (r"^(?:always allow|let through)\s+notifications\s+from\s+(.+)$|^(?:always allow|let through)\s+(.+?)\s+notifications$"
+         r"|^(?:priority|vip) app\s+(.+)$",
+         lambda m: {"do": "notif_vip", "app": next(x for x in m.groups() if x).strip(), "on": True}),
         (r"^(?:stop|disable|turn off)\s+(?:capturing|saving|logging|recording)\s+(?:my\s+)?notifications$",
          lambda m: {"do": "notif_capture", "on": False}),
         (r"^(?:start|enable|turn on)\s+(?:capturing|saving|logging|recording)\s+(?:my\s+)?notifications$",

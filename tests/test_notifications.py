@@ -293,3 +293,27 @@ class Words(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Regressions(unittest.TestCase):
+    def test_device_commands_are_not_hijacked(self):
+        import quick
+        self.assertEqual(quick.match("unmute the mic")[1]["do"], "mic")
+        for phrase in ("unmute sound", "unmute my speakers", "what happened", "miss", "always allow", "mute spotify"):
+            m = quick.match(phrase)
+            self.assertFalse(m and m[1]["do"].startswith("notif_"), phrase)
+
+    def test_notification_phrases_still_work(self):
+        import quick
+        for phrase, do in (("what did i miss", "notif_missed"), ("did i miss anything", "notif_missed"),
+                           ("unmute discord notifications", "notif_mute"), ("always allow signal notifications", "notif_vip"),
+                           ("what happened while i was away", "notif_missed")):
+            self.assertEqual(quick.match(phrase)[1]["do"], do, phrase)
+
+    def test_verification_codes_are_not_logged(self):
+        n = N.make_note("Messages", "Your verification code is 482913")
+        self.assertNotIn("482913", n["summary"])
+        n = N.make_note("Bank", "Security code", "Use 123-456 to sign in")
+        self.assertNotIn("123", n["body"])
+        self.assertEqual(N.make_note("Chat", "Lunch at 12345 Main St?")["summary"], "Lunch at 12345 Main St?")
+        self.assertEqual(N.make_note("Messages", "Your verification code is 482913")["prio"], 3)  # still urgent
