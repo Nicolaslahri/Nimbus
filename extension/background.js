@@ -2,6 +2,7 @@
 // The agent asks for the page's interactive elements and clicks or types into them by number.
 const URL_ = "ws://127.0.0.1:8777/hands";
 let ws = null;
+importScripts("loops/router.js");   // continuous loops (scroll, skip ads, refresh...): in-page engine + router
 
 function connect() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
@@ -11,6 +12,13 @@ function connect() {
     let req;
     try { req = JSON.parse(m.data); } catch (e) { return; }
     if (req.ping) { ws.send(JSON.stringify({ pong: true })); return; }
+    if (typeof req.op === "string" && req.op.startsWith("loop_")) {   // loops are pinned to their own tab, not "the active tab"
+      let r;
+      try { r = { id: req.id, ok: true, data: await NimbusLoops.handle(req, tell) }; }
+      catch (e) { r = { id: req.id, ok: false, error: String(e && e.message || e) }; }
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(r));
+      return;
+    }
     let reply;
     try { reply = { id: req.id, ok: true, data: await handle(req) }; }
     catch (e) { reply = { id: req.id, ok: false, error: String(e && e.message || e) }; }
