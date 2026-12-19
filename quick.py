@@ -29,6 +29,8 @@ import filecmds
 import homeassistant
 import integrations
 import mailcal
+import mediactl
+import media_cmd
 import memory
 
 HOME = os.path.expanduser("~")
@@ -1101,8 +1103,19 @@ def _active_player() -> str | None:
 
 
 def now_playing() -> dict:
+    r = _now_playing()
+    mediactl.decorate(r["card"])  # which service it is, and whether a like button would work
+    return r
+
+
+def _now_playing() -> dict:
     if WIN:
         return _win_now_playing()
+    if sys.platform == "darwin":  # no MPRIS here: mediactl asks Music and Spotify through AppleScript
+        try:
+            return mediactl.now_playing()
+        except mediactl.NothingPlaying as e:
+            raise RuntimeError(str(e)) from None
     p = _active_player()
     if not p:
         raise RuntimeError("nothing is playing")
@@ -1919,6 +1932,9 @@ def match(text: str) -> tuple[str, dict] | None:
     dev = devtools.match(t)  # GitHub, terminal, editor and Docker phrases come before the general rules
     if dev:
         return dev
+    mm = media_cmd.match(t)  # queue, like, mood playlists, YouTube Music, Jellyfin/Plex (media_cmd.py)
+    if mm:
+        return mm
     for rx, fn in HA_RULES + RULES:
         m = rx.match(t)
         if m:
@@ -1933,7 +1949,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
-          "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
+          "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "media_svc": "Media", "note": "Note",
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file", "cloud_find": "Cloud files", "send_phone": "Send to phone",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
@@ -2031,6 +2047,8 @@ def run(a: dict, emit) -> str:
         r = now_playing()
     elif do == "media_extra":
         r = media_extra(a["what"], a.get("arg", 0))
+    elif do == "media_svc":
+        r = media_cmd.run(a)
     elif do == "note":
         r = add_note(a["text"])
     elif do == "read_notes":
@@ -2238,6 +2256,20 @@ def card_action(what: str, arg, emit) -> None:
             emit("card", c)
         except RuntimeError:
             emit("card", {"type": "cancelled", "id": "media"})
+    elif what == "media" and arg == "like":  # the heart on the now-playing card
+        try:
+            emit("say", media_cmd.run({"op": "like"})["say"])
+        except RuntimeError as e:
+            emit("say", str(e))
+    elif what == "media" and sys.platform == "darwin":
+        try:
+            mediactl.control({"previous": "previous", "next": "next", "toggle": "toggle"}[arg])
+            time.sleep(0.6)
+            c = now_playing()["card"]
+            c["quiet"] = True
+            emit("card", c)
+        except RuntimeError:
+            pass
     elif what == "media" and WIN:
         import winsys
         p = _win_active(_win_players())
