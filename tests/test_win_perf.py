@@ -258,17 +258,30 @@ class FindCliTests(unittest.TestCase):
     def test_the_big_folders_are_searched_within_a_time_limit(self):
         for i in range(300):
             self.touch("Local", "Programs", f"app{i}", "a", "b", "f.txt")
-        with mock.patch.object(self.d, "_DEEP_BUDGET", 0.0):
-            n = [0]
-            real = os.walk
+        self.touch("PF", "MiniMax", "x", "f.txt")
+        tick = [0.0]
 
-            def counting(*a, **k):
-                for x in real(*a, **k):
-                    n[0] += 1
-                    yield x
-            with mock.patch.object(os, "walk", counting):
-                self.assertIsNone(self.d.find_cli("nothing"))
-        self.assertLess(n[0], 5)
+        def clock():  # every look at the clock costs 0.1 s: no dependence on the real clock's resolution
+            tick[0] += 0.1
+            return tick[0]
+        n = [0]
+        real = os.walk
+
+        def counting(*a, **k):
+            for x in real(*a, **k):
+                n[0] += 1
+                yield x
+        with mock.patch.object(self.d, "_DEEP_BUDGET", 0.5), mock.patch.object(self.d, "_DEEP_FOLDER_BUDGET", 0.3), \
+                mock.patch.object(self.d, "_deep_clock", clock), mock.patch.object(os, "walk", counting):
+            self.assertIsNone(self.d.find_cli("nothing"))
+        self.assertLess(n[0], 10)  # ~0.5 s of 0.1 s looks, not the 600+ directories there are
+        self.assertLess(tick[0], 1.5)
+
+    def test_a_spent_budget_walks_nothing(self):
+        self.touch("Local", "Programs", "app", "f.txt")
+        with mock.patch.object(self.d, "_DEEP_BUDGET", 0.0), mock.patch.object(self.d, "_deep_clock", lambda: 5.0), \
+                mock.patch.object(os, "walk", side_effect=AssertionError("walked")):
+            self.assertIsNone(self.d.find_cli("nothing"))
 
     def test_python_libraries_are_not_walked(self):
         ext = ".exe" if self.d.WIN else ""

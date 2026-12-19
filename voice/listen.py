@@ -16,7 +16,9 @@ if WIN:  # the bar reads our output as UTF-8; the Windows default code page woul
         _s.reconfigure(encoding="utf-8")
 
 # The venv the installer made (CUDA libraries for faster-whisper live in it); an older location as fallback.
+NIMBUS_DATA = os.path.abspath(os.path.expanduser(os.environ["NIMBUS_DATA"])) if os.environ.get("NIMBUS_DATA", "").strip() else ""
 VENVS = (os.environ.get("NIMBUS_VENV", ""),
+         os.path.join(NIMBUS_DATA, "venv") if NIMBUS_DATA else "",
          os.path.join(os.environ.get("LOCALAPPDATA", ""), "nimbus", "venv") if WIN else "",
          os.path.expanduser("~/.local/share/nimbus/venv"),
          os.path.expanduser("~/AI/caller/.venv"))
@@ -41,8 +43,13 @@ else:
                 pass
 
 out_lock = threading.Lock()
-VLOG = os.path.join(os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "nimbus") if WIN
-                    else os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "nimbus-voice.log")
+if NIMBUS_DATA:
+    _VDIR = NIMBUS_DATA
+elif WIN:
+    _VDIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "nimbus")
+else:
+    _VDIR = os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
+VLOG = os.path.join(_VDIR, "nimbus-voice.log")
 
 
 def vlog(msg):

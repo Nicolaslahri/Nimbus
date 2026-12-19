@@ -4,8 +4,11 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VENV="${NIMBUS_VENV:-$HOME/.local/share/nimbus/venv}"
-CONF="$HOME/.config/nimbus"
+# NIMBUS_DATA / NIMBUS_CONFIG keep a second install apart from the real one (docs/WINDOWS.md)
+VENV="${NIMBUS_VENV:-${NIMBUS_DATA:+$NIMBUS_DATA/venv}}"
+VENV="${VENV:-$HOME/.local/share/nimbus/venv}"
+CONF="${NIMBUS_CONFIG:-${NIMBUS_DATA:+$NIMBUS_DATA/config}}"
+CONF="${CONF:-$HOME/.config/nimbus}"
 DRY=0; VOICE=1
 for a in "$@"; do
   case "$a" in

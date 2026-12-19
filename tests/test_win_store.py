@@ -24,6 +24,19 @@ class Store(unittest.TestCase):
         with mock.patch.object(win_store, "WIN", False), mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/x"}):
             self.assertEqual(win_store.config_dir(), os.path.join("/x", "nimbus"))
 
+    def test_nimbus_data_override(self):
+        for win in (True, False):
+            env = {"NIMBUS_DATA": self.d, "NIMBUS_CONFIG": "", "APPDATA": r"C:\Roam", "LOCALAPPDATA": r"C:\Loc"}
+            with mock.patch.object(win_store, "WIN", win), mock.patch.dict(os.environ, env):
+                self.assertEqual(win_store.config_dir(), os.path.join(self.d, "config"))
+                self.assertEqual(win_store.state_dir(), os.path.join(self.d, "state"))
+                self.assertEqual(win_store.log_path(), os.path.join(self.d, "nimbus.log"))
+                self.assertEqual(win_store.tools_dir(), os.path.join(self.d, "media-tools"))
+                self.assertEqual(win_store.venv_dir(), os.path.join(self.d, "venv"))
+                self.assertTrue(win_store.cache_dir().startswith(self.d))
+                os.environ["NIMBUS_CONFIG"] = os.path.join(self.d, "cfg")
+                self.assertEqual(win_store.config_dir(), os.path.join(self.d, "cfg"))
+
     def test_bom_json(self):
         p = os.path.join(self.d, "a.json")
         open(p, "wb").write(b"\xef\xbb\xbf" + json.dumps({"a": 1}).encode())

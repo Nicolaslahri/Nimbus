@@ -41,7 +41,7 @@ $ErrorActionPreference = 'Stop'
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent $Here
-$Data = Join-Path $env:LOCALAPPDATA 'nimbus'
+$Data = if ($env:NIMBUS_DATA) { $env:NIMBUS_DATA } else { Join-Path $env:LOCALAPPDATA 'nimbus' }   # NIMBUS_DATA: a separate install (docs\WINDOWS.md)
 $Venv = if ($env:NIMBUS_VENV) { $env:NIMBUS_VENV } else { Join-Path $Data 'venv' }
 
 # Everything this run prints also goes to install.log, and a failure says what went wrong instead of the window
@@ -103,7 +103,7 @@ if ($Uninstall) {
     }
     if ($Purge) {
         Do-It 'delete settings, memory and logs' {
-            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $env:APPDATA 'nimbus')
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $(if ($env:NIMBUS_CONFIG) { $env:NIMBUS_CONFIG } elseif ($env:NIMBUS_DATA) { Join-Path $env:NIMBUS_DATA 'config' } else { Join-Path $env:APPDATA 'nimbus' })
         }
     }
     try { Stop-Transcript | Out-Null } catch { }

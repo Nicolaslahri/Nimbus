@@ -23,7 +23,22 @@ WIN = sys.platform.startswith("win")
 HOME = os.path.expanduser("~")
 
 
+def _override(name: str) -> str:
+    v = os.environ.get(name, "").strip()
+    return os.path.abspath(os.path.expanduser(v)) if v else ""
+
+
+def data_root() -> str:
+    """NIMBUS_DATA if set (a second, separate install: tests, a clone beside the real one), else ""."""
+    return _override("NIMBUS_DATA")
+
+
 def config_dir() -> str:
+    """NIMBUS_CONFIG, else <NIMBUS_DATA>/config, else the OS default."""
+    if _override("NIMBUS_CONFIG"):
+        return _override("NIMBUS_CONFIG")
+    if data_root():
+        return os.path.join(data_root(), "config")
     if WIN:
         return os.path.join(os.environ.get("APPDATA") or os.path.join(HOME, "AppData", "Roaming"), "nimbus")
     return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "nimbus")
@@ -31,9 +46,47 @@ def config_dir() -> str:
 
 def cache_dir() -> str:
     """Disposable files (places, transcripts). On Linux this is ~/.cache/nimbus."""
+    if data_root():
+        return data_root() if WIN else os.path.join(data_root(), "cache")
     if WIN:
         return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus")
     return os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "nimbus")
+
+
+def state_dir() -> str:
+    """Timers and other state that survives restarts."""
+    if data_root():
+        return os.path.join(data_root(), "state")
+    if WIN:
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "state")
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "nimbus")
+
+
+def log_path(name: str = "nimbus.log") -> str:
+    """The daemon log (nimbus.log) or another log. Default: Windows %LOCALAPPDATA%\\nimbus\\<name>, Linux ~/.cache/<name>."""
+    if data_root():
+        return os.path.join(data_root(), name)
+    if WIN:
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", name)
+    return os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), name)
+
+
+def venv_dir() -> str:
+    """The voice/packages venv: NIMBUS_VENV, else <NIMBUS_DATA>/venv, else the installer's default, or ""."""
+    if os.environ.get("NIMBUS_VENV"):
+        return os.environ["NIMBUS_VENV"]
+    if data_root():
+        return os.path.join(data_root(), "venv")
+    return ""
+
+
+def tools_dir() -> str:
+    """Where media tools (ffmpeg, yt-dlp) are kept."""
+    if data_root():
+        return os.path.join(data_root(), "media-tools")
+    if WIN:
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "media-tools")
+    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "nimbus", "media-tools")
 
 
 def read_text(path: str) -> str:

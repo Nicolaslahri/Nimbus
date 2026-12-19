@@ -24,6 +24,12 @@ class FakeProc:
 
 
 class WinProcTests(unittest.TestCase):
+    def setUp(self):
+        for name in ("_JOB", "_K", "_MUTEX", "_HANDLER"):
+            p = mock.patch.object(win_proc, name, None)
+            p.start()
+            self.addCleanup(p.stop)
+
     def test_posix_noops(self):
         with mock.patch.object(win_proc, "WIN", False):
             self.assertEqual(win_proc.popen_flags(), {})

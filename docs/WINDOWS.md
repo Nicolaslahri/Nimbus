@@ -25,6 +25,25 @@ What it puts where (all under your profile):
 - `%APPDATA%\nimbus`: settings and memory (kept on uninstall unless you choose otherwise).
 - Start menu and Start-up shortcuts (or the `Nimbus` scheduled task with `-Elevated`).
 
+### Running a second install beside the real one (`NIMBUS_DATA`, `NIMBUS_CONFIG`)
+
+A test clone otherwise shares `%LOCALAPPDATA%\nimbus` and `%APPDATA%\nimbus` with your real install (settings, memory,
+venv, logs, timers). Set these before running `install.ps1`, `get.ps1` or Nimbus itself; they work on Windows and Linux:
+
+- `NIMBUS_DATA`: one folder for everything Nimbus writes: the venv, `uv`, `python`, `install.log`, `nimbus.log`, bar
+  settings and position, `state\` (timers), cache (places, transcripts), `media-tools\`, and `config\`.
+- `NIMBUS_CONFIG`: only the config folder (`config.json`, `memory.json`, key files). Default `%NIMBUS_DATA%\config`
+  when `NIMBUS_DATA` is set, else `%APPDATA%\nimbus` (Linux `~/.config/nimbus`).
+- `NIMBUS_VENV` still wins for the venv location.
+
+```powershell
+$env:NIMBUS_DATA = 'C:\nimbus-test'
+.\windows\install.ps1 -Launch
+```
+
+Not moved: the Start-up shortcut (`shell:startup\Nimbus.lnk`) and the Start menu entries are per user, so a second install
+that enables "Start with Windows" replaces the real one's shortcut. Leave that off in a test install.
+
 ### Dependencies
 
 `windows\requirements.txt` is the single list used by `install.ps1` and by the updater. Lower bounds only; uv picks the

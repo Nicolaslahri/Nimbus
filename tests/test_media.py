@@ -24,7 +24,7 @@ class GradeScope(unittest.TestCase):
 
     def targets(self, phrase):
         import nimbusd
-        with mock.patch.object(nimbusd.desktop,"active_window",return_value={"app":"Adobe Premiere Pro"}):
+        with mock.patch.object(nimbusd,"media_window",return_value={"app":"Adobe Premiere Pro"}):
             action = nimbusd.fast_path(phrase, mock.Mock(up=False))[1][0]
         self.assertEqual(action["op"],"sequence_grade")
         self.assertFalse(action["detect_cuts"])

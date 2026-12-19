@@ -24,6 +24,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import win_store
+
 ROOT = Path(__file__).resolve().parent
 REPO = "Nicolaslahri/Nimbus"
 BRANCH = "main"
@@ -72,7 +74,7 @@ def _sync_packages() -> bool:
     False when pip failed, so the caller can roll the update back instead of running new code on old packages."""
     if not WIN:
         return True
-    data = Path(os.environ.get("LOCALAPPDATA", "")) / "nimbus"
+    data = Path(win_store.data_root() or (Path(os.environ.get("LOCALAPPDATA", "")) / "nimbus"))
     uv, py = data / "uv" / "uv.exe", data / "venv" / "Scripts" / "python.exe"
     if not (uv.exists() and py.exists()):
         return True
@@ -186,6 +188,8 @@ def _check_python(path: Path) -> None:
 
 def _config_path() -> Path:
     """Where the daemon keeps config.json: %APPDATA%\\nimbus on Windows, $XDG_CONFIG_HOME/nimbus elsewhere."""
+    if win_store.data_root() or os.environ.get("NIMBUS_CONFIG", "").strip():
+        return Path(win_store.config_dir()) / "config.json"
     if sys.platform.startswith("win"):
         return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "nimbus" / "config.json"
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nimbus" / "config.json"

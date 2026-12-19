@@ -148,8 +148,10 @@ def install_kill_job() -> bool:
     bar crashing, logoff) and no atexit or signal handler can run. Claude children are put in it with track_child().
     The daemon itself stays out of the job on purpose: apps Nimbus launches must outlive it."""
     global _JOB
-    if not WIN or _JOB is not None:
-        return _JOB is not None
+    if not WIN:
+        return False
+    if _JOB is not None:
+        return True
     try:
         import ctypes
         from ctypes import wintypes

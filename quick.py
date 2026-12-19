@@ -33,14 +33,15 @@ import win_store
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
 if WIN:  # config (and memory) in %APPDATA%\\nimbus, state in %LOCALAPPDATA%\\nimbus\\state
-    CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.join(HOME, "AppData", "Roaming"), "nimbus")
-    STATE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "state")
+    CONFIG_DIR = win_store.config_dir()  # NIMBUS_CONFIG / NIMBUS_DATA override these (docs/WINDOWS.md)
+    STATE = win_store.state_dir()
 elif sys.platform == "darwin":  # macOS groundwork: see macsys.py and docs/MACOS.md
-    CONFIG_DIR = os.path.join(HOME, "Library", "Application Support", "nimbus")
-    STATE = os.path.join(CONFIG_DIR, "state")
+    CONFIG_DIR = win_store.config_dir() if (win_store.data_root() or os.environ.get("NIMBUS_CONFIG")) else \
+        os.path.join(HOME, "Library", "Application Support", "nimbus")
+    STATE = win_store.state_dir() if win_store.data_root() else os.path.join(CONFIG_DIR, "state")
 else:
-    CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus")
-    STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "nimbus")
+    CONFIG_DIR = win_store.config_dir()
+    STATE = win_store.state_dir()
 UA = {"User-Agent": "Nimbus desktop assistant"}
 
 
@@ -228,7 +229,7 @@ WMO = {0: ("Clear", "clear_day"), 1: ("Mostly clear", "partly_cloudy_day"), 2: (
        77: ("Snow grains", "weather_snowy"), 80: ("Showers", "rainy"), 81: ("Showers", "rainy"),
        82: ("Heavy showers", "rainy"), 85: ("Snow showers", "weather_snowy"), 86: ("Snow showers", "weather_snowy"),
        95: ("Thunderstorm", "thunderstorm"), 96: ("Thunderstorm", "thunderstorm"), 99: ("Thunderstorm", "thunderstorm")}
-_PLACES = os.path.join(win_store.cache_dir(), "nimbus-places.json") if WIN else \
+_PLACES = os.path.join(win_store.cache_dir(), "nimbus-places.json") if (WIN or win_store.data_root()) else \
     os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "nimbus-places.json")
 _loaded = win_store.read_json(_PLACES, {})  # where named places are, kept across restarts: a lookup takes seconds
 _place_cache: dict = {k: v for k, v in _loaded.items() if k} if isinstance(_loaded, dict) else {}

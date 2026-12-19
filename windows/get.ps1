@@ -17,7 +17,8 @@ if ([Enum]::GetNames([Net.SecurityProtocolType]) -contains 'Tls13') { $tls = $tl
 $ProgressPreference = 'SilentlyContinue'
 $Repo = if ($env:NIMBUS_REPO) { $env:NIMBUS_REPO } else { 'Nicolaslahri/Nimbus' }
 $Branch = if ($env:NIMBUS_BRANCH) { $env:NIMBUS_BRANCH } else { 'main' }
-$App = Join-Path $env:LOCALAPPDATA 'Nimbus\app'
+$NimbusRoot = if ($env:NIMBUS_DATA) { $env:NIMBUS_DATA } else { Join-Path $env:LOCALAPPDATA 'nimbus' }   # NIMBUS_DATA: a separate install
+$App = Join-Path $NimbusRoot 'app'
 
 function Get-Retry([string]$uri, [string]$out) {
     for ($i = 1; $i -le 3; $i++) {
@@ -43,7 +44,7 @@ $label = if ($sha) { $sha.Substring(0, 7) } else { $Branch }
 
 # A running Nimbus holds its files open: stop it first (its own python processes only).
 Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -like "*$App*" -or ($_.ExecutablePath -like "$env:LOCALAPPDATA\nimbus\*") } |
+    Where-Object { $_.CommandLine -like "*$App*" -or ($_.ExecutablePath -like "$NimbusRoot\*") } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Milliseconds 800
 
@@ -81,4 +82,4 @@ try {
 $ps = (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source
 if (-not $ps) { $ps = 'powershell.exe' }
 & $ps -NoProfile -ExecutionPolicy Bypass -File (Join-Path $App 'windows\install.ps1') -Launch -NoPause
-if ($LASTEXITCODE -ne 0) { Write-Host "!!  The setup did not finish (code $LASTEXITCODE). The log is in $env:LOCALAPPDATA\nimbus\install.log" -ForegroundColor Red }
+if ($LASTEXITCODE -ne 0) { Write-Host "!!  The setup did not finish (code $LASTEXITCODE). The log is in $NimbusRoot\install.log" -ForegroundColor Red }

@@ -26,7 +26,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 # Import order matters: the later ones import the earlier ones.
-MODULES = ("memory", "desktop", "winsys", "quick", "integrations", "updater", "nimbusd")
+MODULES = ("win_store", "memory", "desktop", "winsys", "quick", "integrations", "updater", "nimbusd")
 
 
 def _reload_all():

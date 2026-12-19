@@ -32,7 +32,8 @@ if WIN:
     # Per-monitor v2 is Qt 6's default; stating it keeps the overlay maths right even if that default moves.
     os.environ.setdefault("QT_QPA_PLATFORM", "windows:dpiawareness=2")
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
-DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
+import win_store  # noqa: E402
+DATA = Path(win_store.data_root() or (Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"))  # NIMBUS_DATA overrides
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
 
 

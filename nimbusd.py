@@ -65,15 +65,16 @@ if WIN:
         except (AttributeError, ValueError, OSError):
             pass
     CONFIG = os.path.join(quick.CONFIG_DIR, "config.json")
-    LOG = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "nimbus.log")
+    LOG = win_store.log_path("nimbus.log")
     for _d in (os.path.dirname(CONFIG), os.path.dirname(LOG)):
         os.makedirs(_d, exist_ok=True)
     import win_perf  # noqa: E402
     win_perf.install()  # shutil.which remembers its answers: the PATH scan is slow on Windows
     import winsys  # noqa: E402
 else:
-    CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
-    LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
+    CONFIG = os.path.join(win_store.config_dir(), "config.json")  # NIMBUS_CONFIG / NIMBUS_DATA override
+    LOG = win_store.log_path("nimbus.log")
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
 DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
@@ -1562,7 +1563,9 @@ _FIND_CACHE: dict = {}
 
 _DEEP_SKIP = ("node_modules", ".git", "cache", "Cache", "logs", "site-packages", "__pycache__", "locales", "Lib", "DLLs",
               "Include", "tcl", "Doc")
-_DEEP_BUDGET = 2.0  # seconds one search of the big folders may take
+_DEEP_BUDGET = 2.0  # seconds one search of the big folders may take, all of them together
+_DEEP_FOLDER_BUDGET = 1.0  # ...and the most any one of them may take
+_deep_clock = time.monotonic  # a test swaps in a fake clock (real NTFS clocks tick too coarsely to test with)
 _DEEP_MISS_TTL = 300  # a tool that was not found there is not searched for again for this long
 
 
@@ -1598,10 +1601,14 @@ def find_cli(tool: str) -> str | None:
             os.path.join(env("LOCALAPPDATA", ""), "minimax-code"), os.path.join(env("PROGRAMFILES", ""), "MiniMax"),
             os.path.join(env("PROGRAMFILES", ""), "MiniMax Code")]
     found = None
-    stop = time.monotonic() + _DEEP_BUDGET
+    stop = _deep_clock() + _DEEP_BUDGET
     for root in deep:
         if not root or not os.path.isdir(root):
             continue
+        now = _deep_clock()
+        if now >= stop:  # checked before every walk starts, not only inside one
+            break
+        folder_stop = min(stop, now + _DEEP_FOLDER_BUDGET)
         base = root.count(os.sep)
         for cur, dirs, files in os.walk(root):
             if cur.count(os.sep) - base >= 5:
@@ -1611,9 +1618,9 @@ def find_cli(tool: str) -> str | None:
             if hit_name and (tool != "mcode" or "minimax" in cur.lower() or "programs" not in cur.lower()):
                 found = os.path.join(cur, hit_name)
                 break
-            if time.monotonic() > stop:
+            if _deep_clock() >= folder_stop:
                 break
-        if found or time.monotonic() > stop:
+        if found:
             break
     _FIND_CACHE[tool] = (time.time(), found)
     return found

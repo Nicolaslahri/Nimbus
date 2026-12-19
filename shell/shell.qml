@@ -19,7 +19,8 @@ ShellRoot {
 
     readonly property string home: Quickshell.env("HOME")
     readonly property string shellDir: Quickshell.shellDir
-    readonly property string stateDir: home + "/.local/state/nimbus"
+    readonly property string dataOverride: Quickshell.env("NIMBUS_DATA") || ""   // a separate install (docs/WINDOWS.md)
+    readonly property string stateDir: dataOverride !== "" ? dataOverride + "/state" : home + "/.local/state/nimbus"
 
     // ---- settings (persisted)
     property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)

@@ -23,6 +23,8 @@ import tempfile
 import threading
 import time
 
+import win_store
+
 WIN = sys.platform == "win32"
 MAC = sys.platform == "darwin"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -611,7 +613,7 @@ def remove_silence(src: str, sensitivity: str = "normal", pad: float = 0.15, dry
 
 def venv_python() -> str:
     """A Python with faster-whisper: the voice venv the bar uses, else this one."""
-    cands = [os.environ.get("NIMBUS_VENV", "")]
+    cands = [os.environ.get("NIMBUS_VENV", ""), win_store.venv_dir()]
     if WIN:
         cands += [os.path.join(os.environ.get("LOCALAPPDATA", ""), "Nimbus", "venv"), os.path.join(os.environ.get("APPDATA", ""), "nimbus", "venv")]
     else:
@@ -627,8 +629,11 @@ def venv_python() -> str:
 
 
 def _cache_dir() -> str:
-    base = os.environ.get("LOCALAPPDATA") if WIN else os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
-    d = os.path.join(base or os.path.expanduser("~"), "nimbus", "transcripts")
+    if win_store.data_root():
+        d = os.path.join(win_store.cache_dir(), "transcripts")
+    else:
+        base = os.environ.get("LOCALAPPDATA") if WIN else os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+        d = os.path.join(base or os.path.expanduser("~"), "nimbus", "transcripts")
     os.makedirs(d, exist_ok=True)
     return d
 
