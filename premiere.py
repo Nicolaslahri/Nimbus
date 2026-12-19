@@ -107,28 +107,42 @@ def token() -> str:
             return t
     except OSError:
         pass
-    os.makedirs(os.path.dirname(TOKEN_PATH), exist_ok=True)
+    folder = os.path.dirname(TOKEN_PATH)
+    os.makedirs(folder, exist_ok=True)
+    if WIN:
+        _harden_windows_acl(folder)  # before the secret exists, so it is never readable by others
     t = secrets.token_hex(32)
     with open(TOKEN_PATH, "w", encoding="utf-8") as f:
         f.write(t + "\n")
     if not WIN:
         os.chmod(TOKEN_PATH, 0o600)
-    else:
-        _harden_windows_acl(os.path.dirname(TOKEN_PATH))
     return t
 
 
-def _harden_windows_acl(path: str) -> None:
-    """Best effort: only this user (plus SYSTEM) may read the token folder. Never raises."""
+def _user_sid() -> str:
+    """The current account's SID ('S-1-5-21-...'), which icacls accepts as '*SID' whatever the account is called."""
+    import subprocess
+    r = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=10,
+                       creationflags=0x08000000)
+    m = re.search(r'"(S-1-[0-9-]+)"\s*$', (r.stdout or "").strip())
+    return m.group(1) if r.returncode == 0 and m else ""
+
+
+def _harden_windows_acl(path: str) -> bool:
+    """Best effort: only this user (plus SYSTEM) may read the token folder. Never raises; True when applied.
+    The account is named by SID (names break on domain and unusual accounts), and the inherited permissions are
+    removed only after the grant succeeded, so the folder can never be left with nobody allowed in."""
     try:
         import subprocess
-        user = os.environ.get("USERNAME", "")
-        if not user:
-            return
-        subprocess.run(["icacls", path, "/inheritance:r", "/grant:r", f"{user}:(OI)(CI)F", "SYSTEM:(OI)(CI)F"],
-                       capture_output=True, timeout=10, creationflags=0x08000000)
+        sid = _user_sid()
+        if not sid:
+            return False
+        run = lambda *a: subprocess.run(["icacls", path, *a], capture_output=True, timeout=10, creationflags=0x08000000)
+        if run("/grant:r", f"*{sid}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F").returncode != 0:
+            return False
+        return run("/inheritance:r").returncode == 0
     except Exception:  # noqa: BLE001
-        pass
+        return False
 
 
 def _allow_unsigned_panels() -> list:
@@ -622,19 +636,34 @@ def is_premiere(app: str) -> bool:
     return bool(re.search(r"(?i)premiere", app or ""))
 
 
+def _window_handle(w: dict):
+    """The window handle: 'address' from desktop.list_windows (decimal) or 'id' from Screen.windows (hex on Hyprland)."""
+    raw = w.get("address") or w.get("id")
+    if raw is None or raw == "":
+        return None
+    try:
+        return int(raw) if isinstance(raw, int) else int(str(raw), 0)
+    except ValueError:
+        return None
+
+
 def window_is_premiere(w: dict | None) -> bool:
     """Is this window Premiere Pro's own? On Windows a window's class says nothing about the program (and an Explorer
-    window titled 'Premiere projects' must not count), so ask which executable owns it."""
+    window titled 'Premiere projects' must not count), so ask which executable owns it. When the owner cannot be read
+    only the window class counts: a title is not proof (a browser tab can be titled 'Premiere ...')."""
     if not w:
         return False
     if WIN:
+        exe = ""
         try:
             import winsys
-            exe = winsys.window_exe(int(w.get("address")))
-            if exe:
-                return exe.lower() == PREMIERE_EXE.lower()
+            handle = _window_handle(w)
+            exe = winsys.window_exe(handle) if handle is not None else ""
         except Exception:  # noqa: BLE001
             pass
+        if exe:
+            return exe.lower() == PREMIERE_EXE.lower()
+        return is_premiere(str(w.get("app") or w.get("class") or ""))
     return is_premiere(str(w.get("app") or w.get("class") or "") + " " + str(w.get("title", "")))
 
 
