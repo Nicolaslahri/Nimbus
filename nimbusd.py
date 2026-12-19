@@ -2815,7 +2815,14 @@ class Task:
             return spotify_play(str(a.get("query", "")))
         if do == "quick":
             try:
-                return quick.run(a["args"], emit)
+                try:
+                    return quick.run(a["args"], emit)
+                except quick.NeedConfirm as c:  # a command that runs something here: ask first
+                    if not self.confirm(c.summary):
+                        emit("say", "Okay, I won't")
+                        self.said = "Okay, I won't"
+                        return "declined: " + c.summary
+                    return quick.run(c.then, emit)
             except quick.NeedInfo as q:
                 self.d.pending = {"question": q.question, "slot": q.slot, "then": q.then, "hint": q.hint,
                                   "until": time.time() + 90}

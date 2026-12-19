@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import devtools
 import integrations
 import memory
 
@@ -36,6 +37,9 @@ else:
     CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus")
     STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "nimbus")
 UA = {"User-Agent": "Nimbus desktop assistant"}
+
+
+NeedConfirm = devtools.NeedConfirm  # nimbusd asks the user, then runs the command again with approval
 
 
 class NeedInfo(Exception):
@@ -282,6 +286,8 @@ def answer_slot(slot: str, text: str, hint: str = "") -> str:
         t = p["name"]
     elif slot == "calendar_url":
         t = integrations.check_calendar_url(text)
+    elif slot == "dev_project":
+        t = devtools.check_project(text)
     memory.set_slot(slot, t)
     return t
 
@@ -1643,6 +1649,9 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    dev = devtools.match(t)  # GitHub, terminal, editor and Docker phrases come before the general rules
+    if dev:
+        return dev
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1661,7 +1670,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", **devtools.LABELS}
 
 
 # ================================================================ doing it
@@ -1793,6 +1802,14 @@ def run(a: dict, emit) -> str:
                 raise NeedInfo("Paste your calendar's secret iCal address. " + integrations.SETUP["calendar"][1],
                                "calendar_url", a)
             title, text = integrations.SETUP[e.args[0]]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do.startswith("dev_"):
+        try:
+            r = devtools.run(a, emit)
+        except devtools.NeedProject:
+            raise NeedInfo("Which project folder? Say its name or its path.", "dev_project", a)
+        except integrations.NotSetUp:
+            title, text = devtools.SETUP["github"]
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
     elif do == "add_event":
         start = None

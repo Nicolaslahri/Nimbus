@@ -63,6 +63,9 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Helps you code:** "any GitHub notifications", "PR status", "open an issue about the login bug", "run my dev server"
+  (it asks before running anything), "explain the last terminal error", "open nimbus in Cursor", "docker status".
+  GitHub works after `gh auth login`, or with a token in the `github-token` file in the Nimbus config folder.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
