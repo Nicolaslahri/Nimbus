@@ -59,7 +59,7 @@ def have(tool: str) -> bool:
 
 def sh(*cmd: str, timeout: float = 6) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout).stdout.strip()
     except Exception:  # noqa: BLE001
         return ""
 
@@ -541,7 +541,7 @@ def batteries() -> list[dict]:
 
         def rd(f):
             try:
-                return open(f"{p}/{f}").read().strip()
+                return open(f"{p}/{f}", encoding="utf-8", errors="replace").read().strip()
             except OSError:
                 return ""
         if rd("type") != "Battery" or not rd("capacity"):
@@ -561,7 +561,7 @@ def cpu_percent() -> int:
         return winsys.cpu_percent()
 
     def snap():
-        v = list(map(int, open("/proc/stat").readline().split()[1:]))
+        v = list(map(int, open("/proc/stat", encoding="utf-8").readline().split()[1:]))
         return sum(v), v[3] + v[4]
     t1, i1 = snap()
     time.sleep(0.25)
@@ -584,7 +584,7 @@ def _proc_name(pid: int, fallback: str) -> str:
         base = re.split(r"[\\/]", fallback)[-1] or fallback
         return re.sub(r"(?i)\.exe$", "", base)
     try:
-        return open(f"/proc/{pid}/comm").read().strip() or os.path.basename(fallback.split()[0])
+        return open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace").read().strip() or os.path.basename(fallback.split()[0])
     except (OSError, IndexError):
         return os.path.basename(fallback.split()[0]) if fallback.split() else fallback
 
@@ -675,7 +675,7 @@ def system_card(focus: str = "", top: bool = False) -> dict:
         used, total = winsys.memory()
         tot, av = total // 1024, (total - used) // 1024  # kB, like /proc/meminfo
     else:
-        mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo").read(), re.M))
+        mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo", encoding="utf-8").read(), re.M))
         tot, av = int(mem["MemTotal"]), int(mem["MemAvailable"])
     rows.append({"label": "RAM", "icon": "memory_alt", "pct": round(100 * (tot - av) / tot),
                  "text": f"{(tot - av) / 1048576:.1f} / {tot / 1048576:.0f} GB"})

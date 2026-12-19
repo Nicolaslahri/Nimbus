@@ -326,7 +326,7 @@ def desktop_apps() -> list[tuple[str, list[str]]]:
             stem = f[:-8]
             names = [stem.lower(), stem.split(".")[-1].lower()]
             try:
-                txt = open(os.path.join(d, f), errors="replace").read()
+                txt = open(os.path.join(d, f), encoding="utf-8", errors="replace").read()
             except OSError:
                 continue
             main = txt.split("\n[", 1)[0]
@@ -383,18 +383,18 @@ def switch_workspace(n: int) -> str:
         return _win_switch_desktop(n)
     import shutil
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-        r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{workspace="{n}"}})'], capture_output=True, text=True)
+        r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{workspace="{n}"}})'], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.stdout.strip() != "ok":  # older Hyprland: classic dispatcher
-            r = subprocess.run(["hyprctl", "dispatch", "workspace", str(n)], capture_output=True, text=True)
+            r = subprocess.run(["hyprctl", "dispatch", "workspace", str(n)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     elif os.environ.get("SWAYSOCK"):
-        r = subprocess.run(["swaymsg", "workspace", "number", str(n)], capture_output=True, text=True)
+        r = subprocess.run(["swaymsg", "workspace", "number", str(n)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     elif shutil.which("niri") and os.environ.get("NIRI_SOCKET"):
-        r = subprocess.run(["niri", "msg", "action", "focus-workspace", str(n)], capture_output=True, text=True)
+        r = subprocess.run(["niri", "msg", "action", "focus-workspace", str(n)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     elif shutil.which("wmctrl"):
-        r = subprocess.run(["wmctrl", "-s", str(n - 1)], capture_output=True, text=True)
+        r = subprocess.run(["wmctrl", "-s", str(n - 1)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     elif shutil.which("qdbus") or shutil.which("qdbus6"):
         q = shutil.which("qdbus6") or shutil.which("qdbus")
-        r = subprocess.run([q, "org.kde.KWin", "/KWin", "setCurrentDesktop", str(n)], capture_output=True, text=True)
+        r = subprocess.run([q, "org.kde.KWin", "/KWin", "setCurrentDesktop", str(n)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     else:
         return f"FAILED: no way to switch workspaces found on this desktop"
     return "ok" if r.returncode == 0 else f"FAILED: {(r.stdout + r.stderr).strip()[:200]}"
@@ -425,7 +425,7 @@ def list_windows() -> list[dict]:
                  "size": c["size"], "workspace": c["workspace"]["name"], "recent": c.get("focusHistoryID", 99)}
                 for c in hypr("clients") if c.get("mapped")]
     if SESSION == "sway":
-        tree = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout)
+        tree = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout)
         out = []
 
         def walk(n, ws=""):
@@ -441,10 +441,10 @@ def list_windows() -> list[dict]:
         walk(tree)
         return out
     if SESSION == "x11":
-        active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True).stdout.strip() \
+        active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip() \
             if shutil.which("xdotool") else ""
         out = []
-        for line in subprocess.run(["wmctrl", "-lGx"], capture_output=True, text=True).stdout.splitlines():
+        for line in subprocess.run(["wmctrl", "-lGx"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.splitlines():
             p = line.split(None, 8)
             if len(p) < 8:
                 continue
@@ -986,13 +986,13 @@ def move_window_to_workspace(address: str, n: int) -> str:
             return f"FAILED: {e}"
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.move({{workspace="{n}", window="address:{address}"}})'],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.stdout.strip() != "ok":
             r = subprocess.run(["hyprctl", "dispatch", "movetoworkspacesilent", f"{n},address:{address}"],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
         return "ok" if r.stdout.strip() == "ok" else f"FAILED: {r.stdout.strip()[:200]}"
     if os.environ.get("SWAYSOCK"):
         r = subprocess.run(["swaymsg", f"[con_id={address}]", "move", "container", "to", "workspace", "number", str(n)],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         return "ok" if r.returncode == 0 else f"FAILED: {r.stderr.strip()[:200]}"
     return "FAILED: moving windows between workspaces is not supported on this desktop"

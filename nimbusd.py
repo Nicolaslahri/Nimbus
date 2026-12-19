@@ -81,7 +81,7 @@ _out = threading.Lock()
 def load_config() -> dict:
     cfg = dict(DEFAULTS)
     try:
-        cfg.update(json.load(open(CONFIG, encoding="utf-8")))
+        cfg.update(json.load(open(CONFIG, encoding="utf-8-sig")))  # -sig: a Windows editor may add a BOM
     except (OSError, ValueError):
         pass
     return cfg
@@ -1043,7 +1043,7 @@ def os_name() -> str:
         import platform
         return f"Windows {platform.release()}"
     try:
-        for line in open("/etc/os-release"):
+        for line in open("/etc/os-release", encoding="utf-8", errors="replace"):
             if line.startswith("PRETTY_NAME="):
                 return line.split("=", 1)[1].strip().strip('"')
     except OSError:
@@ -1122,7 +1122,7 @@ def os_name() -> str:
         import platform
         return f"Windows {platform.release()}"
     try:
-        return re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release").read(), re.M).group(1)
+        return re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release", encoding="utf-8", errors="replace").read(), re.M).group(1)
     except Exception:  # noqa: BLE001
         return "Linux"
 
@@ -1448,7 +1448,7 @@ class ApiBrain:
         self.key = prov.get("key", "")
         if prov.get("key_file"):
             try:
-                self.key = open(_key_path(prov["key_file"]), encoding="utf-8").read().strip()
+                self.key = open(_key_path(prov["key_file"]), encoding="utf-8-sig").read().strip()
             except OSError:
                 pass
         elif prov.get("key_env"):
@@ -2201,7 +2201,7 @@ def connect(cfg: dict, text: str) -> dict:
 def save_config_value(key: str, value) -> None:
     """Change one key of the user's config.json (a .bak of the previous file is kept)."""
     try:
-        cur = json.load(open(CONFIG, encoding="utf-8"))
+        cur = json.load(open(CONFIG, encoding="utf-8-sig"))
     except (OSError, ValueError):
         cur = {}
     if os.path.exists(CONFIG):
@@ -2264,7 +2264,7 @@ def preset_key(pid: str, cfg: dict | None = None) -> str:
     if os.environ.get(pre.get("key_env", "")):
         return os.environ[pre["key_env"]].strip()
     try:
-        return open(_key_path(pre["key_file"]), encoding="utf-8").read().strip()
+        return open(_key_path(pre["key_file"]), encoding="utf-8-sig").read().strip()
     except OSError:
         return ""
 
@@ -3898,7 +3898,7 @@ class Intent:
         key = ""
         if c.get("key_file"):
             try:
-                key = open(_key_path(c["key_file"]), encoding="utf-8").read().strip()
+                key = open(_key_path(c["key_file"]), encoding="utf-8-sig").read().strip()
             except OSError:
                 pass
         body = json.dumps({"model": c.get("model", ""), "max_tokens": 3, "temperature": 0,

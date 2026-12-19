@@ -64,7 +64,7 @@ def installed(name):
         return None
     root = ROOT/name
     try:
-        version = (root/"current").read_text().strip()
+        version = (root/"current").read_text("utf-8").strip()
         if not re.fullmatch("[a-f0-9]{64}", version):
             return None
         p = root/version/TOOLS[name]
@@ -225,7 +225,7 @@ def ensure(name, job):
             settle(folder.rename, root/version)
         job.check()
         pointer = Path(tmp)/"current"
-        pointer.write_text(version)
+        pointer.write_text(version, "utf-8")
         settle(os.replace, pointer, root/"current")
     job.update(stage="Installed", index=2, percent=100, speed="")
     return installed(name)

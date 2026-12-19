@@ -60,9 +60,13 @@ class Child:
         self.errlog = DATA / f"{self.name}-errors.log"   # tracebacks and warnings: what a debug report needs
         while not self.stopping:
             t0 = time.time()
+            err = None
             try:
-                if self.errlog.exists() and self.errlog.stat().st_size > 1_000_000:
-                    os.replace(self.errlog, self.errlog.with_suffix(".log.1"))
+                try:
+                    if self.errlog.exists() and self.errlog.stat().st_size > 1_000_000:
+                        os.replace(self.errlog, self.errlog.with_suffix(".log.1"))
+                except OSError:  # Windows refuses to replace a file another process still holds: keep appending
+                    pass
                 err = open(self.errlog, "ab")
                 self.proc = subprocess.Popen(
                     self.argv, cwd=str(ROOT), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -74,6 +78,9 @@ class Child:
                         self.on_line(line)
             except OSError as e:
                 self.on_line(json.dumps({"error": f"{self.name}: {e}"}))
+            finally:
+                if err:  # the child has its own handle; ours would block log rotation on Windows
+                    err.close()
             if self.stopping:
                 return
             if self.on_exit:
@@ -423,7 +430,7 @@ def place(view: QQuickView, pos) -> None:
 
 def load_position():
     try:
-        d = json.loads(POSITION.read_text())
+        d = json.loads(POSITION.read_text("utf-8"))
         return d["x"], d["y"]
     except (OSError, ValueError, KeyError):
         return None
@@ -432,7 +439,7 @@ def load_position():
 def save_position(view: QQuickView) -> None:
     try:
         POSITION.parent.mkdir(parents=True, exist_ok=True)
-        POSITION.write_text(json.dumps({"x": view.x(), "y": view.y()}))
+        POSITION.write_text(json.dumps({"x": view.x(), "y": view.y()}), "utf-8")
     except OSError:
         pass
 

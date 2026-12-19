@@ -274,7 +274,7 @@ if __name__ == "__main__":  # python updater.py [--check]
     cdir = (Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "nimbus" if WIN else
             Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nimbus")
     try:
-        cfg = json.loads((cdir / "config.json").read_text(encoding="utf-8"))
+        cfg = json.loads((cdir / "config.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         pass
     if "--check" in sys.argv:
