@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
+import setup_checks  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
@@ -1542,8 +1543,7 @@ def find_cli(tool: str) -> str | None:
 
 def claude_signed_in() -> bool:
     """Claude Code keeps its login in ~/.claude/.credentials.json (an API key in the environment also works)."""
-    return bool(os.environ.get("ANTHROPIC_API_KEY")) or \
-        os.path.isfile(os.path.join(os.path.expanduser("~"), ".claude", ".credentials.json"))
+    return setup_checks.claude_signed_in()
 
 
 def setup_state(cfg: dict, bridge_up: bool) -> dict:
@@ -1552,7 +1552,8 @@ def setup_state(cfg: dict, bridge_up: bool) -> dict:
     has_claude = bool(find_cli("claude"))
     others = [m for m in model_list(cfg) if m[0] not in {c[0] for c in CLAUDE_MODELS}]
     return {"ai": (has_claude and claude_signed_in()) or bool(others), "claude": has_claude,
-            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up, **premiere.state()}
+            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up, **premiere.state(),
+            **setup_checks.extras()}
 
 
 def open_signin() -> str:
@@ -1561,14 +1562,7 @@ def open_signin() -> str:
     import shutil
     have = find_cli("claude")
     if WIN:
-        if have:
-            script = f"Write-Host 'Sign in to Claude in the browser window that opens, then close this window.'; & '{have}'"
-        else:
-            script = ("Write-Host 'Installing Claude Code (Anthropic''s installer)...'; irm https://claude.ai/install.ps1 | iex; "
-                      "Write-Host ''; Write-Host 'Now sign in to Claude in the browser window that opens, then close this window.'; "
-                      "& \"$env:USERPROFILE\\.local\\bin\\claude.exe\"")
-        subprocess.Popen(["powershell", "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
-                         creationflags=0x00000010)  # CREATE_NEW_CONSOLE
+        subprocess.Popen(setup_checks.signin_argv(have), creationflags=0x00000010)  # CREATE_NEW_CONSOLE
         return "ok"
     run_it = have or "claude"
     cmd = (f"'{run_it}'" if have else
@@ -3968,6 +3962,7 @@ class Daemon:
             r = premiere.install()
         except Exception as e:  # noqa: BLE001
             r = f"failed: {e}"
+        setup_checks.panel_result = r
         log_line(json.dumps({"ev": "premiere_install", "data": r}))
         if r == "installed" and premiere.premiere_running():
             emit("say", "Premiere Pro is set up for Nimbus: restart Premiere once to use it.")
@@ -4324,6 +4319,13 @@ class Daemon:
                 self.warm(self.model)
             elif cmd == "setup":  # first-run checklist: current state
                 emit("setup", setup_state(self.cfg, self.bridge.up))
+            elif cmd == "setup_fix":  # first-run checklist: a fix button (Premiere panel, microphone settings)
+                def go_fix(what=str(o.get("what", ""))):
+                    msg = setup_checks.fix(what)
+                    if msg:
+                        emit("say", msg)
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+                threading.Thread(target=go_fix, daemon=True).start()
             elif cmd == "signin":  # first-run checklist: open Claude's sign-in, report when it is done
                 def signin():
                     r = open_signin()
@@ -4333,6 +4335,7 @@ class Daemon:
                     for _ in range(600):  # up to 10 minutes
                         time.sleep(1)
                         if claude_signed_in():
+                            _FIND_CACHE.clear()
                             emit("models", {"models": model_list(self.cfg), "model": self.model})
                             emit("setup", setup_state(self.cfg, self.bridge.up))
                             return
