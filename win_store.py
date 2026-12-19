@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 
 WIN = sys.platform.startswith("win")
@@ -64,7 +65,7 @@ def replace_file(src: str, dst: str, tries: int = 8) -> None:
 def write_text_atomic(path: str, text: str, private: bool = False) -> None:
     """Write via a temp file next to `path` so a crash never leaves a half-written file."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = f"{path}.{os.getpid()}.tmp"
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"  # per thread: two saves at once must not share one
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)

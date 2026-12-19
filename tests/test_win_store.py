@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -52,6 +53,22 @@ class Store(unittest.TestCase):
         self.assertEqual(json.load(open(p)), {"k": 1})
         self.assertEqual(len(calls), 3)
         self.assertEqual(os.listdir(self.d), ["f.json"])
+
+    def test_concurrent_writes_do_not_collide(self):
+        p = os.path.join(self.d, "c.json")
+        errs = []
+
+        def go(i):
+            try:
+                for _ in range(30):
+                    win_store.write_json_atomic(p, {"i": i})
+            except OSError as e:
+                errs.append(e)
+        ts = [threading.Thread(target=go, args=(i,)) for i in range(4)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(errs, [])
+        self.assertEqual(os.listdir(self.d), ["c.json"])
 
     def test_rotate_falls_back_to_truncate_when_locked(self):
         p = os.path.join(self.d, "n.log")
