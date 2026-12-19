@@ -448,6 +448,11 @@ def unit_key(u: str) -> str:
     return u
 
 
+def known_unit(u: str) -> bool:
+    k = unit_key(u)
+    return k in TEMPS or k in CURRENCY or any(k in d for d in UNITS.values())
+
+
 def convert(amount: float, a: str, b: str) -> dict:
     ka, kb = unit_key(a), unit_key(b)
     if ka in TEMPS and kb in TEMPS:
@@ -1416,11 +1421,15 @@ def _calc(m):
 
 @rule(r"^(?:convert\s+|what(?:'s| is)\s+|how (?:many|much) (?:is\s+)?)?([\d.,]+|a|an|one)(?:(?<=[\d.,])\s*|\s+)([a-z°$€£₹/ ]+?)\s+(?:in|to|into|as|in to)\s+([a-z°$€£₹/ ]+?)\??$")
 def _convert(m):
-    return {"do": "convert", "amount": m.group(1), "a": m.group(2).replace("°", "").strip(), "b": m.group(3).replace("°", "").strip()}
+    if not (known_unit(m.group(2)) and known_unit(m.group(3))):
+        return None  # "a dog in a car": not a unit question, so the model gets it
+    return {"do": "convert", "amount": m.group(1).strip(), "a": m.group(2).replace("°", "").strip(), "b": m.group(3).replace("°", "").strip()}
 
 
 @rule(r"^how many\s+([a-z ]+?)\s+(?:are\s+)?in\s+(?:a|an|one|([\d.]+))\s+([a-z ]+?)\??$")
 def _convert2(m):
+    if not (known_unit(m.group(3)) and known_unit(m.group(1))):
+        return None
     return {"do": "convert", "amount": m.group(2) or "1", "a": m.group(3), "b": m.group(1)}
 
 
@@ -1537,7 +1546,7 @@ def _back(m):
     return {"do": "media_extra", "what": "seek", "arg": -float(n)}
 
 
-@rule(r"^(?:restart|replay)\s+(?:the\s+|this\s+)?(?:song|track|video)|^(?:play (?:it|this) )?from the (?:start|beginning)$|^start (?:the |this )?(?:song|track) (?:over|again)$")
+@rule(r"^(?:restart|replay)\s+(?:the\s+|this\s+)?(?:song|track|video)|^(?:play (?:(?:it|this) )?)?from the (?:start|beginning)$|^start (?:the |this )?(?:song|track) (?:over|again)$")
 def _restart(m):
     return {"do": "media_extra", "what": "restart"}
 
@@ -1616,7 +1625,7 @@ def _compose(m):
 def _note(m):
     if re.match(r"^(?:this|it|that)$", m.group(1).strip(), re.I):
         return None
-    return {"do": "note", "text": m.group(1).strip()}
+    return {"do": "note", "text": re.sub(r"^to self[,:]?\s+", "", m.group(1).strip(), flags=re.I) or m.group(1).strip()}
 
 
 @rule(r"^(?:read|show|what are|open)\s+(?:me\s+)?my\s+notes$|^my notes$")
@@ -1624,7 +1633,7 @@ def _notes(m):
     return {"do": "read_notes"}
 
 
-@rule(r"^(?:what(?:'s| is)\s+(?:in\s+)?)?(?:my\s+|the\s+)?clipboard(?:\s+say)?\??$|^what did i (?:just\s+)?copy\??$")
+@rule(r"^(?:what(?:'s| is)\s+(?:in\s+|on\s+)?)?(?:my\s+|the\s+)?clipboard(?:\s+say)?\??$|^what did i (?:just\s+)?copy\??$")
 def _clip(m):
     return {"do": "clipboard"}
 
@@ -1667,7 +1676,7 @@ def _closeapp(m):
 
 
 def match(text: str) -> tuple[str, dict] | None:
-    t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
+    t = re.sub(r"\s+", " ", text.strip().rstrip(".!?").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
     for rx, fn in RULES:

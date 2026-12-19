@@ -69,6 +69,7 @@ import turn_note  # noqa: E402  (the compact per-turn note)
 import routing  # noqa: E402  (which path a request takes: instant, text, fast model, full model)
 import claude_warm  # noqa: E402  (fast Claude CLI launch flags, process reuse policy, latency log)
 import reliability  # noqa: E402
+import replyparse  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 desktop.list_windows = hotpath.once_per_request("list_windows", ttl=0.8)(desktop.list_windows)  # one window list per request
 desktop.desktop_apps = hotpath.remember_while_unchanged(desktop.desktop_apps)  # rescanned only when a directory changes
@@ -978,8 +979,8 @@ VIDEO_QUICK = [
     (re.compile(rf"^(?:cut|remove|trim|delete|take out)(?:\s+out)?\s+(?:all\s+)?(?:the\s+)?(?:silences?|pauses|dead air|gaps)(?:\s+(?:from|in|out of){_IT})?$"), lambda m: {"op": "remove_silence"}),
     (re.compile(rf"^(?:add|put|burn(?: in)?)\s+(?:some\s+)?(?:(yellow|white|boxed|box|highlighted|highlight|green|pop|word by word)\s+)?(?:captions|subtitles|subs)(?:\s+(?:to|on|in){_IT})?$"),
      lambda m: {"op": "captions", **({"style": {"boxed": "box", "highlighted": "highlight", "green": "highlight-green", "word by word": "pop"}.get(m[1], m[1])} if m[1] else {})}),
-    (re.compile(rf"^(?:make|turn|convert)(?:{_IT})?(?:\s+into)?\s+(?:a\s+)?(?:vertical|portrait|9:16)(?:\s+(?:short|video|version))?$|^make (?:a\s+)?(?:vertical\s+)?short(?:\s+(?:of|from){_IT})?$"), lambda m: {"op": "target", "platform": "shorts"}),
-    (re.compile(rf"^(?:make|turn|convert)(?:{_IT})?(?:\s+into)?\s+(?:a\s+)?(square|1:1|4:5)(?:\s+(?:video|version))?$"), lambda m: {"op": "reframe", "aspect": "1:1" if m[1] in ("square", "1:1") else "4:5"}),
+    (re.compile(rf"^(?:make|turn|convert)(?:{_IT})?(?:\s+(?:into|to))?\s+(?:a\s+)?(?:vertical|portrait|9:16)(?:\s+(?:short|video|version))?$|^make (?:a\s+)?(?:vertical\s+)?short(?:\s+(?:of|from){_IT})?$"), lambda m: {"op": "target", "platform": "shorts"}),
+    (re.compile(rf"^(?:make|turn|convert)(?:{_IT})?(?:\s+(?:into|to))?\s+(?:a\s+)?(square|1:1|4:5)(?:\s+(?:video|version))?$"), lambda m: {"op": "reframe", "aspect": "1:1" if m[1] in ("square", "1:1") else "4:5"}),
     (re.compile(rf"^(?:compress|shrink|make){_IT}(?:\s+small(?:er)?)?(?:\s+(?:enough\s+)?(?:for|to send on|to send in|to send over)\s+whats ?app)$"), lambda m: {"op": "compress"}),
     (re.compile(rf"^(?:extract|take out|rip|get|save|pull out)\s+(?:the\s+)?(?:audio|sound|music)(?:\s+(?:from|out of|of){_IT})?(?:\s+as\s+(?:an?\s+)?(mp3|m4a|wav|flac))?$"), lambda m: {"op": "extract_audio", **({"fmt": m[1]} if m[1] else {})}),
     (re.compile(rf"^(?:render|export|ready|prepare|make){_IT}(?:\s+ready)?\s+for\s+(youtube shorts|youtube|shorts|reels|instagram reels|instagram|tiktok|tik tok)$"),
@@ -1939,13 +1940,9 @@ class Brain:
                 if o.get("is_error"):
                     raise RuntimeError(o.get("result") or "Claude error")
                 text = o.get("result") or ""
-                m = re.search(r"\{.*\}", text, re.S)
                 self.dirty = False
                 claude_warm.STATS.add("turn", (time.time() - t_turn) * 1000)
-                try:
-                    return json.loads(m.group(0)) if m else None
-                except ValueError:
-                    return None
+                return replyparse.parse_reply(text)
         err = self.err_tail[-400:]
         if "login" in err.lower() or "auth" in err.lower():
             raise RuntimeError("Claude is not signed in: run `claude` once in a terminal and log in")
@@ -2109,12 +2106,7 @@ class ApiBrain:
                 return self._ask(content, on_action)
             raise RuntimeError(f"{self.prov.get('name', self.model)}: {e}") from None
         self.messages.append({"role": "assistant", "content": text})
-        text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
-        m = re.search(r"\{.*\}", text, re.S)
-        try:
-            return json.loads(m.group(0)) if m else None
-        except ValueError:
-            return None
+        return replyparse.parse_reply(text)
 
 
 _FIND_CACHE: dict = {}
@@ -2520,9 +2512,7 @@ class AcpBrain:
                     for a in stream.feed(piece):
                         on_action(a)
             reply = ag.prompt(sid, blocks, on_text)
-        reply = re.sub(r"<think>.*?</think>", "", reply, flags=re.S)
-        m = re.search(r"\{.*\}", reply, re.S)
-        r = json.loads(m.group(0)) if m else None
+        r = replyparse.parse_reply(reply)
         if not isinstance(r, dict):
             raise ValueError("no JSON")
         return r
@@ -2692,12 +2682,7 @@ class CliBrain:
                     remember_cli_model("mcode", res["model"])
             except (ValueError, IndexError, AttributeError):
                 pass
-        text = re.sub(r"<think>.*?</think>", "", self._answer_text(out, self.tool), flags=re.S)
-        m = re.search(r"\{.*\}", text, re.S)
-        try:
-            r = json.loads(m.group(0)) if m else None
-        except ValueError:
-            r = None
+        r = replyparse.parse_reply(self._answer_text(out, self.tool))
         if not isinstance(r, dict):
             raise ValueError(f"{self.TOOLS[self.tool]['name']} did not answer with an action plan, try again")
         self.history.append((user, json.dumps(r, ensure_ascii=False)))
@@ -4484,6 +4469,8 @@ class Task:
             return False
         finally:
             brain.close()
+        if not isinstance(r, dict):  # the model did not answer in JSON
+            return False
         if r.get("remember"):
             memory.remember(str(r["remember"]), "learned")
         if r.get("needs_screen") or not r.get("answer"):
@@ -4691,6 +4678,13 @@ COMMAND = re.compile(r"^\W*(?:also\s+|and\s+|now\s+|then\s+)?(?:(?:can|could|wou
                      r"reply|new tab|next tab|full ?screen|stop|shift|bring|take|back to|minimi[sz]e|maximi[sz]e|clear|erase|"
                      r"increase|decrease|lower|raise|enable|disable|install|uninstall|rename|create|add|run|check|"
                      r"read|explain|summari[sz]e|translate|answer|reply|call|join|leave)\b)", re.I)
+
+
+def answerable(text: str) -> bool:
+    """A question that can be answered without looking at the screen."""
+    return bool(QUESTION.match(text) and not SCREENISH.search(text))
+
+
 CALL_APPS = re.compile(r"zoom|meet\.google|google meet|teams|discord|slack.*huddle|whatsapp.*call|skype|webex", re.I)
 
 INTENT_PROMPT = """The microphone of a voice assistant called Nimbus picked up a sentence. The user sits alone at \
