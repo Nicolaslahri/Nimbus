@@ -63,10 +63,17 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Works inside native apps:** reads the app's accessibility tree (AT-SPI on Linux, UI Automation on Windows) and clicks numbered buttons and fields exactly, falling back to the screenshot when an app has none.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
+- **Controls where sound goes:** "play Spotify on my headphones", "switch audio to the speakers", "set headphones volume
+  to 40", "connect my headphones", "what are my audio outputs" (a card with every output, its volume and your Bluetooth
+  devices). Linux uses pactl/wpctl and bluetoothctl; Windows uses pycaw (or the AudioDeviceCmdlets PowerShell module),
+  and for one app's output it opens the volume mixer because Windows has no public command for that.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done ("remember that ...", "what do you know about me").
 - **Quick notes and todos:** "note that the gate code is 4471", "add milk to my todo list", "what did I note about the gate", "done with the milk". Plain Markdown in `~/Documents/Nimbus Notes` (daily notes plus `Todos.md`, Obsidian-friendly; say "use ~/Vault as my notes folder" to change it).
 - **Asks before deleting** (the "Ask before deleting" switch in settings, off by default), and Esc twice stops anything. A dry-run mode points at what it would click without clicking.
+- **Connects to any REST API:** in Settings > APIs, paste an OpenAPI/Swagger address or file, or a curl example. Nimbus
+  turns the endpoints into things it can call, keeps the key, token, login or OAuth client secret in a file only you can
+  read (the AI never sees it), summarises each answer, and always asks before anything but a read (GET).
 
 ### Answers as cards, in milliseconds
 
@@ -126,6 +133,56 @@ more exactly with it: say "install your browser extension" and Nimbus does it, o
 `chrome://extensions` → Developer mode → Load unpacked → the `extension` folder. It talks to Nimbus over
 `ws://127.0.0.1:8777` (change `"port"` in the config to move it).
 
+## Push-to-talk hotkey
+
+Hold a key to talk and let go to send, or press once to start and again to send. The default is Super+Space, held.
+Change the key, switch between Hold and Toggle, or turn it off in Settings (click the key field and press the new
+combination; Esc cancels). The choice is kept in `ptt.json` in Nimbus's config folder. While the key is down the
+always-listening wake word is paused, so it never hears you twice.
+
+- **Hyprland:** Nimbus loads the binds into the running Hyprland with `hyprctl keyword` when you change the setting
+  and again when it starts (once you have picked a key). To keep them across a Hyprland restart, put these in
+  `hyprland.conf` (Settings shows the lines for your key):
+
+  ```
+  bind  = SUPER, space, exec, qs ipc call nimbus pttDown
+  bindr = SUPER, space, exec, qs ipc call nimbus pttUp
+  bindr = SUPER, Super_L, exec, qs ipc call nimbus pttUp
+  ```
+  In Toggle mode only the `bind` line is needed. The second `bindr` makes letting go of Super first end the hold.
+- **Windows:** the bar installs a low-level keyboard hook, so the release is seen. The combo's main key is not passed
+  on to other programs (Win+Space no longer switches the input language while Nimbus owns it).
+- **macOS and other desktops:** the key is not available; Settings says so and the bar's mic button still works.
+
+### Hotkeys
+
+Open the bar's settings and pick **Hotkeys** to change the keys. Six actions: open the bar, push to talk, stop the
+task, repeat the last request, "what is this?" (looks at the screen) and quick note. Click a key, press the new
+combination (Esc cancels, Backspace turns it off). Nimbus refuses a combination that is used twice, that Windows or
+your apps already own (Win+L, Ctrl+C...), or that has no modifier, and warns when another Hyprland bind has it. Keys are
+kept in `hotkeys.json` in the config folder. On Hyprland they are written into one marked block of your Hyprland config
+(`python3 hotkeys.py apply` does the same from a terminal); on Windows they are registered live. On other desktops
+(and macOS) the page lists the `qs ipc call nimbus hotkey <action>` command to bind yourself.
+
+
+## Accessibility
+
+Say it or press it, on Windows and Linux:
+
+| | Voice or typed | Keyboard in the bar | Windows tray menu |
+|---|---|---|---|
+| Larger or smaller text (100 to 200 percent) | "larger text", "text size to 150 percent", "normal text size" | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Larger text, Smaller text |
+| High-contrast theme (pure black, white outlines, 7:1 or better) | "high contrast", "turn off high contrast" | `Ctrl+Shift+H` | Toggle high contrast |
+| Read the last answer aloud (the answer and the card showing now) | "read that", "repeat that" | `Ctrl+Shift+R` | Read the last answer aloud |
+| Read every answer aloud | "read aloud on" / "off" | `Ctrl+Shift+A` | Read answers aloud |
+| Slower or faster voice (50 to 150 percent) | "speak slower", "speak faster", "speech speed to 70 percent" | | |
+| Stop talking | "stop reading" | `Esc` or `Ctrl+Shift+S` | Stop reading |
+
+Tab moves through the orb, the cards and their buttons with a visible focus ring; Enter and Space press, Esc dismisses.
+Cards, prompts and buttons carry accessible names, so screen readers (Narrator, NVDA, Orca) announce what is on screen.
+The voice is Windows SAPI, `espeak-ng` or `spd-say` on Linux, and `say` on macOS (the bar's text and contrast settings
+work there too). The settings live in `a11y.json` in the Nimbus config folder.
+
 ## Brains
 
 - **Claude** (Sonnet, Opus, Haiku) through Claude Code and your Claude plan: install Claude Code and log in once.
@@ -152,6 +209,28 @@ and 1.0 s at 784x896. If your model reads UI text fine at lower resolution, set 
 `"focus_mask": true` greys out everything but the focused window for requests that only read it
 ("summarise this page").
 
+## Offline mode
+
+When the internet drops, Nimbus notices within a few seconds (a quick TCP check, no data sent) and keeps working on
+the PC, on Windows and Linux alike:
+
+- **Instant commands keep working** (volume, windows, timers, screenshots, music players...).
+- **A local model takes over** for anything that needs the AI: Ollama, LM Studio or a server on your home network. It
+  uses the model you chose if that one is local, else `"offline_model"` from the config, else the first local one.
+- **Speech recognition is already on your PC.** Offline, Nimbus loads a speech model that is already downloaded
+  instead of trying to fetch one. Spoken requests are answered out loud with the system's own voice (Windows speech,
+  `espeak-ng` on Linux, `say` on macOS). Turn that off with `"offline_speak": false`.
+- **Things that need the net are kept** (weather, web pages, YouTube, messages, downloads, or any AI task with no local
+  model): they go in a small queue file in the Nimbus config folder (`offline-queue.json`, owner-only).
+- **A chip in the bar** shows `Offline · 2` (amber) while the net is down and `2 waiting` once it is back.
+
+Back online, nothing runs by itself. Say or type **"what's queued"** (or click the chip), **"run queued"** for the
+oldest waiting request, **"run queued 2"** for a numbered one, **"clear the queue"** to drop them. Requests that send a
+message only run when you name them, like `run queued 1`.
+
+**"Go offline"** forces offline mode (a metered link, privacy); **"go online"** returns to automatic. The config key is
+`"offline_mode": "auto" | "on" | "off"`.
+
 ## Connecting your AI plan
 
 Nimbus uses your existing subscription where the provider allows it, and an API key where it doesn't.
@@ -162,6 +241,7 @@ Nimbus uses your existing subscription where the provider allows it, and an API 
 | **MiniMax** (Coding Plan) | Either sign in to MiniMax Code (`mcode login --region global`; Nimbus finds `mcode` even off your PATH) and "MiniMax (your plan)" appears in the bar, or paste a Coding Plan key (starts with `sk-cp-`) into settings → Models → **API keys**, into `~/.config/nimbus/minimax-key`, or set `MINIMAX_API_KEY`. | The key route does not (it works from page and window text); the `mcode` route is sent the screenshot |
 | **ChatGPT** (Plus / Pro) | Install OpenAI's [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. Nimbus drives `codex exec` once per turn, so it uses your plan, and "ChatGPT (your plan)" with Codex's model list appears in the bar. Each turn starts the tool afresh, so it is slower than Claude. A plain OpenAI API key works too (next row). | Yes |
 | **API keys** (OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral, xAI, Together, MiniMax) | Open settings → Models → **API keys**, pick the provider and paste the key. Nimbus checks it with the provider, saves it in its config folder (readable by you only), and that provider's current chat models appear in the bar. Environment variables such as `OPENAI_API_KEY` work too. | If the model has vision |
+| **Any other provider** | Settings → Models → **Add any provider**: pick OpenAI-compatible, Anthropic-compatible or Gemini (native), enter the base URL, a key and, only if the server has no model list, the model names. Nimbus fetches the model list and saves the provider and key (key file readable by you only). **Test** on any provider checks the key and sends one tiny message. **Find local models** looks for Ollama (honours `OLLAMA_HOST`), LM Studio, llama.cpp and Jan on this PC; running ones show up in the bar by themselves. Works the same on Linux and Windows. | If the model has vision |
 | **Any other OpenAI-compatible server** (a local llama.cpp / Ollama / LM Studio, a gateway) | Settings → Models → **Connect a model server**, or add it under `"providers"` as shown above. | If the model has vision |
 
 To change the MiniMax model or turn on vision for a model that has it:
@@ -462,7 +542,8 @@ links, window listing and focusing.
 - Do not disturb turns off all notification banners (Windows has no public Focus switch), Night light opens its
   settings page, and Bluetooth connect opens the Bluetooth page with the device ready to click.
 - Voice runs on the GPU with an NVIDIA card and on the CPU otherwise (`NIMBUS_WHISPER` picks another model,
-  `NIMBUS_MIC` a microphone).
+  `NIMBUS_MIC` a microphone). Settings, Microphone opens a setup card: pick the input, watch the live level, measure room
+  noise, get a gain suggestion and try a test transcription. The choice is saved in `mic.json` in the Nimbus config folder.
 - Error output of each part is kept in `%LOCALAPPDATA%\nimbus\*-errors.log`; **Save debug report** in settings bundles it.
 - Voice speed: in always-on mode Nimbus transcribes what you said while you are still in the pause after it. If it reads
   like a finished sentence it stops waiting after 0.8 s (a one-shot command such as "pause" after 0.45 s) instead of the

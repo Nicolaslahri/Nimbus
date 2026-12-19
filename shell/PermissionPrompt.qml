@@ -14,10 +14,11 @@ Rectangle {
     visible: ui.expanded && (review || ui.askConsent)
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(prompt.tint, 0.09)) }
-        GradientStop { position: 1; color: "#171928" }
+        GradientStop { position: 0; color: prompt.ui.hc ? "#000000" : Qt.tint("#1b1d30", Qt.alpha(prompt.tint, 0.09)) }
+        GradientStop { position: 1; color: prompt.ui.hc ? "#000000" : "#171928" }
     }
-    border.color: Qt.alpha(tint, 0.38)
+    border.width: ui.hc ? 2 : 1
+    border.color: ui.hc ? tint : Qt.alpha(tint, 0.38)
     onVisibleChanged: if (visible) {
         now = Date.now()
         Qt.callLater(() => { if (visible) forceActiveFocus() })
@@ -49,6 +50,9 @@ Rectangle {
         if (allow && pending) ui.send(pending)
         else ui.input.forceActiveFocus()
     }
+    activeFocusOnTab: true
+    Accessible.role: Accessible.AlertMessage
+    Accessible.name: (review ? "Nimbus needs your approval. " : "Allow Nimbus to control your computer? ") + "Enter allows, Escape denies"
     Keys.onEscapePressed: decide(false)
     Keys.onReturnPressed: decide(true)
     Keys.onPressed: event => {
@@ -69,12 +73,12 @@ Rectangle {
                     anchors.centerIn: parent; color: prompt.tint
                     readonly property bool icons: prompt.ui.iconFont
                     font.family: icons ? "Material Symbols Rounded" : prompt.ui.sans
-                    font.pixelSize: 23
+                    font.pixelSize: Math.round(23 * prompt.ui.fs)
                     text: icons ? (prompt.review ? "shield" : "mouse") : "!"
                 }
             }
             Text {
-                Layout.fillWidth: true; font.family: prompt.ui.sans; font.pixelSize: 19; font.weight: Font.DemiBold
+                Layout.fillWidth: true; font.family: prompt.ui.sans; font.pixelSize: Math.round(19 * prompt.ui.fs); font.weight: Font.DemiBold
                 text: prompt.review ? "Allow this action?" : "Let Nimbus control your desktop?"
                 color: prompt.ui.ink
             }
@@ -86,7 +90,7 @@ Rectangle {
             Text {
                 id: description
                 width: parent.width - 12; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                font.family: prompt.ui.sans; font.pixelSize: 15; color: prompt.ui.ink; lineHeight: 1.22
+                font.family: prompt.ui.sans; font.pixelSize: Math.round(15 * prompt.ui.fs); color: prompt.ui.ink; lineHeight: 1.22
                 text: prompt.review ? prompt.ui.confirm.summary :
                     "In Drive mode, Nimbus can move the pointer, click, scroll and type in any app. It sends screenshots to " + prompt.ui.modelLabel() + ". Press Esc twice to stop."
             }
@@ -103,7 +107,7 @@ Rectangle {
             spacing: 10
             Text {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
-                font.family: prompt.ui.sans; font.pixelSize: 13; color: prompt.tint
+                font.family: prompt.ui.sans; font.pixelSize: Math.round(13 * prompt.ui.fs); color: prompt.tint
                 text: prompt.review ? "Auto-deny in " + Math.ceil(prompt.seconds) + "s"
                       : prompt.ui.askDeletes ? "Deletion confirmation is on" : "Deletion confirmation is off"
             }

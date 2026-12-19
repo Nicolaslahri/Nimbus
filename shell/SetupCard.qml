@@ -21,13 +21,14 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 36
-    visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings && ui.diagnose === null
+    visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings && ui.diagnose === null && !ui.showMic
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
-        GradientStop { position: 1; color: "#171928" }
+        GradientStop { position: 0; color: card.ui.hc ? "#000000" : Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
+        GradientStop { position: 1; color: card.ui.hc ? "#000000" : "#171928" }
     }
-    border.color: Qt.alpha(card.ui.cyan, 0.28)
+    border.width: ui.hc ? 2 : 1
+    border.color: ui.hc ? card.ui.ink : Qt.alpha(card.ui.cyan, 0.28)
     onVisibleChanged: if (visible) arrive.restart()
     NumberAnimation { id: arrive; target: card; property: "opacity"; from: 0; to: 1; duration: 160 }
 
@@ -48,17 +49,17 @@ Rectangle {
             Text {
                 anchors.centerIn: parent
                 font.family: card.icons ? "Material Symbols Rounded" : card.ui.sans
-                font.pixelSize: 20
+                font.pixelSize: Math.round(20 * card.ui.fs)
                 color: step.done ? card.ui.cyan : card.ui.ink
                 text: card.icons ? (step.done ? "check" : step.symbol) : (step.done ? "✓" : "•")
             }
         }
         ColumnLayout {
             Layout.fillWidth: true; spacing: 2
-            Text { text: step.title; font.family: card.ui.sans; font.pixelSize: 15; font.weight: Font.DemiBold; color: card.ui.ink }
+            Text { text: step.title; font.family: card.ui.sans; font.pixelSize: Math.round(15 * card.ui.fs); font.weight: Font.DemiBold; color: card.ui.ink }
             Text {
                 Layout.fillWidth: true; wrapMode: Text.Wrap; text: step.detail
-                font.family: card.ui.sans; font.pixelSize: 13; color: card.ui.dim
+                font.family: card.ui.sans; font.pixelSize: Math.round(13 * card.ui.fs); color: card.ui.dim
             }
         }
         RowLayout { id: actions; spacing: 8; visible: !step.done }
@@ -72,12 +73,12 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: card.allDone ? "You're all set" : "Finish setting up Nimbus"
-                font.family: card.ui.sans; font.pixelSize: 19; font.weight: Font.DemiBold; color: card.ui.ink
+                font.family: card.ui.sans; font.pixelSize: Math.round(19 * card.ui.fs); font.weight: Font.DemiBold; color: card.ui.ink
             }
             Text {
                 visible: !card.allDone
                 text: [card.aiOk, card.voiceOk, card.browserOk].filter(x => x).length + " of 3"
-                font.family: card.ui.sans; font.pixelSize: 13; color: card.ui.dim
+                font.family: card.ui.sans; font.pixelSize: Math.round(13 * card.ui.fs); color: card.ui.dim
             }
         }
         Step {
@@ -111,6 +112,16 @@ Rectangle {
             symbol: "mic"; title: "Voice"; done: card.voiceOk
             detail: card.voiceOk ? "Just say “Nimbus, …”" : "Getting the speech model ready. Typing works already."
         }
+        Text {
+            visible: card.voiceOk
+            Layout.leftMargin: 48
+            text: "Choose or test the microphone"
+            font.family: card.ui.sans; font.pixelSize: 13; color: micMa.containsMouse ? card.ui.ink : card.ui.cyan
+            MouseArea {
+                id: micMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: card.ui.showMic = true
+            }
+        }
         Step {
             symbol: "language"; title: "Web pages"; done: card.browserOk
             detail: card.browserOk ? "The browser extension is connected."
@@ -136,14 +147,21 @@ Rectangle {
             Layout.fillWidth: true; wrapMode: Text.Wrap
             visible: Qt.platform.os === "windows"
             text: "Tip: Ctrl+Space opens Nimbus from anywhere, Ctrl+Alt+Space talks. Drag the orb to move it."
-            font.family: card.ui.sans; font.pixelSize: 12; color: card.ui.dim
+            font.family: card.ui.sans; font.pixelSize: Math.round(12 * card.ui.fs); color: card.ui.dim
         }
         RowLayout {
             visible: !card.allDone
             Layout.fillWidth: true; spacing: 18
             Text {
                 text: "Test my setup"
-                font.family: card.ui.sans; font.pixelSize: 13; color: testMa.containsMouse ? card.ui.ink : card.ui.dim
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: "Test my setup"
+                Accessible.onPressAction: testMa.clicked(null)
+                Keys.onReturnPressed: testMa.clicked(null)
+                Keys.onSpacePressed: testMa.clicked(null)
+                Rectangle { visible: parent.activeFocus; anchors.fill: parent; anchors.margins: -4; radius: 6; color: "transparent"; border.width: 2; border.color: card.ui.ink }
+                font.family: card.ui.sans; font.pixelSize: Math.round(13 * card.ui.fs); color: testMa.containsMouse ? card.ui.ink : card.ui.dim
                 MouseArea {
                     id: testMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: { card.ui.diagnose = { running: true, checks: [], summary: { head: "Checking…" } }; card.ui.toClient({ cmd: "diagnose" }) }
@@ -152,7 +170,14 @@ Rectangle {
             Item { Layout.fillWidth: true }
             Text {
                 text: "Later"
-                font.family: card.ui.sans; font.pixelSize: 13; color: laterMa.containsMouse ? card.ui.ink : card.ui.dim
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: "Set up later"
+                Accessible.onPressAction: card.later = true
+                Keys.onReturnPressed: card.later = true
+                Keys.onSpacePressed: card.later = true
+                Rectangle { visible: parent.activeFocus; anchors.fill: parent; anchors.margins: -4; radius: 6; color: "transparent"; border.width: 2; border.color: card.ui.ink }
+                font.family: card.ui.sans; font.pixelSize: Math.round(13 * card.ui.fs); color: laterMa.containsMouse ? card.ui.ink : card.ui.dim
                 MouseArea {
                     id: laterMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: card.later = true

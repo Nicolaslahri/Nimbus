@@ -657,10 +657,38 @@
   ]
  },
  "be quiet": {
-  "command": false,
-  "fast_down": null,
-  "fast_up": null,
-  "quick": null
+  "command": true,
+  "fast_down": [
+   "Accessibility",
+   [
+    {
+     "args": {
+      "do": "a11y",
+      "op": "stop"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Accessibility",
+   [
+    {
+     "args": {
+      "do": "a11y",
+      "op": "stop"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Accessibility",
+   {
+    "do": "a11y",
+    "op": "stop"
+   }
+  ]
  },
  "bring up the terminal": {
   "command": true,
@@ -2443,9 +2471,40 @@
  },
  "make the text bigger": {
   "command": true,
-  "fast_down": null,
-  "fast_up": null,
-  "quick": null
+  "fast_down": [
+   "Accessibility",
+   [
+    {
+     "args": {
+      "dir": 1,
+      "do": "a11y",
+      "op": "text_step"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Accessibility",
+   [
+    {
+     "args": {
+      "dir": 1,
+      "do": "a11y",
+      "op": "text_step"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Accessibility",
+   {
+    "dir": 1,
+    "do": "a11y",
+    "op": "text_step"
+   }
+  ]
  },
  "make the video fullscreen": {
   "command": true,
@@ -4004,10 +4063,38 @@
   "quick": null
  },
  "repeat that": {
-  "command": false,
-  "fast_down": null,
-  "fast_up": null,
-  "quick": null
+  "command": true,
+  "fast_down": [
+   "Accessibility",
+   [
+    {
+     "args": {
+      "do": "a11y",
+      "op": "read"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Accessibility",
+   [
+    {
+     "args": {
+      "do": "a11y",
+      "op": "read"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Accessibility",
+   {
+    "do": "a11y",
+    "op": "read"
+   }
+  ]
  },
  "restart the computer": {
   "command": true,
@@ -4181,10 +4268,38 @@
   "quick": null
  },
  "say that again": {
-  "command": false,
-  "fast_down": null,
-  "fast_up": null,
-  "quick": null
+  "command": true,
+  "fast_down": [
+   "Accessibility",
+   [
+    {
+     "args": {
+      "do": "a11y",
+      "op": "read"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Accessibility",
+   [
+    {
+     "args": {
+      "do": "a11y",
+      "op": "read"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Accessibility",
+   {
+    "do": "a11y",
+    "op": "read"
+   }
+  ]
  },
  "screenshot of the window": {
   "command": false,
@@ -4808,9 +4923,37 @@
  },
  "stop talking": {
   "command": true,
-  "fast_down": null,
-  "fast_up": null,
-  "quick": null
+  "fast_down": [
+   "Accessibility",
+   [
+    {
+     "args": {
+      "do": "a11y",
+      "op": "stop"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Accessibility",
+   [
+    {
+     "args": {
+      "do": "a11y",
+      "op": "stop"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Accessibility",
+   {
+    "do": "a11y",
+    "op": "stop"
+   }
+  ]
  },
  "subscribe and hit the bell icon": {
   "command": false,

@@ -4,6 +4,13 @@ import QtQuick
 QtObject {
     id: ui
     property string sans: "Sans"
+    property real fs: 1.0
+    property bool hc: false
+    property bool offline: false
+    property int offlineQueued: 0
+    property string offlineHint: ""
+    property var usage: null
+    property bool showUsage: false
     readonly property color glassHi: "#1b1d30"
     readonly property color hairline: "#24ffffff"
     readonly property color cyan: "#83e4fa"

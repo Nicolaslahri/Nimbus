@@ -14,8 +14,8 @@ Button {
     property int iconSize: 18
     readonly property bool symbols: ui.iconFont   // asked once by the root: Qt.fontFamilies() lists every font
     hoverEnabled: true
-    implicitWidth: Math.max(32, contentItem.implicitWidth + 20)
-    implicitHeight: 32
+    implicitWidth: Math.max(Math.round(32 * ui.fs), contentItem.implicitWidth + 20)
+    implicitHeight: Math.round(32 * ui.fs)
     padding: 6
     // Reachable with Tab (not by mouse, so clicking never pulls focus out of the text field); Enter/Return press it
     // like Space does. Esc is left to the parent card or bar.
@@ -36,8 +36,8 @@ Button {
         color: control.primary ? (control.hovered ? Qt.lighter(control.accent, 1.1) : control.accent)
              : control.selected ? Qt.alpha(control.accent, control.hovered ? 0.22 : 0.13)
              : control.hovered ? "#19ffffff" : "transparent"
-        border.width: control.visualFocus ? 2 : 1
-        border.color: control.visualFocus ? control.ui.ink : "transparent"
+        border.width: control.visualFocus ? (control.ui.hc ? 3 : 2) : (control.ui.hc ? 1 : 0)
+        border.color: control.visualFocus ? control.ui.ink : control.ui.hc ? control.ui.dim : "transparent"
         Behavior on color { ColorAnimation { duration: 120 } }
         Behavior on border.color { ColorAnimation { duration: 120 } }
     }
@@ -54,7 +54,7 @@ Button {
                 visible: text !== ""
                 text: control.symbols ? control.symbol : control.fallback
                 font.family: control.symbols ? "Material Symbols Rounded" : control.ui.sans
-                font.pixelSize: control.iconSize
+                font.pixelSize: Math.round(control.iconSize * control.ui.fs)
                 color: row.ink
             }
             Text {
@@ -64,7 +64,7 @@ Button {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
                 font.family: control.ui.sans
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * control.ui.fs)
                 font.weight: Font.Medium
                 color: row.ink
             }

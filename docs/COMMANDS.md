@@ -69,6 +69,12 @@ of failing quietly; window commands on Linux need Hyprland.
 | "connect my headphones" | Bluetooth (`bluetooth`) |
 | "disconnect my headphones" | Bluetooth (`bluetooth`) |
 | "switch audio to headphones" | Audio output (`audio_out`) |
+| "what are my audio outputs" | Audio devices (`audio_list`) |
+| "show my bluetooth devices" | Audio devices (`audio_list`) |
+| "play spotify on my headphones" | Audio output (`audio_app`) |
+| "set headphones volume to 40" | Volume (`audio_vol`) |
+| "turn the speakers up" | Volume (`audio_vol`) |
+| "mute my headphones" | Volume (`audio_mute`) |
 | "mute the mic" | Microphone (`mic`) |
 | "unmute my microphone" | Microphone (`mic`) |
 | "do not disturb on" | Do not disturb (`dnd`) |

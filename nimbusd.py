@@ -69,6 +69,8 @@ import verify  # noqa: E402
 import media_jobs
 import discovery_cache  # noqa: E402
 import hinglish  # noqa: E402  (Hindi/Hinglish phrasings -> the English commands below)
+import offline  # noqa: E402  (no-internet mode: local model, queue, status)
+import model_providers  # noqa: E402  (custom / native-format providers, local server detection, test button)
 import quick  # noqa: E402
 import replies  # noqa: E402
 import hotpath  # noqa: E402  (keeps the instant-command path off slow external calls)
@@ -84,6 +86,10 @@ import screen_text  # noqa: E402
 import routines  # noqa: E402
 import takeover  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
+import ptt  # noqa: E402  (push-to-talk hotkey setting and its Hyprland/Windows adapters)
+import apiconnect  # noqa: E402  (any REST API the user adds; see apiconnect.py)
+import usage  # noqa: E402  (token and cost meter)
+import accessibility  # noqa: E402  (larger text, high contrast, read aloud)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -108,6 +114,7 @@ if WIN:
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
     LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
+CONFIG_DIR = os.path.dirname(CONFIG)  # also holds the custom providers and their key files
 DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30, "step_mode": False,
             "max_actions": 40, "max_repeats": 3}
 FLY = 0.22  # the pointer's flight in the bar before input lands
@@ -127,6 +134,7 @@ def load_config() -> dict:
 
 
 _exit = threading.local()   # how the current task's thread last ended (macros remember only ok runs)
+SAY_HOOK = None  # set by the daemon: called with every spoken reply (offline mode reads it out loud)
 
 
 def emit(ev: str, data) -> None:
@@ -134,6 +142,11 @@ def emit(ev: str, data) -> None:
         return
     if ev == "exit" and isinstance(data, dict):
         _exit.ok = bool(data.get("ok"))
+    if ev == "say" and SAY_HOOK:
+        try:
+            SAY_HOOK(str(data))
+        except Exception:  # noqa: BLE001
+            pass
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     reliability.touch()
     if ev == "exit":
@@ -146,6 +159,7 @@ def emit(ev: str, data) -> None:
         log_line(f"bar pipe closed while sending {ev}; exiting")
         _bar_gone()
     log_line(line)
+    accessibility.on_event(ev, data)  # remembers the answer for "read that"; reads it aloud when that is on
 
 
 def _bar_gone() -> None:
@@ -1747,6 +1761,7 @@ fastest way for files, system settings and anything with a command line (see "Th
 controls media players directly (YouTube in the browser, Spotify...) without clicking
 Drawing on the screen (an overlay over everything; it never touches the apps; v1 x,y,x2,y2,r,w,h in screenshot px still work):
 {DRAW}
+  {{"do":"api_call","api":"<name>","op":"<operation>","args":{{...}}}}   call a REST API the user connected (listed at the end, when there are any); args = parameters by name, "body" for a request body. Only an API the user connected, never to type or guess credentials. Anything but a GET asks the user first; the summarised result comes back next turn. {{"do":"api_find","api":"<name>","query":"words"}} lists matching operations
 Drawings stay until cleared or 30 s. Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. For "where is X?" when X is on screen: one turn, a box on it plus an arrow and a short label, no clicks and no navigating. Follow the user's wishes on size, colour, position and wording exactly.
 Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
 "destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
@@ -1820,6 +1835,16 @@ if WIN:
 # by Claude and by servers that reuse prompt prefixes) instead of in the first note of every task.
 if DESKTOP_NOTES:
     SYSTEM += "\nThis machine:\n" + "\n".join("- " + n for n in DESKTOP_NOTES).replace("{", "{{").replace("}", "}}") + "\n"
+
+def system_prompt(screen) -> str:
+    """The system prompt, with the user's connected APIs (if any) listed at the end."""
+    base = SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+    try:
+        extra = apiconnect.prompt_section()
+    except Exception:  # noqa: BLE001  (a broken api file must never stop a task)
+        extra = ""
+    return base + ("\n" + extra + "\n" if extra else "")
+
 
 _CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
 
@@ -1915,7 +1940,7 @@ class Brain:
 
     def __init__(self, model: str, screen: Screen | None, system: str | None = None) -> None:
         self.model = model
-        system = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+        system = system or system_prompt(screen)
         self.skey = claude_warm.system_key(system)
         self.born, self.asks, self.dirty, self.closed, self.needs_reset = time.time(), 0, False, False, False
         self.p = subprocess.Popen(
@@ -2013,6 +2038,7 @@ class Brain:
                         on_action(a)
                 continue
             if o.get("type") == "result":
+                usage.note("Claude", self.model, usage.from_claude_result(o), reported_cost=o.get("total_cost_usd"))
                 if o.get("is_error"):
                     raise RuntimeError(o.get("result") or "Claude error")
                 text = o.get("result") or ""
@@ -2060,14 +2086,14 @@ class ApiBrain:
                 pass
         elif prov.get("key_env"):
             self.key = os.environ.get(prov["key_env"], "")
-        sysmsg = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+        sysmsg = system or system_prompt(screen)
         if re.search(r"qwen", str(prov.get("model", "")), re.I):
             sysmsg += "\n/no_think"  # Qwen's own switch: answer straight away
         self.messages = [{"role": "system", "content": sysmsg}]
         # Reasoning models (Qwen 3, DeepSeek R1, gpt-oss...) think for many seconds before the first action unless
         # told not to; each server spells it differently. Servers that reject the fields get them dropped (see _ask).
         self.cache_prompt = True
-        self.no_think = {} if prov.get("think") else {
+        self.no_think = {} if prov.get("think") or prov.get("kind") in model_providers.NATIVE else {
             "chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none", "think": False}
         if (prov.get("url"), prov.get("model")) in _NO_VISION:
             prov["vision"] = False  # learned earlier: do not upload a screenshot the model cannot use
@@ -2076,6 +2102,8 @@ class ApiBrain:
         self.ready = threading.Event()
         self.ready.set()
         self.closed = False
+        self.want_usage = True  # ask for token counts in the stream; dropped if the server rejects the field
+        self.free = bool(prov.get("free")) or usage.is_local_url(str(prov.get("url", "")))
 
     def alive(self) -> bool:
         return not self.closed
@@ -2115,17 +2143,23 @@ class ApiBrain:
                         {"type": "text", "text": "(old screenshot removed)"}]
         self.messages.append({"role": "user", "content": self._content(content)})
         body = {"model": self.prov["model"], "messages": self.messages, "stream": True, "temperature": 0.2,
-                "max_tokens": self.prov.get("max_tokens", 1500), **self.no_think, **self.prov.get("extra", {})}
+                "max_tokens": self.prov.get("max_tokens", 1500), **self.no_think, **self.prov.get("extra", {}),
+                **({"stream_options": {"include_usage": True}} if self.want_usage else {})}
         url = self.prov["url"].rstrip("/") + "/chat/completions"
         if apihttp.is_local(urllib.parse.urlsplit(url).hostname or "") and self.cache_prompt:
             body["cache_prompt"] = True  # llama.cpp: reuse the KV cache of the unchanged prompt start
         headers = {**({"Authorization": f"Bearer {self.key}"} if self.key else {})}
-        stream, text, thinking = ActionStream(), "", False
+        native = model_providers.native_request(self.prov, self.key, body)  # Anthropic / Gemini formats
+        stream, text, thinking, used = ActionStream(), "", False, None
         # TURN_TIMEOUT limits each wait for the server; a server that keeps dripping tokens could still go on forever
         deadline = time.time() + float(self.prov.get("turn_max", TURN_MAX))
         try:
-            with apihttp.post(url, json.dumps(body).encode(), headers,
-                              read_timeout=self.prov.get("timeout", TURN_TIMEOUT)) as r:
+            turn_timeout = self.prov.get("timeout", TURN_TIMEOUT)
+            if native is not None:
+                conn = model_providers.open_stream(native, self.prov.get("kind", "openai"), turn_timeout)
+            else:
+                conn = apihttp.post(url, json.dumps(body).encode(), headers, read_timeout=turn_timeout)
+            with conn as r:
                 for raw in r:
                     if self.closed:
                         raise RuntimeError("stopped")
@@ -2138,8 +2172,14 @@ class ApiBrain:
                     if data == "[DONE]":
                         break
                     try:
-                        d = json.loads(data)["choices"][0].get("delta") or {}
-                    except (ValueError, KeyError, IndexError):
+                        chunk = json.loads(data)
+                    except ValueError:
+                        continue
+                    if isinstance(chunk, dict) and chunk.get("usage"):
+                        used = usage.from_openai_usage(chunk["usage"]) or used
+                    try:
+                        d = chunk["choices"][0].get("delta") or {}
+                    except (KeyError, IndexError, TypeError, AttributeError):
                         continue
                     piece = d.get("content") or ""
                     text += piece
@@ -2165,6 +2205,10 @@ class ApiBrain:
                 time.sleep(0.8)
                 self.messages.pop()
                 return self._ask(content, on_action, True)
+            if code in (400, 422) and self.want_usage:  # the server does not know stream_options
+                self.want_usage = False
+                self.messages.pop()
+                return self._ask(content, on_action)
             if code in (400, 422) and self.cache_prompt and "cache_prompt" in str(getattr(e, "body", "")):
                 self.cache_prompt = False  # a local server that does not know the llama.cpp field
                 self.messages.pop()
@@ -2182,6 +2226,9 @@ class ApiBrain:
                 return self._ask(content, on_action)
             raise RuntimeError(f"{self.prov.get('name', self.model)}: {e}") from None
         self.messages.append({"role": "assistant", "content": text})
+        if used is None:  # the server sent no counts: a rough guess (4 characters a token), better than nothing
+            used = {"tin": usage.rough_tokens(body["messages"]), "tout": len(text) // 4, "cache_read": 0, "cache_write": 0}
+        usage.note(self.prov.get("name", self.model), self.prov.get("model", self.model), used, free=self.free)
         return replyparse.parse_reply(text)
 
 
@@ -2627,7 +2674,7 @@ class CliBrain:
         self.tool, self.model = tool, f"cli:{tool}" + (f"#{self.choice}" if self.choice else "")
         self.exe = find_cli(tool) or tool
         self.pre = ["cmd.exe", "/c"] if WIN and self.exe.lower().endswith((".cmd", ".bat")) else []
-        self.system = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+        self.system = system or system_prompt(screen)
         self.history: list[tuple[str, str]] = []  # (user text, assistant reply) per earlier turn
         self.ready = threading.Event()
         self.ready.set()
@@ -2786,7 +2833,7 @@ class CliBrain:
 # ---------------------------------------------------------------- local and home-server models
 # Ollama and LM Studio on this PC are found by themselves; other servers (a home server, OpenRouter, a vLLM box...)
 # are added once in settings ("connect" below) and kept in the config's "servers" list.
-LOCAL_SERVERS = [("Ollama", "http://127.0.0.1:11434/v1"), ("LM Studio", "http://127.0.0.1:1234/v1")]
+LOCAL_SERVERS = model_providers.local_servers()  # Ollama (honours OLLAMA_HOST), LM Studio, llama.cpp, Jan
 VISION = re.compile(r"vl\b|vl[-:]|vision|llava|gemma-?3|minicpm-?v|pixtral|moondream|qwen2\.5-?vl|qwen3-?vl|"
                     r"internvl|mistral-small-3|llama-?4|gpt-4o|gpt-4\.1|gpt-5|claude|gemini|bonsai", re.I)
 _found: dict = {"t": 0.0, "list": []}
@@ -2858,6 +2905,38 @@ def connect(cfg: dict, text: str) -> dict:
         found_providers(cfg, fresh=True)
         return {"ok": True, "url": base, "models": len(models)}
     return {"ok": False, "error": f"No model server answered at {url}. {last}"}
+
+
+def handle_api_command(cmd: str, o: dict) -> None:
+    """Settings > APIs. Secrets arrive in the command and go straight to apiconnect's private file; the answer
+    carries only a message and the list (which says whether a secret is saved, never what it is)."""
+    name = str(o.get("name", "")).strip().lower()
+    try:
+        if cmd == "api_add":
+            r = apiconnect.add_api(str(o.get("source", "")), name, o.get("auth") if isinstance(o.get("auth"), dict) else None,
+                                   o.get("secret") if isinstance(o.get("secret"), dict) else None, str(o.get("base_url", "")))
+            if r.get("ok"):
+                name = r["name"]
+                r["message"] = f"Added {r['name']}: {r['ops']} operation{'s' if r['ops'] != 1 else ''}" + \
+                               (". Add its credentials, then Test." if r.get("needs_secret") else "") + \
+                               (" " + r["warning"] if r.get("warning") else "")
+            else:
+                r["message"] = r.get("error", "Could not add it")
+        elif cmd == "api_secret":
+            r = apiconnect.set_secret(name, o.get("auth") if isinstance(o.get("auth"), dict) else None,
+                                      o.get("secret") if isinstance(o.get("secret"), dict) else {})
+            r["message"] = "Saved." if r.get("ok") else r.get("error", "")
+        elif cmd == "api_test":
+            r = apiconnect.test_api(name)
+        elif cmd == "api_remove":
+            r = apiconnect.remove_api(name)
+            r["message"] = f"Removed {name}." if r.get("ok") else r.get("error", "")
+        else:
+            r = {"ok": True, "message": ""}
+    except Exception as e:  # noqa: BLE001
+        r = {"ok": False, "message": f"That did not work ({redact(str(e))[:100]})"}
+    emit("api", {"ok": bool(r.get("ok")), "message": r.get("message", ""), "name": name})
+    emit("apis", apiconnect.list_apis())
 
 
 def save_config_value(key: str, value) -> None:
@@ -3042,7 +3121,37 @@ def api_keys(cfg: dict) -> list:
         k = preset_key(pid, cfg)
         out.append({"id": pid, "name": pre["name"], "has": bool(k), "hint": ("…" + k[-4:]) if len(k) > 12 else "",
                     "help": pre.get("help", ""), "env": bool(os.environ.get(pre["key_env"]))})
-    return out
+    return out + model_providers.key_rows(CONFIG_DIR)
+
+
+def provider_command(cmd: str, o: dict, cfg: dict) -> dict:
+    """Settings: add a custom provider, test any provider, or look for local servers. Always returns a result dict."""
+    mp = model_providers
+    if cmd == "provider_detect":
+        found = mp.detect_local()
+        found_providers(cfg, fresh=True)
+        return {"ok": True, "action": "detect", "local": found}
+    if cmd == "provider_add":
+        r = mp.add_provider(CONFIG_DIR, str(o.get("name", "")), str(o.get("kind", "openai")), str(o.get("url", "")),
+                            str(o.get("key", "")), str(o.get("models", "")))
+        return {**r, "action": "add"}
+    pid = str(o.get("provider", ""))  # provider_test: a custom provider, a built-in preset, or a detected server's URL
+    sp = mp.custom_spec(CONFIG_DIR, pid)
+    if sp is None and pid in PRESETS:
+        pre = {**PRESETS[pid], **(cfg.get("presets", {}).get(pid) or {})}
+        key = preset_key(pid, cfg)
+        if not key:
+            return {"ok": False, "action": "test", "provider": pid, "error": f"No {pre['name']} key saved yet"}
+        sp = mp.spec("openai", pre["url"], key, pre.get("model", ""), name=pre["name"], models=pre.get("models"),
+                     **({"list": pre["list"]} if pre.get("list") else {}))
+    elif sp is None and o.get("url"):
+        sp = mp.spec("openai", str(o["url"]), str(o.get("key", "")), name=str(o.get("name", "")) or "the server")
+    if sp is None:
+        return {"ok": False, "action": "test", "provider": pid, "error": "Unknown provider"}
+    r = mp.test_provider(sp)
+    if r.get("ok") and mp.is_custom(CONFIG_DIR, pid):
+        _try(mp.refresh_models, CONFIG_DIR, pid)  # a good test is a good moment to pick up new models
+    return {**r, "action": "test", "provider": pid, "name": sp.get("name", pid)}
 
 
 def providers(cfg: dict) -> list:
@@ -3069,6 +3178,7 @@ def providers(cfg: dict) -> list:
         for m in (p.get("models") or got.get("models") or []):
             out.append({**base, "id": f"key:{pid}#{m}", "model": m, "name": f"{m} · {p['name']}",
                         "vision": p.get("vision", True)})
+    out += model_providers.custom_entries(CONFIG_DIR)  # providers the user added by URL (any OpenAI / Anthropic / Gemini API)
     return out + found_providers(cfg)
 
 
@@ -3258,7 +3368,7 @@ ICONS = {"click": "ads_click", "ui_click": "ads_click", "ui_type": "keyboard", "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "files": "folder_open", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
+         "note": "edit_note", "api_call": "api", "api_find": "manage_search", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "files": "folder_open", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
          "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "screen_text": "document_scanner"}
 
@@ -3512,6 +3622,10 @@ class Task:
             return "Learned: " + str(a.get("fact", ""))[:70]
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
+        if do == "api_call":
+            return f"Call {a.get('api', 'API')}: {a.get('op', '')}"[:80]
+        if do == "api_find":
+            return f"Look up {a.get('api') or 'API'} operations"
         if do == "workspace":
             return f"Workspace {a.get('n') or a.get('rel')}"
         if do == "spotify":
@@ -3627,6 +3741,25 @@ class Task:
             return rp.note  # dry run: say what it would do
         if do in ("draw", "draw_edit", "draw_step", "clear_drawing"):   # drawing v2 (drawing/engine.py)
             return drawing_host.act(self, a)
+        if do == "api_call":
+            args = a.get("args") if isinstance(a.get("args"), dict) else {}
+            try:
+                plan = apiconnect.describe_call(str(a.get("api", "")), str(a.get("op", "")), args)
+            except apiconnect.ApiError as e:
+                return f"FAILED: {e}"
+            if plan["write"]:  # sending, changing or deleting anything on someone's service always asks, whatever the settings
+                if self.dry:
+                    return "would ask you first, then " + plan["details"][0]
+                if not self.confirm(plan["summary"] + "\n" + "\n".join(plan["details"][:6])):
+                    raise PermissionError("you said no")
+            elif self.dry:
+                return "would " + plan["details"][0]
+            try:
+                return "ok: " + apiconnect.call(str(a.get("api", "")), str(a.get("op", "")), args)
+            except apiconnect.ApiError as e:
+                return f"FAILED: {e}"
+        if do == "api_find":
+            return apiconnect.find_ops(str(a.get("api", "")).lower(), str(a.get("query", "")))
         if self.dry and do not in ("wait",):
             if do == "run":
                 v = guard.check_run(str(a.get("cmd", "")), mode=str(self.d.cfg.get("run_confirm", "risky")))
@@ -4725,6 +4858,11 @@ class Task:
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
+        asked = self.text
+        if self.d.offline_gate(self, fp):  # no internet: queued, or an offline-mode command
+            return
+        if self.text != asked:  # a queued request is being run now: look for its instant version too
+            fp = fast_path(self.text, self.d.bridge, False, "", ctx=screen_ctx(self.d.bridge))
         if fp:
             self.spec = None  # the screen is about to change under it
         if route:
@@ -5402,9 +5540,110 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.net = offline.Offline(os.path.join(os.path.dirname(CONFIG), "offline-queue.json"), self.cfg.get("offline_mode", "auto"))
+        self.meter = usage.tracker()
+        _u = self.cfg.get("usage")
+        self.meter.overrides = _u.get("prices") if isinstance(_u, dict) and isinstance(_u.get("prices"), dict) else {}
+        self._usage_at = 0.0
+
+        def usage_changed(summary):  # live numbers for the bar, at most one event a second
+            if time.time() - self._usage_at >= 1.0:
+                self._usage_at = time.time()
+                emit("usage", summary)
+        self.meter.on_change = usage_changed
+        self.meter.on_alert = lambda msg: (emit("usage_alert", msg), emit("say", msg))
         self.warm(self.model)
         if routing.enabled(self.cfg) and self.cfg.get("fast_model"):
             threading.Thread(target=self._warm_fast, args=(str(self.cfg["fast_model"]),), daemon=True).start()
+
+    # ------------------------------------------------------------ offline mode (see offline.py)
+    def local_providers(self) -> list:
+        """Models that answer without the internet: configured providers on this PC or LAN, and found servers."""
+        return [p for p in list(self.cfg.get("providers", [])) + found_providers(self.cfg)
+                if offline.is_private_host(offline.host_of(p.get("url", "")))]
+
+    def offline_model(self, model: str) -> str:
+        """The model to use for this request: the chosen one, or a local one while there is no internet."""
+        if not self.net.offline:
+            return model
+        provs = self.local_providers()
+        if offline.is_local_model(model, provs):
+            self.net.model_label = next((p.get("name") or p["id"] for p in provs if p["id"] == model), model)
+            return model
+        pick = offline.pick_local_model(provs, preferred=str(self.cfg.get("offline_model", "")))
+        self.net.model_label = (pick.get("name") or pick["id"]) if pick else ""
+        return pick["id"] if pick else model
+
+    def net_changed(self, _offline: bool = False) -> None:
+        if self.net.offline:
+            self.offline_model(self.model)  # fills in the label the bar shows
+        emit("offline", self.net.snapshot())
+        if self.net.offline:
+            emit("status", "No internet: working on this PC")
+        elif len(self.net.queue):
+            n = len(self.net.queue)
+            emit("say", f"Back online. {n} request{'s' if n != 1 else ''} waiting: say 'what's queued' to see them.")
+
+    def offline_gate(self, task: "Task", fp) -> bool:
+        """Called at the start of every task. True when the request was handled here (an offline-mode command, or
+        kept for later because it needs the internet / a model that is not reachable)."""
+        text, q = task.text, self.net.queue
+        mode = offline.parse_mode_command(text)
+        if mode:
+            self.net.net.set_mode(mode)
+            save_config_value("offline_mode", mode)
+            self.net_changed()
+            emit("say", {"on": "Offline mode on: I will work on this PC only.",
+                         "auto": "Offline mode is automatic again: I switch when the internet goes."}[mode])
+            emit("exit", {"ok": True, "ms": 0})
+            return True
+        cmd = offline.parse_queue_command(text)
+        if cmd:
+            verb, n = cmd
+            if verb == "list":
+                lines = offline.describe_queue(q)
+                emit("card", {"type": "info", "icon": "cloud_off", "title": "Waiting for the internet",
+                              "text": "\n".join(lines) if lines else "Nothing is waiting."})
+                emit("say", f"{len(lines)} waiting" if lines else "Nothing is waiting")
+                emit("exit", {"ok": True, "ms": 0})
+                return True
+            if verb == "clear":
+                emit("say", f"Dropped {q.clear()} queued request(s)")
+                emit("card", {"type": "info", "icon": "cloud_off", "title": "Queue cleared", "text": "Nothing is waiting."})
+                self.net_changed()
+                emit("exit", {"ok": True, "ms": 0})
+                return True
+            if self.net.offline:
+                emit("say", "Still offline: I will run them as soon as the internet is back.")
+                emit("exit", {"ok": True, "ms": 0})
+                return True
+            item = q.take(n)
+            if not item:
+                held = [i for _, i in q.numbered() if i.get("kind") == "message"]
+                emit("say", "Nothing to run" if not held else "Only messages are waiting: say 'run queued 1' to send one")
+                emit("exit", {"ok": True, "ms": 0})
+                return True
+            task.text = item["text"]  # runs now, as if just asked (it asks before sending or deleting as usual)
+            emit("say", f"Running: {item['text']}" + (f" ({len(q)} more waiting)" if len(q) else ""))
+            self.net_changed()
+            return False
+        if not self.net.offline:
+            return False
+        kind = offline.classify(text)
+        why = ""
+        if kind:
+            why = "needs the internet"
+        elif not fp and not offline.is_local_model(self.offline_model(task.d.model), self.local_providers()):
+            kind, why = "ai", "needs an AI model and none is reachable offline"
+        if not kind:
+            return False
+        q.add(text, kind, why)
+        emit("card", {"type": "info", "icon": "cloud_off", "title": "Kept for when you are online",
+                      "text": f"{text}\n({why})"})
+        emit("say", "No internet. I kept that for later.")
+        emit("offline", self.net.snapshot())
+        emit("exit", {"ok": True, "ms": 0})
+        return True
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -5487,8 +5726,7 @@ class Daemon:
             self.ensure_warm()
 
     def _skey(self) -> str:
-        return claude_warm.system_key(SYSTEM.format(os=os_name(), iw=self.screen.iw, ih=self.screen.ih,
-                                                    layout=self.screen.layout_desc()))
+        return claude_warm.system_key(system_prompt(self.screen))
 
     def take_answerer(self, model: str):
         """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
@@ -5655,6 +5893,7 @@ class Daemon:
             pass
         if model != self.model:
             self.model = model
+        model = self.offline_model(model)  # a local model while there is no internet
         t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
         t._running = True
         self.task = t
@@ -5663,6 +5902,7 @@ class Daemon:
         emit("step_mode", {"on": t.gate.step})
         if not t.dry:
             t.watch.start()
+        self.meter.set_task(f"t{int(time.time() * 1000)}")
 
         def go():
             t._thread = threading.get_ident()
@@ -5757,6 +5997,8 @@ class Daemon:
         else:
             yes, request, how = self.intent.check(text, windows, since)
         self.armed_until = 0.0
+        if yes:
+            self.net.heard_voice()  # offline: this request is answered out loud
         if how == "wake word" and not request:  # "Nimbus" alone: listen for what comes next
             self.armed_until = time.time() + 10
             how = "wake"
@@ -5836,6 +6078,40 @@ class Daemon:
             emit("models", {"models": now, "model": self.model})
             emit("setup", setup_state(self.cfg, self.bridge.up))
 
+    def _ptt(self, o: dict) -> None:
+        """Settings: read or change the push-to-talk hotkey; the bar learns the result from the "ptt" event."""
+        cur = ptt.load()
+        try:
+            if isinstance(o.get("set"), dict):
+                new = ptt.save({**cur, **o["set"]})
+                ptt.apply_settings(new, cur)
+                cur = new
+        except ValueError as e:
+            emit("ptt", dict(ptt.state(cur), error=str(e)))
+            return
+        except Exception:  # noqa: BLE001
+            log_error("ptt")
+        emit("ptt", ptt.state(cur))
+
+    def _hotkeys_cmd(self, o: dict) -> None:
+        """Hotkeys page: show, change one chord, or write the saved chords into the desktop's config."""
+        try:
+            import hotkeys
+            be, shell = hotkeys.make_backend(), os.path.join(os.path.dirname(os.path.abspath(__file__)), "shell")
+            if o.get("cmd") == "hotkeys_set":
+                st = hotkeys.set_binding(str(o.get("action", "")), o.get("chord"), be, force=o.get("force") is True,
+                                         shell_dir=shell)
+            else:
+                cur = hotkeys.load()
+                note = ""
+                if o.get("cmd") == "hotkeys_apply" and be.in_daemon and be.supported:
+                    note = be.apply(cur).get("note", "")
+                st = hotkeys.state(cur, be, shell_dir=shell, note=note)
+            emit("hotkeys", st)
+        except Exception as e:  # noqa: BLE001
+            log_error("hotkeys")
+            emit("hotkeys", {"error": "Hotkeys failed: " + str(e)[:120], "actions": [], "supported": False})
+
     def loop(self) -> None:
         threading.Thread(target=hotpath.warm_up, args=(fast_path, looks_like_command, _NoBridge()), daemon=True).start()
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
@@ -5855,15 +6131,22 @@ class Daemon:
         brief.start_scheduler(emit)  # the optional daily brief, at the time the user set
         quick.FOCUS.h.emit = emit
         quick.FOCUS.restore()  # a focus session that was running comes back into the island
+        global SAY_HOOK
+        SAY_HOOK = lambda text: self.net.maybe_speak(text, self.cfg.get("offline_speak", True) is not False)  # noqa: E731
+        self.net.net.start(self.net_changed)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         models0 = model_list(self.cfg)
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": models0,
-                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg),
+                               "apis": apiconnect.list_apis()})
+        _s = accessibility.load()
+        emit("a11y", {**_s, "palette": accessibility.palette(_s)})
         discovery_cache.release(then=lambda: self._rediscovered(models0))  # last run's tools and servers, now checked
         if lazyboot:
             lazyboot.warm_async()  # what start-up postponed, done now, so the first command does not wait for it
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
+        emit("offline", self.net.snapshot())
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
@@ -5880,6 +6163,8 @@ class Daemon:
                     emit("models", {"models": now, "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
         threading.Thread(target=models_watch, daemon=True).start()
+        if os.path.exists(ptt.config_path()):  # the user chose a key once: bring its Hyprland binds back after a restart
+            threading.Thread(target=lambda: ptt.apply_settings(ptt.load()), daemon=True).start()
         reliability.Watchdog(lambda: self.task, self.force_end, float(self.cfg.get("task_stall_s", 180)),
                              float(self.cfg.get("task_max_s", 1800)), log_error=log_error).start()
         if not reliability.supervise(self._read_commands, self.command_failed):
@@ -5898,6 +6183,8 @@ class Daemon:
                 continue
             cmd, t = o.get("cmd"), self.task
             self._cmd = cmd
+            if cmd == "esc":
+                accessibility.SPEAKER.stop()  # Esc also silences a reading
             if cmd == "run":
                 self.start(o)
             elif cmd == "stop" and t:
@@ -5939,6 +6226,8 @@ class Daemon:
                 img = base64.b64decode(self.screen.shot())
                 open(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), "wb").write(img)
                 emit("snap", {"rects": desktop.OWN_RECTS})
+            elif cmd == "ptt":
+                threading.Thread(target=self._ptt, args=(o,), daemon=True).start()
             elif cmd == "heard":
                 self.ensure_warm()  # speech is being picked up: have a Claude ready in case it is a task
                 threading.Thread(target=self.heard, args=(o,), daemon=True).start()
@@ -5982,10 +6271,22 @@ class Daemon:
                             emit("setup", setup_state(self.cfg, self.bridge.up))
                             return
                 threading.Thread(target=signin, daemon=True).start()
+            elif cmd in ("provider_add", "provider_test", "provider_detect"):  # settings: any model provider
+                def go_prov(o=o, cmd=cmd):
+                    r = provider_command(cmd, o, self.cfg)
+                    emit("provider", r)
+                    emit("keys", api_keys(self.cfg))
+                    emit("models", {"models": model_list(self.cfg), "model": self.model})
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+                threading.Thread(target=go_prov, daemon=True).start()
             elif cmd in ("apikey", "apikey_remove"):  # settings: add (checked first) or remove a provider's API key
                 def go_key(o=o, cmd=cmd):
                     pid = str(o.get("provider", ""))
-                    r = save_api_key(pid, str(o.get("key", "")), self.cfg) if cmd == "apikey" else remove_api_key(pid)
+                    if model_providers.is_custom(CONFIG_DIR, pid):
+                        r = (model_providers.set_key(CONFIG_DIR, pid, str(o.get("key", ""))) if cmd == "apikey"
+                             else model_providers.remove_provider(CONFIG_DIR, pid))
+                    else:
+                        r = save_api_key(pid, str(o.get("key", "")), self.cfg) if cmd == "apikey" else remove_api_key(pid)
                     emit("apikey", r)
                     emit("keys", api_keys(self.cfg))
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
@@ -5995,6 +6296,8 @@ class Daemon:
                 drawing_host.cmd(self, o)   # the overlay reports a click, step, expiry or finished pen stroke
             elif cmd == "keys":
                 emit("keys", api_keys(self.cfg))
+            elif cmd in ("apis", "api_add", "api_test", "api_remove", "api_secret"):  # settings: connected REST APIs
+                threading.Thread(target=handle_api_command, args=(cmd, o), daemon=True).start()
             elif cmd == "connect":  # settings: a server address (and key) to add
                 def go(o=o):
                     r = connect(self.cfg, str(o.get("text", "")))
@@ -6002,9 +6305,33 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go, daemon=True).start()
+            elif cmd == "usage":  # the usage page: current numbers
+                emit("usage", self.meter.summary())
+            elif cmd == "usage_budget":  # the usage page: set daily / monthly limits (USD, 0 = off)
+                def num(k):
+                    try:
+                        return float(o[k]) if k in o else None
+                    except (TypeError, ValueError):
+                        return None
+                self.meter.set_budget(num("daily"), num("monthly"))
+                emit("usage", self.meter.summary())
+            elif cmd == "a11y":  # the bar's keyboard shortcuts: {"cmd":"a11y","op":"text_step","dir":1}
+                try:
+                    r = accessibility.apply({k: v for k, v in o.items() if k != "cmd"}, emit)
+                    if r.get("card"):
+                        emit("card", r["card"])
+                    if r.get("say"):
+                        emit("say", r["say"])
+                except (RuntimeError, ValueError, KeyError) as e:
+                    emit("say", str(e))
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
-                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg),
+                               "apis": apiconnect.list_apis(),
+                               "usage": self.meter.summary()})
+                emit("offline", self.net.snapshot())
+            elif cmd in ("hotkeys", "hotkeys_set", "hotkeys_apply"):  # settings: the Hotkeys page (hotkeys.py)
+                threading.Thread(target=self._hotkeys_cmd, args=(o,), daemon=True).start()
             elif cmd == "quit":
                 break
         if self.task:

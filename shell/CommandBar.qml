@@ -11,7 +11,7 @@ Rectangle {
     readonly property bool driving: ui.mode === "drive"
     readonly property bool drafted: editor.text.trim() !== ""
     readonly property bool blocked: ui.askConsent || ui.confirm !== null
-    implicitHeight: 116
+    implicitHeight: 84 + Math.round(32 * ui.fs)
     radius: 25
     // Esc from anywhere inside the bar (a focused button, the field) means the same as the global Esc.
     Keys.onEscapePressed: ui.pressEsc()
@@ -24,9 +24,9 @@ Rectangle {
         NumberAnimation { target: bar; property: "scale"; from: 0.91; to: 1; duration: 320; easing.type: Easing.OutQuint }
         NumberAnimation { target: bar; property: "opacity"; from: 0; to: 1; duration: 150 }
     }
-    color: "#1d1f33"
-    border.width: 1
-    border.color: recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? "#77789f" : "#43455d"
+    color: ui.hc ? "#000000" : "#1d1f33"
+    border.width: ui.hc ? 2 : 1
+    border.color: ui.hc ? (recording ? ui.cyan : ui.ink) : recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? "#77789f" : "#43455d"
     Behavior on border.color { ColorAnimation { duration: 160 } }
 
     function openPage(page) {
@@ -42,14 +42,14 @@ Rectangle {
         Accessible.ignored: true
         color: bar.recording ? bar.ui.cyan : bar.ui.busy ? bar.ui.violet : "#6d6f98"
         Behavior on color { ColorAnimation { duration: 160 } }
-        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 24; color: "#24263c" }
+        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 24; color: bar.ui.hc ? "#000000" : "#24263c" }
     }
     SignalWave {
         id: wave
         ui: bar.ui
         anchors.right: parent.right; anchors.rightMargin: 65
         y: 2; height: 64; width: 152
-        opacity: bar.drafted || editor.inputMethodComposing ? 0 : 1
+        opacity: bar.drafted || editor.inputMethodComposing || ui.fs > 1.25 ? 0 : 1  // decoration: gives way to large text
         Behavior on opacity { NumberAnimation { duration: 180 } }
     }
     // The host draws its draggable avatar in the left inset.
@@ -64,7 +64,7 @@ Rectangle {
             background: null
             padding: 0
             font.family: bar.ui.sans
-            font.pixelSize: 18
+            font.pixelSize: Math.round(18 * bar.ui.fs)
             color: bar.ui.ink
             selectionColor: bar.ui.violet
             selectedTextColor: "#131527"
@@ -85,21 +85,21 @@ Rectangle {
             Text {
                 width: parent.width; elide: Text.ElideLeft; textFormat: Text.PlainText
                 text: bar.ui.partial || (bar.ui.transcribing ? "Transcribing…" : bar.recording ? "Listening…" : bar.ui.status)
-                font.family: bar.ui.sans; font.pixelSize: 17; color: bar.ui.ink
+                font.family: bar.ui.sans; font.pixelSize: Math.round(17 * bar.ui.fs); color: bar.ui.ink
                 Accessible.role: Accessible.StaticText
             }
             Text {
                 visible: bar.ui.partial !== ""
                 width: parent.width; elide: Text.ElideRight
                 text: bar.ui.status
-                font.family: bar.ui.sans; font.pixelSize: 13; color: bar.ui.dim
+                font.family: bar.ui.sans; font.pixelSize: Math.round(13 * bar.ui.fs); color: bar.ui.dim
             }
         }
     }
     NimbusButton {
         ui: bar.ui
         anchors.right: parent.right; anchors.rightMargin: 15
-        y: 13; width: 42; height: 42; iconSize: 23
+        width: Math.round(42 * Math.min(ui.fs, 1.4)); height: width; y: Math.round((68 - height) / 2); iconSize: 23
         id: submit
         objectName: "submit"
         primary: true
@@ -138,20 +138,29 @@ Rectangle {
             ui: bar.ui
             symbol: "auto_awesome"
             text: ui.modelLabel() + "  ▾"
-            Layout.maximumWidth: 208
+            Layout.maximumWidth: Math.round(208 * Math.min(ui.fs, 1.5))
             hint: "Choose a model"
             selected: ui.showSettings && ui.page === 1
             enabled: !bar.working
             onClicked: bar.openPage(1)
         }
+        OfflineBadge { ui: bar.ui; enabled: !bar.working }
         Item { Layout.fillWidth: true }
         NimbusButton {
             ui: bar.ui
             visible: !bar.working
             clip: true && !bar.drafted
-            symbol: "bolt"; text: "Quick actions"
+            symbol: "bolt"; text: ui.fs > 1.4 ? "" : "Quick actions"; hint: "Quick actions"
             selected: ui.showSettings && ui.page === 2
             onClicked: bar.openPage(2)
+        }
+        NimbusButton {
+            ui: bar.ui
+            visible: !bar.working && !!bar.ui.usage && bar.ui.usage.today.tokens > 0
+            symbol: "monitoring"; fallback: "▥"; text: bar.ui.usage ? bar.ui.usage.label : ""
+            hint: "Token usage today"
+            selected: ui.showUsage
+            onClicked: ui.showUsage = !ui.showUsage
         }
         NimbusButton {
             ui: bar.ui

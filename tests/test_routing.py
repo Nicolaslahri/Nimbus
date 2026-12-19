@@ -211,6 +211,7 @@ class Hooks(unittest.TestCase):
         self.d = mock.Mock()
         self.d.cfg = {"max_turns": 30, "fast_model": "small"}
         self.d.overlay_until, self.d.last_app, self.d.last_task_end, self.d.pending = 0.0, "", 0.0, None
+        self.d.offline_gate = mock.Mock(return_value=False)  # online: the offline gate lets the request through
         self.d.screen = mock.Mock()
         self.d.screen.shot_ex = mock.Mock(return_value=("IMG", {}))
 

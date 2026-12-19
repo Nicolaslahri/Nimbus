@@ -201,6 +201,7 @@ def make_daemon():
     d.model = "m"
     d.last_task_end, d.overlay_until, d.overlay, d.last_app, d.last_window = 0.0, 0.0, [], "", ""
     d.jobs = mock.Mock(approve_only=mock.Mock(return_value=False), waiting=mock.Mock(return_value=False))
+    d.net, d.meter = mock.Mock(offline=False), mock.Mock()  # online, and nobody counting tokens here
     return d
 
 

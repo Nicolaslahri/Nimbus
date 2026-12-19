@@ -19,10 +19,16 @@ Item {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
     property bool askDeletes: false
+    property var ptt: ({ enabled: true, key: "Super+Space", mode: "hold", supported: false })  // push-to-talk hotkey, from the daemon
     property var setup: null
     property bool setupHidden: false
     property var diagnose: null       // "Test my setup" result from nimbusd; null = card closed
+    property var usage: null
+    property bool showUsage: false
     property bool bridgeUp: false
+    property bool offline: false        // no internet: Nimbus works on this PC (local model, speech, voice)
+    property int offlineQueued: 0           // requests waiting for the internet
+    property string offlineHint: ""     // what the offline chip says on hover
     // [id, icon, name]; the daemon sends the full list when it starts
     property var models: [["claude-sonnet-5-5", "", "Sonnet 5.5"], ["claude-opus-5-5", "", "Opus 5.5"], ["claude-haiku-5-5", "", "Haiku 5.5"]]
     property bool expanded: false
@@ -58,6 +64,9 @@ Item {
     }
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
+    property var apis: []            // connected REST APIs for settings: [{name, base_url, auth, has_secret, ops, writes}]
+    property string apiMsg: ""
+    property string providerMsg: ""  // result of Add / Test / Find local models in settings
     property string connectMsg: ""
 
     property var jobs: ({})
@@ -65,6 +74,9 @@ Item {
     property bool busy: false
     property bool listening: false
     property bool voiceReady: false
+    property bool showMic: false        // the microphone setup card (MicCard.qml)
+    signal micMessage(var m)            // a {"mic": ...} line from voice/listen.py
+    function micSend(line) { toVoice(line) }
     property bool transcribing: false
     property bool hearing: false
     property real level: 0
@@ -95,14 +107,29 @@ Item {
 
     // ---- look (same palette as the Linux bar); ResultCard reads these through `ui`
     readonly property string sans: "Segoe UI"
-    readonly property color glass: "#f51b1d30"
-    readonly property color glassHi: "#1b1d30"
-    readonly property color hairline: "#24ffffff"
-    readonly property color cyan: "#83e4fa"
-    readonly property color violet: "#bdaaff"
-    readonly property color ink: "#f5f5ff"
-    readonly property color dim: "#b0b4ce"
-    readonly property color danger: "#ff899c"
+    readonly property color glass: hc ? "#ff000000" : "#f51b1d30"
+    readonly property color glassHi: hc ? "#000000" : "#1b1d30"
+    readonly property color hairline: hc ? "#ffffff" : "#24ffffff"
+    readonly property color cyan: hc ? "#00e5ff" : "#83e4fa"
+    readonly property color violet: hc ? "#d9c8ff" : "#bdaaff"
+    readonly property color ink: hc ? "#ffffff" : "#f5f5ff"
+    readonly property color dim: hc ? "#e6e6e6" : "#b0b4ce"
+    readonly property color danger: hc ? "#ff8a8a" : "#ff899c"
+    // ---- accessibility: the daemon owns the settings (a11y.py) and sends them in an "a11y" event
+    property real fs: 1.0            // text scale, 1.0 to 2.0
+    property bool hc: false          // high-contrast theme
+    function setA11y(d) {
+        root.fs = Math.max(1, Math.min(2, d.text_scale || 1))
+        root.hc = d.high_contrast === true
+    }
+    function a11y(op, dir) { toClient({ cmd: "a11y", op: op, dir: dir || 0 }) }
+    Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; onActivated: root.a11y("text_step", 1) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: root.a11y("text_step", -1) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: toClient({ cmd: "a11y", op: "text_set", value: 1.0 }) }
+    Shortcut { sequence: "Ctrl+Shift+H"; onActivated: toClient({ cmd: "a11y", op: "contrast", on: !root.hc }) }
+    Shortcut { sequence: "Ctrl+Shift+R"; onActivated: root.a11y("read") }
+    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: root.a11y("stop") }
+    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: root.a11y("autoread_toggle") }
 
     ListModel { id: steps }   // {cid, label, st: queued|running|ok|fail|skip, detail}
     // arc animation (shared with the Linux shell): the controller reads the same state names
@@ -120,6 +147,9 @@ Item {
         function onVoice(line) { root.onVoice(line) }
         function onToggled() { root.toggle() }
         function onTalkPressed() { root.talkDown() }
+        function onPttPressed() { root.pttDown() }
+        function onPttReleased() { root.pttUp() }
+        function onHotkeyAction(a) { root.hotkeyAction(a) }
         function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
     }
 
@@ -145,6 +175,26 @@ Item {
 
     function toClient(o) { bridge.send(JSON.stringify(o)) }
     function toVoice(s) { bridge.voiceSend(s) }
+
+
+    // ---- hotkeys page (hotkeys.py): the state the daemon sends, and what each action does
+    property var hotkeys: ({ actions: [], supported: false, note: "", error: "", canForce: false })
+    property string lastText: ""
+    function hotkeyAction(a) {
+        if (a === "toggle") root.toggle()
+        else if (a === "talk") { root.talkDown(); root.talkUp() }
+        else if (a === "stop") root.stop()
+        else if (a === "repeat") {
+            if (root.lastText === "") { root.expanded = true; root.status = "Nothing to repeat yet" }
+            else { root.expanded = true; root.send(root.lastText) }
+        }
+        else if (a === "askscreen") { root.expanded = true; root.send("What is this? Look at my screen and tell me what I am looking at.") }
+        else if (a === "note") {
+            root.expanded = true; root.showSettings = false
+            input.text = "note "
+            Qt.callLater(() => { input.forceActiveFocus(); input.cursorPosition = input.text.length })
+        }
+    }
 
     function toggle() {
         root.expanded = !root.expanded
@@ -183,6 +233,7 @@ Item {
         if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         steps.clear()
         root.card = null
+        root.lastText = t
         root.sayText = ""; root.errorText = ""; root.partial = t
         root.status = "Thinking…"
         root.busy = true
@@ -216,6 +267,8 @@ Item {
             root.status = d
         } else if (o.ev === "think") {
             root.status = "Working…"
+        } else if (o.ev === "a11y") {
+            root.setA11y(d)
         } else if (o.ev === "say") {
             root.sayText = d
         } else if (o.ev === "job") {
@@ -262,8 +315,23 @@ Item {
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "hotkeys") {
+            root.hotkeys = d || root.hotkeys
         } else if (o.ev === "keys") {
             root.keys = d || []
+        } else if (o.ev === "apis") {
+            root.apis = d || []
+        } else if (o.ev === "api") {
+            root.apiMsg = d.message || ""
+        } else if (o.ev === "provider") {
+            if (d.action === "detect")
+                root.providerMsg = d.local && d.local.length ? "On this PC: " + d.local.map(x => x.name + " (" + x.models.length + ")").join(", ")
+                                                              : "No local model server found. Start Ollama or LM Studio first."
+            else if (d.action === "test")
+                root.providerMsg = d.ok ? (d.name || "Provider") + " works: " + d.model + " answered in " + d.ms + " ms"
+                                        : (d.name || "Provider") + ": " + d.error
+            else
+                root.providerMsg = d.ok ? "Added " + d.name + ": " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
         } else if (o.ev === "apikey") {
             root.keyMsg = d.ok ? (d.removed ? "Removed." + (d.note || "") : "Saved: " + d.models + " " + d.name + " model" + (d.models === 1 ? "" : "s") + " now in the list")
                                : d.error
@@ -273,12 +341,21 @@ Item {
             root.setup = d
         } else if (o.ev === "diagnose") {
             root.diagnose = d; root.expanded = true; root.showSettings = false
+        } else if (o.ev === "offline") {
+            root.offline = d.offline === true; root.offlineQueued = d.queued || 0; root.offlineHint = d.hint || ""
+        } else if (o.ev === "usage") {
+            root.usage = d
         } else if (o.ev === "bridge") {
             if (d.connected !== undefined) root.bridgeUp = d.connected
+        } else if (o.ev === "ptt") {
+            root.ptt = d
         } else if (o.ev === "ready") {
+            toClient({ cmd: "ptt" })
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
             if (d && d.keys) root.keys = d.keys
+            if (d && d.apis) root.apis = d.apis
+            if (d && d.usage) root.usage = d.usage
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
@@ -383,6 +460,7 @@ Item {
             root.status = root.alwaysOn ? "Ready: just say “Nimbus, …”" : "Ready: Ctrl+Alt+Space to talk"
             heardClear.interval = 6000; heardClear.restart()
         }
+        if (o.mic !== undefined) { root.micMessage(o.mic); return }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
         if (o.heard !== undefined) { toClient({ cmd: "heard", text: o.heard }); return }
         if (o.status !== undefined) { root.status = o.status; return }
@@ -399,11 +477,30 @@ Item {
         }
     }
 
+    // Push-to-talk hotkey (a low-level keyboard hook in bar.py reports press and release).
+    function setPtt(change) { toClient({ cmd: "ptt", set: change }) }
+    property bool pttActive: false   // the hotkey started listening and has not been let go yet
+    function pttDown() {
+        if (!root.ptt.enabled) return
+        if (root.ptt.mode === "hold" && (root.pttActive || root.listening || root.transcribing)) return   // key repeat
+        const idle = !root.listening && !root.busy && root.voiceReady
+        if (idle) toVoice("ptt down")
+        root.talkDown()   // tap-style: the second press of toggle mode sends
+        root.pttActive = idle && root.status === "Listening…"
+    }
+    function pttUp() {
+        const wasActive = root.pttActive
+        root.pttActive = false
+        if (root.ptt.enabled && root.ptt.mode === "hold" && wasActive) {
+            toVoice("ptt up"); toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"
+        }
+    }
+
     // Tap to start, tap again to send.
     function talkDown() {
         root.expanded = true
         if (root.transcribing) return
-        if (root.listening) { toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"; return }
+        if (root.listening) { toVoice("ptt up"); toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"; return }
         if (root.busy) return
         if (!root.voiceReady) { root.status = "Loading speech model…"; return }
         root.errorText = ""; root.sayText = ""; root.partial = ""
@@ -482,6 +579,15 @@ Item {
         readonly property real voice: Math.min(1, root.level * 1.8)
         readonly property bool arcOn: arc.scene !== "ready" && arc.scene !== "paired" && arc.scene !== "dormant"
         width: size + 12; height: size + 12
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: root.expanded ? "Nimbus, press Enter to fold the bar" : "Nimbus, press Enter to open the bar"
+        Keys.onReturnPressed: root.toggle()
+        Keys.onSpacePressed: root.toggle()
+        Rectangle {
+            visible: co.activeFocus; anchors.centerIn: parent; width: parent.width + 6; height: width; radius: width / 2
+            color: "transparent"; border.width: root.hc ? 4 : 2; border.color: root.ink
+        }
         Rectangle {
             anchors.centerIn: parent
             width: co.size + 8 + 10 * co.voice; height: width; radius: width / 2
@@ -499,7 +605,7 @@ Item {
                 SequentialAnimation on v { loops: Animation.Infinite; running: co.visible && !root.calm
                     NumberAnimation { from: 0; to: 0.025; duration: 1800; easing.type: Easing.InOutSine }
                     NumberAnimation { from: 0.025; to: 0; duration: 1800; easing.type: Easing.InOutSine } } }
-            Rectangle { anchors.fill: parent; radius: width / 2; color: "#0b1020"
+            Rectangle { anchors.fill: parent; radius: width / 2; color: root.hc ? "#000000" : "#0b1020"
                 border.color: root.listening ? root.cyan : Qt.rgba(1, 1, 1, 0.18); border.width: 1 }
             // Clip once at high resolution, including on Qt's software renderer.
             Canvas {
@@ -523,6 +629,7 @@ Item {
             ArcView {
                 anchors.fill: parent
                 preset: "orb"; showFace: true
+                faceColor: root.hc ? "#000000" : "#0b1020"
                 visible: opacity > 0.01
                 opacity: co.arcOn ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
@@ -582,6 +689,8 @@ Item {
 
         SetupCard { ui: root }
         DiagnoseCard { ui: root }
+        MicCard { ui: root }
+        UsageCard { ui: root }
         ListView {
             id: jobStrip
             visible: root.expanded && root.showResults && count > 0

@@ -20,6 +20,8 @@ Item {
     readonly property bool ringed: activeFocus && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason)
     Accessible.role: Accessible.Pane
     Accessible.name: summary
+    Accessible.description: "Press Escape to dismiss"
+    Keys.onReturnPressed: if (kind === "shot" && d && d.path) card.action("open", d.path)  // Enter opens a screenshot card
     Keys.onEscapePressed: event => {
         if (!power && kind !== "job") action("dismiss", null)
         else event.accepted = false
@@ -49,7 +51,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet, reply: ui.violet
+        shot: "#91e7c0", answer: ui.violet, reply: ui.violet, audio: "#8fd3ff"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -81,8 +83,8 @@ Item {
     Rectangle {
         anchors.fill: parent; radius: 22
         // One flat surface with a faint wash of the card's colour: a gradient across it bands on dark panels.
-        color: Qt.tint(card.solid ? "#151724" : "#f6181a2b", Qt.alpha(card.tone, 0.07))
-        border.width: card.ringed ? 2 : 1
+        color: card.ui.hc ? "#000000" : Qt.tint(card.solid ? "#151724" : "#f6181a2b", Qt.alpha(card.tone, 0.07))
+        border.width: card.ringed || card.ui.hc ? 2 : 1
         border.color: card.ringed ? card.ui.ink : card.ui.hairline
     }
     // Keep power cancellation separate from an ordinary card dismissal.
@@ -93,7 +95,7 @@ Item {
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC, reply: replyC,
-                            job: jobC, ring: ringC, helper: helperC })[card.kind] || infoC
+                            job: jobC, ring: ringC, helper: helperC, audio: audioC })[card.kind] || infoC
     }
 
     Component {
@@ -110,12 +112,12 @@ Item {
     component Sym: Text {
         property real size: 22
         Accessible.ignored: true  // icon glyphs are decoration; the card's own name says what it is
-        font.family: "Material Symbols Rounded"; font.pixelSize: size; color: card.ui.ink
+        font.family: "Material Symbols Rounded"; font.pixelSize: Math.round(size * card.ui.fs); color: card.ui.ink
     }
     component Label: Text {
         property real size: 14
         property bool bold: false
-        font.family: card.ui.sans; font.pixelSize: size; font.weight: bold ? Font.DemiBold : Font.Normal
+        font.family: card.ui.sans; font.pixelSize: Math.round(size * card.ui.fs); font.weight: bold ? Font.DemiBold : Font.Normal
         textFormat: Text.PlainText
         color: card.ui.ink; elide: Text.ElideRight
     }
@@ -144,9 +146,10 @@ Item {
     component Medallion: Rectangle {
         required property string glyph
         implicitWidth: 68; implicitHeight: 68; radius: 22
-        color: Qt.alpha(card.tone, 0.12)
-        border.color: Qt.alpha(card.tone, 0.28)
-        Sym { anchors.centerIn: parent; text: parent.glyph; color: card.tone; size: 32 }
+        color: card.ui.hc ? "#000000" : Qt.alpha(card.tone, 0.12)   // high contrast: pure black, the border carries the shape
+        border.color: card.ui.hc ? card.ui.ink : Qt.alpha(card.tone, 0.28)
+        border.width: card.ui.hc ? 2 : 1
+        Sym { anchors.centerIn: parent; text: parent.glyph; color: card.ui.hc ? card.ui.ink : card.tone; size: 32 }
     }
     component Meter: Rectangle {
         id: meter
@@ -513,6 +516,76 @@ Item {
                         accent: modelData.danger ? card.ui.danger : card.tone
                         selected: !modelData.primary
                         onClicked: card.action(modelData.what, modelData.arg)
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: audioC
+        ColumnLayout {
+            id: audio
+            spacing: 10
+            readonly property var outs: card.d.outputs || []
+            readonly property var bt: card.d.bluetooth || []
+            function icon(kind) {
+                return kind === "bluetooth" ? "bluetooth_audio" : kind === "headphones" ? "headphones" : kind === "hdmi" ? "tv"
+                     : kind === "usb" ? "usb" : "speaker"
+            }
+            RowLayout {
+                Heading { icon: "volume_up"; caption: card.d.title || "Audio output" }
+                Label { text: audio.outs.length + (audio.outs.length === 1 ? " output" : " outputs"); color: card.ui.dim; size: 13 }
+            }
+            Label { text: "No audio outputs found"; color: card.ui.dim; visible: !audio.outs.length }
+            Repeater {
+                model: audio.outs
+                delegate: Rectangle {
+                    id: out
+                    required property var modelData
+                    Layout.fillWidth: true; implicitHeight: 58; radius: 14
+                    color: modelData.default ? Qt.alpha(card.tone, 0.12) : card.tile
+                    border.color: modelData.default ? Qt.alpha(card.tone, 0.35) : card.tileLine
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 6; spacing: 10
+                        Sym { text: audio.icon(out.modelData.kind); color: out.modelData.default ? card.tone : card.ui.dim; size: 22 }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 5
+                            Label { text: out.modelData.name; bold: out.modelData.default; Layout.fillWidth: true; size: 14 }
+                            Meter {
+                                visible: out.modelData.volume !== null && out.modelData.volume !== undefined
+                                value: out.modelData.muted ? 0 : (out.modelData.volume || 0) / 100
+                                tint: out.modelData.default ? card.tone : card.ui.dim
+                            }
+                        }
+                        Label {
+                            visible: out.modelData.volume !== null && out.modelData.volume !== undefined
+                            text: out.modelData.muted ? "muted" : out.modelData.volume + "%"
+                            color: card.ui.dim; size: 12; Layout.preferredWidth: 42; horizontalAlignment: Text.AlignRight
+                        }
+                        Action { symbol: "remove"; fallback: "−"; hint: "Quieter"; selected: false; visible: out.modelData.volume !== null && out.modelData.volume !== undefined
+                                 onClicked: card.action("audio_volume", { id: out.modelData.id, delta: -10 }) }
+                        Action { symbol: "add"; fallback: "+"; hint: "Louder"; selected: false; visible: out.modelData.volume !== null && out.modelData.volume !== undefined
+                                 onClicked: card.action("audio_volume", { id: out.modelData.id, delta: 10 }) }
+                        Action { symbol: out.modelData.default ? "check" : "play_arrow"; fallback: out.modelData.default ? "✓" : "▶"
+                                 hint: out.modelData.default ? "In use" : "Use this output"; selected: out.modelData.default
+                                 enabled: !out.modelData.default
+                                 onClicked: card.action("audio_default", { id: out.modelData.id }) }
+                    }
+                }
+            }
+            Label { text: "Bluetooth"; color: card.ui.dim; size: 12; bold: true; visible: audio.bt.length > 0 }
+            Flow {
+                Layout.fillWidth: true; spacing: 8; visible: audio.bt.length > 0
+                Repeater {
+                    model: audio.bt
+                    delegate: Action {
+                        id: btn
+                        required property var modelData
+                        symbol: "bluetooth"; fallback: "ᛒ"; text: modelData.name
+                        selected: modelData.connected === true; primary: false
+                        hint: modelData.connected ? "Disconnect" : "Connect"
+                        onClicked: card.action("audio_bt", { id: btn.modelData.id })
                     }
                 }
             }

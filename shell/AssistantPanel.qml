@@ -8,6 +8,9 @@ Rectangle {
     required property var ui
     required property var field
     property bool windows: false
+    property string capturing: ""        // the hotkey action waiting for a key press
+    property string forceAction: ""      // a chord another program has, offered with "Use anyway"
+    property string forceChord: ""
     signal quitRequested()
     readonly property bool available: ui.expanded && !ui.busy && !ui.askConsent && !ui.confirm && !ui.listening && !ui.transcribing
     enabled: available && ui.showSettings
@@ -26,9 +29,10 @@ Rectangle {
     implicitHeight: 78 + pages.implicitHeight
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: "#22243a" }
-        GradientStop { position: 1; color: "#171927" }
+        GradientStop { position: 0; color: panel.ui.hc ? "#000000" : "#22243a" }
+        GradientStop { position: 1; color: panel.ui.hc ? "#000000" : "#171927" }
     }
+    border.width: ui.hc ? 2 : 1
     border.color: ui.hairline
     function close() {
         ui.showSettings = false
@@ -37,7 +41,7 @@ Rectangle {
     Keys.onEscapePressed: close()
     component Action: NimbusButton { ui: panel.ui }
     component Caption: Text {
-        font.family: panel.ui.sans; font.pixelSize: 14; color: panel.ui.ink
+        font.family: panel.ui.sans; font.pixelSize: Math.round(14 * panel.ui.fs); color: panel.ui.ink
     }
     // ---- review pause settings (ui.reviewSettings comes from the daemon; every change goes back through the host)
     readonly property var review: ui.reviewSettings || ({})
@@ -67,7 +71,7 @@ Rectangle {
             id: labels
             anchors.left: parent.left; anchors.right: toggleButton.left; anchors.rightMargin: pref.reserve; spacing: 2
             Caption { text: pref.label; font.weight: Font.Medium }
-            Caption { text: pref.description; font.pixelSize: 12; color: panel.ui.dim }
+            Caption { text: pref.description; font.pixelSize: Math.round(12 * panel.ui.fs); color: panel.ui.dim }
         }
         Action {
             id: toggleButton
@@ -94,10 +98,38 @@ Rectangle {
             }
         }
     }
+    // Qt key event -> "Ctrl+Alt+Space" (hotkeys.py reads the same spelling). "" for a bare modifier.
+    function chordOf(e) {
+        const names = {}
+        names[Qt.Key_Space] = "Space"; names[Qt.Key_Return] = "Enter"; names[Qt.Key_Enter] = "Enter"; names[Qt.Key_Tab] = "Tab"
+        names[Qt.Key_Left] = "Left"; names[Qt.Key_Right] = "Right"; names[Qt.Key_Up] = "Up"; names[Qt.Key_Down] = "Down"
+        names[Qt.Key_Home] = "Home"; names[Qt.Key_End] = "End"; names[Qt.Key_PageUp] = "PageUp"; names[Qt.Key_PageDown] = "PageDown"
+        names[Qt.Key_Insert] = "Insert"; names[Qt.Key_Delete] = "Delete"; names[Qt.Key_Print] = "Print"
+        let key = names[e.key] || ""
+        if (!key && e.key >= Qt.Key_F1 && e.key <= Qt.Key_F24) key = "F" + (e.key - Qt.Key_F1 + 1)
+        if (!key && e.key >= 0x21 && e.key <= 0x7e) key = String.fromCharCode(e.key)
+        if (!key) return ""
+        const m = e.modifiers
+        return ((m & Qt.ControlModifier) ? "Ctrl+" : "") + ((m & Qt.MetaModifier) ? "Super+" : "")
+             + ((m & Qt.AltModifier) ? "Alt+" : "") + ((m & Qt.ShiftModifier) ? "Shift+" : "") + key
+    }
+    function setHotkey(action, chord, force) {
+        capturing = ""; forceAction = ""
+        ui.toClient({ cmd: "hotkeys_set", action: action, chord: chord, force: force === true })
+    }
+    Connections {
+        target: panel.ui
+        function onHotkeysChanged() {
+            const h = panel.ui.hotkeys
+            panel.forceAction = ""
+            if (h.canForce && panel.pending.action) { panel.forceAction = panel.pending.action; panel.forceChord = panel.pending.chord }
+        }
+    }
+    property var pending: ({ action: "", chord: "" })
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions", "Review pause"]
+            model: ["Settings", "Models", "Quick actions", "Review pause", "Hotkeys", "APIs"]
             Action {
                 required property int index
                 required property string modelData
@@ -140,6 +172,83 @@ Rectangle {
                 description: "Listen for requests addressed to Nimbus"
                 active: panel.ui.alwaysOn
                 onToggle: panel.ui.setAlwaysOn(!active)
+            }
+            Preference {
+                label: "Microphone"
+                description: "Choose the input, check the level, test it"
+                active: panel.ui.showMic
+                onToggle: { panel.ui.showSettings = false; panel.ui.showMic = !active }
+            }
+            Preference {
+                visible: panel.ui.ptt.supported
+                label: "Push-to-talk hotkey"
+                description: panel.ui.ptt.mode === "hold" ? "Hold the key to talk, let go to send" : "Press once to talk, again to send"
+                active: panel.ui.ptt.enabled
+                onToggle: panel.ui.setPtt({enabled: !active})
+            }
+            RowLayout {
+                visible: panel.ui.ptt.supported && panel.ui.ptt.enabled
+                spacing: 10
+                FocusScope {
+                    id: pttKey
+                    property bool capturing: false
+                    Layout.fillWidth: true; implicitHeight: 38
+                    activeFocusOnTab: true
+                    onActiveFocusChanged: if (!activeFocus) capturing = false
+                    // Qt key event -> "Ctrl+Alt+K"; null while only modifiers are down. The daemon validates it.
+                    function combo(e) {
+                        const k = e.key
+                        if ([Qt.Key_Control, Qt.Key_Alt, Qt.Key_Shift, Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R, Qt.Key_AltGr].indexOf(k) >= 0) return null
+                        let name = ""
+                        if (k >= Qt.Key_A && k <= Qt.Key_Z) name = String.fromCharCode(k)
+                        else if (k >= Qt.Key_0 && k <= Qt.Key_9) name = String.fromCharCode(k)
+                        else if (k >= Qt.Key_F1 && k <= Qt.Key_F24) name = "F" + (k - Qt.Key_F1 + 1)
+                        else if (k === Qt.Key_Space) name = "Space"
+                        else if (k === Qt.Key_Return || k === Qt.Key_Enter) name = "Enter"
+                        else if (k === Qt.Key_Tab) name = "Tab"
+                        else if (k === Qt.Key_QuoteLeft) name = "grave"
+                        else if (k === Qt.Key_Minus) name = "minus"
+                        else if (k === Qt.Key_Equal) name = "equal"
+                        else return null
+                        const m = e.modifiers
+                        return [(m & Qt.ControlModifier) ? "Ctrl" : "", (m & Qt.AltModifier) ? "Alt" : "",
+                                (m & Qt.ShiftModifier) ? "Shift" : "", (m & Qt.MetaModifier) ? "Super" : "", name]
+                            .filter(x => x !== "").join("+")
+                    }
+                    Keys.onPressed: e => {
+                        if (!capturing) { if (e.key === Qt.Key_Return || e.key === Qt.Key_Space) { capturing = true; e.accepted = true } return }
+                        e.accepted = true
+                        if (e.key === Qt.Key_Escape) { capturing = false; return }
+                        const c = combo(e)
+                        if (c) { capturing = false; panel.ui.setPtt({key: c}) }
+                    }
+                    Rectangle {
+                        anchors.fill: parent; radius: 11; color: "#101220"
+                        border.color: pttKey.capturing || pttKey.activeFocus ? panel.ui.cyan : panel.ui.hairline
+                        Text {
+                            anchors.centerIn: parent
+                            text: pttKey.capturing ? "Press the new key combination…" : panel.ui.ptt.key
+                            color: pttKey.capturing ? panel.ui.dim : panel.ui.ink
+                            font.family: panel.ui.sans; font.pixelSize: 13
+                        }
+                        MouseArea { anchors.fill: parent; onClicked: { pttKey.forceActiveFocus(); pttKey.capturing = true } }
+                    }
+                }
+                Repeater {
+                    model: [["hold", "Hold"], ["toggle", "Toggle"]]
+                    Action {
+                        required property var modelData
+                        implicitWidth: 76; implicitHeight: 36
+                        text: modelData[1]; selected: panel.ui.ptt.mode === modelData[0]
+                        onClicked: panel.ui.setPtt({mode: modelData[0]})
+                    }
+                }
+            }
+            Caption {
+                visible: panel.ui.ptt.supported && panel.ui.ptt.enabled && text !== ""
+                text: panel.ui.ptt.error || (panel.ui.ptt.platform === "hyprland" ? "Also add to hyprland.conf to keep it after a restart:\n" + (panel.ui.ptt.hypr || []).join("\n") : "")
+                Layout.fillWidth: true; font.pixelSize: 11; color: panel.ui.ptt.error ? panel.ui.danger : panel.ui.dim
+                wrapMode: Text.Wrap; font.family: panel.ui.ptt.error ? panel.ui.sans : "monospace"
             }
             Preference {
                 label: "Ask before deleting"
@@ -221,7 +330,7 @@ Rectangle {
                     id: server
                     Layout.fillWidth: true; implicitHeight: 38
                     leftPadding: 12
-                    font.family: panel.ui.sans; font.pixelSize: 13
+                    font.family: panel.ui.sans; font.pixelSize: Math.round(13 * panel.ui.fs)
                     placeholderText: "Server address followed by an optional key"
                     placeholderTextColor: panel.ui.dim; color: panel.ui.ink
                     background: Rectangle { radius: 11; color: "#101220"; border.color: server.activeFocus ? panel.ui.cyan : panel.ui.hairline }
@@ -241,7 +350,7 @@ Rectangle {
             }
             Caption {
                 visible: text !== ""; text: panel.ui.connectMsg
-                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                Layout.fillWidth: true; font.pixelSize: Math.round(12 * panel.ui.fs); color: panel.ui.dim
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
@@ -255,17 +364,26 @@ Rectangle {
                     delegate: Rectangle {
                         required property var modelData
                         readonly property bool picked: provs.chosen === modelData.id
-                        implicitWidth: chip.implicitWidth + 22; implicitHeight: 28; radius: 14
+                        implicitWidth: chip.implicitWidth + 22; implicitHeight: Math.round(28 * panel.ui.fs); radius: 14
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: modelData.name + (modelData.has ? ", key saved" : ", no key")
+                        Accessible.checked: picked
+                        function toggle() { provs.chosen = picked ? "" : modelData.id; panel.ui.keyMsg = ""; if (!picked) keyField.forceActiveFocus() }
+                        Keys.onReturnPressed: toggle()
+                        Keys.onSpacePressed: toggle()
+                        Accessible.onPressAction: toggle()
                         color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : Qt.rgba(1, 1, 1, 0.06)
-                        border.color: picked ? panel.ui.cyan : (modelData.has ? Qt.alpha(panel.ui.cyan, 0.5) : "transparent")
+                        border.width: activeFocus ? 3 : 1
+                        border.color: activeFocus ? panel.ui.ink : picked ? panel.ui.cyan : (modelData.has ? Qt.alpha(panel.ui.cyan, 0.5) : "transparent")
                         Text {
                             id: chip; anchors.centerIn: parent
                             text: (modelData.has ? "✓ " : "") + modelData.name
-                            font.family: panel.ui.sans; font.pixelSize: 12; color: panel.ui.ink
+                            font.family: panel.ui.sans; font.pixelSize: Math.round(12 * panel.ui.fs); color: panel.ui.ink
                         }
                         MouseArea {
                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: { provs.chosen = picked ? "" : modelData.id; panel.ui.keyMsg = ""; if (!picked) keyField.forceActiveFocus() }
+                            onClicked: toggle()
                         }
                     }
                 }
@@ -279,7 +397,7 @@ Rectangle {
                     Layout.fillWidth: true; implicitHeight: 38
                     leftPadding: 12
                     echoMode: TextInput.Password
-                    font.family: panel.ui.sans; font.pixelSize: 13
+                    font.family: panel.ui.sans; font.pixelSize: Math.round(13 * panel.ui.fs)
                     placeholderText: modelPage.chosenKey && modelPage.chosenKey.has
                                      ? "Saved " + modelPage.chosenKey.hint + " · paste to replace"
                                      : "Paste your " + (modelPage.chosenKey ? modelPage.chosenKey.name : "") + " API key"
@@ -303,6 +421,11 @@ Rectangle {
                     text: "Remove"; implicitWidth: 86; implicitHeight: 36
                     onClicked: { panel.ui.keyMsg = "Removing…"; panel.ui.toClient({cmd: "apikey_remove", provider: provs.chosen}) }
                 }
+                Action {
+                    visible: modelPage.chosenKey !== null && modelPage.chosenKey.has
+                    text: "Test"; implicitWidth: 66; implicitHeight: 36
+                    onClicked: { panel.ui.providerMsg = "Testing " + modelPage.chosenKey.name + "…"; panel.ui.toClient({cmd: "provider_test", provider: provs.chosen}) }
+                }
             }
             Caption {
                 readonly property var k: modelPage.chosenKey
@@ -310,8 +433,79 @@ Rectangle {
                 text: panel.ui.keyMsg !== "" ? panel.ui.keyMsg
                       : (k && k.env ? "Set by the environment variable; Nimbus uses that one."
                       : (k && k.help ? "Get a key at " + k.help : ""))
-                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                Layout.fillWidth: true; font.pixelSize: Math.round(12 * panel.ui.fs); color: panel.ui.dim
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+            }
+            Caption {
+                visible: text !== ""; text: panel.ui.providerMsg
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight
+            }
+            RowLayout {
+                spacing: 10
+                Action {
+                    text: addForm.visible ? "Close" : "Add any provider"; implicitHeight: 34; implicitWidth: 150
+                    onClicked: addForm.visible = !addForm.visible
+                }
+                Action {
+                    text: "Find local models"; implicitHeight: 34; implicitWidth: 150
+                    onClicked: { panel.ui.providerMsg = "Looking for Ollama, LM Studio…"; panel.ui.toClient({cmd: "provider_detect"}) }
+                }
+            }
+            ColumnLayout {  // a provider by URL: OpenAI-compatible, Anthropic-compatible or Gemini
+                id: addForm
+                visible: false
+                Layout.fillWidth: true; spacing: 8
+                property string kind: "openai"
+                Row {
+                    spacing: 6
+                    Repeater {
+                        model: [["openai", "OpenAI-compatible"], ["anthropic", "Anthropic-compatible"], ["gemini", "Gemini"]]
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property bool picked: addForm.kind === modelData[0]
+                            implicitWidth: kindText.implicitWidth + 22; implicitHeight: 28; radius: 14
+                            color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : Qt.rgba(1, 1, 1, 0.06)
+                            border.color: picked ? panel.ui.cyan : "transparent"
+                            Text {
+                                id: kindText; anchors.centerIn: parent; text: parent.modelData[1]
+                                font.family: panel.ui.sans; font.pixelSize: 12; color: panel.ui.ink
+                            }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: addForm.kind = parent.modelData[0]
+                            }
+                        }
+                    }
+                }
+                Repeater {
+                    id: fields
+                    model: [["provName", "Name, like My gateway", false], ["provUrl", addForm.kind === "gemini" ? "Base URL (empty = Google's)" : "Base URL, like https://host/v1", false],
+                            ["provKey", "API key (empty for a local server)", true], ["provModels", "Model names, only if it has no model list", false]]
+                    delegate: TextField {
+                        required property var modelData
+                        Layout.fillWidth: true; implicitHeight: 38
+                        leftPadding: 12
+                        echoMode: modelData[2] ? TextInput.Password : TextInput.Normal
+                        font.family: panel.ui.sans; font.pixelSize: 13
+                        placeholderText: modelData[1]
+                        placeholderTextColor: panel.ui.dim; color: panel.ui.ink
+                        background: Rectangle { radius: 11; color: "#101220"; border.color: parent.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    }
+                }
+                Action {
+                    primary: true; text: "Check and add"; implicitWidth: 130; implicitHeight: 36
+                    onClicked: {
+                        var f = {provName: fields.itemAt(0), provUrl: fields.itemAt(1), provKey: fields.itemAt(2), provModels: fields.itemAt(3)}
+                        if (!f.provName.text.trim()) { f.provName.forceActiveFocus(); return }
+                        if (addForm.kind !== "gemini" && !f.provUrl.text.trim()) { f.provUrl.forceActiveFocus(); return }
+                        panel.ui.providerMsg = "Checking…"
+                        panel.ui.toClient({cmd: "provider_add", kind: addForm.kind, name: f.provName.text.trim(),
+                                           url: f.provUrl.text.trim() || "https://generativelanguage.googleapis.com/v1beta",
+                                           key: f.provKey.text.trim(), models: f.provModels.text.trim()})
+                        f.provKey.clear()
+                    }
+                }
             }
         }
         ColumnLayout {
@@ -407,6 +601,11 @@ Rectangle {
                 }
             }
         }
+        ApiPage {
+            visible: panel.ui.page === 5
+            Layout.fillWidth: true
+            ui: panel.ui
+        }
         GridLayout {
             visible: panel.ui.page === 2
             Layout.fillWidth: true; columns: 3; rowSpacing: 10; columnSpacing: 10
@@ -439,6 +638,82 @@ Rectangle {
                         panel.field.insert(panel.field.cursorPosition, modelData[2])
                         panel.close()
                     }
+                }
+            }
+        }
+        ColumnLayout {
+            visible: panel.ui.page === 4
+            Layout.fillWidth: true; spacing: 6
+            onVisibleChanged: if (visible) panel.ui.toClient({ cmd: "hotkeys" })
+            Repeater {
+                model: panel.ui.hotkeys.actions
+                RowLayout {
+                    id: hk
+                    required property var modelData
+                    readonly property bool capture: panel.capturing === modelData.id
+                    Layout.fillWidth: true; spacing: 8
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 1
+                        Caption { text: hk.modelData.label; font.weight: Font.Medium }
+                        Caption {
+                            Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 12
+                            text: hk.modelData.conflict !== "" ? hk.modelData.conflict
+                                : hk.modelData.command !== "" ? hk.modelData.command : hk.modelData.hint
+                            color: hk.modelData.level === "block" ? panel.ui.danger
+                                 : hk.modelData.level === "warn" ? "#ffca89" : panel.ui.dim
+                        }
+                    }
+                    Action {
+                        id: chordButton
+                        visible: panel.ui.hotkeys.supported
+                        implicitWidth: 168; implicitHeight: 34
+                        selected: true
+                        accent: hk.capture ? panel.ui.cyan : hk.modelData.level === "block" ? panel.ui.danger : panel.ui.violet
+                        text: hk.capture ? "Press the keys…" : hk.modelData.chord === "" ? "Off" : hk.modelData.chord
+                        hint: hk.capture ? "Esc cancels, Backspace turns it off" : "Change " + hk.modelData.label
+                        focus: hk.capture
+                        onClicked: { panel.capturing = hk.modelData.id; forceActiveFocus() }
+                        onActiveFocusChanged: if (!activeFocus && hk.capture) panel.capturing = ""
+                        Keys.onPressed: e => {
+                            if (!hk.capture) return
+                            e.accepted = true
+                            if (e.key === Qt.Key_Escape) { panel.capturing = ""; return }
+                            if (e.key === Qt.Key_Backspace && e.modifiers === Qt.NoModifier) { panel.setHotkey(hk.modelData.id, "", false); return }
+                            const c = panel.chordOf(e)
+                            if (c === "") return
+                            panel.pending = { action: hk.modelData.id, chord: c }
+                            panel.setHotkey(hk.modelData.id, c, false)
+                        }
+                    }
+                    Action {
+                        visible: panel.ui.hotkeys.supported
+                        symbol: "restart_alt"; fallback: "↺"
+                        enabled: hk.modelData.chord !== hk.modelData.default
+                        hint: "Back to " + hk.modelData.default
+                        onClicked: panel.setHotkey(hk.modelData.id, null, false)
+                    }
+                }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Caption {
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                    font.pixelSize: 12
+                    text: panel.ui.hotkeys.error !== "" ? panel.ui.hotkeys.error : panel.ui.hotkeys.note
+                    color: panel.ui.hotkeys.error !== "" ? panel.ui.danger : panel.ui.dim
+                }
+                Action {
+                    visible: panel.forceAction !== ""
+                    text: "Use anyway"
+                    accent: "#ffca89"; selected: true
+                    onClicked: panel.setHotkey(panel.forceAction, panel.forceChord, true)
+                }
+                Action {
+                    visible: panel.ui.hotkeys.backend === "hyprland"
+                    text: "Write to Hyprland"
+                    hint: "Save these keys into your Hyprland config (a backup is kept)"
+                    onClicked: panel.ui.toClient({ cmd: "hotkeys_apply" })
                 }
             }
         }

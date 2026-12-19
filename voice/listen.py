@@ -1,5 +1,6 @@
 # Push-to-talk daemon for the Nimbus bar (Quickshell). Keeps faster-whisper loaded on the GPU.
-# stdin commands, one per line: start | stop | cancel | auto on | auto off | quit
+# stdin commands, one per line: start | stop | cancel | auto on | auto off | ptt down | ptt up | mic <...> (setup card, see below) | quit
+#   (ptt down/up: the push-to-talk hotkey is held; the wake-word listener ignores the mic until a moment after up)
 # stdout JSON lines: {"ready":true} {"level":0..1} {"partial":"..."} {"final":"..."} {"error":"..."}
 #   always-on mode ("auto on"): the mic stays open, speech is cut into utterances by loudness, and each one is
 #   transcribed and sent as {"heard":"...","secs":1.8}; {"speaking":true|false} marks an utterance in progress.
@@ -9,6 +10,11 @@ import ctypes, glob, json, os, queue, subprocess, sys, threading, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get slower when BLAS spreads over all cores
 import numpy as np
 import endpoint  # voice/endpoint.py: end-of-speech detection (no model in it, so it is tested on its own)
+import micsetup  # voice/micsetup.py: the saved microphone, gain and noise floor
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import ptt  # noqa: E402  (pure Python: the hotkey Gate)
+gate = ptt.Gate()
+# (offline.py lives next to nimbusd.py: the path insert above is what lets `import offline` work)
 
 WIN = sys.platform == "win32"
 if WIN:  # the bar reads our output as UTF-8; the Windows default code page would break Hindi
@@ -70,11 +76,33 @@ def _cached(name: str) -> bool:
         return False
 
 
+def _hub() -> str:
+    return os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+
+
 def _load(name: str, device: str, compute: str):
     compute = os.environ.get("NIMBUS_WHISPER_COMPUTE") or compute  # e.g. int8_float16 for a card short on memory
-    if not _cached(name):  # the first start downloads it: say so, instead of looking deaf for minutes
-        say(status=f"Downloading the speech model ({name}, once)…")
-    return WhisperModel(name, device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0)
+    # Speech recognition always runs on this PC. With no internet a model that is not downloaded yet cannot be
+    # fetched, so the best one that is cached is used instead (see offline.choose_whisper); a cached model is
+    # loaded without any network check, which also makes it start quicker.
+    import offline
+    hub = _hub()
+    online = True if name in offline.cached_whisper_models(hub) else offline.tcp_probe(1.5)
+    use, note = offline.choose_whisper(name, hub, online)
+    if not use:
+        raise RuntimeError(note)
+    if note == "download":  # the first start downloads it: say so, instead of looking deaf for minutes
+        say(status=f"Downloading the speech model ({use}, once)…")
+    elif note:
+        say(status=note)
+    cached = use in offline.cached_whisper_models(hub)
+    kw = dict(device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0)
+    try:
+        return WhisperModel(use, local_files_only=cached, **kw)
+    except Exception:
+        if cached and online:  # a half-finished download left a folder behind: fetch the rest, as before
+            return WhisperModel(use, **kw)
+        raise
 
 
 try:
@@ -153,13 +181,16 @@ def warm_up():
 class SDProc:
     """The bits of a parec Popen the code below uses (stdout.read, terminate, wait), fed by sounddevice on Windows."""
 
-    def __init__(self, latency_ms):
+    def __init__(self, latency_ms, device=None):
         import sounddevice as sd
         self.q = queue.Queue()
         self.buf = bytearray()
         self.closed = False
         self.stdout = self
-        dev = os.environ.get("NIMBUS_MIC") or None  # a device index or name from sounddevice.query_devices()
+        dev = device or micsetup.configured_device() or None  # a device index or name from sounddevice.query_devices()
+        if dev and not dev.isdigit():  # a saved device name -> its index (the same mic is listed once per host API)
+            i = micsetup.sd_index(dev, list(sd.query_devices()), list(sd.query_hostapis()))
+            dev = str(i) if i is not None else None  # unplugged: fall back to the system default
         self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", device=int(dev) if dev and dev.isdigit() else dev,
                                         blocksize=RATE * latency_ms // 1000, callback=self._cb)
         self.stream.start()
@@ -230,14 +261,19 @@ class FileProc:
         pass
 
 
-def open_mic(latency_ms):
-    if os.environ.get("NIMBUS_MIC_FILE"):
+def open_mic(latency_ms, device=None, gain=None):
+    """The microphone to record from, scaled by the saved gain. One path for everything: an explicit device (setup card
+    tests), else the monitor's target (the pinned mic, or the followed system default), else the saved choice / default."""
+    if os.environ.get("NIMBUS_MIC_FILE"):  # test hook: a recording plays as if it were the mic
         return FileProc(os.environ["NIMBUS_MIC_FILE"])
-    if WIN:
-        return SDProc(latency_ms)
-    return subprocess.Popen(
-        ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", f"--latency-msec={latency_ms}"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    cfg = micsetup.load()
+    g = cfg["gain"] if gain is None else gain
+    dev = device or mic_mon.target or micsetup.configured_device() or None
+    if WIN or sys.platform == "darwin":
+        proc = SDProc(latency_ms, dev)
+    else:
+        proc = subprocess.Popen(micsetup.parec_cmd(dev, latency_ms), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return micsetup.GainProc(proc, g) if abs(g - 1.0) >= 0.01 else proc
 
 
 def samples():
@@ -331,6 +367,7 @@ def stop(final=True):
 
 # ---------------------------------------------------------------- always-on
 auto = {"on": False, "proc": None, "gen": 0}
+wiz = {"on": False, "gen": 0}  # the microphone setup card is measuring: always-on must not hear it as commands
 JUNK = {"", "you", "thank you.", "thanks for watching!", "thank you for watching.", "bye.", ".", "uh", "um", "hmm"}
 
 
@@ -372,11 +409,12 @@ def auto_loop(gen):
         return
     auto["proc"] = proc
     ep = endpoint.Endpointer()
+    ep.floor = max(0.004, micsetup.load()["floor"])  # running noise floor (rms); starts at what the setup card measured
     while auto["gen"] == gen:
         data = proc.stdout.read(frame * 2)
         if not data:
             break
-        if state["rec"] is not None:  # push-to-talk owns the mic for now
+        if state["rec"] is not None or wiz["on"] or gate.blocked():  # push-to-talk (hotkey or setup card) owns the mic for now
             ep.reset()
             continue
         for kind, val in ep.feed(data):
@@ -394,9 +432,14 @@ def auto_loop(gen):
                     continue
                 threading.Thread(target=hear, args=(val,), daemon=True).start()
     proc.terminate()
+    if auto["gen"] == gen:  # the stream ended by itself (device unplugged): the mic watcher reopens it
+        auto["proc"] = None
 
 
 def hear(info):
+    if gate.blocked():  # the hotkey went down while this was queued: it belongs to push-to-talk
+        vlog("dropped: push-to-talk held")
+        return
     t0 = time.time()
     secs, audio = info["secs"], info["audio"]
     t, via = None, "decode"
@@ -417,6 +460,7 @@ def set_auto(on):
     if on and not auto["on"]:
         auto["on"] = True
         auto["gen"] += 1
+        auto["last"] = time.time()
         threading.Thread(target=auto_loop, args=(auto["gen"],), daemon=True).start()
         say(auto=True)
     elif not on and auto["on"]:
@@ -428,6 +472,202 @@ def set_auto(on):
 
 
 warm_up()
+
+
+# ---------------------------------------------------------------- microphone setup card
+# stdin: mic list | mic use <id> | mic gain <x> | mic meter on|off | mic floor | mic speech | mic test
+# stdout: {"mic": {"kind": "devices"|"level"|"floor"|"speech"|"test"|"saved"|"error", ...}}
+def mic(**kw):
+    say(mic=kw)
+
+
+def mic_list():
+    cfg = micsetup.load()
+    mic_tick()  # refresh the one device list (hot-plug aware) the card and the bar both use
+    devs = [{"id": d["id"], "name": d["name"], "default": d["id"] == mic_mon.default} for d in mic_mon.devices]
+    sel = micsetup.configured_device() or mic_mon.default
+    mic(**micsetup.device_info(devs, sel, cfg))
+
+
+def mic_capture(secs, gen, live=True):
+    """Record `secs` from the chosen mic (no gain, so levels are honest), calling out the level as it goes."""
+    proc = open_mic(50, gain=1.0)
+    chunk = RATE // 20 * 2
+    pcm = bytearray()
+    try:
+        while len(pcm) < RATE * 2 * secs and wiz["gen"] == gen:
+            data = proc.stdout.read(chunk)
+            if not data:
+                break
+            pcm.extend(data)
+            if live:
+                lv = micsetup.frame_levels(data)
+                if lv:
+                    mic(kind="level", level=round(min(1.0, lv[-1] * 6), 3), db=micsetup.to_db(lv[-1]))
+    finally:
+        proc.terminate()
+        try:
+            proc.wait()
+        except Exception:  # noqa: BLE001
+            pass
+    return bytes(pcm)
+
+
+def mic_job(fn):
+    """Run a setup-card measurement on its own thread, with always-on kept from hearing it."""
+    wiz["gen"] += 1
+    gen = wiz["gen"]
+    wiz["on"] = True
+
+    def run():
+        try:
+            fn(gen)
+        except Exception as e:  # noqa: BLE001
+            mic(kind="error", error=f"microphone test failed: {e}")
+        finally:
+            if wiz["gen"] == gen:
+                wiz["on"] = False
+    threading.Thread(target=run, daemon=True).start()
+
+
+def mic_meter(on):
+    if not on:
+        wiz["gen"] += 1
+        wiz["on"] = False
+        mic(kind="level", level=0, db=-100.0)
+        return
+    mic_job(lambda gen: mic_capture(300, gen))
+
+
+def mic_floor():
+    def go(gen):
+        mic(kind="measuring", what="floor", secs=2)
+        rep = micsetup.floor_report(micsetup.frame_levels(mic_capture(2, gen)))
+        micsetup.update(floor=rep["floor"])
+        mic(kind="floor", **rep)
+    mic_job(go)
+
+
+def mic_speech():
+    def go(gen):
+        mic(kind="measuring", what="speech", secs=3)
+        floor = micsetup.load()["floor"]
+        rep = micsetup.speech_report(micsetup.frame_levels(mic_capture(3, gen)), floor)
+        gain, advice = micsetup.suggest_gain(rep, floor)
+        mic(kind="speech", gain=gain, advice=advice, **rep)
+    mic_job(go)
+
+
+def mic_test():
+    def go(gen):
+        mic(kind="measuring", what="test", secs=4)
+        pcm = micsetup.apply_gain(mic_capture(4, gen), micsetup.load()["gain"])
+        a = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+        with model_lock:
+            t = text_of(a, final=True) if a.size > RATE * 0.3 else ""
+        mic(kind="test", text=t)
+    mic_job(go)
+
+
+# ---------------------------------------------------------------- which microphone
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mic_routing  # noqa: E402
+
+def _unified_config():
+    """Follow or pin, read from the same saved setting as the setup card (NIMBUS_MIC still wins), so there is one choice."""
+    dev = micsetup.configured_device()
+    return {"mode": "pin", "device": dev} if dev else {"mode": "follow", "device": ""}
+
+
+mic_mon = mic_routing.MicMonitor(get_config=_unified_config)
+
+
+def say_mics():
+    say(mics=mic_mon.snapshot())
+
+
+mic_lock = threading.Lock()
+
+
+def mic_tick():
+    with mic_lock:
+        _mic_tick()
+
+
+def _mic_tick():
+    """Look at the device list; on a change tell the bar and, if the open stream is on the wrong device, reopen it."""
+    try:
+        events = mic_mon.poll()
+    except Exception as e:  # noqa: BLE001
+        vlog(f"mic poll failed: {e}")
+        return
+    for ev in events:
+        if ev["message"]:
+            vlog("mic: " + ev["message"])
+            say(mic_notice=ev["message"])
+            if ev["kind"] in ("lost", "none"):
+                mic_routing.notify("Nimbus microphone", ev["message"])
+    if events:
+        say_mics()
+    moved = any(ev["kind"] in ("changed", "available") for ev in events)
+    dead = auto["proc"] is None and time.time() - auto.get("last", 0) > 10  # not a retry storm if the open itself fails
+    if auto["on"] and mic_mon.target and (moved or dead):
+        auto["last"] = time.time()
+        auto["on"] = False  # restart the always-on stream on the new device
+        auto["gen"] += 1
+        if auto["proc"]:
+            auto["proc"].terminate()
+        set_auto(True)
+
+
+def mic_watch():
+    while True:
+        mic_tick()
+        time.sleep(5 if (WIN or sys.platform == "darwin") else 2)  # there each look starts a short-lived process
+
+
+def mic_command(arg):
+    """Setup card: mic list | use <id> | gain <x> | meter on|off | floor | speech | test
+    Routing: mic follow | mic pin [id]  (follow = system default; pin = that device; both save to the setup card's choice)"""
+    word, _, rest = arg.partition(" ")
+    if word == "list":
+        mic_list()
+        say_mics()
+    elif word in ("use", "pin"):
+        dev = rest.strip() or (mic_mon.target or "")
+        if not dev:
+            say(error="no microphone to pin")
+            return
+        micsetup.update(device=dev, floor=0.0)  # a different mic has a different noise floor
+        mic_tick()
+        mic_list()
+        say_mics()
+    elif word == "follow":
+        micsetup.update(device="", floor=0.0)
+        mic_tick()
+        mic_list()
+        say_mics()
+    elif word == "gain":
+        try:
+            micsetup.update(gain=float(rest))
+        except ValueError:
+            return
+        mic_list()
+    elif word == "meter":
+        mic_meter(rest.strip() == "on")
+    elif word == "floor":
+        mic_floor()
+    elif word == "speech":
+        mic_speech()
+    elif word == "test":
+        mic_test()
+    elif not word:
+        mic_tick()
+        say_mics()
+
+
+mic_tick()  # the first look: sets mic_mon.target before any stream opens
+threading.Thread(target=mic_watch, daemon=True).start()
 say(ready=True)
 for line in sys.stdin:
     cmd = line.strip()
@@ -435,12 +675,19 @@ for line in sys.stdin:
         set_auto(True)
     elif cmd == "auto off":
         set_auto(False)
+    elif cmd == "ptt down":
+        gate.press()
+    elif cmd == "ptt up":
+        gate.release()
     elif cmd == "start":
         start()
     elif cmd == "stop":
         threading.Thread(target=stop, daemon=True).start()
     elif cmd == "cancel":
+        gate.release()
         stop(final=False)
+    elif cmd == "mic" or cmd.startswith("mic "):  # off the main loop: a measurement or a device look can take a moment
+        threading.Thread(target=mic_command, args=(cmd[3:].strip(),), daemon=True).start()
     elif cmd == "quit":
         break
 stop(final=False)

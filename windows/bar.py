@@ -2,11 +2,13 @@
 
 Run it with the venv's pythonw (windows\\install.ps1 sets that up as a Start-up shortcut):
     pythonw windows\\bar.py [--no-voice]
-Ctrl+Space shows or hides the bar, Ctrl+Alt+Space taps to talk. The tray icon quits.
+Ctrl+Space shows or hides the bar, Ctrl+Alt+Space taps to talk; the other keys (stop, repeat, "what is this?", quick
+note) and all of them can be changed on the bar's Hotkeys page (hotkeys.py). The tray icon quits.
 Written for Windows 10/11 and not yet run on a real Windows machine; the Qt side also runs on Linux for testing.
 """
 from __future__ import annotations
 
+import collections
 import json
 import os
 import subprocess
@@ -120,8 +122,12 @@ class Bridge(QObject):
     voice = Signal(str)        # a JSON line from voice/listen.py
     toggled = Signal()         # Ctrl+Space
     talkPressed = Signal()     # Ctrl+Alt+Space
+    pttPressed = Signal()      # push-to-talk hotkey went down (keyboard hook)
+    pttReleased = Signal()     # ... and came up
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
+    hotkeyAction = Signal(str)  # a hotkey other than open / talk fired: stop, repeat, askscreen, note
+    hotkeysChanged = Signal()  # the Hotkeys page saved new keys: register them again
 
     def __init__(self, view: QQuickView | None, avatar: str, voice_on: bool) -> None:
         super().__init__()
@@ -139,6 +145,8 @@ class Bridge(QObject):
     def _client_line(self, line: str) -> None:
         if '"ev": "updated"' in line or '"ev":"updated"' in line:
             self.updated = True
+        if '"ev": "hotkeys"' in line:
+            self.hotkeysChanged.emit()
         self._deliver("client", line)
 
     def _voice_line(self, line: str) -> None:
@@ -244,7 +252,7 @@ class Bridge(QObject):
 
 QML_SHARED = ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
               "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml", "DiagnoseCard.qml",
-              "ReviewPill.qml", "ReviewBadge.qml")
+              "ReviewPill.qml", "ReviewBadge.qml", "MicCard.qml", "OfflineBadge.qml", "ApiPage.qml", "UsageCard.qml")
 
 def build_qml(dest: Path) -> Path:
     """Place the Windows host and shared Qt Quick controls in one component directory."""
@@ -274,30 +282,17 @@ class HotkeyFilter(QAbstractNativeEventFilter):
 
     def __init__(self, actions: dict[int, callable]) -> None:
         super().__init__()
-        self.actions = actions
+        self.actions = actions  # hotkey id -> function; hotkeys.WindowsBackend keeps the ids up to date
 
     def nativeEventFilter(self, event_type, message):
         if event_type == b"windows_generic_MSG" or event_type == "windows_generic_MSG":
             import ctypes
             from ctypes import wintypes
             msg = wintypes.MSG.from_address(int(message))
-            if msg.message == self.WM_HOTKEY and msg.wParam in self.actions:
-                self.actions[msg.wParam]()
+            if msg.message == self.WM_HOTKEY and msg.wParam in self.actions():
+                self.actions()[msg.wParam]()
                 return True, 0
         return False, 0
-
-
-def register_hotkeys() -> list[str]:
-    """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns."""
-    import ctypes
-    u = ctypes.windll.user32
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE = 0x1, 0x2, 0x4000, 0x20
-    failed = []
-    if not u.RegisterHotKey(None, 1, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE):
-        failed.append("Ctrl+Space")
-    if not u.RegisterHotKey(None, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE):
-        failed.append("Ctrl+Alt+Space")
-    return failed
 
 
 def exclude_from_capture(view: QQuickView) -> None:
@@ -510,14 +505,90 @@ def main() -> int:
         bridge.toggled.emit()
         bridge.shown.emit()
 
+    # Keys come from hotkeys.py (defaults, plus what the user changed on the Hotkeys page).
     filt = None
     if WIN:
-        failed = register_hotkeys()
-        filt = HotkeyFilter({1: hotkey_toggle, 2: talk})
+        sys.path.insert(0, str(ROOT))
+        import hotkeys
+        backend = hotkeys.WindowsBackend()
+
+        def fire(action: str) -> None:
+            if action == "toggle":
+                hotkey_toggle()
+            elif action == "talk":
+                talk()
+            elif action == "stop":
+                bridge.hotkeyAction.emit(action)  # does not need the bar in front
+            else:
+                bring_to_front(view)
+                bridge.hotkeyAction.emit(action)
+
+        applied: list = []
+
+        def register() -> None:
+            keys = hotkeys.load()
+            if applied and applied[0] == keys:  # the page was only opened: nothing changed
+                return
+            applied[:] = [keys]
+            r = backend.apply(keys)
+            if r.get("failed"):
+                taken = ", ".join(keys[a] for a in r["failed"])
+                QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
+                    {"ev": "status", "data": "Hotkey taken by another program: " + taken + " (change it on the Hotkeys page)"})))
+
+        register()
+        filt = HotkeyFilter(lambda: {hid: (lambda a=a: fire(a)) for hid, a in backend.ids.items()})
         app.installNativeEventFilter(filt)
-        if failed:
-            QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
-                {"ev": "status", "data": "Hotkey taken by another program: " + ", ".join(failed) + " (use the tray icon)"})))
+        bridge.hotkeysChanged.connect(register)
+        app.aboutToQuit.connect(backend.release)
+
+    ptt_hook = None
+    if WIN:
+        sys.path.insert(0, str(ROOT))
+        import ptt
+
+        def ptt_event(ev: str) -> None:  # runs inside the keyboard hook: only emit a signal
+            (bridge.pttPressed if ev == "down" else bridge.pttReleased).emit()
+
+        def ptt_bind(cfg: dict) -> None:
+            nonlocal ptt_hook
+            if ptt_hook:
+                ptt_hook.stop()
+                ptt_hook = None
+            if not cfg.get("enabled"):
+                return
+            try:
+                hook = ptt.WinHook(cfg["key"], ptt_event)
+                if hook.start():
+                    ptt_hook = hook
+                    return
+            except (OSError, ValueError, AttributeError):
+                pass
+            bridge.client.emit(json.dumps({"ev": "status", "data": "Push-to-talk key could not be installed"}))
+
+        ptt_pending: collections.deque = collections.deque()
+
+        def ptt_follow(line: str) -> None:  # the daemon reports every change of the setting (any thread)
+            try:
+                o = json.loads(line)
+            except ValueError:
+                return
+            if o.get("ev") == "ptt" and isinstance(o.get("data"), dict) and not o["data"].get("error"):
+                ptt_pending.append(o["data"])
+
+        def ptt_drain() -> None:  # the hook must be installed on the GUI thread: it needs that thread's message loop
+            cfg = None
+            while ptt_pending:
+                cfg = ptt_pending.popleft()
+            if cfg is not None:
+                ptt_bind(cfg)
+
+        ptt_timer = QTimer(app)
+        ptt_timer.timeout.connect(ptt_drain)
+        ptt_timer.start(250)
+        bridge.client.connect(ptt_follow)
+        ptt_bind(ptt.load())
+        app.aboutToQuit.connect(lambda: ptt_hook and ptt_hook.stop())
 
     tray = QSystemTrayIcon(QIcon(str(avatar)), app)
     menu = QMenu()
@@ -526,6 +597,16 @@ def main() -> int:
     act_quit = QAction("Quit Nimbus", menu)
     act_quit.triggered.connect(app.quit)
     menu.addAction(act_show)
+    menu.addSeparator()
+    # Accessibility, also by keyboard in the bar: Ctrl+= / Ctrl+- text size, Ctrl+Shift+H contrast, Ctrl+Shift+R read aloud
+    for label, msg in (("Larger text", {"op": "text_step", "dir": 1}), ("Smaller text", {"op": "text_step", "dir": -1}),
+                       ("Toggle high contrast", {"op": "contrast_toggle"}), ("Read the last answer aloud", {"op": "read"}),
+                       ("Read answers aloud: on or off", {"op": "autoread_toggle"}),
+                       ("Stop reading", {"op": "stop"})):
+        act = QAction(label, menu)
+        act.triggered.connect(lambda _=False, m=msg: bridge.send(json.dumps({"cmd": "a11y", **m})))
+        menu.addAction(act)
+    menu.addSeparator()
     menu.addAction(act_quit)
     tray.setContextMenu(menu)
     tray.activated.connect(lambda r: hotkey_toggle() if r == QSystemTrayIcon.Trigger else None)

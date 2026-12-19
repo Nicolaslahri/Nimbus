@@ -32,6 +32,7 @@ Rectangle {
     implicitHeight: body.implicitHeight + 28
     radius: 20
     color: ui.glassHi
+    border.width: ui.hc ? 2 : 1
     border.color: failed ? Qt.alpha(ui.danger, 0.5) : ui.hairline
     onVisibleChanged: if (visible) enter.restart()
     transformOrigin: Item.Bottom
@@ -74,7 +75,7 @@ Rectangle {
                 text: tray.failed ? "Something went wrong" : tray.receipt ? tray.message :
                       tray.ui.busy ? "In progress" : tray.showStatus ? tray.ui.status : "Nimbus"
                 color: tray.failed ? tray.ui.danger : tray.ui.ink
-                font.family: tray.ui.sans; font.pixelSize: 14; font.weight: Font.DemiBold
+                font.family: tray.ui.sans; font.pixelSize: Math.round(14 * tray.ui.fs); font.weight: Font.DemiBold
             }
             NimbusButton {
                 ui: tray.ui; symbol: "close"; fallback: "×"; hint: "Dismiss activity"
@@ -123,7 +124,7 @@ Rectangle {
                     Accessible.ignored: true
                     text: step.st === "ok" ? "✓" : step.st === "fail" ? "×" : step.st === "running" ? "◌" : "–"
                     color: step.st === "fail" ? tray.ui.danger : step.st === "running" ? tray.ui.violet : tray.ui.cyan
-                    font.pixelSize: 16; font.weight: Font.Bold
+                    font.pixelSize: Math.round(16 * tray.ui.fs); font.weight: Font.Bold
                     RotationAnimation on rotation {
                         running: step.visible && step.st === "running"
                         from: 0; to: 360; duration: 900; loops: Animation.Infinite
@@ -133,7 +134,7 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
                     text: step.label + (step.detail ? "  ·  " + step.detail : "")
-                    font.family: tray.ui.sans; font.pixelSize: 14
+                    font.family: tray.ui.sans; font.pixelSize: Math.round(14 * tray.ui.fs)
                     Accessible.ignored: true
                     color: step.st === "running" ? tray.ui.ink : tray.ui.dim
                 }
@@ -149,7 +150,7 @@ Rectangle {
                 width: parent.width - 12; wrapMode: Text.Wrap
                 textFormat: tray.failed ? Text.PlainText : Text.MarkdownText
                 text: tray.message; color: tray.ui.ink; lineHeight: 1.2
-                font.family: tray.ui.sans; font.pixelSize: 15
+                font.family: tray.ui.sans; font.pixelSize: Math.round(15 * tray.ui.fs)
             }
         }
     }
