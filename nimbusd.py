@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import schedule_prompts  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -3957,6 +3958,7 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.sched_lock = threading.Lock()  # one scheduled prompt claims the task slot at a time
         self.warm(self.model)
 
     def premiere_setup(self) -> None:
@@ -4140,6 +4142,39 @@ class Daemon:
                     pass
         threading.Thread(target=go, daemon=True).start()
 
+    def run_scheduled(self, prompt: str, name: str = "") -> dict:
+        """A scheduled prompt (schedule_prompts.py): wait for the user's own task to finish, then run it through the
+        normal task pipeline with the action guard on (deletes ask first; nobody answers, so they are refused) and
+        a note that nothing may be sent, posted or bought. Returns {"ok", "text"} for the result card."""
+        deadline = time.time() + 900
+        while True:
+            with self.sched_lock:
+                cur = self.task
+                if not (cur and not cur.stopped and getattr(cur, "_running", False)) and not self.jobs.waiting():
+                    text = prompt if fast_path(prompt, self.bridge) else f"{prompt}\n\n{schedule_prompts.HEADLESS_NOTE}"
+                    t = Task(self, text, False, True)
+                    t._running = True
+                    self.task = t
+                    break
+            if time.time() > deadline:
+                return {"ok": False, "text": "Nimbus was busy for 15 minutes, so this run was skipped."}
+            time.sleep(3)
+        err = ""
+        try:
+            t.go(self.model)
+        except Exception as e:  # noqa: BLE001
+            log_error("scheduled prompt")
+            err = str(e)
+        finally:
+            self.history = (self.history + [{"at": time.time(), "request": prompt, "said": t.said,
+                                             "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
+            t._running = False
+            t.hands.release()
+            self.last_task_end = time.time()
+        if err or t.stopped:
+            return {"ok": False, "text": err or t.why or "It was stopped"}
+        return {"ok": True, "text": t.said or "Done"}
+
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
         text = str(o.get("text", "")).strip()
@@ -4259,6 +4294,7 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        schedule_prompts.start(self.run_scheduled, emit, quick.notify)  # scheduled prompts fire from here on
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})

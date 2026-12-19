@@ -26,6 +26,7 @@ import urllib.request
 
 import integrations
 import memory
+import schedule_prompts
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -1643,6 +1644,9 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    sp = schedule_prompts.match(t)  # "every weekday at 9am check my inbox", "list my schedules"
+    if sp:
+        return sp
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1823,6 +1827,8 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "schedule":
+        r = schedule_prompts.run(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
