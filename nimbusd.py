@@ -5013,6 +5013,7 @@ class Daemon:
         except Exception:  # noqa: BLE001
             log_error("notifications")
         self.start_profiles()
+        quick.REMINDERS.start(emit)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})

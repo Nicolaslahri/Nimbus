@@ -27,6 +27,7 @@ import urllib.request
 import integrations
 import memory
 import stickies
+import reminders
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -190,11 +191,13 @@ class Timers:
 
 
 TIMERS = Timers()
+REMINDERS = reminders.Reminders()  # repeating / app-triggered reminders; nimbusd starts its watcher
+REMINDERS.notify, REMINDERS.sound = reminders.notify_os, reminders.sound_os
 
 
 def notify(title: str, body: str = "") -> None:
     if have("notify-send"):
-        subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", title, body])
+        subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", "--", title, body])
     elif WIN:
         import winsys
         winsys.toast(title, body)
@@ -1717,6 +1720,9 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    rc = reminders.parse_command(t)  # reminders, alarms, snooze: repeating, app-triggered, "tomorrow", day names
+    if rc:
+        return LABELS.get(rc["do"], rc["do"]), rc
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1726,7 +1732,8 @@ def match(text: str) -> tuple[str, dict] | None:
     return None
 
 
-LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
+LABELS = {"rem_add": "Reminder", "rem_snooze": "Snooze", "rem_list": "Reminders", "rem_cancel": "Cancel reminder",
+          "say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
           "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
@@ -1783,6 +1790,47 @@ def run(a: dict, emit) -> str:
         when_s = dt.datetime.fromtimestamp(at).strftime(tf("%-I:%M %p"))
         r = {"say": f"I'll remind you at {when_s}", "card": {"type": "reminder", "id": t["id"], "label": label,
                                                              "at": at, "when": f"in {human(at - time.time())} · {when_s}"}}
+    elif do == "rem_add":
+        spec = a["spec"]
+        if spec["trigger"]["type"] == "app" and not reminders.app_triggers_supported():
+            raise ValueError("I can't see which app is in front on this desktop, so app reminders won't work here")
+        rm = REMINDERS.add(spec)
+        tr = rm["trigger"]
+        if tr["type"] == "app":
+            r = {"say": f"I'll remind you when you open {tr['app']}", "card": REMINDERS.card_for(rm)}
+        else:
+            when = dt.datetime.fromtimestamp(tr["at"])
+            if tr.get("rep"):
+                say = f"Okay, {reminders.describe_rep(tr['rep'])}"
+            elif when.date() == dt.date.today():
+                say = "I'll remind you at " + when.strftime(tf("%-I:%M %p"))
+            else:
+                say = "I'll remind you " + when.strftime(tf("%A at %-I:%M %p"))
+            r = {"say": say, "card": REMINDERS.card_for(rm)}
+    elif do == "rem_snooze":
+        rm = REMINDERS.snooze(a.get("secs"))
+        if not rm:
+            r = "Nothing to snooze"
+        else:
+            r = {"say": f"Snoozed for {reminders.human(rm['trigger']['at'] - time.time())}", "card": REMINDERS.card_for(rm)}
+    elif do == "rem_list":
+        items = REMINDERS.active()
+        if not items:
+            if TIMERS.items:  # plain timers made before reminders existed
+                return run({"do": "list_timers"}, emit)
+            r = "No reminders set"
+        else:
+            r = {"say": "; ".join(REMINDERS.summary(x) for x in items[:6]) + (f"; and {len(items) - 6} more" if len(items) > 6 else ""),
+                 "card": {"type": "info", "icon": "notifications", "title": f"{len(items)} reminder" + ("s" if len(items) != 1 else ""),
+                          "text": "\n".join(REMINDERS.summary(x) for x in items[:6])}}
+    elif do == "rem_cancel":
+        gone = REMINDERS.cancel(a.get("which", ""), bool(a.get("all")))
+        for g in gone:
+            emit("card", {"type": "cancelled", "id": g["id"]})
+        if gone:
+            r = f"Cancelled {len(gone)}"
+        else:  # maybe it was a plain timer-style reminder made before this existed
+            return run({"do": "cancel_timer", "which": a.get("which", ""), "all": a.get("all")}, emit)
     elif do == "cancel_timer":
         gone = TIMERS.cancel(a.get("which", "")) if not a.get("all") else TIMERS.cancel("")
         if a.get("all"):
@@ -1934,7 +1982,15 @@ def card_action(what: str, arg, emit) -> None:
         import widget_ai
         widget_ai.card_action(what, arg, emit)
         return
+    elif what == "rem_snooze":
+        rm = REMINDERS.snooze(None, str(arg) if arg else None)
+        if rm:
+            emit("card", REMINDERS.card_for(rm))
+            emit("say", f"Snoozed for {reminders.human(rm['trigger']['at'] - time.time())}")
     elif what == "cancel_timer":
+        if arg and str(arg).startswith("r") and REMINDERS.cancel_id(str(arg)):
+            emit("card", {"type": "cancelled", "id": arg})
+            return
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()
