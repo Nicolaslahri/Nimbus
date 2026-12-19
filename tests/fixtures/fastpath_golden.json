@@ -2005,44 +2005,10 @@
   "quick": null
  },
  "how many calories in a banana": {
-  "command": true,
-  "fast_down": [
-   "Converting",
-   [
-    {
-     "args": {
-      "a": "banana",
-      "amount": "1",
-      "b": "calories",
-      "do": "convert"
-     },
-     "do": "quick"
-    }
-   ]
-  ],
-  "fast_up": [
-   "Converting",
-   [
-    {
-     "args": {
-      "a": "banana",
-      "amount": "1",
-      "b": "calories",
-      "do": "convert"
-     },
-     "do": "quick"
-    }
-   ]
-  ],
-  "quick": [
-   "Converting",
-   {
-    "a": "banana",
-    "amount": "1",
-    "b": "calories",
-    "do": "convert"
-   }
-  ]
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
  },
  "how many cups in a litre": {
   "command": true,

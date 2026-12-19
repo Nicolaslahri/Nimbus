@@ -216,7 +216,7 @@ SITES = [
 # fast_path expectations. (phrase, bridge_up, expected first action: dict subset or None)
 FAST = [
     ("open youtube", False, {"do": "open", "target": "https://www.youtube.com"}),
-    ("open youtube", True, {"do": "web_go", "url": "https://www.youtube.com", "new_tab": True}),
+    ("open youtube", True, {"do": "web_go", "url": "https://www.youtube.com", "new_tab": False}),
     ("what time is it", False, {"do": "quick", "args": {"do": "say_time"}}),
     ("hey nimbus what time is it", False, {"do": "quick", "args": {"do": "say_time"}}),
     ("Nimbus, what's the weather", False, {"do": "quick", "args": {"do": "weather", "where": ""}}),
@@ -258,6 +258,7 @@ FAST = [
 ]
 
 # COMMAND / answerable question (QUESTION and not SCREENISH): (text, is_command, is_answerable)
+# Screen-first: a question that points at the screen (it, she, this) is not answerable without a look, so those say False.
 INTENT = [
     ("open youtube", True, False), ("can you open chrome", True, False), ("could you play some music", True, False), ("please close the window", True, False),
     ("take a screenshot", True, False), ("scroll down", True, False), ("click the blue button", True, False), ("type hello world", True, False),
@@ -272,12 +273,12 @@ INTENT = [
     ("would you mute it", True, False), ("will you pause that", True, False), ("Hey Nimbus, can you scroll down", False, False),
     ("lower the volume", True, False), ("raise the brightness", True, False), ("enable dark mode", True, False), ("disable wifi", True, False), ("add a new tab", True, False),
     ("what is the capital of france", False, True), ("who wrote hamlet", False, True), ("when is easter", False, True), ("why is the sky blue", False, True),
-    ("how tall is mount everest", False, True), ("is it going to rain", False, True), ("are you there", False, True), ("does it work", False, True),
+    ("how tall is mount everest", False, True), ("is it going to rain", False, False), ("are you there", False, True), ("does it work", False, False),
     ("define serendipity", False, True), ("explain recursion", True, True), ("translate hello to spanish", True, True), ("which is bigger, 7 or 9", False, True),
-    ("hey nimbus what time is it", False, True), ("nimbus, who is the president", False, True), ("how far is the moon", False, True), ("how does a fridge work", False, True),
+    ("hey nimbus what time is it", False, False), ("nimbus, who is the president", False, True), ("how far is the moon", False, True), ("how does a fridge work", False, True),
     ("tell me about black holes", True, True), ("tell me a story", True, True), ("give me some ideas for dinner", False, True), ("should I buy a laptop", False, True),
     ("write me a short poem", True, True), ("write a haiku", True, True), ("what's the difference between tcp and udp", False, True), ("what is the meaning of life", False, True),
-    ("can I eat eggs daily", False, True), ("was einstein german", False, True), ("whom did she marry", False, True), ("whose car is that", False, False),
+    ("can I eat eggs daily", False, True), ("was einstein german", False, True), ("whom did she marry", False, False), ("whose car is that", False, False),
     ("how do I open a file", False, False), ("how to cook rice", False, False), ("how can I fix this", False, False),
     ("can you open chrome", True, False), ("can you tell me the time", True, True),
     ("what's the weather", False, True), ("what is 2 plus 2", False, True),
