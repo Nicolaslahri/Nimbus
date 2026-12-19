@@ -128,6 +128,16 @@ class QmlSandbox(unittest.TestCase):
             Q.check(src)
 
 
+class QmlHost(unittest.TestCase):
+    def test_cannot_climb_out_through_parent_or_ui(self):
+        for bad in ("Item { Text { text: parent.parent.visible } }", "Item { Rectangle { color: parent.children[0].color } }",
+                    "Item { Text { text: ui['constructor'] } }", "Item { Text { text: parent.data.length } }"):
+            with self.subTest(bad):
+                with self.assertRaises(Q.QmlRejected):
+                    Q.check(bad)
+        Q.check("Item { Rectangle { anchors.fill: parent; width: parent.width / 2; Text { text: ui.ink } } }")
+
+
 class Validation(Tmp):
     def test_minimal(self):
         s = W.validate({"title": "Hi", "blocks": [{"type": "text", "text": "hello"}]})
@@ -430,6 +440,8 @@ class Matching(Tmp):
         self.assertEqual(W.match("place it in the top left")["corner"], "top-left")
         self.assertEqual(W.match("place it")["op"], "place")
         self.assertEqual(W.match("discard it")["op"], "discard")
+        for t in ("call mum", "set up my email", "turn off the wifi", "put on some music", "move to workspace two"):
+            self.assertIsNone(W.match(t), t)     # shortly after a widget, unrelated commands are not widget edits
         W.STORE.draft_at = time.time() - 3600     # an hour later "make it smaller" is not about a widget
         self.assertIsNone(W.match("make it smaller"))
 

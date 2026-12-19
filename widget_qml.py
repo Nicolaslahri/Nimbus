@@ -267,9 +267,34 @@ def check(src: str) -> str:
         raise QmlRejected(f"more than {MAX_CHARS} characters")
     if "\x00" in src:
         raise QmlRejected("binary data")
-    p = _Parser(_tokens(src))
+    toks = _tokens(src)
+    p = _Parser(toks)
     p.parse()
+    _check_parent(toks)
     return src
+
+
+PARENT_OK = {"width", "height", "x", "y", "left", "right", "top", "bottom", "horizontalCenter", "verticalCenter",
+             "implicitWidth", "implicitHeight"}
+
+
+def _check_parent(toks) -> None:
+    """`parent` (and the palette `ui`) may only be read for plain geometry / colours: no parent.parent.children
+    climbing out of the widget into the host, and no ui["..."] / parent["..."] computed access."""
+    texts = [t[1] for t in toks]
+    for i, (kind, v, ln) in enumerate(toks):
+        if v not in ("parent", "ui") or (i and texts[i - 1] == "."):
+            continue
+        nxt = texts[i + 1] if i + 1 < len(texts) else ""
+        if nxt == "[":
+            raise QmlRejected(f"line {ln}: {v}[...] is not allowed")
+        if v == "ui":
+            continue
+        if nxt == ".":
+            prop = texts[i + 2] if i + 2 < len(texts) else ""
+            after = texts[i + 3] if i + 3 < len(texts) else ""
+            if prop not in PARENT_OK or after in (".", "["):
+                raise QmlRejected(f"line {ln}: parent.{prop} is not allowed (only its width, height, x, y and edges)")
 
 
 UI_DEFAULT = {"ink": "#f5f5ff", "dim": "#b0b4ce", "cyan": "#83e4fa", "violet": "#bdaaff", "danger": "#ff899c"}

@@ -1153,5 +1153,9 @@ def match(t: str) -> dict | None:
     if m:
         return {"do": "widget", "op": "edit", "ref": m.group(1).strip(), "text": t}
     if live and EDIT_RX.match(t) and len(t.split()) <= 14:
-        return {"do": "widget", "op": "edit", "ref": "", "text": t}
+        # "set a timer", "call mum", "turn off wifi" are not about the widget just shown: it must be referred to
+        # ("make it smaller", "change that to blue") or be an edit that is done locally ("make it bigger")
+        target = STORE.draft or STORE.get(live)
+        if re.search(r"\b(it|that|this|widget)\b", t, re.I) or (target and quick_edit(target, t)):
+            return {"do": "widget", "op": "edit", "ref": "", "text": t}
     return None
