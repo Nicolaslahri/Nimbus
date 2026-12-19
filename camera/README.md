@@ -20,3 +20,11 @@ Writing a feature: copy `camera/features/_example.py` to `camera/features/<id>.p
 Optional heavy libraries (opencv, mediapipe, onnxruntime, pytesseract) are imported lazily with an install hint.
 
 Config: `~/.config/nimbus/camera.json` (device, width, height, max_fps, ttl_s, hotkey). It cannot enable a feature.
+
+## Maker helper (`camera/features/maker_helper.py`, `camera/maker_session.py`)
+
+Step-by-step cooking, workshop and hardware help that looks only when asked. A session (ordered steps and the current step)
+lives in memory and ends on "end session", the kill switch, or turning the feature off. Each check phrase takes one 1 s lease,
+asks the vision model with the current step, then lets go; nothing is ever read between checks. Session phrases such as
+"next step" only match while a session is live, so they never swallow other commands. Doneness answers are suggestions, protein
+dishes end with "Use a thermometer for meat.", and electrical or gas clearance is never given.

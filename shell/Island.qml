@@ -138,7 +138,7 @@ PanelWindow {
                     readonly property real remain: (d.ends || d.at || 0) - island.now
                     readonly property bool isOpen: island.open === key
                     readonly property color tint: kind === "job" ? island.ui.cyan : kind === "media" ? "#f5add9" : kind === "reminder" ? island.ui.violet
-                                               : remain < 60 ? "#ffca89" : island.ui.cyan
+                                               : kind === "maker" ? "#ffd18c" : remain < 60 ? "#ffca89" : island.ui.cyan
                     height: 44; radius: 18
                     width: content.implicitWidth + 28
                     color: Qt.tint("#161827", Qt.alpha(tint, isOpen ? 0.18 : pillHover.hovered ? 0.13 : 0.06))
@@ -171,6 +171,10 @@ PanelWindow {
                             }
                         }
                         Text {
+                            visible: pill.kind === "maker"; anchors.verticalCenter: parent.verticalCenter
+                            text: pill.d.icon || "build"; font.family: "Material Symbols Rounded"; font.pixelSize: 19; color: pill.tint
+                        }
+                        Text {
                             visible: pill.kind === "reminder"; anchors.verticalCenter: parent.verticalCenter
                             text: "notifications"; font.family: "Material Symbols Rounded"; font.pixelSize: 19; color: island.ui.violet
                         }
@@ -189,7 +193,7 @@ PanelWindow {
                         }
                         Text {
                             visible: pill.kind !== "media"; anchors.verticalCenter: parent.verticalCenter
-                            text: pill.kind === "job" ? (pill.d.state === "running" && pill.d.percent ? pill.d.percent + "%" : pill.d.stage) : island.clock(pill.remain)
+                            text: pill.kind === "job" ? (pill.d.state === "running" && pill.d.percent ? pill.d.percent + "%" : pill.d.stage) : pill.kind === "maker" ? (pill.d.value || "") : island.clock(pill.remain)
                             font.family: island.ui.sans; font.pixelSize: 15; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
                             color: pill.remain < 60 && pill.kind === "timer" ? "#ffb86b" : island.ui.ink
                         }

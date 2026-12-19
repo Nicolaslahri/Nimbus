@@ -20,7 +20,7 @@ Item {
     readonly property bool power: !!(d && d.countdown)
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
-        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
+        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", maker: "#ffd18c",
         shot: "#91e7c0", answer: ui.violet
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
@@ -70,7 +70,7 @@ Item {
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            job: jobC, ring: ringC, maker: makerC })[card.kind] || infoC
     }
 
     Component {
@@ -546,6 +546,47 @@ Item {
                 Meter { visible: card.power; value: card.power ? info.remaining / card.d.countdown : 0 }
             }
             Action { visible: card.power; symbol: "stop"; text: "Cancel"; primary: true; onClicked: card.action("cancel_power", null) }
+        }
+    }
+
+    Component {
+        id: makerC
+        ColumnLayout {
+            spacing: 12
+            Heading { icon: card.d.icon || "build"; caption: card.d.heading || "Maker helper" }
+            Label {
+                text: card.d.title || ""; size: 23; bold: true; Layout.fillWidth: true
+                wrapMode: Text.Wrap; maximumLineCount: 2
+            }
+            ScrollText { value: card.d.text || ""; limit: 150 }
+            Rectangle {
+                visible: !!card.d.note
+                Layout.fillWidth: true
+                implicitHeight: noteText.implicitHeight + 24; radius: 14
+                color: card.tile; border.color: card.tileLine
+                ScrollText { id: noteText; x: 12; y: 12; width: parent.width - 24; value: card.d.note || ""; limit: 110 }
+            }
+            RowLayout {
+                spacing: 8
+                NimbusButton {
+                    ui: card.ui; text: "Check"; symbol: "photo_camera"; fallback: "●"
+                    accent: card.tone; primary: true; implicitHeight: 36
+                    hint: "Take one picture and look at this step"
+                    onClicked: card.action("maker_check", null)
+                }
+                NimbusButton {
+                    ui: card.ui; text: "Next"; symbol: "skip_next"; fallback: "›"
+                    accent: card.tone; implicitHeight: 36
+                    onClicked: card.action("maker_next", null)
+                }
+                NimbusButton {
+                    ui: card.ui; text: "End"; symbol: "stop"; fallback: "×"
+                    accent: card.tone; implicitHeight: 36
+                    hint: "End the session. Nothing is saved"
+                    onClicked: card.action("maker_end", null)
+                }
+                Item { Layout.fillWidth: true }
+            }
         }
     }
 
