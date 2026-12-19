@@ -45,6 +45,7 @@ import memory  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
+from goals import events as goals_events, limits as goals_limits, loop as goals_loop, manager as goals_manager, observe as goals_observe, phrases as goals_phrases, registry as goals_registry  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
@@ -67,7 +68,8 @@ if WIN:
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
     LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
-DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
+DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30,
+            "goal_max_cycles": 500, "goal_max_minutes": 120, "goal_max_cost": 1.0, "goal_poll_s": 5}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
@@ -3972,6 +3974,7 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.goals = goals_manager.GoalManager(emit, self._goal_loop)  # "play chess and keep playing": see goals/
         self.warm(self.model)
 
     def premiere_setup(self) -> None:
@@ -4109,8 +4112,57 @@ class Daemon:
         finally:
             brain.close()
 
+    def _goal_loop(self, spec):
+        """Build the GoalLoop for a spoken goal with the real screen, hands and model; a string means it cannot start."""
+        cfg = self.cfg
+        if spec.kind == "chess":
+            if not shutil.which("stockfish"):
+                return "I need Stockfish for chess: say 'install stockfish' first."
+            return "Chess needs the board reader in the browser extension, which is not built yet."
+        model = self.model
+        paid = any(p["id"] == model for p in providers(cfg))
+        meter = goals_limits.CostMeter(paid=paid)
+        limits = goals_limits.Limits.from_config(cfg, paid)
+        screen = self.screen
+        task = Task(self, spec.text, False)
+
+        def read():
+            b = screen.shot()
+            return goals_events.Obs(hashlib.sha1(str(b).encode()).hexdigest()[:12], {"shot": True})
+
+        def ask(prompt):
+            brain = make_brain(cfg, model, None, "Reply with ONE JSON object only.")
+            try:
+                img = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": screen.shot()}}
+                r = brain.ask([img, {"type": "text", "text": prompt}])
+                return r, getattr(brain, "last_usage", None)
+            finally:
+                brain.close()
+
+        def act(actions):
+            try:
+                task.run_actions(actions, PRESENCE.windows)
+            except Exception:  # noqa: BLE001
+                log_error("goal action")
+
+        decider = goals_registry.make(spec.kind, ask=ask, meter=meter)
+        return goals_loop.GoalLoop(spec, goals_observe.PollObserver(read, 1.0, float(cfg["goal_poll_s"])), decider, act,
+                                   limits, meter, emit, lambda s: emit("say", s), poll_s=float(cfg["goal_poll_s"]))
+
+    def goal_say(self, line: str) -> None:
+        if line:
+            emit("say", line)
+
     def start(self, o: dict) -> None:
         phrase = str(o.get("text","")).lower().strip(" .!")
+        if o.get("mode") != "dry-run":
+            spec = goals_phrases.parse_goal(str(o.get("text", "")))
+            if spec:  # a standing goal: observe, decide, act, repeat until told to stop
+                why = self.goals.start(spec)
+                if why:
+                    emit("say", why)
+                emit("exit", {"ok": not why, "ms": 0})
+                return
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
             if self.jobs.approve_only("export" if export else "render"):
@@ -4158,6 +4210,12 @@ class Daemon:
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
         text = str(o.get("text", "")).strip()
+        if self.goals.active:  # live commands for a running goal come before everything else (stop, pause, slower, yes)
+            handled, line = self.goals.handle_phrase(text)
+            if handled:
+                self.goal_say(line)
+                emit("heard", {"text": text, "addressed": True, "running": True, "request": text, "how": "goal control", "ms": 0})
+                return
         t = self.task
         running = bool(t and getattr(t, "_running", False))
         if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):
@@ -4302,8 +4360,12 @@ class Daemon:
             cmd, t = o.get("cmd"), self.task
             if cmd == "run":
                 self.start(o)
-            elif cmd == "stop" and t:
-                t.stop("stopped")
+            elif cmd == "ctl":  # {"cmd":"ctl","op":"pause|resume|stop|set|status","params":{}}
+                self.goal_say(self.goals.control(str(o.get("op", "")), o.get("params") or {}))
+            elif cmd == "stop" and (t or self.goals.active):
+                self.goals.stop("stopped")
+                if t:
+                    t.stop("stopped")
             elif cmd == "esc" and quick.cancel_power():
                 emit("say", "Cancelled")
             elif cmd == "esc" and t and getattr(t, "_running", False):
