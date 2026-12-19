@@ -536,7 +536,7 @@ def hypr_view() -> tuple[int, str, set[int]] | None:
 
 # Words that mean the user wants to be taken to the app; without them, work in other windows leaves them where they were.
 GO_THERE = re.compile(r"\b(?:open|go to|switch to|take me|bring|show me|focus|launch|start)\b", re.I)
-FILE_MANAGERS = re.compile(r"dolphin|nautilus|thunar|nemo|pcmanfm|caja|files", re.I)
+FILE_MANAGERS = re.compile(r"dolphin|nautilus|thunar|nemo|pcmanfm|caja|\bfiles\b", re.I)
 
 
 def media_control(action: str, hint: str = "") -> str:
