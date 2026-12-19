@@ -516,6 +516,29 @@ def find_app_window(app: str, strict: bool = False) -> dict | None:
     return best[1] if best else None
 
 
+def hypr_view() -> tuple[int, str, set[int]] | None:
+    """(id, name of the workspace the user is on, ids of every workspace shown on some monitor); None where that
+    cannot be told (Windows, no Hyprland). Windows on these are in front of the user; the rest are somewhere else."""
+    if WIN:
+        return None
+    try:
+        ws = hypr("activeworkspace")
+        here = ws["id"], str(ws.get("name", ws["id"]))
+    except Exception:  # noqa: BLE001
+        return None
+    shown = {here[0]}
+    try:
+        shown |= {m["activeWorkspace"]["id"] for m in hypr("monitors")}
+    except Exception:  # noqa: BLE001
+        pass
+    return here[0], here[1], shown
+
+
+# Words that mean the user wants to be taken to the app; without them, work in other windows leaves them where they were.
+GO_THERE = re.compile(r"\b(?:open|go to|switch to|take me|bring|show me|focus|launch|start)\b", re.I)
+FILE_MANAGERS = re.compile(r"dolphin|nautilus|thunar|nemo|pcmanfm|caja|files", re.I)
+
+
 def media_control(action: str, hint: str = "") -> str:
     """Pause / play / toggle / next / previous on the player the user means.
     hint: words from the request ("video", "youtube", "music", "spotify"...)."""
@@ -947,6 +970,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         except ValueError:
             return None
 
+    if shutil.which("caelestia") and re.match(r"^(?:(?:change|switch|shuffle|randomi[sz]e)\s+(?:the\s+|my\s+)?(?:desktop\s+)?(?:wallpaper|background)|(?:next|random|new)\s+wallpaper)$", low):
+        return "Changing the wallpaper", [{"do": "run", "cmd": "caelestia wallpaper -r"}]
+
     m = re.match(r"^(?:turn\s+(?:the\s+)?)?volume\s+(up|down)(?:\s+by\s+(\d+))?$|^(?:turn it|make it)\s+(louder|quieter)$", low)
     if m:
         up = (m.group(1) or m.group(3)) in ("up", "louder")
@@ -1034,7 +1060,8 @@ def desktop_notes() -> list[str]:
             notes.append(f"{job}: " + ", ".join(have))
     if "caelestia" in found.get("wallpaper", []):
         notes.append("Caelestia shell: `caelestia wallpaper -f FILE` (colours follow), `caelestia wallpaper -r DIR`, "
-                     "`caelestia scheme list`/`caelestia scheme set -n NAME`.")
+                     "`caelestia scheme list`/`caelestia scheme set -n NAME`. To change the wallpaper just run "
+                     "`caelestia wallpaper -r`: do not open the Pictures folder first.")
     if not sys.platform.startswith("win") and (found.get("windows/workspaces") and "hyprctl" in found["windows/workspaces"] and \
             os.path.exists(os.path.join(HOME, ".config/hypr/hyprland.lua")) or glob.glob(os.path.join(HOME, ".config/*/hypr*.lua"))):
         notes.append("Hyprland here uses Lua dispatch: `hyprctl dispatch 'hl.dsp.focus({workspace=\"2\"})'`; the old "
@@ -2884,19 +2911,20 @@ class Task:
             if cmd.startswith("xdg-open 'http") and br.up and br.has_window:
                 url = re.search(r"'(.+)'", cmd).group(1)
                 return self.act({"do": "web_go", "url": url, "new_tab": True}, windows)
+            folder = self.folder_target(cmd)
+            if folder and self.open_folder_here(folder):
+                return f"showed {folder} in the file manager on this workspace"
             if cmd.startswith("gtk-launch"):
-                # Already running? Bring its window up (even from a hidden scratchpad) instead of launching again.
+                # Already running? Bring its window here (even from a hidden scratchpad) instead of launching again.
                 w = self.app_window(target, cmd)
                 if w:
-                    dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
-                    self.wait_window(w["address"])
-                    return f"brought {w['class']} to the front"
-                hypr_exec(cmd)
+                    return self.bring_here(w)
+                hypr_exec(cmd)  # a new window opens on the workspace the user is on, which also puts it in front
                 for _ in range(40):  # wait for its window, then make sure it is in front
                     time.sleep(0.2)
                     w = self.app_window(target, cmd)
                     if w:
-                        dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
+                        self.bring_here(w)
                         return f"opened {w['class']}"
                 return f"launched {target}, but no window appeared yet"
             if WIN and cmd.startswith("start"):
@@ -3092,15 +3120,20 @@ class Task:
         if stem:
             keys |= {stem.group(1).lower(), stem.group(1).split(".")[-1].lower()}
         keys = {k for k in keys if len(k) >= 3}
-        best = None
+        view = hypr_view()
+        best, best_rank = None, None
         for c in hypr("clients"):
             if not c.get("mapped"):
                 continue
             names = {c.get("class", "").lower(), c.get("initialClass", "").lower()}
             names |= {n.split(".")[-1] for n in names}
             if keys & names or any(k in n for k in keys for n in names if n):
-                if best is None or c.get("focusHistoryID", 99) < best.get("focusHistoryID", 99):
-                    best = c
+                wid = (c.get("workspace") or {}).get("id")
+                # on the workspace the user is on first, then one shown on another monitor, then anywhere else
+                tier = 0 if view is None or wid == view[0] else 1 if wid in view[2] else 2
+                rank = (tier, c.get("focusHistoryID", 99))
+                if best_rank is None or rank < best_rank:
+                    best, best_rank = c, rank
         return best
 
     def follow_monitor(self, turn: int) -> str:
@@ -3318,6 +3351,70 @@ class Task:
                 if w.get("workspace") == ws and re.search(r"chrom|brave|vivaldi|edge", w.get("class", ""), re.I)]
         return min(here, key=lambda w: w.get("recent", 99))["address"] if here else ""
 
+    def bring_here(self, w: dict) -> str:
+        """Put an app's window in front of the user without taking them anywhere: a window on this workspace (or on
+        another monitor in view) is just focused; one on a hidden workspace comes to this one first."""
+        view = hypr_view()
+        ws = w.get("workspace")
+        wsid = ws.get("id") if isinstance(ws, dict) else None
+        if view and wsid is not None and wsid not in view[2] and wsid >= 0:  # (special workspaces are negative: left alone)
+            dispatch(f'hl.dsp.window.move({{workspace="{view[1]}", follow=false, window="address:{w["address"]}"}})')
+        dispatch(f'hl.dsp.focus({{window="address:{w["address"]}"}})')
+        self.wait_window(w["address"])
+        return f"brought {w['class']} to the front"
+
+    @staticmethod
+    def folder_target(cmd: str) -> str:
+        """The folder an `xdg-open` line points at ("" for links, apps and Windows)."""
+        if WIN or not cmd.startswith("xdg-open"):
+            return ""
+        m = re.match(r'xdg-open "\$\(xdg-user-dir (\w+)\)"$', cmd)
+        if m:
+            try:
+                return subprocess.run(["xdg-user-dir", m.group(1)], capture_output=True, text=True, timeout=3).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                return ""
+        m = re.match(r"xdg-open '(/[^']*)'$", cmd)
+        return m.group(1) if m and os.path.isdir(m.group(1)) else ""
+
+    def open_folder_here(self, path: str) -> bool:
+        """Show a folder in a file manager the user can already see (Ctrl+L, path, Enter); False if none is on this
+        workspace, and the caller opens one."""
+        view = hypr_view()
+        if not view:
+            return False
+        fm = [w for w in desktop.list_windows() if str(w.get("workspace")) == view[1] and FILE_MANAGERS.search(w.get("class", ""))]
+        if not fm:
+            return False
+        w = min(fm, key=lambda w: w.get("recent", 99))
+        desktop.focus_window(w["address"])
+        self.wait_window(w["address"])
+        h = self.hands
+        h.keys("ctrl+l")
+        time.sleep(0.15)
+        h.type(path)
+        h.keys("enter")
+        return True
+
+    def save_home(self) -> dict | None:
+        """Where the user is (window and workspace), to put them back after working in another app."""
+        try:
+            addr = hypr("activewindow").get("address") or ""
+        except Exception:  # noqa: BLE001
+            try:
+                addr = (desktop.active_window() or {}).get("address", "")
+            except Exception:  # noqa: BLE001
+                addr = ""
+        view = hypr_view()
+        return {"address": addr, "ws": view[1] if view else None, "wsid": view[0] if view else None} if addr or view else None
+
+    def go_home(self, home: dict) -> None:
+        view = hypr_view()
+        if home.get("ws") is not None and view and view[0] != home["wsid"] and home["wsid"] >= 0:
+            dispatch(f'hl.dsp.focus({{workspace="{home["ws"]}"}})')
+        if home.get("address"):
+            desktop.focus_window(home["address"])
+
     def type_in(self, app: str, text: str, send=True) -> str:
         """Type into an app's message box: bring its window up, click the box (chat apps keep it at the bottom
         centre), type, send. Checks that the text showed up; if not, the model takes over."""
@@ -3399,6 +3496,19 @@ class Task:
             prev = cur
 
     def run_actions(self, actions: list[dict], windows: list[dict]) -> list[str]:
+        # Messaging work in another app leaves the user where they were, unless they asked to be taken there.
+        visit = [a for a in actions if a.get("do") in ("type_in", "open_chat", "discord", "whatsapp")]
+        home = self.save_home() if visit and len(visit) == len(actions) and not self.dry and not GO_THERE.search(self.text) else None
+        try:
+            return self._run_actions(actions, windows)
+        finally:
+            if home:
+                try:
+                    self.go_home(home)
+                except Exception:  # noqa: BLE001
+                    log_error("go_home")
+
+    def _run_actions(self, actions: list[dict], windows: list[dict]) -> list[str]:
         results = []
         for a in actions:
             if self.stopped:
