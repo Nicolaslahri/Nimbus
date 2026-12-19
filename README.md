@@ -67,6 +67,12 @@ How:
   a local database). Set up the `mail` block as for the inbox command, say "check my orders", or add
   `{"orders": {"enabled": true}}` to config.json to be told when something is delivered. Carrier-page polling is
   opt-in with `"poll_carriers": true`.
+
+- **Checks for scams:** say "is this a scam" on a message you selected or copied, or on what is on screen. Local rules
+  (gift cards, fake support, bank impersonation, lookalike links) run first, then your model; the answer is one plain
+  sentence on a red, amber or green card. A guard watches for AnyDesk, TeamViewer, Quick Assist and RustDesk opening and
+  shows a big warning with End session, and a drafted (never sent) note to a trusted contact. Set it up in
+  `config.json`: `"scamcheck": {"trusted_contact": {"name": "...", "email": "..."}, "allow": ["rustdesk"], "guard": true}`.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Quizzes you out loud:** "quiz me on chapter 4 in my biology notes" (a note, a folder or a PDF). Nimbus asks, you
   answer by voice, it grades against your notes, re-asks what you missed and keeps a weak-spot list and review queue

@@ -17,11 +17,13 @@ Item {
     onVisibleChanged: if (visible && d) appear.restart()
     onKindChanged: if (visible && kind) appear.restart()
     onDChanged: now = Date.now() / 1000
+    readonly property color scamTone: !d ? ui.cyan : d.level === "scam" ? "#ff6b6b" : d.level === "suspicious" ? "#ffb454" : d.level === "ok" ? "#6fe3a1" : ui.cyan
     readonly property bool power: !!(d && d.countdown)
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet, palette: "#f5add9"
+        shot: "#91e7c0", answer: ui.violet, palette: "#f5add9",
+        scam: scamTone, scamguard: ui.danger
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -63,14 +65,14 @@ Item {
         border.color: card.ui.hairline
     }
     // Keep power cancellation separate from an ordinary card dismissal.
-    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job"; onClicked: card.action("dismiss", null) }
+    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job" && card.kind !== "scamguard"; onClicked: card.action("dismiss", null) }
 
     Loader {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, palette: paletteC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            job: jobC, ring: ringC, scam: scamC, scamguard: scamGuardC })[card.kind] || infoC
     }
 
     Component {
@@ -639,6 +641,73 @@ Item {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
             ScrollText { value: card.d.text; limit: 255 }
+        }
+    }
+
+    // Is this a scam: red (scam), amber (suspicious) or green (nothing found), one plain sentence, reasons underneath.
+    Component {
+        id: scamC
+        RowLayout {
+            spacing: 18
+            Medallion {
+                glyph: card.d.level === "scam" ? "gpp_bad" : card.d.level === "suspicious" ? "warning" : card.d.level === "ok" ? "verified_user" : "help"
+            }
+            ColumnLayout {
+                spacing: 6; Layout.fillWidth: true
+                Label { text: card.d.title || ""; size: 23; bold: true; color: card.tone; Layout.fillWidth: true }
+                Label {
+                    text: card.d.text || ""; size: 16; Layout.fillWidth: true
+                    wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 4
+                }
+                Repeater {
+                    model: card.d.reasons || []
+                    Label {
+                        required property string modelData
+                        text: "• " + modelData; size: 13; color: card.ui.dim; Layout.fillWidth: true
+                        wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 2
+                    }
+                }
+                Label {
+                    visible: !!card.d.tip; text: card.d.tip || ""; size: 13; bold: true; Layout.fillWidth: true
+                    wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 3
+                }
+            }
+            Copy { visible: !!card.d.text; value: card.d.text || "" }
+        }
+    }
+
+    // Remote-access guard: big, plain, stays until the person decides. Nimbus never sends anything by itself.
+    Component {
+        id: scamGuardC
+        ColumnLayout {
+            spacing: 12
+            RowLayout {
+                spacing: 18
+                Medallion { glyph: "gpp_maybe" }
+                ColumnLayout {
+                    spacing: 6; Layout.fillWidth: true
+                    Label {
+                        text: card.d.title || ""; size: 24; bold: true; color: card.tone; Layout.fillWidth: true
+                        wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 3
+                    }
+                    Label {
+                        text: card.d.text || ""; size: 16; Layout.fillWidth: true
+                        wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 6; lineHeight: 1.15
+                    }
+                }
+            }
+            RowLayout {
+                spacing: 10; Layout.alignment: Qt.AlignRight
+                Action { text: "Not now, I started it"; symbol: "check"; selected: false; onClicked: card.action("scam_ignore", card.d.key) }
+                Action {
+                    visible: card.d.contact === true; text: "Write to my contact"; symbol: "mail"
+                    onClicked: card.action("scam_notify", card.d.key)
+                }
+                Action {
+                    text: "End session"; symbol: "block"; primary: true
+                    onClicked: card.action("scam_end", card.d.key)
+                }
+            }
         }
     }
 }

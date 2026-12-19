@@ -55,6 +55,7 @@ import review_pause  # noqa: E402  (the short hold before a send / post / submit
 import receivables  # noqa: E402
 import clipper  # noqa: E402
 import risk_gate  # noqa: E402
+import scamcheck  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -5062,6 +5063,9 @@ class Daemon:
             orders.start_if_enabled(emit)  # only does anything when config.json has orders.enabled
         except Exception as e:  # noqa: BLE001
             log_line(f"orders tracker not started: {e}")
+        # scam check: the user's own model reads screenshots; the remote-access guard watches for AnyDesk and friends
+        scamcheck.set_model(lambda text, png: scamcheck.model_hook(make_brain, self.cfg, self.model)(text, png))
+        scamcheck.start_guard(emit, self.cfg)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         try:  # phone dispatch: an opt-in server on the tailnet/LAN, started here when config "dispatch" is enabled
             import dispatch

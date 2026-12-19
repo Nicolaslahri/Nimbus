@@ -26,6 +26,7 @@ import urllib.request
 
 import integrations
 import memory
+import scamcheck
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -1340,6 +1341,20 @@ def rule(pattern: str):
     return deco
 
 
+_THING = r"(?:message|email|e-mail|mail|text|sms|call|link|site|website|page|offer|pop-?up|notification|letter|whatsapp|dm|invoice|screen|one|number)"
+_SCAMMY = r"(?:a\s+)?(?:scam|scams|scammy|phishing|fraud|fraudulent|con)"
+_REAL = r"(?:legit|legitimate|real|fake|genuine|safe|suspicious|trustworthy)"
+
+
+@rule(r"^(?:is|does|do|could|can you tell if|check (?:if|whether))\s+(?:this|that|it|the|my)?\s*(?:\w+\s+){0,2}?" + _SCAMMY + r"\b.*$"
+      r"|^(?:is|are)\s+(?:this|that|these|the|my)\s+(?:\w+\s+)?" + _THING + r"\s+(?:a\s+|really\s+)?" + _REAL + r"\b.*$"
+      r"|^(?:scam|phishing)\s*check\b.*$"
+      r"|^check\s+(?:this|that|it|the\s+\w+)\s+(?:for|if|is)\s+.*(?:scam|phishing|fraud|fake|legit).*$"
+      r"|^(?:am i|is someone)\s+(?:being\s+)?(?:scammed|scamming me).*$")
+def _scam(m):
+    return {"do": "scam_check", "source": scamcheck.source_of(m.group(0))}
+
+
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
 def _time(m):
     return {"do": "say_time"}
@@ -1703,7 +1718,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", "orders": "Orders", "palette": "Colour"}
+          "mail": "Mail", "compose": "New email", "orders": "Orders", "palette": "Colour", "scam_check": "Checking for a scam"}
 
 
 # ================================================================ doing it
@@ -1878,6 +1893,8 @@ def run(a: dict, emit) -> str:
         except integrations.NotSetUp:
             title, text = integrations.SETUP["mail"]
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "scam_check":
+        r = scamcheck.run_check(a.get("source", "auto"))
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -1891,7 +1908,11 @@ def run(a: dict, emit) -> str:
 
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
-    if what == "cancel_timer":
+    if what.startswith("scam_"):  # the remote-access warning: End session / Not now / Tell my contact (draft only)
+        scamcheck.card_action(what, arg, emit,
+                              copy=lambda t: card_action("copy", t, lambda *_a: None),
+                              compose=lambda to, su, body: open_path(integrations.compose_url(to, su, body)))
+    elif what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()
