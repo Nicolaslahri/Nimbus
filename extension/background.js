@@ -91,6 +91,7 @@ async function handle(req) {
       const wins = await chrome.windows.getAll({ windowTypes: ["normal"], populate: true });
       return wins.map(w => ({ id: w.id, focused: w.focused, title: ((w.tabs || []).find(t => t.active) || {}).title || "" }));
     }
+    case "meta": return { url: tab.url, title: tab.title, ...(await inPage(tab.id, pageMeta, [])) };
     case "back": await chrome.tabs.goBack(tab.id); await waitLoaded(tab.id); return {};
     case "switch_tab": await chrome.tabs.update(req.tab, { active: true }); return {};   // does not raise the window
     case "close_tab": await chrome.tabs.remove(req.tab || tab.id); return {};
@@ -429,4 +430,32 @@ function pageProbe(n, selector) {
     el.value || "").slice(0, 70);
   return { exists: true, name, rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
            disabled: !!(el.disabled || el.getAttribute("aria-disabled") === "true"), url: location.href };
+}
+
+// Research clipper: the selection plus citation data (Highwire citation_* tags, Dublin Core, JSON-LD, OpenGraph, DOI).
+function pageMeta() {
+  const m = (...names) => { for (const n of names) { const e = document.querySelector(`meta[name="${n}" i],meta[property="${n}" i]`); if (e && e.content) return e.content.trim(); } return ""; };
+  const all = (n) => [...document.querySelectorAll(`meta[name="${n}" i]`)].map(e => e.content.trim()).filter(Boolean);
+  let authors = all("citation_author"); if (!authors.length) authors = all("dc.creator");
+  if (!authors.length && m("author")) authors = [m("author")];
+  let ld = {};
+  for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try { let j = JSON.parse(s.textContent); j = Array.isArray(j) ? j[0] : (j["@graph"] ? j["@graph"][0] : j);
+      if (j && (j.headline || j.name)) { ld = j; break; } } catch (e) {}
+  }
+  if (!authors.length && ld.author) authors = [].concat(ld.author).map(a => typeof a === "string" ? a : a.name).filter(Boolean);
+  const pages = m("citation_firstpage") ? m("citation_firstpage") + (m("citation_lastpage") ? "-" + m("citation_lastpage") : "") : "";
+  const doi = m("citation_doi", "dc.identifier.doi", "prism.doi").replace(/^doi:/i, "");
+  return {
+    selection: String(getSelection() || ""),
+    pdf: document.contentType === "application/pdf",
+    meta: {
+      title: m("citation_title", "dc.title", "og:title") || ld.headline || ld.name || document.title,
+      authors, doi, url: m("citation_abstract_html_url", "og:url") || location.href,
+      date: m("citation_publication_date", "citation_date", "dc.date", "article:published_time") || ld.datePublished || "",
+      site: m("og:site_name") || (ld.publisher && ld.publisher.name) || "",
+      journal: m("citation_journal_title", "prism.publicationName"), volume: m("citation_volume"),
+      issue: m("citation_issue"), pages, pdf: document.contentType === "application/pdf",
+    },
+  };
 }

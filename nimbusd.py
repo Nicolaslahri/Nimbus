@@ -51,6 +51,7 @@ import quiz  # noqa: E402  (voice oral-exam mode)
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import receivables  # noqa: E402
+import clipper  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -1172,6 +1173,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     rm = receivables.match(text.strip())  # who owes me / mark paid / chase X: a WhatsApp draft, never sent
     if rm:
         return rm[0], [{"do": "receivables", "args": rm[1]}]
+    cm = clipper.match(t)
+    if cm:
+        return cm[0], [{"do": "clipper", **cm[1]}]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -3084,6 +3088,8 @@ class Task:
             return f"Workspace {a.get('n') or a.get('rel')}"
         if do == "spotify":
             return f"Spotify: {a.get('query', '')}"
+        if do == "clipper":
+            return {"clip": "Clip this", "cite": "Cite this", "recall": "Recall clips", "export": "Export bibliography"}.get(a.get("op"), "Clipper")
         if do == "quick":
             return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
         if do == "premiere":
@@ -3315,6 +3321,10 @@ class Task:
                 emit("say", q.question)
                 self.said = q.question
                 return "asked: " + q.question
+        if do == "clipper":
+            said = clipper.run(a, emit, self.d.bridge, lambda: (desktop.active_window() or {}).get("app", ""))
+            self.said = said
+            return said
         if do == "remember":
             saved = memory.remember(str(a.get("fact", "")), "learned")
             return "remembered: " + saved
