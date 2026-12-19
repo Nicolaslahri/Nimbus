@@ -91,7 +91,7 @@ async function handle(req) {
     case "switch_tab": await chrome.tabs.update(req.tab, { active: true }); return {};   // does not raise the window
     case "close_tab": await chrome.tabs.remove(req.tab || tab.id); return {};
     case "click": { const r = await inPage(tab.id, pageClick, [req.n]); await waitLoaded(tab.id, 3000); return r; }
-    case "type": { const r = await inPage(tab.id, pageType, [req.n, req.text || "", !!req.enter]); if (req.enter) await waitLoaded(tab.id, 5000); return r; }
+    case "type": { const r = await inPage(tab.id, pageType, [req.n, req.text || "", !!req.enter, req.selector || ""]); if (req.enter) await waitLoaded(tab.id, 5000); return r; }
     case "scroll": return await inPage(tab.id, (dy) => { window.scrollBy(0, dy); return { y: window.scrollY }; }, [req.dy || 600]);
     case "click_selector": { const r = await inPage(tab.id, pageClickSelector, [req.selector, req.nth || 1]); await waitLoaded(tab.id, 3000); return r; }
     case "media": return await inPage(tab.id, pageMedia, [req.action || "toggle"]);
@@ -174,9 +174,10 @@ async function pageClickSelector(selector, nth) {
   return { clicked: (el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 80) };
 }
 
-function pageType(n, text, enter) {
-  const el = n ? document.querySelector(`[data-ffn="${n}"]`) : document.activeElement;
-  if (!el) throw new Error(`element ${n} is gone; read the page again`);
+function pageType(n, text, enter, selector) {
+  const el = selector ? [...document.querySelectorAll(selector)].find(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; })
+    : n ? document.querySelector(`[data-ffn="${n}"]`) : document.activeElement;
+  if (!el) throw new Error(selector ? `nothing matches ${selector}` : `element ${n} is gone; read the page again`);
   el.scrollIntoView({ block: "center" });
   el.focus();
   if (el.isContentEditable) {

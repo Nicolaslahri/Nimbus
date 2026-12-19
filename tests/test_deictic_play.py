@@ -3,13 +3,17 @@ from unittest import mock
 
 import nimbusd
 
-WATCH = {"host": "www.youtube.com", "url": "https://www.youtube.com/watch?v=abc"}
-RESULTS = {"host": "www.youtube.com", "url": "https://www.youtube.com/results?search_query=lofi"}
-REDDIT = {"host": "www.reddit.com", "url": "https://www.reddit.com/r/all"}
+def _ctx(host, url):
+    return nimbusd.ScreenCtx(focused_class="google-chrome", tab_host=host, tab_url=url)
+
+
+WATCH = _ctx("www.youtube.com", "https://www.youtube.com/watch?v=abc")
+RESULTS = _ctx("www.youtube.com", "https://www.youtube.com/results?search_query=lofi")
+REDDIT = _ctx("www.reddit.com", "https://www.reddit.com/r/all")
 
 
 def fp(text, screen):
-    return nimbusd.fast_path(text, mock.Mock(up=True), screen=screen)
+    return nimbusd.fast_path(text, mock.Mock(up=True), ctx=screen)
 
 
 def acts(text, screen):
