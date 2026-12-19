@@ -1755,13 +1755,23 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    try:  # your own sentences first, then the built-in rules, then quicklinks (sentences.py; a broken file never blocks)
+        import sentences
+        hit = sentences.match(t)
+        if hit:
+            return hit
+    except Exception:  # noqa: BLE001
+        sentences = None
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
             args = fn(m)
             if args:
                 return LABELS.get(args["do"], args["do"]), args
-    return None
+    try:
+        return sentences.match_links(t) if sentences else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
@@ -1958,6 +1968,9 @@ def _run(a: dict, emit) -> str:
     elif do == "journal":
         c = journal.card()
         r = {"say": "Nothing changed lately" if not c["items"] else "Here's what I changed", "card": c}
+    elif do == "custom":  # your sentences and quicklinks (sentences.py)
+        import sentences
+        r = sentences.perform(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):

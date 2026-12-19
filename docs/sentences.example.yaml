@@ -1,0 +1,17 @@
+# Copy to ~/.config/nimbus/sentences.yaml (Windows: %APPDATA%\nimbus\sentences.yaml). Edits apply at once.
+# [x] optional   (a|b) choice   {slot} from lists: below (or free text)   {n:number} a number
+# Bindings (one per sentence): shell | rest | skill | prompt.  reply: what Nimbus says.  confirm: yes asks first.
+# Spoken slot values are shell-quoted for you: write  echo {text}  not  echo "{text}".
+lists:
+  room: [kitchen, bedroom, "lounge -> living room"]
+sentences:
+  - say: "[turn] (on|off) the {room} (light|lamp)"
+    shell: "home-light {room}"
+    reply: "Okay, {room}"
+  - say: "wake the printer"
+    rest: {url: "http://192.168.0.9/wake", method: POST, headers: {Authorization: "Bearer {env:PRINTER_TOKEN}"}}
+  - say: "summarise my day"
+    prompt: "Look at my calendar and mail and summarise today in three lines"
+quicklinks:
+  router: "http://192.168.0.1"
+  docs: {url: "https://docs.example.com/?q={query}", alias: ["the docs"]}

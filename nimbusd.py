@@ -55,6 +55,7 @@ import journal  # noqa: E402
 import region_ask  # noqa: E402  (circle-ask: drag a rectangle, then ask about it)
 import clipthat  # noqa: E402
 import sandbox  # noqa: E402  (sandboxed code runs)
+import sentences  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -4145,6 +4146,7 @@ class Task:
         t0 = time.time()
         if self.answer_pending(t0):
             return
+        self.text = sentences.rewrite(self.text)  # a custom "prompt"/"skill" sentence becomes the words for the AI
         if self.d.region_engine().handle_text(self.text):  # circle-ask, "describe my screen", or the question for a crop
             return
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
@@ -5165,6 +5167,8 @@ class Daemon:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["sentences"]:  # nimbusd.py sentences test "phrase" | list | check
+        sys.exit(sentences.main(sys.argv[2:]))
     if "--once" in sys.argv:  # terminal test: nimbusd.py --once [--dry] "text"
         args = [a for a in sys.argv[1:] if not a.startswith("--")]
         d = Daemon()
