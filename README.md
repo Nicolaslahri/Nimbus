@@ -368,6 +368,12 @@ links, window listing and focusing.
 - Voice runs on the GPU with an NVIDIA card and on the CPU otherwise (`NIMBUS_WHISPER` picks another model,
   `NIMBUS_MIC` a microphone).
 - Error output of each part is kept in `%LOCALAPPDATA%\nimbus\*-errors.log`; **Save debug report** in settings bundles it.
+- Voice speed: in always-on mode Nimbus transcribes what you said while you are still in the pause after it. If it reads
+  like a finished sentence it stops waiting after 0.8 s (a one-shot command such as "pause" after 0.45 s) instead of the
+  full 1.1 s, and it reuses that transcript instead of decoding again. Tune with `NIMBUS_ENDPOINT_MS` (full wait, 1100),
+  `NIMBUS_ENDPOINT_DONE_MS` (800), `NIMBUS_SAFE_MS` (450), `NIMBUS_PROBE_MS` (300; `0` goes back to the plain wait),
+  `NIMBUS_BEAM` (5) and `NIMBUS_WHISPER_COMPUTE` (for example `int8_float16`). `voice/bench.py` times speech-end to
+  dispatch on recorded audio (`make`, then `run`); `voice/bench_decode.py` times the model settings.
 
 ## License
 

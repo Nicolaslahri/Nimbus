@@ -8,6 +8,7 @@
 import ctypes, glob, json, os, queue, subprocess, sys, threading, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get slower when BLAS spreads over all cores
 import numpy as np
+import endpoint  # voice/endpoint.py: end-of-speech detection (no model in it, so it is tested on its own)
 
 WIN = sys.platform == "win32"
 if WIN:  # the bar reads our output as UTF-8; the Windows default code page would break Hindi
@@ -70,6 +71,7 @@ def _cached(name: str) -> bool:
 
 
 def _load(name: str, device: str, compute: str):
+    compute = os.environ.get("NIMBUS_WHISPER_COMPUTE") or compute  # e.g. int8_float16 for a card short on memory
     if not _cached(name):  # the first start downloads it: say so, instead of looking deaf for minutes
         say(status=f"Downloading the speech model ({name}, once)…")
     return WhisperModel(name, device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0)
@@ -96,36 +98,56 @@ except Exception as e:  # noqa: BLE001
 
 RATE = 16000
 model_lock = threading.Lock()
-state = {"rec": None, "buf": bytearray(), "gen": 0, "last_partial": ""}
+state = {"rec": None, "buf": bytearray(), "gen": 0, "last_partial": "", "lang": None}
 buf_lock = threading.Lock()
 
 
+BEAM = int(os.environ.get("NIMBUS_BEAM", "5") or 5)
 LANGS = [l.strip() for l in os.environ.get("NIMBUS_LANGS", "en,hi").split(",") if l.strip()]
 
 
-def text_of(audio, final):
-    # Only the user's languages (default English and Hindi): on short clips Whisper's own guess wanders
-    # (it once heard "Nimbus" as Japanese). Never translate. "Nimbus" is a hot word.
-    lang = None
-    if len(LANGS) == 1:
-        lang = LANGS[0]
-    else:
-        try:
-            probs = model.detect_language(audio)[-1]  # (language, probability, all probabilities) in 1.x
-            probs = dict(probs) if not isinstance(probs, dict) else probs
-            lang = max(LANGS, key=lambda l: probs.get(l, 0.0))
-        except Exception:  # noqa: BLE001
+def transcribe(audio, final, lang=None):
+    """(text, language). Only the user's languages (default English and Hindi): on short clips Whisper's own guess
+    wanders (it once heard "Nimbus" as Japanese). Never translate. "Nimbus" is a hot word.
+    `lang` skips the language check (about 65 ms on a 4090) when the caller already knows it, e.g. the same
+    utterance was checked a moment ago."""
+    if lang is None:
+        if len(LANGS) == 1:
             lang = LANGS[0]
+        else:
+            try:
+                probs = model.detect_language(audio)[-1]  # (language, probability, all probabilities) in 1.x
+                probs = dict(probs) if not isinstance(probs, dict) else probs
+                lang = max(LANGS, key=lambda l: probs.get(l, 0.0))
+            except Exception:  # noqa: BLE001
+                lang = LANGS[0]
     segs, _ = model.transcribe(
         audio,
         language=lang,
-        beam_size=5 if final else 1,
+        beam_size=BEAM if final else 1,
         vad_filter=True,
         condition_on_previous_text=False,
         task="transcribe",
         hotwords="Nimbus Claude ChatGPT Discord Spotify",
+        without_timestamps=True,  # one window (clips are at most 25 s): the timestamp tokens only cost decode time
     )
-    return " ".join(s.text.strip() for s in segs).strip()
+    return " ".join(s.text.strip() for s in segs).strip(), lang
+
+
+def text_of(audio, final):
+    return transcribe(audio, final)[0]
+
+
+def warm_up():
+    """The first decode after loading takes about 3x as long (kernels, memory pools). Pay that before "ready"."""
+    try:
+        t0 = time.time()
+        noise = (np.random.default_rng(1).normal(0, 0.02, RATE * 2)).astype(np.float32)
+        transcribe(noise, True)
+        transcribe(noise, False)
+        vlog(f"model warm-up {time.time() - t0:.2f} s")
+    except Exception as e:  # noqa: BLE001  (warm-up must never keep the listener from starting)
+        vlog(f"warm-up failed: {e}")
 
 
 class SDProc:
@@ -175,7 +197,42 @@ class SDProc:
         pass
 
 
+class FileProc:
+    """Test hook (NIMBUS_MIC_FILE=raw 16 kHz s16le): plays a recording as if it were the mic, at real-time pace, so
+    voice/bench.py can time speech-end to dispatch. Writes 'mic-start <unix time>' to stderr on the first read."""
+
+    def __init__(self, path):
+        with open(path, "rb") as f:
+            self.data = f.read()
+        self.pos = 0
+        self.t0 = None
+        self.stdout = self
+
+    def read(self, n=-1):
+        if self.t0 is None:
+            self.t0 = time.time()
+            print(f"mic-start {self.t0:.4f}", file=sys.stderr, flush=True)
+        if n is None or n < 0:
+            n = len(self.data) - self.pos
+        n = min(n, len(self.data) - self.pos)
+        if n <= 0:
+            return b""
+        self.pos += n
+        delay = self.t0 + self.pos / (RATE * 2) - time.time()
+        if delay > 0:
+            time.sleep(delay)
+        return self.data[self.pos - n:self.pos]
+
+    def terminate(self):
+        pass
+
+    def wait(self):
+        pass
+
+
 def open_mic(latency_ms):
+    if os.environ.get("NIMBUS_MIC_FILE"):
+        return FileProc(os.environ["NIMBUS_MIC_FILE"])
     if WIN:
         return SDProc(latency_ms)
     return subprocess.Popen(
@@ -203,17 +260,22 @@ def reader(proc, gen):
 
 
 def partials(gen):
+    """Live text while the key is held: about every 0.4 s, when there is at least 0.3 s of new speech and the model is free."""
+    seen = 0
     while state["gen"] == gen and state["rec"] is not None:
-        time.sleep(0.9)
+        time.sleep(0.2)
         a = samples()
-        if a.size < RATE * 0.6 or state["gen"] != gen:
+        if a.size < RATE * 0.6 or a.size - seen < RATE * 0.3 or state["gen"] != gen:
             continue
         if not model_lock.acquire(blocking=False):
             continue
         try:
-            t = text_of(a[-RATE * 25:], final=False)
+            t, lang = transcribe(a[-RATE * 25:], final=False)
+            seen = a.size
         finally:
             model_lock.release()
+        if state["gen"] == gen:
+            state["lang"] = (lang, seen)  # a final decode of nearly the same audio need not check the language again
         if state["gen"] == gen and state["rec"] is not None and t and t != state["last_partial"]:
             state["last_partial"] = t
             say(partial=t)
@@ -227,6 +289,7 @@ def start():
     with buf_lock:
         state["buf"] = bytearray()
     state["last_partial"] = ""
+    state["lang"] = None
     try:
         proc = open_mic(50)
     except Exception as e:  # noqa: BLE001
@@ -261,13 +324,43 @@ def stop(final=True):
         say(final="")
         return
     with model_lock:
-        t = text_of(a, final=True)
+        known = state["lang"]
+        t, _ = transcribe(a, final=True, lang=known[0] if known and known[1] >= a.size * 0.7 and a.size <= RATE * 25 else None)
     say(final=t)
 
 
 # ---------------------------------------------------------------- always-on
 auto = {"on": False, "proc": None, "gen": 0}
 JUNK = {"", "you", "thank you.", "thanks for watching!", "thank you for watching.", "bye.", ".", "uh", "um", "hmm"}
+
+
+probes = {}  # token -> [done event, text or None, language]: quick transcripts made during the silence after speech
+
+
+def probe(ep, token, audio):
+    """Transcribe what was said so far while the user is still in the silence that may end the utterance. The text
+    tells the end-of-speech detector whether it can stop waiting (endpoint.classify), and if nothing more is said it
+    is the final transcript (same settings as the full decode), so the decode after the end is skipped."""
+    rec = probes[token] = [threading.Event(), None, None]
+    for old in [k for k in probes if k < token - 4]:
+        probes.pop(old, None)
+    try:
+        if not model_lock.acquire(timeout=0.4):  # busy with another utterance: let the normal path handle this one
+            return
+        try:
+            t0 = time.time()
+            rec[1], rec[2] = transcribe(audio, final=True)
+            vlog(f"probe {audio.size / RATE:.1f} s in {(time.time() - t0) * 1000:.0f} ms: {rec[1]!r}")
+        finally:
+            model_lock.release()
+        if rec[1]:
+            ep.hint(token, rec[1])
+            say(live=rec[1])
+    except Exception as e:  # noqa: BLE001
+        rec[1] = None
+        vlog(f"probe failed: {e}")
+    finally:
+        rec[0].set()
 
 
 def auto_loop(gen):
@@ -278,62 +371,46 @@ def auto_loop(gen):
         say(error=f"microphone failed: {e}")
         return
     auto["proc"] = proc
-    floor = 0.004          # running noise floor (rms)
-    pre = []               # 300 ms kept before speech starts
-    seg = bytearray()
-    voiced = 0
-    quiet = 0
-    talking = False
+    ep = endpoint.Endpointer()
     while auto["gen"] == gen:
         data = proc.stdout.read(frame * 2)
         if not data:
             break
         if state["rec"] is not None:  # push-to-talk owns the mic for now
-            pre, seg, talking, voiced, quiet = [], bytearray(), False, 0, 0
+            ep.reset()
             continue
-        a = np.frombuffer(data, np.int16).astype(np.float32) / 32768
-        rms = float(np.sqrt(np.mean(a * a))) if a.size else 0.0
-        loud = rms > max(floor * 2.8, 0.012)
-        # The floor follows the room: quickly down, and slowly up even while "loud", so steady background sound
-        # (music from speakers, a fan) stops counting as speech within a few seconds and a voice on top still does.
-        if rms < floor:
-            floor = floor * 0.9 + rms * 0.1
-        else:
-            floor = floor * (0.9985 if loud else 0.995) + rms * (0.0015 if loud else 0.005)
-        if not talking:
-            pre.append(data)
-            pre = pre[-15:]
-            voiced = voiced + 1 if loud else 0
-            if voiced >= 4:  # 80 ms of voice
-                talking, quiet = True, 0
-                seg = bytearray(b"".join(pre))
+        for kind, val in ep.feed(data):
+            if kind == "start":
                 say(speaking=True)
-        else:
-            seg.extend(data)
-            if len(seg) % (RATE // 10 * 2) < len(data):  # every ~50 ms of audio, not every 20 ms chunk
-                say(level=round(min(1.0, rms * 6), 3))
-            quiet = quiet + 1 if not loud else 0
-            if quiet >= 55 or len(seg) > RATE * 2 * 12:  # 1.1 s of quiet (people pause mid-sentence), or 12 s
-                talking = False
+            elif kind == "level":
+                say(level=val)
+            elif kind == "probe":
+                threading.Thread(target=probe, args=(ep, *val), daemon=True).start()
+            elif kind == "end":
                 say(speaking=False, level=0)
-                audio = np.frombuffer(bytes(seg), np.int16).astype(np.float32) / 32768
-                pre, seg, voiced = [], bytearray(), 0
-                secs = audio.size / RATE
+                secs = val["secs"]
                 if secs < 0.5:
                     vlog(f"dropped: too short ({secs:.2f} s)")
                     continue
-                threading.Thread(target=hear, args=(audio, secs), daemon=True).start()
+                threading.Thread(target=hear, args=(val,), daemon=True).start()
     proc.terminate()
 
 
-def hear(audio, secs):
-    with model_lock:
-        t = text_of(audio, final=True)
+def hear(info):
+    t0 = time.time()
+    secs, audio = info["secs"], info["audio"]
+    t, via = None, "decode"
+    rec = probes.pop(info["token"], None) if info["token"] else None
+    if rec and rec[0].wait(timeout=2.0) and rec[1] is not None:
+        t, via = rec[1], "probe"  # decoded during the silence, from the same audio
+    if t is None:
+        with model_lock:
+            t = transcribe(audio, final=True)[0]
     if t.strip().lower() in JUNK:
         vlog(f"dropped: {t!r} ({secs:.1f} s) looks like noise")
         return
-    vlog(f"heard {secs:.1f} s: {t!r}")
-    say(heard=t, secs=round(secs, 1))
+    vlog(f"heard {secs:.1f} s ({info['reason']}, {via}, {(time.time() - t0) * 1000:.0f} ms after the end): {t!r}")
+    say(heard=t, secs=round(secs, 1), early=info["reason"] == "early")
 
 
 def set_auto(on):
@@ -350,6 +427,7 @@ def set_auto(on):
         say(auto=False)
 
 
+warm_up()
 say(ready=True)
 for line in sys.stdin:
     cmd = line.strip()
