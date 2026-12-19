@@ -813,6 +813,8 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             if qm[1]["what"] == "seek":
                 return qm[0], [{"do": "video", "action": "seek", "value": qm[1]["arg"]}]
             return qm[0], [{"do": "video", "action": "seek_to", "value": 0}]
+    if qm and qm[1]["do"] == "clip_paste":  # the earlier copy goes on the clipboard, then the paste key
+        return qm[0], [{"do": "quick", "args": qm[1]}, {"do": "key", "keys": "ctrl+v"}]
     if qm:
         return qm[0], [{"do": "quick", "args": qm[1]}]
     if re.match(r"^(?:save|make|create|send)\s+(?:a\s+)?(?:debug|bug)\s+(?:report|log|logs)$", low):
@@ -4259,6 +4261,7 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        quick.clipboard_hist.start_watcher()  # last 50 copies, this PC only; off with "turn off clipboard history"
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
