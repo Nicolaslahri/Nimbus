@@ -113,6 +113,13 @@ edits get a `.bak-nimbus` copy.
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
 
+## Your own phrases and quicklinks
+
+Put sentences in `~/.config/nimbus/sentences.yaml` (see `docs/sentences.example.yaml`): `[turn] (on|off) the {room} (light|lamp)`
+bound to a shell command, a web request, a skill or a prompt. They run in milliseconds, with no AI. About 30 quicklinks
+come built in ("yt lo-fi beats", "gh nimbus", "maps pizza near me", "open imdb"); say "add a quicklink for my router at
+192.168.0.1" to add one. Check a phrase without running it: `python3 nimbusd.py sentences test "turn on the kitchen light"`.
+
 ## Brains
 
 - **Claude** (Sonnet, Opus, Haiku) through Claude Code and your Claude plan: install Claude Code and log in once.
