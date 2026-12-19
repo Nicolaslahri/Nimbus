@@ -78,6 +78,8 @@ async function handle(req) {
       else { await chrome.tabs.update(tab.id, { url }); await waitLoaded(tab.id); }
       return { url };
     }
+    case "text": return await inPage(tab.id, () => ({ title: document.title, url: location.href,
+      selection: String(getSelection() || "").slice(0, 20000), text: (document.body ? document.body.innerText : "").slice(0, 60000) }));
     case "back": await chrome.tabs.goBack(tab.id); await waitLoaded(tab.id); return {};
     case "switch_tab": await chrome.tabs.update(req.tab, { active: true }); return {};
     case "close_tab": await chrome.tabs.remove(req.tab || tab.id); return {};
