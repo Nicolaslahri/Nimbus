@@ -108,7 +108,7 @@ def run(ctx, text: str) -> Result:
         ctx.card(card)
         ctx.say(card["headline"] + ".")
         return Result(ok=bool(res["passed"]) or bool(res.get("busy")), text=card["headline"], card=card, data=res)
-    card = history_card(led, [l["feature_id"] for l in ctx.broker.active_leases()], killed)
+    card = history_card(led, [l["feature_id"] for l in ctx.broker.active_leases()], killed, now=led._wall())
     ctx.card(card)
     ctx.say(card["headline"] + ".")
     return Result(ok=True, text=card["headline"], card=card)

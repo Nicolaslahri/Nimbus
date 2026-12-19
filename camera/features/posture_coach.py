@@ -359,9 +359,15 @@ def parse_snooze(text: str) -> float:
     return min(MAX_SNOOZE_S, n * unit)
 
 
+def _day() -> str:
+    """Today's key, from the same clock the running coach counts with (so saved totals are never rolled away)."""
+    coach = _current["coach"]
+    return coach._today() if coach is not None else _today()
+
+
 def save_stats() -> str:
     """Only when the user asked: add today's two totals to a small file. Returns the path."""
-    _mem.roll(_today())
+    _mem.roll(_day())
     path = stats_path()
     try:
         with open(path, encoding="utf-8") as f:
@@ -387,7 +393,7 @@ def card_action(what: str) -> None:
         if coach is not None:
             coach.done()
         else:
-            _mem.roll(_today())
+            _mem.roll(_day())
             _mem.breaks += 1
 
 
