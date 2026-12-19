@@ -39,6 +39,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 import integrations
+import win_store
 
 UA = "Nimbus desktop assistant"
 WIN = sys.platform.startswith("win")
@@ -551,7 +552,7 @@ def draft_reply(sender: str, text: str) -> dict:
 
 
 def draft_event(title: str, start: dt.datetime, minutes: int = 60) -> dict:
-    when = start.strftime("%a %-d %b, %-I:%M %p") if not WIN else start.strftime("%a %#d %b, %#I:%M %p")
+    when = start.strftime(win_store.tf("%a %-d %b, %-I:%M %p"))
     _set_pending("event", {"title": title, "start": start, "minutes": minutes}, f"{title}, {when}")
     return {"say": f"Add {title} on {when}? Say yes to add it, or cancel",
             "card": {"type": "info", "icon": "edit_calendar", "title": title, "text": f"{when} · say \"add it\" to confirm"}}

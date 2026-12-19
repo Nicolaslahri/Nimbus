@@ -26,7 +26,7 @@ Rectangle {
     readonly property real seconds: review ? Math.max(0, total - (now - ui.confirm.t0) / 1000) : 0
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 40
-    visible: ui.expanded && (review || ui.askConsent)
+    visible: ui.expanded && review
     radius: 24
     gradient: Gradient {
         GradientStop { position: 0; color: prompt.ui.hc ? "#000000" : Qt.tint(prompt.ui.glassHi, Qt.alpha(prompt.tint, 0.09)) }
@@ -66,17 +66,7 @@ Rectangle {
             ui.answer(allow)
             return
         }
-        if (!ui.askConsent) return
-        const pending = ui.pendingText
-        ui.pendingText = ""
-        ui.askConsent = false
-        if (allow) {
-            ui.driveConsent = true
-            ui.mode = "drive"
-            ui.saveSettings()
-        }
-        if (allow && pending) ui.send(pending)
-        else ui.input.forceActiveFocus()
+        // No consent card any more: this prompt is only for the few extreme actions the daemon asks about.
     }
     activeFocusOnTab: true
     Accessible.role: Accessible.AlertMessage
@@ -160,7 +150,7 @@ Rectangle {
             }
             NimbusButton {
                 ui: prompt.ui; selected: true; accent: ui.ink; implicitHeight: 38
-                text: prompt.review ? "Deny  ·  N" : "Not now"
+                text: "Deny  ·  N"
                 onClicked: prompt.decide(false)
             }
             NimbusButton {

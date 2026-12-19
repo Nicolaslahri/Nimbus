@@ -1,0 +1,58 @@
+{
+  "site": "amazon.in",
+  "step": "card-iframe",
+  "page_kind": "card_form",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "iframe",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#pay-frame >> #cc",
+      "semantic": "cc_number",
+      "label": "Card number",
+      "input_type": "text",
+      "autocomplete": "cc-number",
+      "fill_policy": "wallet_origin_bound_psp_frame_only",
+      "notes": null
+    },
+    {
+      "selector": "#pay-frame >> #ccn",
+      "semantic": "cc_name",
+      "label": "Name on card",
+      "input_type": "text",
+      "autocomplete": "cc-name",
+      "fill_policy": "wallet_origin_bound_psp_frame_only",
+      "notes": null
+    },
+    {
+      "selector": "#pay-frame >> #cce",
+      "semantic": "cc_exp",
+      "label": "Expiry (MM/YY)",
+      "input_type": "text",
+      "autocomplete": "cc-exp",
+      "fill_policy": "wallet_origin_bound_psp_frame_only",
+      "notes": "combined field; some PSPs split month/year selects"
+    },
+    {
+      "selector": "#pay-frame >> #cvv",
+      "semantic": "cc_csc",
+      "label": "CVV",
+      "input_type": "password",
+      "autocomplete": "cc-csc",
+      "fill_policy": "wallet_origin_bound_psp_frame_only",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#addcard",
+    "text": "Add your card",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "whole card form inside PSP iframe",
+    "add card then select it: two steps"
+  ],
+  "decoys": []
+}

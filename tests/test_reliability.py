@@ -211,7 +211,7 @@ class TaskCrash(unittest.TestCase):
         with mock.patch.object(nimbusd, "emit", cap), mock.patch.object(nimbusd, "Screen", return_value=d.screen), \
                 mock.patch.object(nimbusd.Task, "go", go), mock.patch.object(nimbusd.desktop, "active_window", return_value={}), \
                 mock.patch.object(nimbusd, "log_line"), mock.patch.object(nimbusd, "log_error"):
-            d.start({"cmd": "run", "text": "hello there", "mode": "dry-run"})
+            d.start({"cmd": "run", "text": "hello there", "read_only": True})
             t = d.task
             for _ in range(200):
                 if not t._running:
@@ -248,7 +248,7 @@ class TaskCrash(unittest.TestCase):
             said_late.append(1)
         with mock.patch.object(nimbusd, "Screen", return_value=d.screen), mock.patch.object(nimbusd.Task, "go", go), \
                 mock.patch.object(nimbusd.desktop, "active_window", return_value={}), mock.patch.object(nimbusd, "log_line"):
-            d.start({"cmd": "run", "text": "hello there", "mode": "dry-run"})
+            d.start({"cmd": "run", "text": "hello there", "read_only": True})
             t = d.task
             time.sleep(0.05)
             out = io.StringIO()
@@ -286,7 +286,7 @@ class TaskCrash(unittest.TestCase):
         with mock.patch.object(nimbusd.sys, "stdout", Dead()), mock.patch.object(nimbusd, "_bar_gone", gone), \
                 mock.patch.object(nimbusd, "log_line"):
             nimbusd.emit("say", "hi")
-        gone.assert_called_once()
+        gone.assert_called()  # a mock that returns: the real one exits, but a "say" also emits a "voice" line, which hits the dead pipe again
 
 
 class FakeBrain:
@@ -431,10 +431,10 @@ def free_port():
     return p
 
 
-def ws_connect(port, origin="chrome-extension://abc"):
+def ws_connect(port, origin="chrome-extension://" + "a" * 32):
     c = socket.create_connection(("127.0.0.1", port), timeout=3)
     key = base64.b64encode(os.urandom(16)).decode()
-    c.sendall((f"GET /hands HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: {origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+    c.sendall((f"GET /hands HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
     head = b""
     while b"\r\n\r\n" not in head:
@@ -467,6 +467,10 @@ class BridgeFailure(unittest.TestCase):
                         mock.patch.object(nimbusd, "log_error")]
         [p.start() for p in self.patches]
         self.addCleanup(lambda: [p.stop() for p in self.patches])
+        # the bridge now pairs by default (code in the user's config dir); these tests exercise failure handling, so run it open
+        env = mock.patch.dict(os.environ, {"NIMBUS_BRIDGE_OPEN": "1", "NIMBUS_BRIDGE_TOKEN_FILE": os.devnull + ".none"})
+        env.start()
+        self.addCleanup(env.stop)
 
     def wait_for(self, cond, secs=3):
         end = time.time() + secs
@@ -511,7 +515,7 @@ class BridgeFailure(unittest.TestCase):
         th.join(5)
         self.assertFalse(th.is_alive())
         self.assertLess(time.time() - t0, 5)
-        self.assertIn("disconnected", str(errs[0]))
+        self.assertEqual(getattr(errs[0], "code", ""), "disconnected")  # BridgeError now carries the reason as a code, the text says "connection closed"
         self.wait_for(lambda: not b.up)
 
     def test_call_without_a_browser_says_so(self):
@@ -553,9 +557,10 @@ class BridgeFailure(unittest.TestCase):
         blocker = socket.socket()
         blocker.bind(("127.0.0.1", port))
         blocker.listen(1)
-        nimbusd.Bridge.retry_s = 0.1
-        self.addCleanup(setattr, nimbusd.Bridge, "retry_s", 3.0)
-        b = nimbusd.Bridge(port)
+        b = nimbusd.Bridge(port, serve=False)
+        b.bind_retry = 0.1  # was the class attribute retry_s before the bridge moved to nimbus_bridge.py
+        b.start()
+        self.addCleanup(b.close)
         time.sleep(0.3)
         self.assertFalse(b.up)
         blocker.close()  # the old daemon exits

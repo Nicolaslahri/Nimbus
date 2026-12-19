@@ -46,12 +46,12 @@ def make(outdir, source):
         parts.append(noise(TAIL))
         audio = np.concatenate(parts)
         (audio * 32767).clip(-32768, 32767).astype(np.int16).tofile(os.path.join(outdir, name + ".raw"))
-        json.dump({"speech_end": t, "speech_start": LEAD, "ref": f["text"]}, open(os.path.join(outdir, name + ".json"), "w"))
+        json.dump({"speech_end": t, "speech_start": LEAD, "ref": f["text"]}, open(os.path.join(outdir, name + ".json"), "w", encoding="utf-8"))
         print(f"{name}: {audio.size / RATE:.1f} s, speech ends at {t:.2f} s")
 
 
 def run_one(path, python, extra_env, timeout=60, twice=False, listen=None):
-    meta = json.load(open(path[:-4] + ".json"))
+    meta = json.load(open(path[:-4] + ".json", encoding="utf-8"))
     skip = 0.0
     if twice:  # play it twice and time the second: the first decode in a fresh process is slower (cold model)
         skip = os.path.getsize(path) / (RATE * 2)
@@ -61,7 +61,7 @@ def run_one(path, python, extra_env, timeout=60, twice=False, listen=None):
         path = tmp.name
     env = dict(os.environ, NIMBUS_MIC_FILE=path, **extra_env)
     p = subprocess.Popen([python, listen or os.path.join(HERE, "listen.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True, env=env)
+                         stderr=subprocess.PIPE, text=True, env=env, encoding="utf-8")
     lines, heard = [], []
     t_mic = None
     import threading, queue

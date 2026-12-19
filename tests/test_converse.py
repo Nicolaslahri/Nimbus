@@ -505,7 +505,7 @@ class DaemonHooks(unittest.TestCase):
         clock = Clock()
         conv = Converse({"converse": cfg} if cfg else None, lambda e, d: None, clock)
         d = SimpleNamespace(task=None, jobs=SimpleNamespace(waiting=lambda: False), converse=conv, armed_until=0.0,
-                            pending=None, last_task_end=0.0, bridge=mock.Mock(up=False), dict=None, goals=None, loop_control=lambda t: False,
+                            pending=None, last_task_end=0.0, bridge=mock.Mock(up=False), dict=None, goals=None, tutor=None, loop_control=lambda t: False,
                             intent=mock.Mock(check=mock.Mock(return_value=(False, "", "not for me"))))
         return nimbusd, d, conv, clock
 

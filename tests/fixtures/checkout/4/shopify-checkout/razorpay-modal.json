@@ -1,0 +1,27 @@
+{
+  "site": "shopify-checkout",
+  "step": "razorpay-modal",
+  "fixture": "razorpay-modal.html",
+  "page_type": "payment.provider_frame",
+  "fields": [
+    {
+      "selector": "template#inside-frame input[name=vpa]",
+      "semantic": "payment.upi_id",
+      "sens": "pii",
+      "frame": "cross-origin api.razorpay.com",
+      "fill": "user enters UPI ID or approves in app; agent never types",
+      "handoff": "user"
+    }
+  ],
+  "next": {
+    "selector": "#footer-cta",
+    "label": "Pay Rs. 948",
+    "kind": "final_pay"
+  },
+  "handoff": "upi_app_approval",
+  "hard_cases": [
+    "entire flow in cross-origin iframe: agent has only a screenshot/AX view, no DOM",
+    "UPI collect request approved in phone app (user)",
+    "3-DS/OTP page opens inside same iframe or popup window"
+  ]
+}

@@ -100,6 +100,14 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
     "_movews": ("Windows", ["move this to workspace 2"]),
     "_kill": ("Windows", ["force quit firefox"]),
     "_closeapp": ("Windows", ["close chrome"]),
+    "_snap": ("Windows", ["snap this window to the left"]),
+    "_snap2": ("Windows", ["move this window to the top right"]),
+    "_tomonitor": ("Windows", ["move this window to the next monitor"]),
+    "_restorewin": ("Windows", ["restore this window"]),
+    "_pinwin": ("Windows", ["pin this window"]),
+    "_reveal": ("Notes, files and clipboard", ["show my last download in its folder"]),
+    "_recent": ("Notes, files and clipboard", ["show my recent files"]),
+    "_trashdl": ("Notes, files and clipboard", ["move my last download to the trash"]),
 }
 
 # Rules that other features own and document themselves (README sections, their own modules): stickies, calendar and mail
@@ -115,7 +123,13 @@ EXEMPT = {"_sticky", "_add_meeting", "_mail_reply", "_confirm_pending", "_cancel
           "_meeting_recipe", "_meeting_recipes", "_meeting_start", "_meeting_status", "_meeting_stop",
           "_mem_auto", "_mem_delete", "_mem_edit", "_mem_export", "_mem_pending", "_mem_resolve", "_mem_wipe", "_mem_wipe_ok",
           "_tl_exclude", "_tl_off", "_tl_on", "_tl_pause", "_tl_purge", "_tl_resume", "_tl_retention", "_tl_search", "_tl_status",
-          "_unsub_go", "_unsub_no", "_unsub_pick", "_unsub_scan"}
+          "_unsub_go", "_unsub_no", "_unsub_pick", "_unsub_scan",
+          # per-app volume only answers on Windows while that app is making sound, so it cannot be a fixed example
+          "_app_mute", "_app_set", "_app_nudge",
+          # documented in their own README sections (skill packs, selection rewrite, break nudges, spending and budgets, YouTube)
+          "_skill_install", "_skill_confirm", "_rewrite", "_breaks", "_fin_import", "_fin_ask", "_fin_receipt", "_fin_confirm",
+          "_fin_cancel", "_fin_export", "_subs_list", "_subs_remind", "_subs_dismiss", "_budget_set", "_budget_status",
+          "_budget_remove", "_category_rule", "_yt_meta", "_yt_pick"}
 
 
 def rule_names() -> list[str]:
@@ -133,12 +147,13 @@ def quick_rows() -> tuple[dict[str, list[tuple[str, str, str]]], list[str]]:
     problems = [f"quick.py rule {n} has no entry in QUICK_DOCS" for n in names if n not in QUICK_DOCS]
     problems += [f"QUICK_DOCS lists {n}, which is not a quick.py rule" for n in QUICK_DOCS if n not in names]
     sections: dict[str, list[tuple[str, str, str]]] = {}
-    real_find = quick.notes.find_open_todo
+    real_find, real_win = quick.notes.find_open_todo, quick.WIN
     quick.notes.find_open_todo = lambda q: [(0, q)]  # "done with the milk" only answers when such a todo exists
+    quick.WIN = True  # the window snap/pin/restore rules answer on Windows only; document them whatever machine runs this
     try:
         return _quick_rows(sections, problems)
     finally:
-        quick.notes.find_open_todo = real_find
+        quick.notes.find_open_todo, quick.WIN = real_find, real_win
 
 
 def _quick_rows(sections, problems):

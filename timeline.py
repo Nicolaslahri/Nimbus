@@ -197,7 +197,7 @@ def ocr(img) -> str | None:
     os.close(fd)
     try:
         img.save(tmp)
-        out = subprocess.run([exe, tmp, "stdout", "--psm", "3"], capture_output=True, text=True, timeout=45)
+        out = subprocess.run([exe, tmp, "stdout", "--psm", "3"], capture_output=True, text=True, timeout=45, encoding="utf-8")
         return re.sub(r"[ \t]+", " ", out.stdout).strip()
     except (OSError, subprocess.SubprocessError):
         return ""

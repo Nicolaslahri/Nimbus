@@ -249,7 +249,7 @@ def _src_system(p, ctx):
             used, total = winsys.memory()
             out["ram"] = round(100 * used / total) if total else 0
         else:
-            mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo").read(), re.M))
+            mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo", encoding="utf-8").read(), re.M))
             out["ram"] = round(100 * (1 - int(mem["MemAvailable"]) / int(mem["MemTotal"])))
     except Exception:  # noqa: BLE001
         out["ram"] = 0

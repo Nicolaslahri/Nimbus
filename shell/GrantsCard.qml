@@ -15,7 +15,7 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 36
-    visible: ui.expanded && ui.showGrants && ui.grants !== null && !ui.askConsent && ui.confirm === null
+    visible: ui.expanded && ui.showGrants && ui.grants !== null && ui.confirm === null
     radius: 24
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }

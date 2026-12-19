@@ -87,7 +87,7 @@ def speech_model_installed(win: bool = False) -> str | None:
 
 def _run(*a: str, timeout: float = 3) -> tuple[int, str]:
     try:
-        r = subprocess.run(a, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(a, capture_output=True, text=True, timeout=timeout, encoding="utf-8")
         return r.returncode, (r.stdout or "").strip()
     except Exception:  # noqa: BLE001
         return 1, ""

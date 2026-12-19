@@ -90,7 +90,7 @@ def probe_process(pid: int | None = None, name: str | None = None) -> dict:
         for d in os.listdir("/proc"):
             if d.isdigit():
                 try:
-                    with open(f"/proc/{d}/comm") as f:
+                    with open(f"/proc/{d}/comm", encoding="utf-8") as f:
                         if want in f.read().strip().lower():
                             return {"alive": True, "code": None}
                 except OSError:
@@ -119,7 +119,7 @@ def _win_pid_alive(pid: int) -> bool:
 def _win_name_alive(want: str) -> bool:
     try:
         out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=5,
-                             creationflags=0x08000000).stdout     # CREATE_NO_WINDOW
+                             creationflags=0x08000000, encoding="utf-8").stdout     # CREATE_NO_WINDOW
     except (OSError, subprocess.SubprocessError):
         raise RuntimeError("no way to list processes here")
     return any(want in line.split('","')[0].strip('"').lower() for line in out.splitlines() if line)
@@ -163,9 +163,9 @@ def probe_battery() -> dict | None:
         for d in sorted(os.listdir("/sys/class/power_supply")):
             base = f"/sys/class/power_supply/{d}"
             if d.upper().startswith("BAT") and os.path.exists(base + "/capacity"):
-                with open(base + "/capacity") as f:
+                with open(base + "/capacity", encoding="utf-8") as f:
                     pct = float(f.read().strip())
-                with open(base + "/status") as f:
+                with open(base + "/status", encoding="utf-8") as f:
                     st = f.read().strip().lower()
                 return {"percent": pct, "charging": st in ("charging", "full")}
     except OSError:

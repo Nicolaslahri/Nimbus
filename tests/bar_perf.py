@@ -134,7 +134,6 @@ def main() -> int:
 
     # a running task: the tray is on screen while steps arrive (what a real run looks like)
     root = view.rootObject()
-    root.setProperty("driveConsent", True)
     QMetaObject.invokeMethod(root, "send", Qt.DirectConnection, Q_ARG("QVariant", "do the thing"))
     spin(200)
     f0, t = frames[0], time.perf_counter()

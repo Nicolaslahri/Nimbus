@@ -7,7 +7,7 @@ from pathlib import Path
 QML = Path(__file__).resolve().parent.parent / "shell" / "draw" / "DrawTokens.qml"
 _LINE = re.compile(r"//\s*token:\s*(\w+)\s+(#[0-9a-fA-F]{6,8})")
 
-TOKENS: dict[str, str] = {m.group(1): m.group(2).lower() for m in _LINE.finditer(QML.read_text())}
+TOKENS: dict[str, str] = {m.group(1): m.group(2).lower() for m in _LINE.finditer(QML.read_text(encoding="utf-8"))}
 NAMES = ("cyan", "violet", "amber", "danger", "ink", "dim")
 
 DEFAULT_COLOR = {  # per shape; amber is for caution only

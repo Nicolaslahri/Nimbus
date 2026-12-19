@@ -707,7 +707,7 @@ def window_kind(w: dict | None) -> str:
 
 def _run(*cmd: str, timeout: float = 4) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8").stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -974,7 +974,7 @@ def ocr_text(window: dict | None) -> str:
             raise Unavailable("OCR needs a screenshot tool (grim or scrot)")
         if not os.path.exists(png):
             raise Unavailable("the screenshot for OCR failed")
-        r = subprocess.run(["tesseract", png, "-", "--psm", "6"], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["tesseract", png, "-", "--psm", "6"], capture_output=True, text=True, timeout=30, encoding="utf-8")
         return r.stdout
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

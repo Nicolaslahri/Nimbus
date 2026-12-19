@@ -12,6 +12,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -25,6 +26,37 @@ EXE = ".exe" if video.WIN else ""
 TOOLS = {"ffmpeg": "ffmpeg"+EXE, "yt-dlp": "yt-dlp"+EXE, "anton": "Anton-Regular.ttf",
          "whisper-small": "model.bin", "opencv": "cv2", "stockfish": "stockfish"+EXE}
 MONTH = 30*86400
+RETRIES = 6  # Windows antivirus and the search indexer briefly lock fresh files; renames then fail.
+
+
+def tmpdir(**kw):
+    """TemporaryDirectory whose cleanup never raises (Windows keeps just-written files locked for a moment)."""
+    try:
+        return tempfile.TemporaryDirectory(ignore_cleanup_errors=True, **kw)
+    except TypeError:  # Python < 3.10
+        return tempfile.TemporaryDirectory(**kw)
+
+
+def settle(fn, *args):
+    """Run a rename/replace, retrying briefly when Windows reports the file as in use."""
+    for attempt in range(RETRIES):
+        try:
+            return fn(*args)
+        except PermissionError:
+            if not video.WIN or attempt == RETRIES-1:
+                raise
+            time.sleep(.2*(attempt+1))
+
+
+def fetch(url):
+    """Small JSON lookups, retried once on a network blip."""
+    for attempt in (0, 1):
+        try:
+            return metadata(url)
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt:
+                raise
+            time.sleep(1)
 
 
 def installed(name):
@@ -32,7 +64,7 @@ def installed(name):
         return None
     root = ROOT/name
     try:
-        version = (root/"current").read_text().strip()
+        version = (root/"current").read_text("utf-8").strip()
         if not re.fullmatch("[a-f0-9]{64}", version):
             return None
         p = root/version/TOOLS[name]
@@ -53,17 +85,17 @@ def release(name):
     if not video.WIN and not sys.platform.startswith("linux"):
         raise video.VideoError("Nimbus media tools require Windows or Linux.")
     if name == "anton":
-        entries = metadata("https://api.github.com/repos/google/fonts/contents/ofl/anton")
+        entries = fetch("https://api.github.com/repos/google/fonts/contents/ofl/anton")
         return [(x["download_url"], x["name"], x["size"], "blob:"+x["sha"])
                 for x in entries if x["name"] in ("OFL.txt", TOOLS[name])]
     if name == "whisper-small":
         model = "Systran/faster-whisper-small"
-        info = metadata("https://huggingface.co/api/models/"+model+"?blobs=true")
+        info = fetch("https://huggingface.co/api/models/"+model+"?blobs=true")
         return [(f"https://huggingface.co/{model}/resolve/{info['sha']}/{x['rfilename']}", x["rfilename"],
                  x["size"], "sha256:"+x["lfs"]["sha256"] if "lfs" in x else "blob:"+x["blobId"])
                 for x in info["siblings"] if x["rfilename"] in ("config.json","model.bin","tokenizer.json","vocabulary.txt")]
     if name == "opencv":
-        wheels = metadata("https://pypi.org/pypi/opencv-python-headless/json")["urls"]
+        wheels = fetch("https://pypi.org/pypi/opencv-python-headless/json")["urls"]
         # Let pip's platform tags select a wheel, without running an installer from the network.
         from packaging.tags import sys_tags
         from packaging.utils import parse_wheel_filename
@@ -80,7 +112,7 @@ def release(name):
         avx2 = True
         if not video.WIN:
             try:
-                avx2 = " avx2" in Path("/proc/cpuinfo").read_text()
+                avx2 = " avx2" in Path("/proc/cpuinfo").read_text(encoding="utf-8")
             except OSError:
                 pass
         want = ("stockfish-windows-x86-64-" if video.WIN else "stockfish-ubuntu-x86-64-") + ("avx2" if avx2 else "sse41-popcnt")
@@ -96,7 +128,7 @@ def release(name):
         project = "yt-dlp/yt-dlp"
         suffix = ("yt-dlp_arm64.exe" if arm else "yt-dlp.exe") if video.WIN else (
             "yt-dlp_linux_aarch64" if arm else "yt-dlp_linux")
-    data = metadata(f"https://api.github.com/repos/{project}/releases/latest")
+    data = fetch(f"https://api.github.com/repos/{project}/releases/latest")
     for x in data["assets"]:
         if x["name"] == suffix or (name == "ffmpeg" and x["name"].endswith("-"+suffix)):
             return [(x["browser_download_url"], x["name"], x["size"], x.get("digest") or "")]
@@ -137,7 +169,7 @@ def unpack(archive, folder):
     with contextlib.ExitStack() as stack:
         if archive.suffix == ".zip":
             src = stack.enter_context(zipfile.ZipFile(archive))
-            member = next(m for m in src.namelist() if m.endswith("/bin/ffmpeg.exe"))
+            member = next(m for m in src.namelist() if m.lower().endswith("/bin/ffmpeg.exe"))
             stream = stack.enter_context(src.open(member))
         else:
             src = stack.enter_context(tarfile.open(archive, "r:xz"))
@@ -179,7 +211,12 @@ def ensure(name, job):
     if existing and time.time()-(root/"current").stat().st_mtime < MONTH:
         return existing
     job.update(label=name, stages=["Download", "Checking", "Installed"], stage="Checking release", index=0)
-    entries = release(name)
+    try:
+        entries = release(name)
+    except (OSError, ValueError, KeyError) as e:
+        if existing and not isinstance(e, PermissionError):
+            return existing  # Offline or rate-limited: the installed copy still works.
+        raise
     if not entries:
         raise video.VideoError("No approved files published")
     required = {"anton": {"OFL.txt", TOOLS["anton"]},
@@ -189,9 +226,12 @@ def ensure(name, job):
     size = sum(x[2] for x in entries)
     version = hashlib.sha256(json.dumps(entries).encode()).hexdigest()
     root.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(root).free
+    if free < size*2.5 and not (root/version).exists():  # archive plus its unpacked copy
+        raise video.VideoError(f"Not enough disk space: {size*2.5/1e9:.1f} GB needed, {free/1e9:.1f} GB free.")
     detail = f"{urllib.parse.urlsplit(entries[0][0]).hostname}  ·  {size/1e6:.1f} MB"
     job.update(stage="Downloading", detail=detail, percent=0)
-    with tempfile.TemporaryDirectory(dir=root) as tmp:
+    with tmpdir(dir=root) as tmp:
         folder = Path(tmp)/"payload"
         folder.mkdir()
         if not (root/version).exists():
@@ -213,20 +253,21 @@ def ensure(name, job):
                 with zipfile.ZipFile(archive) as wheel:
                     for member in wheel.infolist():
                         job.check()
-                        if not (folder/member.filename).resolve().is_relative_to(folder.resolve()):
+                        if (":" in member.filename or "\\" in member.filename or
+                                not (folder/member.filename).resolve().is_relative_to(folder.resolve())):
                             raise video.VideoError("Invalid wheel path")
                         wheel.extract(member,folder)
                 archive.unlink()
             if not (folder/TOOLS[name]).exists():
                 raise video.VideoError("Incomplete media tool")
-            if name in ("ffmpeg", "yt-dlp", "stockfish"):
+            if name in ("ffmpeg", "yt-dlp", "stockfish") and not video.WIN:
                 (folder/TOOLS[name]).chmod(0o700)
             job.check()
-            folder.rename(root/version)
+            settle(folder.rename, root/version)
         job.check()
         pointer = Path(tmp)/"current"
-        pointer.write_text(version)
-        os.replace(pointer, root/"current")
+        pointer.write_text(version, "utf-8")
+        settle(os.replace, pointer, root/"current")
     job.update(stage="Installed", index=2, percent=100, speed="")
     return installed(name)
 
@@ -250,3 +291,13 @@ def require_ffmpeg(job, color=False):
         pass
     ensure("ffmpeg", job)
     video._enc.clear()
+
+
+def install(name, job):
+    """Front door for the approved names in TOOLS. Goes through the universal installer's entry point so there is
+    one path for "install something"; the download itself is still ensure() above (name-only, checksummed, no root)."""
+    if name not in TOOLS:
+        raise video.VideoError("Only approved media tools can be installed.")
+    from installer.api import install_media_tool
+    install_media_tool(name, job)
+    return installed(name)

@@ -62,7 +62,7 @@ def sysinfo() -> dict:
         return out
     if OS == "linux":  # no psutil: /proc is enough
         mem = dict((k, int(v)) for k, v in
-                   (line.replace(":", "").split()[:2] for line in open("/proc/meminfo").read().splitlines() if line.strip()))
+                   (line.replace(":", "").split()[:2] for line in open("/proc/meminfo", encoding="utf-8").read().splitlines() if line.strip()))
         a, b = _proc_cpu(), None
         time.sleep(0.2)
         b = _proc_cpu()
@@ -74,7 +74,7 @@ def sysinfo() -> dict:
 
 
 def _proc_cpu() -> tuple[int, int]:
-    v = list(map(int, open("/proc/stat").readline().split()[1:]))
+    v = list(map(int, open("/proc/stat", encoding="utf-8").readline().split()[1:]))
     return sum(v), v[3] + v[4]
 
 
@@ -92,7 +92,7 @@ def net_counters() -> tuple[int, int]:
         return rx, tx
     if OS == "linux":
         rx = tx = 0
-        for line in open("/proc/net/dev").read().splitlines()[2:]:
+        for line in open("/proc/net/dev", encoding="utf-8").read().splitlines()[2:]:
             name, _, rest = line.partition(":")
             if name.strip() == "lo":
                 continue

@@ -1,0 +1,43 @@
+{
+  "site": "zepto",
+  "step": "login-phone",
+  "stepType": "login.phone",
+  "lang": "hi",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#mobile",
+      "semantic": "phone.national",
+      "action": "fill",
+      "sensitivity": "medium",
+      "signals": [
+        "type=tel",
+        "inputmode=numeric",
+        "maxlength=10",
+        "placeholder~phone",
+        "aria-label~phone",
+        "sibling span '+91' = country code (not a field)"
+      ],
+      "note": "Country code is static text; fill only 10 digits"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.continue",
+      "label": "जारी रखें",
+      "kind": "submit-step",
+      "note": "Disabled until 10 digits entered; must fire input event (React controlled input)"
+    }
+  ],
+  "patterns": [
+    "phone-first auth, no password",
+    "static +91 prefix outside input",
+    "button disabled until valid"
+  ],
+  "hardCases": [
+    "React-controlled input: set value via native setter + dispatch input event",
+    "next button enabled only after validation"
+  ],
+  "authFlow": "phone -> otp",
+  "handoff": null
+}

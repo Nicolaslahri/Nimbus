@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Checkout - Information</title></head>
+<body>
+
+<div class="checkout"><form id="checkout_form" action="/checkouts/abc/information">
+<section aria-label="Contact"><h2>Contact</h2><a href="/account/login">Log in</a><label for="email">Email or mobile phone number</label><input id="email" name="checkout[email_or_phone]" type="text" autocomplete="shipping email" autocapitalize="off" spellcheck="false">
+<label class="check"><input type="checkbox" name="checkout[buyer_accepts_marketing]" id="marketing"> Email me with news and offers</label></section>
+<section aria-label="Delivery"><h2>Delivery</h2>
+<label for="country">Country/Region</label><select id="country" name="checkout[shipping_address][country]" autocomplete="shipping country-name"><option>India</option><option>United States</option></select>
+<input id="fn" name="checkout[shipping_address][first_name]" placeholder="First name (optional)" aria-label="First name" autocomplete="shipping given-name">
+<input id="ln" name="checkout[shipping_address][last_name]" placeholder="Last name" aria-label="Last name" autocomplete="shipping family-name">
+<input id="company" name="checkout[shipping_address][company]" placeholder="Company (optional)" aria-label="Company" autocomplete="shipping organization">
+<input id="a1" name="checkout[shipping_address][address1]" placeholder="Address" aria-label="Address" autocomplete="shipping address-line1" role="combobox" aria-expanded="false" aria-autocomplete="list">
+<input id="a2" name="checkout[shipping_address][address2]" placeholder="Apartment, suite, etc. (optional)" aria-label="Apartment, suite, etc. (optional)" autocomplete="shipping address-line2">
+<input id="city" name="checkout[shipping_address][city]" placeholder="City" aria-label="City" autocomplete="shipping address-level2">
+<select id="state" name="checkout[shipping_address][province]" aria-label="State" autocomplete="shipping address-level1"><option>Karnataka</option></select>
+<input id="zip" name="checkout[shipping_address][zip]" placeholder="PIN code" aria-label="PIN code" autocomplete="shipping postal-code" inputmode="numeric">
+<input id="phone" name="checkout[shipping_address][phone]" type="tel" placeholder="Phone" aria-label="Phone" autocomplete="shipping tel">
+<label class="check"><input type="checkbox" id="save-info" name="checkout[remember_me]"> Save this information for next time</label></section>
+<button type="submit" id="continue_button" class="btn">Continue to shipping</button></form>
+<aside><div class="product-row">Classic Tee x1 Rs. 899.00</div><input placeholder="Discount code or gift card" aria-label="Discount code or gift card" name="reduction_code"><button type="button" aria-label="Apply Discount Code">Apply</button><div class="total">Total INR <b>Rs. 899.00</b></div></aside></div>
+</body></html>

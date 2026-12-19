@@ -13,7 +13,6 @@ harmless: nothing here touches a Windows API until a function is called).
 """
 from __future__ import annotations
 
-import asyncio
 import base64
 import ctypes
 import os
@@ -34,12 +33,22 @@ HOME = os.path.expanduser("~")
 
 # ================================================================ small helpers
 
+_PS_EXE: list = []
+
+
+def ps_exe() -> str:
+    """The Windows PowerShell to run, looked up once."""
+    if not _PS_EXE:
+        _PS_EXE.append(shutil.which("powershell") or "powershell")
+    return _PS_EXE[0]
+
+
 def ps(script: str, timeout: float = 15, env: dict | None = None) -> subprocess.CompletedProcess:
     """Run PowerShell (the Windows one, no profile, no window) and return the finished process; stdout is text."""
     full = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ProgressPreference='SilentlyContinue';"
             "$ErrorActionPreference='Stop';" + script)
     enc = base64.b64encode(full.encode("utf-16-le")).decode()
-    r = subprocess.run([shutil.which("powershell") or "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+    r = subprocess.run([ps_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
                         "Bypass", "-EncodedCommand", enc], capture_output=True, timeout=timeout,
                        creationflags=NO_WINDOW, stdin=subprocess.DEVNULL, env=env)
     r.stdout = (r.stdout or b"").decode("utf-8", "replace").strip()
@@ -48,14 +57,18 @@ def ps(script: str, timeout: float = 15, env: dict | None = None) -> subprocess.
 
 
 def run_async(fn, *args):
-    """Run a coroutine function to completion from a plain thread (or from inside a running loop)."""
+    """Run a coroutine function to completion from a plain thread (or from inside a running loop). They share one
+    long-lived loop thread (win_perf.run_coro) instead of building a loop for each call."""
+    import win_perf
     try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(fn(*args))
-    box: dict = {}
+        return win_perf.run_coro(fn, *args)
+    except RuntimeError as e:
+        if "winrt loop thread" not in str(e):
+            raise
+    box: dict = {}  # asked from the shared loop's own thread, which cannot wait for itself: a thread of its own
 
     def go():
+        import asyncio
         try:
             box["r"] = asyncio.run(fn(*args))
         except BaseException as e:  # noqa: BLE001
@@ -161,8 +174,12 @@ def _app_name(aumid: str) -> tuple[str, str]:
     """('spotify', 'Spotify') from 'Spotify.exe' / 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify'."""
     a = aumid.split("!")[-1]
     a = re.sub(r"(?i)\.exe$", "", a)
-    a = a.split(".")[-1] if "." in a else a
     a = re.sub(r"_[a-z0-9]{13}$", "", a)
+    if re.fullmatch(r"[0-9A-F]{16}", a):  # Firefox names itself with a hash of its install folder
+        return "firefox", "Firefox"
+    if "." in a:  # "Chrome.7FBZ..." (per-user install: the hash is a suffix) vs "Microsoft.ZuneMusic" (the name is last)
+        head, tail = a.split(".", 1)[0], a.rsplit(".", 1)[-1]
+        a = head if len(tail) >= 12 and re.search(r"\d", tail) and not re.search(r"\d", head) else tail
     ident = re.sub(r"[^a-z0-9]", "", a.lower()) or "player"
     return ident, _NICE.get(ident, a or "Player")
 
@@ -222,7 +239,10 @@ async def _describe(s, current: bool, art: bool) -> dict:
         length = (tl.end_time - tl.start_time).total_seconds()
         pos = tl.position.total_seconds()
         if d["status"] == "Playing":  # the position was true at last_updated_time: move it on to now
-            pos += max(0.0, (datetime.now(timezone.utc) - tl.last_updated_time).total_seconds())
+            stamp = tl.last_updated_time
+            if stamp.tzinfo is None:  # a naive time from the winrt projection is UTC
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            pos += max(0.0, (datetime.now(timezone.utc) - stamp).total_seconds())
         d["len"] = max(0.0, length)
         d["pos"] = max(0.0, min(pos, length) if length > 0 else pos)
     except Exception:  # noqa: BLE001
@@ -439,9 +459,34 @@ def set_default_output(endpoint_id: str) -> None:
 
 # ================================================================ brightness
 
+_NO_WMI_UNTIL = 0.0  # a desktop PC has no laptop panel: do not start PowerShell to find that out on every call
+_NO_PANEL_TTL = 300  # PowerShell said plainly there is no panel
+_WMI_RETRY_TTL = 20  # PowerShell or WMI failed some other way (timeout, busy WMI service): try again soon
+
+# 'NOPANEL' is printed only when WMI itself says the brightness class does not exist on this machine
+_WMI_BRIGHTNESS_PS = (
+    "try { (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness } "
+    "catch { $c = \"$($_.Exception.NativeErrorCode)\"; "
+    "if ($c -in 'NotSupported','InvalidClass','InvalidNamespace') { 'NOPANEL' } else { throw } }")
+
+
 def _wmi_brightness() -> int | None:
-    r = ps("(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness")
-    return int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.strip()[:1].isdigit() else None
+    global _NO_WMI_UNTIL
+    if time.monotonic() < _NO_WMI_UNTIL:
+        return None
+    try:
+        r = ps(_WMI_BRIGHTNESS_PS)
+    except (subprocess.SubprocessError, OSError):  # timed out or could not start: not proof of a desktop PC
+        _NO_WMI_UNTIL = time.monotonic() + _WMI_RETRY_TTL
+        return None
+    out = (r.stdout or "").strip()
+    if r.returncode == 0 and out[:1].isdigit():
+        return int(out.split()[0])
+    # a clean "no panel" (WMI said so, or an empty answer from a healthy PowerShell) is remembered for a long time;
+    # any other failure only for a short while, so one hiccup on a laptop does not switch brightness off for minutes
+    no_panel = r.returncode == 0 and (out == "NOPANEL" or not out)
+    _NO_WMI_UNTIL = time.monotonic() + (_NO_PANEL_TTL if no_panel else _WMI_RETRY_TTL)
+    return None
 
 
 def set_brightness(arg: str) -> str:
@@ -485,30 +530,11 @@ def set_brightness(arg: str) -> str:
 
 # ================================================================ notifications and sound
 
-_PS_AUMID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
-_TOAST = ("[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null;"
-          "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] | Out-Null;"
-          "$e = { param($s) [Security.SecurityElement]::Escape($s) };"
-          "$x = New-Object Windows.Data.Xml.Dom.XmlDocument;"
-          "$x.LoadXml('<toast duration=\"long\"><visual><binding template=\"ToastGeneric\"><text>' + (& $e $env:NIMBUS_TITLE)"
-          " + '</text><text>' + (& $e $env:NIMBUS_BODY) + '</text></binding></visual><audio silent=\"true\"/></toast>');"
-          "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('" + _PS_AUMID + "').Show("
-          "[Windows.UI.Notifications.ToastNotification]::new($x))")
-
-
 def toast(title: str, body: str = "", wait: bool = False) -> int:
-    """Show a Windows toast (as 'Windows PowerShell', the one app id every PC has). Returns PowerShell's exit code
-    when wait=True, else 0 straight away."""
-    env = {**os.environ, "NIMBUS_TITLE": title, "NIMBUS_BODY": body}
-    enc = base64.b64encode(("$ErrorActionPreference='Stop';" + _TOAST).encode("utf-16-le")).decode()
-    cmd = [shutil.which("powershell") or "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-           "-EncodedCommand", enc]
-    if wait:
-        return subprocess.run(cmd, env=env, capture_output=True, timeout=20, creationflags=NO_WINDOW,
-                              stdin=subprocess.DEVNULL).returncode
-    subprocess.Popen(cmd, env=env, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL)
-    return 0
+    """Show a Windows toast (as 'Windows PowerShell', the one app id every PC has). In-process WinRT first, PowerShell
+    as the fallback; see win_notifications. Returns PowerShell's exit code when wait=True, else 0."""
+    import win_notifications
+    return win_notifications.toast(title, body, wait)
 
 
 def sound(name: str = "alarm") -> None:
@@ -617,12 +643,31 @@ def window_rect(hwnd: int | None = None) -> tuple[int, int, int, int]:
 
 def capture(kind: str = "screen"):
     """A PIL image of the whole desktop (every monitor), or of the window in front."""
-    from PIL import ImageGrab
+    import win_capture
     with _Dpi():
         if kind == "window":
-            l, t, r, b = window_rect(top_window())
+            hwnd = top_window() or api().u.GetForegroundWindow()
+            l, t, r, b = window_rect(hwnd)
             if r - l > 8 and b - t > 8:
-                return ImageGrab.grab(bbox=(l, t, r, b), all_screens=True).convert("RGB")
+                vs = win_capture.virtual_screen()
+                if vs and (l < vs[0] or t < vs[1] or r > vs[2] or b > vs[3]):
+                    # Partly or wholly off the desktop (dragged past an edge, or on a monitor that was unplugged):
+                    # a screen grab would come back black there, so ask the window for its own pixels. PrintWindow
+                    # includes the invisible resize border, which is why it is only used for this case.
+                    clip = (max(l, vs[0]), max(t, vs[1]), min(r, vs[2]), min(b, vs[3]))
+                    try:
+                        return win_capture.grab_window(hwnd, clip if clip[2] > clip[0] and clip[3] > clip[1] else None)
+                    except RuntimeError:
+                        pass  # nothing to show of it: fall through to the whole screen
+                else:
+                    # The screen rectangle (no invisible resize border) is what the user sees.
+                    return win_capture.grab((l, t, r, b))
+        a = api()
+        l, t = a.u.GetSystemMetrics(76), a.u.GetSystemMetrics(77)  # SM_X/YVIRTUALSCREEN
+        w, h = a.u.GetSystemMetrics(78), a.u.GetSystemMetrics(79)
+        if w > 0 and h > 0:
+            return win_capture.grab((l, t, l + w, t + h))
+        from PIL import ImageGrab
         return ImageGrab.grab(all_screens=True).convert("RGB")
 
 
@@ -658,8 +703,21 @@ def radios(kinds: tuple, on: bool | None = None) -> list[tuple[str, bool]]:
     return res
 
 
+_BT_CACHE: tuple[float, list[str]] = (0.0, [])
+
+
 def bt_devices() -> list[str]:
-    """Names of paired Bluetooth devices (what Windows lists under Bluetooth in the device manager)."""
+    """Names of paired Bluetooth devices (what Windows lists under Bluetooth in the device manager). Cached 10 s:
+    the query is a PowerShell spawn."""
+    global _BT_CACHE
+    if time.monotonic() - _BT_CACHE[0] < 10 and _BT_CACHE[0]:
+        return list(_BT_CACHE[1])
+    names = _bt_devices_ps()
+    _BT_CACHE = (time.monotonic(), names)
+    return list(names)
+
+
+def _bt_devices_ps() -> list[str]:
     r = ps("Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName } | "
            "Select-Object -ExpandProperty FriendlyName", timeout=15)
     skip = re.compile(r"enumerator|radio|adapter|transport|^microsoft|generic|avrcp|rfcomm|service|gatt|wireless bluetooth|intel", re.I)
@@ -698,7 +756,12 @@ def lock() -> None:
     api().u.LockWorkStation()
 
 
-POWER = {"sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+# `rundll32 powrprof.dll,SetSuspendState 0,1,0` hibernates whenever hibernation is switched on (the default on most
+# PCs); the .NET call with 'Suspend' really sleeps. quick._win_sleep calls powrprof directly and falls back to this.
+_SLEEP_CMD = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+              "Add-Type -AssemblyName System.Windows.Forms; "
+              "[System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false) | Out-Null"]
+POWER = {"sleep": _SLEEP_CMD,
          "hibernate": ["shutdown", "/h"], "restart": ["shutdown", "/r", "/t", "0"], "shut down": ["shutdown", "/s", "/t", "0"],
          "log out": ["shutdown", "/l"]}
 POWER["suspend"] = POWER["sleep"]
@@ -791,18 +854,36 @@ def window_pid(hwnd: int) -> int:
     return pid.value
 
 
+_EXE_CACHE: dict[int, tuple[float, str]] = {}
+
+
+def pid_exe(pid: int) -> str:
+    """'spotify.exe' for a process id ('' when unknown). Cached 30 s per pid, successes and misses alike: finding a
+    window by app name asks this for every window, and each ask is OpenProcess + QueryFullProcessImageName."""
+    now = time.monotonic()
+    hit = _EXE_CACHE.get(pid)
+    if hit and now - hit[0] < 30:
+        return hit[1]
+    a = api()
+    name = ""
+    h = a.k.OpenProcess(0x1000, False, pid) if pid else None  # PROCESS_QUERY_LIMITED_INFORMATION
+    if h:
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = a.w.DWORD(1024)
+            name = os.path.basename(buf.value) if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
+        finally:
+            a.k.CloseHandle(h)
+    if len(_EXE_CACHE) > 512:
+        _EXE_CACHE.clear()
+    _EXE_CACHE[pid] = (now, name)
+    return name
+
+
 def window_exe(hwnd: int) -> str:
     """'spotify.exe' for the program that owns this window ('' when unknown)."""
-    a = api()
-    h = a.k.OpenProcess(0x1000, False, window_pid(hwnd))  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
-        return ""
-    try:
-        buf = ctypes.create_unicode_buffer(1024)
-        size = a.w.DWORD(1024)
-        return os.path.basename(buf.value) if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
-    finally:
-        a.k.CloseHandle(h)
+    return pid_exe(window_pid(hwnd))
+
 
 
 _SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
@@ -812,7 +893,7 @@ def top_window() -> int | None:
     """The window the user is working in: the front-most one that is not Nimbus' own bar (which has the keyboard focus
     while a command is typed) and not the desktop or taskbar."""
     import desktop
-    own = {os.getpid(), os.getppid()}
+    own = desktop.own_pids()
     best = None
     for w in desktop.list_windows():
         if w.get("class") in _SHELL_CLASSES:

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>uber login</title></head>
+<body>
+<!-- fixture: uber/login; modelled on public descriptions, not a copy of the site -->
+<main><h1>What's your phone number or email?</h1>
+<form>
+<div><select id="PHONE_COUNTRY_CODE" aria-label="Country code"><option value="+91">IN +91</option></select>
+<input id="PHONE_NUMBER_or_EMAIL_ADDRESS" name="PHONE_NUMBER_or_EMAIL_ADDRESS" type="text" autocomplete="username webauthn" inputmode="tel"></div>
+<button id="forward-button" type="submit">Continue</button>
+</form>
+<div>or</div>
+<button><span>Continue with Google</span></button><button>Continue with Apple</button><button>Continue with QR code</button>
+</main>
+<div id="otp" hidden><h1>Enter the 4-digit code sent to you at +91...</h1>
+<input id="PHONE_SMS_OTP-0" maxlength="1"><input id="PHONE_SMS_OTP-1" maxlength="1"><input id="PHONE_SMS_OTP-2" maxlength="1"><input id="PHONE_SMS_OTP-3" maxlength="1">
+<button id="alt-PASSWORD">Use password</button><button>Resend code via SMS</button></div>
+</body></html>

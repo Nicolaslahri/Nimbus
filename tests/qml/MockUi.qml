@@ -38,6 +38,8 @@ QtObject {
     readonly property color ink: "#f5f5ff"
     readonly property color dim: "#b0b4ce"
     readonly property color danger: "#ff899c"
+    readonly property color wash: Qt.rgba(1, 1, 1, 0.06)
+    readonly property color washLine: Qt.rgba(1, 1, 1, 0.08)
     property bool expanded: true
     property bool iconFont: false
     property bool showResults: true

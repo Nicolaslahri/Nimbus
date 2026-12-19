@@ -1,0 +1,86 @@
+{
+  "site": "meesho.com",
+  "step": "address-hi",
+  "page_kind": "address_form",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "hi",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#name",
+      "semantic": "full_name",
+      "label": "नाम (Name)",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#mobile",
+      "semantic": "phone_national_10",
+      "label": "संपर्क नंबर (Contact Number)",
+      "input_type": "tel",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#a1",
+      "semantic": "address_line1",
+      "label": "मकान नंबर, बिल्डिंग का नाम",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#a2",
+      "semantic": "address_line2",
+      "label": "सड़क का नाम, इलाका, कॉलोनी",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#pin",
+      "semantic": "postal_code_in",
+      "label": "पिन कोड",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#city",
+      "semantic": "city",
+      "label": "शहर",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#st",
+      "semantic": "state_region",
+      "label": "राज्य",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#save",
+    "text": "पता सेव करें और आगे बढ़ें",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "Hindi: need Devanagari synonyms (नाम, पिन कोड, शहर, राज्य, मोबाइल)",
+    "state option values are codes, not names",
+    "bilingual labels 'नाम (Name)'"
+  ],
+  "decoys": []
+}

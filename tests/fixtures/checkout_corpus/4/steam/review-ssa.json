@@ -1,0 +1,32 @@
+{
+  "site": "steam",
+  "step": "review-ssa",
+  "fixture": "review-ssa.html",
+  "page_type": "checkout.review",
+  "fields": [
+    {
+      "selector": "input[name=purchase_for]",
+      "semantic": "order.gift_mode",
+      "sens": "none",
+      "fill": "self unless user said gift"
+    },
+    {
+      "selector": "#accept_ssa",
+      "semantic": "consent.terms",
+      "sens": "none",
+      "fill": "show on confirm card; tick only after user confirm"
+    }
+  ],
+  "totals": {
+    "total": ".total .price"
+  },
+  "next": {
+    "selector": "#purchase_button_bottom",
+    "label": "Purchase",
+    "kind": "final_pay"
+  },
+  "hard_cases": [
+    "Purchase button is an anchor with javascript:",
+    "legal SSA checkbox must be user-confirmed"
+  ]
+}

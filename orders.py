@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 import urllib.request
+import win_store
 
 WIN = sys.platform.startswith("win")
 HOME = os.path.expanduser("~")
@@ -351,7 +352,7 @@ def default_llm(cfg: dict):
     if exe:
         def cli(system: str, user: str) -> str:
             p = subprocess.run([exe, "-p", "--model", "claude-haiku-5-5", "--tools", "", "--system-prompt", system],
-                               input=user, capture_output=True, text=True, timeout=90)
+                               input=user, capture_output=True, text=True, timeout=90, encoding="utf-8")
             return p.stdout
         return cli
     return None
@@ -482,8 +483,8 @@ def _eta_phrase(eta: str, today: dt.date | None = None) -> str:
     if n == 1:
         return "arriving tomorrow"
     if n < 0:
-        return f"was due {d.strftime('%a %-d %b') if not WIN else d.strftime('%a %d %b')}, running late"
-    return f"due {d.strftime('%a %-d %b') if not WIN else d.strftime('%a %d %b')}"
+        return f"was due {d.strftime(win_store.tf('%a %-d %b')) if not WIN else d.strftime('%a %d %b')}, running late"
+    return f"due {d.strftime(win_store.tf('%a %-d %b')) if not WIN else d.strftime('%a %d %b')}"
 
 
 def describe(o: dict, today: dt.date | None = None) -> str:

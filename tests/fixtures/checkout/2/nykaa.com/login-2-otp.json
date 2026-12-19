@@ -1,0 +1,78 @@
+{
+  "site": "nykaa.com",
+  "step": "login-2-otp",
+  "page_kind": "otp_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#otp1",
+      "semantic": "otp_digit_1",
+      "label": "OTP digit 1",
+      "input_type": "text",
+      "autocomplete": "one-time-code",
+      "fill_policy": "user_only",
+      "notes": null
+    },
+    {
+      "selector": "#otp2",
+      "semantic": "otp_digit_2",
+      "label": "OTP digit 2",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "user_only",
+      "notes": null
+    },
+    {
+      "selector": "#otp3",
+      "semantic": "otp_digit_3",
+      "label": "OTP digit 3",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "user_only",
+      "notes": null
+    },
+    {
+      "selector": "#otp4",
+      "semantic": "otp_digit_4",
+      "label": "OTP digit 4",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "user_only",
+      "notes": null
+    },
+    {
+      "selector": "#otp5",
+      "semantic": "otp_digit_5",
+      "label": "OTP digit 5",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "user_only",
+      "notes": null
+    },
+    {
+      "selector": "#otp6",
+      "semantic": "otp_digit_6",
+      "label": "OTP digit 6",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "user_only",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#verify",
+    "text": "Verify",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "6 boxes (vs 4 at Myntra)",
+    "one-time-code on first box only"
+  ],
+  "decoys": [
+    "#resend"
+  ]
+}

@@ -1,0 +1,105 @@
+{
+ "now": 1766145600,
+ "privacy": "requests",
+ "entries": [
+  {
+   "id": 41,
+   "ts": 1766145000,
+   "request": "Open Premiere and cut the silence from the last interview clip",
+   "result": "done",
+   "said": "",
+   "steps": [],
+   "model": "claude-sonnet-5.5",
+   "duration": 38,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 40,
+   "ts": 1766143100,
+   "request": "What is the weather in Pune tomorrow",
+   "result": "done",
+   "said": "",
+   "steps": [],
+   "model": "qwen3.8-27b",
+   "duration": 2,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 39,
+   "ts": 1766138600,
+   "request": "Send the invoice to Rohan on WhatsApp",
+   "result": "failed: WhatsApp is not signed in",
+   "said": "",
+   "steps": [],
+   "model": "qwen3.8-27b",
+   "duration": 11,
+   "ok": false,
+   "mode": "drive"
+  },
+  {
+   "id": 38,
+   "ts": 1766129600,
+   "request": "मेरे कल के सारे रिमाइंडर दिखाओ और बताओ कौन सा सबसे ज़रूरी है",
+   "result": "done",
+   "said": "",
+   "steps": [],
+   "model": "qwen3.8-27b",
+   "duration": 5,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 37,
+   "ts": 1766055600,
+   "request": "Set a timer for 25 minutes",
+   "result": "done",
+   "said": "",
+   "steps": [],
+   "model": "qwen3.8-27b",
+   "duration": 1,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 36,
+   "ts": 1766050200,
+   "request": "Turn off the living room lights and pause the music",
+   "result": "done",
+   "said": "",
+   "steps": [],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 35,
+   "ts": 1766029200,
+   "request": "Write a long reply to the client explaining why the delivery slipped by two weeks because the footage was corrupted and we had to re-shoot three scenes, including an apology and a new schedule",
+   "result": "done",
+   "said": "",
+   "steps": [],
+   "model": "qwen3.8-27b",
+   "duration": 24,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 34,
+   "ts": 1765886400,
+   "request": "Organise the Downloads folder by file type",
+   "result": "failed: stopped by you",
+   "said": "",
+   "steps": [],
+   "model": "qwen3.8-27b",
+   "duration": 19,
+   "ok": false,
+   "mode": "drive"
+  }
+ ],
+ "openId": "40",
+ "total": 8,
+ "note": "Saved /home/nicolas/.local/share/nimbus/history.md"
+}

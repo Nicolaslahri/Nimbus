@@ -110,7 +110,7 @@ def pick_region() -> str | None:
     if WIN or not shutil.which("slurp"):
         return None
     try:
-        p = subprocess.run(["slurp", "-f", "%x,%y %wx%h"], capture_output=True, text=True, timeout=60)
+        p = subprocess.run(["slurp", "-f", "%x,%y %wx%h"], capture_output=True, text=True, timeout=60, encoding="utf-8")
     except subprocess.TimeoutExpired:
         return None
     geo = p.stdout.strip()
@@ -160,7 +160,7 @@ def lang_arg(exe: str) -> str:
         return _LANG_CACHE[exe]
     langs = ["eng"]
     try:
-        out = subprocess.run([exe, "--list-langs"], capture_output=True, text=True, timeout=10).stdout.split()
+        out = subprocess.run([exe, "--list-langs"], capture_output=True, text=True, timeout=10, encoding="utf-8").stdout.split()
         have = [l for l in out if re.fullmatch(r"[a-z_]{3,12}", l) and l not in ("osd", "snum", "equ", "eng", "List", "of", "available", "languages", "in")]
         if "eng" not in out and have:
             langs = []
@@ -353,7 +353,7 @@ def install(emit, confirm) -> str:
         return "Okay, not installing it."
     emit("status", "Installing Tesseract…")
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=900)
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=900, encoding="utf-8")
     except Exception as e:  # noqa: BLE001
         return f"The install did not run: {e}"
     _LANG_CACHE.clear()

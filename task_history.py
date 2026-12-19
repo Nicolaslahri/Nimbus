@@ -133,7 +133,7 @@ def _db() -> sqlite3.Connection:
         _conn_path = DB_PATH
         if fresh:
             try:
-                open(DB_PATH, "a").close()
+                open(DB_PATH, "a", encoding="utf-8").close()
                 os.chmod(DB_PATH, 0o600)  # no-op on Windows, where the profile folder is already private
             except OSError:
                 pass

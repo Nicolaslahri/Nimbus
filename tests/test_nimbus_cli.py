@@ -215,7 +215,8 @@ class WiredIn(unittest.TestCase):
         with mock.patch.object(nimbusd, "log_line"), mock.patch.object(nimbusd.sys, "stdout", io.StringIO()):
             nimbusd.emit("say", "hi")
         nimbusd.remove_tap(f)
-        self.assertEqual(seen, [("say", "hi")])
+        # a shown (not spoken) say now also relays a "voice" reply line to the listener (follow-up window), so only the say matters
+        self.assertEqual([e for e in seen if e[0] == "say"], [("say", "hi")])
 
 
 if __name__ == "__main__":

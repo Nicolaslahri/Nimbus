@@ -1,0 +1,11 @@
+<!doctype html><html><head><title>Upload fixture</title></head><body>
+<label for="doc">Upload document</label><input id="doc" type="file" accept=".pdf,.png">
+<input id="photos" type="file" multiple aria-label="Photos">
+<label id="fancy" for="hidden-file" data-rect="20,200,200,40">Drop or browse</label>
+<input id="hidden-file" type="file" style="position:absolute;left:-9999px" data-rect="-9999,0,1,1">
+<div id="dropzone" data-rect="20,260,300,120" role="button" tabindex="0">Drag files here</div>
+<script>
+  window.__files = [];
+  document.addEventListener('change', e => { if (e.target.type === 'file') window.__files.push([...e.target.files].map(f => f.name)); });
+</script>
+</body></html>

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "note": "Sample commands for the Try step. Each chip runs for real through the normal run path. Only read-only or self-reversing commands belong here (reversible must be true). needs lists capabilities; backing names the code in this daemon that answers the command, and a chip whose backing is missing is dropped.",
+  "chips": [
+    {
+      "id": "timer",
+      "label": "Set a timer for ten seconds",
+      "run": "Set a timer for ten seconds",
+      "needs": [],
+      "reversible": true,
+      "backing": {"kind": "attr", "module": "quick", "attr": "Timers"}
+    },
+    {
+      "id": "screen",
+      "label": "What's on my screen",
+      "run": "What's on my screen",
+      "needs": ["brain", "screen_capture"],
+      "reversible": true,
+      "backing": {"kind": "attr", "module": "desktop", "attr": "Screen"}
+    },
+    {
+      "id": "newtab",
+      "label": "Open a new tab",
+      "run": "Open a new tab",
+      "needs": ["browser"],
+      "reversible": true,
+      "backing": {"kind": "attr", "module": "nimbusd", "attr": "NEW_TAB_ASKED"}
+    },
+    {
+      "id": "marker",
+      "label": "Add a marker at the playhead",
+      "run": "Add a marker at the playhead",
+      "needs": ["premiere"],
+      "reversible": true,
+      "backing": {"kind": "source", "file": "integrations/premiere/panel/src/host/core.jsx", "text": "function addSequenceMarker"}
+    },
+    {
+      "id": "summarise",
+      "label": "Summarise my selection",
+      "run": "Summarise my selection",
+      "needs": ["local_model"],
+      "reversible": true,
+      "backing": {"kind": "attr", "module": "nimbusd", "attr": "primary_selection"}
+    }
+  ]
+}

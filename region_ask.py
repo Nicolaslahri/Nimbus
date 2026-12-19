@@ -198,7 +198,7 @@ def ocr_text(im: Image.Image, lang: str = "eng") -> str | None:
     os.close(fd)
     try:
         im.convert("L").save(path)
-        r = subprocess.run([exe, path, "stdout", "-l", lang, "--psm", "6"], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([exe, path, "stdout", "-l", lang, "--psm", "6"], capture_output=True, text=True, timeout=30, encoding="utf-8")
         out = re.sub(r"\n{3,}", "\n\n", r.stdout.strip())
         return out or None
     except (OSError, subprocess.SubprocessError):
@@ -329,7 +329,7 @@ def select_with_slurp() -> Region | None:
     if not shutil.which("slurp"):
         raise RuntimeError("no region picker: install slurp, or run the Nimbus shell")
     r = subprocess.run(["slurp", "-d", "-b", "00000066", "-c", "7f9cf5ff", "-w", "2", "-f", "%x,%y %wx%h"],
-                       capture_output=True, text=True, timeout=SELECT_TIMEOUT)
+                       capture_output=True, text=True, timeout=SELECT_TIMEOUT, encoding="utf-8")
     if r.returncode != 0 or not r.stdout.strip():
         return None
     return Region.from_geo(r.stdout.strip())
@@ -342,7 +342,7 @@ def select_with_qt() -> Region | None:
     script = os.path.join(here, "windows", "region_select.py")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     import sys
-    r = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=SELECT_TIMEOUT, creationflags=flags)
+    r = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=SELECT_TIMEOUT, creationflags=flags, encoding="utf-8")
     out = r.stdout.strip().splitlines()
     return Region.from_geo(out[-1]) if r.returncode == 0 and out else None
 

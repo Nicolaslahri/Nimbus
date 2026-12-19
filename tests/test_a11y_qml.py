@@ -146,7 +146,7 @@ class Render(unittest.TestCase):
         for y in range(0, img.height(), 3):
             for x in range(0, img.width(), 3):
                 c = img.pixelColor(x, y)
-                if c.alpha() == 255 and 0x14 < c.blue() < 0x60 and c.blue() > c.red() + 8 and c.value() < 100 and c.name() != "#121929":  # #121929 is the icon on the bright mic button
+                if c.alpha() == 255 and 0x14 < c.blue() < 0x60 and c.blue() > c.red() + 8 and c.value() < 100 and c.green() < c.blue() - 8 and c.name() != "#121929":  # green<blue = navy; the bar's Drive pill is a teal accent tint (g~b), deliberate  # #121929 is the icon on the bright mic button
                     navy += 1
         self.assertLess(navy, 40)  # antialiasing only; the navy glass would be thousands
         view.close()

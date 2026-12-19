@@ -201,7 +201,7 @@ def protected(name: str) -> bool:
 
 
 def _read(path: str) -> str:
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return f.read()
 
 
@@ -490,7 +490,7 @@ def dir_size(path: str, seconds: float = 4.0) -> tuple[int, bool]:
     """(bytes on disk, complete?). du where there is one (fast), else a walk that gives up after `seconds`."""
     if not WIN and shutil.which("du"):
         try:
-            r = subprocess.run(["du", "-skx", "--", path], capture_output=True, text=True, timeout=seconds)
+            r = subprocess.run(["du", "-skx", "--", path], capture_output=True, text=True, timeout=seconds, encoding="utf-8")
             m = re.match(r"(\d+)", r.stdout)
             if m:
                 return int(m.group(1)) * 1024, True

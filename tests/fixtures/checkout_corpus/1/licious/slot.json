@@ -1,0 +1,35 @@
+{
+  "site": "licious",
+  "step": "slot",
+  "stepType": "delivery.slot",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input[name=slot]",
+      "semantic": "slot.choice",
+      "action": "choose",
+      "sensitivity": "low",
+      "signals": [
+        "radiogroup aria-label~slot",
+        "tabs for date above"
+      ],
+      "note": "Date tab then radio; disabled = sold out"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.continue",
+      "label": "Continue",
+      "kind": "advance"
+    }
+  ],
+  "patterns": [
+    "date tabs + time radio grid",
+    "sold-out slots disabled"
+  ],
+  "hardCases": [
+    "slot availability reloads on date tab change (async)",
+    "slot expiry countdown can invalidate selection"
+  ]
+}

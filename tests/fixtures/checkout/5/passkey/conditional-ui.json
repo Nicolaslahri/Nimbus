@@ -1,0 +1,13 @@
+{
+  "pattern": "passkey_handoff",
+  "fields": [
+    {
+      "selector": "input[name=username]",
+      "semantic": "login.username_or_email"
+    }
+  ],
+  "next": "button:text(Continue)",
+  "alt": "#pk",
+  "nimbus_action": "hand to user for OS passkey sheet; never automate WebAuthn",
+  "hard": "OS-level dialog invisible to DOM"
+}

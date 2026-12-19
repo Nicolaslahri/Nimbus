@@ -3,7 +3,7 @@
 Flow (three spoken steps, nothing happens before the last one):
   1. "clean up newsletters": read-only scan of recent inbox headers. Senders that send List-Unsubscribe are grouped
      by volume and how often you opened them, and shown as a numbered checklist card.
-  2. "unsubscribe from 1, 3 and 5" (or "all"): a DRY RUN. It counts what would happen and changes nothing.
+  2. "unsubscribe from 1, 3 and 5" (or "all"): a PREVIEW. It counts what would happen and changes nothing.
   3. "confirm unsubscribe": for each chosen sender, fires a one-click unsubscribe (RFC 8058 POST), or opens a
      prefilled mailto draft (you press Send), or opens the sender's unsubscribe page. Then adds an archive rule
      and moves that sender's existing mail out of the inbox (archive, never delete).
@@ -28,7 +28,7 @@ import urllib.request
 
 import integrations
 
-PLAN_TTL = 600           # seconds a checklist / dry run stays valid
+PLAN_TTL = 600           # seconds a checklist / preview stays valid
 SCAN_LIMIT = 600         # newest inbox messages read
 HEADERS = "(FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST)])"
 ONE_CLICK_BODY = b"List-Unsubscribe=One-Click"
@@ -153,7 +153,7 @@ def scan(raw: list | None = None) -> dict:
             "card": {"type": "notes", "icon": "unsubscribe", "title": "Newsletter cleanup", "items": items}}
 
 
-# ================================================================ step 2: choose + dry run
+# ================================================================ step 2: choose + preview
 
 def parse_choice(text: str, n: int) -> list[int]:
     """'1, 3 and 5' / 'all' / 'the top 3' / '2 to 4' -> zero-based indexes."""
@@ -178,7 +178,7 @@ def _live_plan() -> dict | None:
     return None
 
 
-def dry_run(text: str) -> dict:
+def preview(text: str) -> dict:
     """Step 2. Counts only; nothing is sent, opened or moved."""
     p = _live_plan()
     if not p:
@@ -196,8 +196,8 @@ def dry_run(text: str) -> dict:
                "web": "opens their unsubscribe page"}[s["unsub"]["method"]]
         lines.append(f"{s['name']}: {how}, archive {s['count']} emails")
     lines.append("Nothing changed yet. Say confirm unsubscribe to go, or cancel")
-    return {"say": f"Dry run: {len(chosen)} senders, {total} emails to archive. Say confirm unsubscribe to go ahead",
-            "card": {"type": "notes", "icon": "unsubscribe", "title": f"Unsubscribe from {len(chosen)}? (dry run)",
+    return {"say": f"Preview: {len(chosen)} senders, {total} emails to archive. Say confirm unsubscribe to go ahead",
+            "card": {"type": "notes", "icon": "unsubscribe", "title": f"Unsubscribe from {len(chosen)}? (preview)",
                      "items": lines}}
 
 
@@ -325,7 +325,7 @@ def archive_existing(addresses: list[str]) -> int:
 
 
 def confirm(open_url, opener=None, archive=archive_existing) -> dict:
-    """Step 3. Only runs after a dry run for these exact senders."""
+    """Step 3. Only runs after a preview for these exact senders."""
     p = _live_plan()
     if not p or not p.get("dry") or not p.get("chosen"):
         return {"say": "Nothing to confirm. Say clean up newsletters first"}

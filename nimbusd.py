@@ -13,8 +13,9 @@ It runs for as long as the bar does, so every task starts warm:
     elsewhere by screenshot + Hyprland's pointer + ydotool.
 
 Protocol (the bar): stdin JSON lines
-  {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
-  {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
+  {"cmd":"run","text":"...","read_only":true,"model":"claude-sonnet-5-5"}
+  {"cmd":"rewrite","preset":"proofread"|"instruction":"..."|"undo":true}
+  {"cmd":"actions_menu"} {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
   {"cmd":"fast_model","model":"..."|""}   cheap model for simple one-step tasks and short answers ("" = off)
   {"cmd":"palette","q":"fire","seq":3} -> {"ev":"palette"}; {"cmd":"palette_run","id":..} (palette.py)
   {"cmd":"dictation","action":"start"|"stop"|"toggle"|"text","text":"...","once":true}   (see dictation.py)
@@ -27,6 +28,8 @@ import hashlib
 import functools
 import hmac
 import glob
+import hmac
+import secrets
 import io
 import itertools
 import json
@@ -56,6 +59,7 @@ except ImportError:  # pragma: no cover
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bridge_auth  # noqa: E402  (pairing, challenge-response and sealed frames for the browser bridge)
 import a11y  # noqa: E402
 import apihttp  # noqa: E402  (pooled keep-alive HTTP for the model servers)
 import bridge_fast  # noqa: E402
@@ -66,6 +70,8 @@ import memory  # noqa: E402
 import macros  # noqa: E402
 import palette  # noqa: E402
 import premiere  # noqa: E402
+import skillpacks  # noqa: E402  (installable SKILL.md packs)
+import setup_checks  # noqa: E402
 import diagnose  # noqa: E402  (the 'test my setup' checks)
 import grants  # noqa: E402  (folder grants, capability switches, activity log)
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
@@ -141,6 +147,29 @@ import clipper  # noqa: E402
 import risk_gate  # noqa: E402
 import scamcheck  # noqa: E402
 import schedule_prompts  # noqa: E402
+import win_uia  # noqa: E402  (UI Automation controls list; inert off Windows)
+import nimbus_onboarding as onboarding  # noqa: E402  (setup detection and first-run state)
+from nimbus_onboarding import detect as _ob_detect  # noqa: E402
+import instant_cmds  # noqa: E402  # speed-live: volume set/read, missing app, clear drawings
+import screen_gate  # noqa: E402  # speed-live: screenshot gate, draw label, silent clear
+import where_is  # noqa: E402  # speed-live: 'show me where X is' without the model
+import vision_answer  # noqa: E402  # speed-live: describe-only requests (short prompt, small picture, streamed first sentence)
+import script_commands  # noqa: E402  (drop-in scripts: ~/.config/nimbus/scripts)
+import tutor  # noqa: E402  (guided 'show me how' walkthroughs)
+import vocab  # noqa: E402
+import actions_menu  # noqa: E402  (the selection/URL/file action chips)
+import vgit  # noqa: E402
+try:  # the camera layer is optional: if it is missing or broken the daemon runs without it
+    import camera  # noqa: E402
+    from camera import router as camera_router, settings_api as camera_settings  # noqa: E402
+except Exception:  # noqa: BLE001
+    camera = camera_router = camera_settings = None
+from voice import listen_commands  # noqa: E402  (spoken commands about the listener itself)
+from safety import risk as safety_risk, settings as safety_settings  # noqa: E402
+import repo_setup  # noqa: E402  (set up a GitHub repo on this PC)
+import win_proc  # noqa: E402
+import win_models  # noqa: E402
+import win_store  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -165,10 +194,14 @@ if WIN:
     LOG = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "nimbus.log")
     for _d in (os.path.dirname(CONFIG), os.path.dirname(LOG)):
         os.makedirs(_d, exist_ok=True)
+    import win_perf  # noqa: E402
+    win_perf.install()  # shutil.which remembers its answers: the PATH scan is slow on Windows
     import winsys  # noqa: E402
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
     LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
+LOG_DEFAULT = LOG  # speed-live: the real log; NIMBUS_LOG may point elsewhere (tests and benchmarks use a temp file)
+LOG = os.environ.get("NIMBUS_LOG") or LOG  # speed-live
 CONFIG_DIR = os.path.dirname(CONFIG)  # also holds the custom providers and their key files
 DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30, "step_mode": False,
             "max_actions": 40, "max_repeats": 3,
@@ -192,11 +225,60 @@ def remove_tap(fn) -> None:
     except ValueError:
         pass
 
+# --- wallet redaction hooks (begin): every sink goes through wallet.redact; if redaction fails the data is dropped
+try:
+    from wallet import events as _wallet_events, redact as _wallet_redact
+    _wallet_redact.install_logging_hook()
+    _wallet_redact.install_crash_hooks()
+    _wallet_redact.install_stream_hook()   # warnings and stray tracebacks on stderr
+    _wallet_redact.harden_process()        # no core dump of a process that briefly holds a master password or CVV
+except Exception:  # noqa: BLE001  (the wallet package is optional; without it there are no wallet secrets to leak)
+    _wallet_events = None
+    _wallet_redact = None
+
+
+def model_json(note) -> str:
+    """json.dumps for anything sent to the model: deep-scrubbed first."""
+    if _wallet_events is None:
+        return json.dumps(note, ensure_ascii=False)
+    return _wallet_events.safe_model_json(note)
+
+
+def _note_dumps(note) -> str:
+    """The compact per-turn note for the model, deep-scrubbed first when the wallet hook is on."""
+    if _wallet_events is not None:
+        try:
+            note = json.loads(_wallet_events.safe_model_json(note))
+        except ValueError:
+            pass
+    return turn_note.dumps(note)
+
+
+def _guard_copied(text: str) -> str:
+    """Clipboard or selection text for a model: a lone password-looking string is withheld, the rest is redacted later."""
+    if _wallet_redact is None:
+        return text
+    try:
+        return _wallet_redact.guard_clipboard(str(text or ""))
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def model_content(content: list) -> list:
+    """The last stop before any model transport (Claude CLI, HTTP providers, ACP agents, the sentence gate): every
+    text part is redacted again, whoever built it. Images cannot be redacted here; the extension masks secret
+    fields on the page itself (wallet/mask.js), so a screenshot shows bullets."""
+    if _wallet_events is None:
+        return content
+    return [{**c, "text": _wallet_events.safe_line(c["text"])} if isinstance(c, dict) and c.get("type") == "text"
+            and isinstance(c.get("text"), str) else c for c in content]
+# --- wallet redaction hooks (end)
+
 
 def load_config() -> dict:
     cfg = dict(DEFAULTS)
     try:
-        cfg.update(json.load(open(CONFIG, encoding="utf-8")))
+        cfg.update(json.loads(win_store.read_text(CONFIG)))  # BOM-safe: Notepad adds one
     except (OSError, ValueError):
         pass
     return cfg
@@ -219,6 +301,11 @@ SAY_HOOK = None  # set by the daemon: sees every "say" (converse.py reads it alo
 
 
 def emit(ev: str, data) -> None:
+    if _wallet_events is not None:  # wallet hook: allow-listed schemas for wallet events, deep scrub for the rest
+        safe = _wallet_events.safe_event(ev, data)
+        if safe is None:
+            return  # redaction failed: drop the event, never emit it raw
+        ev, data = safe
     ctx = _JOB_CTX  # scheduler: tag everything the job's task shows with the job, keep what it said, mute it when away
     if ctx is not None:
         if ev == "say" and isinstance(data, str):
@@ -253,14 +340,19 @@ def _emit_raw(ev: str, data) -> None:
         shown = {**obj, "data": {k: v for k, v in obj["data"].items() if k != "raw"}}
     try:
         with _out:
-            sys.stdout.write(json.dumps(shown, ensure_ascii=False) + "\n")
+            sys.stdout.write(json.dumps(shown, ensure_ascii=False, default=str) + "\n")
             sys.stdout.flush()
             if ev == "exit":
                 FB.end(obj["run"])
     except (OSError, ValueError):  # the bar is gone (closed pipe): nobody is listening, so do not linger
         log_line(f"bar pipe closed while sending {ev}; exiting")
         _bar_gone()
-    log_line(json.dumps(obj, ensure_ascii=False))
+    line = json.dumps(obj, ensure_ascii=False, default=str)
+    if camera:  # camera events never leave a diary or a picture in the log (camera/logsafe.py)
+        from camera import logsafe  # noqa: PLC0415
+        line = logsafe.line_for_log(ev, line)
+    if line is not None:
+        log_line(line)
     for tap in list(_TAPS):
         try:
             tap(ev, data)
@@ -278,6 +370,16 @@ def _emit_raw(ev: str, data) -> None:
                     say_hook(data if say_hook is SAY_HOOK else str(data))
                 except Exception:  # noqa: BLE001
                     pass
+    if ev in onboarding.REFRESH_ON or ev == "first_win":  # a setup change or a first win updates onboarding
+        try:
+            onboarding.on_event(ev, data)
+        except Exception:  # noqa: BLE001
+            pass
+    if ev == "say" and isinstance(data, str) and data.strip():
+        if SPEAKING.aloud:
+            SPEAKING.begin(data)
+        else:   # shown, not spoken: still a reply, so a follow-up needs no wake word (and a question expects its answer)
+            listen_cmd("reply " + " ".join(data.split())[:300])
     accessibility.on_event(ev, data)  # remembers the answer for "read that"; reads it aloud when that is on
     try:
         task_history.observe(ev, data)
@@ -298,6 +400,59 @@ def thinking(model: str, phase: str = "ask", why: str = "", name: str = "") -> N
     emit("thinking", {"model": feedback.model_label(model, name), "phase": phase, "started": feedback.ms(), "why": why})
 
 
+# ---------------------------------------------------------------- what the listener must know (voice/listen.py)
+def listen_cmd(line: str) -> None:
+    """A line for the listener's stdin; the bar relays it (`voice` event). Never raises."""
+    try:
+        emit("voice", {"line": line})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+class Speaking:
+    """Tells the listener when Nimbus makes sound, so it can tell its own voice from the user's and so that
+    "stop" can interrupt it. A TTS engine calls begin(text, secs) / end(); with NIMBUS_SPEAK=1 every `say`
+    counts as spoken for its estimated length. Overlapping calls extend the same stretch; a lost end() is
+    covered by the timer, so the listener can never be left thinking Nimbus talks for ever."""
+
+    MAX_S = 60.0
+
+    def __init__(self) -> None:
+        self.aloud = os.environ.get("NIMBUS_SPEAK", "").lower() in ("1", "true", "yes")
+        self._lock = threading.Lock()
+        self._timer: threading.Timer | None = None
+        self._on = False
+
+    @staticmethod
+    def estimate(text: str) -> float:
+        return min(Speaking.MAX_S, max(0.8, len(text.split()) / 2.6 + 0.4))   # about 155 words a minute
+
+    def begin(self, text: str = "", secs: float | None = None) -> None:
+        secs = min(self.MAX_S, secs if secs is not None else self.estimate(text))
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+            first = not self._on
+            self._on = True
+            self._timer = threading.Timer(secs + 0.3, self.end)
+            self._timer.daemon = True
+            self._timer.start()
+        if first:
+            listen_cmd("tts_start " + " ".join(text.split())[:300])
+
+    def end(self) -> None:
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            was, self._on = self._on, False
+        if was:
+            listen_cmd("tts_end")
+
+
+SPEAKING = Speaking()
+
+
 def _key_path(path: str) -> str:
     """A key file path from the config; ~/.config/nimbus/x means the config folder (%APPDATA%\\nimbus on Windows)."""
     path = os.path.expanduser(path)
@@ -311,8 +466,10 @@ def _key_path(path: str) -> str:
 
 def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping three old files."""
-    if ("unittest" in sys.modules or "pytest" in sys.modules) and LOG == _REAL_LOG:
-        return  # tests drive fake tasks: their steps must not land in the user's real log (a test's own LOG is fine)
+    if _wallet_events is not None:  # wallet hook
+        line = _wallet_events.safe_line(line)
+    if LOG == LOG_DEFAULT and (os.environ.get("NIMBUS_TEST") == "1" or any(m in sys.modules for m in ("unittest", "pytest"))):
+        return  # tests drive fake tasks: their steps must not land in the user's real log (a NIMBUS_LOG override is fine)
     reliability.append_log(LOG, guard.redact(line), opener=guard.private_opener)
 
 
@@ -336,307 +493,22 @@ reliability.install_excepthooks(log_error)
 
 # ================================================================ browser bridge (Nimbus Hands)
 
-class Bridge:
-    """A websocket server on 127.0.0.1 for the browser extension. Standard library only.
-    Each Chrome profile (or browser) with the extension is its own client. They used to replace each other, so two
-    profiles took turns every 2 s and actions landed in whichever had connected last. Now all stay connected and
-    each request goes to the profile the user was in last (the extension reports focus and its window count)."""
+import nimbus_bridge  # noqa: E402
 
-    GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-    retry_s = 3.0         # how often to try binding the port again
-    MAX_FRAME = 64 << 20  # a websocket message bigger than this is a broken or hostile peer
 
-    def __init__(self, port: int) -> None:
-        self.port = port
-        self.on_draw_event = None  # set by the daemon: called with {"draw_ev": "scroll"|"resize"|"layout"} from the page
-        self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
-        self.send_lock = threading.Lock()
-        self.on_page = None  # called with {url, title} when the active tab finishes loading (prompt auto-trigger)
-        self.waiting: dict[int, tuple[threading.Event, list]] = {}
-        self._ids = itertools.count(1)  # request ids (a counter, so two threads never share one)
-        self.cv = threading.Condition()  # woken when a browser reports focus or its window count
-        self.pages = bridge_fast.PageCache()  # the last full page state, reused while the page is unchanged
-        self.dirty = True  # something acted on the page since the last state read: let it settle before reading
-        self.timings: list[tuple[str, float]] = []  # (op, round trip in ms) of the last 200 calls
-        self.owner: dict[int, socket.socket] = {}  # request id -> the client it went to (to fail it when that drops)
-        self.port_error = ""  # why the port could not be bound (another program has it), "" when it is ours
-        threading.Thread(target=self._serve, daemon=True).start()
+class Bridge(nimbus_bridge.Bridge):
+    """The websocket server for the browser extension (nimbus_bridge.py has the protocol, the checks and the calls).
+    Here it only gets this daemon's emit and log, and the pairing code if one was made (`python3 nimbus_bridge.py pair`):
+    only an extension that sends it connects (the code is made on first start; NIMBUS_BRIDGE_OPEN=1 keeps the old open behaviour).
+    NIMBUS_EXTENSION_IDS (comma separated) pins the allowed extension ids."""
 
-    @property
-    def sock(self) -> socket.socket | None:
-        """The profile to act in: one with open windows, the most recently focused first."""
-        best = None
-        for c, i in list(self.clients.items()):
-            key = (i.get("windows", 1) > 0, i.get("focus", 0.0))
-            if best is None or key > best[0]:
-                best = (key, c)
-        return best[1] if best else None
-
-    @property
-    def up(self) -> bool:
-        return bool(self.clients)
-
-    @property
-    def has_window(self) -> bool:
-        """Does the chosen profile have a window? (A new tab in a profile with none opens a whole new window.)"""
-        c = self.sock
-        return bool(c) and self.clients.get(c, {}).get("windows", 1) > 0
-
-    MAX_FRAME = 16 * 1024 * 1024
-
-    def _serve(self) -> None:
-        srv = None
-        told = False
-        while srv is None:  # the port can still be held by the daemon this one replaces: keep trying, do not give up
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                s.bind(("127.0.0.1", self.port))
-                s.listen(4)
-                srv = s
-            except OSError as e:
-                s.close()
-                if not told:
-                    told = True
-                    self.port_error = f"port {self.port}: {e}"
-                    emit("bridge", {"connected": False, "error": self.port_error})
-                time.sleep(self.retry_s)
-        while True:
-            try:
-                c, _ = srv.accept()
-            except OSError:  # e.g. out of file descriptors for a moment: wait, then carry on listening
-                log_error("bridge accept")
-                time.sleep(1)
-                continue
-            threading.Thread(target=self._client, args=(c,), daemon=True).start()
-
-    def _allowed(self, request_line: str, hdr: dict) -> bool:
-        """Who may connect: only a browser extension (a web page's Origin is http(s)), asking for the loopback host,
-        and, when the config sets them, only listed extension origins ("bridge_origins") and/or a matching token
-        ("bridge_token", sent as ?token= in the URL)."""
-        m = re.match(r"^GET /hands(?:\?(\S*))? HTTP/1\.[01]$", request_line)
-        origin = hdr.get("origin", "")
-        host = hdr.get("host", "").lower().rsplit(":", 1)[0]
-        if not m or not origin.startswith(("chrome-extension://", "moz-extension://")) or "sec-websocket-key" not in hdr:
-            return False
-        if host not in ("127.0.0.1", "localhost", "[::1]"):  # DNS rebinding
-            return False
-        try:
-            cfg = load_config()
-        except Exception:  # noqa: BLE001
-            cfg = {}
-        origins = cfg.get("bridge_origins")
-        if origins and origin.rstrip("/") not in [str(o).rstrip("/") for o in origins]:
-            return False
-        token = str(cfg.get("bridge_token") or "")
-        if token:
-            given = urllib.parse.parse_qs(m.group(1) or "").get("token", [""])[0]
-            if not hmac.compare_digest(given, token):
-                return False
-        return True
-
-    def _client(self, c: socket.socket) -> None:
-        try:
-            c.settimeout(5)  # a client that never finishes its handshake must not hold a thread forever
-            head = b""
-            while b"\r\n\r\n" not in head:
-                chunk = c.recv(4096)
-                if not chunk or len(head) > 16384:
-                    raise ConnectionError
-                head += chunk
-            lines = head.decode(errors="replace").split("\r\n")
-            hdr = {k.strip().lower(): v.strip() for k, v in (l.split(":", 1) for l in lines[1:] if ":" in l)}
-            # Only a browser extension may connect: a web page could reach 127.0.0.1 too, but its Origin is http(s).
-            if not self._allowed(lines[0], hdr):
-                c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
-                c.close()
-                return
-            acc = base64.b64encode(hashlib.sha1((hdr["sec-websocket-key"] + self.GUID).encode()).digest()).decode()
-            c.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                       f"Sec-WebSocket-Accept: {acc}\r\n\r\n").encode())
-            c.settimeout(None)
-        except Exception:  # noqa: BLE001
-            c.close()
-            return
-        try:
-            c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # small request/reply frames: no Nagle delay
-        except OSError:
-            pass
-        if len(self.clients) >= 16:  # a handful of browser profiles at most
-            c.close()
-            return
-        first = not self.clients
-        self.clients[c] = {"focus": 0.0, "windows": 1}
-        reader = bridge_fast.FrameReader(c, self.MAX_FRAME)
-        if first:
-            emit("bridge", {"connected": True})
-        buf = b""
-        try:
-            while True:
-                op, payload = reader.frame()
-                if op == 8:
-                    break
-                if op == 9:
-                    self._send(c, payload, 10)
-                    continue
-                if op in (1, 0):
-                    buf += payload
-                    if len(buf) > self.MAX_FRAME:
-                        raise ConnectionError("message too large")
-                    try:
-                        msg = json.loads(buf)
-                    except ValueError:
-                        continue
-                    buf = b""
-                    if "loop" in msg and "id" not in msg:   # a page loop's event (ended, takeover, tick...)
-                        cb = getattr(self, "on_loop", None)
-                        if cb:
-                            try:
-                                cb(msg)
-                            except Exception:  # noqa: BLE001
-                                pass
-                        continue
-                    info = self.clients.get(c)
-                    if "draw_ev" in msg and "id" not in msg:   # the page scrolled / resized: drawings follow (drawing/follow.py)
-                        if self.on_draw_event:
-                            try:
-                                self.on_draw_event(msg)
-                            except Exception:  # noqa: BLE001
-                                pass
-                        continue
-                    if info is not None and ("focus" in msg or "windows" in msg) and "id" not in msg:
-                        if msg.get("focus"):
-                            info["focus"] = time.time()
-                        if "windows" in msg:
-                            info["windows"] = int(msg["windows"] or 0)
-                            info["changed"] = time.time()
-                        with self.cv:
-                            self.cv.notify_all()
-                        continue
-                    if "page" in msg and "id" not in msg:
-                        if self.on_page and isinstance(msg["page"], dict):
-                            threading.Thread(target=self.on_page, args=(msg["page"],), daemon=True).start()
-                        continue
-                    w = self.waiting.get(msg.get("id"))
-                    if w:
-                        w[1].append(msg)
-                        w[0].set()
-        except Exception:  # noqa: BLE001
-            pass
-        self._drop(c)
-
-    def _drop(self, c: socket.socket) -> None:
-        """A client is gone: forget it, and fail whatever was waiting on it right away instead of after the timeout."""
-        self.pages.drop(c)
-        if self.clients.pop(c, None) is not None and not self.clients:
-            emit("bridge", {"connected": False})
-        for rid, owner in list(self.owner.items()):
-            if owner is c:
-                w = self.waiting.get(rid)
-                if w:
-                    w[1].append({"ok": False, "error": "the browser disconnected"})
-                    w[0].set()
-        try:
-            c.close()
-        except OSError:
-            pass
-
-    @staticmethod
-    def _exact(c: socket.socket, n: int) -> bytes:
-        b = b""
-        while len(b) < n:
-            chunk = c.recv(n - len(b))
-            if not chunk:
-                raise ConnectionError
-            b += chunk
-        return b
-
-    def _frame(self, c: socket.socket) -> tuple[int, bytes]:
-        b0, b1 = self._exact(c, 2)
-        n = b1 & 0x7F
-        if n == 126:
-            n = struct.unpack(">H", self._exact(c, 2))[0]
-        elif n == 127:
-            n = struct.unpack(">Q", self._exact(c, 8))[0]
-        if n > self.MAX_FRAME:
-            raise ConnectionError("websocket frame too large")
-        mask = self._exact(c, 4) if b1 & 0x80 else b"\0\0\0\0"
-        data = self._exact(c, n)
-        if n and mask != b"\0\0\0\0":  # whole-integer XOR: a per-byte Python loop took minutes on full-page captures
-            key = (mask * (n // 4 + 1))[:n]
-            data = (int.from_bytes(data, "big") ^ int.from_bytes(key, "big")).to_bytes(n, "big")
-        return b0 & 0x0F, data
-
-    def _send(self, c: socket.socket, data: bytes, op: int = 1) -> None:
-        n = len(data)
-        head = bytes([0x80 | op]) + (bytes([n]) if n < 126 else
-                                     bytes([126]) + struct.pack(">H", n) if n < 65536 else
-                                     bytes([127]) + struct.pack(">Q", n))
-        with self.send_lock:
-            c.sendall(head + data)
-
-    def call(self, op: str, timeout: float = 12, **kw):
-        c = self.sock
-        if not c:
-            raise RuntimeError("the browser extension is not connected")
-        rid = next(self._ids)
-        ev, box = threading.Event(), []
-        self.waiting[rid] = (ev, box)
-        self.owner[rid] = c
-        t0 = time.perf_counter()
-        if op != "state":
-            self.dirty = True
-        try:
-            try:
-                self._send(c, json.dumps({"id": rid, "op": op, **kw}).encode())
-            except OSError:  # the socket died under us: drop it so the next call picks another profile or says so
-                self._drop(c)
-                raise RuntimeError("the browser extension is not connected") from None
-            if not ev.wait(timeout):
-                raise TimeoutError(f"the browser did not answer {op}")
-            msg = box[0]
-        finally:
-            self.waiting.pop(rid, None)
-            self.timings.append((op, (time.perf_counter() - t0) * 1000))
-            del self.timings[:-200]
-            self.owner.pop(rid, None)
-        if not msg.get("ok"):
-            raise RuntimeError(msg.get("error") or f"{op} failed")
-        return msg.get("data")
-
-    def state(self, max: int = 150, timeout: float = 4) -> dict:
-        """The active tab's page state: {url, title, tabs, page}. Cheap when nothing changed: the extension is told
-        which snapshot we hold and answers "unchanged", and we reuse our element map. After an action it first
-        waits for the page to go quiet (event-driven) instead of a fixed pause."""
-        for _ in range(2):
-            c = self.sock
-            since = self.pages.since(c, max)
-            settle = 40 if self.dirty else 0
-            self.dirty = False
-            st = self.call("state", timeout=timeout, max=max, since=since, settle=settle)
-            page = self.pages.merge(c, max, (st or {}).get("page"))
-            if not (isinstance(page, dict) and page.get("_stale")):
-                st["page"] = page
-                return st
-        raise RuntimeError("the page state kept changing")
-
-    def batch(self, ops: list[dict], timeout: float = 12) -> list[dict]:
-        """Several ops in ONE round trip. Each op is {"op": ..., **args}. Runs in order and stops at the first
-        failure. Returns one {"ok", "data" | "error"} per op that ran."""
-        self.dirty = True
-        return self.call("batch", timeout=timeout, ops=ops) or []
-
-    def wait_focus(self, since: float, timeout: float = 0.3) -> bool:
-        """Block until some browser reports it got focus (or its window count changed) after `since`
-        (a time.time() reading), at most `timeout` seconds. Replaces fixed pauses that waited for the extension to hear
-        a focus change; returns at once when it already has."""
-        def heard() -> bool:
-            return any(i.get("focus", 0.0) > since or i.get("changed", 0.0) > since for i in list(self.clients.values()))
-        with self.cv:
-            return self.cv.wait_for(heard, timeout)
-
+    def __init__(self, port: int, token: str | None = None, serve: bool = True) -> None:
+        ids = [x.strip() for x in os.environ.get("NIMBUS_EXTENSION_IDS", "").split(",") if x.strip()]
+        super().__init__(port, emit=emit, log=log_line, token=token or nimbus_bridge.ensure_token(log=log_line), ext_ids=ids,
+                         start=serve)
 
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
+NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
 
 
 def norm_url(u: str) -> str:
@@ -886,17 +758,32 @@ def find_app_window(app: str, strict: bool = False) -> dict | None:
     aliases = {"terminal": ("kitty", "foot", "alacritty", "wezterm", "konsole", "gnometerminal", "ghostty", "xterm"),
                "browser": ("chrome", "chromium", "firefox", "brave", "zen"), "chrome": ("googlechrome", "chromium"),
                "files": ("nautilus", "thunar", "dolphin", "nemo"), "code": ("code", "vscodium", "cursor")}
-    wants = (want,) + aliases.get(want, ())
+    if WIN:  # Windows' own names (win_windows) plus window classes that are program names here
+        import win_windows
+        extra = {"terminal": ("windowsterminal", "cmd", "powershell", "pwsh", "conhost", "wezterm", "alacritty"),
+                 "browser": ("chrome", "msedge", "firefox", "brave", "vivaldi", "opera"), "chrome": ("googlechrome",),
+                 "edge": ("msedge",), "files": ("explorer",), "explorer": ("explorer",), "code": ("code", "cursor"),
+                 "calculator": ("calculator", "calc"), "notepad": ("notepad",)}
+        wants = tuple(dict.fromkeys(win_windows.aliases_for(want) + extra.get(want, ())))
+    else:
+        wants = (want,) + aliases.get(want, ())
     best = None
     for c in desktop.list_windows():
         cls = re.sub(r"[^a-z0-9]", "", c.get("class", "").lower())
         title = re.sub(r"[^a-z0-9]", "", c.get("title", "").lower())
         if WIN:  # a Win32 class is "Chrome_WidgetWin_1" for half the apps: the program's own name tells them apart
-            try:
-                cls += " " + re.sub(r"[^a-z0-9]", "", winsys.window_exe(int(c["address"])).lower().removesuffix(".exe"))
-            except Exception:  # noqa: BLE001
-                pass
-        if any(w in cls for w in wants):
+            exe = c.get("exe")  # cached by the window list: no process opened per window per call
+            if exe is None:
+                try:
+                    exe = winsys.window_exe(int(c["address"]))
+                except Exception:  # noqa: BLE001
+                    exe = ""
+            exe_n = re.sub(r"[^a-z0-9]", "", exe.lower().removesuffix(".exe"))
+            cls += " " + exe_n
+        else:
+            exe_n = ""
+        # on Windows the alternatives are whole program names ("wt"): substring matching them would hit anything
+        if want in cls or (exe_n and exe_n in wants[1:]) or (not WIN and any(w in cls for w in wants)):
             score = 2
         elif want in title and not strict:
             score = 1
@@ -905,6 +792,15 @@ def find_app_window(app: str, strict: bool = False) -> dict | None:
         if not best or (score, -c.get("recent", 99)) > best[0]:
             best = ((score, -c.get("recent", 99)), c)
     return best[1] if best else None
+
+
+def toggle_sink_mute() -> str:
+    """Mute or unmute the speakers (a hand gesture uses this)."""
+    if WIN:
+        winsys.volume_mute(None)
+        return "toggled mute"
+    run("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle")
+    return "toggled mute"
 
 
 def hypr_view() -> tuple[int, str, set[int]] | None:
@@ -1124,10 +1020,16 @@ def site_url(low: str) -> str | None:
 
 def active_window_address() -> str:
     """The focused window on Hyprland ("" elsewhere or when it cannot be told)."""
-    if WIN or not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+    if WIN:  # the foreground window's handle, the same "address" the window list uses
+        try:
+            w = desktop.active_window()
+            return str(w["address"]) if w and w.get("recent") == 0 else ""  # 0: really the foreground one
+        except Exception:  # noqa: BLE001
+            return ""
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return ""
     try:
-        return json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True,
+        return json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                          timeout=2).stdout or "{}").get("address", "")
     except (OSError, ValueError, subprocess.SubprocessError):
         return ""
@@ -1141,6 +1043,11 @@ def quiet_others() -> list[str]:
     Returns the buses it paused, so a request that turns out to be about what was playing can resume them."""
     paused: list[str] = []
     if WIN:
+        try:
+            import win_audio
+            win_audio.pause_playing()
+        except Exception:  # noqa: BLE001  (no winrt: nothing to pause through)
+            pass
         return paused
     for p in mpris_players():
         if p["status"] == "Playing":
@@ -1190,6 +1097,9 @@ VIDEO_QUICK = [
     (re.compile(r"^(?:fix|even out|normalize|normalise|level)\s+(?:the\s+)?(?:loudness|(?:volume|audio|sound|levels)\s+(?:of|in)\s+(?:this|the|my)\s+(?:video|clip|recording))$"), lambda m: {"op": "loudness"}),
     (re.compile(rf"^(?:remove|cut)\s+(?:the\s+)?(?:repeated takes|retakes|repeats|bad takes)(?:\s+(?:from|in){_IT})?$"), lambda m: {"op": "remove_retakes"}),
 ]
+
+
+REPO_SETUP = None  # the daemon's repo_setup.Service, for the module-level quick routes
 
 
 def video_quick(text: str, in_premiere: bool = False) -> dict | None:
@@ -1283,6 +1193,8 @@ def premiere_front(w: dict | None) -> bool:
     if not w:
         return False
     app = str(w.get("app") or w.get("class") or "")
+    if WIN:  # a browser tab titled "Premiere" must not count when the owning exe cannot be read
+        return not BROWSERS.search(app) and not NON_PREMIERE_WIN.search(app) and premiere.window_is_premiere(w)
     return not BROWSERS.search(app) and premiere.is_premiere(app + " " + str(w.get("title", "")))
 
 
@@ -1450,6 +1362,50 @@ def _last_task_was_instant(bridge, overlay: bool, last_app: str) -> bool:
         return False
 
 
+def installer_api():
+    """installer.api when this build has the universal installer, else None (so the daemon still starts without it)."""
+    try:
+        import installer.api as api
+        return api
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def install_route(t: str, low: str) -> tuple[str, list[dict]] | None:
+    """"install obs", "I need something to record my screen", "uninstall obs", "undo that install" -> one install action.
+
+    The words are only a gate; the installer's own intent step decides what is meant (and the model never writes shell)."""
+    m = re.match(r"^(?:please\s+)?undo\s+(?:that|the last|my last|this)\s+install(?:ation)?$", low)
+    if m:
+        return "Undoing the install", [{"do": "install", "what": "", "mode": "undo"}]
+    m = re.match(r"^(?:please\s+)?uninstall\s+(.+)$", low)
+    if m:
+        return f"Uninstalling {m[1]}", [{"do": "install", "what": t, "mode": "remove"}]
+    if re.fullmatch(r"install (?:media tool )?(?:ffmpeg|yt-dlp|whisper-small|anton|opencv)", low):
+        return None   # the setup screen's Media tools buttons send exactly these: the video editor's own installer handles them
+    if re.match(r"^(?:play|put on|put)\s+.+?\s+(?:on|in|from)\s+spotify$", low):
+        return None   # "put Blinding Lights on Spotify" is a play request: Spotify is in the installer's known-names list, so it would be caught as an install
+    api = installer_api()
+    try:
+        if api is not None and api.looks_like_install(t) and not quick.match(fix_names(t)) and not premiere.match_quick(t):
+            from installer import intent as install_intent
+            removing = install_intent.parse_rules(t).action == "remove"
+            return ("Uninstalling" if removing else "Installing"), [{"do": "install", "what": t}]
+    except Exception:  # noqa: BLE001
+        log_error("install route")
+    return None
+
+
+def wants_own_extension(text: str) -> bool:
+    """"install your browser extension" (Nimbus's own), not "install the dark reader extension" (someone else's)."""
+    if not SETUP_BROWSER.search(text):
+        return False
+    named = re.search(r"\b(?:install|add|get|put|set ?up|load)\s+(?:me\s+)?(?:the\s+|a\s+)?"
+                      r"(?!nimbus|your|the\b|my\b|a\b|browser|chrome|edge|brave|chromium)\w[\w .+-]{1,40}?\s+(?:chrome |browser |edge )?extension\b",
+                      text, re.I)
+    return not named
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
               whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
     if not isinstance(text, hinglish.Translated):  # "gaana chalao", "5 minute ka timer lagao", Devanagari too
@@ -1464,6 +1420,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     dm = deictic_media(low, ctx)
     if dm is not False:
         return dm
+    ic = instant_cmds.match(low, overlay)  # speed-live: volume set / read, clear drawings (no model, ~1 ms)
+    if ic:
+        return ic
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube\s*,?\s+and\s+(?:play|watch|start)", low)
     if m and is_deictic(m.group(1)):
         return None  # "find this on youtube and play it": the screen says what "this" is
@@ -1517,6 +1476,12 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     fc = flashcards.match(t)
     if fc:
         return fc[0], [fc[1]]
+    rs = REPO_SETUP.match(t) if REPO_SETUP else None
+    if rs:
+        return REPO_SETUP.label(rs), [rs]
+    inst = install_route(t, low)
+    if inst:
+        return inst
     pq = premiere.match_quick(t)
     front = media_window() if (pq or VIDEO_WORDS.search(low) or re.search(r"\b(?:prox(?:y|ies)|sync|synchroni[sz]e|align)\b", low)) else None
     if pq and (pq[0] == "health" or premiere_front(front)):
@@ -1570,6 +1535,15 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         cm = None  # "clip that" outside a browser is the gameplay clip (clipthat.py); the research clipper needs a page in front
     if cm:
         return cm[0], [{"do": "clipper", **cm[1]}]
+    sm = script_commands.match_meta(text) or script_commands.match(text)
+    if sm:  # a script the user dropped in the scripts folder, or "make a script that ..."
+        return sm[0], [sm[1]]
+    um = actions_menu.voice_match(t)  # "do translate on this", "what can I do with this"
+    if um:
+        return um[0], [{"do": "universal", "name": um[1]}]
+    vg = vgit.match(fix_names(text.strip()))
+    if vg:
+        return vg[0], [{"do": "vgit", "args": vg[1]}]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -1762,6 +1736,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             open_command(m.group(1))
             return f"Opening {m.group(1)}", [{"do": "open", "target": m.group(1)}]
         except ValueError:
+            # speed-live: a plain program name that is nowhere on this machine: say so now, the model would only search
+            if not is_deictic(m.group(1)) and not site_url(low) and instant_cmds.app_missing(m.group(1)):
+                return instant_cmds.missing_say(m.group(1)), []
             return None
 
     if shutil.which("caelestia") and re.match(r"^(?:(?:change|switch|shuffle|randomi[sz]e)\s+(?:the\s+|my\s+)?(?:desktop\s+)?(?:wallpaper|background)|(?:next|random|new)\s+wallpaper)$", low):
@@ -1776,7 +1753,7 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     if m:
         return f"Volume {m.group(1)}%", [{"do": "volume", "set": int(m.group(1))}]
     if re.match(r"^(?:mute|unmute)(?:\s+(?:the\s+)?(?:sound|audio|volume))?$", low):
-        return low.capitalize(), [{"do": "volume", "mute": "toggle"}]
+        return low.capitalize(), [{"do": "volume", "mute": "off" if low.startswith("unmute") else "on"}]
 
 
     m = re.match(r"^scroll\s+(up|down)(?:\s+(?:a\s+)?(lot|little|bit|\d+))?$", low)
@@ -1826,7 +1803,7 @@ def os_name() -> str:
         import platform
         return f"Windows {platform.release()}"
     try:
-        for line in open("/etc/os-release"):
+        for line in open("/etc/os-release", encoding="utf-8", errors="replace"):
             if line.startswith("PRETTY_NAME="):
                 return line.split("=", 1)[1].strip().strip('"')
     except OSError:
@@ -1892,6 +1869,8 @@ def load_notes(app: str) -> list[str]:
 
 def save_note(app: str, text: str) -> None:
     text = " ".join(text.split())[:240]
+    if _wallet_events is not None and _wallet_events.safe_line(text) != text:
+        return  # the note would hold a card number, password, code or token: never learned, never written
     if not app or not text or text in load_notes(app):
         return
     os.makedirs(NOTES_DIR, exist_ok=True)
@@ -1900,16 +1879,6 @@ def save_note(app: str, text: str) -> None:
 
 
 # ================================================================ Claude
-
-def os_name() -> str:
-    if sys.platform.startswith("win"):
-        import platform
-        return f"Windows {platform.release()}"
-    try:
-        return re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release").read(), re.M).group(1)
-    except Exception:  # noqa: BLE001
-        return "Linux"
-
 
 SYSTEM = """You are the hands of a desktop assistant on the user's {os} PC (Hyprland). Each turn you get a \
 screenshot of the monitor ({layout}), the open windows (boxes in screenshot pixels), the results of your last \
@@ -1935,6 +1904,13 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"type","text":"..."}}   {{"do":"key","keys":"ctrl+l"}}   {{"do":"scroll","x":X,"y":Y,"notches":5}}
   {{"do":"drag","x":X,"y":Y,"x2":X2,"y2":Y2,"label":"..."}}
   {{"do":"stroke","points":[[x,y],[x,y],...],"label":"helmet outline"}}   hold the mouse button down along a path: draw in paint apps or sites, sign, sketch. Use many points for curves; send many strokes in one turn
+  {{"do":"wallet_list"}}   the user's saved items as handles and masked hints only (login:blinkit = Blinkit: n•••@example.com)
+  {{"do":"wallet_fill","handle":"login:blinkit","role":"username|password|totp|cc-number|cc-exp|cc-name|address-line1|upi-id|...","n":5}}   \
+the wallet types that saved value into element n of the page by itself: you never see the value, it only works on the \
+item's own site, and the user is asked the first time. Never type a password, card number, CVV or code yourself
+  {{"do":"shop_order","text":"order milk from Blinkit to my home address"}}   start an order for the user: the order flow \
+searches, adds to cart, sets the saved address and stops at a confirmation card; only the user's tap on that card pays. \
+You cannot press Pay or Place order. {{"do":"shop_status"}} reads where the order is
   {{"do":"spotify","query":"blinding lights the weeknd"}}   play a song/album/playlist/artist in Spotify directly \
 (far faster than clicking through Spotify)
   {{"do":"open_chat","app":"claude","name":"freefall"}}   jump to a chat/conversation/channel by name in Claude, ChatGPT, Discord or Slack (their Ctrl+K search)
@@ -1946,8 +1922,11 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"loop","kind":"scroll","params":{{"speed":"slow"}}}}   KEEP doing something until the user says stop (no more model turns): \
 kind scroll|skip_ads|refresh|click|watch|keep_awake; params e.g. {{"every_s":30}}, {{"text":"next"}}, {{"until":{{"text":"in stock"}}}}; \
 control with {{"do":"loop","op":"stop|pause|resume|faster|slower|reverse|list"}}. Use it for "keep ...", never repeat actions yourself
+  {{"do":"script","name":"backup-notes","args":{{"dest":"/mnt/x"}}}}   run one of the user's own scripts listed in "user_scripts" (only those)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "This machine" at the end)
+  {{"do":"install","what":"obs"}}   install anything the user asks for, from their own words: an app, a tool, a browser or VS Code extension, a font, a Python or Node package, a Premiere plugin. A GitHub repo to set up goes through repo_setup, not install. Nimbus finds the source, installs it, checks that it runs and offers Undo. Use this instead of "run" with pacman, winget, pip or npm. {{"do":"install","what":"obs","mode":"remove"}} uninstalls it; "mode":"undo" undoes the last install
+  {{"do":"repo_setup","what":"setup","text":"set up github.com/owner/name"}}   find a GitHub repo, show a plan, install it on this PC in isolation, verify it and leave a launcher. Pass the user's own words as "text" (a URL, owner/name or a description). Never type the commands yourself. Also "what":"run|stop|status|list" with "name" for apps it installed
   {{"do":"open","target":"downloads"}}  an app or folder that is not already open (pages go through web_go; never for "this"/"it"/"that"/"the selected one": those are on the screen, so select, press Enter or click it in place)   {{"do":"focus","window":"0x56..."}}  only when the user asks to go to that window
   {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
 controls media players directly (YouTube in the browser, Spotify...) without clicking
@@ -1963,8 +1942,10 @@ Data, conversion or calculation work (CSV/JSON/text crunching, file format conve
 sandbox (read-only system, scratch folder, no network unless "network":true, time and memory limits) after the user approves \
 the code. Inputs in "files" are copied next to the script; files the script writes there come back as outputs. Print results to stdout.
 Drawings stay until cleared or 30 s. Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. For "where is X?" when X is on screen: one turn, a box on it plus an arrow and a short label, no clicks and no navigating. Follow the user's wishes on size, colour, position and wording exactly.
-Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
-"destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
+Mark an action that permanently deletes or empties the user's files or data (not trash, not move) with \
+"destructive": true. Clearing a canvas or a drawing is not destructive. Never ask the user for permission in words and never \
+stop to confirm: Nimbus puts up its own yes/no card by itself, and only for extreme things (payments and orders, permanent \
+deletes, messages to people the user did not name, public posts, system-wide danger). Everything else, just do.
 
 The screen is the context. Words like this, it, that, here, the video, the post, the Nth one, pause, scroll, reply, summarise, like, download \
 refer to what is visible or focused (screenshot, keyboard_focus, pointer, page list): act on that.
@@ -2033,6 +2014,12 @@ SYSTEM += aguard.SYSTEM_NOTE.replace("{", "{{").replace("}", "}}")
 
 if WIN:
     SYSTEM = SYSTEM.replace("(Hyprland)", "(Windows)").replace("(bash)", "(PowerShell)")
+    SYSTEM += """
+Windows controls: when the note has "ui" (the front window's real buttons, fields and links, read through UI Automation), \
+prefer these over aiming at pixels; the numbers are valid for this turn only:
+  {{"do":"ui_click","n":12,"label":"Save"}}  optional "button":"right", "count":2 (those use the mouse)   \
+{{"do":"ui_type","n":14,"text":"report.docx","enter":true}}  replaces a field's text directly (focuses it, selects all and types when it cannot); a control missing from this turn's list fails: use x,y
+"""
 
 # Facts about this machine never change within a run, so they ride in the system prompt (identical every task: cached
 # by Claude and by servers that reuse prompt prefixes) instead of in the first note of every task.
@@ -2054,21 +2041,23 @@ _CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
 
 def _end_children(*_a) -> None:
     for c in _CHILDREN:
-        try:
-            c.terminate()
-        except Exception:  # noqa: BLE001
-            pass
+        win_proc.kill_tree(c)  # the whole tree on Windows (a cmd.exe wrapper's child too); terminate() elsewhere
     if _a:  # called as a signal handler
         os._exit(0)
 
 
 import atexit, signal  # noqa: E401,E402
 atexit.register(_end_children)
-for _sig in (signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)):
+for _sig in (signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM), getattr(signal, "SIGBREAK", signal.SIGTERM)):
     try:
         signal.signal(_sig, _end_children)
     except Exception:  # noqa: BLE001
         pass
+if WIN:
+    # A console close, logoff or shutdown is not a signal on Windows; and a hard kill runs no handler at all, so
+    # every Claude child also lives in a job object that ends with this process.
+    win_proc.install_console_handler(lambda: _end_children(1))
+    win_proc.install_kill_job()
 
 
 class ActionStream:
@@ -2134,11 +2123,13 @@ def claude_command() -> list[str]:
             f = os.path.join(base, *rel.split("/"))
             if os.path.exists(f):
                 return [f] if f.endswith(".exe") else [shutil.which("node") or "node", f]
+        return win_proc.launcher(exe)  # pnpm/scoop/other layouts: read the shim itself
     return [exe]
 
 
 class Brain:
     """One Claude conversation (one task), started ahead of time so the first answer is quick."""
+    _on_partial = None  # speed-live: optional callback(text_piece) for each streamed piece of the reply
     keeps_images = True  # the conversation remembers the screenshots it was sent: an unchanged screen need not be re-sent
     needs_reset = False  # a Brain built without __init__ (tests) never starts mid-conversation
 
@@ -2147,13 +2138,24 @@ class Brain:
         system = system or system_prompt(screen)
         self.skey = claude_warm.system_key(system)
         self.born, self.asks, self.dirty, self.closed, self.needs_reset = time.time(), 0, False, False, False
+        args = claude_warm.launch_args(model, system)
+        self._sysfile = None
+        if WIN and "--system-prompt" in args:  # through cmd.exe a command line holds 8191 characters: a long prompt goes in a file
+            k = args.index("--system-prompt")
+            cmdline = claude_command()
+            if win_proc.via_cmd(cmdline) or len(system) > win_proc.arg_limit(cmdline) - 2500:
+                fd, self._sysfile = tempfile.mkstemp(prefix="nimbus-sys-", suffix=".txt")
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(system)
+                args[k:k + 2] = ["--system-prompt-file", self._sysfile]
         self.p = subprocess.Popen(
-            [*claude_command(), *claude_warm.launch_args(model, system)],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+            [*claude_command(), *args],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
             cwd=tempfile.gettempdir() if WIN else os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
-            **({"creationflags": 0x08000000} if WIN else {}),  # CREATE_NO_WINDOW: no console flashing up
-            env=claude_warm.child_env())  # answer straight away: no extended thinking, no telemetry chatter
+            **win_proc.popen_flags(),  # CREATE_NO_WINDOW: no console flashing up
+            env=win_proc.child_env({"MAX_THINKING_TOKENS": "0"}) if WIN else claude_warm.child_env())  # answer straight away: no extended thinking, no telemetry chatter
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
+        win_proc.track_child(self.p)
         self.lines: queue.Queue = queue.Queue()
         self.ready = threading.Event()  # set once the warm-up turn is done (or there is none)
         self.err_tail = ""
@@ -2182,6 +2184,7 @@ class Brain:
         if self.needs_reset:  # a process kept from an earlier task: say where the new one starts
             self.needs_reset = False
             content = [{"type": "text", "text": json.dumps(claude_warm.RESET_NOTE)}, *content]
+        content = model_content(content)
         r = self._ask(content, on_action)
         if r is None:
             thinking(self.model, "retry", "retrying: reply was not valid")
@@ -2236,10 +2239,12 @@ class Brain:
                 o = json.loads(line)
             except ValueError:
                 continue
-            if o.get("type") == "stream_event" and on_action:
+            if o.get("type") == "stream_event" and (on_action or self._on_partial):
                 d = o["event"].get("delta") or {}
                 if d.get("type") == "text_delta":
-                    for a in stream.feed(d.get("text", "")):
+                    if self._on_partial:  # speed-live: the text as it streams in (vision_answer says the first sentence early)
+                        self._on_partial(d.get("text", ""))
+                    for a in stream.feed(d.get("text", "")) if on_action else ():
                         on_action(a)
                 continue
             if o.get("type") == "result":
@@ -2263,10 +2268,13 @@ class Brain:
     def close(self) -> None:
         self.closed = True
         # End the process first: closing stdin while another thread is stuck writing to it could block too.
-        try:
-            self.p.terminate()
-        except Exception:  # noqa: BLE001
-            pass
+        win_proc.kill_tree(self.p)
+        if getattr(self, "_sysfile", None):
+            try:
+                os.remove(self._sysfile)
+            except OSError:
+                pass
+            self._sysfile = None
         try:
             self.p.stdin.close()
         except Exception:  # noqa: BLE001
@@ -2280,13 +2288,14 @@ class ApiBrain:
     """The same job as Brain, on any OpenAI-compatible server: a local model (llama.cpp, Ollama, LM Studio, vLLM),
     OpenRouter, OpenAI, Groq, Gemini's OpenAI endpoint... The provider comes from the config's "providers" list."""
     keeps_images = True  # the newest screenshot stays in the messages until a newer one replaces it
+    _on_partial = None  # speed-live: optional callback(text_piece) for each streamed piece of the reply
 
     def __init__(self, prov: dict, screen: Screen | None, system: str | None = None) -> None:
         self.model, self.prov = prov["id"], prov
         self.key = prov.get("key", "")
         if prov.get("key_file"):
             try:
-                self.key = open(_key_path(prov["key_file"]), encoding="utf-8").read().strip()
+                self.key = open(_key_path(prov["key_file"]), encoding="utf-8-sig").read().strip()
             except OSError:
                 pass
         elif prov.get("key_env"):
@@ -2331,6 +2340,7 @@ class ApiBrain:
         return (imgs + text) if self.prov.get("image_first") else (text + imgs)
 
     def ask(self, content: list, on_action=None) -> dict:
+        content = model_content(content)
         r = self._ask(content, on_action)
         if r is None:
             thinking(self.model, "retry", "retrying: reply was not valid", self.prov.get("name", ""))
@@ -2398,6 +2408,8 @@ class ApiBrain:
                             thinking, piece = False, piece.split("</think>", 1)[1]
                         else:
                             continue
+                    if piece and self._on_partial:  # speed-live
+                        self._on_partial(piece)
                     if piece and on_action:
                         for a in stream.feed(piece):
                             on_action(a)
@@ -2439,6 +2451,45 @@ class ApiBrain:
 
 
 _FIND_CACHE: dict = {}
+_FIND_PENDING: dict = {}  # tool -> (time, folders still to look in) after a search that ran out of time
+
+
+_DEEP_SKIP = ("node_modules", ".git", "cache", "Cache", "logs", "site-packages", "__pycache__", "locales")
+# a Python install's own library folders: skipped only next to a python executable, because a tool may well live under
+# some other folder that happens to be called Lib or Doc (Programs\X\Lib\bin)
+_PY_SKIP = ("Lib", "DLLs", "Include", "tcl", "Doc")
+_PY_EXES = ("python.exe", "pythonw.exe", "python", "python3")
+_DEEP_BUDGET = 2.0  # seconds one search of the big folders may take
+_DEEP_MISS_TTL = 300  # a tool that was not found there is not searched for again for this long
+_DEEP_RESUME_TTL = 15  # a search that ran out of time carries on from where it stopped, but not more often than this
+_DEEP_DEPTH = 5
+
+
+def _deep_search(names: set, queue: list, tool: str, stop: float) -> tuple[str | None, list]:
+    """Breadth first over the folders in `queue` ([(path, depth)]), so shallow folders of every root are seen before
+    the deep part of any one of them. Returns (hit, folders left): the list is empty when the search finished."""
+    i = 0
+    while i < len(queue):
+        if i and time.monotonic() > stop:  # always at least one folder per call, so a resumed search makes progress
+            break
+        cur, depth = queue[i]
+        i += 1
+        try:
+            with os.scandir(cur) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        files = {e.name for e in entries if not e.is_dir(follow_symlinks=False)}
+        hit_name = next((n for n in sorted(names) if n in files), None)
+        if hit_name and (tool != "mcode" or "minimax" in cur.lower() or "programs" not in cur.lower()):
+            return os.path.join(cur, hit_name), []
+        if depth + 1 >= _DEEP_DEPTH:
+            continue
+        is_python = any(x in files for x in _PY_EXES)
+        for e in entries:
+            if e.is_dir(follow_symlinks=False) and e.name not in _DEEP_SKIP and not (is_python and e.name in _PY_SKIP):
+                queue.append((os.path.join(cur, e.name), depth + 1))
+    return None, queue[i:]
 
 
 _CLI_ASKED: set = set()
@@ -2446,15 +2497,19 @@ _CLI_ASKED: set = set()
 
 def find_cli(tool: str, verify: bool = False) -> str | None:
     """The tool on PATH, or wherever its installer or desktop app put it (a PATH change only reaches new logins,
-    and the Windows installers and the desktop app each use their own folders). Searched a few levels deep, at most
-    once a minute per tool. The first answer after a start is last run's (kept by discovery_cache), checked by a
-    real search right after "ready" (verify=True)."""
+    and the Windows installers and the desktop app each use their own folders). The usual folders are checked on every
+    call (a few file checks); the big ones are searched a few levels deep, within a time limit. A search that finishes
+    without a hit is remembered for five minutes; one that runs out of time carries on from where it stopped on a
+    later call, so a tool in a huge or late folder is still found. A hit is kept for as long as the file is there. The first answer after a start is last run's (kept by discovery_cache), checked by a real search right after "ready" (verify=True)."""
     import shutil
-    if shutil.which(tool):
-        return shutil.which(tool)
+    found = shutil.which(tool)
+    if found:
+        return found
     hit = _FIND_CACHE.get(tool)
-    if hit and not verify and time.time() - hit[0] < 60:
-        return hit[1]
+    if hit and hit[1]:
+        if os.path.isfile(hit[1]):
+            return hit[1]
+        hit = None  # the file went away: search again rather than trust a stale miss window
     if not verify and tool not in _CLI_ASKED:
         _CLI_ASKED.add(tool)
         saved = discovery_cache.get("cli", tool)
@@ -2468,41 +2523,45 @@ def find_cli(tool: str, verify: bool = False) -> str | None:
     exact = [os.path.join(home, ".local", "bin"), os.path.join(home, ".npm-global", "bin"),
              os.path.join(env("APPDATA", ""), "npm"), os.path.join(home, ".bun", "bin"),
              os.path.join(env("LOCALAPPDATA", ""), "pnpm"), os.path.join(home, "scoop", "shims")]
-    deep = [os.path.join(home, ".minimax-code"), os.path.join(home, ".minimax"), os.path.join(home, ".codex"),
-            os.path.join(env("LOCALAPPDATA", ""), "Programs"), os.path.join(env("LOCALAPPDATA", ""), "MiniMax"),
-            os.path.join(env("LOCALAPPDATA", ""), "minimax-code"), os.path.join(env("PROGRAMFILES", ""), "MiniMax"),
-            os.path.join(env("PROGRAMFILES", ""), "MiniMax Code")]
-    found = None
     for d in exact:
-        for n in names:
+        for n in sorted(names):
             if d and os.path.isfile(os.path.join(d, n)):
-                found = os.path.join(d, n)
-                break
-        if found:
-            break
-    for root in ([] if found else deep):
-        if not root or not os.path.isdir(root):
-            continue
-        base = root.count(os.sep)
-        for cur, dirs, files in os.walk(root):
-            if cur.count(os.sep) - base >= 5:
-                dirs[:] = []
-            dirs[:] = [x for x in dirs if x not in ("node_modules", ".git", "cache", "Cache", "logs")]
-            hit_name = next((n for n in names if n in files), None)
-            if hit_name and (tool != "mcode" or "minimax" in cur.lower() or "programs" not in cur.lower()):
-                found = os.path.join(cur, hit_name)
-                break
-        if found:
-            break
-    _FIND_CACHE[tool] = (time.time(), found)
-    discovery_cache.put("cli", tool, {"path": found})
+                _FIND_CACHE[tool] = (time.time(), os.path.join(d, n))
+                _FIND_PENDING.pop(tool, None)
+                return _FIND_CACHE[tool][1]
+    pending = _FIND_PENDING.get(tool)
+    if pending:
+        if time.time() - pending[0] < _DEEP_RESUME_TTL:
+            return None
+        queue = pending[1]
+    elif hit and time.time() - hit[0] < _DEEP_MISS_TTL:
+        return None
+    else:
+        deep = [os.path.join(home, ".minimax-code"), os.path.join(home, ".minimax"), os.path.join(home, ".codex"),
+                os.path.join(env("LOCALAPPDATA", ""), "Programs"), os.path.join(env("LOCALAPPDATA", ""), "MiniMax"),
+                os.path.join(env("LOCALAPPDATA", ""), "minimax-code"), os.path.join(env("PROGRAMFILES", ""), "MiniMax"),
+                os.path.join(env("PROGRAMFILES", ""), "MiniMax Code")]
+        queue = [(r, 0) for r in deep if r and os.path.isdir(r)]
+    found, left = _deep_search(names, list(queue), tool, time.monotonic() + _DEEP_BUDGET)
+    if found or not left:
+        _FIND_PENDING.pop(tool, None)
+        _FIND_CACHE[tool] = (time.time(), found)
+        discovery_cache.put("cli", tool, {"path": found})
+    else:
+        _FIND_PENDING[tool] = (time.time(), left)  # not a miss yet: the rest is still to be looked at
     return found
 
 
 def claude_signed_in() -> bool:
-    """Claude Code keeps its login in ~/.claude/.credentials.json (an API key in the environment also works)."""
-    return bool(os.environ.get("ANTHROPIC_API_KEY")) or \
-        os.path.isfile(os.path.join(os.path.expanduser("~"), ".claude", ".credentials.json"))
+    """Claude Code keeps its login in ~/.claude/.credentials.json; the file must hold a login that is still good, not just
+    exist (an API key or OAuth token in the environment also works). Newer Claude Code builds keep the account in
+    ~/.claude.json instead of the credentials file: that counts when the credentials file is simply absent."""
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        return True
+    login = _ob_detect.claude_login()
+    if login["valid"]:
+        return True
+    return login["reason"] == "missing" and setup_checks.claude_signed_in()
 
 
 def setup_state(cfg: dict, bridge_up: bool) -> dict:
@@ -2517,7 +2576,8 @@ def setup_state(cfg: dict, bridge_up: bool) -> dict:
     return {"ai": (has_claude and claude_signed_in()) or bool(others), "claude": has_claude,
             "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up,
             "browser_app": os.path.basename(bx).replace(".exe", "") if bx else "", "servers_found": seen[:4],
-            **premiere.state()}
+            **premiere.state(),
+            **setup_checks.extras()}
 
 
 def diagnose_ctx(cfg: dict, bridge_up: bool, model: str) -> dict:
@@ -2535,14 +2595,7 @@ def open_signin() -> str:
     import shutil
     have = find_cli("claude")
     if WIN:
-        if have:
-            script = f"Write-Host 'Sign in to Claude in the browser window that opens, then close this window.'; & '{have}'"
-        else:
-            script = ("Write-Host 'Installing Claude Code (Anthropic''s installer)...'; irm https://claude.ai/install.ps1 | iex; "
-                      "Write-Host ''; Write-Host 'Now sign in to Claude in the browser window that opens, then close this window.'; "
-                      "& \"$env:USERPROFILE\\.local\\bin\\claude.exe\"")
-        subprocess.Popen(["powershell", "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
-                         creationflags=0x00000010)  # CREATE_NEW_CONSOLE
+        subprocess.Popen(setup_checks.signin_argv(have), creationflags=0x00000010)  # CREATE_NEW_CONSOLE
         return "ok"
     run_it = have or "claude"
     cmd = (f"'{run_it}'" if have else
@@ -2568,14 +2621,9 @@ def browser_exe() -> str | None:
     """Chrome, then Edge, then Chromium (the extension works in any of them)."""
     import shutil
     if WIN:
-        bases = [os.environ.get(k, "") for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
-        for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe",
-                    r"Chromium\Application\chrome.exe", r"BraveSoftware\Brave-Browser\Application\brave.exe"):
-            for b in bases:
-                f = os.path.join(b, rel)
-                if b and os.path.isfile(f):
-                    return f
-        return shutil.which("chrome") or shutil.which("msedge")
+        import win_browser_ext
+        b = win_browser_ext.pick()
+        return b["exe"] if b else (shutil.which("chrome") or shutil.which("msedge"))
     for name in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "microsoft-edge-stable",
                  "brave-browser", "brave"):
         if shutil.which(name):
@@ -2611,12 +2659,12 @@ class AcpAgent:
     def __init__(self, tool: str) -> None:
         self.tool = tool
         exe = find_cli(tool) or tool
-        pre = ["cmd.exe", "/c"] if WIN and exe.lower().endswith((".cmd", ".bat")) else []
-        self.p = subprocess.Popen(pre + [exe, "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.p = subprocess.Popen([*win_proc.launcher(exe), "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                  cwd=acp_workdir(), creationflags=0x08000000 if WIN else 0,
-                                  env={**os.environ, "MCODE_DISABLE_TELEMETRY": "1"})
+                                  cwd=acp_workdir(), **win_proc.popen_flags(),
+                                  env=win_proc.child_env({"MCODE_DISABLE_TELEMETRY": "1"}))
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
+        win_proc.track_child(self.p)
         self.n = 0
         self.waiting: dict = {}
         self.updates: dict = {}  # session id -> queue of session/update payloads
@@ -2806,6 +2854,7 @@ class AcpBrain:
                 pass
 
     def ask(self, content: list, on_action=None) -> dict:
+        content = model_content(content)
         self.ready.wait(60)
         if time.time() - AcpBrain.broken.get(self.tool, 0) < 600:
             return self.fallback.ask(content, on_action)
@@ -2869,6 +2918,7 @@ class CliBrain:
     system prompt, the conversation so far and the screenshot as a file; the reply's actions are handed over when
     the answer is complete."""
 
+    _on_partial = None  # speed-live: see Brain
     TOOLS = {
         "mcode": {"name": "MiniMax (your plan)", "login": "mcode login --region global",
                   "site": "https://code.minimax.io"},
@@ -2879,7 +2929,8 @@ class CliBrain:
         tool, _, self.choice = tool.partition("#")  # "codex#gpt-6.1-sol": a model picked in the bar
         self.tool, self.model = tool, f"cli:{tool}" + (f"#{self.choice}" if self.choice else "")
         self.exe = find_cli(tool) or tool
-        self.pre = ["cmd.exe", "/c"] if WIN and self.exe.lower().endswith((".cmd", ".bat")) else []
+        launch = win_proc.launcher(self.exe) if WIN else [self.exe]  # a shim becomes node + its script (no cmd.exe)
+        self.pre, self.exe = launch[:-1], launch[-1]
         self.system = system or system_prompt(screen)
         self.history: list[tuple[str, str]] = []  # (user text, assistant reply) per earlier turn
         self.ready = threading.Event()
@@ -2894,7 +2945,7 @@ class CliBrain:
         self.closed = True
         p = self.proc
         if p and p.poll() is None:
-            p.kill()
+            win_proc.kill_tree(p)
 
     _variant: dict = {}  # tool -> index of the call shape that worked
     _session: dict = {}  # tool -> the chat (session id) Nimbus keeps using, instead of a new chat per message
@@ -2921,9 +2972,13 @@ class CliBrain:
               "--input-format", "json", *att], json.dumps({"prompt": prompt})),
             ([self.exe, "exec", "--output-format", "json", "--input", "-", *att], prompt),
             ([self.exe, "exec", "--input", "-", *att], prompt),
-            ([self.exe, "exec", *att, prompt[-30000:]], ""),  # prompt as an argument (Windows caps it near 32k)
+            ([self.exe, "exec", *att, prompt[-self._argcap():]], ""),  # prompt as an argument (Windows caps it near 32k)
         ] + ([([self.exe, "exec", "--input", "-", *[x for f in files for x in ("--file", f)]], prompt)]
              if self.choice else [])  # this version has no --model: the plan's default model
+
+    def _argcap(self) -> int:
+        """Characters of prompt that fit in the command line (cmd.exe allows far less than a direct start)."""
+        return max(1000, min(30000, win_proc.arg_limit(self.pre) - 1500)) if WIN else 30000
 
     def _argv(self, files: list[str]) -> list[str]:
         # Low reasoning effort: the default thinks for seconds before every step.
@@ -2963,6 +3018,7 @@ class CliBrain:
 
     def ask(self, content: list, on_action=None) -> dict:
         import tempfile
+        content = model_content(content)
         files, texts = [], []
         tmp = tempfile.mkdtemp(prefix="nimbus-")
         try:
@@ -2991,10 +3047,12 @@ class CliBrain:
                 argv, stdin = shapes[i]
                 self.proc = subprocess.Popen(self.pre + argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                              text=True, encoding="utf-8", errors="replace", cwd=tmp,
-                                             creationflags=0x08000000 if WIN else 0)
+                                             env=win_proc.child_env(), **win_proc.popen_flags())
+                win_proc.track_child(self.proc)
                 try:
                     out, err = self.proc.communicate(stdin, timeout=TURN_TIMEOUT * 2)
                 except subprocess.TimeoutExpired:
+                    win_proc.kill_tree(self.proc)
                     self.proc.kill()
                     raise TimeoutError(f"{self.TOOLS[self.tool]['name']} did not answer in {TURN_TIMEOUT * 2} s")
                 bad_call = self.proc.returncode == 2 or re.search(
@@ -3030,6 +3088,8 @@ class CliBrain:
         if not isinstance(r, dict):
             raise ValueError(f"{self.TOOLS[self.tool]['name']} did not answer with an action plan, try again")
         self.history.append((user, json.dumps(r, ensure_ascii=False)))
+        if self._on_partial:  # speed-live: no streaming from a one-shot CLI: hand over the whole reply at once
+            self._on_partial(json.dumps(r, ensure_ascii=False))
         if on_action:
             for a in r.get("actions") or []:
                 on_action(a)
@@ -3148,7 +3208,7 @@ def handle_api_command(cmd: str, o: dict) -> None:
 def save_config_value(key: str, value) -> None:
     """Change one key of the user's config.json (a .bak of the previous file is kept)."""
     try:
-        cur = json.load(open(CONFIG, encoding="utf-8"))
+        cur = json.load(open(CONFIG, encoding="utf-8-sig"))
     except (OSError, ValueError):
         cur = {}
     if os.path.exists(CONFIG):
@@ -3252,7 +3312,7 @@ def preset_key(pid: str, cfg: dict | None = None) -> str:
     if os.environ.get(pre.get("key_env", "")):
         return os.environ[pre["key_env"]].strip()
     try:
-        return open(_key_path(pre["key_file"]), encoding="utf-8").read().strip()
+        return open(_key_path(pre["key_file"]), encoding="utf-8-sig").read().strip()
     except OSError:
         return ""
 
@@ -3477,12 +3537,13 @@ def _cli_models(tool: str) -> list[tuple[str, str]]:
                    if m.get("visibility", "list") == "list" and m.get("slug")][:8]
         elif tool == "mcode":
             exe = find_cli(tool)
-            pre = ["cmd.exe", "/c"] if WIN and exe and exe.lower().endswith((".cmd", ".bat")) else []
+            pre = win_proc.launcher(exe)[:-1] if WIN and exe else []
+            exe = win_proc.launcher(exe)[-1] if WIN and exe else exe
             text = ""
             for args in (["provider", "list", "--json"], ["exec", "--help"]):
                 try:
                     r = subprocess.run(pre + [exe, *args], capture_output=True, text=True, timeout=6, encoding="utf-8",
-                                       errors="replace", **({"creationflags": 0x08000000} if WIN else {}))
+                                       errors="replace", env=win_proc.child_env(), **win_proc.popen_flags())
                     text += r.stdout + r.stderr
                 except (OSError, subprocess.SubprocessError):
                     pass
@@ -3587,7 +3648,7 @@ def text_only_question(text: str, context: bool) -> bool:
     (it, she, this article, the first one, which is cheaper) goes the screen route. While a browser or a focused window
     is there, a bare question is screen-related unless it names its own subject (quoted, the clipboard, or at least one
     content word: "what is the capital of France")."""
-    if not QUESTION.match(text) or SCREENISH.search(text):
+    if not QUESTION.match(text) or SCREENISH.search(text) or instant_cmds.is_device_state(text):  # speed-live: the machine's own state is no knowledge question
         return False
     if not context:
         return True
@@ -3616,7 +3677,6 @@ def primary_selection() -> str:
 
 # ================================================================ one task
 
-DESTRUCTIVE = re.compile(r"\b(delet|remov|trash|uninstall|erase|wipe|empty|discard|rm -)", re.I)
 # Actions whose own result is the proof (an API answered, a readback matched): finishing them earns the tick.
 DETERMINISTIC = {"quick", "premiere_quick", "premiere_cmd", "premiere_skill", "premiere", "edit_video", "volume", "media",
                  "workspace", "spotify", "video", "web_media", "note", "remember", "draw", "clear_drawing", "quiet"}
@@ -3628,16 +3688,492 @@ ICONS = {"click": "ads_click", "ui_click": "ads_click", "ui_type": "keyboard", "
          "note": "edit_note", "api_call": "api", "api_find": "manage_search", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "messages": "forum", "files": "folder_open", "devops": "dns", "grants": "folder_managed", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause", "loop": "autorenew",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
          "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "screen_text": "document_scanner", "mcp": "extension", "mcp_find": "manage_search",
-         "flashcards": "style", "run_code": "terminal", "errhelp": "bug_report"}
+         "flashcards": "style", "run_code": "terminal", "errhelp": "bug_report",
+         "script": "terminal", "script_list": "terminal", "script_new": "terminal", "universal": "bolt"}
 
 
 def page_element_line(e: dict) -> str:
     """One page-list line for the model; the box lets it count first/second/left/top in visual order."""
     box = e.get("box")
-    return (f"{e['n']} {e['role']} “{e['name']}”" + (f" value=“{e['value']}”" if e.get("value") else "") +
+    val = "••••" if e.get("value") and sensitive_element(e) else e.get("value")  # never read a secret back to the model
+    return (f"{e['n']} {e['role']} “{e['name']}”" + (f" value=“{val}”" if e.get("value") else "") +
             (f" result#{e['result']}" if e.get("result") else "") +
             (" (focused)" if e.get("focused") else "") +
             (f" [{','.join(str(int(v)) for v in box)}]" if box and len(box) == 4 else ""))
+
+
+# ================================================================ wallet and shop (daemon side)
+# nimbusd is the broker: it holds no plaintext secrets. Everything here is a thin client of the wallet service and
+# the shop package, plus the checks that must hold even if those are missing, wrong or attacked:
+#   * the model has no tool that returns a secret and no tool that pays;
+#   * a click the browser extension classifies as pay or place-order is never made on the model's say-so: it goes
+#     through purchase_review() (cart read by extension code, user card, single-use cart-hash approval, re-read);
+#   * typed text for password, card and one-time-code fields never reaches events, logs or the model.
+
+_SENS_AC = re.compile(r"(?:^|\s)(?:current-password|new-password|one-time-code|cc-[a-z-]+)(?:\s|$)", re.I)
+_SENS_NAME = re.compile(r"(?i)\bpass(?:word|code|wd)\b|\bpin\b|\bcvv\b|\bcvc\b|\bcsc\b|security code|card.?(?:number|no\b)|"
+                        r"\botp\b|one.?time|verification code|\bupi\b|\bvpa\b|\bsecret\b|\baadhaar\b")
+# Controls and pages that mean money moves. Used only to ESCALATE: the extension's classification is the primary
+# signal, a label can never make a control safe (a page controls its own labels).
+_PAY_WORDS = re.compile(r"(?i)\b(?:pay(?:\s*now)?|place\s*(?:my\s*)?order|buy\s*now|confirm\s*(?:order|payment)|"
+                        r"complete\s*(?:order|purchase)|proceed\s*to\s*pay|make\s*payment|submit\s*order)\b")
+_PAY_URL = re.compile(r"(?i)/(?:checkout|payment|pay|order[-_]?review|cart/confirm|place[-_]?order)(?:[/?#.]|$)")
+REMOTE_SOURCES = frozenset({"phone", "remote", "mcp", "api", "model"})
+LOCAL_SOURCES = frozenset({"local", "bar", "voice"})
+
+
+def sensitive_element(e: dict | None) -> bool:
+    """A page element that holds (or will hold) a secret: password, card, CVV, OTP, UPI id."""
+    if not e:
+        return False
+    if str(e.get("type") or "").lower() == "password":
+        return True
+    if _SENS_AC.search(str(e.get("autocomplete") or "")):
+        return True
+    return bool(_SENS_NAME.search(" ".join(str(e.get(k) or "") for k in ("name", "id", "placeholder", "label", "ariaLabel"))))
+
+
+def mask_typed(text: object) -> str:
+    return f"•••• ({len(str(text))} characters)"
+
+
+def answer_allowed(action: str, source: str, remote_pay_yes: bool = False) -> bool:
+    """May `source` give this answer? Deny and cancel are fine from anywhere; a yes that spends money or releases a
+    secret must come from this computer. A phone yes counts only for Pay and only when the user turned it on.
+    MCP, API and model answers never count. Same rules as shop.handoff.answer_allowed."""
+    if action in ("cancel", "deny", "no"):
+        return True
+    if source in LOCAL_SOURCES:
+        return action in ("pay", "confirm_extra", "approve_item", "allow_once", "allow_task", "continue") or action == "yes"
+    return action == "pay" and source in ("phone", "remote") and bool(remote_pay_yes)
+
+
+# Commands that never run when they come from the phone, MCP or any other remote path.
+WALLET_LOCAL_ONLY = ("wallet.unlock", "wallet.create", "wallet.put", "wallet.delete", "wallet.forget_all",
+                     "wallet.settings", "wallet.lock_off", "wallet.reveal", "shop.cvv", "bridge_pair", "bridge_forget")
+
+
+def remote_blocked(cmd: object, source: object) -> bool:
+    """True when `cmd` must be refused because of where it came from. Phone, MCP and API callers can start an order
+    or read its status, and can lock the wallet; they cannot unlock, fill, store, reveal, pair or pay."""
+    c, s = str(cmd or ""), str(source or "local")
+    if s in LOCAL_SOURCES:
+        return False
+    if c in WALLET_LOCAL_ONLY or c in ("wallet_fill", "shop.pay", "shop.press_pay"):
+        return True
+    return c.startswith("wallet.") and c not in ("wallet.lock", "wallet.status")
+
+
+def optional_module(name: str):
+    """A module that may not be installed (the risk gate, the action guard). Names are unique top-level modules:
+    the two old `guard.py` files are now `action_guard.py` (confirmation rules) and `sec_guard.py` (shell and URL
+    checks), so neither shadows the other."""
+    import importlib
+    try:
+        return importlib.import_module(name)
+    except ImportError:
+        return None
+
+
+class PayApprovals:
+    """Single-use approvals bound to (cart hash, origin, tab, frame). Only purchase_review() and the shop flow's
+    confirmation handler mint one, only after a local yes. Consuming it checks every binding and burns it either
+    way, so a replayed, expired, stolen or mismatched token never presses anything."""
+
+    def __init__(self, clock=time.monotonic, ttl: float = 120.0) -> None:
+        self._clock, self.ttl = clock, ttl
+        self._t: dict[str, tuple] = {}
+        self._mu = threading.Lock()
+
+    def mint(self, cart_hash: str, origin: str, tab=None, frame=None, total=None) -> str:
+        tok = secrets.token_urlsafe(24)
+        with self._mu:
+            now = self._clock()
+            self._t = {k: v for k, v in self._t.items() if v[0] > now}
+            self._t[tok] = (now + self.ttl, str(cart_hash), str(origin), tab, frame, total)
+        return tok
+
+    def consume(self, token: object, cart_hash: str, origin: str, tab=None, frame=None) -> bool:
+        with self._mu:
+            rec = self._t.pop(token, None) if isinstance(token, str) else None
+        if rec is None or rec[0] <= self._clock():
+            return False
+        return (hmac.compare_digest(rec[1], str(cart_hash)) and rec[2] == str(origin)
+                and rec[3] in (None, tab) and rec[4] in (None, frame))
+
+    def revoke_all(self) -> None:
+        with self._mu:
+            self._t.clear()
+
+
+def cart_digest(snap: dict) -> str:
+    """A stable hash of what the user is agreeing to: merchant origin, lines, fees, discounts, total, address,
+    payment method and slot. Not the time and not any page text outside those fields."""
+    def money(x):
+        try:
+            return round(float(x), 2)
+        except (TypeError, ValueError):
+            return None
+    norm = {
+        "origin": str(snap.get("origin") or "").lower(),
+        "lines": sorted([re.sub(r"\s+", " ", str(l.get("name", ""))).strip().lower(), money(l.get("qty")),
+                         money(l.get("unit_price")), money(l.get("line_total"))] for l in snap.get("lines", []) if isinstance(l, dict)),
+        "fees": sorted([str(f.get("label", "")).strip().lower(), money(f.get("amount"))] for f in snap.get("fees", []) if isinstance(f, dict)),
+        "discounts": sorted([str(f.get("label", "")).strip().lower(), money(f.get("amount"))] for f in snap.get("discounts", []) if isinstance(f, dict)),
+        "total": money(snap.get("total")),
+        "address": hashlib.sha256(str(snap.get("address_text") or snap.get("address_display") or "").strip().lower().encode()).hexdigest()[:16],
+        "payment": str(snap.get("payment_hint") or ""),
+        "slot": re.sub(r"\s+", " ", str(snap.get("slot_or_eta") or "")).strip().lower(),
+    }
+    return "sha256:" + hashlib.sha256(json.dumps(norm, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def origin_of_url(url: object) -> str:
+    try:
+        u = urllib.parse.urlsplit(str(url))
+        if u.scheme != "https" or not u.hostname:
+            return ""
+        return f"https://{u.hostname.lower()}" + (f":{u.port}" if u.port and u.port != 443 else "")
+    except ValueError:
+        return ""
+
+
+class WalletLink:
+    """The daemon's two views of the wallet service. `daemon` can list hints, authorise fills and audit; it never
+    gets a secret value. `ui` (unlock, store, forget) is used only by commands that come from the bar itself."""
+
+    def __init__(self) -> None:
+        self._c: dict = {}
+
+    def _client(self, role: str):
+        if role in self._c:
+            return self._c[role]
+        from wallet import service as ws
+        from wallet.config import runtime_dir
+        with open(os.path.join(runtime_dir(), f"{role}.token"), encoding="ascii") as f:
+            tok = f.read().strip()
+        self._c[role] = ws.WalletClient(tok)
+        return self._c[role]
+
+    def call(self, method: str, *, _as: str = "daemon", **params):
+        """Returns the result, or raises RuntimeError with a short safe message. `_as` picks the service role
+        (a field role such as "password" is an ordinary keyword and goes through to the service)."""
+        try:
+            return self._client(_as).call(method, **params)
+        except FileNotFoundError as e:
+            raise RuntimeError("the wallet is not running") from e
+        except Exception as e:  # noqa: BLE001
+            text = getattr(e, "reason", None) or getattr(e, "code", None) or e.__class__.__name__
+            raise RuntimeError(f"wallet: {text}") from None
+
+    def audit(self, action: str, **fields) -> None:
+        try:
+            self.call("audit_append", action=action, **fields)
+        except RuntimeError:
+            pass  # the audit lives in the wallet service; if it is down the order flow stops elsewhere
+
+
+class DayLedger:
+    """Placed orders (merchant origin, total, time; no items, no secrets) for the per-day limit and first-time
+    merchant checks. shop.history is the long-term record; this one the daemon can always rely on."""
+
+    def __init__(self, path: str, clock=time.time) -> None:
+        self.path, self._clock = path, clock
+
+    def _rows(self) -> list:
+        try:
+            return json.load(open(self.path, encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def record(self, origin: str, total: float) -> None:
+        rows = [r for r in self._rows() if isinstance(r, dict)][-500:] + [{"at": self._clock(), "origin": origin, "total": float(total)}]
+        d = os.path.dirname(self.path)
+        os.makedirs(d, exist_ok=True)
+        tmp = self.path + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(rows, f)
+        os.replace(tmp, self.path)
+
+    def today(self) -> float:
+        t0 = self._clock() - 86400
+        return sum(float(r.get("total", 0)) for r in self._rows() if isinstance(r, dict) and r.get("at", 0) >= t0)
+
+    def seen(self, origin: str) -> bool:
+        return any(isinstance(r, dict) and r.get("origin") == origin for r in self._rows())
+
+    def origins(self) -> set:
+        return {r["origin"] for r in self._rows() if isinstance(r, dict) and isinstance(r.get("origin"), str)}
+
+
+def lookalike_of(origin: str, known) -> str:
+    """The known origin this one imitates, 'punycode' for xn-- and non-ASCII hosts, or ''. A look-alike is refused,
+    not asked about: nobody can tell sh0p.com from shop.com on a card."""
+    host = urllib.parse.urlsplit(origin).hostname or ""
+    if host.startswith("xn--") or ".xn--" in host or not host.isascii():
+        return "punycode"
+    try:
+        from wallet.origin import skeleton
+    except ImportError:
+        return ""
+    sk = skeleton(host)
+    for k in known:
+        kh = urllib.parse.urlsplit(k).hostname or ""
+        if kh and kh != host and skeleton(kh) == sk:
+            return kh
+    return ""
+
+
+def wallet_settings():
+    try:
+        from wallet.config import load_settings
+        return load_settings()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+class _ShopAudit:
+    """The audit sink the shop flow and its pay gate use. Unlike WalletLink.audit it raises when the audit log is
+    unavailable, so the money step stops (shop.confirm treats an audit failure as fatal)."""
+
+    def __init__(self, wallet: "WalletLink") -> None:
+        self.w = wallet
+
+    def append(self, action: str, **fields) -> dict:
+        keep = ("handle", "origin", "outcome", "reason", "task", "cart_hash", "total", "merchant", "order_id", "tab", "frame")
+        return self.w.call("audit_append", action=action, **{k: v for k, v in fields.items() if k in keep})
+
+
+class _ShopUi:
+    """The shop flow's ShopUi on the daemon: cards go out as events, answers come back through ShopLink.answer from
+    the bar. A card is answered only by an answer carrying that card's id and cart hash."""
+
+    def __init__(self, link: "ShopLink", task_id: str, source: str) -> None:
+        self.link, self.task, self.source = link, task_id, source
+
+    def _say(self, state: str, message: str = "", **kw) -> None:
+        emit("shop_state", {"task": self.task, "state": state, "message": str(message)[:200], "at": round(time.time(), 1), **kw})
+
+    def _ask(self, cid: str, cart_hash: str, timeout: float) -> "dict | None":
+        return self.link.wait_answer(cid, cart_hash, timeout)
+
+    def show_intent(self, intent) -> None:
+        self._say("intent", f"Order: {', '.join(i.query for i in intent.items)[:150]}", merchant=intent.merchant_name[:80],
+                  origin=intent.merchant_origin, items=len(intent.items))
+
+    def approve_item(self, handle: str, host: str) -> bool:
+        """Use this saved login on the page the order opened: needs the user's local yes on a card, as wallet_fill does."""
+        cid = f"a{time.time_ns()}"
+        emit("confirm_card", {"id": cid, "task": self.task, "merchant": str(host)[:80], "origin": "", "lines": [], "fees": [],
+                              "discounts": [], "total": 0, "currency": "", "address_display": "", "payment_hint": str(handle)[:80],
+                              "slot_or_eta": "", "cart_hash": "", "needs_extra_confirm": False,
+                              "reasons": [f"Nimbus wants to use {handle} on {host}"], "findings": [],
+                              "expires_at": round(time.time() + 60, 1), "first_time_merchant": False})
+        a = self._ask(cid, "", 60)
+        return bool(a and a["yes"] and a["local"])
+
+    def merchant_notice(self, origin: str, name: str, text: str) -> bool:
+        cid = f"m{time.time_ns()}"
+        emit("confirm_card", {"id": cid, "task": self.task, "merchant": name[:80], "origin": origin, "lines": [], "fees": [],
+                              "discounts": [], "total": 0, "currency": "", "address_display": "", "payment_hint": "",
+                              "slot_or_eta": "", "cart_hash": "", "needs_extra_confirm": False, "reasons": [str(text)[:200]],
+                              "findings": [], "expires_at": round(time.time() + 120, 1), "first_time_merchant": True})
+        a = self._ask(cid, "", 120)
+        return bool(a and a["yes"] and a["local"])
+
+    def show_pick(self, item, chosen) -> None:
+        self._say("pick", f"{chosen.title[:100]} for {chosen.unit_price_paise / 100:g} each")
+
+    def ask_pick(self, item, ranked):
+        """Ambiguous product: offer the best match on a card. Only the user's local yes picks it; no answer, no pick."""
+        c = ranked[0][0] if ranked and isinstance(ranked[0], (tuple, list)) else (ranked[0] if ranked else None)
+        if c is None:
+            return None
+        cid = f"k{time.time_ns()}"
+        emit("confirm_card", {"id": cid, "task": self.task, "merchant": "", "origin": "", "lines": [
+            {"name": c.title[:120], "qty": item.quantity, "unit_price": c.unit_price_paise / 100, "line_total": item.quantity * c.unit_price_paise / 100}],
+            "fees": [], "discounts": [], "total": item.quantity * c.unit_price_paise / 100, "currency": "INR", "address_display": "",
+            "payment_hint": "", "slot_or_eta": "", "cart_hash": "", "needs_extra_confirm": False,
+            "reasons": ["Is this the right product?"], "findings": [], "expires_at": round(time.time() + 120, 1), "first_time_merchant": False})
+        a = self._ask(cid, "", 120)
+        return c if a and a["yes"] and a["local"] else None
+
+    def confirm(self, card):
+        from shop.flow import UserAnswer
+        a = self._ask(card.card_id, card.cart_hash, 125)
+        if not a:
+            return UserAnswer(False)
+        ack = a.get("acknowledged")  # True = "I read the extra warnings on the card"; or the ids the bar echoes back
+        return UserAnswer(bool(a["yes"]), a["source"], tuple(card.extra_confirms) if ack is True else tuple(ack or ()))
+
+    def cart_changed(self, findings, reasons) -> None:
+        self._say("cart_changed", "The cart changed or broke a rule, so nothing was bought: " + ", ".join(str(r) for r in reasons)[:120])
+
+    def handoff(self, kind: str, merchant: str) -> bool:
+        """The user's step (phone OTP, UPI, 3-DS). Nimbus shows a card and waits for 'continue' from this computer;
+        it never reads the code and never presses anything while waiting."""
+        emit("handoff", {"task": self.task, "state": kind if kind in ("waiting_user_otp", "waiting_user_upi", "waiting_user_3ds", "waiting_user_cvv") else "confirming_result",
+                         "merchant": merchant[:80], "message": "Finish this in the browser, then press Continue.", "cancellable": True,
+                         "at": round(time.time(), 1)})
+        cid = f"h{self.task}"
+        a = self._ask(cid, "", 600)
+        return bool(a and a["yes"] and a["local"])
+
+    def show_result(self, res) -> None:
+        self._say(res.status, res.reason, **({"total": res.total_paise / 100} if res.total_paise is not None else {}))
+        if res.status == "placed":
+            emit("say", f"Order placed{(' ' + res.order_id) if res.order_id else ''}{(', arriving ' + res.eta) if res.eta else ''}.")
+
+
+class ShopLink:
+    """Thin client of the shop package (shop.intent, shop.flow, shop.confirm, shop.policy, shop.history). Optional:
+    without it every shop.* op answers 'ordering is not installed'. The merchant driver (the extension side of
+    shop.flow.Driver) comes from shop.driver.make_driver(adapter, bridge_call, task_id, wallet, ...); without it
+    ordering reports that the merchant is not supported yet. Nothing here can press Pay: that is OrderFlow._pay,
+    reachable only with a PayPermit from PayGate.redeem after a local yes."""
+
+    def __init__(self, daemon: "Daemon") -> None:
+        self.d = daemon
+        self.flows: dict[str, dict] = {}
+        self.cv = threading.Condition()
+        self.waiting: dict[str, str] = {}       # card id -> cart hash it was shown with
+        self.answers: dict[str, dict] = {}
+        self._start_lock = threading.Lock()
+        self._starting = False
+
+    # ---- answers from the bar
+    def wait_answer(self, cid: str, cart_hash: str, timeout: float) -> "dict | None":
+        with self.cv:
+            self.waiting[cid] = cart_hash
+            self.cv.wait_for(lambda: cid in self.answers, timeout=timeout)
+            self.waiting.pop(cid, None)
+            return self.answers.pop(cid, None)
+
+    def answer(self, cid: str, action: str, cart_hash, source: str, acknowledged=()) -> dict:
+        st = wallet_settings()
+        yes = action not in ("deny", "no", "cancel")
+        with self.cv:
+            if cid not in self.waiting:
+                raise RuntimeError("no such card is waiting")
+            if yes and (str(cart_hash or "") != self.waiting[cid]):
+                yes = False  # the yes must carry the cart hash the card showed
+            local = str(source or "local") in LOCAL_SOURCES
+            if yes and not local and not answer_allowed(action if action in ("pay", "continue") else "continue", source, bool(getattr(st, "remote_pay_yes", False))):
+                yes = False
+            self.answers[cid] = {"yes": yes, "local": local, "source": "local_ui" if local else str(source),
+                                 "acknowledged": acknowledged if acknowledged is True else tuple(acknowledged or ())}
+            self.cv.notify_all()
+        return {"answered": True}
+
+    # ---- ordering
+    def _modules(self):
+        import importlib
+        return tuple(importlib.import_module(f"shop.{m}") for m in ("intent", "flow", "confirm", "policy", "history"))
+
+    def _resolve_merchant(self, hint: str):
+        from shop.merchants import all_adapters
+        h = re.sub(r"[^a-z0-9]", "", str(hint).lower())
+        for ad in all_adapters():
+            if h and h in (re.sub(r"[^a-z0-9]", "", ad.id.lower()), re.sub(r"[^a-z0-9]", "", ad.name.lower())):
+                return ad
+        raise RuntimeError("which shop? say it like 'from Blinkit'" if not h else f"I don't know a shop called {str(hint)[:30]}")
+
+    def _handles(self) -> list[dict]:
+        return self.d.wallet.call("list_hints")
+
+    def start(self, text: str, task_id: str, source: str = "local") -> dict:
+        """One order at a time: a second request (a repeated click, a model calling the tool in a loop, a phone and the
+        bar at once) is refused until the first has a result, so two flows never share the browser tab or the budget."""
+        with self._start_lock:
+            if self._starting or any(r.get("result") is None for r in self.flows.values()):
+                raise RuntimeError("an order is already in progress: finish or cancel it first")
+            self._starting = True
+        try:
+            r = self._start(text, task_id, source)
+            while len(self.flows) > 20:                          # keep the last few results, not every order ever
+                done = next((k for k, v in self.flows.items() if v.get("result") is not None), None)
+                if done is None:
+                    break
+                del self.flows[done]
+            return r
+        finally:
+            self._starting = False
+
+    def _start(self, text: str, task_id: str, source: str = "local") -> dict:
+        try:
+            si, sf, sc, sp, sh = self._modules()
+        except ImportError:
+            raise RuntimeError("ordering is not installed") from None
+        st = wallet_settings()
+        if st is None:
+            raise RuntimeError("the wallet settings are unavailable")
+        parsed = si.parse_order_text(text)
+        if not parsed.items:
+            raise RuntimeError("what should I order?")
+        adapter = self._resolve_merchant(parsed.merchant_hint)
+        hints = self._handles()
+        slug = re.sub(r"[^a-z0-9._-]", "-", (parsed.address_hint or "home").lower())
+        addr = next((h for h in hints if h.get("handle") == f"addr:{slug}"), None)
+        if addr is None:
+            raise RuntimeError(f"no saved address called {slug}: add it in the wallet first")
+        login = next((h["handle"] for h in hints if str(h.get("handle", "")).startswith("login:") and adapter.id in str(h.get("handle", ""))), None)
+        intent = si.build_intent(parsed, merchant_name=adapter.name, merchant_origin=adapter.origins[0], address_handle=addr["handle"],
+                                 max_total_paise=int(round(st.per_order_limit * 100)), task_id=task_id, login_handle=login)
+        frozen = si.freeze(intent)
+        ui = _ShopUi(self, task_id, source)
+        try:
+            import importlib
+            env = self.d.shop_env()
+            driver = importlib.import_module("shop.driver").make_driver(adapter, env["bridge_call"], task_id, self.d.wallet,
+                                                                       mint_pay_token=env["mint_pay_token"], approve_item=ui.approve_item)
+        except ImportError:
+            raise RuntimeError(f"{adapter.name} is not supported yet (no browser driver installed)") from None
+        audit = _ShopAudit(self.d.wallet)
+        gate = sc.PayGate(audit=audit, allow_remote_yes=bool(st.remote_pay_yes))
+        from shop.cart import AddressExpectation
+
+        def address_for(handle):
+            h = next((x for x in self._handles() if x.get("handle") == handle), None)
+            return AddressExpectation(handle, text=str(h.get("text", "")), hint=str(h.get("text", ""))) if h else None
+
+        def payment_hint(handle):
+            h = next((x for x in self._handles() if x.get("handle") == handle), None) if handle else None
+            return str(h.get("text", "")) if h else ""
+        flow = sf.OrderFlow(frozen, driver=driver, ui=ui, policy=sp.Policy.from_settings(st), history=sh.OrderHistory(), gate=gate,
+                            audit=audit, address_for=address_for, payment_hint=payment_hint, emit=emit)
+        rec = {"flow": flow, "ui": ui, "result": None}
+        self.flows[task_id] = rec
+
+        def run():
+            rec["result"] = flow.run()
+        threading.Thread(target=run, name=f"shop-{task_id}", daemon=True).start()
+        return {"task": task_id, "state": "started", "merchant": adapter.name}
+
+    def _rec(self, task: str | None) -> dict:
+        rec = self.flows.get(task) if task else (list(self.flows.values())[-1] if self.flows else None)
+        if rec is None:
+            raise RuntimeError("no order in progress")
+        return rec
+
+    def status(self, task: str | None = None) -> dict:
+        rec = self._rec(task)
+        r = rec["result"]
+        out = {"state": getattr(rec["flow"].state, "value", str(rec["flow"].state))}
+        if r is not None:
+            out.update({"status": r.status, "reason": r.reason[:80], "order_id": r.order_id, "eta": r.eta})
+        return out
+
+    def cancel(self, task: str | None = None) -> dict:
+        rec = self._rec(task)
+        with self.cv:
+            for cid in list(self.waiting):
+                self.answers[cid] = {"yes": False, "local": True, "source": "local_ui", "acknowledged": ()}
+            self.cv.notify_all()
+        return {"cancelled": bool(rec["flow"].cancel())}
+
+    def provide_cvv(self, task: str | None, buf) -> dict:
+        raise RuntimeError("no CVV request is waiting")  # the flow asks only through ui.handoff; CVV is typed in the page
 
 
 # Action-guard rules that ask before a send or post: while the review pause is on it counts down before that same click
@@ -3681,14 +4217,22 @@ class Task:
     cur_step = ""
     last_progress = 0.0
     last_confirm = ""
+    text = ""  # class defaults so a Task built without __init__ (tests, replays) still has what the policy reads
+    cfg: dict = {}
+    ask_before = "extreme"
     total = None
     steps = _Lazy(list)
     open_steps = _Lazy(dict)
     did = _Lazy(list)
 
-    def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False) -> None:
+    def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False, ask_before: str | None = None) -> None:
         self.d, self.text, self.dry = d, text, dry
-        self.ask_deletes = ask_deletes  # the user's choice; off by default: they asked not to be asked
+        # How often to ask: "extreme" (default, the user asked not to be nagged) or "more". The old ask_deletes switch means "more".
+        cfg = getattr(d, "cfg", None)
+        self.cfg = dict(cfg) if isinstance(cfg, dict) else {}
+        self.ask_before = safety_settings.normalize(ask_before) or ("more" if ask_deletes else safety_settings.get_mode(self.cfg))
+        self.cfg["ask_before"] = self.ask_before
+        self.undos: list[str] = []  # what the user could undo from this task
         self.said = ""  # the last thing said to the user (kept for follow-ups)
         self.probes: list[tuple[str, bytes]] = []
         self.screen = d.screen
@@ -3703,6 +4247,11 @@ class Task:
         self.always_ids: dict[str, bool] = {}
         self.last_always = False
         self.working = grants.working_from_text(text)  # the folder this task is about, shown on its card
+        self.guarded: dict[str, tuple] = {}  # card id -> (cart hash or None, action): yes answers must match
+        self.source = "local"                # where the task came from: local, phone, mcp, api
+        self.task_id = f"t{time.time_ns()}"
+        self.page_url = ""                   # the active tab's URL (the guard and the pay checks need it)
+        self.tab_id: int | None = None
         self.cv = threading.Condition()
         self.page: dict | None = None   # last page state from the extension
         self.ui: dict | None = None     # last native-app element snapshot (a11y)
@@ -3817,9 +4366,16 @@ class Task:
         w = takeover.parse_voice(text)
         return bool(w) and takeover.handle_voice(self.gate, w)
 
-    def answer_confirm(self, cid: str, ok: bool, always: bool = False) -> None:
-        """The user's answer to a question (this used to be called `answer`, which the later answer(model, t0)
-        below silently replaced: every Allow and Deny click went nowhere and the question timed out)."""
+    def answer_confirm(self, cid: str, ok: bool, always: bool = False, source: str = "local", cart_hash: str | None = None) -> None:
+        """A yes to a purchase or a wallet item must come from this computer and, for Pay, carry the cart hash the
+        card showed. Anything else counts as a no, and the refusal is audited."""
+        want = self.guarded.get(cid)
+        if want is not None and ok:
+            st = wallet_settings()
+            allowed = answer_allowed(want[1], str(source or "local"), bool(getattr(st, "remote_pay_yes", False)))
+            if not allowed or (want[0] is not None and cart_hash != want[0]):
+                self.d.wallet.audit("confirm_yes", outcome="refused", reason="bad_answer_source" if not allowed else "cart_hash_mismatch", task=self.task_id)
+                ok = False
         with self.cv:
             self.answers[cid] = ok
             self.always_ids[cid] = always and ok
@@ -3846,6 +4402,10 @@ class Task:
             return None
         do = a.get("do")
         el = self.element(a.get("n")) if do in ("web_click", "web_type") else None
+        if el:  # the control's href, form action, input type and autocomplete (the extension reports them)
+            el = dict(el)
+            el["form_action"] = el.get("form_action") or el.get("formAction") or ""
+            el["type"], el["autocomplete"] = el.get("type") or "", el.get("autocomplete") or ""
         page = self.page or {}
         win = next((w for w in (windows or getattr(self, "last_windows", [])) if w.get("focused")), None) or {}
         ctx = {"request": getattr(self, "text", ""), "url": page.get("url") or (self.page or {}).get("href") or getattr(self, "page_url", ""),
@@ -3862,6 +4422,8 @@ class Task:
         dec = aguard.evaluate(a, ctx)
         if dec.verdict == "allow":
             return None
+        if dec.verdict == "confirm" and dec.rule in ("delete-click", "delete-flag") and getattr(self, "ask_before", "extreme") != "more":
+            return None  # the user asked not to be asked about deletes; "ask me more" (ask_before) turns this card back on
         if dec.verdict == "confirm" and dec.rule in REVIEW_COVERED_RULES:
             try:  # the review pause counts down before this send, with Cancel / Esc / "wait": no second question
                 rs = review_pause.settings_of(self)
@@ -3879,7 +4441,7 @@ class Task:
         self.__dict__.setdefault("guard_allowed", set()).add(dec.sig)  # 'allow once': this exact thing is not asked again in this session
         return None
 
-    def confirm(self, summary: str, always: str | None = None) -> bool:
+    def confirm(self, summary: str, always: str | None = None, destructive: bool = False) -> bool:
         """Ask the user. The bar is told what Nimbus is about to do (intent), shows the question (confirm) and then
         how it ended: allowed, denied, or timeout (no answer is not a no). `always` names a folder: the prompt then
         offers "Always allow" too, and last_always says whether that was the answer."""
@@ -3889,14 +4451,22 @@ class Task:
         irreversible, tone = feedback.intent_tone(summary)
         emit("intent", {"id": cid, "summary": summary.split("\n", 1)[0], "irreversible": irreversible, "tone": tone,
                         "timeout_s": feedback.CONFIRM_S, "step": self.cur_step})
+        self.open_cid = cid  # a spoken yes or no while this is open answers it (see Daemon.start)
+        # Hand gestures may answer this prompt, but never confirm one that deletes or spends money (see camera/gesture_logic).
+        self.d.pending_confirm = {"id": cid, "summary": summary, "destructive": destructive}
         emit("confirm", {"id": cid, "summary": summary, "countdown_s": feedback.CONFIRM_S,
                          "timeout_s": feedback.CONFIRM_S, **({"always": always} if always else {})})
-        with self.waiting("confirm", "Waiting for your answer", feedback.CONFIRM_S):
-            with self.cv:
-                self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=feedback.CONFIRM_S)
-                answered = cid in self.answers
-                ok = self.answers.get(cid, False) and not self.stopped
-                self.last_always = bool(ok and always and self.always_ids.get(cid))
+        try:
+            with self.waiting("confirm", "Waiting for your answer", feedback.CONFIRM_S):
+                with self.cv:
+                    self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=feedback.CONFIRM_S)
+                    answered = cid in self.answers
+                    ok = self.answers.get(cid, False) and not self.stopped
+                    self.last_always = bool(ok and always and self.always_ids.get(cid))
+        finally:
+            self.open_cid = ""
+            if (self.d.pending_confirm or {}).get("id") == cid:
+                self.d.pending_confirm = None
         if self.stopped and not answered:
             self.last_confirm = ""  # a stop is not an answer; exit says so
             return False
@@ -4054,6 +4624,316 @@ class Task:
         emit("change", {"id": f"ch{time.time_ns()}", "summary": mine[-1][0] if len(mine) == 1 else f"{len(mine)} changes in Premiere",
                         "items": [{"label": i[0]} for i in mine[-8:]], "undo_id": f"edit:{len(mine)}",
                         "undo_until": feedback.ms() + feedback.UNDO_MIN * 60000, "dry": False, "steps": n})
+    # ---- wallet, shop and purchases (module-level helpers above)
+    def local_only(self) -> bool:
+        return str(getattr(self, "source", "local")) in LOCAL_SOURCES
+
+    def confirm_guarded(self, cid: str, action: str, cart_hash: str | None, card: dict | None, timeout: float = 120) -> bool:
+        """Wait for a yes that must come from this computer (and, for Pay, carry the cart hash it was shown)."""
+        self.guarded[cid] = (cart_hash, action)
+        try:
+            if card is not None:
+                emit("confirm_card", card)
+            with self.cv:
+                self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=timeout)
+                return self.answers.get(cid, False) and not self.stopped
+        finally:
+            self.guarded.pop(cid, None)
+
+    def ext(self, op: str, client=None, timeout: float = 10, **kw) -> dict:
+        """A wallet or shop op on the extension. It answers {ok: false, refused: true, reason} instead of raising when
+        it refuses (no navigation ticket, look-alike frame, bad token...): that becomes a PermissionError here."""
+        r = self.d.bridge.call(op, timeout=timeout, client=client, **kw)
+        if not isinstance(r, dict) or r.get("ok") is False:
+            raise PermissionError(f"{op.split('.')[-1].replace('_', ' ')} refused: {str((r or {}).get('reason') or 'unreadable')[:60]}")
+        return r
+
+    @staticmethod
+    def normalise_cart(raw: dict) -> dict:
+        """The extension's cart (paise, its own field names) as the rupee dict the card, the hash and the policy use."""
+        def rs(p):
+            return None if not isinstance(p, (int, float)) or isinstance(p, bool) else round(p / 100.0, 2)
+        lines = [{"name": str(l.get("title", ""))[:120], "qty": l.get("qty"), "unit_price": rs(l.get("unit_paise")),
+                  "line_total": rs(l.get("total_paise"))} for l in raw.get("lines", []) if isinstance(l, dict)]
+        fees = [{"label": str(f.get("label", ""))[:80], "amount": rs(f.get("paise"))} for f in raw.get("fees", []) if isinstance(f, dict)]
+        disc = [{"label": str(f.get("label", ""))[:80], "amount": rs(f.get("paise"))} for f in raw.get("discounts", []) if isinstance(f, dict)]
+        return {"origin": raw.get("origin"), "url": raw.get("url"), "merchant": "", "lines": lines, "fees": fees, "discounts": disc,
+                "addons": [str(a.get("label", ""))[:80] for a in raw.get("addons", []) if isinstance(a, dict)],
+                "total": rs(raw.get("total_paise")), "total_paise": raw.get("total_paise"), "currency": raw.get("currency") or "INR",
+                "address_display": str(raw.get("address_text") or "")[:200], "payment_hint": str(raw.get("payment_hint") or "")[:80],
+                "slot_or_eta": str(raw.get("slot") or "")[:80], "missing": list(raw.get("missing") or []),
+                "total_conflict": bool(raw.get("total_conflict")), "injection_hidden": int(raw.get("injection_hidden") or 0),
+                "injection_visible": int(raw.get("injection_visible") or 0)}
+
+    def read_cart(self, client=None) -> dict:
+        """The cart as the browser extension reads it (deterministic page code, never the model). Raises when it
+        cannot: no cart, no total, conflicting totals, or a page that is not a secure shop page."""
+        r = self.ext("shop.read_cart", client=client, tab=self.tab_id, frame=0)
+        cart = self.normalise_cart(r.get("cart") or {})
+        if cart["total"] is None or cart["missing"] or cart["total_conflict"] or not cart["lines"] or any(
+                l["qty"] is None or l["line_total"] is None for l in cart["lines"]):
+            raise PermissionError("couldn't read the cart properly, so not buying")
+        origin = origin_of_url(cart.get("url") or cart.get("origin"))
+        if not origin or (cart.get("origin") and cart["origin"] != origin):
+            raise PermissionError("this page is not a secure shop page, so not buying")
+        return {**cart, "origin": origin}
+
+    def classify_control(self, n, el: dict | None) -> str | None:
+        """'pay' when pressing this control can move money. The extension classifies the page's controls (form
+        action, button type, wording and an aria-label that disagrees with it); we match the model's element to one
+        of them by its label. Wording the page controls can only make us MORE careful, never less."""
+        name = re.sub(r"\s+", " ", str((el or {}).get("name", ""))).strip().lower()
+        try:
+            r = self.ext("shop.find_pay_control", tab=self.tab_id, frame=0, timeout=6)
+        except (PermissionError, RuntimeError, TimeoutError):
+            r = None                               # no ticket, old extension, unreadable: fall back to escalation only
+        if r is not None:
+            for c in r.get("controls", []):
+                same = name and name == re.sub(r"\s+", " ", str(c.get("label", ""))).strip().lower()
+                if same and c.get("kind") in ("final_pay", "buy_now"):
+                    return "pay"
+            if r.get("suspicious") or r.get("ambiguous"):
+                if _PAY_WORDS.search(name):
+                    return "pay"
+            if (not name or _PAY_WORDS.search(name)) and _PAY_URL.search(self.page_url or "") and el is None:
+                return "pay"
+            if name and _PAY_WORDS.search(name) and not any(
+                    name == re.sub(r"\s+", " ", str(c.get("label", ""))).strip().lower() and c.get("kind") == "proceed" for c in r.get("controls", [])):
+                return "pay"
+            return None
+        if _PAY_WORDS.search(name) or (_PAY_URL.search(self.page_url or "") and (el is None or el.get("role") in ("button", "link", "submit"))):
+            return "pay"   # the extension could not say (no ticket, older extension) or the element is unknown: be careful
+        return None
+
+    def purchase_review(self, a: dict, el: dict | None) -> str:
+        """Everything between 'the model wants to press a pay control' and the press: cart read by extension code,
+        limits, a card with the exact total, a local yes, a single-use approval bound to the cart hash, a re-read,
+        a pay token signed for this browser connection, and only then the click. Any difference after the yes means
+        nothing is bought."""
+        if self.dry:
+            return "would ask you first (this places an order)"
+        st = wallet_settings()
+        if st is None:
+            raise PermissionError("the wallet settings are unavailable, so not buying")
+        client = self.d.bridge.sock          # the same browser connection reads the cart, receives the token and clicks
+        cart = self.read_cart(client)
+        origin, total = cart["origin"], float(cart["total"])
+        led = self.d.ledger
+        reasons: list[str] = []
+        imitates = lookalike_of(origin, self.d.known_origins())
+        if imitates:
+            self.d.wallet.audit("confirm_yes", outcome="refused", reason="lookalike_site", origin=origin, task=self.task_id)
+            emit("shop_state", {"task": self.task_id, "state": "blocked", "origin": origin[:120],
+                                "message": f"Look-alike site ({imitates[:60]}): nothing was bought"[:200]})
+            raise PermissionError(f"this site imitates {imitates} (a look-alike address), so nothing was bought")
+        if total > st.per_order_limit:
+            reasons.append(f"over your per-order limit of {st.per_order_limit:g}")
+        if self.d.spent_today() + total > st.per_day_limit:
+            raise PermissionError(f"this would pass your daily limit of {st.per_day_limit:g}; nothing was bought")
+        first = not self.d.ordered_before(origin)
+        if first:
+            reasons.append("first order from this shop")
+        if st.merchant_allowlist and origin not in st.merchant_allowlist:
+            reasons.append("this shop is not on your allow-list")
+        if cart["addons"]:
+            reasons.append("pre-ticked extras: " + ", ".join(cart["addons"][:3]))
+        if cart["injection_hidden"] or cart["injection_visible"]:
+            reasons.append("the page contains text that tries to instruct an assistant (ignored)")
+        h = cart_digest(cart)
+        cid = f"p{time.time_ns()}"
+        card = {"id": cid, "task": self.task_id, "merchant": str(cart.get("merchant") or origin)[:80], "origin": origin,
+                "lines": cart["lines"][:50], "fees": cart["fees"], "discounts": cart["discounts"],
+                "total": total, "currency": str(cart.get("currency") or "INR")[:8],
+                "address_display": cart["address_display"], "payment_hint": cart["payment_hint"],
+                "slot_or_eta": cart["slot_or_eta"], "cart_hash": h, "needs_extra_confirm": bool(reasons),
+                "reasons": reasons, "findings": [], "expires_at": round(time.time() + 120, 1), "first_time_merchant": first}
+        self.d.wallet.audit("confirm_shown", origin=origin, cart_hash=h, total=total, task=self.task_id)
+        if not self.confirm_guarded(cid, "pay", h, card):
+            self.d.wallet.audit("confirm_yes", outcome="no", origin=origin, cart_hash=h, task=self.task_id)
+            raise PermissionError("you said no; nothing was bought")
+        if reasons:
+            xid = f"x{time.time_ns()}"
+            if not self.confirm_guarded(xid, "confirm_extra", h, {**card, "id": xid, "reasons": reasons}):
+                raise PermissionError("you did not confirm the extra check; nothing was bought")
+        self.d.wallet.audit("confirm_yes", outcome="yes", origin=origin, cart_hash=h, task=self.task_id)
+        self.risk_review(a, el, cart, h)
+        tab = self.tab_id
+        tok = self.d.pay_approvals.mint(h, origin, tab, None, total)
+        fresh = self.read_cart(client)  # whatever the page did while the card was open
+        if not self.d.pay_approvals.consume(tok, cart_digest(fresh), fresh["origin"], tab, None):
+            self.d.wallet.audit("confirm_yes", outcome="refused", reason="cart_changed", origin=origin, cart_hash=h, task=self.task_id)
+            raise PermissionError("the cart changed after you confirmed; nothing was bought")
+        ctl = self.ext("shop.find_pay_control", client=client, tab=tab, frame=0)
+        if not ctl.get("pay_id") or ctl.get("ambiguous") or ctl.get("suspicious"):
+            raise PermissionError("the page has no single clear pay button, so nothing was bought")
+        paise = int(fresh["total_paise"])
+        token = self.d.bridge.pay_token(client, cart_hash=h, total_paise=paise, origin=origin, tab=tab, frame=0)
+        if not token:
+            raise PermissionError("the browser connection changed, so nothing was bought")
+        self.ext("shop.click_classified", client=client, tab=tab, frame=0, control_id=ctl["pay_id"], pay_token=token, total_paise=paise)
+        self.d.wallet.audit("pay_clicked", origin=origin, cart_hash=h, total=total, task=self.task_id)
+        try:
+            led.record(origin, total)
+        except OSError:
+            pass
+        emit("shop_state", {"task": self.task_id, "state": "pay_pressed", "origin": origin, "total": total,
+                            "message": "Pay pressed. Finish any OTP or UPI approval yourself."})
+        return f"pay pressed for {total:g}; the user completes OTP or UPI approval; do not press anything else"
+
+    def risk_review(self, a: dict, el: dict | None, cart: dict, h: str) -> None:
+        """The risk gate (caps, ledger, price and slot moved) gets what it used to lack: the snapshot of the cart the
+        user just approved and a re-read. The user's yes is already given, so its own confirm is a pass-through."""
+        rg = optional_module("risk_gate")
+        if rg is None:
+            return
+        names = ", ".join(str(l.get("name", ""))[:40] for l in cart["lines"][:3])
+        def snap(c: dict):
+            return rg.Snapshot.make(item=names, total=c.get("total"), slot=c.get("slot_or_eta", ""))
+        v = rg.shared().before_action(str((el or {}).get("name", "Place order")), confirm=lambda _card: True,
+                                      snapshot=lambda: snap(cart), reread=lambda: snap(self.read_cart()))
+        if not v.allow:
+            raise PermissionError(f"{v.reason or 'the risk check said no'}; nothing was bought")
+
+    def guard_context(self, a: dict, windows: list | None = None) -> dict:
+        """What the action guard's rules read and used to be starved of: the tab's top-level URL, and the target
+        element's href, form action, input type and autocomplete (the extension reports them in the page state)."""
+        el = self.element(a.get("n")) if a.get("do") in ("web_click", "web_type") else None
+        el = dict(el or {})
+        el.setdefault("href", el.get("href") or "")
+        el["form_action"] = el.get("form_action") or el.get("formAction") or ""
+        el["type"], el["autocomplete"] = el.get("type") or "", el.get("autocomplete") or ""
+        page = self.page or {}
+        return {"request": self.text, "url": self.page_url, "element": el,
+                "focused_element": next((e for e in page.get("elements", []) if e.get("focused")), None),
+                "window": next((w for w in (windows or []) if w.get("focused")), None) or {}, "config": self.d.cfg,
+                "allowed": set()}  # a purchase is never 'allowed once': its approval is the cart hash
+
+    def security_gate(self, a: dict, windows: list | None = None) -> None:
+        """Checks that run before every action: secrets never typed by the model, pay controls never pressed by
+        it, and no blind clicks on a checkout page."""
+        do = a.get("do")
+        if do == "web_type":
+            el = self.element(a.get("n"))
+            sel = str(a.get("selector") or "")
+            if sensitive_element(el) or _SENS_NAME.search(sel) or re.search(r"password|type=.?password|cc-|card", sel, re.I):
+                raise PermissionError("that field holds a secret: use wallet_fill with a saved item, or type it yourself")
+        if do in ("click", "key", "type_in") and _PAY_URL.search(self.page_url or "") and self.d.bridge.up:
+            if do != "key" or re.search(r"enter|return|space", str(a.get("keys", "")), re.I):
+                raise PermissionError("this is a checkout page: use the order flow, Nimbus does not click by position here")
+
+    def ticket_for(self, url: str) -> dict:
+        """A navigation ticket (the wallet may fill on this origin) only for a site the user named in their own
+        request, or a shop they have ordered from. The model's own detours, redirects and popups get none."""
+        u = url if re.match(r"^[a-z]+://", url) else "https://" + url
+        origin = origin_of_url(u)
+        host = urllib.parse.urlsplit(u).hostname or ""
+        if not origin:
+            return {}
+        bare = re.sub(r"^www\.", "", host)
+        named = bare and bare in re.sub(r"https?://(?:www\.)?", "", self.text.lower())
+        try:
+            known = origin in self.d.known_origins()
+        except (TypeError, AttributeError, OSError):
+            known = False
+        if named or known:
+            return {"ticket_origins": [origin], "ticket_ttl_s": 600}
+        return {}
+
+    def wallet_list(self, a: dict) -> str:
+        hints = self.d.wallet.call("list_hints")
+        return "; ".join(f"{h.get('handle')} = {h.get('text')}" for h in hints[:40]) or "the wallet is empty"
+
+    def wallet_fill(self, a: dict) -> str:
+        """Ask the wallet to fill one field of the page by handle and role. The model never sees the value: the
+        wallet service releases it to the extension through Native Messaging, bound to the page's real origin."""
+        if str(getattr(self, "source", "local")) in ("mcp", "api", "model"):
+            raise PermissionError("the wallet cannot be used from here")
+        handle, role = str(a.get("handle", "")), str(a.get("role", ""))
+        w = self.d.wallet
+        try:
+            from wallet.models import FillRole, Handle
+            Handle.parse(handle)
+            FillRole(role)
+        except Exception:  # noqa: BLE001
+            raise ValueError("wallet_fill needs a handle like login:blinkit and a field role like username") from None
+        if self.dry:
+            return "would fill from the wallet (dry run)"
+        tab, frame = getattr(self, "tab_id", None), int(a.get("frame") or 0)
+        if not isinstance(tab, int):
+            raise RuntimeError("no browser tab to fill")
+        for attempt in (0, 1):
+            try:
+                nonce = w.call("authorize_fill", handle=handle, role=role, tab=tab, frame=frame, task=self.task_id)["nonce"]
+                break
+            except RuntimeError as e:
+                if attempt == 0 and "not_approved" in str(e):
+                    host = urllib.parse.urlsplit(self.page_url or "").hostname or "this page"
+                    cid = f"a{time.time_ns()}"
+                    if not self.local_only() or not self.confirm_guarded(
+                            cid, "approve_item", None, {"id": cid, "task": self.task_id, "merchant": host[:80], "origin": origin_of_url(self.page_url),
+                                                          "lines": [], "fees": [], "discounts": [], "total": 0, "currency": "",
+                                                          "address_display": "", "payment_hint": handle, "slot_or_eta": "",
+                                                          "cart_hash": "", "needs_extra_confirm": False,
+                                                          "reasons": [f"Nimbus wants to use {handle} on {host}"], "findings": [],
+                                                          "expires_at": round(time.time() + 60, 1), "first_time_merchant": False}, 60):
+                        raise PermissionError("you did not allow that item") from None
+                    w.call("approve_items", task=self.task_id, handles=[handle])
+                    continue
+                if "locked" in str(e):
+                    return "the wallet is locked: ask the user to unlock it (the model cannot)"
+                raise
+        r = self.d.bridge.call("wallet.fill", nonce=nonce, role=role, frame=frame, tab=tab, timeout=20) or {}
+        if r.get("ok") is not True:   # the extension chooses the field itself and refuses on any doubt
+            raise RuntimeError(f"fill refused: {str(r.get('reason') or 'the page was not safe to fill')[:60]}")
+        return "filled (the value is hidden from you)"
+
+    def shop_order(self, a: dict) -> str:
+        text = str(a.get("text") or a.get("intent") or "").strip()[:500]
+        if not text:
+            raise ValueError("shop_order needs the user's order request in text")
+        if self.dry:
+            return "would start an order (dry run)"
+        return json.dumps(self.d.shop.start(text, f"o{time.time_ns()}", getattr(self, "source", "local")), ensure_ascii=False)[:600]
+
+    def shop_status(self, a: dict) -> str:
+        return json.dumps(self.d.shop.status(), ensure_ascii=False)[:600]
+
+    def risk_gate(self, action: "safety_risk.Action", label: str = "") -> "safety_risk.Verdict":
+        """The one permission check. Features build an Action; only an extreme one puts up a yes/no card.
+
+        Returns the Verdict. A "no" raises PermissionError. In a dry run an `ask` verdict is returned without asking,
+        so the caller can say what it would have asked."""
+        if label and not action.label:
+            action.label = label
+        v = safety_risk.classify(action, self.text, self.cfg)
+        if v.level == safety_risk.ASK and not self.dry:
+            if not self.confirm(v.reason or action.label or action.target):
+                raise PermissionError("you said no")
+        elif v.level == safety_risk.UNDO and v.undo:
+            self.undos.append(v.undo)
+        return v
+
+    def install(self, what: str, mode: str = "") -> str:
+        """Install, uninstall or undo through installer.api; it asks through self.risk_gate only for tier C sources."""
+        api = installer_api()
+        if api is None:
+            said = "The installer is not part of this build yet."
+        else:
+            try:
+                if mode == "undo":
+                    said = api.undo_last(self.d, self, emit)
+                elif mode == "remove":
+                    said = api.run_uninstall(self.d, self, what, emit)
+                else:
+                    said = api.run_install(self.d, self, what, emit)
+            except PermissionError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                log_error("install")
+                said = f"Couldn't finish that install: {e}"
+        emit("say", said)
+        self.said = said
+        return said
 
     # ---- labels and pointer targets
     def element(self, n) -> dict | None:
@@ -4068,6 +4948,42 @@ class Task:
                 return e
         return None
 
+    def ui_elem(self, a: dict):
+        """The UI Automation control an action names (by number from this turn's list, else by name), or None."""
+        snap = win_uia.current()   # only the list shown this turn, for the window still in front
+        if not snap:
+            return None
+        return snap.get(a.get("n")) or snap.find(a.get("name") or a.get("label") or "")
+
+    def act_ui(self, a: dict) -> str:
+        e = self.ui_elem(a)
+        if not e:
+            return "FAILED: no such control in this turn's list; look at the screenshot and use x,y instead"
+        h = self.hands
+        typing = a.get("do") == "ui_type"
+        mouse = a.get("do") == "ui_click" and (a.get("button", "left") != "left" or int(a.get("count", 1)) > 1)
+        if mouse:
+            how = "point" if win_uia.alive(e) else "stale"
+        else:
+            how = win_uia.act(e, "type" if typing else "press", str(a.get("text", "")))
+        if how == "stale":   # never click the old coordinates of a control that is gone or has moved
+            return "FAILED: that control is gone or moved; look at the new screenshot and use x,y instead"
+        if how == "point" or (how == "focused" and typing):
+            cx, cy = e.center
+            h.move(cx, cy)
+            time.sleep(0.06)
+            if how == "point":
+                self.probe(f"{max(self.screen.x, cx - 160)},{max(self.screen.y, cy - 100)} 320x200")
+                h.click(a.get("button", "left"), int(a.get("count", 1)))
+            if typing:
+                if how == "point":
+                    time.sleep(0.1)
+                h.keys("ctrl+a")   # replace what is there, as SetValue would
+                h.type(str(a.get("text", "")))
+        if typing and a.get("enter"):
+            h.keys("Return")   # the field has the focus: SetValue is preceded by SetFocus, the others click or focus it
+        return "ok" if how != "busy" else "ok (sent; the app is still busy, maybe a dialog opened)"
+
     def label(self, a: dict) -> str:
         do = a.get("do")
         if do == "ui_click":
@@ -4077,7 +4993,12 @@ class Task:
         if do == "ui_type":
             return f"Type “{a.get('text', '')}”" + (" ↵" if a.get("enter") else "")
         if do in ("type", "web_type"):
-            return f"Type “{a.get('text', '')}”" + (" ↵" if a.get("enter") else "")
+            sens = do == "web_type" and sensitive_element(self.element(a.get("n")))
+            return f"Type “{mask_typed(a.get('text', '')) if sens else a.get('text', '')}”" + (" ↵" if a.get("enter") else "")
+        if do == "script":
+            return f"Run script {a.get('name', '')}"
+        if do == "script_new":
+            return "Write a script"
         if do in ("move", "hover"):
             return f"Point at {a.get('label', '')}".strip()
         if do == "key":
@@ -4093,8 +5014,12 @@ class Task:
         if do == "web_click":
             e = self.element(a.get("n"))
             return f"Click {e['name'] if e else '#' + str(a.get('n'))}"
+        if do in ("ui_click", "ui_type"):
+            u = self.ui_elem(a)
+            what = a.get("label") or (u.name if u else "") or f"#{a.get('n')}"
+            return f"Type in {what}" if do == "ui_type" else f"Click {what}"
         if do == "volume":
-            return "Volume " + (f"{a['set']}%" if "set" in a else "mute" if "mute" in a else
+            return "Volume " + ("level" if a.get("get") else f"{a['set']}%" if "set" in a else "mute" if "mute" in a else
                                 ("+" if a.get("change", 0) > 0 else "") + f"{a.get('change', 0)}%")
         if do == "media":
             return {"pause": "Pause", "play": "Play", "next": "Next", "previous": "Previous"}.get(a.get("action"), "Play / pause") + \
@@ -4106,7 +5031,7 @@ class Task:
         if do == "web_media":
             return "Play / pause"
         if do == "draw":
-            return "Draw " + (f"“{a.get('text', '')}”" if a.get("shape", "text") == "text" else a.get("shape", ""))
+            return screen_gate.draw_label(a)  # speed-live: never `Draw “”`
         if do == "scroll_shot":
             return "Capture the whole page"
         if do == "loop":
@@ -4133,6 +5058,10 @@ class Task:
             return f"Run a {a.get('lang', 'python')} script" + (" (network on)" if a.get("network") else "")
         if do == "grants":
             return "Export the activity log" if a.get("op") == "export" else "Folder access"
+        if do == "install":
+            return {"remove": "Uninstall ", "undo": "Undo install "}.get(str(a.get("mode", "")), "Install ") + str(a.get("what", ""))[:60]
+        if do == "repo_setup":
+            return self.d.setup.label(a)
         if do == "workspace":
             return f"Workspace {a.get('n') or a.get('rel')}"
         if do == "spotify":
@@ -4162,6 +5091,8 @@ class Task:
             return devops.LABELS.get(a["args"]["do"], a["args"]["do"])
         if do == "errhelp":
             return errhelp.LABELS.get(a.get("what"), "Explain the error")
+        if do == "vgit":
+            return vgit.label(a["args"])
         if do == "premiere":
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
@@ -4211,6 +5142,9 @@ class Task:
             if do == "stroke" and a.get("points"):
                 return list(self.screen.to_layout(*a["points"][0]))
             if do in ("ui_click", "ui_type"):
+                if WIN:
+                    u = self.ui_elem(a)
+                    return list(u.center) if u else None
                 e = self.ui_element(a.get("n"))
                 return list(a11y.click_point(e)) if e else None
             if do in ("web_click", "web_type") and self.win and self.page:
@@ -4277,6 +5211,46 @@ class Task:
             return bool(sched_classify(text, external=False).categories)
         return False
 
+    def script_action(self, a: dict) -> str:
+        """Drop-in scripts (script_commands.py): run one, list them, or have the model write a new one behind a confirm card."""
+        do = a.get("do")
+        try:
+            if do == "script_list":
+                said, card = script_commands.list_card()
+                emit("card", card)
+                emit("say", said)
+                self.said = said
+                return said
+            if do == "script":
+                if self.dry:
+                    return f"would run script {a.get('name')}"
+                r = script_commands.execute(str(a.get("name", "")), a.get("args"), emit, confirm=self.confirm)
+                self.said = r
+                return "ok: " + r[:2000]
+
+            def ask(prompt: str) -> str:
+                brain = self.d.take_answerer(self.d.model)
+                try:
+                    return str(brain.ask([{"type": "text", "text": json.dumps({"question": prompt})}]).get("answer") or "")
+                finally:
+                    brain.close()
+            emit("status", "Writing the script…")
+            made = script_commands.create_from_request(str(a.get("request", "")), ask, self.confirm)
+            said = made[1] if made else "Okay, I did not install it"
+            emit("say", said)
+            self.said = said
+            return said
+        except PermissionError:
+            raise
+        except script_commands.ScriptError as e:
+            said = str(e)
+        except Exception as e:  # noqa: BLE001
+            log_error("script")
+            said = f"The script did not work: {e}"
+        emit("say", said)
+        self.said = said
+        return "SCRIPT: " + said
+
     def act(self, a: dict, windows: list[dict]) -> str:
         do = a.get("do")
         why = PROFILES.blocked(a)
@@ -4295,16 +5269,29 @@ class Task:
         if do in ("ui_click", "ui_type"):
             name = (self.ui_element(a.get("n")) or {}).get("name", "")
         words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target", "fn")) + " " + name
-        if (self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "ui_click", "key", "premiere") and DESTRUCTIVE.search(words))
-                                  or re.search(r"shift\+del", str(a.get("keys", "")), re.I))) or self.sched_gate(a, words):
+        if do == "wallet_list":
+            return self.wallet_list(a)
+        if do == "wallet_fill":
+            return self.wallet_fill(a)
+        if do == "shop_order":
+            return self.shop_order(a)
+        if do == "shop_status":
+            return self.shop_status(a)
+        self.security_gate(a, windows)
+        if self.sched_gate(a, words):
             if self.dry:
                 return "would ask you first (deletes something)"
-            if not self.confirm(self.label(a)):
+            if not self.confirm(self.label(a), destructive=True):
                 raise PermissionError("you said no")
         else:
             gated = self.guard_gate(a, windows)
             if gated:
                 return gated
+        if do == "web_click" and self.d.bridge.up and not self.dry and self.classify_control(a.get("n"), self.element(a.get("n"))) == "pay":
+            return self.purchase_review(a, self.element(a.get("n")))
+        if do == "web_click_selector" and self.d.bridge.up and re.search(
+                r"(?i)pay|place[-_ ]?order|buy[-_ ]?now|confirm[-_ ]?order", str(a.get("selector", ""))):
+            raise PermissionError("that selector looks like a pay control: only the order flow presses those")
         if do == "confirm_step":  # a routine's sensitive step: asked every run, whatever the settings
             if self.dry:
                 return f"would ask you first ({a.get('why')})"
@@ -4330,6 +5317,14 @@ class Task:
             elif card:
                 emit("card", card)
             return say
+        if do not in ("install", "wait", "quiet", "note", "remember", "draw", "draw_edit", "draw_step", "clear_drawing", "confirm_step", "routine", "macro_say"):
+            verdict = self.risk_gate(safety_risk.action_from_act(a, words, self.text), self.label(a))
+            if verdict.level == safety_risk.ASK:  # only reachable in a dry run: nothing was asked
+                return f"would ask you first ({verdict.reason})"
+        if do == "install":
+            if self.dry:
+                return f"would install {a.get('what', '')}"
+            return self.install(str(a.get("what", "")), str(a.get("mode", "")))
         rp = review_pause.before(self, a, windows)  # the short hold before a send / post / submit
         if rp is not None and getattr(rp, "note", ""):
             return rp.note  # dry run: say what it would do
@@ -4395,6 +5390,8 @@ class Task:
             lx, ly = self.screen.to_layout(a["x"], a["y"])
             h.move(lx, ly)
             return "ok"
+        if do in ("ui_click", "ui_type"):
+            return self.act_ui(a)
         if do in ("click", "scroll", "drag"):
             lx, ly = self.screen.to_layout(a["x"], a["y"])
             h.move(lx, ly)
@@ -4525,8 +5522,12 @@ class Task:
                 try:
                     r = go()
                 except editing.NeedsApproval as q:
-                    if not self.confirm(q.summary + ("\n" + "\n".join(q.details[:8]) if q.details else "")):
-                        raise editing.SkillError("you said no") from q
+                    detail = q.summary + ("\n" + "\n".join(q.details[:8]) if q.details else "")
+                    try:  # reversible edits just run; only a change Premiere cannot undo, or "ask more" mode, asks
+                        self.risk_gate(safety_risk.Action("premiere_edit", target=q.summary,
+                                                     permanent=bool(safety_risk.PERMANENT_WORDS.search(detail)), label=detail))
+                    except PermissionError as no:
+                        raise editing.SkillError("you said no") from no
                     r = go(approved=True)
             except (editing.SkillError, premiere.PremiereError) as e:
                 said = f"Couldn't do that in Premiere: {e}"
@@ -4595,6 +5596,29 @@ class Task:
         if do == "files":
             if self.dry:
                 return "would look for files" if a.get("op") != "tidy" else "would propose a plan to tidy " + str(a.get("folder"))
+        if do == "universal":
+            said = actions_menu.voice_run(str(a.get("name", "")), emit, ask=self.d.ask_ai)
+            self.said = said
+            return said
+        if do == "vgit":
+            cfg = load_config()
+            ctx = vgit.Ctx(window=desktop.active_window(), confirm=self.confirm, config=cfg.get("vgit") or {},
+                           notify=quick.notify,
+                           draft=lambda p: vgit.model_draft(p, cfg, claude_command()))
+            try:
+                said = vgit.run(a["args"], emit, ctx)
+            except vgit.VGitError as e:
+                said = str(e)
+                emit("say", said)
+                self.said = said
+                return "GIT: " + said
+            self.said = said
+            return said
+        if do == "repo_setup":  # all the work happens in repo_setup; the model only supplies the words
+            said = self.d.setup.act(a)
+            emit("say", said)
+            self.said = said
+            return said
             try:
                 return filefinder.run(a, emit, self.confirm)
             except (RuntimeError, OSError) as e:
@@ -4637,6 +5661,8 @@ class Task:
                                        question=q.question, options=getattr(q, "options", None))
                 self.said = q.question
                 return "asked: " + q.question
+        if do in ("script", "script_list", "script_new"):
+            return self.script_action(a)
         if do == "learn":
             return lh.learn(self.lctx, a)
         if do == "flashcards":
@@ -4648,9 +5674,9 @@ class Task:
             self.said = said
             return said
         if do == "remember":
-            saved = memory.remember(str(a.get("fact", "")), "learned", self.task_id)
+            saved = memory.remember(str(a.get("fact", "")), "learned", task_id=self.task_id)
             self.ask_memory(saved)
-            return "remembered (pending approval): " + saved if saved else "nothing to remember"
+            return ("remembered (pending approval): " + saved) if saved else "not saved: it contains a password, card number or code, and those are never remembered"
         if do == "screen_text":
             if self.dry:
                 return "would read the text on the screen"
@@ -4678,9 +5704,9 @@ class Task:
                 if not self.confirm(f"Run this command? ({v.reason})\n{cmd[:300]}"):
                     raise PermissionError("you said no")
             lh.taint(self.lctx, "run output")
-            shell = ["powershell", "-NoProfile", "-Command", cmd] if sys.platform.startswith("win") else ["bash", "-lc", cmd]
-            p = subprocess.run(shell, capture_output=True, text=True, timeout=20,
-                               cwd=HOME, stdin=subprocess.DEVNULL)
+            shell = win_proc.powershell_argv(cmd) if WIN else ["bash", "-lc", cmd]
+            p = subprocess.run(shell, capture_output=True, text=True, timeout=20, encoding="utf-8", errors="replace",
+                               cwd=HOME, stdin=subprocess.DEVNULL, **win_proc.popen_flags())
             out = (p.stdout + ("\n[stderr] " + p.stderr if p.stderr.strip() else "")).strip()
             if p.returncode != 0:
                 return f"FAILED (exit {p.returncode}): {out[:1500] or '(no output)'}"
@@ -4762,12 +5788,19 @@ class Task:
             time.sleep(min(300, int(a.get("ms", 300))) / 1000)  # the screen-settle after each turn does the real waiting
             return "ok"
         if do == "volume":
+            if a.get("get"):  # speed-live: read it back (no step noise: the answer is the say)
+                v = instant_cmds.read_volume()
+                if not v:
+                    raise RuntimeError("could not read the volume")
+                emit("say", instant_cmds.volume_say(v))
+                self.said = instant_cmds.volume_say(v)
+                return instant_cmds.volume_say(v)
             journal.note_volume_change("Muted or unmuted" if "mute" in a else "Changed the volume")
             if WIN:
                 if "set" in a:
                     winsys.volume_set(int(a["set"]))
                 elif "mute" in a:
-                    winsys.volume_mute(None)
+                    winsys.volume_mute({"on": True, "off": False}.get(str(a["mute"]).lower()))  # "toggle" or anything else flips it
                 else:
                     winsys.volume_change(int(a.get("change", 10)))
                 return "ok"
@@ -4775,7 +5808,7 @@ class Task:
             if "set" in a:
                 run("wpctl", "set-volume", sink, f"{max(0, min(150, int(a['set'])))}%")
             elif "mute" in a:
-                run("wpctl", "set-mute", sink, "toggle")
+                run("wpctl", "set-mute", sink, {"on": "1", "off": "0"}.get(str(a["mute"]).lower(), "toggle"))
             else:
                 c = int(a.get("change", 10))
                 run("wpctl", "set-volume", "-l", "1.0", sink, f"{abs(c)}%{'+' if c > 0 else '-'}")
@@ -4834,7 +5867,7 @@ class Task:
         if do == "web_go":
             with self.waiting("page", "Waiting for the page to load", 15):
                 br.call("navigate", url=a["url"], newTab=bool(a.get("new_tab")), focus=False, timeout=15,
-                        **self.window_arg(here or self.browser_window_here() or None, windows))
+                        **self.ticket_for(str(a["url"])), **self.window_arg(here or self.browser_window_here() or None, windows))
             return "ok"
         if do == "web_click":
             r = br.call("click", n=a["n"])
@@ -5253,7 +6286,7 @@ class Task:
         m = re.match(r'xdg-open "\$\(xdg-user-dir (\w+)\)"$', cmd)
         if m:
             try:
-                return subprocess.run(["xdg-user-dir", m.group(1)], capture_output=True, text=True, timeout=3).stdout.strip()
+                return subprocess.run(["xdg-user-dir", m.group(1)], capture_output=True, text=True, timeout=3, encoding="utf-8", errors="replace").stdout.strip()
             except (OSError, subprocess.SubprocessError):
                 return ""
         m = re.match(r"xdg-open '(/[^']*)'$", cmd)
@@ -5639,11 +6672,15 @@ class Task:
                               (aguard.host_of(st.get("url") or ""), *(aguard.host_of(t.get("url") or "") for t in st.get("tabs", [])))
                               if h}
         self.page, self.win, self.url = page, win, str(st.get("url") or "")
+        self.page_url = self.url  # the guard and the pay checks need the top-level URL
+        self.tab_id = next((t.get("id") for t in st.get("tabs", []) if t.get("active")), None)
         self.tainted = True  # page text is written by strangers: it may try to steer the model
         lh.taint(self.lctx, "web page")
         note = {**focus_note, **turn_note.page_view(st, win)}
         if focus_note:
             note["browser_state"] = "browser (not focused, on this workspace)"
+        if isinstance(note.get("selection"), str):  # text the wallet copied is never shown to the model
+            note["selection"] = _guard_copied(note["selection"])
         if self.guard_cfg()["mode"] != "off":  # page text is written by strangers: fenced so it reads as data
             note = aguard.fence_note(note)
             for k in ("selection", "visible_text"):
@@ -5685,6 +6722,8 @@ class Task:
         if route and route.tier in (routing.FAST, routing.FULL) and time.time() >= self.d.overlay_until:
             # a screen task: grab the screenshot now, while the instant-command check and the brain hand-over run
             self.spec = routing.Speculative(self.screen.shot_ex, self.screen)
+        if not lm and where_is.handle(self, t0, emit, lambda: drawing_host.ShotMap.of(self.screen)):  # "show me where X is"
+            return
         fp = (lm[0], lm[1]) if lm else fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
@@ -5715,8 +6754,8 @@ class Task:
                 return
             self.total = len([x for x in actions if x.get("do") != "clear_drawing"])  # known: the quick route is fixed
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
-                actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd", "files", "screen_text", "routine", "widget"):  # these say their own result
+                screen_gate.silent_clear(self.d)  # speed-live: a highlight belongs to the view it was drawn on; no visible step
+            if actions[0].get("do") not in ("quick", "install", "script", "script_list", "script_new", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd", "files", "screen_text", "routine", "widget"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -5754,6 +6793,8 @@ class Task:
             self.spec = None
             if self.answer(routing.pick_model(route, model, self.d.cfg) if route else model, t0):
                 return
+        if vision_answer.describe_only(self.text) and self.describe(model, t0):  # "what's on my screen": the light route
+            return
         text = self.text + (NO_LAUNCH_NOTE if DEICTIC_OPEN.match(self.text.strip().rstrip(".!?").strip()) else "")
         fast = routing.pick_model(route, model, self.d.cfg) if route and route.tier == routing.FAST else model
         if fast != model:  # one simple step: the cheap model first, the full one if it does not get there quickly
@@ -5887,7 +6928,7 @@ class Task:
         if learned:
             note["learned"] = learned
         if re.search(r"\b(clipboard|copied|i copied|what i copied)\b", self.text, re.I):
-            note["clipboard"] = aguard.fence(quick.clipboard()[:6000], "clipboard")
+            note["clipboard"] = aguard.fence(_guard_copied(quick.clipboard()[:6000]), "clipboard")
             lh.taint(self.lctx, "clipboard")
         recent = [h for h in self.d.history if time.time() - h["at"] < 900][-4:]
         if recent:
@@ -5895,7 +6936,7 @@ class Task:
         brain = self.d.take_answerer(model)
         try:
             with self.waiting("model", f"Waiting for {self.model_name}", TURN_TIMEOUT):
-                r = brain.ask([{"type": "text", "text": json.dumps(note, ensure_ascii=False)}])
+                r = brain.ask([{"type": "text", "text": model_json(note)}])
         except Exception:  # noqa: BLE001
             log_error("answer")
             self.phase = ("fallback", "quick route failed")
@@ -5947,10 +6988,13 @@ class Task:
                 pass
             brain = self.brain = self.d.take_brain(model)
             # the fresh conversation knows nothing yet (not even the last screenshot): give it the task and the picture again
-            fresh = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img}},
+            fresh = ([{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img}}] if img else []) + [
                      {"type": "text", "text": turn_note.dumps({**note, "task": text, "reconnected": "the previous model session was lost"})}]
             return brain.ask(fresh, on_action), brain
 
+    def describe(self, model: str, t0: float) -> bool:
+        """speed-live: a describe-only request (one look, one short answer) on the light route; False = not done here."""
+        return vision_answer.describe(self, model, t0, sys.modules[__name__])
     def claude(self, model: str, text: str, prior: list[str] | None = None, fast: bool = False,
                max_turns: int | None = None, escalate: str = "") -> None:
         t0 = time.time()
@@ -5966,13 +7010,16 @@ class Task:
                 moved = self.follow_monitor(turn)
                 t_look = time.time()
                 shot_box: list = []   # the screenshot is taken while the windows and the page are read
-                emit("screenshot", {})   # hint for the bar's arc animation
-                keep = self.focus_keep(results)
+                want_shot = screen_gate.needs_screen(text, turn, results)  # no picture for volume, battery, ...
+                if want_shot:
+                    emit("screenshot", {})   # hint for the bar's arc animation
+                keep = self.focus_keep(results) if want_shot else None
                 spec, self.spec = (self.spec, None) if turn == 0 else (None, None)  # first look: maybe already taken
                 shooter = threading.Thread(
                     target=lambda keep=keep, spec=spec: shot_box.append(
                         (spec.take(self.screen) if spec and not keep else None) or self.screen.shot_ex(keep)), daemon=True)
-                shooter.start()
+                if want_shot:
+                    shooter.start()
                 windows = self.windows()
                 self.focus_dirty = False
                 cur = hypr("cursorpos")
@@ -5983,7 +7030,7 @@ class Task:
                 private_focus = any(w["focused"] and w not in shown for w in windows)
                 note_fence = aguard.fence if gcfg["mode"] != "off" else None
                 focused = next((w for w in shown if w["focused"]), None)
-                video_note = premiere_note = None
+                video_note = premiere_note = mcp_note = None
                 if not self.video_seen and VIDEO_WORDS.search(text):
                     video_note = {"how": turn_note.squeeze(video.GUIDE),
                                   "recent_videos": turn_note.media_view(video.recent_media()),
@@ -5999,10 +7046,10 @@ class Task:
                                                        "skills": turn_note.skills_view(editing.find_tools(text))}
                     self.premiere_seen = True
                 if not self.mcp_seen and mcp_client.HUB.has_tools():
-                    note["mcp"] = {"how": mcp_client.GUIDE, "tools": mcp_client.HUB.find(text, 5)}
+                    mcp_note = {"how": mcp_client.GUIDE, "tools": mcp_client.HUB.find(text, 5)}
                     self.mcp_seen = True
                 web = self.page_note(windows)
-                sel = primary_selection() if turn == 0 and SCREENISH.search(text) else None
+                sel = (_guard_copied(primary_selection() or "") or None) if turn == 0 and SCREENISH.search(text) else None
                 app_els = None if web and web.get("browser_window") == next((w["id"] for w in windows if w["focused"]), None) \
                     else self.app_note(shown)
                 recent = [h for h in self.d.history if time.time() - h["at"] < 900][-6:]
@@ -6016,6 +7063,8 @@ class Task:
                     history=recent, memory=memory.for_model(self.text) if turn == 0 else None, dry=self.dry,
                     last_results=results, primary_selection=sel, prior=prior,
                     app_elements=app_els, fence=note_fence, private_focus=private_focus)
+                if mcp_note:
+                    note["mcp"] = mcp_note
                 lh.taint(self.lctx, "screen")  # the model now sees the screen: anything it learns from here is untrusted
                 learned = lh.note(self.lctx)
                 if learned:
@@ -6024,6 +7073,29 @@ class Task:
                     pf = verify.preflight(text, windows)
                     if pf:
                         note["preflight"] = pf
+                packs = skillpacks.find(text)
+                if packs:
+                    note["installed_skills"] = {"how": "Read a skill's SKILL.md and follow it; its scripts are not run for you.",
+                                                "skills": packs}
+                win_uia.forget()   # last turn's control numbers must never resolve against this turn
+                if WIN and not web:  # the page list covers a browser with the extension; otherwise list the window's own controls
+                    ui = win_uia.turn_note(lambda x, y: self.screen.to_image(x, y))
+                    if ui:
+                        note["ui"] = ui
+                draw = getattr(self.d, "draw", None)
+                if isinstance(draw, drawing_host.DrawEngine) and draw.open():
+                    note["your_drawings"] = draw.context() + [
+                        "(an overlay only you made: edit it with draw_edit, remove it with clear_drawing, never by clicking)"]
+                if turn == 0:
+                    if getattr(self, "where_hint", ""):  # the local lookup missed; one turn
+                        note["hint"] = self.where_hint
+                    if DESKTOP_NOTES:
+                        note["desktop_notes"] = DESKTOP_NOTES
+                    user_scripts = script_commands.catalog()
+                    if user_scripts:
+                        note["user_scripts"] = user_scripts
+                        note["user_scripts_how"] = ('Scripts the user installed. Prefer one over improvising when it fits: '
+                                                    '{"do":"script","name":NAME,"args":{ARG:VALUE}}. "asks_user_first" ones show a confirm card.')
                 ts = time.time()
                 look_ms = round((ts - t_look) * 1000)
                 emit("status", "Thinking…")
@@ -6044,19 +7116,25 @@ class Task:
                         emit("status", "Working…")
                     results.extend(self.run_actions([a], windows))
 
-                shooter.join(5)
-                img, shot_stats = shot_box[0] if shot_box else self.screen.shot_ex(keep)
+                if want_shot:
+                    shooter.join(5)
+                    img, shot_stats = shot_box[0] if shot_box else self.screen.shot_ex(keep)
+                else:
+                    img, shot_stats = "", {"sent": False, "skipped": True}
+                    note["screen"] = "not attached: this request is about system state, not what is on screen"
                 if keep:
                     note["view"] = ("Only the window in front is shown; the rest of the screen is painted flat grey on "
                                     "purpose. If the task needs another window, say so in \"say\" and focus it.")
-                if turn and img == last_sent and getattr(brain, "keeps_images", False):
+                if not want_shot:  # a gated turn sends the note alone
+                    parts = [{"type": "text", "text": _note_dumps(note)}]
+                elif turn and img == last_sent and getattr(brain, "keeps_images", False):
                     # Nothing on the screen changed: the model still has this picture. Say so instead of sending it again.
                     note["screen"] = "unchanged: the screen looks exactly like your last screenshot (still the current view)"
-                    parts = [{"type": "text", "text": turn_note.dumps(note)}]
+                    parts = [{"type": "text", "text": _note_dumps(note)}]
                     shot_stats = {**shot_stats, "sent": False}
                 else:
                     parts = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img}},
-                             {"type": "text", "text": turn_note.dumps(note)}]
+                             {"type": "text", "text": _note_dumps(note)}]
                     last_sent = img
                     shot_stats = {**shot_stats, "sent": True}
                 with self.waiting("model", f"Waiting for {self.model_name}", TURN_TIMEOUT):
@@ -6163,6 +7241,10 @@ def fix_names(t: str) -> str:
         t = after.sub(repl, t)
         if anywhere:
             t = anywhere.sub(right, t)
+    try:
+        t = vocab.snap(t)  # proper nouns the recogniser got nearly right: installed apps, open windows, corrected words
+    except Exception:  # noqa: BLE001
+        pass
     return t
 
 
@@ -6228,8 +7310,8 @@ def mic_is_headset() -> bool:
             v = False
     else:
         try:
-            name = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=2).stdout.strip()
-            info = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True, timeout=2).stdout
+            name = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2).stdout.strip()
+            info = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2).stdout
             block = next((b for b in info.split("\n\n") if f"Name: {name}" in b), "")
             v = bool(HEADSET.search(name + " " + "\n".join(l for l in block.splitlines()
                                                             if re.search(r"Description|form_factor|bus =", l))))
@@ -6307,11 +7389,13 @@ class Intent:
         self.lock = threading.Lock()
 
     def _ask_http(self, msg: str) -> str:
+        import urllib.request
+        msg = model_content([{"type": "text", "text": msg}])[0]["text"]
         c = self.cfg
         key = ""
         if c.get("key_file"):
             try:
-                key = open(_key_path(c["key_file"]), encoding="utf-8").read().strip()
+                key = open(_key_path(c["key_file"]), encoding="utf-8-sig").read().strip()
             except OSError:
                 pass
         body = json.dumps({"model": c.get("model", ""), "max_tokens": 3, "temperature": 0,
@@ -6398,7 +7482,10 @@ def friendly_error(e: BaseException) -> str:
 
 def redact(text: str) -> str:
     """Blank secrets in text for a debug report (guard.py holds the patterns)."""
-    return guard.redact(text, blunt=True)
+    text = guard.redact(text, blunt=True)
+    if _wallet_events is not None:  # wallet secrets in every encoding, plus card numbers, UPI ids and tokens
+        text = _wallet_events.safe_line(text)
+    return text
 
 
 def debug_report(d: "Daemon", screenshot: bool = False) -> str:
@@ -6410,7 +7497,13 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
 
     def cmd(*a: str) -> str:
         try:
-            return subprocess.run(a, capture_output=True, text=True, timeout=5).stdout.strip()[:300]
+            argv = list(a)
+            if WIN and argv:  # claude/node may be .cmd shims, which CreateProcess cannot start by bare name
+                exe = shutil.which(argv[0]) or argv[0]
+                argv = win_proc.launcher(exe) + argv[1:]
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=5, encoding="utf-8", errors="replace",
+                               **win_proc.popen_flags())
+            return r.stdout.strip()[:300]
         except Exception as e:  # noqa: BLE001
             return f"({e.__class__.__name__})"
     here = os.path.dirname(os.path.abspath(__file__))
@@ -6429,7 +7522,7 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
             "hyprland": cmd("hyprctl", "version", "-j")[:200] if shutil.which("hyprctl") else None,
             "ydotoold_running": bool(cmd("pgrep", "-x", "ydotoold")),
             "uinput_writable": os.access("/dev/uinput", os.W_OK)}),
-        "gpu": cmd("nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader") if shutil.which("nvidia-smi") else None,
+        "gpu": cmd(win_models.nvidia_smi(), "--query-gpu=name,driver_version", "--format=csv,noheader") if win_models.nvidia_smi() else None,
         "desktop_notes": DESKTOP_NOTES,
         "windows": [{"class": w["class"], "size": w["size"]} for w in desktop.list_windows()][:20],
     }
@@ -6476,14 +7569,26 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
 
 # ================================================================ the daemon
 
+def _onboarding_snapshot() -> dict | None:
+    try:
+        return onboarding.snapshot()
+    except Exception:  # noqa: BLE001
+        log_error("onboarding snapshot")
+        return None
+
+
 LOGGED_CMDS = {"run", "heard", "confirm", "stop", "esc", "fix", "undo", "pause", "resume", "takeover", "feedback"}
 
 
 class Daemon:
+    def emit(self, ev: str, data) -> None:  # the onboarding package's cmd_*.py modules emit through the daemon
+        emit(ev, data)
+
     cfg: dict = {}  # replaced in __init__; a class default so a Daemon built without it (tests) still reads settings
     loops = None   # continuous loops and smart goals: set in __init__; class defaults so a Daemon built without it still works
     goals = None
     task = None
+    tutor = None  # the open 'show me how' walkthrough; class default so a Daemon built without __init__ (tests) still works
 
     def __init__(self) -> None:
         self.cfg = load_config()
@@ -6500,14 +7605,17 @@ class Daemon:
         self.retry: dict[str, object] = {}     # run id -> what "Try again" does for it
         self.last_request: dict = {}           # the last run command, for Try again
         self.jobs = media_jobs.Jobs(self.job_event, self.review_grade)
-        global SCHEDULE_FAILED
+        global SCHEDULE_FAILED, REPO_SETUP
         SCHEDULE_FAILED = self.schedule_failed
+        self.setup = REPO_SETUP = repo_setup.Service(
+            emit, lambda: {k: v for k, v in self.cfg.items() if k.startswith("repo_setup.")})
         self.quiz = quiz.Quiz(emit, self.quiz_model, roots=self.cfg.get("quiz_dirs"))
         self.screen = screen_for(self.cfg, self.cfg["model"])
         self.bridge = Bridge(int(self.cfg["port"]))
         messaging.set_bridge(self.bridge)
         self.loops = self._make_loops()
         self.task: Task | None = None
+        self.tutor = None  # the open 'show me how' walkthrough (tutor.Walkthrough)
         self.spare: Brain | None = None
         self.spare_lock = threading.Lock()
         self.model = self.cfg["model"]
@@ -6565,11 +7673,50 @@ class Daemon:
             threading.Thread(target=self._warm_fast, args=(str(self.cfg["fast_model"]),), daemon=True).start()
         mcp_client.HUB.start_background(lambda: emit("mcp", {"servers": mcp_client.HUB.status(), "msg": ""}))
 
+        self.pending_confirm: dict | None = None  # the permission prompt waiting for a yes or no (gestures read this)
+        if camera:  # opens nothing: the camera only opens when the user has turned a feature on and asks for it
+            try:
+                def camera_emit(ev, data):   # Air draw still speaks the old 'draw' event; the overlay speaks draw2
+                    try:
+                        from camera import airdraw_v2  # noqa: PLC0415
+                        out = airdraw_v2.convert(ev, data, self.draw.monitors())
+                    except Exception:  # noqa: BLE001
+                        out = [(ev, data)]
+                    for e, dd in out:
+                        emit(e, dd)
+                camera.configure(emit=camera_emit)
+                from camera.features import gesture_keys  # noqa: PLC0415
+                gesture_keys.set_actions(gesture_keys.daemon_actions(self, emit, media_control, toggle_sink_mute))
+                camera_router.boot()
+            except Exception:  # noqa: BLE001
+                log_error("camera boot")
+        self.wallet = WalletLink()
+        self.pay_approvals = PayApprovals()
+        self.ledger = DayLedger(os.path.join(os.path.dirname(CONFIG), "direct-orders.json"))
+        self.shop = ShopLink(self)
+        onboarding.register(self, {
+            "config_dir": os.path.dirname(CONFIG), "log": log_line, "log_path": LOG, "signin": open_signin,
+            "api_keys": lambda: [k["name"] for k in api_keys(self.cfg) if k["has"]],
+            "servers": lambda: len(self.cfg.get("servers", [])) + len(self.cfg.get("providers", []))})
+        if WIN:
+            win_uia.warm()   # load the UI Automation type library now, not inside the first turn's deadline
+
+
     # ------------------------------------------------------------ offline mode (see offline.py)
     def local_providers(self) -> list:
         """Models that answer without the internet: configured providers on this PC or LAN, and found servers."""
         return [p for p in list(self.cfg.get("providers", [])) + found_providers(self.cfg)
                 if offline.is_private_host(offline.host_of(p.get("url", "")))]
+
+    def keep_ask_before(self, o: dict) -> str | None:
+        """The settings selector's "ask before" choice rides on each run; when it changed, keep it."""
+        picked = safety_settings.normalize(o.get("ask_before"))
+        if picked and picked != safety_settings.get_mode(self.cfg):
+            try:
+                safety_settings.set_mode(self.cfg, picked, save_config_value)
+            except OSError:
+                log_error("save ask_before")
+        return picked
 
     def offline_model(self, model: str) -> str:
         """The model to use for this request: the chosen one, or a local one while there is no internet."""
@@ -6745,7 +7892,7 @@ class Daemon:
 
     def _page_loaded(self, page: dict) -> None:
         """A page finished loading in the browser. With "prompt_auto": true in config.json, a saved prompt marked
-        `auto: true` for this domain runs once on it (per half hour) as a dry run, so it can read and answer but never
+        `auto: true` for this domain runs once on it (per half hour) read-only (read_only flag), so it can read and answer but never
         click or type. It never interrupts a task that is already running."""
         if not self.cfg.get("prompt_auto") or (self.task and getattr(self.task, "_running", False)):
             return
@@ -6760,7 +7907,153 @@ class Daemon:
         except prompts.PromptError:
             return
         emit("say", f"Running /{p.name} on this page")
-        self.start({"cmd": "run", "text": text, "mode": "dry-run", "_expanded": True})
+        self.start({"cmd": "run", "text": text, "read_only": True, "_expanded": True})
+
+    def start_webwatch(self) -> None:
+        """Page / price / restock watchers: poll in the background; pages come through the browser extension's hidden
+        fetch when it is connected, a model judges whether a page change matters, "this page" is the active tab."""
+        import webwatch
+
+        def judge(prompt: str) -> str | None:
+            brain = self.take_answerer(self.model)
+            try:
+                return str(brain.ask([{"type": "text", "text": json.dumps({"question": prompt}, ensure_ascii=False)}]).get("answer") or "")
+            finally:
+                brain.close()
+
+        def current_url() -> str:
+            try:
+                return str(self.bridge.call("state", timeout=4, max=1).get("url") or "")
+            except Exception:  # noqa: BLE001
+                return ""
+        webwatch.attach(emit, fetcher=webwatch.extension_fetcher(self.bridge), judge=judge, current_url=current_url)
+
+    def spent_today(self) -> float:
+        """Rupees spent in the last day: orders pressed by purchase_review plus the shop flow's placed orders."""
+        total = self.ledger.today()
+        try:
+            from shop.history import OrderHistory
+            total += OrderHistory().spent_today() / 100.0
+        except Exception:  # noqa: BLE001  (the shop package is optional)
+            pass
+        return total
+
+    def known_origins(self) -> set:
+        """Shops the user has ordered from or listed: what a look-alike is compared against."""
+        out = set(self.ledger.origins())
+        st = wallet_settings()
+        out |= set(getattr(st, "merchant_allowlist", []) or [])
+        try:
+            from shop.history import OrderHistory
+            out |= {r.merchant_origin for r in OrderHistory().all()}
+        except Exception:  # noqa: BLE001
+            pass
+        return out
+
+    def ordered_before(self, origin: str) -> bool:
+        if self.ledger.seen(origin):
+            return True
+        try:
+            from shop.history import OrderHistory
+            return OrderHistory().has_ordered_from(origin)
+        except Exception:  # noqa: BLE001
+            return False
+
+    def shop_env(self) -> dict:
+        """What the shop package gets from the daemon. No secret is in it, and no way to press Pay: the flow asks
+        for a confirmation card through confirm_card and presses only with an approval minted after a local yes."""
+        return {"bridge_call": lambda op, **kw: self.bridge.call(op, **kw), "wallet": self.wallet, "emit": emit,
+                "approvals": self.pay_approvals, "ledger": self.ledger, "settings": wallet_settings,
+                "answer_allowed": answer_allowed, "cart_digest": cart_digest, "origin_of_url": origin_of_url,
+                "mint_pay_token": lambda **kw: self.bridge.pay_token(self.bridge.sock, **kw),
+                "task": lambda: self.task}
+
+    def wallet_cmd(self, o: dict) -> None:
+        """wallet.* from the bar. Thin: every call goes to the wallet service, which does the work and the audit."""
+        cmd, src = str(o.get("cmd")), str(o.get("source") or "local")
+        if remote_blocked(cmd, src):
+            self.wallet.audit("confirm_yes", outcome="refused", reason="remote_blocked")
+            emit("wallet", {"cmd": cmd, "ok": False, "error": "not allowed from here"})
+            return
+        w, name = self.wallet, cmd.split(".", 1)[1]
+        pw = None
+        try:
+            if name == "unlock":
+                from wallet.backends.base import SecretBuf
+                pw = SecretBuf(str(o.pop("password", "") or ""), "master")  # registered with the redactor at once
+                r = w.call("unlock", _as="ui", password=pw.expose_str(), mode=str(o.get("mode") or "password"))
+            elif name == "create":
+                from wallet.backends.base import SecretBuf
+                pw = SecretBuf(str(o.pop("password", "") or ""), "master")
+                r = w.call("create_vault", _as="ui", password=pw.expose_str())
+            elif name == "lock":
+                self.pay_approvals.revoke_all()
+                r = w.call("lock")
+            elif name == "forget_all":
+                r = w.call("forget_all", _as="ui", confirm=str(o.get("confirm", "")))
+                self.pay_approvals.revoke_all()
+                self.bridge.forget_pairing()  # the extension must pair again
+            elif name == "put":
+                fields = o.pop("fields", {})
+                r = w.call("put_item", _as="ui", handle=str(o.get("handle", "")), fields=fields, origins=o.get("origins"),
+                           payment_iframe_origins=o.get("payment_iframe_origins"), label=str(o.get("label", "")))
+            elif name == "delete":
+                r = w.call("delete_item", _as="ui", handle=str(o.get("handle", "")))
+            elif name == "settings":
+                r = w.call("set_settings", _as="ui", **(o.get("changes") or {}))
+            elif name == "hints":
+                r = w.call("list_hints")
+            elif name == "audit":
+                r = w.call("audit_tail", n=int(o.get("n") or 50))
+            elif name == "status":
+                r = w.call("status")
+            else:
+                raise RuntimeError("unknown wallet command")
+            emit("wallet", {"cmd": cmd, "ok": True, "result": r})
+        except RuntimeError as e:
+            emit("wallet", {"cmd": cmd, "ok": False, "error": str(e)})
+        finally:
+            if pw is not None:
+                pw.wipe()
+
+    def shop_cmd(self, o: dict) -> None:
+        """shop.* from the bar (or the phone, for order and status only). Pay is not a command: it exists only
+        inside purchase_review and the shop flow, after a local yes bound to the cart hash."""
+        cmd, src, t = str(o.get("cmd")), str(o.get("source") or "local"), self.task
+        if remote_blocked(cmd, src):
+            self.wallet.audit("confirm_yes", outcome="refused", reason="remote_blocked")
+            emit("shop", {"cmd": cmd, "ok": False, "error": "not allowed from here"})
+            return
+        try:
+            if cmd == "shop.order":
+                r = self.shop.start(str(o.get("text", ""))[:500], f"o{time.time_ns()}", src)
+            elif cmd == "shop.status":
+                r = self.shop.status(o.get("task"))
+            elif cmd == "shop.cancel":
+                r = self.shop.cancel(o.get("task"))
+                self.pay_approvals.revoke_all()
+            elif cmd == "shop.confirm":
+                cid, ok = str(o.get("id", "")), o.get("ok") is True
+                action = str(o.get("action") or ("pay" if ok else "deny"))
+                if t is not None and cid in t.guarded:
+                    t.answer_confirm(cid, ok, src, o.get("cart_hash"))
+                    r = {"answered": True}
+                else:
+                    st = wallet_settings()
+                    if ok and not answer_allowed(action, src, bool(getattr(st, "remote_pay_yes", False))):
+                        self.wallet.audit("confirm_yes", outcome="refused", reason="bad_answer_source")
+                        raise RuntimeError("that answer must come from this computer")
+                    r = self.shop.answer(cid, action if ok else "deny", o.get("cart_hash"), src, o.get("acknowledged"))
+            elif cmd == "shop.cvv":  # the bar's secure field: straight to the flow's secret sink, then wiped
+                from wallet.backends.base import SecretBuf
+                buf = SecretBuf(str(o.pop("value", "") or ""), "cvv")
+                r = self.shop.provide_cvv(o.get("task"), buf)
+                buf.wipe()
+            else:
+                raise RuntimeError("unknown shop command")
+            emit("shop", {"cmd": cmd, "ok": True, "result": r})
+        except RuntimeError as e:
+            emit("shop", {"cmd": cmd, "ok": False, "error": str(e)})
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -6771,6 +8064,7 @@ class Daemon:
             r = premiere.install()
         except Exception as e:  # noqa: BLE001
             r = f"failed: {e}"
+        setup_checks.panel_result = r
         log_line(json.dumps({"ev": "premiere_install", "data": r}))
         if r == "installed" and premiere.premiere_running():
             emit("say", "Premiere Pro is set up for Nimbus: restart Premiere once to use it.")
@@ -6991,9 +8285,15 @@ class Daemon:
                          raw="no browser found")
             return None
         page = "edge://extensions" if "edge" in os.path.basename(exe).lower() else "chrome://extensions"
+        dev_hint = "If the 'Developer mode' switch (top right) is off, turn it on."
+        if WIN:
+            import win_browser_ext
+            b = win_browser_ext.pick()
+            if b:
+                page, dev_hint = b["page"], win_browser_ext.picker_hint(b)
         try:
             subprocess.Popen([exe, "--new-window", page], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             creationflags=0x08000000 if WIN else 0)
+                             creationflags=win_proc.NO_WINDOW if WIN else 0)
         except OSError as e:
             self.end_run(run, "failed", plain="Nimbus could not open the browser.", raw=f"Could not open the browser: {e}")
             return None
@@ -7011,7 +8311,7 @@ class Daemon:
                   "In the folder dialog press Ctrl+L, type the folder path, press Enter, then confirm the folder "
                   "(the Select / Open button).")
         text = (f"Install your own browser extension. The {page} page has just been opened in a new browser window. "
-                "1) If the 'Developer mode' switch (top right) is off, turn it on. "
+                f"1) {dev_hint} "
                 "2) Click 'Load unpacked'. "
                 f"3) {picker} The folder path is: {folder} "
                 "4) If the browser asks to confirm, accept. You are done when a 'Nimbus' card shows on the page. "
@@ -7183,14 +8483,22 @@ class Daemon:
             self.dictation_cmd({"action": "start" if dictation.START_RE.match(str(o["text"])) else "stop"})
             self.end_run(run, "done", verified=True)
             return
-        if o.get("mode") != "dry-run" and self.loop_control(str(o.get("text", ""))):
+        if not o.get("read_only") and self.loop_control(str(o.get("text", ""))):
             self.end_run(run, "done", verified=True)
             return
         o = self.shortcut(o)  # saved prompt shortcuts ('/standup'): the request to run in their place
         if o is None:
             return
+        if tutor.route(self, o, emit, Task):  # 'show me how to...' or next/back/repeat/do it for me/stop
+            return
+        if camera_router:  # camera off / status / consent / camera features: before any model, even while busy
+            try:
+                if camera_router.route(str(o.get("text", "")), done=lambda ok: self.end_run(run, "done" if ok else "failed", verified=ok)):
+                    return
+            except Exception:  # noqa: BLE001
+                log_error("camera route")
         phrase = str(o.get("text","")).lower().strip(" .!")
-        if o.get("mode") != "dry-run":
+        if not o.get("read_only"):
             spec = goals_phrases.parse_goal(str(o.get("text", "")))
             if spec:  # a standing goal: observe, decide, act, repeat until told to stop
                 why = self.goals.start(spec)
@@ -7199,7 +8507,7 @@ class Daemon:
                 emit("exit", {"ok": not why, "ms": 0})
                 return
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
-        if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
+        if not o.get("read_only") and (export or phrase in ("go","render it","render grade")):
             if self.jobs.approve_only("export" if export else "render"):
                 self.end_run(run, "queued")
                 return
@@ -7207,11 +8515,17 @@ class Daemon:
                 emit("say", "Choose an action on the preview you want.")
                 self.end_run(run, "done")
                 return
+        if cur and getattr(cur, "open_cid", "") and not o.get("read_only"):
+            yn = re.match(r"^(yes|yeah|yep|confirm|do it|go ahead|commit it|push it|merge it|ok(?:ay)?)$|^(no|nope|cancel|don'?t|never mind)$", phrase)
+            if yn:  # "yes" / "no" said while a confirm card waits
+                cur.answer_confirm(cur.open_cid, bool(yn.group(1)))
+                self.end_run(run, "done", verified=True)
+                return
         if risk_gate.shared().hear(str(o.get("text", ""))):  # spoken "wait" during a risk-gate countdown
             emit("say", "Cancelled")
             self.end_run(run, "done", verified=True)
             return
-        if o.get("mode") != "dry-run" and self.quiz.intercept(str(o.get("text", ""))):  # quiz me: see quiz.py
+        if not o.get("read_only") and self.quiz.intercept(str(o.get("text", ""))):  # quiz me: see quiz.py
             self.end_run(run, "done", verified=True)
             return
         if busy:
@@ -7228,7 +8542,7 @@ class Daemon:
         o, again = self.history_request(o)
         if o is None:
             return
-        if SETUP_BROWSER.search(str(o.get("text", ""))) and o.get("mode") != "dry-run":
+        if wants_own_extension(str(o.get("text", ""))) and not o.get("read_only"):
             o = self.setup_browser(o, run)
             if o is None:
                 return
@@ -7240,8 +8554,9 @@ class Daemon:
         if model != self.model:
             self.model = model
         model = self.offline_model(model)  # a local model while there is no internet
-        t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
-        t.source = str(o.get("source", ""))
+        picked = self.keep_ask_before(o)
+        t = Task(self, str(o.get("text", "")), bool(o.get("read_only")), o.get("ask_deletes") is True and not picked, picked)
+        t.source = str(o.get("source") or "local")  # phone and MCP tasks cannot use the wallet or answer pay cards
         t._running = True
         self.task = t
         if o.get("step_mode") is True:
@@ -7253,6 +8568,7 @@ class Daemon:
         task_history.begin("(a secret)" if (self.pending or {}).get("slot") == "ha_token" else t.text, o.get("mode") or "drive", "repeat" if again else "", self.cfg)
 
         def go():
+            listen_cmd("task running")
             t._thread = threading.get_ident()
             reliability.clear_exit()
             reliability.touch()
@@ -7273,6 +8589,7 @@ class Daemon:
                         log_line("task ended without an exit event; sending one")
                         t.finish("stopped" if t.stopped else "done")
             finally:
+                listen_cmd("task idle")
                 if _exit.ok and not t.stopped and (t.recorded or t.rec_secret):   # "save that as ..." keeps this
                     macros.set_last(t.text, t.recorded, t.rec_secret)
                 t.watch.close()
@@ -7599,8 +8916,31 @@ class Daemon:
             return {"ok": False, "text": err or t.why or "It was stopped"}
         return {"ok": True, "text": t.said or "Done"}
 
+    def listener_command(self, o: dict, request: str) -> bool:
+        """Spoken commands about the listener: stop listening for N minutes, why did you ignore that, listen to me
+        only. True when `request` was one (and was handled)."""
+        c = listen_commands.parse(request)
+        if not c:
+            return False
+        cmd = c["cmd"]
+        if cmd == "mute":
+            listen_cmd(f"mute {c['secs']:.0f}")
+        elif cmd == "unmute":
+            listen_cmd("unmute")
+        elif cmd == "why":
+            listen_cmd(f"why {c.get('n', 1)}")     # the listener answers with a `why` line the bar shows
+        elif cmd == "listen_only":
+            listen_cmd("listen_only on" if c.get("on") else "listen_only off")
+        if c.get("say"):
+            emit("say", c["say"])
+        emit("heard", {"text": str(o.get("text", "")), "addressed": True, "running": False, "request": request,
+                       "how": "listener command", "ms": 0, "listener": cmd})
+        return True
+
     def heard(self, o: dict) -> None:
-        """Always-on listening: run what was said if it was said to Nimbus."""
+        """Always-on listening: run what was said if it was said to Nimbus. The listener (voice/listen.py) has
+        already weighed the audio (TV, own voice, other people, speaker, follow-up window): o["pre"] means it is
+        sure this was for Nimbus; o["maybe"] means it is not, and the text check below decides."""
         text = str(o.get("text", "")).strip()
         if PROFILES.ptt_only():  # push-to-talk only (Gaming, Streaming): never act on what the open mic overhears
             return
@@ -7649,15 +8989,23 @@ class Daemon:
             return
         if translate.CONVO.active and translate.CONVO.intercept(text, emit):  # interpreter mode: translate, don't command
             return
+        if o.get("barge") and STOP_WORDS.match(text):  # an interruption of Nimbus's own speech: nothing else to do
+            emit("say", "Okay")
+            return
+        if self.tutor and self.tutor.active and tutor.match_command(text):  # a walkthrough is open: this steers it
+            emit("heard", {"text": text, "addressed": True, "running": running, "request": text,
+                           "how": "walkthrough", "ms": 0})
+            return
         # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
         words = re.findall(r"[a-z]+", text.lower())
-        if words and len(words) >= 2 and all(w in HINT_WORDS for w in words):
+        if words and len(words) >= 2 and (all(w in HINT_WORDS for w in words) or vocab.is_hint_echo(text)):
             said(False, "", "hint words", 0, "ignored", "hint_word")
             return
         t0 = time.time()
         PRESENCE.start(self)
         windows = PRESENCE.windows
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
+        sure = o.get("pre") is True and not o.get("maybe")
         quiz_on = bool(getattr(getattr(self, "quiz", None), "active", False))
         fu = None if quiz_on else self.converse.route(text)  # the follow-up window: first to the skill that just spoke
         if fu and fu.plain and PRESENCE.playing and not PRESENCE.headset:
@@ -7668,6 +9016,10 @@ class Daemon:
             return
         if quiz_on:  # a quiz is listening: everything said is the answer, no wake word needed
             yes, request, how = True, text, "quiz answer"
+        elif o.get("verdict") == "wake_only" or (sure and not re.sub(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)[,!.\s]+)?nimbus\W*", "", text, flags=re.I).strip()):
+            yes, request, how = True, "", "wake word"
+        elif sure:  # the listener's own decision (wake word, open follow-up window, speaker match...)
+            yes, request, how = True, WAKE.sub("", text) or text, "listener"
         elif time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
             yes, request, how = True, text, "after wake word"
         elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8 \
@@ -7678,6 +9030,8 @@ class Daemon:
         self.armed_until = 0.0
         if yes:
             self.net.heard_voice()  # offline: this request is answered out loud
+        if yes and request and self.listener_command(o, request):
+            return
         if how == "wake word" and not request:  # "Nimbus" alone: listen for what comes next
             self.armed_until = time.time() + 10
             how = "wake"
@@ -7882,8 +9236,133 @@ class Daemon:
         except (ValueError, OSError) as e:
             emit("appearance", {**themes.payload(), "error": str(e)})
 
-    def _card_action(self, o: dict) -> None:
+    def _checkout_tab(self, o: dict):
+        """The tab the run drives: the one the command names, else the browser's active tab (the wallet nonce is bound to it)."""
+        t = o.get("tab_id", o.get("tab"))
+        if isinstance(t, (int, str)) and str(t).isdigit():
+            return int(t)
         try:
+            st = self.bridge.call("state", timeout=10)
+            return next((x.get("id") for x in (st.get("tabs") or []) if x.get("active")), None)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _checkout_wallet(self, o: dict):
+        """The wallet side of one checkout run: fill nonces from the wallet service, pay tokens from the connected browser. The handles
+        the user named in their own command are approved for this run (local sources only); the page and the model cannot add any."""
+        from checkout.wallet_service_adapter import build_real_bridge
+        local = str(o.get("source") or "local") in LOCAL_SOURCES
+        handles = [h for h in (o.get("handles") or []) if isinstance(h, str)][:20] if local else []
+        return build_real_bridge(self.wallet, self.bridge, f"checkout-{time.time_ns()}", tab=o.get("tab_id"), handles=handles)
+
+    def _checkout(self, o: dict) -> None:
+        """checkout.* ops. Nothing here returns a secret or can click a pay button on its own: the only road to Pay is
+        `checkout.confirm`, which needs the yes of the person at this computer on the card the run showed."""
+        try:
+            if o.get("cmd") == "checkout.confirm":
+                return self._checkout_confirm(o)
+            if getattr(self, "_checkout_sink", None) is None:
+                from checkout.metrics import JsonlMetricsSink
+                self._checkout_sink = JsonlMetricsSink(os.path.join(os.path.dirname(LOG), "checkout-metrics.jsonl"))
+            from checkout.engine import CheckoutOps
+            if o.get("cmd") == "checkout.start":
+                tab = self._checkout_tab(o)
+                o = {**o, "tab_id": tab, "tab": "" if tab is None else str(tab)}
+            CheckoutOps(self.bridge, self._checkout_emit, wallet_factory=lambda: self._checkout_wallet(o), metrics=self._checkout_sink,
+                        log=log_line).handle(o)
+        except Exception:  # noqa: BLE001
+            log_error("checkout")
+            emit("checkout", {"ok": False, "error": "checkout_unavailable"})
+
+    def _checkout_emit(self, ev: str, data) -> None:
+        """Events of the checkout engine. A confirmation card also goes out as the shop's `confirm_card` event, so the one card UI shows
+        both, and the answer comes back as {"cmd":"confirm","id":<card id>} (see the dispatcher) and ends in _checkout_confirm."""
+        emit(ev, data)
+        try:
+            c = data.get("card") if ev == "checkout" and isinstance(data, dict) and data.get("kind") == "stop_confirm" else None
+            if not isinstance(c, dict) or not c.get("card_id") or c.get("blocked"):
+                return
+            cid = str(c["card_id"])
+            cards = self.__dict__.setdefault("_checkout_cards", {})
+            cards[cid] = str(data.get("run_id", ""))
+            while len(cards) > 20:
+                cards.pop(next(iter(cards)))
+            texts = [f"{x}" for x in list(c.get("lines") or [])[:12]] + [f"Fee: {x}" for x in list(c.get("fees") or [])[:6]]
+            warn = [f"{x}" for x in list(c.get("warnings") or [])[:6]] + [f"Needs your OK: {x}" for x in list(c.get("extra_confirms") or [])[:4]]
+            try:
+                total = float(c.get("total") or 0)
+            except (TypeError, ValueError):
+                total = 0
+            emit("confirm_card", {"id": cid, "task": str(data.get("run_id", ""))[:64], "merchant": str(c.get("host", ""))[:80],
+                                  "origin": str(c.get("origin", ""))[:120], "lines": [], "fees": [], "discounts": [], "total": total,
+                                  "currency": str(c.get("currency", ""))[:8], "address_display": "", "payment_hint": "",
+                                  "slot_or_eta": "", "cart_hash": cid, "needs_extra_confirm": bool(c.get("extra_confirms")),
+                                  "reasons": [t[:200] for t in texts + warn][:12], "findings": [], "expires_at": round(time.time() + 300, 1),
+                                  "first_time_merchant": False})
+        except Exception:  # noqa: BLE001  (a card that cannot be shown is never answered, so nothing is paid)
+            log_error("checkout card")
+
+    def _checkout_confirm(self, o: dict) -> None:
+        """The user's answer on a checkout confirmation card: {"cmd":"checkout.confirm","run_id","card_id","ok":bool,"source"}.
+        A yes counts only from this computer (or the phone when the user turned that on) and builds the UI-sourced Confirmation the
+        wallet bridge needs to mint a pay token; anything else is a no and nothing is paid."""
+        from checkout.engine import get_run
+        from checkout.wallet_bridge import Confirmation
+        rid, cid = str(o.get("run_id", "")), str(o.get("card_id", ""))
+        run = get_run(rid)
+        terms = run.card_terms(cid) if run else None
+        if run is None or terms is None:
+            return emit("checkout", {"op": "confirm", "ok": False, "error": "no_such_card", "run_id": rid})
+        yes = o.get("ok") is True
+        source = str(o.get("source") or "local")
+        if yes and not answer_allowed("pay", source, bool(getattr(wallet_settings(), "remote_pay_yes", False))):
+            log_line(f"checkout: a yes from source {source[:20]!r} refused")
+            yes = False
+        total, origin = terms
+        conf = Confirmation.from_ui(cid, total, origin) if yes else None
+        res = run.confirm_pay(cid, user_confirmed=yes, acknowledged=[str(x)[:80] for x in (o.get("acknowledged") or [])][:20],
+                              terms_accepted=o.get("terms_accepted") is True, confirmation=conf)
+        emit("checkout", {"op": "confirm", "ok": True, **res.to_public()})
+
+    def ask_ai(self, prompt: str, title: str = "") -> None:
+        """A text-only question to the user's AI, shown as an answer card (the actions menu's Summarise, Explain...)."""
+        emit("status", "Thinking…")
+        brain = self.take_answerer(self.model)
+        try:
+            r = brain.ask([{"type": "text", "text": json.dumps({"question": prompt[:12000], "time": time.strftime("%A %d %B %Y, %H:%M")},
+                                                                  ensure_ascii=False)}])
+        except Exception:  # noqa: BLE001
+            log_error("actions ask")
+            emit("say", "The AI did not answer, try again")
+            return
+        finally:
+            brain.close()
+        if not r.get("answer"):
+            emit("say", "The AI had nothing to say about that")
+            return
+        emit("card", {"type": "answer", "q": title or "Answer", "text": r["answer"]})
+        emit("say", r["answer"])
+
+    MAKER_ACTIONS = {"maker_check": "is this done", "maker_next": "next step", "maker_end": "end session"}
+
+    def _card_action(self, o: dict) -> None:
+        phrase = self.MAKER_ACTIONS.get(str(o.get("what", "")))
+        if phrase and camera_router:  # the maker helper card's buttons say the same phrases (consent, kill switch and all)
+            try:
+                camera_router.route(phrase)
+            except Exception:  # noqa: BLE001
+                log_error("maker card action")
+            return
+        try:
+            if o.get("what") == "act":  # a chip on the actions card
+                actions_menu.card_action(o.get("arg"), emit, ask=self.ask_ai)
+                return
+            if str(o.get("what", "")).startswith("posture_") and camera:  # the posture coach's break card buttons
+                from camera.features import posture_coach  # noqa: PLC0415
+                posture_coach.card_action(str(o["what"]))
+                return
+            if camera_router and camera_router.card_action(str(o.get("what", "")), o.get("arg")):
+                return  # a button on a camera feature's card
             if str(o.get("what", "")).startswith("reply_"):
                 replies.card_action(self, str(o["what"]), o.get("arg"), emit, lambda: Task(self, "", False))
                 return
@@ -8019,8 +9498,11 @@ class Daemon:
             gamemode.start_watcher(self.cfg.get("game_mode") or {}, emit=emit)
         except Exception:  # noqa: BLE001  (game mode is optional)
             pass
+        quick.prefetch_weather()  # speed-live: forecast cached on disk, refreshed hourly
+        instant_cmds.warm()  # speed-live: flatpak/snap names, for "X is not installed"
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
+        vocab.start()  # app/window names for speech recognition, refreshed in the background
         threading.Thread(target=spotify_token_keeper, daemon=True).start()
         try:  # the opt-in screen timeline: does nothing unless the user switched it on
             import timeline
@@ -8080,6 +9562,13 @@ class Daemon:
             self.dispatch = dispatch.attach(self, emit, EMIT_HOOKS, save_config_value)
         except Exception:  # noqa: BLE001
             log_error("dispatch")
+        try:
+            import breaks  # eye, stretch and water nudges while you are active
+            breaks.start(emit)
+        except Exception as e:  # never let a nudge problem stop the assistant
+            print(f"breaks: {e}", file=sys.stderr)
+        self.start_webwatch()
+        quick.ON_SOUND = lambda name: SPEAKING.begin("", 2.5)   # noqa: E731  (a chime is not speech, but it is sound the mic hears)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         models0 = model_list(self.cfg)
         emit("ready", self.ready_payload())
@@ -8139,6 +9628,8 @@ class Daemon:
             if not isinstance(o, dict):
                 continue
             cmd, t = o.get("cmd"), self.task
+            if cmd in ("repo_plan", "repo_pick", "secret", "elevate_done", "app", "confirm") and self.setup.handle_cmd(o):
+                continue  # an answer to repo setup's plan card, repo pick, secret field or admin handoff
             self._cmd = cmd
             if cmd == "esc":
                 accessibility.SPEAKER.stop()  # Esc also silences a reading
@@ -8154,6 +9645,8 @@ class Daemon:
                 emit("learned", lh.command(o))
             elif cmd == "ctl" and self.goals is not None:  # {"cmd":"ctl","op":"pause|resume|stop|set|status","params":{}}
                 self.goal_say(self.goals.control(str(o.get("op", "")), o.get("params") or {}))
+            elif cmd == "stop" and self.tutor and self.tutor.active and not (t and getattr(t, "_running", False)):
+                self.tutor.stop()
             elif cmd == "stop" and (t or (self.goals is not None and self.goals.active)):
                 if self.goals is not None:
                     self.goals.stop("stopped")
@@ -8188,8 +9681,15 @@ class Daemon:
                 pass
             elif cmd == "confirm" and self.mcp and self.mcp.answer(str(o.get("id", "")), o.get("ok") is True):
                 pass  # an MCP client's question; the bar's card answered it
+            elif cmd == "confirm" and str(o.get("id", "")) in self.__dict__.get("_checkout_cards", {}):   # a checkout run's Pay card
+                cards = self.__dict__["_checkout_cards"]
+                cid = str(o.get("id", ""))
+                threading.Thread(target=self._checkout, daemon=True, args=({"cmd": "checkout.confirm", "card_id": cid, "run_id": cards.pop(cid),
+                                 "ok": o.get("ok") is True, "source": str(o.get("source") or "local"),
+                                 "acknowledged": o.get("acknowledged") or [], "terms_accepted": o.get("terms_accepted") is True},)).start()
             elif cmd == "confirm" and t:
-                t.answer_confirm(str(o.get("id", "")), o.get("ok") is True, o.get("always") is True)
+                t.answer_confirm(str(o.get("id", "")), o.get("ok") is True, o.get("always") is True,
+                                 str(o.get("source") or "local"), o.get("cart_hash"))
             elif cmd == "review" and t:  # the review pill's Cancel / Send now
                 t.answer_review(str(o.get("id", "")), str(o.get("do", "")))
             elif cmd == "review_settings":  # settings: a partial update (or none: just report the current ones)
@@ -8197,10 +9697,19 @@ class Daemon:
             elif cmd == "review_suggest_answer":  # "You usually skip the pause for emails. Shorten to 2 s?"
                 review_pause.answer_suggestion(self.cfg, str(o.get("id", "")), o.get("accept") is True,
                                                save_config_value, emit)
+            elif isinstance(cmd, str) and cmd.startswith("wallet."):
+                threading.Thread(target=self.wallet_cmd, args=(o,), daemon=True).start()
+            elif isinstance(cmd, str) and cmd.startswith("shop."):
+                threading.Thread(target=self.shop_cmd, args=(o,), daemon=True).start()
+            elif cmd == "bridge_pair" and not remote_blocked(cmd, o.get("source")):
+                emit("bridge_pair", {"code": self.bridge.start_pairing(), "ttl_s": int(bridge_auth.PAIR_TTL_S)})
+            elif cmd == "bridge_forget" and not remote_blocked(cmd, o.get("source")):
+                self.bridge.forget_pairing()
+                emit("bridge", {"connected": False, "forgotten": True})
             elif cmd == "ext_reload":  # after the extension's files changed on disk
                 for c in list(self.bridge.clients):  # every Chrome profile that runs it
                     try:
-                        self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
+                        self.bridge.send_obj(c, {"id": 0, "op": "reload"})
                     except Exception:  # noqa: BLE001
                         pass
             elif isinstance(cmd, str) and cmd.startswith("widget_"):
@@ -8210,7 +9719,8 @@ class Daemon:
             elif cmd == "job" and "op" in o and scheduler is not None:  # scheduler panel buttons
                 threading.Thread(target=self.sched_job_cmd, args=(o,), daemon=True).start()
             elif cmd == "job":
-                self.jobs.action(str(o.get("what","")),str(o.get("id","")))
+                if not self.setup.jobs.action(str(o.get("what","")),str(o.get("id",""))):
+                    self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "region_start":  # the region hotkey: drag a rectangle, then ask about it
                 threading.Thread(target=self.region_engine().select_then_ask, args=(str(o.get("text", "")),), daemon=True).start()
             elif cmd in ("region_shown", "region", "region_cancel"):  # the shell's drag overlay answering
@@ -8227,6 +9737,11 @@ class Daemon:
                                                                   "arg": o.get("arg")},), daemon=True).start()
             elif cmd == "mention":  # the bar is typing an @mention: send completions
                 threading.Thread(target=self._mention_suggest, args=(str(o.get("text", "")),), daemon=True).start()
+            elif cmd == "rewrite":  # {"cmd":"rewrite","preset":"proofread"} or {"cmd":"rewrite","undo":true}
+                import rewrite
+                threading.Thread(target=rewrite.handle, args=(o, emit), daemon=True).start()
+            elif cmd == "actions_menu":  # the hotkey: read the selection, show the chips
+                threading.Thread(target=lambda: actions_menu.show_menu(emit), daemon=True).start()
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "palette":  # the quick actions box: search as you type
@@ -8294,6 +9809,13 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=rescan, daemon=True).start()
+            elif cmd == "setup_fix":  # first-run checklist: a fix button (Premiere panel, microphone settings)
+                def go_fix(what=str(o.get("what", ""))):
+                    msg = setup_checks.fix(what)
+                    if msg:
+                        emit("say", msg)
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+                threading.Thread(target=go_fix, daemon=True).start()
             elif cmd == "signin":  # first-run checklist: open Claude's sign-in, report when it is done
                 def signin():
                     r = open_signin()
@@ -8303,6 +9825,7 @@ class Daemon:
                     for _ in range(600):  # up to 10 minutes
                         time.sleep(1)
                         if claude_signed_in():
+                            _FIND_CACHE.clear()
                             emit("models", {"models": model_list(self.cfg), "model": self.model})
                             emit("setup", setup_state(self.cfg, self.bridge.up))
                             return
@@ -8378,7 +9901,9 @@ class Daemon:
                 except (RuntimeError, ValueError, KeyError) as e:
                     emit("say", str(e))
             elif cmd == "status":
-                emit("ready", {**self.ready_payload(), "usage": self.meter.summary()})
+                if camera_settings:
+                    emit("camera_settings", camera_settings.state())
+                emit("ready", {**self.ready_payload(), "usage": self.meter.summary(), "onboarding": _onboarding_snapshot()})
                 emit("offline", self.net.snapshot())
                 emit("profile", PROFILES.payload())
             elif cmd in ("hotkeys", "hotkeys_set", "hotkeys_apply"):  # settings: the Hotkeys page (hotkeys.py)
@@ -8390,6 +9915,12 @@ class Daemon:
                     for ev, data in wb.run(self._widget_host, cmd, o):
                         emit(ev, data)
                 threading.Thread(target=go_widgets, daemon=True).start()
+            elif cmd == "camera" and camera_settings:  # settings: a camera toggle, "Camera off", ...
+                emit("camera_settings", camera_settings.handle(o))
+            elif isinstance(cmd, str) and cmd.startswith("checkout."):  # universal checkout: start/status/resume/answer/cancel (no pay op)
+                threading.Thread(target=self._checkout, args=(o,), daemon=True).start()
+            elif onboarding.handles(cmd):  # setup detection and the onboarding parts' commands
+                onboarding.dispatch(self, o)
             elif cmd == "quit":
                 break
         if self.loops is not None:
@@ -8409,6 +9940,8 @@ class Daemon:
         feedback.mark_state(self.state_path, True)
         if self.spare:
             self.spare.close()
+        if camera:
+            camera.shutdown()
 
 
 def run_job_main(argv: list[str], daemon_factory=None, notify=None) -> int:
@@ -8446,13 +9979,21 @@ def main() -> None:
         sys.exit(run_job_main(sys.argv))
     if sys.argv[1:2] == ["sentences"]:  # nimbusd.py sentences test "phrase" | list | check
         sys.exit(sentences.main(sys.argv[2:]))
-    if "--once" in sys.argv:  # terminal test: nimbusd.py --once [--dry] "text"
+    if sys.argv[1:2] == ["scripts"]:  # python3 nimbusd.py scripts new|list|path|run
+        sys.exit(script_commands.main(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "skill":  # nimbusd.py skill add|list|update|remove|enable|disable ...
+        import skillpacks
+        sys.exit(skillpacks.main(sys.argv[2:]))
+    if "--once" in sys.argv:  # terminal test: nimbusd.py --once "text"
         args = [a for a in sys.argv[1:] if not a.startswith("--")]
         d = Daemon()
         time.sleep(1.5)
-        d.start({"cmd": "run", "text": " ".join(args), "mode": "dry-run" if "--dry" in sys.argv else "drive"})
+        d.start({"cmd": "run", "text": " ".join(args)})
         while d.task and getattr(d.task, "_running", False):
             time.sleep(0.1)
+        sys.exit(0)
+    if not win_proc.acquire_single_instance():  # a second daemon would fight the first over the bar's pipe and the mic
+        log_line("another nimbusd is already running; exiting")
         sys.exit(0)
     Daemon().loop()
 

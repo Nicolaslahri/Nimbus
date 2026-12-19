@@ -1,0 +1,23 @@
+{
+  "pattern": "desktop_app",
+  "fields": [
+    {
+      "selector": "edit[name='Full name']",
+      "semantic": "address.name"
+    },
+    {
+      "selector": "edit[name=Street]",
+      "semantic": "address.line1"
+    },
+    {
+      "selector": "combo box[name=State]",
+      "semantic": "address.state"
+    },
+    {
+      "selector": "edit[name='PIN code']",
+      "semantic": "address.postal_code"
+    }
+  ],
+  "next": "button[name='Place order'] (FINAL PAY: stop)",
+  "hard": "no autocomplete/type attrs: rely on name+role only; password fields flagged by is_password a11y state"
+}

@@ -55,7 +55,6 @@ QtObject {
     property string outcome: ""                // done|unverified|queued|stopped|failed|timeout
     property var verified: null                // true|false|null, only true allows a tick
     property bool dry: false
-    property bool dryMode: false               // set by the shell from the Drive/Dry-run mode
     property string stopReason: ""
     property real doneMs: 0
 
@@ -104,7 +103,6 @@ QtObject {
     }
     property string barLine: ""
     property string subLine: ""
-    readonly property string dryNote: dry ? "Dry run  ·  nothing was changed" : ""
     readonly property int receiptLevel: feedbackLevel === "quiet" ? 0 : feedbackLevel === "detailed" ? 2 : 1
     readonly property string receiptLine: receiptLevel >= 1 && change ? change.summary : ""
     readonly property bool showStepTiming: receiptLevel >= 2
@@ -684,8 +682,6 @@ QtObject {
         if (notResponding && live) parts = ["Not responding  ·  Try again"]
         else if (stopHint !== "" && parts.length > 0) parts.push(stopHint)
         else if (stopHint !== "") parts.push(stopHint)
-        if (dry && runState !== "idle" && runState !== "listening" && runState !== "heard-miss") parts.push("Dry run  ·  nothing was changed")
-        else if (dryMode && live) parts.push("Dry run  ·  nothing was changed")
         return parts.join("  ·  ")
     }
 

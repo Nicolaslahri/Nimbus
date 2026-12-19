@@ -1,0 +1,66 @@
+{
+  "site": "reliancedigital.in",
+  "step": "payment",
+  "page_kind": "payment_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": true,
+  "fields": [
+    {
+      "selector": "#pm_0",
+      "semantic": "payment_method_choice",
+      "label": "Debit/Credit Card",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#pm_1",
+      "semantic": "payment_method_choice",
+      "label": "UPI",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#pm_2",
+      "semantic": "payment_method_choice",
+      "label": "Net Banking",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#pm_3",
+      "semantic": "payment_method_choice",
+      "label": "Wallet",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#pm_4",
+      "semantic": "payment_method_choice",
+      "label": "EMI",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#pay",
+    "text": "Proceed to Pay",
+    "element": "button",
+    "action": "STOP_show_confirmation_card"
+  },
+  "hard_cases": [
+    "PSP iframe or redirect"
+  ],
+  "decoys": []
+}

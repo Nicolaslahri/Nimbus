@@ -3,8 +3,8 @@ pragma ComponentBehavior: Bound
 // Honest by construction: a tick and the word "Done" only when the daemon verified the result.
 //
 // Inputs (all plain data from the daemon, see nimbus-feedback-design.md section 2):
-//   change      {summary, items: [{label}], undo_id, undo_until (epoch ms), dry}   or null
-//   exit        {outcome: done|unverified|queued|stopped|failed|timeout, verified, dry, ms}   or null
+//   change      {summary, items: [{label}], undo_id, undo_until (epoch ms)}   or null
+//   exit        {outcome: done|unverified|queued|stopped|failed|timeout, verified, ms}   or null
 //   undoResult  {undo_id, ok, plain}  the last undo_result event, or null
 // Output: toClient({cmd: "undo", undo_id}), signal openJob(), signal expired() after the fade.
 import QtQuick
@@ -25,10 +25,8 @@ Item {
     signal expired()
 
     // ---------------------------------------------------------------- derived state
-    readonly property bool dry: !!((exit && exit.dry) || (change && change.dry))
     // Hard rule: only exit.verified === true earns "Done".
     readonly property string kind: {
-        if (dry) return "dry"
         const o = exit ? (exit.outcome || "") : ""
         if (o === "done" || o === "unverified") return exit.verified === true && o === "done" ? "done" : "unverified"
         if (o === "queued" || o === "stopped") return o
@@ -48,12 +46,12 @@ Item {
     readonly property bool resultMine: !!(undoResult && undoId !== "" && String(undoResult.undo_id) === undoId)
     // idle | pending | done | failed
     readonly property string undoState: resultMine ? (undoResult.ok ? "done" : "failed") : pressed ? "pending" : "idle"
-    readonly property bool canUndo: undoId !== "" && !dry && undoUntil > 0 && remainMs > 0 && undoState === "idle"
+    readonly property bool canUndo: undoId !== "" && undoUntil > 0 && remainMs > 0 && undoState === "idle"
     readonly property bool undoBusy: undoState === "pending"
     readonly property string unit: remainMs >= 60000 ? Math.ceil(remainMs / 60000) + " min" : Math.max(1, Math.ceil(remainMs / 1000)) + " s"
     readonly property color tone: kind === "queued" ? ui.violet : kind === "unverified" || kind === "notdone" ? ui.dim : ui.cyan
     readonly property string headline: ({
-        done: "Done", unverified: "Finished, not confirmed", queued: "Queued", dry: "Dry run  ·  nothing was changed",
+        done: "Done", unverified: "Finished, not confirmed", queued: "Queued",
         stopped: "Stopped", notdone: "Not finished"
     })[kind] || ""
     readonly property bool hovered: hover.hovered
@@ -160,8 +158,8 @@ Item {
                     visible: receipt.kind !== "unverified" && receipt.kind !== "notdone"
                     anchors.centerIn: parent
                     color: receipt.tone; size: 18
-                    text: receipt.symbols ? ({ done: "check_circle", queued: "schedule", dry: "visibility", stopped: "stop_circle" })[receipt.kind] || "info"
-                                          : ({ done: "✓", queued: "◌", dry: "◌", stopped: "–" })[receipt.kind] || "–"
+                    text: receipt.symbols ? ({ done: "check_circle", queued: "schedule", stopped: "stop_circle" })[receipt.kind] || "info"
+                                          : ({ done: "✓", queued: "◌", stopped: "–" })[receipt.kind] || "–"
                     font.family: receipt.symbols ? "Material Symbols Rounded" : receipt.ui.sans
                 }
                 Rectangle {   // dim dot instead of a tick: Nimbus could not check

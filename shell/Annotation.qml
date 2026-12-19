@@ -13,9 +13,15 @@ Item {
     // Where a click dismisses it (screen coordinates in this window), padded so thin lines are easy to hit
     readonly property rect hit: {
         const d = dw.d, a = d.at || [0, 0], p = 16
+        if (d.passthrough) return Qt.rect(0, 0, 0, 0)   // voice-click badges and grid: clicks go through to the app
         if (d.shape === "text") return Qt.rect(tbox.x - p, tbox.y - p, tbox.width + 2 * p, tbox.height + 2 * p)
         if (d.shape === "circle") { const r = d.r || dw.circleRadius; return Qt.rect(a[0] - r - p, a[1] - r - p, 2 * (r + p), 2 * (r + p)) }
         if (d.shape === "box" && d.size2) return Qt.rect(a[0] - p, a[1] - p, d.size2[0] + 2 * p, d.size2[1] + 2 * p)
+        if (d.shape === "path" && d.points && d.points.length > 0) {
+            let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
+            for (const q of d.points) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]) }
+            return Qt.rect(x0 - p, y0 - p, x1 - x0 + 2 * p, y1 - y0 + 2 * p)
+        }
         if (d.to) {
             const x0 = Math.min(a[0], d.to[0]), y0 = Math.min(a[1], d.to[1])
             return Qt.rect(x0 - p, y0 - p, Math.abs(d.to[0] - a[0]) + 2 * p, Math.abs(d.to[1] - a[1]) + 2 * p)
@@ -93,6 +99,11 @@ Item {
                         }
                         return p
                     }
+                    if (d.shape === "path" && d.points && d.points.length > 0) {   // a hand-drawn stroke (Air draw)
+                        let s = `M ${d.points[0][0]} ${d.points[0][1]}`
+                        for (let i = 1; i < d.points.length; i++) s += ` L ${d.points[i][0]} ${d.points[i][1]}`
+                        return s
+                    }
                     if (d.shape === "circle") {
                         const r = d.r || dw.circleRadius
                         return `M ${a[0] - r} ${a[1]} A ${r} ${r} 0 1 0 ${a[0] + r} ${a[1]} A ${r} ${r} 0 1 0 ${a[0] - r} ${a[1]}`
@@ -108,8 +119,8 @@ Item {
     }
     Rectangle {
         visible: (dw.d.shape === "arrow" || dw.d.shape === "line") && !!dw.d.text
-        x: Math.max(4, Math.min(dw.width - width - 4, dw.d.at[0] - width / 2))
-        y: Math.max(4, Math.min(dw.height - height - 4, dw.d.at[1] - height - 10))
+        x: Math.max(4, Math.min(dw.width - width - 4, (dw.d.at || [0, 0])[0] - width / 2))
+        y: Math.max(4, Math.min(dw.height - height - 4, (dw.d.at || [0, 0])[1] - height - 10))
         width: Math.min(dw.width - 8, tag.implicitWidth + 30)
         height: tag.implicitHeight + 16; radius: 14
         color: "#f215182a"; border.color: dw.d.color || "#83e4fa"

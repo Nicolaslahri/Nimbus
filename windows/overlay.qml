@@ -33,13 +33,41 @@ Item {
     readonly property bool badgeOn: review !== null && review.rect !== null
 
     readonly property bool active: (busy && pointerOn) || (pointerShown && pointerOn) || drawings.count > 0 || badgeOn || subtitles.visible || targetRing.shown
-    onActiveChanged: ov.setActive(active)
+    onActiveChanged: { if (!active) lastHits = ""; ov.setActive(active) }
 
     ListModel { id: drawings }   // {did, json} for drawings whose anchor is on this monitor
     function removeDrawing(id) {
         for (let i = 0; i < drawings.count; i++) if (drawings.get(i).did === id) { drawings.remove(i); return }
     }
     property var stepIcons: ({})          // step id -> icon, so a target knows whether its step clicks or types
+    // A click on a drawing dismisses it (a small hit window per drawing, windows/overlay_hits.py), and the last
+    // one clicked away tells the daemon, like the Linux bar.
+    function dismissDrawing(id) {
+        removeDrawing(id)
+        bridge.drawingGone(id, true)  // the bar tells the daemon when the last one is clicked away
+    }
+    Connections { target: ov; function onDismissed(id) { root.dismissDrawing(id) } }
+    // Where each drawing can be clicked, pushed to the window layer only when it changes (text boxes settle after layout).
+    property string lastHits: ""
+    function pushHits() {
+        const rs = []
+        for (let i = 0; i < annos.count; i++) {
+            const a = annos.itemAt(i)
+            if (!a) continue
+            const h = a.hit
+            if (h.width > 0 && h.height > 0 && isFinite(h.x) && isFinite(h.y)) rs.push({ id: a.d.id, x: h.x, y: h.y, w: h.width, h: h.height })
+        }
+        const key = JSON.stringify(rs)
+        if (key === lastHits) return
+        lastHits = key
+        ov.setHits(rs)
+    }
+    Connections { target: drawings; function onCountChanged() { Qt.callLater(root.pushHits) } }
+    Timer {
+        interval: 200; repeat: true; running: drawings.count > 0; triggeredOnStart: true
+        onTriggered: root.pushHits()
+        onRunningChanged: if (!running) { root.lastHits = ""; ov.setHits([]) }
+    }
     // Nimbus's coordinates -> this window's; sizes scale with the monitor's DPI.
     function loc(p) { return p ? ov.local(p[0], p[1]) : { x: 0, y: 0, on: false } }
     function sz(v) { return v / ov.dpr }
@@ -134,13 +162,14 @@ Item {
 
     // ---- drawings
     Repeater {
+        id: annos
         model: drawings
         delegate: Nimbus.Annotation {
             required property string json
             d: JSON.parse(json)
             family: "Segoe UI"
             mono: "Consolas"; serif: "Georgia"; stroke: 4; circleRadius: 40
-            onExpired: root.removeDrawing(d.id)
+            onExpired: { root.removeDrawing(d.id); bridge.drawingGone(d.id, false) }
         }
     }
 

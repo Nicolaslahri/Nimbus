@@ -536,6 +536,7 @@ Item {
         readonly property string sans: "Sans"; readonly property color glass: "#f51b1d30"; readonly property color hairline: "#24ffffff"
         readonly property color cyan: "#83e4fa"; readonly property color violet: "#bdaaff"; readonly property color ink: "#f5f5ff"
         readonly property color dim: "#b0b4ce"; readonly property color danger: "#ff899c"
+        readonly property color wash: Qt.rgba(1, 1, 1, 0.06); readonly property color washLine: Qt.rgba(1, 1, 1, 0.08)
         readonly property color glassHi: "#1b1d30"; property real fs: 1.0; property bool hc: false; property bool iconFont: false
         function toClient(x) {} }
     S.ResultCard { id: card; ui: ui; d: %(data)s; objectName: "card" }

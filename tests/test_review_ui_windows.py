@@ -591,6 +591,14 @@ class OverlayHost(unittest.TestCase):
 
 class Sources(unittest.TestCase):
     def test_bar_py_copies_the_review_files(self):
+        # build_qml copies every top-level shell file (except shell.qml), so the review files must land beside bar.qml
+        import tempfile
+        sys.path.insert(0, str(ROOT / "windows"))
+        import bar as winbar
+        with tempfile.TemporaryDirectory() as d:
+            winbar.build_qml(Path(d))
+            self.assertTrue((Path(d) / "ReviewPill.qml").exists())
+            self.assertTrue((Path(d) / "ReviewBadge.qml").exists())
         src = (ROOT / "windows" / "bar.py").read_text(encoding="utf-8")
         self.assertIn("shared_components()", src)   # every shell/*.qml that does not need Quickshell is copied
         for name in ("ReviewPill.qml", "ReviewBadge.qml"):

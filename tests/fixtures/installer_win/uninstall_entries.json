@@ -1,0 +1,2 @@
+[{"key":"OBS Studio","DisplayName":"OBS Studio","DisplayVersion":"30.2.3","Publisher":"OBS Project","UninstallString":"\"C:\\Program Files\\obs-studio\\uninstall.exe\"","QuietUninstallString":null},
+ {"key":"{8F7E5B3A-1C2D-4E5F-9A0B-1234567890AB}","DisplayName":"Widget Pro","DisplayVersion":"2.0","Publisher":"Acme","UninstallString":"MsiExec.exe /X{8F7E5B3A-1C2D-4E5F-9A0B-1234567890AB}","QuietUninstallString":null}]

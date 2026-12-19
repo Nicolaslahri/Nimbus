@@ -1,0 +1,45 @@
+{
+ "site": "decathlon.in",
+ "step": "address",
+ "holdout": true,
+ "page_kind": "address_form",
+ "final_pay_step": false,
+ "fields": [
+  {
+   "selector": "#fname",
+   "semantic": "full_name"
+  },
+  {
+   "selector": "#mob",
+   "semantic": "phone"
+  },
+  {
+   "selector": "#pin",
+   "semantic": "pincode"
+  },
+  {
+   "selector": "#a1",
+   "semantic": "address_line1"
+  },
+  {
+   "selector": "#a2",
+   "semantic": "address_line2"
+  },
+  {
+   "selector": "#lm",
+   "semantic": "landmark"
+  },
+  {
+   "selector": "#ct",
+   "semantic": "city"
+  },
+  {
+   "selector": "#st",
+   "semantic": "state"
+  }
+ ],
+ "next_button": {
+  "text": "Save and deliver here",
+  "kind": "advance"
+ }
+}

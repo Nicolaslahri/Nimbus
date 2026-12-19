@@ -1,0 +1,67 @@
+{
+  "site": "myntra.com",
+  "step": "payment",
+  "page_kind": "payment_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": true,
+  "fields": [
+    {
+      "selector": "#pm_0",
+      "semantic": "payment_method_choice",
+      "label": "Cash On Delivery (Cash/UPI)",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "fee"
+    },
+    {
+      "selector": "#pm_1",
+      "semantic": "payment_method_choice",
+      "label": "UPI (Pay Via Any App)",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "VPA or intent"
+    },
+    {
+      "selector": "#pm_2",
+      "semantic": "payment_method_choice",
+      "label": "Credit/Debit Card",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "PSP iframe"
+    },
+    {
+      "selector": "#pm_3",
+      "semantic": "payment_method_choice",
+      "label": "Pay Later",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "user consent"
+    },
+    {
+      "selector": "#pm_4",
+      "semantic": "payment_method_choice",
+      "label": "Wallets",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#pay",
+    "text": "PAY NOW",
+    "element": "button",
+    "action": "STOP_show_confirmation_card"
+  },
+  "hard_cases": [
+    "vertical tabs, panel swaps on right",
+    "card form in PSP iframe"
+  ],
+  "decoys": []
+}

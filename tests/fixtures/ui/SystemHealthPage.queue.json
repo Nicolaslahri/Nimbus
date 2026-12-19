@@ -1,0 +1,28 @@
+{
+ "checks": [],
+ "bridge": {
+  "state": "down",
+  "detail": "Last seen 4 minutes ago"
+ },
+ "update": {
+  "current": "0.9.4"
+ },
+ "offline": true,
+ "offlineQueue": [
+  {
+   "id": "q1",
+   "text": "Summarise the unread email from the accountant and draft a reply",
+   "kind": "task"
+  },
+  {
+   "id": "q2",
+   "text": "Message Priya: running 10 minutes late",
+   "kind": "message"
+  },
+  {
+   "id": "q3",
+   "text": "कल सुबह की मीटिंग के लिए एक रिमाइंडर बनाओ और टीम को ईमेल भेजो, with a very long sentence that should wrap and truncate after two lines in the row",
+   "kind": "task"
+  }
+ ]
+}

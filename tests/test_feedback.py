@@ -226,7 +226,7 @@ class Events(Harness):
         nimbusd.emit("say", "hello")
         nimbusd.emit("fail", {"reason": "x", "raw": "Traceback secret"})
         nimbusd.emit("exit", {"ok": True})
-        ev = self.events()
+        ev = [e for e in self.events() if e["ev"] != "voice"]  # "voice" lines go to the listener (listen_cmd), not the screen
         self.assertEqual([e["run"] for e in ev], ["r1"] * 3)
         self.assertEqual([e["seq"] for e in ev], sorted(e["seq"] for e in ev))
         self.assertEqual(ev[1]["data"]["run"], "r1")
@@ -502,11 +502,11 @@ class DaemonSide(Harness):
 
     def test_ack_comes_first_and_the_run_ends_with_one_exit(self):
         d = self.daemon()
-        d.start({"cmd": "run", "text": "draw a red circle", "mode": "dry-run"})
+        d.start({"cmd": "run", "text": "draw a red circle", "read_only": True})
         deadline = time.time() + 5
         while time.time() < deadline and not self.of("exit"):
             time.sleep(0.05)
-        ev = self.events()
+        ev = [e for e in self.events() if e["ev"] != "voice"]  # "voice" lines (task running/idle) go to the listener, not the screen
         self.assertEqual(ev[0]["ev"], "ack")
         self.assertEqual(len(self.of("exit")), 1)
         self.assertEqual(len({e["run"] for e in ev}), 1)
@@ -516,7 +516,7 @@ class DaemonSide(Harness):
         d = self.daemon()
         d.task = SimpleNamespace(stopped=False, _running=True)
         live = nimbusd.FB.begin()
-        d.start({"cmd": "run", "text": "again", "mode": "dry-run"})
+        d.start({"cmd": "run", "text": "again", "read_only": True})
         ev = self.events()
         self.assertEqual([e["ev"] for e in ev], ["ack", "fail", "exit"])
         self.assertNotEqual(ev[0]["run"], live)
@@ -632,7 +632,9 @@ class DaemonSide(Harness):
 
     def test_listener_compiles_and_names_its_events(self):
         import py_compile
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "voice", "listen.py")
+        voice = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "voice")
+        py_compile.compile(os.path.join(voice, "listen.py"), doraise=True)   # listen.py is now the thin v2 shell
+        path = os.path.join(voice, "listen_legacy.py")   # the event names live in the legacy single-file loop
         py_compile.compile(path, doraise=True)
         src = open(path, encoding="utf-8").read()
         for needle in ('ev="ignored", reason="too_short"', 'ev="ignored", reason="noise"', 'ev="transcribing"',

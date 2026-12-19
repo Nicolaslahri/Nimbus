@@ -456,7 +456,7 @@ def get_selection() -> str:
             cmds.append(["wl-paste", "--no-newline"])
     for cmd in cmds:
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=3)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=3, encoding="utf-8")
         except (OSError, subprocess.SubprocessError):
             continue
         if r.returncode == 0 and r.stdout.strip():

@@ -1,0 +1,57 @@
+{
+  "site": "flipkart.com",
+  "step": "card-shadow",
+  "page_kind": "card_form",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "shadow",
+  "final_pay_step": true,
+  "fields": [
+    {
+      "selector": "#shadow-host >>> #cc",
+      "semantic": "cc_number",
+      "label": "Card number",
+      "input_type": "text",
+      "autocomplete": "cc-number",
+      "fill_policy": "wallet_origin_bound_psp_frame_only",
+      "notes": null
+    },
+    {
+      "selector": "#shadow-host >>> #ccn",
+      "semantic": "cc_name",
+      "label": "Name on card",
+      "input_type": "text",
+      "autocomplete": "cc-name",
+      "fill_policy": "wallet_origin_bound_psp_frame_only",
+      "notes": null
+    },
+    {
+      "selector": "#shadow-host >>> #cce",
+      "semantic": "cc_exp",
+      "label": "Expiry (MM/YY)",
+      "input_type": "text",
+      "autocomplete": "cc-exp",
+      "fill_policy": "wallet_origin_bound_psp_frame_only",
+      "notes": "combined field; some PSPs split month/year selects"
+    },
+    {
+      "selector": "#shadow-host >>> #cvv",
+      "semantic": "cc_csc",
+      "label": "CVV",
+      "input_type": "password",
+      "autocomplete": "cc-csc",
+      "fill_policy": "wallet_origin_bound_psp_frame_only",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#pay",
+    "text": "PAY",
+    "element": "button",
+    "action": "STOP_show_confirmation_card"
+  },
+  "hard_cases": [
+    "fields in open shadow root: need pierce; closed roots mean handoff"
+  ],
+  "decoys": []
+}

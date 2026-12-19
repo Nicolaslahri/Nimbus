@@ -30,12 +30,11 @@ QtObject {
     readonly property int waitSecs: src._waitStarted > 0 ? Math.max(0, Math.floor((_t - src._waitStarted) / 1000)) : 0
     readonly property int waitTimeout: src._waitTimeout > 0 ? Math.round(src._waitTimeout / 1000) : 0
     readonly property int stateSecs: src.stateSince > 0 ? Math.max(0, Math.floor((_t - src.stateSince) / 1000)) : 0
-    readonly property bool dryRun: src.dry || (src.dryMode && src.live)
     readonly property int elapsedAfter: src.feedbackLevel === "quiet" ? 5 : src.feedbackLevel === "detailed" ? 0 : 2
     readonly property int whyAfter: 5
     readonly property int stopHintAfter: 15
     readonly property bool notResponding: src.notResponding
-    // The reducer composes the sub-line (model, timer, why, stop hint, dry-run note, "Not responding") with the
+    // The reducer composes the sub-line (model, timer, why, stop hint, "Not responding") with the
     // Feedback-level gates; the bar shows exactly that text instead of building a second, drifting copy.
     readonly property string subLine: src.subLine
     readonly property string whyText: src.whyText

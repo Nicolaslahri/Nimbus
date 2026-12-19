@@ -228,7 +228,7 @@ FAST = [
     ("next", False, {"do": "media", "action": "next"}), ("skip the song", False, {"do": "media", "action": "next"}), ("previous track", False, {"do": "media", "action": "previous"}),
     ("volume up", False, {"do": "volume", "change": 10}), ("volume down by 20", False, {"do": "volume", "change": -20}), ("set the volume to 35", False, {"do": "volume", "set": 35}),
     ("volume 50%", False, {"do": "volume", "set": 50}), ("turn it louder", False, {"do": "volume", "change": 10}), ("make it quieter", False, {"do": "volume", "change": -10}),
-    ("mute", False, {"do": "volume", "mute": "toggle"}), ("unmute the sound", False, {"do": "volume", "mute": "toggle"}),
+    ("mute", False, {"do": "volume", "mute": "on"}), ("unmute the sound", False, {"do": "volume", "mute": "off"}),
     ("scroll down", False, {"do": "wheel", "notches": 6}), ("scroll up a lot", False, {"do": "wheel", "notches": -15}), ("scroll down 3", False, {"do": "wheel", "notches": 3}),
     ("scroll down a bit", False, {"do": "wheel", "notches": 3}),
     ("new tab", False, {"do": "key", "keys": "ctrl+t"}), ("close this tab", False, {"do": "key", "keys": "ctrl+w"}), ("reopen the last tab", False, {"do": "key", "keys": "ctrl+shift+t"}),

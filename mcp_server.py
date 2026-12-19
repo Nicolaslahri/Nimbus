@@ -191,7 +191,7 @@ SAFE_QUICK = {"say_time", "say_date", "timer", "remind_in", "remind_at", "cancel
               "convert", "screenshot", "brightness", "radio", "bluetooth", "audio_out", "mic", "dnd", "night", "settings",
               "system", "ip", "now_playing", "media_extra", "read_notes", "memory", "agenda", "next_event", "clipboard",
               "last_download", "find_file", "set_place", "note", "meeting_ask", "meeting_brief", "scam_check", "journal",
-              "audio_list", "audio_mute", "audio_vol", "audio_app", "brief", "cloud_find", "focus", "note_search", "todo_add", "todo_done", "todo_list"}
+              "audio_list", "audio_mute", "audio_vol", "audio_app", "app_volume", "yt_pick", "subs_list", "budget_status", "reveal", "recent", "brief", "cloud_find", "focus", "note_search", "todo_add", "todo_done", "todo_list"}
 CONFIRM_QUICK = {"lock": "lock the screen", "power": "shut down, restart or suspend", "compose": "start an email",
                  "add_event": "add a calendar event", "forget": "forget something Nimbus remembers",
                  "remember": "save something to Nimbus's memory", "mail": "open the mail inbox",
@@ -203,7 +203,12 @@ CONFIRM_QUICK = {"lock": "lock the screen", "power": "shut down, restart or susp
                  "clip_that": "save, send or delete a gameplay clip", "trigger": "create or change an event trigger",
                  "cancel_pending": "cancel something waiting for a yes", "confirm_pending": "confirm something waiting for a yes",
                  "ha": "control a home device", "mail_reply": "reply to an email", "notes_dir": "change where notes are saved",
-                 "profile": "switch the app profile", "send_phone": "send something to your phone", "unforget": "bring back something forgotten"}
+                 "profile": "switch the app profile", "send_phone": "send something to your phone", "unforget": "bring back something forgotten",
+                 "yt_meta": "write video chapters or titles", "rewrite": "rewrite or undo the selected text", "budget_set": "set a budget",
+                 "budget_remove": "remove a budget", "subs_remind": "set subscription reminders", "subs_dismiss": "dismiss a subscription",
+                 "category_rule": "change a spending category rule", "finance": "import or query bank data",
+                 "skill_install": "install a skill", "skill_confirm": "confirm a skill install",
+                 "trash_download": "trash the latest download"}
 
 
 class Verdict:
@@ -429,7 +434,7 @@ class LocalAdapter(Adapter):
 
     def read_clipboard(self):
         if MAC:
-            return subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=5).stdout
+            return subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=5, encoding="utf-8").stdout
         import quick
         return quick.clipboard()
 

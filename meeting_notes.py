@@ -276,7 +276,7 @@ def notes_markdown(n: dict, meta: dict) -> str:
     out = [f"# {title}", ""]
     started = _epoch(meta.get("started"))
     if started and started > 1e8:
-        out += [f"*{dt.datetime.fromtimestamp(started).strftime('%A %-d %B %Y, %H:%M') if not WIN else dt.datetime.fromtimestamp(started).strftime('%Y-%m-%d %H:%M')}*", ""]
+        out += [f"*{dt.datetime.fromtimestamp(started).strftime(quick.tf('%A %-d %B %Y, %H:%M')) if not WIN else dt.datetime.fromtimestamp(started).strftime('%Y-%m-%d %H:%M')}*", ""]
 
     def section(head, items, fmt="- {}"):
         out.extend([f"## {head}", ""])

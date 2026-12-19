@@ -1,0 +1,226 @@
+"""Windows paths of the Premiere integration, exercised with a fake winreg/winsys on any OS."""
+import os
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "windows"))
+import premiere  # noqa: E402
+import premiere_smoke  # noqa: E402
+
+
+class FakeReg(types.ModuleType):
+    HKEY_CURRENT_USER = "HKCU"
+    HKEY_LOCAL_MACHINE = "HKLM"
+    REG_SZ = 1
+
+    def __init__(self, fail=()):
+        super().__init__("winreg")
+        self.keys, self.fail = {}, set(fail)
+
+    def CreateKey(self, hive, path):
+        if any(f"CSXS.{v}" in path for v in self.fail):
+            raise PermissionError("policy")
+        reg = self
+        class K:
+            def __enter__(s): return path
+            def __exit__(s, *a): return False
+        reg.keys.setdefault((hive, path), {})
+        return K()
+
+    def SetValueEx(self, k, name, _r, _t, val):
+        self.keys[("HKCU", k)][name] = val
+
+
+class Win(unittest.TestCase):
+    def test_registry_keys_cover_all_versions(self):
+        reg = FakeReg()
+        with patch.object(premiere, "WIN", True), patch.dict(sys.modules, {"winreg": reg}):
+            self.assertEqual(premiere._allow_unsigned_panels(), [])
+        for v in range(9, 17):
+            self.assertEqual(reg.keys[("HKCU", rf"Software\Adobe\CSXS.{v}")]["PlayerDebugMode"], "1")
+
+    def test_locked_registry_does_not_abort(self):
+        reg = FakeReg(fail=[10])
+        with patch.object(premiere, "WIN", True), patch.dict(sys.modules, {"winreg": reg}):
+            self.assertEqual(premiere._allow_unsigned_panels(), [10])
+        self.assertIn(("HKCU", r"Software\Adobe\CSXS.11"), reg.keys)
+
+    def test_ext_dir_uses_appdata(self):
+        with patch.object(premiere, "WIN", True), patch.dict(os.environ, {"APPDATA": r"C:\Users\n\AppData\Roaming"}):
+            d = premiere.ext_dir()
+        self.assertTrue(d.startswith(r"C:\Users\n\AppData\Roaming"))
+        self.assertTrue(d.endswith("com.nimbus.premiere"))
+
+    def test_window_is_premiere_checks_executable(self):
+        fake = types.ModuleType("winsys")
+        fake.window_exe = lambda h: {1: "Adobe Premiere Pro.exe", 2: "explorer.exe"}.get(h, "")
+        with patch.object(premiere, "WIN", True), patch.dict(sys.modules, {"winsys": fake}):
+            self.assertTrue(premiere.window_is_premiere({"address": "1", "class": "Premiere Pro", "title": "x"}))
+            self.assertFalse(premiere.window_is_premiere({"address": "2", "class": "CabinetWClass", "title": "Premiere projects"}))
+            # unknown owner: only the window class counts, never the title
+            self.assertTrue(premiere.window_is_premiere({"address": "3", "class": "Premiere Pro", "title": ""}))
+            self.assertFalse(premiere.window_is_premiere({"address": "3", "class": "MozillaWindowClass", "title": "Premiere Pro tips"}))
+            self.assertFalse(premiere.window_is_premiere({"address": "3", "class": "CabinetWClass", "title": "Premiere projects"}))
+            self.assertFalse(premiere.window_is_premiere(None))
+
+    def test_window_is_premiere_accepts_screen_windows_entries(self):
+        """Brain context passes Screen.windows() entries: 'id'/'app' keys, no 'address'."""
+        seen = []
+        fake = types.ModuleType("winsys")
+        def exe(h):
+            seen.append(h)
+            return {1: "Adobe Premiere Pro.exe", 2: "explorer.exe"}.get(h, "")
+        fake.window_exe = exe
+        with patch.object(premiere, "WIN", True), patch.dict(sys.modules, {"winsys": fake}):
+            self.assertFalse(premiere.window_is_premiere({"id": "2", "app": "CabinetWClass", "title": "Premiere projects"}))
+            self.assertTrue(premiere.window_is_premiere({"id": "1", "app": "SomeClass", "title": "x"}))
+            self.assertTrue(premiere.window_is_premiere({"id": "0x1", "app": "SomeClass", "title": "x"}))
+        self.assertEqual(seen, [2, 1, 1])
+
+    def test_nimbusd_premiere_front_on_windows(self):
+        import nimbusd
+        fake = types.ModuleType("winsys")
+        fake.window_exe = lambda h: {1: "Adobe Premiere Pro.exe"}.get(h, "")
+        with patch.object(nimbusd, "WIN", True), patch.object(premiere, "WIN", True), patch.dict(sys.modules, {"winsys": fake}):
+            self.assertTrue(nimbusd.premiere_front({"id": "1", "app": "Premiere Pro", "title": ""}))
+            self.assertFalse(nimbusd.premiere_front({"id": "2", "app": "CabinetWClass", "title": "Premiere projects"}))
+            # owner unreadable: a Firefox tab titled "Premiere ..." must not count
+            self.assertFalse(nimbusd.premiere_front({"id": "9", "app": "MozillaWindowClass", "title": "Premiere Pro - tutorial"}))
+            self.assertFalse(nimbusd.premiere_front({"address": "9", "class": "firefox", "title": "Premiere Pro"}))
+
+    def test_linux_window_detection_unchanged(self):
+        with patch.object(premiere, "WIN", False):
+            self.assertTrue(premiere.window_is_premiere({"class": "x", "title": "Adobe Premiere Pro"}))
+            self.assertFalse(premiere.window_is_premiere({"class": "kitty", "title": "vim"}))
+
+    def test_acl_grant_by_sid_then_inheritance_off(self):
+        calls = []
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            out = '"PC\\nicolas","S-1-5-21-1-2-3-1001"\n' if cmd[0] == "whoami" else ""
+            return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
+        with patch("subprocess.run", fake_run):
+            self.assertTrue(premiere._harden_windows_acl(r"C:\u\.nimbus"))
+        icacls = [c for c in calls if c[0] == "icacls"]
+        self.assertEqual(len(icacls), 2)
+        self.assertIn("/grant:r", icacls[0])
+        self.assertIn("*S-1-5-21-1-2-3-1001:(OI)(CI)F", icacls[0])
+        self.assertIn("*S-1-5-18:(OI)(CI)F", icacls[0])
+        self.assertNotIn("/inheritance:r", icacls[0])
+        self.assertEqual(icacls[1][-1], "/inheritance:r")
+        self.assertFalse(any("%USERNAME%" in " ".join(c) for c in calls))
+
+    def test_acl_never_strips_inheritance_when_grant_fails(self):
+        calls = []
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            if cmd[0] == "whoami":
+                return types.SimpleNamespace(returncode=0, stdout='"D\\u","S-1-5-21-9"', stderr="")
+            return types.SimpleNamespace(returncode=1332, stdout="", stderr="no mapping")
+        with patch("subprocess.run", fake_run):
+            self.assertFalse(premiere._harden_windows_acl("x"))
+        self.assertFalse(any("/inheritance:r" in c for c in calls))
+
+    def test_acl_skipped_when_sid_unknown_or_whoami_missing(self):
+        with patch("subprocess.run", side_effect=FileNotFoundError("whoami")):
+            self.assertFalse(premiere._harden_windows_acl("x"))
+        calls = []
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            return types.SimpleNamespace(returncode=1, stdout="", stderr="")
+        with patch("subprocess.run", fake_run):
+            self.assertFalse(premiere._harden_windows_acl("x"))
+        self.assertEqual([c[0] for c in calls], ["whoami"])
+
+    def test_token_folder_locked_down_before_the_secret_is_written(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "sub", "premiere-token")
+            order = []
+            def acl(folder):
+                order.append(("acl", os.path.exists(path)))
+                return True
+            with patch.object(premiere, "WIN", True), patch.object(premiere, "TOKEN_PATH", path), \
+                 patch.object(premiere, "_harden_windows_acl", acl):
+                t = premiere.token()
+                self.assertEqual(premiere.token(), t)  # second call reads the file, no new ACL work
+            self.assertEqual(order, [("acl", False)])
+            self.assertGreaterEqual(len(t), 32)
+
+    @unittest.skipUnless(os.name == "nt", "Windows only: a held-open file blocks the folder rename")
+    def test_install_swap_survives_a_locked_folder_on_real_windows(self):
+        with tempfile.TemporaryDirectory() as td:
+            dest = os.path.join(td, "ext")
+            os.makedirs(dest)
+            keep = os.path.join(dest, "keep.txt")
+            open(keep, "w").write("old")
+            with patch.object(premiere, "ext_dir", return_value=dest), patch.object(premiere, "token", return_value="t"), \
+                 patch.object(premiere, "_allow_unsigned_panels"), patch.object(premiere, "_retry", lambda f, *a, **k: f()):
+                with open(keep):  # a running Premiere holding a file in the folder
+                    msg = premiere.install(force=True)
+            # Windows refuses the rename (rolled back, old panel intact); Wine on a Unix filesystem allows it.
+            if "could not update" in msg:
+                self.assertEqual(open(keep).read(), "old")
+            else:
+                self.assertEqual(msg, "installed")
+                self.assertTrue(os.path.isfile(os.path.join(dest, ".nimbus-stamp")))
+            self.assertFalse(os.path.exists(dest + ".new"))  # (.old may linger: its file is still held; next install clears it)
+
+    def test_install_swap_rolls_back_when_replace_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            dest = os.path.join(td, "ext")
+            os.makedirs(dest)
+            open(os.path.join(dest, "keep.txt"), "w").write("old")
+            real = os.replace
+            def flaky(a, b):
+                if a.endswith(".new"):
+                    raise PermissionError("locked")
+                return real(a, b)
+            with patch.object(premiere, "WIN", False), patch.object(premiere, "ext_dir", return_value=dest), \
+                 patch.object(premiere, "token", return_value="t"), patch.object(premiere, "_allow_unsigned_panels"), \
+                 patch.object(premiere.os, "replace", flaky), patch.object(premiere, "MAC", True):
+                msg = premiere.install(force=True)
+            self.assertIn("could not update", msg)
+            self.assertTrue(os.path.isfile(os.path.join(dest, "keep.txt")))
+
+    def test_install_happy_path_bundles_host(self):
+        with tempfile.TemporaryDirectory() as td:
+            dest = os.path.join(td, "ext")
+            with patch.object(premiere, "ext_dir", return_value=dest), patch.object(premiere, "token", return_value="t"), \
+                 patch.object(premiere, "_allow_unsigned_panels"), patch.object(premiere, "MAC", True):
+                self.assertEqual(premiere.install(), "installed")
+                self.assertEqual(premiere.install(), "current")
+            self.assertTrue(os.path.isfile(os.path.join(dest, ".nimbus-stamp")))
+            self.assertFalse(os.path.exists(dest + ".old"))
+            self.assertFalse(os.path.exists(dest + ".new"))
+
+
+class Smoke(unittest.TestCase):
+    def test_offline_run_reports_and_exits(self):
+        lines = []
+        code = premiere_smoke.run(offline=True, out=lines.append)
+        if not sys.platform.startswith("win"):
+            self.assertEqual(code, 1)  # the Windows-only checks fail on this OS...
+            self.assertTrue(any(l.startswith("[FAIL] Windows") for l in lines))
+        self.assertFalse(any(l.startswith("[FAIL] Panel sources") or l.startswith("[FAIL] Host scripts") for l in lines))
+        self.assertTrue(all(l.startswith("[SKIP]") for l in lines if "Premiere running" in l or "Panel connection" in l))
+        self.assertTrue(any(l.startswith("[PASS] Panel sources") for l in lines))
+        self.assertTrue(any(l.startswith("[PASS] Host scripts bundle") for l in lines))
+        self.assertTrue(any("offline mode" in l for l in lines))
+        self.assertTrue(lines[-1].startswith("RESULT"))
+
+    def test_a_failing_source_check_fails_the_run(self):
+        ok = [("a", lambda: (premiere_smoke.PASS, "fine"))]
+        bad = [("a", lambda: (premiere_smoke.PASS, "fine")), ("b", lambda: (premiere_smoke.FAIL, "broken"))]
+        lines = []
+        with patch.object(premiere_smoke, "OFFLINE", ok), patch.object(premiere_smoke, "LIVE", []):
+            self.assertEqual(premiere_smoke.run(offline=True, out=lines.append), 0)
+        with patch.object(premiere_smoke, "OFFLINE", bad), patch.object(premiere_smoke, "LIVE", []):
+            self.assertEqual(premiere_smoke.run(offline=True, out=lines.append), 1)
+        self.assertIn("RESULT: 1 check(s) failed", lines[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()

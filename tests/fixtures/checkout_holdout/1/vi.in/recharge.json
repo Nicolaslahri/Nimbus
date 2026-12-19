@@ -1,0 +1,21 @@
+{
+ "site": "vi.in",
+ "step": "recharge",
+ "holdout": true,
+ "page_kind": "recharge",
+ "final_pay_step": false,
+ "fields": [
+  {
+   "selector": "#m",
+   "semantic": "phone"
+  },
+  {
+   "selector": "input[name=pk]",
+   "semantic": "plan.choice"
+  }
+ ],
+ "next_button": {
+  "text": "Proceed",
+  "kind": "advance"
+ }
+}

@@ -56,7 +56,7 @@ def cpu_percent() -> int | None:
     except Exception:  # noqa: BLE001
         pass
     try:
-        v = list(map(int, open("/proc/stat").readline().split()[1:]))
+        v = list(map(int, open("/proc/stat", encoding="utf-8").readline().split()[1:]))
     except (OSError, ValueError):
         return None
     total, idle = float(sum(v)), float(v[3] + v[4])
@@ -76,7 +76,7 @@ def memory() -> tuple[float, float] | None:
     except Exception:  # noqa: BLE001
         pass
     try:
-        mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo").read(), re.M))
+        mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo", encoding="utf-8").read(), re.M))
         tot, av = int(mem["MemTotal"]) * 1024, int(mem["MemAvailable"]) * 1024
         return float(tot - av), float(tot)
     except (OSError, KeyError, ValueError):
@@ -104,7 +104,7 @@ def battery() -> dict | None:
     try:
         for d in sorted(os.listdir(base)):
             if d.startswith("BAT"):
-                rd = lambda k: open(os.path.join(base, d, k)).read().strip()  # noqa: E731
+                rd = lambda k: open(os.path.join(base, d, k), encoding="utf-8").read().strip()  # noqa: E731
                 return {"pct": int(rd("capacity")), "charging": rd("status") in ("Charging", "Full")}
     except (OSError, ValueError):
         pass
@@ -119,7 +119,7 @@ def gpu() -> dict | None:
     try:
         out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total",
                               "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3,
-                             creationflags=0x08000000 if WIN else 0).stdout
+                             creationflags=0x08000000 if WIN else 0, encoding="utf-8").stdout
         name, util, used, total = [x.strip() for x in out.splitlines()[0].split(",")]
         return {"name": name.replace("NVIDIA GeForce ", ""), "util": int(util), "used_mb": int(used), "total_mb": int(total)}
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):

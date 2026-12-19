@@ -1,0 +1,178 @@
+{
+ "sections": [
+  {
+   "id": "general",
+   "label": "General",
+   "icon": "tune",
+   "source": "SettingsWindow/DemoPage.qml"
+  },
+  {
+   "id": "models",
+   "label": "Models and keys",
+   "icon": "key",
+   "source": "SettingsWindow/DemoPage.qml",
+   "badge": "1",
+   "badgeTone": "accent"
+  },
+  {
+   "id": "voice",
+   "label": "Voice",
+   "icon": "volume_up",
+   "source": "SettingsWindow/DemoPage.qml"
+  },
+  {
+   "id": "audio",
+   "label": "Audio",
+   "icon": "mic",
+   "source": "SettingsWindow/DemoPage.qml"
+  },
+  {
+   "id": "hotkeys",
+   "label": "Hotkeys",
+   "icon": "keyboard",
+   "source": "SettingsWindow/DemoPage.qml"
+  },
+  {
+   "id": "integrations",
+   "label": "Integrations",
+   "icon": "extension",
+   "source": "SettingsWindow/DemoPage.qml",
+   "badge": "2",
+   "badgeTone": "accent"
+  },
+  {
+   "id": "learned",
+   "label": "Learned",
+   "icon": "psychology",
+   "source": "SettingsWindow/DemoPage.qml",
+   "badge": "5",
+   "badgeTone": "accent"
+  },
+  {
+   "id": "widgets",
+   "label": "Widgets",
+   "icon": "widgets",
+   "source": ""
+  },
+  {
+   "id": "profiles",
+   "label": "Profiles",
+   "icon": "person",
+   "source": "SettingsWindow/DemoPage.qml"
+  },
+  {
+   "id": "appearance",
+   "label": "Appearance",
+   "icon": "palette",
+   "source": "SettingsWindow/DemoPage.qml"
+  },
+  {
+   "id": "privacy",
+   "label": "Privacy",
+   "icon": "shield",
+   "source": "SettingsWindow/DemoPage.qml"
+  },
+  {
+   "id": "history",
+   "label": "History",
+   "icon": "history",
+   "source": "SettingsWindow/DemoPage.qml"
+  },
+  {
+   "id": "usage",
+   "label": "Usage",
+   "icon": "monitoring",
+   "source": "SettingsWindow/Missing.qml"
+  },
+  {
+   "id": "system",
+   "label": "System",
+   "icon": "memory",
+   "source": "SettingsWindow/DemoPage.qml",
+   "badge": "!",
+   "badgeTone": "warning"
+  }
+ ],
+ "current": "hotkeys",
+ "searchIndex": [
+  {
+   "section": "voice",
+   "key": "speed",
+   "label": "Speaking speed",
+   "keywords": "tts rate talkback faster slower"
+  },
+  {
+   "section": "voice",
+   "key": "name",
+   "label": "Name to use in greetings",
+   "keywords": "nickname"
+  },
+  {
+   "section": "voice",
+   "key": "readaloud",
+   "label": "Read replies aloud",
+   "keywords": "talkback tts speak"
+  },
+  {
+   "section": "models",
+   "key": "apikey",
+   "label": "API key",
+   "keywords": "secret token anthropic openai"
+  },
+  {
+   "section": "models",
+   "key": "fast",
+   "label": "Fast model",
+   "keywords": "haiku quick"
+  },
+  {
+   "section": "audio",
+   "key": "mic",
+   "label": "Microphone",
+   "keywords": "input device"
+  },
+  {
+   "section": "hotkeys",
+   "key": "talk",
+   "label": "Talk to Nimbus",
+   "keywords": "push to talk ptt shortcut"
+  },
+  {
+   "section": "privacy",
+   "key": "clips",
+   "label": "Keep voice clips",
+   "keywords": "recordings retention delete"
+  },
+  {
+   "section": "privacy",
+   "key": "screen",
+   "label": "Allow screen reading",
+   "keywords": "ocr"
+  },
+  {
+   "section": "appearance",
+   "key": "scheme",
+   "label": "Colour scheme",
+   "keywords": "dark light contrast theme"
+  },
+  {
+   "section": "appearance",
+   "key": "motion",
+   "label": "Reduce motion",
+   "keywords": "animations"
+  },
+  {
+   "section": "general",
+   "key": "hindi",
+   "label": "आवाज़ की भाषा (Hindi)",
+   "keywords": "language hinglish भाषा"
+  },
+  {
+   "section": "general",
+   "key": "startup",
+   "label": "Start Nimbus when I sign in",
+   "keywords": "autostart login boot"
+  }
+ ],
+ "appVersion": "1.4.0"
+}

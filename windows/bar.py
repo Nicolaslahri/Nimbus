@@ -1,16 +1,20 @@
 """Nimbus bar for Windows: a frameless Qt Quick window that hosts nimbusd.py and voice/listen.py.
 
 Run it with the venv's pythonw (windows\\install.ps1 sets that up as a Start-up shortcut):
-    pythonw windows\\bar.py [--no-voice]
+    pythonw windows\\bar.py [--no-voice] [--first-run] [--setup] [--settings [SECTION]]
 Ctrl+Space shows or hides the bar, Ctrl+Alt+Space taps to talk; the other keys (stop, repeat, "what is this?", quick
-note) and all of them can be changed on the bar's Hotkeys page (hotkeys.py). The tray icon quits.
+note) and all of them can be changed on the bar's Hotkeys page (hotkeys.py). The tray icon has "Set up Nimbus", "Settings" and Quit.
+--first-run (what install.ps1 passes) opens the setup wizard once; windows\\install.ps1 also leaves first-run.json
+in %LOCALAPPDATA%\\nimbus, which this file reads. --setup always reopens the wizard.
 Written for Windows 10/11 and not yet run on a real Windows machine; the Qt side also runs on Linux for testing.
 """
 from __future__ import annotations
 
+import argparse
 import collections
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -24,11 +28,104 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 WIN = sys.platform == "win32"
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import win_bar_support as support  # noqa: E402  (Qt-free helpers: autostart, single instance, drawing bookkeeping)
 ROOT = HERE.parent
-sys.path.insert(0, str(ROOT))  # profiles.py (pure Python, shared with the daemon)
+sys.path.insert(0, str(ROOT))
 import profiles  # noqa: E402
+import win_dpi  # noqa: E402  (pure DPI/monitor arithmetic shared with desktop.py)
+
+if WIN:
+    # Per-monitor v2 is Qt 6's default; stating it keeps the overlay maths right even if that default moves.
+    os.environ.setdefault("QT_QPA_PLATFORM", "windows:dpiawareness=2")
+    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
 DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
+FIRST_RUN = DATA / "first-run.json"      # written by install.ps1 (and read here); see read_first_run()
+INSTALL_LOG = DATA / "install.log"
+HOTKEYS_FILE = DATA / "hotkeys.json"     # shortcuts the user changed in the wizard: {"toggle": "Ctrl+Space", "talk": ...}
+DEFAULT_HOTKEYS = {"toggle": "Ctrl+Space", "talk": "Ctrl+Alt+Space"}
+# What first-run.json holds and the type each field must have; anything else is dropped, a wrong type is ignored.
+FIRST_RUN_FIELDS = {"fromInstaller": bool, "os": str, "claudeNew": bool, "voice": bool, "elevated": bool,
+                    "logPath": str, "installedAt": str, "consumedAt": str}
+
+
+# ---------------------------------------------------------------- command line and first run
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    """The bar's own flags; anything else (Qt's) is left alone. --settings may name a section."""
+    ap = argparse.ArgumentParser(prog="bar.py", add_help=False)
+    ap.add_argument("--no-voice", action="store_true")
+    ap.add_argument("--first-run", action="store_true")
+    ap.add_argument("--setup", action="store_true")
+    ap.add_argument("--relaunched", action="store_true")   # an update started this bar: wait for the old one to let go
+    ap.add_argument("--settings", nargs="?", const="setup", default=None)
+    ns, rest = ap.parse_known_args(argv)
+    ns.rest = rest
+    ns.voice = not ns.no_voice and not os.environ.get("NIMBUS_NO_VOICE")
+    return ns
+
+
+def read_first_run(path: Path | None = None) -> dict | None:
+    """first-run.json as a dict holding only the known fields with the right types, or None when there is none or it
+    is not a JSON object. `consumed` says the wizard was already opened for it."""
+    try:
+        raw = json.loads((path or FIRST_RUN).read_text(encoding="utf-8-sig"))  # PowerShell's Set-Content may add a BOM
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    out = {k: v for k, v in raw.items() if k in FIRST_RUN_FIELDS and isinstance(v, FIRST_RUN_FIELDS[k])}
+    out.setdefault("os", "windows")
+    out["consumed"] = bool(out.get("consumedAt"))
+    return out
+
+
+def consume_first_run(path: Path | None = None, now: str | None = None) -> None:
+    """Remember that the wizard was opened for this file, so a plain restart does not open it again."""
+    path = path or FIRST_RUN
+    try:
+        d = json.loads(path.read_text(encoding="utf-8-sig"))
+        if isinstance(d, dict) and not d.get("consumedAt"):
+            d["consumedAt"] = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            path.write_text(json.dumps(d, indent=2), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
+def wizard_wanted(args: argparse.Namespace, first_run: dict | None) -> bool:
+    """Open the wizard at start: when asked (--first-run, --setup), or the installer left a file not used yet."""
+    return bool(args.first_run or args.setup or (first_run and not first_run.get("consumed")))
+
+
+_u32 = None
+
+
+def user32():
+    """user32 with the argument and return types of every call this bar makes. Without them ctypes passes a handle as a
+    32-bit int, which is only right while handles happen to be small."""
+    global _u32
+    if _u32 is None:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetAsyncKeyState.argtypes = (ctypes.c_int,)
+        u.GetAsyncKeyState.restype = ctypes.c_short
+        u.RegisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT)
+        u.RegisterHotKey.restype = wintypes.BOOL
+        u.SetWindowDisplayAffinity.argtypes = (wintypes.HWND, wintypes.DWORD)
+        u.SetWindowDisplayAffinity.restype = wintypes.BOOL
+        u.SetForegroundWindow.argtypes = (wintypes.HWND,)
+        u.SetForegroundWindow.restype = wintypes.BOOL
+        u.GetMonitorInfoW.argtypes = (wintypes.HMONITOR, ctypes.c_void_p)
+        u.GetMonitorInfoW.restype = wintypes.BOOL
+        u.EnumDisplayMonitors.argtypes = (wintypes.HDC, ctypes.POINTER(wintypes.RECT), ctypes.c_void_p, wintypes.LPARAM)
+        u.EnumDisplayMonitors.restype = wintypes.BOOL
+        _u32 = u
+    return _u32
+
+
+_user32_module = user32   # register_hotkeys() has a parameter of the same name
 
 
 def find_python() -> str:
@@ -56,15 +153,22 @@ class Child:
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
-        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+        # NIMBUS_BAR_PID: the venv python.exe is a launcher, so the daemon's parent is not the bar; this lets the daemon
+        # tell the bar's window from the user's (list / focus / close / screenshots must skip it).
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
+               "NIMBUS_BAR_PID": str(os.getpid())}
         quick = 0
         DATA.mkdir(parents=True, exist_ok=True)
         self.errlog = DATA / f"{self.name}-errors.log"   # tracebacks and warnings: what a debug report needs
         while not self.stopping:
             t0 = time.time()
+            err = None
             try:
-                if self.errlog.exists() and self.errlog.stat().st_size > 1_000_000:
-                    os.replace(self.errlog, self.errlog.with_suffix(".log.1"))
+                try:
+                    if self.errlog.exists() and self.errlog.stat().st_size > 1_000_000:
+                        os.replace(self.errlog, self.errlog.with_suffix(".log.1"))
+                except OSError:  # Windows refuses to replace a file another process still holds: keep appending
+                    pass
                 err = open(self.errlog, "ab")
                 self.proc = subprocess.Popen(
                     self.argv, cwd=str(ROOT), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -76,6 +180,9 @@ class Child:
                         self.on_line(line)
             except OSError as e:
                 self.on_line(json.dumps({"error": f"{self.name}: {e}"}))
+            finally:
+                if err:  # the child has its own handle; ours would block log rotation on Windows
+                    err.close()
             if self.stopping:
                 return
             if self.on_exit:
@@ -130,13 +237,21 @@ class Bridge(QObject):
     promptHotkey = Signal(str)  # a saved prompt's own hotkey ("prompt_hotkeys" in config.json)
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
+    openWizard = Signal(str)   # the tray item "Set up Nimbus": show the setup wizard (at this step id, "" = where it was)
+    openSettings = Signal(str) # show the Settings window at this section id
     hotkeyAction = Signal(str)  # a hotkey other than open / talk fired: stop, repeat, askscreen, note
     hotkeysChanged = Signal()  # the Hotkeys page saved new keys: register them again
     feedbackChanged = Signal() # the Feedback setting (quiet | normal | detailed): the overlays follow the bar
 
-    def __init__(self, view: QQuickView | None, avatar: str, voice_on: bool) -> None:
+    def __init__(self, view: QQuickView | None, avatar: str, voice_on: bool, args: argparse.Namespace | None = None) -> None:
         super().__init__()
         self.view, self._avatar = view, avatar  # view may be set a little later: the children start before the window
+        self.args = args or parse_args([])
+        self.first_run = read_first_run()
+        self.hotkeys = load_hotkeys()
+        self.hotkey_failures: list[dict] = []   # kept for the whole session, so the wizard can show them whenever it opens
+        self.user32 = None
+        self.draws = support.DrawTracker()
         self._feedback = "normal"
         self.last_run = ""     # id of the run in progress (from nimbusd's events; "" when none), so a crash can name it
         self.settings_path = DATA / "settings.json"
@@ -148,7 +263,7 @@ class Bridge(QObject):
         # When the speech process stops, bar.qml is told (like the Linux bar's onExited), so it can say that it is
         # restarting, or that it keeps stopping, instead of going quiet.
         self.voice_proc = Child("voice", [find_python(), str(ROOT / "voice" / "listen.py")], self._voice_line,
-                                lambda: self._deliver("voice", json.dumps({"ev": "exited"})), retries=3) if voice_on else None
+                                lambda: (self._voice_died(), self._deliver("voice", json.dumps({"ev": "exited"}))), retries=3) if voice_on else None
 
     # lines arrive on reader threads; emitting a Signal from there is queued to the GUI thread by Qt
     def _client_line(self, line: str) -> None:
@@ -166,6 +281,7 @@ class Bridge(QObject):
                 pass
         if '"ev": "hotkeys"' in line:
             self.hotkeysChanged.emit()
+        self.draws.on_line(line)
         self._deliver("client", line)
 
     def _voice_line(self, line: str) -> None:
@@ -205,6 +321,10 @@ class Bridge(QObject):
         except (OSError, AttributeError):
             return ""
 
+    def _voice_died(self) -> None:
+        # Like the Linux bar: the speech side is gone until it restarts, so nothing is listening any more.
+        self.voice.emit(json.dumps({"ready": False, "listening": False, "speaking": False}))
+
     def _client_died(self) -> None:
         if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
             self.relaunch.emit()
@@ -220,7 +340,7 @@ class Bridge(QObject):
                 "reason": "Nimbus's agent stopped unexpectedly and is starting again.",
                 "fix": {"id": "retry", "label": "Try again"}}}))
             self._deliver("client", json.dumps({"ev": "exit", "data": {
-                "run": run, "ok": False, "outcome": "failed", "verified": False, "dry": False,
+                "run": run, "ok": False, "outcome": "failed", "verified": False,
                 "error": "The agent stopped; restarting it", "stop_reason": ""}}))
         self.last_run = ""
 
@@ -228,6 +348,14 @@ class Bridge(QObject):
 
     @Slot(str)
     def send(self, line: str) -> None:
+        # Shortcuts belong to this process (RegisterHotKey is per thread), so the wizard's hotkey commands end here.
+        if '"hotkey_probe"' in line or '"hotkeys_set"' in line:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                msg = {}
+            if msg.get("cmd") in ("hotkey_probe", "hotkeys_set") and self.handle_hotkey_cmd(msg):
+                return
         """Every command from bar.qml goes to nimbusd as it is (run, esc, stop, confirm, card, fix, undo, pause,
         resume, takeover, feedback ...). `feedback` is also remembered here so the overlay windows follow it."""
         if '"feedback"' in line:
@@ -238,6 +366,115 @@ class Bridge(QObject):
             except ValueError:
                 pass
         self.nimbusd.write(line)
+
+    def handle_hotkey_cmd(self, msg: dict) -> bool:
+        """hotkey_probe {combo} -> hotkey_result; hotkeys_set {id|action: toggle|talk, combo} rebinds, then is also
+        passed to the daemon (returns False) so it stores the choice. True = answered here, do not forward."""
+        if self.user32 is None:
+            return False
+        combo = str(msg.get("combo") or "")
+        if msg["cmd"] == "hotkey_probe":
+            if combo in self.hotkeys.values():
+                res = hotkey_result(combo, True)
+            else:
+                ok = probe_combo(self.user32, combo)
+                alt = None
+                if not ok:
+                    alt = next((a for names in ALTERNATIVES.values() for a in names if a != combo and probe_combo(self.user32, a)), None)
+                res = hotkey_result(combo, ok, alternative=alt)
+            self.client.emit(json.dumps({"ev": "hotkey_result", "data": res}))
+            return True
+        name = str(msg.get("action") or msg.get("id") or "")
+        if name in DEFAULT_HOTKEYS:
+            res = _hk_rebind[0](name, combo) if _hk_rebind else rebind_hotkey(self.user32, name, combo, self.hotkeys)
+            self.hotkey_failures = [f for f in self.hotkey_failures if f.get("action") != name]
+            if not res["ok"]:
+                self.hotkey_failures.append({**res, "action": name})
+            self.client.emit(json.dumps({"ev": "hotkey_result", "data": {**res, "action": name}}))
+        return False
+
+    @Slot(result=str)
+    def startMode(self) -> str:
+        """'force' (--setup), 'auto' (--first-run, or first-run.json not used yet: open unless setup is already done),
+        'no'."""
+        if self.args.setup:
+            return "force"
+        return "auto" if wizard_wanted(self.args, self.first_run) else "no"
+
+    @Slot(result=str)
+    def firstRunInfo(self) -> str:
+        return json.dumps(self.first_run or {})
+
+    @Slot()
+    def consumeFirstRun(self) -> None:
+        consume_first_run()
+
+    @Slot(result=str)
+    def logPath(self) -> str:
+        return str((self.first_run or {}).get("logPath") or INSTALL_LOG)
+
+    @Slot()
+    def openLog(self) -> None:
+        """Settings > Setup links here: the installer's log, in the user's own text editor."""
+        from PySide6.QtGui import QDesktopServices
+        p = Path(self.logPath())
+        if p.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
+
+    @Slot(result=str)
+    def hotkeyState(self) -> str:
+        """What is bound and which defaults another program took: the wizard asks again whenever it opens."""
+        return json.dumps({"hotkeys": self.hotkeys, "failed": self.hotkey_failures})
+
+    @Slot(result=str)
+    def extraSections(self) -> str:
+        return json.dumps(settings_sections(ROOT / "shell" / "ui"))
+
+    @Slot()
+    def raiseWindow(self) -> None:
+        bring_to_front(self.view)
+
+    # What the Settings pages (Setup, Discover) read: the latest `onboarding` object, as JSON, with a change signal.
+    onboardingChanged = Signal()
+
+    def _get_ob(self) -> str:
+        return getattr(self, "_ob", "{}")
+
+    onboardingState = Property(str, _get_ob, notify=onboardingChanged)
+
+    @Slot(str)
+    def publishOnboarding(self, text: str) -> None:
+        self._ob = text
+        self.onboardingChanged.emit()
+
+    @Slot(str, str)
+    def sendCommand(self, cmd: str, payload_json: str) -> None:
+        """A page's command to the daemon: the payload (a JSON object) plus the command name, as one line."""
+        try:
+            payload = json.loads(payload_json or "{}")
+        except ValueError:
+            payload = {}
+        if isinstance(payload, dict):
+            self.send(json.dumps({**payload, "cmd": cmd}))
+
+    @Slot(str)
+    def runFixCommand(self, cmd: str) -> None:
+        """The one fix button of a Setup row (see fix_command)."""
+        verb, _, arg = cmd.partition(":")
+        if verb == "open_url" and arg.startswith(("https://", "http://")):
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl(arg))
+        elif verb == "wizard" and arg:
+            self.showWizard(arg)
+        else:
+            msg = fix_command(cmd)
+            if msg:
+                self.send(json.dumps(msg))
+
+    @Slot(str)
+    def showWizard(self, step: str) -> None:
+        """A Settings page's "Fix" / "Run full setup again": reopen the wizard (at a step id, "" = where it was)."""
+        self.openWizard.emit(step)
 
     @Slot(str)
     def setFeedback(self, level: str) -> None:
@@ -251,6 +488,11 @@ class Bridge(QObject):
     def voiceSend(self, line: str) -> None:
         if self.voice_proc:
             self.voice_proc.write(line)
+
+    @Slot(result=str)
+    def themeInfo(self) -> str:
+        """Windows look for the shared Theme: accent colour, text scale, transparency, high contrast (JSON)."""
+        return json.dumps(windows_theme())
 
     @Slot(result=str)
     def loadSettings(self) -> str:
@@ -273,13 +515,19 @@ class Bridge(QObject):
         def step():
             p = QCursor.pos()
             v.setPosition(origin.x() + p.x() - start.x(), origin.y() + p.y() - start.y())
-            if not (ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000):  # left button released
+            if not (user32().GetAsyncKeyState(0x01) & 0x8000):  # left button released
                 timer.stop()
                 timer.deleteLater()
                 place(v, (v.x(), v.y()))  # pulled back if the bar was dropped off every screen
                 save_position(v)
         timer.timeout.connect(step)
         timer.start()
+
+    @Slot(str, bool)
+    def drawingGone(self, did: str, clicked: bool) -> None:
+        """The overlay removed a drawing. A click on the last one tells the daemon, like the Linux bar does."""
+        if self.draws.gone(did, clicked):
+            self.nimbusd.write(json.dumps({"cmd": "draw_cleared"}))
 
     @Slot()
     def resetPosition(self) -> None:
@@ -329,10 +577,49 @@ class Bridge(QObject):
                 c.stop()
 
 
+# ---------------------------------------------------------------- Windows look
+
+def windows_theme() -> dict:
+    """Read the user's Windows 11 look; every key is optional and the QML keeps its default when it is missing."""
+    out: dict = {}
+    if not WIN:
+        return out
+    try:
+        import winreg
+        def reg(path: str, name: str):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+                    return winreg.QueryValueEx(k, name)[0]
+            except OSError:
+                return None
+        acc = reg(r"Software\Microsoft\Windows\DWM", "AccentColor")  # 0xAABBGGRR
+        if isinstance(acc, int):
+            out["accent"] = "#%02x%02x%02x" % (acc & 0xFF, (acc >> 8) & 0xFF, (acc >> 16) & 0xFF)
+        pers = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        trans = reg(pers, "EnableTransparency")
+        if trans is not None:
+            out["reduceTransparency"] = not bool(trans)
+        scale = reg(r"Software\Microsoft\Accessibility", "TextScaleFactor")  # percent
+        if isinstance(scale, int) and 100 <= scale <= 225:
+            out["textScale"] = scale / 100.0
+    except Exception:
+        pass
+    try:
+        import ctypes
+        class HC(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("dwFlags", ctypes.c_uint), ("lpszDefaultScheme", ctypes.c_wchar_p)]
+        hc = HC(ctypes.sizeof(HC), 0, None)
+        if ctypes.windll.user32.SystemParametersInfoW(0x42, hc.cbSize, ctypes.byref(hc), 0):  # SPI_GETHIGHCONTRAST
+            out["highContrast"] = bool(hc.dwFlags & 1)  # HCF_HIGHCONTRASTON
+    except Exception:
+        pass
+    return out
+
+
 # ---------------------------------------------------------------- ResultCard
 
 QML_SHARED = ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-              "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml", "DiagnoseCard.qml",
+              "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "DiagnoseCard.qml",
               "ReviewPill.qml", "ReviewBadge.qml", "MicCard.qml", "OfflineBadge.qml", "ApiPage.qml", "UsageCard.qml",
               "StickyBoard.qml", "ShotAnnotator.qml", "WidgetView.qml", "WidgetNode.qml", "WidgetCard.qml",
               "WidgetGallery.qml", "ProfileChip.qml", "QuickPalette.qml", "PaletteModel.qml", "AppearancePage.qml")
@@ -350,16 +637,136 @@ def shared_components() -> list[Path]:
             continue
         out.append(f)
     return out
+# The Settings window on Windows hosts the two onboarding pages (Setup, Discover). Those pages are plain data-in
+# components (ob / items in, signals out) and SettingsWindow gives a page no data, so each is wrapped in a small
+# generated component that reads the daemon state through `bridge` and sends the page's signals back through it.
+# The wrappers are written next to the pages by build_qml(); a page whose file is missing is left out.
+SETTINGS_EXTRA = [("setup", "Setup", "task_alt", "SetupPage.qml", "WinSetupPage.qml"),
+                  ("discover", "Discover", "explore", "DiscoverPage.qml", "WinDiscoverPage.qml")]
+
+WRAPPERS = {
+    "WinSetupPage.qml": """import QtQuick
+import "OnboardingWizard"
+
+// Generated by windows/bar.py: Settings > Setup with the daemon's state wired in, and a link to the install log.
+Item {
+    id: root
+    property string sectionId: ""
+    property string query: ""
+    property bool embedded: false
+    function focusSetting(key) { page.focusSetting(key) }
+    readonly property var st: { try { return JSON.parse(bridge.onboardingState) } catch (e) { return ({}) } }
+    implicitWidth: 640
+    implicitHeight: page.implicitHeight + logLink.height + Look.stack
+    SetupPage {
+        id: page
+        width: parent.width
+        sectionId: root.sectionId
+        query: root.query
+        embedded: root.embedded
+        ob: root.st.ob || ({})
+        osName: "windows"
+        providerName: root.st.provider || ""
+        localOnly: root.st.localOnly === true
+        onSetupFix: id => bridge.sendCommand("setup_fix", JSON.stringify({ id: id }))
+        onOpenWizard: (step, mode) => bridge.showWizard(mode === "full" ? "all" : step)
+        onRunFullSetup: bridge.showWizard("all")
+        onCommand: cmd => bridge.runFixCommand(cmd)
+    }
+    // The installer's log, for when setup failed or something looks half done. Opens in the user's text editor.
+    Text {
+        id: logLink
+        anchors.top: page.bottom
+        anchors.topMargin: Look.stack
+        anchors.left: parent.left
+        anchors.leftMargin: 2
+        text: qsTr("Open the install log")
+        font.family: Look.sans; font.pixelSize: Look.sizeDetail; color: Look.cyan
+        font.underline: logArea.containsMouse
+        Accessible.role: Accessible.Link
+        Accessible.name: text
+        Accessible.onPressAction: bridge.openLog()
+        MouseArea { id: logArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bridge.openLog() }
+    }
+}
+""",
+    "WinDiscoverPage.qml": """import QtQuick
+
+// Generated by windows/bar.py: Settings > Discover with the daemon's `tips` list wired in.
+DiscoverPage {
+    id: page
+    readonly property var st: { try { return JSON.parse(bridge.onboardingState) } catch (e) { return ({}) } }
+    items: st.tips && st.tips.items ? st.tips.items : []
+    loading: st.tips === undefined || st.tips === null
+    Component.onCompleted: bridge.sendCommand("tips_list", "{}")
+    onReload: bridge.sendCommand("tips_list", "{}")
+    onSetOff: (id, off) => bridge.sendCommand("tips_off", JSON.stringify({ id: id, off: off }))
+    onTryIt: item => {
+        const a = item.action || ({})
+        if (a.cmd) bridge.sendCommand(a.cmd, JSON.stringify(a.payload || ({})))
+        bridge.sendCommand("tips_dismiss", JSON.stringify({ id: item.id, accepted: true }))
+    }
+}
+""",
+}
+
+
+def settings_sections(ui_dir: Path) -> list[dict]:
+    return [{"id": i, "label": label, "icon": icon, "source": wrapper}
+            for i, label, icon, page, wrapper in SETTINGS_EXTRA if (ui_dir / page).is_file()]
+
+
+def fix_command(cmd: str) -> dict | None:
+    """What a Setup row's fix button (Copy.qml fixCommand: "verb" or "verb:argument") means as a daemon command.
+    None = nothing to send (a link is opened by the caller, or the verb is the wizard's own)."""
+    verb, _, arg = str(cmd).partition(":")
+    if verb in ("setup_fix", "perm_open_settings", "rescan") and arg:
+        return {"cmd": verb, **({"ids": [arg]} if verb == "rescan" else {"id": arg})}
+    if verb == "tts_set":
+        return {"cmd": "tts_set", "mode": arg or "off"}
+    if verb in ("signin", "local_scan", "pair_rotate"):
+        return {"cmd": verb}
+    if verb == "restart_daemon":
+        return {"cmd": "quit"}      # the bar restarts the daemon when it exits
+    return None
+
+
+def _write_if_changed(dst: Path, data: bytes) -> None:
+    """Write dst only when its bytes differ (see _copy_if_changed)."""
+    try:
+        if dst.stat().st_size == len(data) and dst.read_bytes() == data:
+            return
+    except OSError:
+        pass
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(data)
+
+
+def _copy_if_changed(src: Path, dst: Path) -> None:
+    """Write dst only when its bytes differ. Qt keeps a compiled copy of every QML file and trusts it while the file's
+    modified time is unchanged; rewriting identical files on each start made it compile all of them again each time."""
+    data = src.read_bytes()
+    try:
+        if dst.stat().st_size == len(data) and dst.read_bytes() == data:
+            return
+    except OSError:
+        pass
+    dst.write_bytes(data)
 
 
 def build_qml(dest: Path) -> Path:
-    """Place the Windows host and shared Qt Quick controls in one component directory."""
+    """Place the Windows host and the shared Qt Quick files in one component directory."""
     dest.mkdir(parents=True, exist_ok=True)
+    import shutil
     # The arc animations (shell/arc) are imported as "arc" by the shared files and as "../shell/arc" by bar.qml.
     # Copy the folder beside the others so both resolve, and point bar.qml at the copy.
     import shutil
-    shutil.copytree(ROOT / "shell" / "arc", dest / "arc", dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("__pycache__"))
+    arc_src = ROOT / "shell" / "arc"
+    for src in sorted(arc_src.rglob("*")):
+        if src.is_file() and "__pycache__" not in src.parts:
+            out = dest / "arc" / src.relative_to(arc_src)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            _copy_if_changed(src, out)
     bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"').encode("utf-8")
     shared = {f.name: f for f in shared_components()}
     for n in QML_SHARED:  # a name in the fixed list that shared_components() would skip is still copied
@@ -374,6 +781,22 @@ def build_qml(dest: Path) -> Path:
         except OSError:
             pass
         dst.write_bytes(data)
+    # the shared UI surfaces and tokens (Theme, Type, BarShell, OnboardingWizard/**, SettingsWindow/** ...) live in ./ui.
+    # Copied file by file and only when the bytes differ, so Qt's compiled-QML cache stays valid between starts.
+    ui, ui_src = dest / "ui", ROOT / "shell" / "ui"
+    keep = set()
+    for src in sorted(ui_src.rglob("*")):
+        if src.is_file() and "__pycache__" not in src.parts:
+            rel = src.relative_to(ui_src)
+            keep.add(rel)
+            (ui / rel).parent.mkdir(parents=True, exist_ok=True)
+            _copy_if_changed(src, ui / rel)
+    for name, text in WRAPPERS.items():
+        keep.add(Path(name))
+        _write_if_changed(ui / name, text.encode("utf-8"))
+    for old in sorted(ui.rglob("*"), reverse=True) if ui.exists() else []:   # files that left shell/ui must not linger
+        if old.is_file() and old.relative_to(ui) not in keep:
+            old.unlink(missing_ok=True)
     return dest / "bar.qml"
 
 
@@ -383,6 +806,7 @@ def build_qml(dest: Path) -> Path:
 _PROFILE_HOTKEY = {"toggle_bar": "toggle", "push_to_talk": "talk", "stop": "stop"}
 _profile_off: list = []          # profile hotkey names the current mode frees
 _reapply_hotkeys: list = []      # [function] set once the Windows hotkeys are registered
+_hk_rebind: list = []            # [function(name, combo) -> hotkey_result]: the wizard moves a shortcut through the Hotkeys store
 
 
 class HotkeyFilter(QAbstractNativeEventFilter):
@@ -425,13 +849,145 @@ def register_prompt_hotkeys(actions: dict, make) -> list[str]:
     return failed
 
 
-def exclude_from_capture(view: QQuickView) -> None:
-    """Keep the bar out of screenshots (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+): the model must not see its own bar."""
-    import ctypes
+MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
+_MODS = {"ctrl": MOD_CONTROL, "control": MOD_CONTROL, "alt": MOD_ALT, "shift": MOD_SHIFT, "win": MOD_WIN, "super": MOD_WIN}
+_KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "backspace": 0x08, "esc": 0x1B, "escape": 0x1B,
+         "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "insert": 0x2D, "delete": 0x2E, "home": 0x24, "end": 0x23,
+         "pageup": 0x21, "pagedown": 0x22}
+# Offered when a default is taken ("Ctrl+Space is used by another program. Pick another."): the first free one wins.
+ALTERNATIVES = {"toggle": ["Ctrl+Shift+Space", "Ctrl+Alt+B", "Ctrl+Alt+N"], "talk": ["Ctrl+Shift+Alt+Space", "Ctrl+Alt+T", "Ctrl+Alt+M"]}
+
+
+def parse_combo(combo: str) -> tuple[int, int] | None:
+    """'Ctrl+Alt+Space' -> (modifiers, virtual-key); None when it is not a shortcut RegisterHotKey can take (it needs a
+    modifier and exactly one key)."""
+    mods, key = 0, None
+    for part in (p.strip() for p in str(combo).split("+")):
+        low = part.lower()
+        if low in _MODS:
+            mods |= _MODS[low]
+        elif key is None and low in _KEYS:
+            key = _KEYS[low]
+        elif key is None and len(part) == 1 and part.isalnum():
+            key = ord(part.upper())
+        elif key is None and low.startswith("f") and low[1:].isdigit() and 1 <= int(low[1:]) <= 24:
+            key = 0x70 + int(low[1:]) - 1
+        else:
+            return None
+    return (mods, key) if mods and key else None
+
+
+def load_hotkeys(path: Path | None = None) -> dict:
+    """The two shortcuts: the defaults, with whatever the user chose in the wizard on top."""
+    out = dict(DEFAULT_HOTKEYS)
     try:
-        ctypes.windll.user32.SetWindowDisplayAffinity(int(view.winId()), 0x11)
+        d = json.loads((path or HOTKEYS_FILE).read_text(encoding="utf-8"))
+        for k in out:
+            if isinstance(d.get(k), str) and parse_combo(d[k]):
+                out[k] = d[k]
+    except (OSError, ValueError, AttributeError):
+        pass
+    return out
+
+
+def save_hotkeys(hk: dict, path: Path | None = None) -> None:
+    try:
+        p = path or HOTKEYS_FILE
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(hk), encoding="utf-8")
     except OSError:
         pass
+
+
+def probe_combo(user32, combo: str, ids=(0x5F01,)) -> bool:
+    """True when no other program holds `combo`: register it and let go at once."""
+    parsed = parse_combo(combo)
+    if not parsed:
+        return False
+    hid = ids[0]
+    if user32.RegisterHotKey(None, hid, parsed[0] | MOD_NOREPEAT, parsed[1]):
+        user32.UnregisterHotKey(None, hid)
+        return True
+    return False
+
+
+def hotkey_result(combo: str, ok: bool, conflict_with: str | None = None, alternative: str | None = None) -> dict:
+    """The `hotkey_result` event the wizard's shortcut step reads (plan section 9, hotkey)."""
+    out: dict = {"combo": combo, "ok": ok}
+    if not ok:
+        out["conflict_with"] = conflict_with or "another program"
+        if alternative:
+            out["alternative"] = alternative
+    return out
+
+
+def register_hotkeys(hotkeys: dict | None = None, user32=None) -> list[dict]:
+    """Register the toggle (id 1) and talk (id 2) shortcuts. Returns one `hotkey_result` per shortcut that another
+    program already owns (each with a free alternative when one is found); an empty list means both are bound."""
+    if user32 is None:
+        user32 = _user32_module()
+    hk = hotkeys or load_hotkeys()
+    failed = []
+    for hid, name in ((1, "toggle"), (2, "talk")):
+        combo = hk.get(name) or DEFAULT_HOTKEYS[name]
+        parsed = parse_combo(combo)
+        if parsed and user32.RegisterHotKey(None, hid, parsed[0] | MOD_NOREPEAT, parsed[1]):
+            continue
+        alt = next((a for a in ALTERNATIVES[name] if a != combo and probe_combo(user32, a)), None)
+        res = hotkey_result(combo, False, alternative=alt)
+        res["action"] = name
+        failed.append(res)
+    return failed
+
+
+ACTIONS_HOTKEY = "Ctrl+Alt+M"   # actions on the selection; fixed (not one of the shortcuts the wizard rebinds)
+
+
+def register_actions_hotkey(user32=None) -> dict | None:
+    """Register Ctrl+Alt+M (id 3). None when it is bound, else the hotkey_result for the wizard's hotkey list."""
+    if user32 is None:
+        user32 = _user32_module()
+    if user32.RegisterHotKey(None, 3, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x4D):
+        return None
+    res = hotkey_result(ACTIONS_HOTKEY, False)
+    res["action"] = "actions"
+    return res
+
+
+def rebind_hotkey(user32, name: str, combo: str, current: dict) -> dict:
+    """Move one shortcut to `combo`. The old one is kept when the new one is taken. Returns the hotkey_result."""
+    hid = 1 if name == "toggle" else 2
+    parsed = parse_combo(combo)
+    if not parsed or name not in DEFAULT_HOTKEYS:
+        return hotkey_result(combo, False, "not a valid shortcut")
+    if combo == current.get(name):
+        return hotkey_result(combo, True)
+    user32.UnregisterHotKey(None, hid)
+    if user32.RegisterHotKey(None, hid, parsed[0] | MOD_NOREPEAT, parsed[1]):
+        current[name] = combo
+        save_hotkeys(current)
+        return hotkey_result(combo, True)
+    old = parse_combo(current.get(name) or DEFAULT_HOTKEYS[name])
+    if old:
+        user32.RegisterHotKey(None, hid, old[0] | MOD_NOREPEAT, old[1])
+    alt = next((a for a in ALTERNATIVES[name] if a != combo and probe_combo(user32, a)), None)
+    return hotkey_result(combo, False, alternative=alt)
+
+
+def exclude_from_capture(view: QQuickView) -> bool:
+    """Keep the bar out of screenshots (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+): the model must not see its own bar.
+    Before 2004 that flag is refused, so fall back to WDA_MONITOR (the bar shows as a black box in a capture rather
+    than as a second copy of itself). Says on stderr when neither worked; returns whether one did."""
+    hwnd = int(view.winId())
+    u = user32()
+    for flag in (0x11, 0x01):  # WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR
+        try:
+            if u.SetWindowDisplayAffinity(hwnd, flag):
+                return True
+        except OSError:
+            break
+    print("nimbus bar: could not hide the bar from screenshots", file=sys.stderr)
+    return False
 
 
 # ---------------------------------------------------------------- overlay: the pointer and drawings
@@ -450,11 +1006,11 @@ def _monitor_rects() -> dict:
     def cb(hmon, _hdc, _rc, _lp):
         mi = MONITORINFOEXW()
         mi.cbSize = ctypes.sizeof(MONITORINFOEXW)
-        if ctypes.windll.user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+        if user32().GetMonitorInfoW(hmon, ctypes.byref(mi)):
             r = mi.rcMonitor
             out[mi.szDevice] = (r.left, r.top, r.right, r.bottom)
         return 1
-    ctypes.windll.user32.EnumDisplayMonitors(None, None, proc(cb), 0)
+    user32().EnumDisplayMonitors(None, None, proc(cb), 0)
     return out
 
 
@@ -466,7 +1022,7 @@ class OverlayScreen(QObject):
         super().__init__()
         self.screen = screen
         self.rect = rect  # physical (l, t, r, b)
-        self._dpr = screen.devicePixelRatio() or 1.0
+        self._dpr = win_dpi.screen_dpr(rect, self._geo(), screen.devicePixelRatio() or 1.0)
         self.view = QQuickView()
         self.view.setFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
                            | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
@@ -475,38 +1031,108 @@ class OverlayScreen(QObject):
         self.view.setScreen(screen)
         self.view.setGeometry(screen.geometry())
         self._shown_once = False
+        self._hit_cls = None
+        self._hits: list = []  # pooled HitWindows (windows/overlay_hits.py): clicking a drawing dismisses it
 
-    dpr = Property(float, lambda self: self._dpr, constant=True)
+    def _geo(self) -> tuple:
+        g = self.screen.geometry()
+        return g.x(), g.y(), g.width(), g.height()
+
+    def refresh(self, rect) -> None:
+        """The monitor changed (resolution, scaling, moved): take its new physical rect and scale."""
+        self.rect = rect
+        self._dpr = win_dpi.screen_dpr(rect, self._geo(), self.screen.devicePixelRatio() or 1.0)
+        self.dprChanged.emit()
+
+    dprChanged = Signal()
+    dpr = Property(float, lambda self: self._dpr, notify=dprChanged)
 
     @Slot(float, float, result="QVariantMap")
     def local(self, x: float, y: float) -> dict:
-        l, t, r, b = self.rect
-        return {"x": (x - l) / self._dpr, "y": (y - t) / self._dpr, "on": l <= x < r and t <= y < b}
+        return win_dpi.to_local(x, y, self.rect, self._dpr)
+
+    dismissed = Signal(str)  # the user clicked drawing <id> away
+
+    @Slot("QVariantList")
+    def setHits(self, rects) -> None:
+        """QML says where each drawing can be clicked (window coordinates); lay one small hit window over each."""
+        from overlay_hits import make_hit_window_class, plan_hits
+        if self._hit_cls is None:
+            self._hit_cls = make_hit_window_class()
+        g = self.screen.geometry()
+        plan = plan_hits(rects, g.width(), g.height())
+        while len(self._hits) < len(plan):
+            self._hits.append(self._hit_cls(self.dismissed.emit))
+        for i, w in enumerate(self._hits):
+            if i >= len(plan):
+                w.did = ""
+                w.hide()
+                continue
+            did, x, y, ww, hh = plan[i]
+            w.did = did
+            w.setScreen(self.screen)
+            w.setGeometry(g.x() + x, g.y() + y, ww, hh)
+            if not w.isVisible():
+                w.show()
+                if WIN and not getattr(w, "_excluded", False):
+                    exclude_from_capture(w)
+                    w._excluded = True
+            else:
+                w.update()
 
     @Slot(bool)
     def setActive(self, on: bool) -> None:
+        if not on:
+            self.setHits([])
         if on:
-            self.view.setGeometry(self.screen.geometry())
+            try:
+                if WIN:  # scaling can change while Nimbus runs: re-read this monitor before drawing on it
+                    r = win_dpi.match_screen_rect(self.screen.name(), self._geo(),
+                                                  self.screen.devicePixelRatio() or 1.0, _monitor_rects())
+                    if r != self.rect:
+                        self.refresh(r)
+                self.view.setGeometry(self.screen.geometry())
+            except RuntimeError:  # the QScreen was unplugged; Overlay.build() replaces this one shortly
+                return
             self.view.show()
             if not self._shown_once and WIN:
                 exclude_from_capture(self.view)  # the model must not mistake the pointer for part of the page
             self._shown_once = True
         else:
             self.view.hide()
+            self.setHits([])
 
 
 class Overlay:
     def __init__(self, app, bridge) -> None:
-        rects = _monitor_rects() if WIN else {}
+        self.app, self.bridge = app, bridge
+        self.screens: list[OverlayScreen] = []
+        self.build()
+        # Docking, unplugging or a resolution change adds or removes screens: one overlay window per current monitor.
+        app.screenAdded.connect(lambda *_: QTimer.singleShot(500, self.build))
+        app.screenRemoved.connect(lambda *_: QTimer.singleShot(500, self.build))
+
+    def build(self) -> None:
+        for o in self.screens:
+            o.view.hide()
+            o.view.deleteLater()
+            o.deleteLater()
         self.screens = []
+        for d in getattr(self, "draw_screens", []):
+            try:
+                d.view.hide()
+                d.view.deleteLater()
+                d.deleteLater()
+            except Exception:  # noqa: BLE001
+                pass
         self.draw_screens = []
-        for sc in app.screens():
+        rects = _monitor_rects() if WIN else {}
+        for sc in self.app.screens():
             g, dpr = sc.geometry(), sc.devicePixelRatio() or 1.0
-            rect = rects.get(sc.name()) or (round(g.x() * dpr), round(g.y() * dpr),
-                                            round((g.x() + g.width()) * dpr), round((g.y() + g.height()) * dpr))
+            rect = win_dpi.match_screen_rect(sc.name(), (g.x(), g.y(), g.width(), g.height()), dpr, rects)
             o = OverlayScreen(sc, rect)
             ctx = o.view.rootContext()
-            ctx.setContextProperty("bridge", bridge)
+            ctx.setContextProperty("bridge", self.bridge)
             ctx.setContextProperty("ov", o)
             o.view.setSource(QUrl.fromLocalFile(str(HERE / "overlay.qml")))
             for e in o.view.errors():
@@ -515,8 +1141,8 @@ class Overlay:
             # ---- drawing v2 (windows/draw_hits.py, windows/draw_overlay.qml): one masked window per monitor ----
             try:
                 from draw_hits import DrawScreen
-                self.draw_screens.append(DrawScreen(sc, rect, sc.name(), HERE / "draw_overlay.qml", bridge,
-                                                    lambda obj: bridge.send(json.dumps(obj))))
+                self.draw_screens.append(DrawScreen(sc, rect, sc.name(), HERE / "draw_overlay.qml", self.bridge,
+                                                    lambda obj: self.bridge.send(json.dumps(obj))))
             except Exception as e:  # noqa: BLE001  (drawings still work through the v1 overlay if this fails)
                 print("draw overlay:", e, file=sys.stderr)
 
@@ -541,7 +1167,7 @@ def place(view: QQuickView, pos) -> None:
 
 def load_position():
     try:
-        d = json.loads(POSITION.read_text())
+        d = json.loads(POSITION.read_text("utf-8"))
         return d["x"], d["y"]
     except (OSError, ValueError, KeyError):
         return None
@@ -550,7 +1176,7 @@ def load_position():
 def save_position(view: QQuickView) -> None:
     try:
         POSITION.parent.mkdir(parents=True, exist_ok=True)
-        POSITION.write_text(json.dumps({"x": view.x(), "y": view.y()}))
+        POSITION.write_text(json.dumps({"x": view.x(), "y": view.y()}), "utf-8")
     except OSError:
         pass
 
@@ -561,18 +1187,32 @@ def bring_to_front(view: QQuickView) -> None:
     view.requestActivate()
     if WIN:
         import ctypes
-        ctypes.windll.user32.SetForegroundWindow(int(view.winId()))
+        user32().SetForegroundWindow(int(view.winId()))
 
 
 def main() -> int:
     if WIN:  # one bar at a time
         import ctypes
-        ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\NimbusBar")
-        if ctypes.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateMutexW.restype = ctypes.c_void_p
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+        # a bar started by an update's relaunch waits for the old one to let go of the mutex
+        wait = 15.0 if "--relaunched" in sys.argv else 0.0
+        if not support.acquire_single_instance(lambda: k.CreateMutexW(None, False, "Local\\NimbusBar"),
+                                               ctypes.get_last_error, wait, close=k.CloseHandle):
             return 0
-    voice_on = "--no-voice" not in sys.argv and not os.environ.get("NIMBUS_NO_VOICE")
+    args = parse_args(sys.argv[1:])
+    voice_on = args.voice
 
-    app = QApplication(sys.argv)
+    # Where Qt keeps its compiled QML: in our own data folder, so it works when the app folder cannot be written to.
+    cache = DATA / "qmlcache"
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("QML_DISK_CACHE_PATH", str(cache))
+    except OSError:
+        pass
+
+    app = QApplication([sys.argv[0], *args.rest])
     app.setApplicationName("Nimbus")
     app.setQuitOnLastWindowClosed(False)
 
@@ -583,7 +1223,7 @@ def main() -> int:
     # The daemon and the voice process take seconds to come up (Python imports, the speech model), so they start
     # first and boot while Qt builds the window and compiles the QML.
     avatar = ROOT / "shell" / "assets" / "avatar.png"
-    bridge = Bridge(None, QUrl.fromLocalFile(str(avatar)).toString(), voice_on)
+    bridge = Bridge(None, QUrl.fromLocalFile(str(avatar)).toString(), voice_on, args)
 
     view = QQuickView()
     view.setFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -594,7 +1234,9 @@ def main() -> int:
     def relaunch() -> None:
         bridge.shutdown()
         flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]], cwd=str(ROOT),
+        # an update restarts the bar quietly: the wizard flags are for the first start only
+        again = [a for a in sys.argv[1:] if a not in ("--first-run", "--setup", "--relaunched")]
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *again, "--relaunched"], cwd=str(ROOT),
                          creationflags=flags, close_fds=True)
         app.quit()
     bridge.relaunch.connect(relaunch)
@@ -619,6 +1261,13 @@ def main() -> int:
     bridge.client.connect(widget_windows.on_line)
     QTimer.singleShot(3000, widget_windows.request_list)
     app.aboutToQuit.connect(widget_windows.close)
+    keep: dict = {}  # holds the overlay for the app's lifetime
+
+    def make_overlay() -> None:
+        keep["overlay"] = Overlay(app, bridge)
+    # One Qt Quick window per monitor, each compiling and running overlay.qml: built after the bar is on screen, so
+    # it does not delay the first paint (a pointer or drawing is never wanted in the first moments).
+    QTimer.singleShot(500, make_overlay)
     view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
     view.show()
     if WIN:
@@ -651,11 +1300,15 @@ def main() -> int:
             bridge.shown.emit()
         return fire
 
+    def actions_menu() -> None:
+        bridge.send(json.dumps({"cmd": "actions_menu"}) + "\n")
+
     filt = None
     if WIN:
         sys.path.insert(0, str(ROOT))
         import hotkeys
         backend = hotkeys.WindowsBackend()
+        bridge.user32 = user32()   # the setup wizard probes shortcuts with it (hotkey_probe)
 
         def fire(action: str) -> None:
             if action == "toggle":
@@ -668,6 +1321,8 @@ def main() -> int:
                 bridge.dictatePressed.emit()
             elif action == "dictate_talk":
                 pass  # push to dictate is a Linux key (a held key needs the bar's own hook on Windows)
+            elif action == "actions":
+                actions_menu()  # no bring_to_front: the daemon copies the selection from the app that still has focus
             elif action == "stop":
                 bridge.hotkeyAction.emit(action)  # does not need the bar in front
             else:
@@ -675,6 +1330,18 @@ def main() -> int:
                 bridge.hotkeyAction.emit(action)
 
         applied: list = []
+        last_failed: list = []
+
+        def rebind(name: str, combo: str) -> dict:
+            """The wizard's hotkeys_set: one shortcut moves, through the same Hotkeys-page store and backend."""
+            st = hotkeys.set_binding(name, combo, backend)
+            if st.get("error"):
+                return hotkey_result(combo, False, st["error"])
+            applied.clear()
+            register()
+            if name in last_failed:
+                return hotkey_result(combo, False, alternative=next((x for x in ALTERNATIVES.get(name, []) if x != combo and probe_combo(bridge.user32, x)), None))
+            return hotkey_result(combo, True)
 
         def register() -> None:
             freed = {_PROFILE_HOTKEY[n] for n in _profile_off if n in _PROFILE_HOTKEY}
@@ -684,12 +1351,17 @@ def main() -> int:
             applied[:] = [keys]
             r = backend.apply(keys)
             if r.get("failed"):
-                taken = ", ".join(keys[a] for a in r["failed"])
-                QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
-                    {"ev": "status", "data": "Hotkey taken by another program: " + taken + " (change it on the Hotkeys page)"})))
+                # A shortcut another program owns is also a state the setup wizard shows (and can fix).
+                for a in r["failed"]:
+                    res = hotkey_result(keys[a], False, alternative=next((x for x in ALTERNATIVES.get(a, []) if x != keys[a] and probe_combo(bridge.user32, x)), None))
+                    res["action"] = a
+                    bridge.hotkey_failures = [f for f in bridge.hotkey_failures if f.get("action") != a] + [res]
+                    QTimer.singleShot(1500, lambda r_=res: bridge.client.emit(json.dumps({"ev": "hotkey_result", "data": r_})))
+            last_failed[:] = list(r.get("failed") or [])
 
         register()
         _reapply_hotkeys[:] = [register]
+        _hk_rebind[:] = [rebind]
         prompt_actions: dict = {}
         register_prompt_hotkeys(prompt_actions, prompt_key)  # config.json "prompt_hotkeys": one global key per saved prompt
         filt = HotkeyFilter(lambda: {**{hid: (lambda a=a: fire(a)) for hid, a in backend.ids.items()}, **prompt_actions})
@@ -746,13 +1418,45 @@ def main() -> int:
         ptt_bind(ptt.load())
         app.aboutToQuit.connect(lambda: ptt_hook and ptt_hook.stop())
 
-    tray = QSystemTrayIcon(QIcon(str(avatar)), app)
+    ico = HERE / "nimbus.ico"
+    tray = QSystemTrayIcon(QIcon(str(ico if ico.exists() else avatar)), app)
     menu = QMenu()
     act_show = QAction("Open / fold the bar", menu)
     act_show.triggered.connect(hotkey_toggle)
+    act_setup = QAction("Set up Nimbus", menu)
+    act_setup.triggered.connect(lambda: (bring_to_front(view), bridge.openWizard.emit("")))
+    act_talk = QAction("Talk (Ctrl+Alt+Space)", menu)
+    act_talk.triggered.connect(talk)
+    act_settings = QAction("Settings", menu)
+
+    def open_settings() -> None:
+        bring_to_front(view)
+        bridge.openSettings.emit("")
+        bridge.shown.emit()
+    act_settings.triggered.connect(open_settings)
+    act_actions = QAction("Actions on the selection (Ctrl+Alt+A)", menu)
+    act_actions.triggered.connect(actions_menu)
+    act_debug = QAction("Save a debug report", menu)
+    act_debug.triggered.connect(lambda: (bring_to_front(view), bridge.send(json.dumps({"cmd": "debug"}))))
+    act_auto = QAction("Start with Windows", menu)
+    act_auto.setCheckable(True)
+
+    run_ps = support.run_powershell
+
+    def toggle_autostart(on: bool) -> None:
+        now = support.set_autostart(on, Path(__file__).resolve(),
+                                    [a for a in sys.argv[1:] if a not in ("--first-run", "--setup", "--relaunched")], find_python(), run_ps)
+        act_auto.setChecked(now)
+        if now != on:
+            bridge.client.emit(json.dumps({"ev": "status", "data": "Could not change Start with Windows"}))
+    act_auto.triggered.connect(toggle_autostart)
     act_quit = QAction("Quit Nimbus", menu)
     act_quit.triggered.connect(app.quit)
-    menu.addAction(act_show)
+    for a_ in (act_show, act_actions, act_talk, act_setup, act_settings, act_debug):
+        menu.addAction(a_)
+    if WIN:
+        menu.aboutToShow.connect(lambda: act_auto.setChecked(support.autostart_enabled()))
+        menu.addAction(act_auto)
     menu.addSeparator()
     # Accessibility, also by keyboard in the bar: Ctrl+= / Ctrl+- text size, Ctrl+Shift+H contrast, Ctrl+Shift+R read aloud
     for label, msg in (("Larger text", {"op": "text_step", "dir": 1}), ("Smaller text", {"op": "text_step", "dir": -1}),
@@ -768,6 +1472,8 @@ def main() -> int:
     tray.activated.connect(lambda r: hotkey_toggle() if r == QSystemTrayIcon.Trigger else None)
     tray.setToolTip("Nimbus")
     tray.show()
+    if args.settings is not None:
+        QTimer.singleShot(800, lambda: bridge.openSettings.emit(args.settings))
 
     app.aboutToQuit.connect(bridge.shutdown)
     return app.exec()

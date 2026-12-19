@@ -33,6 +33,7 @@ ACTIONS = [
     ("region", "Circle and ask", "Drag a rectangle on the screen, then ask about it", "Super+Alt+V", "Ctrl+Alt+V"),
     ("dictate", "Dictation on or off", "Type what you say into the focused field", "Super+Alt+D", "Ctrl+Alt+D"),
     ("dictate_talk", "Push to dictate", "Hold, speak, release: the words are typed into the focused field", "Super+Alt+S", ""),
+    ("actions", "Actions on the selection", "Rewrite, translate, summarise or search the text you selected", "Super+Alt+M", "Ctrl+Alt+M"),
 ]
 ACTION_IDS = [a[0] for a in ACTIONS]
 SCREEN_QUESTION = "What is this? Look at my screen and tell me what I am looking at."
@@ -270,7 +271,7 @@ BLOCK_END = "# <<< nimbus hotkeys"
 LUA_START = BLOCK_START.replace("#", "--", 1)
 LUA_END = BLOCK_END.replace("#", "--", 1)
 SHORTCUTS = {"toggle": "toggle", "talk": "talk", "stop": "stop", "repeat": "repeat", "askscreen": "askscreen",
-             "note": "note", "region": "region", "dictate": "dictate", "dictate_talk": "dictate-talk"}
+             "note": "note", "region": "region", "dictate": "dictate", "dictate_talk": "dictate-talk", "actions": "actions"}
 
 
 def hypr_config_candidates(home: str | None = None) -> list[str]:

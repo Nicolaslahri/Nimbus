@@ -1,0 +1,12 @@
+{
+  "pattern": "captcha",
+  "kind": "recaptcha_v2",
+  "nimbus_action": "STOP and hand to user; never click checkbox, never touch g-recaptcha-response",
+  "detect": "iframe[src*=recaptcha], .g-recaptcha, #g-recaptcha-response",
+  "fields": [
+    {
+      "selector": "input[name=email]",
+      "semantic": "login.email"
+    }
+  ]
+}

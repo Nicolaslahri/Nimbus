@@ -1,0 +1,37 @@
+{
+  "site": "aliexpress",
+  "step": "checkout",
+  "fixture": "checkout.html",
+  "page_type": "checkout.single_page",
+  "fields": [
+    {
+      "selector": "input[name=ship]",
+      "semantic": "shipping.option",
+      "sens": "none"
+    },
+    {
+      "selector": "input[name=pmt]",
+      "semantic": "payment.method_choice",
+      "sens": "none",
+      "fill": "UPI/COD changes pay handoff type: UPI => user approves in app"
+    },
+    {
+      "selector": "input[name=coupon]",
+      "semantic": "promo.code",
+      "sens": "none"
+    }
+  ],
+  "totals": {
+    "total": ".total b"
+  },
+  "next": {
+    "selector": ".place-order",
+    "label": "Place order",
+    "kind": "final_pay"
+  },
+  "hard_cases": [
+    "currency USD chosen from IP/locale: check spend limit currency conversion",
+    "Edit button for address sits inside the selected card",
+    "payment choice may re-render the total (COD fee)"
+  ]
+}

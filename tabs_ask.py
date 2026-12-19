@@ -282,7 +282,7 @@ def _first_output(cmds: list[list[str]]) -> str:
     for c in cmds:
         if shutil.which(c[0]):
             try:
-                return subprocess.run(c, capture_output=True, text=True, timeout=3).stdout
+                return subprocess.run(c, capture_output=True, text=True, timeout=3, encoding="utf-8").stdout
             except Exception:  # noqa: BLE001
                 continue
     return ""

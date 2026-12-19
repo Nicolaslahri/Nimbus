@@ -533,7 +533,7 @@ def bindable(s: str) -> bool:
 
 def _run(cmd: list[str], timeout: float = 6) -> str:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, creationflags=CREATE_NO_WINDOW)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, creationflags=CREATE_NO_WINDOW, encoding="utf-8")
         return r.stdout if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -896,7 +896,7 @@ def qr_text(link: str) -> str:
     if not exe:
         return ""
     try:
-        r = subprocess.run([exe, "-t", "ANSIUTF8", "-m", "1", "-o", "-", link], capture_output=True, text=True, timeout=5)
+        r = subprocess.run([exe, "-t", "ANSIUTF8", "-m", "1", "-o", "-", link], capture_output=True, text=True, timeout=5, encoding="utf-8")
         return r.stdout if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""

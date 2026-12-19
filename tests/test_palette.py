@@ -92,7 +92,7 @@ class Search(unittest.TestCase):
         kinds = {r["kind"]: r for r in p.search("firef")}
         self.assertEqual(kinds["app"]["title"], "Firefox")
         self.assertEqual(p.search("browser")[0]["title"], "Firefox")
-        self.assertEqual(p.search("budget")[0]["kind"], "file")
+        self.assertEqual(p.search("budget 2026")[0]["kind"], "file")  # bare "budget" is now the Budgets quick command
         self.assertEqual(p.search("morn")[0]["kind"], "routine")
         self.assertEqual(p.search("weather")[0]["kind"], "widget")
         self.assertEqual(len([r for r in p.search("weather") if r["kind"] != "ask"]), 1)  # no duplicate typed copy

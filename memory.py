@@ -14,12 +14,9 @@ import sys
 import threading
 import time
 
-if sys.platform.startswith("win"):  # next to config.json: %APPDATA%\\nimbus
-    PATH = os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"),
-                        "nimbus", "memory.json")
-else:
-    PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config")),
-                        "nimbus", "memory.json")
+import win_store
+
+PATH = os.path.join(win_store.config_dir(), "memory.json")  # next to config.json (%APPDATA%\\nimbus on Windows)
 MAX_FACTS = 80
 MAX_FACT_CHARS = 200          # a fact is one short line; longer text is cut
 PROMPT_CHARS = 1600           # budget for the facts sent with each request (about 400 tokens)
@@ -41,7 +38,7 @@ _CORE = re.compile(r"(?i)\b(?:my name|called|named|lives? in|born|birthday|email
 
 def _load() -> dict:
     try:
-        with open(PATH, encoding="utf-8") as fh:
+        with open(PATH, encoding="utf-8-sig") as fh:   # utf-8-sig: tolerates a BOM from Notepad / PowerShell
             d = json.load(fh)
         if not isinstance(d, dict):
             raise ValueError("not an object")
@@ -61,12 +58,7 @@ def _load() -> dict:
 
 
 def _save(d: dict) -> None:
-    os.makedirs(os.path.dirname(PATH), exist_ok=True)
-    tmp = PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, indent=1, ensure_ascii=False)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, PATH)
+    win_store.write_json_atomic(PATH, d, private=True, indent=1)
 
 
 def _words(s: str) -> set[str]:
@@ -138,6 +130,20 @@ def facts() -> list[str]:
     return [f["text"] for f in _load()["facts"] if not _expired(f) and _ok(f)]
 
 
+def _has_secret(text: str) -> bool:
+    """True when the wallet's redactor would change this text (a card number, password, code, UPI id or token in
+    it). Such a text is never stored. Without the wallet package nothing is checked; if the check itself fails the
+    text counts as secret."""
+    try:
+        from wallet import redact
+    except ImportError:
+        return False
+    try:
+        return redact.scrub_line(text) != text
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def remember(text: str, source: str = "user", importance: int = 0, days: int = 0, task_id: str = "") -> str:
     """Save a fact; a fact that mostly repeats an old one replaces it (newer wins, but it keeps the old importance).
     Returns the saved text, or "" when it was empty or looked like a secret (those are never stored).
@@ -148,7 +154,7 @@ def remember(text: str, source: str = "user", importance: int = 0, days: int = 0
         res = memory_review.submit(text, task_id)
         return res["item"]["text"] if res["item"] else ""
     text = re.sub(r"\s+", " ", text).strip().rstrip(".")
-    if not text or _SECRET.search(text):
+    if not text or _SECRET.search(text) or _has_secret(text):
         return ""
     if len(text) > MAX_FACT_CHARS:
         text = text[:MAX_FACT_CHARS].rsplit(" ", 1)[0].rstrip(",;:- ")
@@ -253,6 +259,8 @@ def slot(name: str) -> str:
 
 
 def set_slot(name: str, value: str) -> None:
+    if _has_secret(str(value)) and not str(value).startswith(("http", "webcal")):
+        return
     with _lock:
         d = _load()
         d["slots"][name] = value

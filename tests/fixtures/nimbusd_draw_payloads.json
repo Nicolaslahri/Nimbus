@@ -1,0 +1,52 @@
+{
+ "_note": "payloads recorded from nimbusd.Task.drawing() (stub 1920x1080 screen, scale 1); id values vary per run",
+ "payloads": {
+  "circle": {
+   "shape": "circle",
+   "color": "#ff4d4d",
+   "width": 9.6,
+   "seconds": 30.0,
+   "id": "d1797701372519289938",
+   "at": [
+    400.0,
+    300.0
+   ],
+   "r": 60
+  },
+  "line": {
+   "shape": "line",
+   "color": "#ff4d4d",
+   "width": 9.6,
+   "seconds": 30.0,
+   "id": "d1797701372519299495",
+   "at": [
+    10.0,
+    20.0
+   ],
+   "to": [
+    300.0,
+    200.0
+   ],
+   "text": ""
+  },
+  "arrow": {
+   "shape": "arrow",
+   "color": "#ffd84d",
+   "width": 9.6,
+   "seconds": 30.0,
+   "id": "d1797701372519304873",
+   "at": [
+    10.0,
+    20.0
+   ],
+   "to": [
+    300.0,
+    200.0
+   ],
+   "text": "here"
+  },
+  "clear": {
+   "clear": true
+  }
+ }
+}

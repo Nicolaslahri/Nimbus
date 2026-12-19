@@ -1,0 +1,1359 @@
+{
+ "version": 1,
+ "note": "Phrase lists for the synthetic corpus builder. Each entry is {t: text, l: en|hi|hinglish}. Hindi is Devanagari (for TTS), Hinglish is romanised. Patterns follow real Nimbus logs.",
+ "wake_words": {
+  "en": "nimbus",
+  "hinglish": "nimbus",
+  "hi": "निंबस"
+ },
+ "commands": [
+  {
+   "t": "workspace 1",
+   "l": "en"
+  },
+  {
+   "t": "workspace 2",
+   "l": "en"
+  },
+  {
+   "t": "workspace 3",
+   "l": "en"
+  },
+  {
+   "t": "switch to workspace 4",
+   "l": "en"
+  },
+  {
+   "t": "stop the song",
+   "l": "en"
+  },
+  {
+   "t": "pause the music",
+   "l": "en"
+  },
+  {
+   "t": "play the next song",
+   "l": "en"
+  },
+  {
+   "t": "previous song",
+   "l": "en"
+  },
+  {
+   "t": "go to liked songs",
+   "l": "en"
+  },
+  {
+   "t": "play my liked songs",
+   "l": "en"
+  },
+  {
+   "t": "ask claude what's next",
+   "l": "en"
+  },
+  {
+   "t": "next section",
+   "l": "en"
+  },
+  {
+   "t": "previous section",
+   "l": "en"
+  },
+  {
+   "t": "volume up",
+   "l": "en"
+  },
+  {
+   "t": "volume down",
+   "l": "en"
+  },
+  {
+   "t": "set volume to 30 percent",
+   "l": "en"
+  },
+  {
+   "t": "mute the mic",
+   "l": "en"
+  },
+  {
+   "t": "unmute",
+   "l": "en"
+  },
+  {
+   "t": "open the browser",
+   "l": "en"
+  },
+  {
+   "t": "close this window",
+   "l": "en"
+  },
+  {
+   "t": "take a screenshot",
+   "l": "en"
+  },
+  {
+   "t": "what time is it",
+   "l": "en"
+  },
+  {
+   "t": "what's the weather",
+   "l": "en"
+  },
+  {
+   "t": "set a timer for five minutes",
+   "l": "en"
+  },
+  {
+   "t": "remind me to call mom at six",
+   "l": "en"
+  },
+  {
+   "t": "open terminal",
+   "l": "en"
+  },
+  {
+   "t": "open spotify",
+   "l": "en"
+  },
+  {
+   "t": "full screen",
+   "l": "en"
+  },
+  {
+   "t": "minimize this",
+   "l": "en"
+  },
+  {
+   "t": "lock the screen",
+   "l": "en"
+  },
+  {
+   "t": "turn off the lights",
+   "l": "en"
+  },
+  {
+   "t": "play lo-fi beats",
+   "l": "en"
+  },
+  {
+   "t": "skip this track",
+   "l": "en"
+  },
+  {
+   "t": "shuffle my playlist",
+   "l": "en"
+  },
+  {
+   "t": "what's on my calendar",
+   "l": "en"
+  },
+  {
+   "t": "read my notifications",
+   "l": "en"
+  },
+  {
+   "t": "dim the screen",
+   "l": "en"
+  },
+  {
+   "t": "cut here",
+   "l": "en"
+  },
+  {
+   "t": "undo that",
+   "l": "en"
+  },
+  {
+   "t": "save the project",
+   "l": "en"
+  },
+  {
+   "t": "ब्राउज़र खोलो",
+   "l": "hi"
+  },
+  {
+   "t": "आवाज़ कम करो",
+   "l": "hi"
+  },
+  {
+   "t": "आवाज़ बढ़ाओ",
+   "l": "hi"
+  },
+  {
+   "t": "अगला गाना चलाओ",
+   "l": "hi"
+  },
+  {
+   "t": "गाना बंद करो",
+   "l": "hi"
+  },
+  {
+   "t": "स्क्रीन लॉक करो",
+   "l": "hi"
+  },
+  {
+   "t": "समय क्या हुआ है",
+   "l": "hi"
+  },
+  {
+   "t": "पाँच मिनट का टाइमर लगाओ",
+   "l": "hi"
+  },
+  {
+   "t": "टर्मिनल खोलो",
+   "l": "hi"
+  },
+  {
+   "t": "म्यूट करो",
+   "l": "hi"
+  },
+  {
+   "t": "खिड़की बंद करो",
+   "l": "hi"
+  },
+  {
+   "t": "पिछला गाना लगाओ",
+   "l": "hi"
+  },
+  {
+   "t": "मौसम कैसा है",
+   "l": "hi"
+  },
+  {
+   "t": "स्पॉटिफ़ाई खोलो",
+   "l": "hi"
+  },
+  {
+   "t": "स्क्रीनशॉट लो",
+   "l": "hi"
+  },
+  {
+   "t": "लाइट बंद करो",
+   "l": "hi"
+  },
+  {
+   "t": "वर्कस्पेस दो पर जाओ",
+   "l": "hi"
+  },
+  {
+   "t": "संगीत रोको",
+   "l": "hi"
+  },
+  {
+   "t": "अगला सेक्शन",
+   "l": "hi"
+  },
+  {
+   "t": "कल का कैलेंडर दिखाओ",
+   "l": "hi"
+  },
+  {
+   "t": "kholo browser",
+   "l": "hinglish"
+  },
+  {
+   "t": "awaaz kam karo",
+   "l": "hinglish"
+  },
+  {
+   "t": "awaaz badhao",
+   "l": "hinglish"
+  },
+  {
+   "t": "agla gaana chalao",
+   "l": "hinglish"
+  },
+  {
+   "t": "gaana band karo",
+   "l": "hinglish"
+  },
+  {
+   "t": "screen lock karo",
+   "l": "hinglish"
+  },
+  {
+   "t": "time kya hua hai",
+   "l": "hinglish"
+  },
+  {
+   "t": "paanch minute ka timer lagao",
+   "l": "hinglish"
+  },
+  {
+   "t": "terminal kholo",
+   "l": "hinglish"
+  },
+  {
+   "t": "mute kar do",
+   "l": "hinglish"
+  },
+  {
+   "t": "window band karo",
+   "l": "hinglish"
+  },
+  {
+   "t": "pichla gaana lagao",
+   "l": "hinglish"
+  },
+  {
+   "t": "mausam kaisa hai",
+   "l": "hinglish"
+  },
+  {
+   "t": "spotify kholo",
+   "l": "hinglish"
+  },
+  {
+   "t": "screenshot lo",
+   "l": "hinglish"
+  },
+  {
+   "t": "light band kar do",
+   "l": "hinglish"
+  },
+  {
+   "t": "workspace do pe jao",
+   "l": "hinglish"
+  },
+  {
+   "t": "music roko",
+   "l": "hinglish"
+  },
+  {
+   "t": "next section pe jao",
+   "l": "hinglish"
+  },
+  {
+   "t": "mera liked songs chalao",
+   "l": "hinglish"
+  }
+ ],
+ "followups": [
+  {
+   "t": "and the next one",
+   "l": "en"
+  },
+  {
+   "t": "louder",
+   "l": "en"
+  },
+  {
+   "t": "a bit quieter",
+   "l": "en"
+  },
+  {
+   "t": "yes do it",
+   "l": "en"
+  },
+  {
+   "t": "no cancel that",
+   "l": "en"
+  },
+  {
+   "t": "what about tomorrow",
+   "l": "en"
+  },
+  {
+   "t": "play it again",
+   "l": "en"
+  },
+  {
+   "t": "go back",
+   "l": "en"
+  },
+  {
+   "t": "do that again",
+   "l": "en"
+  },
+  {
+   "t": "skip it",
+   "l": "en"
+  },
+  {
+   "t": "and then",
+   "l": "en"
+  },
+  {
+   "t": "make it bigger",
+   "l": "en"
+  },
+  {
+   "t": "show me more",
+   "l": "en"
+  },
+  {
+   "t": "read it out",
+   "l": "en"
+  },
+  {
+   "t": "okay now close it",
+   "l": "en"
+  },
+  {
+   "t": "yes please",
+   "l": "en"
+  },
+  {
+   "t": "no not that one",
+   "l": "en"
+  },
+  {
+   "t": "the second one",
+   "l": "en"
+  },
+  {
+   "t": "repeat that",
+   "l": "en"
+  },
+  {
+   "t": "how about the other one",
+   "l": "en"
+  },
+  {
+   "t": "और अगला",
+   "l": "hi"
+  },
+  {
+   "t": "थोड़ा तेज़",
+   "l": "hi"
+  },
+  {
+   "t": "हाँ कर दो",
+   "l": "hi"
+  },
+  {
+   "t": "नहीं रहने दो",
+   "l": "hi"
+  },
+  {
+   "t": "फिर से चलाओ",
+   "l": "hi"
+  },
+  {
+   "t": "पीछे जाओ",
+   "l": "hi"
+  },
+  {
+   "t": "दूसरा वाला",
+   "l": "hi"
+  },
+  {
+   "t": "दोबारा बोलो",
+   "l": "hi"
+  },
+  {
+   "t": "ठीक है अब बंद करो",
+   "l": "hi"
+  },
+  {
+   "t": "कल का बताओ",
+   "l": "hi"
+  },
+  {
+   "t": "aur agla",
+   "l": "hinglish"
+  },
+  {
+   "t": "thoda tez",
+   "l": "hinglish"
+  },
+  {
+   "t": "haan kar do",
+   "l": "hinglish"
+  },
+  {
+   "t": "nahi rehne do",
+   "l": "hinglish"
+  },
+  {
+   "t": "phir se chalao",
+   "l": "hinglish"
+  },
+  {
+   "t": "wapas jao",
+   "l": "hinglish"
+  },
+  {
+   "t": "doosra wala",
+   "l": "hinglish"
+  },
+  {
+   "t": "dobara bolo",
+   "l": "hinglish"
+  },
+  {
+   "t": "theek hai ab band karo",
+   "l": "hinglish"
+  },
+  {
+   "t": "kal ka batao",
+   "l": "hinglish"
+  }
+ ],
+ "barges": [
+  {
+   "t": "stop",
+   "l": "en"
+  },
+  {
+   "t": "wait",
+   "l": "en"
+  },
+  {
+   "t": "hold on",
+   "l": "en"
+  },
+  {
+   "t": "cancel",
+   "l": "en"
+  },
+  {
+   "t": "shut up",
+   "l": "en"
+  },
+  {
+   "t": "never mind",
+   "l": "en"
+  },
+  {
+   "t": "pause",
+   "l": "en"
+  },
+  {
+   "t": "enough",
+   "l": "en"
+  },
+  {
+   "t": "रुको",
+   "l": "hi"
+  },
+  {
+   "t": "बस",
+   "l": "hi"
+  },
+  {
+   "t": "चुप",
+   "l": "hi"
+  },
+  {
+   "t": "रुक जाओ",
+   "l": "hi"
+  },
+  {
+   "t": "नहीं नहीं",
+   "l": "hi"
+  },
+  {
+   "t": "ठहरो",
+   "l": "hi"
+  },
+  {
+   "t": "ruko",
+   "l": "hinglish"
+  },
+  {
+   "t": "ek minute",
+   "l": "hinglish"
+  },
+  {
+   "t": "bas bas",
+   "l": "hinglish"
+  },
+  {
+   "t": "chup",
+   "l": "hinglish"
+  },
+  {
+   "t": "nahi nahi",
+   "l": "hinglish"
+  },
+  {
+   "t": "ruk jao",
+   "l": "hinglish"
+  }
+ ],
+ "half_sentences": [
+  {
+   "t": "open the",
+   "l": "en"
+  },
+  {
+   "t": "go to the",
+   "l": "en"
+  },
+  {
+   "t": "nimbus can you",
+   "l": "en"
+  },
+  {
+   "t": "play the next",
+   "l": "en"
+  },
+  {
+   "t": "set a timer for",
+   "l": "en"
+  },
+  {
+   "t": "what's the",
+   "l": "en"
+  },
+  {
+   "t": "remind me to",
+   "l": "en"
+  },
+  {
+   "t": "turn the volume",
+   "l": "en"
+  },
+  {
+   "t": "switch to work",
+   "l": "en"
+  },
+  {
+   "t": "and then I",
+   "l": "en"
+  },
+  {
+   "t": "so what I was",
+   "l": "en"
+  },
+  {
+   "t": "the thing is that",
+   "l": "en"
+  },
+  {
+   "t": "can you maybe",
+   "l": "en"
+  },
+  {
+   "t": "show me the",
+   "l": "en"
+  },
+  {
+   "t": "I think we should",
+   "l": "en"
+  },
+  {
+   "t": "move it to the",
+   "l": "en"
+  },
+  {
+   "t": "call",
+   "l": "en"
+  },
+  {
+   "t": "play some",
+   "l": "en"
+  },
+  {
+   "t": "please could you",
+   "l": "en"
+  },
+  {
+   "t": "um open",
+   "l": "en"
+  },
+  {
+   "t": "set the",
+   "l": "en"
+  },
+  {
+   "t": "send a message to",
+   "l": "en"
+  },
+  {
+   "t": "what time does the",
+   "l": "en"
+  },
+  {
+   "t": "you know the",
+   "l": "en"
+  },
+  {
+   "t": "take me to the",
+   "l": "en"
+  },
+  {
+   "t": "let me just",
+   "l": "en"
+  },
+  {
+   "t": "okay so",
+   "l": "en"
+  },
+  {
+   "t": "how do I",
+   "l": "en"
+  },
+  {
+   "t": "where is the",
+   "l": "en"
+  },
+  {
+   "t": "if you could",
+   "l": "en"
+  },
+  {
+   "t": "खोलो वो",
+   "l": "hi"
+  },
+  {
+   "t": "अगला",
+   "l": "hi"
+  },
+  {
+   "t": "आवाज़ को",
+   "l": "hi"
+  },
+  {
+   "t": "मुझे बताओ",
+   "l": "hi"
+  },
+  {
+   "t": "वो जो",
+   "l": "hi"
+  },
+  {
+   "t": "क्या तुम",
+   "l": "hi"
+  },
+  {
+   "t": "चलाओ ज़रा",
+   "l": "hi"
+  },
+  {
+   "t": "और फिर",
+   "l": "hi"
+  },
+  {
+   "t": "मैं सोच रहा",
+   "l": "hi"
+  },
+  {
+   "t": "ज़रा देखो",
+   "l": "hi"
+  },
+  {
+   "t": "kholo woh",
+   "l": "hinglish"
+  },
+  {
+   "t": "agla wala",
+   "l": "hinglish"
+  },
+  {
+   "t": "awaaz ko",
+   "l": "hinglish"
+  },
+  {
+   "t": "mujhe batao na",
+   "l": "hinglish"
+  },
+  {
+   "t": "woh jo",
+   "l": "hinglish"
+  },
+  {
+   "t": "kya tum",
+   "l": "hinglish"
+  },
+  {
+   "t": "chalao zara",
+   "l": "hinglish"
+  },
+  {
+   "t": "aur phir",
+   "l": "hinglish"
+  },
+  {
+   "t": "main soch raha",
+   "l": "hinglish"
+  },
+  {
+   "t": "zara dekho",
+   "l": "hinglish"
+  }
+ ],
+ "other_addressee": [
+  {
+   "t": "hey mom can you pass the salt",
+   "l": "en"
+  },
+  {
+   "t": "are you coming to dinner tonight",
+   "l": "en"
+  },
+  {
+   "t": "I told him to call me back",
+   "l": "en"
+  },
+  {
+   "t": "did you see the match last night",
+   "l": "en"
+  },
+  {
+   "t": "can you turn the TV down a little",
+   "l": "en"
+  },
+  {
+   "t": "what do you want for lunch",
+   "l": "en"
+  },
+  {
+   "t": "I'll be there in ten minutes",
+   "l": "en"
+  },
+  {
+   "t": "she said the meeting moved to Friday",
+   "l": "en"
+  },
+  {
+   "t": "do we have any milk left",
+   "l": "en"
+  },
+  {
+   "t": "that's not what I meant at all",
+   "l": "en"
+  },
+  {
+   "t": "honestly I think it's fine",
+   "l": "en"
+  },
+  {
+   "t": "pick up the kids at four",
+   "l": "en"
+  },
+  {
+   "t": "have you finished the report",
+   "l": "en"
+  },
+  {
+   "t": "let's go for a walk after this",
+   "l": "en"
+  },
+  {
+   "t": "did you lock the door",
+   "l": "en"
+  },
+  {
+   "t": "remember to call grandma",
+   "l": "en"
+  },
+  {
+   "t": "so I was telling him yesterday",
+   "l": "en"
+  },
+  {
+   "t": "that movie was actually pretty good",
+   "l": "en"
+  },
+  {
+   "t": "I'm hungry what's for dinner",
+   "l": "en"
+  },
+  {
+   "t": "can you hear me okay on this call",
+   "l": "en"
+  },
+  {
+   "t": "sorry you're on mute",
+   "l": "en"
+  },
+  {
+   "t": "let me share my screen",
+   "l": "en"
+  },
+  {
+   "t": "can everyone see the slides",
+   "l": "en"
+  },
+  {
+   "t": "we'll circle back on that next week",
+   "l": "en"
+  },
+  {
+   "t": "माँ नमक देना",
+   "l": "hi"
+  },
+  {
+   "t": "क्या तुम खाने पर आ रहे हो",
+   "l": "hi"
+  },
+  {
+   "t": "मैंने उसे कहा था फोन करे",
+   "l": "hi"
+  },
+  {
+   "t": "कल का मैच देखा क्या",
+   "l": "hi"
+  },
+  {
+   "t": "दरवाज़ा बंद किया क्या",
+   "l": "hi"
+  },
+  {
+   "t": "मुझे भूख लगी है",
+   "l": "hi"
+  },
+  {
+   "t": "चलो थोड़ी देर टहलने चलें",
+   "l": "hi"
+  },
+  {
+   "t": "दादी को फोन करना याद रखना",
+   "l": "hi"
+  },
+  {
+   "t": "arre yaar kal milte hain",
+   "l": "hinglish"
+  },
+  {
+   "t": "bhai chai bana de",
+   "l": "hinglish"
+  },
+  {
+   "t": "mummy namak dena",
+   "l": "hinglish"
+  },
+  {
+   "t": "tu khaane pe aa raha hai kya",
+   "l": "hinglish"
+  },
+  {
+   "t": "maine usse bola tha phone kare",
+   "l": "hinglish"
+  },
+  {
+   "t": "kal ka match dekha kya",
+   "l": "hinglish"
+  },
+  {
+   "t": "darwaza band kiya kya",
+   "l": "hinglish"
+  },
+  {
+   "t": "mujhe bhook lagi hai",
+   "l": "hinglish"
+  },
+  {
+   "t": "chal thodi der ghoomne chalte hain",
+   "l": "hinglish"
+  },
+  {
+   "t": "dadi ko phone karna yaad rakhna",
+   "l": "hinglish"
+  },
+  {
+   "t": "sunn na ek baat bata",
+   "l": "hinglish"
+  }
+ ],
+ "near_miss_wake": [
+  {
+   "t": "hey nimble",
+   "l": "en"
+  },
+  {
+   "t": "nimbly",
+   "l": "en"
+  },
+  {
+   "t": "hey number us",
+   "l": "en"
+  },
+  {
+   "t": "hey limbo",
+   "l": "en"
+  },
+  {
+   "t": "hey thin bus",
+   "l": "en"
+  },
+  {
+   "t": "nimbi",
+   "l": "en"
+  },
+  {
+   "t": "hey nimbu",
+   "l": "en"
+  },
+  {
+   "t": "new bus",
+   "l": "en"
+  },
+  {
+   "t": "hey climbers",
+   "l": "en"
+  },
+  {
+   "t": "dimbus",
+   "l": "en"
+  },
+  {
+   "t": "hey nimbles",
+   "l": "en"
+  },
+  {
+   "t": "nim bus",
+   "l": "en"
+  },
+  {
+   "t": "निंबू",
+   "l": "hi"
+  },
+  {
+   "t": "निम्बल",
+   "l": "hi"
+  },
+  {
+   "t": "लिम्बू",
+   "l": "hi"
+  },
+  {
+   "t": "निंबुज़",
+   "l": "hi"
+  },
+  {
+   "t": "निंबल",
+   "l": "hi"
+  },
+  {
+   "t": "डिम्बस",
+   "l": "hi"
+  },
+  {
+   "t": "arre nimbu",
+   "l": "hinglish"
+  },
+  {
+   "t": "nimbu pani",
+   "l": "hinglish"
+  },
+  {
+   "t": "hey nimbooz",
+   "l": "hinglish"
+  },
+  {
+   "t": "nimbal",
+   "l": "hinglish"
+  },
+  {
+   "t": "oye nimbul",
+   "l": "hinglish"
+  },
+  {
+   "t": "ninbus",
+   "l": "hinglish"
+  }
+ ],
+ "tv_lines": [
+  {
+   "t": "we have to get out of here before they find us",
+   "l": "en"
+  },
+  {
+   "t": "the stock market closed higher today",
+   "l": "en"
+  },
+  {
+   "t": "and that's why you always check the oven",
+   "l": "en"
+  },
+  {
+   "t": "breaking news from the capital this evening",
+   "l": "en"
+  },
+  {
+   "t": "I never wanted any of this",
+   "l": "en"
+  },
+  {
+   "t": "tonight's forecast calls for heavy rain",
+   "l": "en"
+  },
+  {
+   "t": "welcome back to the show everybody",
+   "l": "en"
+  },
+  {
+   "t": "you can't just walk away from your family",
+   "l": "en"
+  },
+  {
+   "t": "the suspect was last seen heading north",
+   "l": "en"
+  },
+  {
+   "t": "and now a word from our sponsors",
+   "l": "en"
+  },
+  {
+   "t": "that was an incredible goal from the midfielder",
+   "l": "en"
+  },
+  {
+   "t": "don't forget to like and subscribe",
+   "l": "en"
+  },
+  {
+   "t": "in today's video we are going to build a PC",
+   "l": "en"
+  },
+  {
+   "t": "what you need is a little more patience",
+   "l": "en"
+  },
+  {
+   "t": "the results will be announced next week",
+   "l": "en"
+  },
+  {
+   "t": "put the weapon down and step away",
+   "l": "en"
+  },
+  {
+   "t": "हमें यहाँ से निकलना होगा",
+   "l": "hi"
+  },
+  {
+   "t": "आज बाज़ार तेज़ी के साथ बंद हुआ",
+   "l": "hi"
+  },
+  {
+   "t": "यह है आज की ताज़ा खबर",
+   "l": "hi"
+  },
+  {
+   "t": "आप अपने परिवार को छोड़कर नहीं जा सकते",
+   "l": "hi"
+  },
+  {
+   "t": "कल बारिश का अनुमान है",
+   "l": "hi"
+  },
+  {
+   "t": "humein yahan se nikalna hoga",
+   "l": "hinglish"
+  },
+  {
+   "t": "aaj market tez ke saath band hua",
+   "l": "hinglish"
+  },
+  {
+   "t": "yeh hai aaj ki taaza khabar",
+   "l": "hinglish"
+  },
+  {
+   "t": "aap apne parivaar ko chhod ke nahi ja sakte",
+   "l": "hinglish"
+  },
+  {
+   "t": "kal baarish ka andaaza hai",
+   "l": "hinglish"
+  },
+  {
+   "t": "dosto aaj ke video mein hum dekhenge",
+   "l": "hinglish"
+  },
+  {
+   "t": "video pasand aaye to subscribe zaroor karein",
+   "l": "hinglish"
+  }
+ ],
+ "talk_lines": [
+  {
+   "t": "so what time are you free tomorrow",
+   "l": "en"
+  },
+  {
+   "t": "I don't know maybe after lunch",
+   "l": "en"
+  },
+  {
+   "t": "that sounds good to me",
+   "l": "en"
+  },
+  {
+   "t": "did she say anything about the trip",
+   "l": "en"
+  },
+  {
+   "t": "no she just left without a word",
+   "l": "en"
+  },
+  {
+   "t": "we should probably book the tickets",
+   "l": "en"
+  },
+  {
+   "t": "yeah let me check the prices first",
+   "l": "en"
+  },
+  {
+   "t": "how was work today",
+   "l": "en"
+  },
+  {
+   "t": "pretty long to be honest",
+   "l": "en"
+  },
+  {
+   "t": "do you want tea or coffee",
+   "l": "en"
+  },
+  {
+   "t": "coffee please with no sugar",
+   "l": "en"
+  },
+  {
+   "t": "have you talked to dad",
+   "l": "en"
+  },
+  {
+   "t": "not since Sunday",
+   "l": "en"
+  },
+  {
+   "t": "कल तुम कब फ्री हो",
+   "l": "hi"
+  },
+  {
+   "t": "पता नहीं शायद खाने के बाद",
+   "l": "hi"
+  },
+  {
+   "t": "ठीक है मुझे चलेगा",
+   "l": "hi"
+  },
+  {
+   "t": "क्या उसने यात्रा के बारे में कुछ कहा",
+   "l": "hi"
+  },
+  {
+   "t": "नहीं वो बिना बताए चली गई",
+   "l": "hi"
+  },
+  {
+   "t": "kal tum kab free ho",
+   "l": "hinglish"
+  },
+  {
+   "t": "pata nahi shayad lunch ke baad",
+   "l": "hinglish"
+  },
+  {
+   "t": "theek hai mujhe chalega",
+   "l": "hinglish"
+  },
+  {
+   "t": "usne trip ke baare mein kuch kaha kya",
+   "l": "hinglish"
+  },
+  {
+   "t": "nahi woh bina bataye chali gayi",
+   "l": "hinglish"
+  },
+  {
+   "t": "aaj office kaisa tha",
+   "l": "hinglish"
+  },
+  {
+   "t": "bahut lamba tha yaar",
+   "l": "hinglish"
+  },
+  {
+   "t": "chai loge ya coffee",
+   "l": "hinglish"
+  }
+ ],
+ "assistant_lines": [
+  {
+   "t": "Playing your liked songs now",
+   "l": "en"
+  },
+  {
+   "t": "The weather today is partly cloudy with a high of twenty four",
+   "l": "en"
+  },
+  {
+   "t": "Okay I have set a timer for five minutes",
+   "l": "en"
+  },
+  {
+   "t": "You have three meetings on your calendar tomorrow",
+   "l": "en"
+  },
+  {
+   "t": "Opening the browser",
+   "l": "en"
+  },
+  {
+   "t": "Sorry I did not catch that, could you say it again",
+   "l": "en"
+  },
+  {
+   "t": "Volume set to thirty percent",
+   "l": "en"
+  },
+  {
+   "t": "Here is what I found",
+   "l": "en"
+  },
+  {
+   "t": "Done",
+   "l": "en"
+  },
+  {
+   "t": "Switching to workspace two",
+   "l": "en"
+  },
+  {
+   "t": "Your next section starts in two minutes",
+   "l": "en"
+  },
+  {
+   "t": "I can do that, should I go ahead",
+   "l": "en"
+  },
+  {
+   "t": "आपके पसंदीदा गाने चल रहे हैं",
+   "l": "hi"
+  },
+  {
+   "t": "ठीक है पाँच मिनट का टाइमर लगा दिया",
+   "l": "hi"
+  },
+  {
+   "t": "कल आपकी तीन मीटिंग हैं",
+   "l": "hi"
+  },
+  {
+   "t": "माफ़ कीजिए मैं समझ नहीं पाया",
+   "l": "hi"
+  },
+  {
+   "t": "हो गया",
+   "l": "hi"
+  },
+  {
+   "t": "aapke liked songs chal rahe hain",
+   "l": "hinglish"
+  },
+  {
+   "t": "theek hai maine paanch minute ka timer laga diya",
+   "l": "hinglish"
+  },
+  {
+   "t": "kal aapki teen meetings hain",
+   "l": "hinglish"
+  },
+  {
+   "t": "maaf kijiye main samajh nahi paaya",
+   "l": "hinglish"
+  },
+  {
+   "t": "ho gaya, aur kuch",
+   "l": "hinglish"
+  }
+ ]
+}

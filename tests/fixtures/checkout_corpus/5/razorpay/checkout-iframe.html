@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset=utf-8><title>razorpay checkout-iframe</title></head><body>
+<div class="razorpay-container" style="position:fixed;inset:0">
+<iframe name="razorpay-checkout-frame" class="razorpay-checkout-frame" src="https://api.razorpay.com/v1/checkout/public?traffic_env=production" allow="payment *; otp-credentials *" title="Razorpay Checkout"></iframe></div>
+<!-- inside the iframe (cross-origin, api.razorpay.com): -->
+<template id=inside><div id=modal><div class=header><span class=merchant-name>Shop</span><span>&#8377;1,299.00</span></div>
+<input id=contact name=contact type=tel placeholder="Mobile number" autocomplete="tel-national" maxlength=10>
+<input id=email name=email type=email placeholder=Email autocomplete=email>
+<button id=footer-cta>Continue</button>
+<div class=methods><button data-method=upi>UPI (GPay, PhonePe, Paytm)</button><button data-method=card>Cards</button><button data-method=netbanking>Netbanking</button><button data-method=wallet>Wallet</button><button data-method=emi>EMI</button><button data-method=cod>Pay on delivery</button></div></div></template>
+</body></html>

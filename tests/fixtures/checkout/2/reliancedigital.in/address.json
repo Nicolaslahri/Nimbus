@@ -1,0 +1,102 @@
+{
+  "site": "reliancedigital.in",
+  "step": "address",
+  "page_kind": "address_form",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#name",
+      "semantic": "full_name",
+      "label": "Full name",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#phone",
+      "semantic": "phone_national_10",
+      "label": "Mobile number",
+      "input_type": "tel",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#pincode",
+      "semantic": "postal_code_in",
+      "label": "Pincode",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "blur triggers city/state XHR autofill; wait before filling city/state"
+    },
+    {
+      "selector": "#line1",
+      "semantic": "address_line1",
+      "label": "Flat, House no., Building",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#line2",
+      "semantic": "address_line2",
+      "label": "Area, Street, Sector",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#landmark",
+      "semantic": "landmark",
+      "label": "Landmark",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "no autocomplete token for landmark; label match"
+    },
+    {
+      "selector": "#city",
+      "semantic": "city",
+      "label": "Town/City",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#state",
+      "semantic": "state_region",
+      "label": "State",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#email",
+      "semantic": "email",
+      "label": "Email",
+      "input_type": "email",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#save",
+    "text": "Save Address",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "inconsistent label wording across sites"
+  ],
+  "decoys": []
+}

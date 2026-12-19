@@ -1,0 +1,146 @@
+{
+ "providers": [
+  {
+   "id": "anthropic",
+   "name": "Anthropic",
+   "detected": false,
+   "keyState": "saved",
+   "models": [
+    {
+     "id": "claude-sonnet-5-5",
+     "caps": [
+      "vision",
+      "tools"
+     ]
+    },
+    {
+     "id": "claude-haiku-4-5",
+     "caps": [
+      "vision",
+      "tools",
+      "fast"
+     ]
+    },
+    {
+     "id": "claude-opus-4-8",
+     "caps": [
+      "vision",
+      "tools"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "openai",
+   "name": "OpenAI",
+   "detected": false,
+   "keyState": "saved",
+   "models": [
+    {
+     "id": "gpt-5.1",
+     "caps": [
+      "vision",
+      "tools"
+     ]
+    },
+    {
+     "id": "gpt-5.1-mini",
+     "caps": [
+      "tools",
+      "fast"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "openrouter",
+   "name": "OpenRouter",
+   "detected": false,
+   "keyState": "saved",
+   "error": "The key was rejected (401). It may have been revoked; paste a new one.",
+   "models": [
+    {
+     "id": "meta-llama/llama-4-maverick",
+     "caps": [
+      "tools"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ollama",
+   "name": "Ollama",
+   "detected": true,
+   "keyState": "none",
+   "models": [
+    {
+     "id": "qwen3:27b",
+     "caps": [
+      "tools"
+     ]
+    },
+    {
+     "id": "llama3.2-vision:11b",
+     "caps": [
+      "vision",
+      "tools"
+     ]
+    },
+    {
+     "id": "gemma3:4b",
+     "caps": [
+      "fast"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "gemini",
+   "name": "Gemini",
+   "detected": false,
+   "keyState": "missing",
+   "models": []
+  },
+  {
+   "id": "custom-1",
+   "name": "मेरा घर का गेटवे – a very long provider name that should elide neatly in the row",
+   "detected": false,
+   "keyState": "saved",
+   "models": [
+    {
+     "id": "org/some-extremely-long-model-identifier-with-quantisation-suffix-q4_k_m-instruct-2026-12-01",
+     "caps": [
+      "tools",
+      "vision",
+      "fast"
+     ]
+    }
+   ]
+  }
+ ],
+ "defaultModel": "claude-sonnet-5-5",
+ "fastModel": "claude-haiku-4-5",
+ "routingOn": true,
+ "connected": true,
+ "expanded": [
+  "anthropic",
+  "gemini"
+ ],
+ "testingId": "openai",
+ "testResults": {
+  "anthropic": {
+   "ok": true,
+   "message": "Replied in 0.8 s using claude-haiku-4-5."
+  }
+ },
+ "result": {
+  "action": "detect",
+  "ok": true,
+  "message": "Found Ollama on this PC with 3 models.",
+  "local": [
+   {
+    "name": "Ollama"
+   }
+  ]
+ }
+}

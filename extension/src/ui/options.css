@@ -1,0 +1,8 @@
+html, body { background: var(--card-bottom); min-height: 100vh; }
+.wrap { max-width: 640px; margin: 0 auto; padding: 28px 16px 48px; display: flex; flex-direction: column; gap: 10px; }
+.wrap > .title { margin-bottom: 2px; }
+.card { margin-top: 4px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-fine); color: var(--dim); }
+label.btn { cursor: pointer; }
+@media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }

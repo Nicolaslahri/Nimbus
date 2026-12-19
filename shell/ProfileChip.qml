@@ -13,7 +13,7 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: col.implicitHeight + 20
-    visible: ui.expanded && list.length > 1 && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings
+    visible: ui.expanded && list.length > 1 && !ui.busy && ui.confirm === null && !ui.showSettings
     radius: 14
     color: ui.glass
     border.color: ui.hairline

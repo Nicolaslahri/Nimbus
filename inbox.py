@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 import integrations
+import win_store
 
 IDLE_SECS = 15 * 60  # a triage session left alone this long ends, so "next" goes back to meaning "next track"
 PROFILE_DAYS = 7
@@ -963,7 +964,7 @@ def _command(s: Session, m, t: str, ctx: dict) -> dict:
         spoken = [f"{len(acts['todos'])} todo{'s' if len(acts['todos']) != 1 else ''}: " + "; ".join(acts["todos"])] if acts["todos"] else []
         ev = acts["event"]
         if ev:
-            when = ev["day"].strftime("%a %-d %b" if sys.platform != "win32" else "%a %#d %b") + (f" {ev['time'][0]:02d}:{ev['time'][1]:02d}" if ev["time"] else "")
+            when = ev["day"].strftime(win_store.tf("%a %-d %b")) + (f" {ev['time'][0]:02d}:{ev['time'][1]:02d}" if ev["time"] else "")
             lines.append(f"Event: {ev['title']}, {when}")
             spoken.append(f"event {ev['title']} on {when}")
         return {"say": ". ".join(spoken) + ". Add them? Say yes.",

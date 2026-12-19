@@ -133,7 +133,7 @@ def classify(text: str, external: bool = True) -> Risk:
 
 def _run_out(cmd: list[str], timeout: float = 2.0) -> Optional[str]:
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8")
         return p.stdout if p.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         return None

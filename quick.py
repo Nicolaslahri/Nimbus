@@ -9,6 +9,7 @@ sits beside the Linux one where it is cheap to add.
 from __future__ import annotations
 
 import ast
+import ctypes
 import datetime as dt
 import json
 import math
@@ -24,6 +25,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import finance_insights
 import accessibility
 import clipboard_hist
 import devtools
@@ -49,12 +51,17 @@ import memory_review
 import scamcheck
 
 import schedule_prompts
+import win_models
+import win_store
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
 if WIN:  # config (and memory) in %APPDATA%\\nimbus, state in %LOCALAPPDATA%\\nimbus\\state
     CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.join(HOME, "AppData", "Roaming"), "nimbus")
     STATE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "state")
+elif sys.platform == "darwin":  # macOS groundwork: see macsys.py and docs/MACOS.md
+    CONFIG_DIR = os.path.join(HOME, "Library", "Application Support", "nimbus")
+    STATE = os.path.join(CONFIG_DIR, "state")
 else:
     CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus")
     STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "nimbus")
@@ -78,7 +85,7 @@ class NeedInfo(Exception):
 
 def tf(fmt: str) -> str:
     """strftime format that also works on Windows, which spells "no leading zero" %# instead of %-."""
-    return fmt.replace("%-", "%#") if WIN else fmt
+    return win_store.tf(fmt)
 
 
 def have(tool: str) -> bool:
@@ -87,7 +94,7 @@ def have(tool: str) -> bool:
 
 def sh(*cmd: str, timeout: float = 6) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout).stdout.strip()
     except Exception:  # noqa: BLE001
         return ""
 
@@ -172,14 +179,16 @@ class Timers:
         self.lock = threading.Lock()
         self.emit = lambda ev, data: None
         try:
-            self.items = [t for t in json.load(open(self.path, encoding="utf-8")) if t["at"] > time.time() - 60]
-        except (OSError, ValueError):
+            self.items = [t for t in win_store.read_json(self.path, []) if t["at"] > time.time() - 60]
+        except (TypeError, KeyError):
             pass
         threading.Thread(target=self._loop, daemon=True).start()
 
     def save(self) -> None:
-        os.makedirs(STATE, exist_ok=True)
-        json.dump(self.items, open(self.path, "w", encoding="utf-8"))
+        try:
+            win_store.write_json_atomic(self.path, self.items)
+        except OSError:  # a timer still runs this session if the disk is busy
+            pass
 
     def add(self, kind: str, at: float, label: str) -> dict:
         t = {"id": f"t{time.time_ns()}", "kind": kind, "at": at, "start": time.time(), "label": label}
@@ -245,7 +254,15 @@ def notify(title: str, body: str = "") -> None:
         winsys.toast(title, body)
 
 
+ON_SOUND = None   # nimbusd sets this: tells the listener a chime is playing, so it is not heard as speech
+
+
 def sound(name: str) -> None:
+    if ON_SOUND is not None:
+        try:
+            ON_SOUND(name)
+        except Exception:  # noqa: BLE001
+            pass
     f = f"/usr/share/sounds/freedesktop/stereo/{name}.oga"
     if have("paplay") and os.path.exists(f):
         subprocess.Popen(["paplay", f])
@@ -266,12 +283,10 @@ WMO = {0: ("Clear", "clear_day"), 1: ("Mostly clear", "partly_cloudy_day"), 2: (
        77: ("Snow grains", "weather_snowy"), 80: ("Showers", "rainy"), 81: ("Showers", "rainy"),
        82: ("Heavy showers", "rainy"), 85: ("Snow showers", "weather_snowy"), 86: ("Snow showers", "weather_snowy"),
        95: ("Thunderstorm", "thunderstorm"), 96: ("Thunderstorm", "thunderstorm"), 99: ("Thunderstorm", "thunderstorm")}
-_PLACES = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache"),
-                       "nimbus" if os.environ.get("LOCALAPPDATA") else "", "nimbus-places.json")
-try:  # where named places are, kept across restarts: looking a city up takes seconds
-    _place_cache: dict = {k: v for k, v in json.load(open(_PLACES, encoding="utf-8")).items() if k}
-except (OSError, ValueError):
-    _place_cache = {}
+_PLACES = os.path.join(win_store.cache_dir(), "nimbus-places.json") if WIN else \
+    os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "nimbus-places.json")
+_loaded = win_store.read_json(_PLACES, {})  # where named places are, kept across restarts: a lookup takes seconds
+_place_cache: dict = {k: v for k, v in _loaded.items() if k} if isinstance(_loaded, dict) else {}
 
 
 def place_of(name: str = "") -> dict:
@@ -288,8 +303,7 @@ def place_of(name: str = "") -> dict:
         p = {"name": g["name"], "lat": g["latitude"], "lon": g["longitude"]}
         _place_cache[key] = p
         try:
-            os.makedirs(os.path.dirname(_PLACES), exist_ok=True)
-            json.dump({k: v for k, v in _place_cache.items() if k}, open(_PLACES, "w", encoding="utf-8"))
+            win_store.write_json_atomic(_PLACES, {k: v for k, v in _place_cache.items() if k})
         except OSError:
             pass
     else:
@@ -364,42 +378,90 @@ def YES_HINT(text: str, hint: str) -> str:
 
 
 _wx_cache: dict = {}
+_WX_FILE = os.path.join(os.path.dirname(_PLACES), "weather.json")  # speed-live: forecasts kept across restarts
+_wx_loaded = False
+_wx_busy: set = set()  # urls being refreshed right now
+_wx_lock = threading.Lock()
+
+
+def _wx_disk() -> None:
+    """Load the forecasts saved by an earlier run into _wx_cache (once): the first weather question after a start
+    then shows them at once instead of waiting on the network."""
+    global _wx_loaded
+    if _wx_loaded:
+        return
+    _wx_loaded = True
+    try:
+        with open(_WX_FILE, encoding="utf-8") as f:
+            for url, (ts, data) in json.load(f).items():
+                _wx_cache.setdefault(url, (float(ts), data))
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def _wx_fetch(url: str, timeout: float = 30):
+    """One forecast from the service; remembered in memory and on disk."""
+    r = get_json(url, timeout=timeout)
+    now = time.time()
+    with _wx_lock:
+        _wx_cache[url] = (now, r)
+        keep = dict(sorted(_wx_cache.items(), key=lambda kv: -kv[1][0])[:4])
+        try:
+            os.makedirs(os.path.dirname(_WX_FILE), exist_ok=True)
+            tmp = _WX_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({k: [v[0], v[1]] for k, v in keep.items()}, f)
+            os.replace(tmp, _WX_FILE)
+        except OSError:
+            pass
+    return r
+
+
+def _wx_refresh(url: str) -> None:
+    """Fetch a fresh forecast in the background (one at a time per url); failures are ignored."""
+    if url in _wx_busy:
+        return
+    _wx_busy.add(url)
+
+    def go():
+        try:
+            _wx_fetch(url)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            _wx_busy.discard(url)
+    threading.Thread(target=go, daemon=True).start()
+
+
+def _wx_url(p: dict) -> str:
+    return (f"https://api.open-meteo.com/v1/forecast?latitude={p['lat']:.3f}&longitude={p['lon']:.3f}"
+            "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day"
+            "&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min"
+            "&timezone=auto&forecast_days=3")
 
 
 def weather(where: str = "", day: str = "") -> dict:
     p = place_of(where)
-    url = (f"https://api.open-meteo.com/v1/forecast?latitude={p['lat']:.3f}&longitude={p['lon']:.3f}"
-           "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day"
-           "&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min"
-           "&timezone=auto&forecast_days=3")
-    # The weather service sometimes takes 5-30 s. A forecast under 15 minutes old is shown at once; a slow or failed
-    # request falls back to one up to 6 hours old, and a fresh one is fetched in the background for next time.
+    url = _wx_url(p)
+    # A forecast under 15 minutes old is shown at once. One up to 6 hours old (kept on disk across restarts, and
+    # refreshed at boot and hourly by prefetch_weather) is shown at once too, while a fresh one is fetched in the
+    # background for next time. Only with nothing saved does the answer wait for the network (a slow request falls back
+    # to nothing, so it waits up to 30 s).
+    _wx_disk()
     hit = _wx_cache.get(url)
-    if hit and time.time() - hit[0] < 900:
+    age = time.time() - hit[0] if hit else 0
+    if hit and age < 900:
         r = hit[1]
+    elif hit and age < 6 * 3600:
+        r = hit[1]
+        _wx_refresh(url)
     else:
-        box: list = []
-
-        def fetch():
-            try:
-                box.append(get_json(url, timeout=30))
-                _wx_cache[url] = (time.time(), box[0])
-            except Exception as e:  # noqa: BLE001
-                box.append(e)
-        th = threading.Thread(target=fetch, daemon=True)
-        th.start()
-        th.join(3.5 if hit and time.time() - hit[0] < 6 * 3600 else 30)
-        if box and not isinstance(box[0], Exception):
-            r = box[0]
-        elif hit:
-            r = hit[1]
-        elif box:
-            raise box[0]
-        else:
-            th.join(30)
-            if not box or isinstance(box[0], Exception):
-                raise RuntimeError("the weather service did not answer")
-            r = box[0]
+        try:
+            r = _wx_fetch(url, timeout=30)
+        except Exception:  # noqa: BLE001
+            if not hit:
+                raise RuntimeError("the weather service did not answer") from None
+            r = hit[1]  # older than 6 h, but better than nothing
     c = r["current"]
     cond, icon = WMO.get(c["weather_code"], ("", "cloud"))
     if not c.get("is_day", 1) and icon in ("clear_day", "partly_cloudy_day"):
@@ -415,6 +477,7 @@ def weather(where: str = "", day: str = "") -> dict:
                       "temp": round(r["hourly"]["temperature_2m"][i])})
     d = r["daily"]
     card = {"type": "weather", "place": p["name"], "temp": round(c["temperature_2m"]), "cond": cond, "icon": icon,
+            "age_min": round(age / 60) if age >= 900 else 0,
             "feels": round(c["apparent_temperature"]), "wind": round(c["wind_speed_10m"]),
             "low": round(d["temperature_2m_min"][0]), "high": round(d["temperature_2m_max"][0]), "hours": hours}
     if day == "tomorrow":
@@ -425,6 +488,29 @@ def weather(where: str = "", day: str = "") -> dict:
     else:
         say = f"{p['name']}: {round(c['temperature_2m'])} degrees, {cond.lower()}, feels like {card['feels']}."
     return {"say": say, "card": card}
+
+
+_wx_thread: threading.Thread | None = None
+
+
+def prefetch_weather(first_delay: float = 3.0, every: float = 3600.0, force: bool = False) -> threading.Thread | None:
+    """Start (once) a daemon thread that loads the forecast shortly after boot and then every hour, so a weather
+    question is answered from the cache. Does nothing under a test runner."""
+    global _wx_thread
+    if _wx_thread or (not force and ("unittest" in sys.modules or "pytest" in sys.modules or os.environ.get("NIMBUS_TEST"))):
+        return _wx_thread
+
+    def loop():
+        time.sleep(first_delay)
+        while True:
+            try:
+                _wx_fetch(_wx_url(place_of()))  # always fresh: the answer itself never waits on this
+            except Exception:  # noqa: BLE001  (no network, or no place chosen yet: try again next hour)
+                pass
+            time.sleep(every)
+    _wx_thread = threading.Thread(target=loop, daemon=True, name="wx-prefetch")
+    _wx_thread.start()
+    return _wx_thread
 
 
 def _config() -> dict:
@@ -620,7 +706,7 @@ def batteries() -> list[dict]:
 
         def rd(f):
             try:
-                return open(f"{p}/{f}").read().strip()
+                return open(f"{p}/{f}", encoding="utf-8", errors="replace").read().strip()
             except OSError:
                 return ""
         if rd("type") != "Battery" or not rd("capacity"):
@@ -640,7 +726,7 @@ def cpu_percent() -> int:
         return winsys.cpu_percent()
 
     def snap():
-        v = list(map(int, open("/proc/stat").readline().split()[1:]))
+        v = list(map(int, open("/proc/stat", encoding="utf-8").readline().split()[1:]))
         return sum(v), v[3] + v[4]
     t1, i1 = snap()
     time.sleep(0.25)
@@ -650,54 +736,80 @@ def cpu_percent() -> int:
 
 def gpu_info() -> dict | None:
     """NVIDIA load and memory from nvidia-smi (~50 ms), or None without one."""
-    exe = shutil.which("nvidia-smi")
+    exe = win_models.nvidia_smi()
     if not exe:
         return None
-    try:
-        out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total",
-                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3).stdout
-        name, util, used, total = [x.strip() for x in out.splitlines()[0].split(",")]
-        return {"name": name.replace("NVIDIA GeForce ", ""), "util": int(util), "used": int(used), "total": int(total)}
-    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
-        return None
+    return win_models.parse_gpu_line(win_models.run_smi(
+        exe, ["--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"]))
 
 
 def _proc_name(pid: int, fallback: str) -> str:
+    fallback = fallback.strip()
+    if WIN:  # nvidia-smi gives a full path with spaces, e.g. C:\Program Files\App\app.exe
+        base = re.split(r"[\\/]", fallback)[-1] or fallback
+        return re.sub(r"(?i)\.exe$", "", base)
     try:
-        return open(f"/proc/{pid}/comm").read().strip() or os.path.basename(fallback.split()[0])
+        return open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace").read().strip() or os.path.basename(fallback.split()[0])
     except (OSError, IndexError):
         return os.path.basename(fallback.split()[0]) if fallback.split() else fallback
 
 
+def _win_top_users(what: str, n: int) -> list[tuple[str, str]]:
+    """Heaviest processes by CPU or RAM through psutil, grouped by executable name."""
+    try:
+        import psutil
+    except ImportError:
+        return []
+    agg: dict[str, float] = {}
+    procs = []
+    for p in psutil.process_iter(["name", "memory_info"]):
+        try:
+            if what == "cpu":
+                p.cpu_percent(None)  # prime; the real value is read after one short interval below
+            procs.append(p)
+        except (psutil.Error, OSError):
+            continue
+    if what == "cpu":
+        time.sleep(0.3)
+    ncpu = psutil.cpu_count() or 1
+    for p in procs:
+        try:
+            name = re.sub(r"(?i)\.exe$", "", p.info.get("name") or "")
+            if not name or name.lower() in ("system idle process", "idle"):
+                continue
+            v = p.cpu_percent(None) / ncpu if what == "cpu" else float(p.info["memory_info"].rss)
+            agg[name] = agg.get(name, 0) + v
+        except (psutil.Error, OSError, AttributeError, TypeError):
+            continue
+    best = sorted(agg.items(), key=lambda kv: -kv[1])[:n]
+    if what == "cpu":
+        return [(k, f"{v:.0f}%") for k, v in best]
+    return [(k, f"{v / 2**30:.1f} GB" if v >= 2**30 else f"{v / 2**20:.0f} MB") for k, v in best]
+
+
 def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
     """The processes using the most GPU memory, CPU or RAM: [(name, amount)]."""
+    if WIN:
+        import win_sysinfo
+        return win_sysinfo.gpu_users(n) if what == "gpu" else _win_top_users(what, n)  # gpu_users: any vendor, not just NVIDIA
     if what == "gpu":
-        exe = shutil.which("nvidia-smi")
+        exe = win_models.nvidia_smi()
         if not exe:
             return []
-        seen: dict[str, int] = {}
-        for q in ("--query-compute-apps=pid,process_name,used_memory",):
-            out = subprocess.run([exe, q, "--format=csv,noheader,nounits"], capture_output=True, text=True,
-                                 timeout=3).stdout
-            for line in out.splitlines():
-                try:
-                    pid, name, mem = [x.strip() for x in line.split(",")]
-                    k = _proc_name(int(pid), name)
-                    seen[k] = seen.get(k, 0) + int(mem)
-                except ValueError:
-                    continue
+        out = win_models.run_smi(exe, ["--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader,nounits"])
+        seen = win_models.parse_compute_apps(out, None if WIN else _proc_name, keep_na=WIN)
+        if WIN:  # WDDM hides per-process memory: still name the processes, as "in use" rather than "0 MB"
+            return win_models.format_gpu_users(seen, n)
         if not seen and not WIN:  # graphics-only processes: the full table lists them with their memory
-            out = subprocess.run([exe], capture_output=True, text=True, timeout=3).stdout
+            out = subprocess.run([exe], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3).stdout
             for m in re.finditer(r"^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[CG+]+\s+(\S+)\s+(\d+)MiB", out, re.M):
                 k = _proc_name(int(m.group(1)), m.group(2))
                 seen[k] = seen.get(k, 0) + int(m.group(3))
         return [(k, f"{v / 1024:.1f} GB" if v >= 1024 else f"{v} MB")
                 for k, v in sorted(seen.items(), key=lambda kv: -kv[1])[:n]]
-    if WIN:
-        return []
     key = "%cpu" if what == "cpu" else "rss"
     out = subprocess.run(["ps", "-eo", f"comm,{key}", f"--sort=-{key}", "--no-headers"], capture_output=True,
-                         text=True, timeout=3).stdout
+                         text=True, encoding="utf-8", errors="replace", timeout=3).stdout
     agg: dict[str, float] = {}
     for line in out.splitlines():
         parts = line.rsplit(None, 1)
@@ -729,7 +841,7 @@ def system_card(focus: str = "", top: bool = False) -> dict:
         used, total = winsys.memory()
         tot, av = total // 1024, (total - used) // 1024  # kB, like /proc/meminfo
     else:
-        mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo").read(), re.M))
+        mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo", encoding="utf-8").read(), re.M))
         tot, av = int(mem["MemTotal"]), int(mem["MemAvailable"])
     rows.append({"label": "RAM", "icon": "memory_alt", "pct": round(100 * (tot - av) / tot),
                  "text": f"{(tot - av) / 1048576:.1f} / {tot / 1048576:.0f} GB"})
@@ -933,6 +1045,22 @@ if WIN:
 _pending_power: dict = {}
 
 
+def _win_sleep() -> None:
+    """Sleep, not hibernate: `rundll32 powrprof.dll,SetSuspendState 0,1,0` hibernates when hibernation is enabled
+    (the Windows default), so call the API directly with bHibernate=FALSE. If that fails, ask .NET for a Suspend."""
+    try:
+        fn = ctypes.WinDLL("powrprof").SetSuspendState
+        fn.argtypes = [ctypes.c_ubyte] * 3
+        fn.restype = ctypes.c_ubyte
+        if fn(0, 1, 0):  # hibernate=False, forceCritical=True, disableWakeEvent=False
+            return
+    except (OSError, AttributeError):
+        pass
+    import winsys
+    winsys.ps("Add-Type -AssemblyName System.Windows.Forms; "
+              "[System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)", timeout=30)
+
+
 def power(what: str, emit) -> str:
     """Sleep / restart / shut down after 5 s, so a mistake can be stopped (say stop, or press Esc twice)."""
     cmd = POWER[what]
@@ -943,7 +1071,9 @@ def power(what: str, emit) -> str:
 
     def go():
         if not cancel.wait(5):
-            if WIN:
+            if WIN and what in ("sleep", "suspend"):
+                _win_sleep()
+            elif WIN:
                 subprocess.Popen(cmd, creationflags=0x08000000, stdin=subprocess.DEVNULL)  # CREATE_NO_WINDOW
             else:
                 subprocess.Popen(cmd, start_new_session=True)
@@ -1249,9 +1379,23 @@ def clipboard() -> str:
         return sh("wl-paste", "-n")
     if have("xclip"):
         return sh("xclip", "-selection", "clipboard", "-o")
-    if WIN:
-        return sh("powershell", "-NoProfile", "-Command", "Get-Clipboard")
     return ""
+
+
+def clipboard_card() -> tuple[str, str]:
+    """(say, card text): the copied text, or the names of copied files when that is what the clipboard holds."""
+    c = clipboard()
+    if c:
+        return c[:200], c[:400]
+    try:
+        import win_files
+        files = win_files.clipboard_files()
+    except Exception:  # noqa: BLE001
+        files = []
+    if files:
+        names = ", ".join(os.path.basename(f) for f in files[:5]) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
+        return f"{len(files)} file{'s' * (len(files) != 1)} copied: {names}", "\n".join(files[:8])
+    return "The clipboard is empty", "Empty"
 
 
 def open_path(path: str) -> None:
@@ -1315,29 +1459,66 @@ def newest_download() -> str:
     return max(files, key=os.path.getmtime)
 
 
+def reveal_file(name: str = "") -> dict:
+    """Show a file (the newest download when no name) selected in its folder."""
+    import win_files
+    if name:
+        hits = file_hits(name)
+        if not hits:
+            raise RuntimeError(f"no file called {name}")
+        f = hits[0]
+    else:
+        f = newest_download()
+    win_files.reveal(f)
+    return {"say": f"Showing {os.path.basename(f)}", "card": {"type": "info", "icon": "folder_open",
+                                                             "title": os.path.basename(f), "text": "Shown in its folder"}}
+
+
+def recent_card(open_first: bool = False) -> dict:
+    import win_files
+    items = win_files.recent_files(8)
+    if not items:
+        raise RuntimeError("no recent files")
+    if open_first:
+        open_path(items[0]["open"])
+        return {"say": f"Opened {items[0]['name']}", "card": {"type": "info", "icon": "history",
+                                                              "title": items[0]["name"], "text": "Opened"}}
+    names = [i["name"] for i in items]
+    return {"say": "; ".join(names[:3]), "card": {"type": "notes", "items": names}}
+
+
+def trash_last_download() -> dict:
+    import win_files
+    f = newest_download()
+    win_files.trash(f)
+    return {"say": f"Moved {os.path.basename(f)} to the trash", "card": {"type": "info", "icon": "delete",
+            "title": os.path.basename(f), "text": "In the trash: you can restore it"}}
+
+
 def _win_window_cmd(what: str, target: str, ws: str) -> str:
     import desktop
+    import win_windows
     import winsys
     if target:
-        want = re.sub(r"[^a-z0-9]", "", target.lower())
-        best = None
-        own = {os.getpid(), os.getppid()}
-        for w in desktop.list_windows():
-            h = int(w["address"])
-            if winsys.window_pid(h) in own or w.get("class") in winsys._SHELL_CLASSES:
-                continue
-            exe = re.sub(r"[^a-z0-9]", "", winsys.window_exe(h).lower().removesuffix(".exe"))
-            cls, title = (re.sub(r"[^a-z0-9]", "", w.get(k, "").lower()) for k in ("class", "title"))
-            score = 3 if want and want == exe else 2 if want and (want in exe or want in cls) else 1 if want and want in title else 0
-            if score and (best is None or (score, -w.get("recent", 99)) > best[0]):
-                best = ((score, -w.get("recent", 99)), h)
-        if not best:
+        w = win_windows.find_window(target, skip_pids=desktop.own_pids())
+        if not w:
             raise RuntimeError(f"no window like {target}")
-        hwnd = best[1]
+        hwnd = int(w["address"])
     else:
         hwnd = winsys.top_window()  # not Nimbus' own bar, which has the focus while a command is typed
         if not hwnd:
             raise RuntimeError("no window to do that to")
+    if what == "snap":
+        region = win_windows.snap_name(ws)
+        if not region:
+            raise RuntimeError(f"I do not know the screen part '{ws}'")
+        return win_windows.snap(hwnd, region)
+    if what == "monitor":
+        return win_windows.to_monitor(hwnd, -1 if ws == "prev" else 1)
+    if what == "restore":
+        return win_windows.restore(hwnd)
+    if what in ("pin", "unpin"):
+        return win_windows.always_on_top(hwnd, what == "pin")
     if what in ("minimize", "maximize", "close", "kill"):
         return winsys.window_op(hwnd, what)
     if what == "fullscreen":  # F11 is what nearly every program (browsers, players) means by it
@@ -1480,7 +1661,7 @@ def _scam(m):
     return {"do": "scam_check", "source": scamcheck.source_of(m.group(0))}
 
 
-@rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
+@rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$|^(?:abhi\s+)?(?:kitne\s+baje\s+(?:hain?|hue)|time\s+kya\s+(?:hai|hua)|samay\s+kya\s+hai)(?:\s+abhi)?$")
 def _time(m):
     return {"do": "say_time"}
 
@@ -1744,6 +1925,37 @@ def _game_mode(m):
     return {"do": "game_mode", "on": on}
 
 
+def _win_app(name: str):
+    """The cleaned app name when it is an app that is making sound right now (Windows only), else None."""
+    if not WIN or re.sub(r"^(?:the|my)\s+", "", name.strip().lower()) in ("notifications", "notification"):
+        return None  # "mute notifications" means do-not-disturb, handled by its own rule
+    try:
+        import win_audio
+        return name if win_audio.find(name) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@rule(r"^(mute|unmute)\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:volume|sound|audio))?$")
+def _app_mute(m):
+    app = _win_app(m.group(2))
+    return {"do": "app_volume", "app": app, "mute": m.group(1).lower() == "mute"} if app else None
+
+
+@rule(r"^(?:(?:set|turn|put)\s+)?(?:the\s+)?(.+?)\s+(?:volume\s+)?(?:to|at)\s+(\d{1,3})\s*%?$|^(.+?)\s+volume\s+(\d{1,3})\s*%?$")
+def _app_set(m):
+    app = _win_app(m.group(1) or m.group(3))
+    return {"do": "app_volume", "app": app, "set": int(m.group(2) or m.group(4))} if app else None
+
+
+@rule(r"^turn\s+(?:the\s+)?(.+?)\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3}))?$|^(?:turn\s+)?(?:the\s+)?(.+?)\s+(louder|quieter)$")
+def _app_nudge(m):
+    app = _win_app(m.group(1) or m.group(4))
+    up = (m.group(2) or m.group(5)) in ("up", "louder")
+    step = int(m.group(3) or 10)
+    return {"do": "app_volume", "app": app, "change": step if up else -step} if app else None
+
+
 @rule(r"^(?:turn\s+|switch\s+)?(on|off|enable|disable|toggle)\s+(?:do not disturb|dnd|notifications)$"
       r"|^(?:turn|switch)\s+(?:do not disturb|dnd)\s+(on|off)$|^(?:do not disturb|dnd)(?:\s+(on|off))?$"
       r"|^(silence|mute|unmute|unsilence) (?:my |the )?notifications$")
@@ -1760,6 +1972,16 @@ def _dnd(m):
 def _night(m):
     g = next((x for x in m.groups() if x), "on").lower()
     return {"do": "night", "on": g == "on"}
+
+
+@rule(r"^(?:install|add|get)\s+(?:the\s+|a\s+)?skill(?:\s*pack)?\s+(?:from\s+)?(\S.*)$")
+def _skill_install(m):
+    return {"do": "skill_install", "src": m.group(1).strip()}
+
+
+@rule(r"^(?:confirm|yes,?\s*(?:do\s+)?)\s*(?:the\s+)?skill(?:\s*pack)?\s+install(?:ation)?$|^confirm skill$")
+def _skill_confirm(m):
+    return {"do": "skill_confirm"}
 
 
 @rule(r"^(?:lock)\s+(?:the\s+|my\s+)?(?:screen|computer|pc|laptop)$|^lock$")
@@ -2219,6 +2441,21 @@ def _to_telegram(m):
     return {"do": "send_phone", "target": m.group(1) or m.group(2), "how": "telegram"}
 
 
+@rule(r"^(?:show|reveal)\s+(?:me\s+)?(?:(?:my\s+|the\s+)?(?:last|latest|newest|most recent)\s+(?:download|downloaded file)|(.+?))\s+in\s+(?:its\s+|the\s+)?(?:folder|explorer|file manager|files)$")
+def _reveal(m):
+    return {"do": "reveal", "name": (m.group(1) or "").strip()}
+
+
+@rule(r"^(?:show|list|open)\s+(?:me\s+)?(?:my\s+)?(most recent|latest|last|recent(?:ly used)?)\s+(?:files?|documents?)$|^what did i (?:just\s+)?open(?: recently)?\??$")
+def _recent(m):
+    return {"do": "recent", "first": bool(m.group(1) and m.group(1).lower() in ("most recent", "latest", "last"))}
+
+
+@rule(r"^(?:move|send|put)\s+(?:my\s+|the\s+)?(?:last|latest|newest|most recent)\s+(?:download|downloaded file)\s+(?:to|in|into)\s+(?:the\s+)?(?:trash|recycle bin|bin)$")
+def _trashdl(m):
+    return {"do": "trash_download"}
+
+
 @rule(r"^(?:find|open|search for|locate)\s+(?:the\s+|my\s+)?(?:file|document|pdf)\s+(?:called\s+|named\s+)?(.+)$")
 def _find(m):
     return {"do": "find_file", "name": m.group(1)}
@@ -2239,6 +2476,43 @@ def _movews(m):
     ws = str(NUM_WORDS.get(ws.lower(), ws))
     tgt = (m.group(1) or "").strip()
     return {"do": "window", "what": "move", "target": tgt, "ws": ws}
+
+
+_SNAP_PARTS = (r"(top[\s-]*left|top[\s-]*right|bottom[\s-]*left|bottom[\s-]*right|upper[\s-]*left|upper[\s-]*right|"
+               r"lower[\s-]*left|lower[\s-]*right|left|right|top|bottom|center|centre|middle|"
+               r"(?:left|right)\s+(?:third|two[\s-]*thirds)|center\s+third)")
+
+
+@rule(r"^(?:snap|tile|dock)\s+(?:this\s+|the\s+)?(?:window\s+|it\s+)?(?:to\s+)?(?:the\s+)?" + _SNAP_PARTS +
+      r"(?:\s+(?:half|side|corner|of the screen))?$")
+def _snap(m):
+    if not WIN:  # window snapping is built for Windows only so far; elsewhere let the model deal with it
+        return None
+    return {"do": "window", "what": "snap", "target": "", "ws": m.group(1)}
+
+
+@rule(r"^(?:move|put|send|snap)\s+(?:this|the)\s+window\s+to\s+the\s+" + _SNAP_PARTS + r"(?:\s+(?:half|side|corner))?(?:\s+of the screen)?$")
+def _snap2(m):
+    return {"do": "window", "what": "snap", "target": "", "ws": m.group(1)} if WIN else None
+
+
+@rule(r"^(?:move|send|put|throw)\s+(?:this|the)\s+window\s+to\s+(?:the\s+)?(next|other|previous|prev|second|another)\s+(?:monitor|screen|display)$")
+def _tomonitor(m):
+    return {"do": "window", "what": "monitor", "target": "", "ws": "prev" if m.group(1).lower().startswith("prev") else "next"} \
+        if WIN else None
+
+
+@rule(r"^(?:restore|unmaximi[sz]e|un-maximi[sz]e)\s+(?:this|the|it)(?:\s+window)?$")
+def _restorewin(m):
+    return {"do": "window", "what": "restore", "target": "", "ws": ""} if WIN else None
+
+
+@rule(r"^(?:pin|unpin|keep)\s+(?:this|the)\s+window(?:\s+on top)?$|^(always on top|unpin this window)$")
+def _pinwin(m):
+    if not WIN:
+        return None
+    t = m.group(0).lower()
+    return {"do": "window", "what": "unpin" if "unpin" in t else "pin", "target": "", "ws": ""}
 
 
 @rule(r"^(?:force (?:quit|close)|kill)\s+(?:the\s+)?(.+?)(?:\s+app)?$")
@@ -2595,6 +2869,113 @@ def _tl_purge(m):
 def _tl_search(m):
     q = next((x for x in m.groups() if x is not None), "")
     return {"do": "timeline", "what": "search", "query": q}
+@rule(r"^(.{4,120})$")
+def _rewrite(m):  # "make this shorter", "proofread this", "undo the rewrite": the selection, rewritten in place
+    import rewrite
+    if rewrite.is_undo_request(m.group(1)):
+        return {"do": "rewrite", "undo": True}
+    q = rewrite.parse_request(m.group(1))
+    return {"do": "rewrite", **q} if q else None
+
+
+@rule(r"^(.{3,80})$")
+def _breaks(m):  # eye/stretch/water nudges: "I drank a glass", "later", "turn off water reminders" (see breaks.py)
+    import breaks
+    return breaks.match(m.group(1))
+
+
+# ---- statements and spending (finance.py): read-only, local
+@rule(r"^(?:import|load|read|add|scan)\s+(?:my\s+|the\s+|new\s+|latest\s+)*(?:(credit card|card)\s+)?(?:([a-z][a-z ]{1,20}?)\s+)?(?:bank\s+)?(?:statements?|transactions)(?:\s+from\s+(?:my\s+)?downloads)?$")
+def _fin_import(m):
+    bank = (m.group(2) or "").strip()
+    if bank in ("bank", "new", "latest"):
+        bank = ""
+    return {"do": "finance", "what": "import", "bank": bank, "card": bool(m.group(1))}
+
+
+@rule(r"^((?:how much|what|how many|which|where|biggest|largest|top|show|list|total|average|my)\b.*\b(?:spend|spent|spending|expenses?|purchases?|transactions?|payments?|income|earned|earn|cost|money go)\b.*)$")
+def _fin_ask(m):
+    q = m.group(1)
+    if re.search(r"\b(?:calories|time|battery|disk|ram|memory|cpu|storage|space)\b", q, re.I):
+        return None
+    return {"do": "finance", "what": "ask", "q": q}
+
+
+@rule(r"^(?:log|add|record|save) (?:this|that|the) (?:expense|receipt|payment|purchase)$")
+def _fin_receipt(m):
+    return {"do": "finance", "what": "receipt"}
+
+
+@rule(r"^(?:yes,? )?(?:log it|yes log it|log that|confirm expense)$")
+def _fin_confirm(m):
+    return {"do": "finance", "what": "confirm"}
+
+
+@rule(r"^(?:cancel|discard|never mind) (?:the |that )?(?:expense|receipt)$")
+def _fin_cancel(m):
+    return {"do": "finance", "what": "cancel"}
+
+
+@rule(r"^(?:export|save|download) (?:my )?(?:transactions|spending|expenses)(?: (?:as|to) (?:a )?csv)?$")
+def _fin_export(m):
+    return {"do": "finance", "what": "export"}
+
+
+# ---- subscriptions and budgets (finance_insights.py)
+_FIN_CATS = r"food|groceries|grocery|transport|shopping|bills|rent|entertainment|subscriptions?|health|travel|education|fuel|insurance|investments|cash|transfers"
+
+
+@rule(r"^(?:(?:show|list|find|what are)\s+)?(?:(?:me\s+)?(?:all\s+)?)?(?:my|the)?\s*(?:recurring (?:charges|payments)|subscriptions)(?:\s+list)?$|^(?:how much|what) do i (?:spend|pay)(?: a month)? on subscriptions$")
+def _subs_list(m):
+    return {"do": "subs_list"}
+
+
+@rule(r"^(?:remind me (?:before|about) (?:my )?(?:subscription )?renewals?|set (?:subscription|renewal) reminders)$")
+def _subs_remind(m):
+    return {"do": "subs_remind"}
+
+
+@rule(r"^(?:set|make|create)\s+(?:a |my )?(" + _FIN_CATS + r")\s+budget\s+(?:of|to|at|for)\s+(?:rs\.?\s*|₹\s*)?([\d,.]+\s*(?:k|thousand|lakh|lac|l)?)(?:\s+(?:rupees|a month|per month|monthly))*$")
+def _budget_set(m):
+    return {"do": "budget_set", "category": m.group(1), "amount": m.group(2)}
+
+
+@rule(r"^(?:how(?:'s| is| are) )?(?:my )?(?:budgets?(?: status)?|budgets? this month|how am i doing on (?:my )?budgets?)$")
+def _budget_status(m):
+    return {"do": "budget_status"}
+
+
+@rule(r"^(?:remove|delete|clear)\s+(?:my |the )?(" + _FIN_CATS + r")\s+budget$")
+def _budget_remove(m):
+    return {"do": "budget_remove", "category": m.group(1)}
+
+
+@rule(r"^(?:categori[sz]e|mark|tag)\s+(.+?)\s+as\s+(.+)$|^(.+?)\s+is\s+(" + _FIN_CATS + r")$")
+def _category_rule(m):
+    merchant, cat = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+    return {"do": "category_rule", "merchant": merchant.strip(), "category": cat.strip()}
+
+
+@rule(r"^(.+?)\s+is(?:n't| not)\s+a\s+subscription$")
+def _subs_dismiss(m):
+    return {"do": "subs_dismiss", "merchant": m.group(1).strip()}
+
+
+try:  # voice click ("show numbers", "click 12", "show grid"): its phrases go first, and answer None unless an overlay is up
+    import voice_click
+    RULES[0:0] = [(re.compile(p, re.I), f) for p, f in voice_click.RULES]
+except ImportError:  # pragma: no cover
+    voice_click = None
+
+
+@rule(r"^(?:make |give me |generate )?(?:(?:the )?youtube )?(chapters|(?:\d+ )?title(?: and thumbnail)? (?:ideas|concepts))(?: and description)? (?:for|from) (?:the )?(?:video |file )?[\"']?(.+?)[\"']?$")
+def _yt_meta(m):
+    return {"do": "yt_meta", "what": "chapters" if m.group(1).lower() == "chapters" else "titles", "path": m.group(2)}
+
+
+@rule(r"^i (?:picked|went with|chose|used) (?:the )?title (.+?)(?: (?:with|got) (\d+(?:\.\d+)?)\s*%(?: ctr)?)?$")
+def _yt_pick(m):
+    return {"do": "yt_pick", "title": m.group(1).strip("\"' "), "ctr": float(m.group(2)) if m.group(2) else None}
 
 
 def match(text: str) -> tuple[str, dict] | None:
@@ -2648,6 +3029,10 @@ def match(text: str) -> tuple[str, dict] | None:
     ax = accessibility.parse_command(t)  # larger text, high contrast, read aloud, speech speed
     if ax:
         return "Accessibility", {"do": "a11y", **ax}
+    import webwatch  # page / price / restock watchers ("watch this price, tell me under 5000")
+    ww = webwatch.parse(t)
+    if ww:
+        return LABELS["webwatch"], ww
     for rx, fn in HA_RULES + RULES:
         m = rx.match(t)
         if m:
@@ -2690,7 +3075,12 @@ LABELS = {"schedule": "Scheduling", "schedule_prompt": "Schedule", "rem_add": "R
           "followup": "Mail follow-up", "invoice": "Invoice", "inbox": "Inbox",
           "meeting_ask": "Meetings", "meeting_brief": "Briefing", "meeting": "Meeting notes", "meeting_notes": "Meeting notes",
           "orders": "Orders", "palette": "Colour", "scam_check": "Checking for a scam", "timeline": "Screen timeline",
-          **tasks_notes.LABELS, **phone.LABELS, "sticky": "Sticky note", "widget": "Widget", "profile": "Mode", "translate": "Translating"}
+          **tasks_notes.LABELS, **phone.LABELS, "sticky": "Sticky note", "widget": "Widget", "profile": "Mode", "translate": "Translating",
+          "app_volume": "App volume", "reveal": "Show file", "recent": "Recent files", "trash_download": "Trash",
+          "rewrite": "Rewriting", "skill_install": "Skill pack", "skill_confirm": "Skill pack", "breaks": "Breaks", "finance": "Money",
+          "subs_list": "Subscriptions", "subs_remind": "Renewal reminders", "budget_set": "Budget", "budget_status": "Budgets",
+          "budget_remove": "Budget", "category_rule": "Category", "subs_dismiss": "Subscriptions", "voice_click": "Voice click",
+          "webwatch": "Web watch", "yt_meta": "YouTube", "yt_pick": "Title log"}
 
 
 import notifications  # noqa: E402
@@ -2829,6 +3219,12 @@ def _run(a: dict, emit, confirm=None) -> str:
              "pause": FOCUS.pause, "resume": FOCUS.resume, "stop": FOCUS.stop, "status": FOCUS.status,
              "extend": lambda: FOCUS.extend(a.get("secs") or 300), "stats": lambda: {"say": FOCUS.today_line()},
              "week": FOCUS.week}[act]()
+    elif do in finance_insights.DOS:
+        finance_insights.ADD_REMINDER = lambda at, label: TIMERS.add("reminder", at, label)
+        finance_insights.NOTIFY = notify
+        r = finance_insights.run(a)
+        for al in finance_insights.check_alerts() if do in ("category_rule", "budget_set") else []:
+            emit("say", al["message"])
     elif do == "weather":
         r = weather(a.get("where", ""), a.get("day", ""))
     elif do == "calc":
@@ -2868,8 +3264,14 @@ def _run(a: dict, emit, confirm=None) -> str:
             r = audio_devices.set_device_volume(a["name"], a["pct"])
         else:
             r = audio_devices.nudge_device_volume(a["name"], a["delta"])
+    elif do == "app_volume":
+        import win_audio
+        r = win_audio.app_volume(a["app"], a.get("set"), a.get("change"), a.get("mute"))
     elif do == "mic":
         r = mic_mute(a["state"])
+    elif do == "breaks":
+        import breaks
+        r = breaks.handle(a, emit)
     elif do == "dnd":
         r = dnd(a["on"])
     elif do == "game_mode":
@@ -2881,6 +3283,12 @@ def _run(a: dict, emit, confirm=None) -> str:
         r = lock()
     elif do == "power":
         r = power(a["what"], emit)
+    elif do == "skill_install":  # reviews the pack and waits: nothing is installed until "confirm skill install"
+        import skillpacks
+        r = skillpacks.voice_prepare(a["src"])
+    elif do == "skill_confirm":
+        import skillpacks
+        r = skillpacks.voice_confirm()
     elif do == "settings":
         r = open_settings(a["page"])
     elif do == "system":
@@ -2901,9 +3309,13 @@ def _run(a: dict, emit, confirm=None) -> str:
     elif do == "sticky":
         r = stickies.run(a)
     elif do == "clipboard":
-        c = clipboard()
-        r = {"say": c[:200] or "The clipboard is empty",
-             "card": {"type": "info", "icon": "content_paste", "title": "Clipboard", "text": c[:400] or "Empty"}}
+        say, text = clipboard_card()
+        try:  # a copied password is not read aloud, shown on a card, written to the log or sent to the phone
+            from wallet import redact as _redact
+            say, text = _redact.guard_clipboard(say), _redact.guard_clipboard(text)
+        except ImportError:
+            pass
+        r = {"say": say, "card": {"type": "info", "icon": "content_paste", "title": "Clipboard", "text": text}}
     elif do == "last_download":
         r = last_download()
     elif do == "find_file":
@@ -2920,6 +3332,12 @@ def _run(a: dict, emit, confirm=None) -> str:
         r = ({"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
                                                             "text": saved}} if saved else
              "I don't store passwords, keys or card numbers, so I skipped that one")
+    elif do == "reveal":
+        r = reveal_file(a.get("name", ""))
+    elif do == "recent":
+        r = recent_card(bool(a.get("first")))
+    elif do == "trash_download":
+        r = trash_last_download()
     elif do == "forget":
         gone = memory.forget(a["text"])
         r = {"say": f"Forgot {len(gone)} thing{'s' if len(gone) != 1 else ''}" if gone else "I didn't know that anyway",
@@ -2987,7 +3405,7 @@ def _run(a: dict, emit, confirm=None) -> str:
         import unsub
         try:
             step = a["step"]
-            r = (unsub.scan() if step == "scan" else unsub.dry_run(a["text"]) if step == "pick"
+            r = (unsub.scan() if step == "scan" else unsub.preview(a["text"]) if step == "pick"
                  else unsub.confirm(open_path) if step == "confirm" else unsub.cancel())
         except integrations.NotSetUp as e:
             title, text = integrations.SETUP[e.args[0]]
@@ -3106,6 +3524,36 @@ def _run(a: dict, emit, confirm=None) -> str:
     elif do == "timeline":
         import timeline
         r = timeline.command(a["what"], a)
+    elif do == "finance":
+        import finance
+        r = finance.run_quick(a, emit, lambda: screenshot("screen")["card"]["path"])
+    elif do == "yt_pick":
+        import yt_meta
+        yt_meta.log_pick(a["title"], a.get("ctr"))
+        r = {"say": "Noted. Future title ideas will lean that way"}
+    elif do == "yt_meta":
+        import yt_meta
+        path = os.path.expanduser(a["path"])
+        if not os.path.isfile(path):
+            raise ValueError(f"I can't find {a['path']}")
+
+        def job():
+            try:
+                res = yt_meta.run(path, a["what"], llm=yt_meta.default_llm)
+                emit("card", {"type": "notes", "title": "YouTube " + a["what"], "items": res["text"].split("\n\n")[:6]})
+                emit("say", ("Done and copied. " if res["copied"] else "Done. ") + "Saved next to the video, nothing was uploaded")
+            except Exception as e:  # noqa: BLE001
+                emit("say", f"Couldn't do that: {e}")
+        threading.Thread(target=job, daemon=True).start()
+        r = {"say": "Listening to the video, this takes a minute"}
+    elif do == "rewrite":
+        import rewrite
+        return rewrite.handle(a, emit)
+    elif do == "voice_click":
+        r = voice_click.run(a, emit)
+    elif do == "webwatch":
+        import webwatch
+        r = webwatch.run(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -3185,11 +3633,18 @@ def copy_text(text: str) -> None:
     elif have("wl-copy"):
         subprocess.run(["wl-copy", text], timeout=3)
     elif have("xclip"):
-        subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+        subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3, encoding="utf-8")
 
 
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
+    if what.startswith("sketch_"):  # the camera's sketch-to-page card: Save as..., Open preview
+        try:
+            from camera.features import sketch_to_ui
+        except Exception:  # noqa: BLE001  (the camera layer is optional)
+            return
+        sketch_to_ui.handle_card_action(what, arg, emit)
+        return
     if what.startswith("audio_"):
         import audio_devices
         audio_devices.card_action(what, arg, emit)
@@ -3231,16 +3686,27 @@ def card_action(what: str, arg, emit) -> None:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()
         emit("card", {"type": "cancelled", "id": arg})
+    elif what.startswith("watch_"):
+        import webwatch
+        webwatch.card_action(what, arg, emit)
     elif what == "cancel_power":
         if cancel_power():
             emit("card", {"type": "cancelled", "id": ""})
             emit("say", "Cancelled")
     elif journal.card_action(what, arg, emit):
         pass
+    elif what == "cancel_lens":  # the "Waiting for a photo from your phone" card
+        try:
+            from camera import phone_lens  # noqa: PLC0415
+            phone_lens.get_lens().cancel()
+        except Exception:  # noqa: BLE001
+            pass
     elif what == "copy":
         journal.note_clipboard_change(desc="Copied a note to the clipboard")
         copy_text(str(arg))
         emit("say", "Copied")
+    elif what == "read_aloud":  # a card's Read aloud button: say its text through the normal voice path
+        emit("say", str(arg))
     elif what == "open":
         open_path(str(arg))
     elif what == "shot_copy":
@@ -3260,6 +3726,9 @@ def card_action(what: str, arg, emit) -> None:
     elif what.startswith("timeline_"):
         import timeline
         timeline.card_action(what, arg, emit)
+    elif what in ("doc_add_note", "doc_invoice"):
+        from camera.features import doc_scan  # the document scanner's card buttons
+        doc_scan.handle_action(what, arg, emit)
     elif what == "media_poll":
         try:
             emit_media(emit, now_playing()["card"])

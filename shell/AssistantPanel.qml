@@ -12,7 +12,7 @@ Rectangle {
     property string forceAction: ""      // a chord another program has, offered with "Use anyway"
     property string forceChord: ""
     signal quitRequested()
-    readonly property bool available: ui.expanded && !ui.busy && !ui.askConsent && !ui.confirm && !ui.listening && !ui.transcribing
+    readonly property bool available: ui.expanded && !ui.busy && !ui.confirm && !ui.listening && !ui.transcribing
     enabled: available && ui.showSettings
     visible: available && (ui.showSettings || opacity > 0)
     opacity: enabled ? 1 : 0
@@ -137,7 +137,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick", "Review", "Widgets", "Gallery", "Look", "History", "Tools", "Hotkeys", "APIs", "Learned"]
+            model: ["Settings", "Models", "Quick", "Review", "Widgets", "Gallery", "Look", "History", "Tools", "Hotkeys", "APIs", "Learned", "Camera"]
             Action {
                 required property int index
                 required property string modelData
@@ -159,22 +159,6 @@ Rectangle {
         ColumnLayout {
             visible: panel.ui.page === 0
             Layout.fillWidth: true; spacing: 16
-            RowLayout {
-                spacing: 10
-                Repeater {
-                    model: [["dry-run", "Dry run", "Preview actions", "visibility"], ["drive", "Drive", "Control your desktop", "mouse"]]
-                    Action {
-                        required property var modelData
-                        Layout.fillWidth: true; Layout.preferredWidth: 1; implicitHeight: 44
-                        text: modelData[1] + "  ·  " + modelData[2]
-                        symbol: modelData[3]
-                        selected: ui.mode === modelData[0]
-                        accent: modelData[0] === "drive" ? "#ffca89" : ui.cyan
-                        onClicked: ui.setMode(modelData[0])
-                        Rectangle { anchors.fill: parent; radius: 10; border.color: panel.ui.hairline; color: "transparent" }
-                    }
-                }
-            }
             Preference {
                 label: "Always listening"
                 description: "Listen for requests addressed to Nimbus"
@@ -258,11 +242,19 @@ Rectangle {
                 Layout.fillWidth: true; font.pixelSize: 11; color: panel.ui.ptt.error ? panel.ui.danger : panel.ui.dim
                 wrapMode: Text.Wrap; font.family: panel.ui.ptt.error ? panel.ui.sans : "monospace"
             }
-            Preference {
-                label: "Ask before deleting"
-                description: "Require confirmation for delete actions"
-                active: panel.ui.askDeletes
-                onToggle: { panel.ui.askDeletes = !active; panel.ui.saveSettings() }
+            RowLayout {
+                spacing: 10
+                Caption { text: "Ask before"; Layout.fillWidth: true }
+                Repeater {
+                    // Extreme only (default): payments, permanent deletes, messages to people you did not name, public posts.
+                    // More: also sending messages, deleting anything, installing apps and writing outside granted folders.
+                    model: [["extreme", "Extreme only"], ["more", "More"]]
+                    Action {
+                        required property var modelData
+                        text: modelData[1]; selected: panel.ui.askBefore === modelData[0]
+                        onClicked: { panel.ui.askBefore = modelData[0]; panel.ui.saveSettings() }
+                    }
+                }
             }
             Preference {
                 label: "Quiet"
@@ -577,7 +569,7 @@ Rectangle {
                             signal toggle()
                             readonly property bool picked: panel.categoryOn(modelData[0])
                             implicitWidth: catText.implicitWidth + 22; implicitHeight: 28; radius: 14
-                            color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : Qt.rgba(1, 1, 1, 0.06)
+                            color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : panel.ui.wash
                             border.color: picked ? panel.ui.cyan : "transparent"
                             Accessible.role: Accessible.CheckBox
                             Accessible.name: modelData[1]
@@ -1111,6 +1103,111 @@ Rectangle {
                 Caption {
                     visible: (learnedPage.st.pending_review || 0) > 0
                     text: learnedPage.st.pending_review + " waiting for your review"; font.pixelSize: 12; color: panel.ui.dim
+                }
+            }
+        }
+        // ---- Camera: one toggle per feature. Off by default; nothing here is granted by a feature itself.
+        ColumnLayout {
+            id: cameraPage
+            visible: panel.ui.page === 12
+            Layout.fillWidth: true; spacing: 14
+            readonly property var st: panel.ui.cameraSettings || ({})
+            property string cloudAsk: ""     // feature id whose cloud notice is open
+            readonly property var asked: (st.features || []).find(f => f.id === cloudAsk) || null
+            onVisibleChanged: if (visible) panel.ui.toClient({ cmd: "camera", op: "state" })
+            Caption {
+                Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12; color: panel.ui.dim
+                text: cameraPage.st.killed ? "The camera is switched off. Nothing can use it until you turn it back on."
+                    : (cameraPage.st.features || []).length === 0 ? "No camera features are installed yet."
+                    : "The camera stays off until you turn a feature on. A dot shows whenever it is reading frames."
+            }
+            Repeater {
+                model: cameraPage.st.features || []
+                delegate: ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true; spacing: 10
+                    Preference {
+                        label: modelData.title
+                        description: modelData.description
+                        active: modelData.enabled
+                        onToggle: panel.ui.toClient({ cmd: "camera", op: active ? "revoke" : "grant", feature: modelData.id })
+                    }
+                    Preference {
+                        visible: modelData.enabled && modelData.cloud_capable
+                        Layout.leftMargin: 18
+                        label: "Send frames to cloud model"
+                        description: modelData.cloud && cameraPage.st.cloud_target
+                                     ? "Frames go to " + cameraPage.st.cloud_target.model + " on " + cameraPage.st.cloud_target.host
+                                     : cameraPage.st.cloud_target ? "Frames stay on this computer" : "No cloud model is set up"
+                        active: modelData.cloud
+                        onToggle: {
+                            if (active) panel.ui.toClient({ cmd: "camera", op: "cloud", feature: modelData.id, on: false })
+                            else if (cameraPage.st.cloud_target) cameraPage.cloudAsk = modelData.id
+                        }
+                    }
+                }
+            }
+            // The notice before cloud can turn on: same look as the permission card (amber, because data leaves).
+            Rectangle {
+                visible: cameraPage.asked !== null && cameraPage.st.cloud_target
+                Layout.fillWidth: true
+                implicitHeight: notice.implicitHeight + 28
+                radius: 18
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha("#ffcc91", 0.09)) }
+                    GradientStop { position: 1; color: "#171928" }
+                }
+                border.color: Qt.alpha("#ffcc91", 0.38)
+                ColumnLayout {
+                    id: notice
+                    x: 16; y: 14; width: parent.width - 32; spacing: 10
+                    Caption {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap
+                        text: cameraPage.asked && cameraPage.st.cloud_target
+                              ? "Each frame " + cameraPage.asked.title + " looks at will be sent to " + cameraPage.st.cloud_target.model
+                                + " on " + cameraPage.st.cloud_target.host + ". The camera dot turns amber while this is on."
+                              : ""
+                    }
+                    RowLayout {
+                        spacing: 8
+                        Item { Layout.fillWidth: true }
+                        Action { text: "Cancel"; onClicked: cameraPage.cloudAsk = "" }
+                        Action {
+                            text: "Send frames"; primary: true; accent: "#ffcc91"
+                            onClicked: {
+                                panel.ui.toClient({ cmd: "camera", op: "cloud", feature: cameraPage.cloudAsk, on: true, ack: true })
+                                cameraPage.cloudAsk = ""
+                            }
+                        }
+                    }
+                }
+            }
+            Preference {
+                label: "Keep camera history on this computer"
+                description: "A daily tally of which feature used the camera and for how long. No pictures, no names. Say \"what used the camera\" to see it."
+                active: !!(cameraPage.st.ledger && cameraPage.st.ledger.persist)
+                onToggle: panel.ui.toClient({ cmd: "camera", op: "ledger_persist", on: !active })
+            }
+            Caption {
+                visible: text !== ""; Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12; color: panel.ui.danger
+                text: cameraPage.st.error || ""
+            }
+            RowLayout {
+                spacing: 8
+                Action { text: "Forget my face"; symbol: "face_retouching_off"; fallback: "×"; onClicked: panel.ui.toClient({ cmd: "camera", op: "forget_face" }) }
+                Action { text: "Clear history"; symbol: "delete_history"; fallback: "×"; onClicked: panel.ui.toClient({ cmd: "camera", op: "ledger_clear" }) }
+                Item { Layout.fillWidth: true }
+                Action {
+                    visible: cameraPage.st.killed === true
+                    text: "Turn camera back on"; symbol: "videocam"; fallback: "+"
+                    hint: "Features stay off until you enable them"
+                    onClicked: panel.ui.toClient({ cmd: "camera", op: "clear", confirmed: true })
+                }
+                Action {
+                    visible: cameraPage.st.killed !== true
+                    text: "Camera off"; symbol: "videocam_off"; fallback: "×"
+                    accent: panel.ui.danger; selected: true
+                    onClicked: panel.ui.toClient({ cmd: "camera", op: "kill" })
                 }
             }
         }

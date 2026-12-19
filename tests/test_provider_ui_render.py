@@ -56,6 +56,7 @@ class ProviderForm(unittest.TestCase):
                     (d / f.name).write_bytes(f.read_bytes())
             for f in (ROOT / "shell").glob("*.js"):  # the helpers the shared files import (BgFormat.js ...)
                 (d / f.name).write_bytes(f.read_bytes())
+            shutil.copytree(ROOT / "shell" / "ui", d / "ui", ignore=shutil.ignore_patterns("__pycache__"))  # bar.qml imports "ui" (a later feature)
             (d / "LiveStrip.qml").write_bytes((ROOT / "windows" / "LiveStrip.qml").read_bytes())  # the island's pills, a Windows-side file
             view = QQuickView()
             bridge = Bridge()

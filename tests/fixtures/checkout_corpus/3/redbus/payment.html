@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>redbus payment</title></head>
+<body>
+<!-- fixture: redbus/payment; modelled on public descriptions, not a copy of the site -->
+<div class="pay">
+<div class="amt">Amount payable <b>Rs 899</b></div>
+<div class="opt"><button class="optBtn">UPI</button><button class="optBtn">Cards</button><button class="optBtn">Net banking</button><button class="optBtn">Wallets</button></div>
+<div class="upi"><label>Enter your UPI ID<input name="vpa" placeholder="example@upi" autocomplete="off"></label>
+<button type="button">Pay via UPI app</button></div>
+<div id="payu-host"></div>
+<script>/* PayU hosted fields mount iframes with ids payuCardNum etc. */</script>
+</div>
+</body></html>

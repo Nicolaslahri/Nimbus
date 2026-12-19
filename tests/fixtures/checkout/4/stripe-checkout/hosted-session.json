@@ -1,0 +1,73 @@
+{
+  "site": "stripe-checkout",
+  "step": "hosted-session",
+  "fixture": "hosted-session.html",
+  "page_type": "checkout.payment_hosted",
+  "fields": [
+    {
+      "selector": "#email",
+      "semantic": "contact.email",
+      "sens": "pii"
+    },
+    {
+      "selector": "[role=tab]",
+      "semantic": "payment.method_choice",
+      "sens": "none",
+      "notes": "tabs not radios"
+    },
+    {
+      "selector": "#cardNumber",
+      "semantic": "payment.card_number",
+      "sens": "secret",
+      "notes": "top-level DOM on checkout.stripe.com, autocomplete cc-*"
+    },
+    {
+      "selector": "#cardExpiry",
+      "semantic": "payment.card_expiry",
+      "sens": "secret"
+    },
+    {
+      "selector": "#cardCvc",
+      "semantic": "payment.card_cvv",
+      "sens": "secret",
+      "fill": "handoff"
+    },
+    {
+      "selector": "#billingName",
+      "semantic": "payment.card_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "#billingCountry",
+      "semantic": "address.country",
+      "sens": "pii"
+    },
+    {
+      "selector": "#billingPostalCode",
+      "semantic": "address.postal_code",
+      "sens": "pii"
+    },
+    {
+      "selector": "#enableStripePass",
+      "semantic": "consent.save_info",
+      "sens": "none",
+      "fill": "never tick (Link)"
+    }
+  ],
+  "totals": {
+    "total": ".amt"
+  },
+  "next": {
+    "selector": ".SubmitButton",
+    "label": "Subscribe",
+    "kind": "final_pay",
+    "notes": "label varies: Pay / Subscribe / Start trial"
+  },
+  "recurring": true,
+  "hard_cases": [
+    "recurring charge: confirmation card must say 'recurring monthly until cancelled'",
+    "free-trial label 'Start trial' still creates a subscription",
+    "Link/Pay-with wallet buttons at top (Apple Pay, Google Pay) are handoffs",
+    "'Securely save my information' is a consent checkbox"
+  ]
+}

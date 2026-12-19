@@ -1,0 +1,17 @@
+{
+ "site": "bata.com",
+ "step": "login_email",
+ "holdout": true,
+ "page_kind": "login_identifier",
+ "final_pay_step": false,
+ "fields": [
+  {
+   "selector": "#e",
+   "semantic": "login_identifier"
+  }
+ ],
+ "next_button": {
+  "text": "Continue",
+  "kind": "advance"
+ }
+}

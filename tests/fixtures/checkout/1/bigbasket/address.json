@@ -1,0 +1,91 @@
+{
+  "site": "bigbasket",
+  "step": "address",
+  "stepType": "address.form",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#name",
+      "semantic": "name.full",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "autocomplete=name",
+        "label~full name"
+      ]
+    },
+    {
+      "selector": "input#mobile",
+      "semantic": "phone.national",
+      "action": "fill",
+      "sensitivity": "medium",
+      "signals": [
+        "autocomplete=tel-national",
+        "label~mobile"
+      ]
+    },
+    {
+      "selector": "input#addr1",
+      "semantic": "address.line1",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "autocomplete=address-line1",
+        "label~house no. / building"
+      ]
+    },
+    {
+      "selector": "input#addr2",
+      "semantic": "address.line2",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "autocomplete=address-line2",
+        "label~street / locality"
+      ]
+    },
+    {
+      "selector": "input#pin",
+      "semantic": "address.pincode",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "autocomplete=postal-code",
+        "label~pincode"
+      ]
+    },
+    {
+      "selector": "input#city",
+      "semantic": "address.city",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "autocomplete=address-level2",
+        "label~city"
+      ]
+    },
+    {
+      "selector": "select#st",
+      "semantic": "address.state",
+      "action": "select",
+      "sensitivity": "low",
+      "signals": [
+        "autocomplete=address-level1",
+        "select"
+      ]
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.save",
+      "label": "Save address",
+      "kind": "submit-step",
+      "note": "Saving selects this address for delivery; not a payment"
+    }
+  ],
+  "patterns": [
+    "autocomplete-attributed classic form"
+  ],
+  "hardCases": []
+}

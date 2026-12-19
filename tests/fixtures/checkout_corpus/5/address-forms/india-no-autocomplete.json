@@ -1,0 +1,44 @@
+{
+  "pattern": "address_single_page",
+  "fields": [
+    {
+      "selector": "[name=fn]",
+      "semantic": "address.name"
+    },
+    {
+      "selector": "[name=mob]",
+      "semantic": "address.phone"
+    },
+    {
+      "selector": "[name=pin]",
+      "semantic": "address.postal_code",
+      "note": "triggers city/state autofill via XHR; wait then verify"
+    },
+    {
+      "selector": "[name=addr1]",
+      "semantic": "address.line1"
+    },
+    {
+      "selector": "[name=addr2]",
+      "semantic": "address.line2"
+    },
+    {
+      "selector": "[name=landmark]",
+      "semantic": "address.landmark"
+    },
+    {
+      "selector": "[name=city]",
+      "semantic": "address.city"
+    },
+    {
+      "selector": "[name=st]",
+      "semantic": "address.state",
+      "kind": "select"
+    }
+  ],
+  "next": "button:text(Use this address)",
+  "avoid": [
+    "[name=default]"
+  ],
+  "hard": "no autocomplete attrs; semantics only from placeholders; pin lookup overwrites city/state"
+}

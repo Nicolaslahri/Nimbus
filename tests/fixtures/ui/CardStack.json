@@ -1,0 +1,126 @@
+{
+ "many": [
+  {
+   "id": "c1",
+   "type": "info",
+   "title": "Inbox zero",
+   "icon": "mark_email_read",
+   "body": "No unread mail from Priya.",
+   "state": "done",
+   "ts": 1,
+   "actions": [
+    {
+     "id": "open",
+     "label": "Open mail"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "type": "notes",
+   "title": "3 unread from the studio",
+   "icon": "mail",
+   "items": [
+    "Invoice 2041 due Friday",
+    "Reel cut v3 approved",
+    "Lunch on Sunday?"
+   ],
+   "ts": 2,
+   "actions": [
+    {
+     "id": "reply",
+     "label": "Reply"
+    },
+    {
+     "id": "read",
+     "label": "Mark read",
+     "variant": "subtle"
+    }
+   ]
+  },
+  {
+   "id": "c3",
+   "type": "job",
+   "title": "Exporting reel to H.264",
+   "icon": "movie",
+   "state": "working",
+   "progressText": "Encoding, 62%",
+   "ts": 3,
+   "actions": [
+    {
+     "id": "stop",
+     "label": "Stop",
+     "variant": "danger",
+     "icon": "stop_circle"
+    }
+   ]
+  },
+  {
+   "id": "c4",
+   "type": "info",
+   "title": "आज का मौसम",
+   "icon": "language",
+   "body": "दिल्ली में आज आसमान साफ़ रहेगा, तापमान 31 डिग्री तक जाएगा। शाम को हल्की हवा चलने की संभावना है।",
+   "ts": 4
+  },
+  {
+   "id": "c5",
+   "type": "error",
+   "title": "Could not reach the home server",
+   "icon": "cloud_off",
+   "state": "error",
+   "urgency": "high",
+   "body": "The server at 192.168.0.62 did not answer in 10 seconds. Check that it is on and on the same network.",
+   "ts": 5,
+   "actions": [
+    {
+     "id": "retry",
+     "label": "Retry"
+    },
+    {
+     "id": "edit",
+     "label": "Edit"
+    },
+    {
+     "id": "details",
+     "label": "Details",
+     "variant": "subtle"
+    }
+   ]
+  }
+ ],
+ "few": [
+  {
+   "id": "c1",
+   "type": "info",
+   "title": "Inbox zero",
+   "icon": "mark_email_read",
+   "body": "No unread mail from Priya.",
+   "state": "done",
+   "ts": 1,
+   "actions": [
+    {
+     "id": "open",
+     "label": "Open mail"
+    }
+   ]
+  }
+ ],
+ "long": [
+  {
+   "id": "l1",
+   "type": "info",
+   "title": "A very long card title that keeps going to prove that it wraps instead of clipping the layout anywhere",
+   "icon": "info",
+   "body": "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. ",
+   "ts": 6,
+   "actions": [
+    {
+     "id": "ok",
+     "label": "Got it"
+    }
+   ]
+  }
+ ],
+ "empty": []
+}

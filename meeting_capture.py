@@ -281,7 +281,7 @@ def _which(tool: str) -> bool:
 
 def _default_sink() -> str:
     try:
-        return subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=3).stdout.strip()
+        return subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=3, encoding="utf-8").stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -343,7 +343,7 @@ class WorkerTranscriber(Transcriber):
     def __init__(self, python: str, model: str = ""):
         env = dict(os.environ, **({"NIMBUS_WHISPER": model} if model else {}))
         self.proc = subprocess.Popen([python, os.path.abspath(__file__), "--worker"], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, text=True, bufsize=1)
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, text=True, bufsize=1, encoding="utf-8")
         self.n = 0
 
     def transcribe(self, pcm: bytes) -> str:
@@ -633,7 +633,7 @@ def mic_users() -> list[str]:
     if WIN or MAC or not _which("pactl"):
         return []
     try:
-        out = subprocess.run(["pactl", "list", "source-outputs"], capture_output=True, text=True, timeout=3).stdout
+        out = subprocess.run(["pactl", "list", "source-outputs"], capture_output=True, text=True, timeout=3, encoding="utf-8").stdout
     except (OSError, subprocess.SubprocessError):
         return []
     names = re.findall(r'(?:application\.name|application\.process\.binary) = "([^"]*)"', out)

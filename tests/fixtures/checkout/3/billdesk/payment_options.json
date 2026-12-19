@@ -1,0 +1,24 @@
+{
+  "site": "billdesk",
+  "step": "payment_options",
+  "url_pattern": "pgi.billdesk.com",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "select[name=bank]",
+      "semantic": "payment.bank_choice",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "net banking: user chooses bank; next page is bank site, full user handoff"
+    }
+  ],
+  "next_button": {
+    "selector": ".go",
+    "text": "Make Payment",
+    "kind": "FINAL_PAY",
+    "irreversible": true
+  },
+  "hard_cases": [
+    "Net banking = off-site bank login, wallet stops and shows handoff"
+  ]
+}

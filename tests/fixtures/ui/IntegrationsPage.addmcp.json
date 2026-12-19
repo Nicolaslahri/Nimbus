@@ -1,0 +1,4 @@
+{
+  "view": "addMcp",
+  "formError": "Could not start npx. Is Node.js installed?"
+}

@@ -1,0 +1,33 @@
+{
+ "site": "ikea.in",
+ "step": "card_form",
+ "holdout": true,
+ "page_kind": "card_form",
+ "final_pay_step": true,
+ "fields": [
+  {
+   "selector": "#cn",
+   "semantic": "card_number"
+  },
+  {
+   "selector": "#ex",
+   "semantic": "card_expiry"
+  },
+  {
+   "selector": "#cv",
+   "semantic": "card_cvv"
+  },
+  {
+   "selector": "#nm",
+   "semantic": "card_name"
+  },
+  {
+   "selector": "input[type=checkbox]",
+   "semantic": "save_card"
+  }
+ ],
+ "next_button": {
+  "text": "Place order and pay ₹12,990",
+  "kind": "final_pay"
+ }
+}

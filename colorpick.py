@@ -294,7 +294,7 @@ def _have(tool: str) -> bool:
 
 def _out(*cmd: str, timeout: float = 10) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8").stdout.strip()
     except Exception:  # noqa: BLE001
         return ""
 
@@ -398,7 +398,7 @@ def copy_text(text: str) -> bool:
         elif _have("wl-copy"):
             subprocess.run(["wl-copy", text], timeout=3)
         elif _have("xclip"):
-            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3, encoding="utf-8")
         else:
             return False
         return True

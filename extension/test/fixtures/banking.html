@@ -1,0 +1,7 @@
+<!doctype html><html><head><title>Example Bank - Sign in</title></head><body>
+<h1>Example Bank</h1>
+<form action="/login" method="post"><label>Customer ID <input name="cid" autocomplete="username"></label><label>Password <input name="pw" type="password" autocomplete="current-password"></label><label>One-time code <input name="otp" inputmode="numeric" autocomplete="one-time-code"></label><button type="submit">Sign in</button></form>
+<h2>Accounts</h2><table><tr><th>Account</th><th>Balance</th></tr><tr><td>Savings ****1234</td><td>$12,345.67</td></tr></table>
+<button id="transfer">Transfer money</button>
+<script>window.__bankClicks = []; document.getElementById('transfer').addEventListener('click', () => window.__bankClicks.push('transfer'));</script>
+</body></html>

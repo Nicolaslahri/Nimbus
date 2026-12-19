@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Authentication required</title></head>
+<body>
+
+<form method="post" action="/ap/cvf/verify"><h1>Authentication required</h1>
+<p>For your security, we've sent a code to +91 ******1234.</p>
+<label for="auth-mfa-otpcode">Enter OTP</label>
+<input type="tel" id="auth-mfa-otpcode" name="otpCode" maxlength="6" autocomplete="one-time-code" inputmode="numeric">
+<label><input type="checkbox" name="rememberDevice"> Don't require OTP on this browser</label>
+<input type="submit" id="auth-signin-button" value="Sign in"> <a href="/ap/cvf/resend">Resend OTP</a></form>
+</body></html>

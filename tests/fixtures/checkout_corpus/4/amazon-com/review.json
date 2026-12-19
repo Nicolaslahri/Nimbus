@@ -1,0 +1,24 @@
+{
+  "site": "amazon-com",
+  "step": "review",
+  "fixture": "review.html",
+  "page_type": "checkout.review",
+  "totals": {
+    "total": "#order-summary b"
+  },
+  "verify": [
+    "items table vs request",
+    "address vs vault",
+    "total <= spend limit"
+  ],
+  "next": {
+    "selector": "#placeYourOrder1",
+    "label": "Place your order",
+    "kind": "final_pay",
+    "fill": "STOP: confirmation card; never auto-click"
+  },
+  "hard_cases": [
+    "final pay button is the only irreversible one",
+    "total must be parsed from bold text w/o a stable id"
+  ]
+}

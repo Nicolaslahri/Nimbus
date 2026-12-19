@@ -21,7 +21,7 @@ PanelWindow {
     readonly property real sw: screen ? screen.width : 1920
     readonly property real sh: screen ? screen.height : 1080
 
-    visible: items.count > 0 || bgItems.count > 0
+    visible: items.count > 0 || bgItems.count > 0 || cameraPill.visible || gestureHud.visible || presencePill.visible  // the camera, gesture or presence pill alone can show the island
     anchors { top: !atBottom; bottom: atBottom; left: free; right: !free && align === "right" }
     margins {
         top: free ? Math.max(0, Math.min(ui.islandY, sh - 60)) : 10; bottom: 10
@@ -35,7 +35,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "nimbus-island"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    mask: Region { item: pills; Region { item: openCard } Region { item: bgCard } }
+    mask: Region { item: pills; Region { item: openCard } Region { item: bgCard } Region { item: cameraCard } Region { item: presenceCard } }
 
     property real now: Date.now() / 1000
     Timer { running: island.visible; interval: 250; repeat: true; onTriggered: island.now = Date.now() / 1000 }
@@ -54,7 +54,7 @@ PanelWindow {
     Connections {
         target: island.items
         function onCountChanged() {
-            if (island.open && !island.bgOpen && !island.dataOf(island.open)) island.open = ""
+            if (island.open && island.open !== "__camera" && island.open !== "__presence" && !island.bgOpen && !island.dataOf(island.open)) island.open = ""
             island.syncBg()
         }
     }
@@ -151,6 +151,32 @@ PanelWindow {
                     onActivated: island.open = isOpen ? "" : key
                 }
             }
+            // Camera on (a feature is reading frames): the dot, the feature and a Camera off button in its card.
+            CameraDot {
+                id: cameraPill
+                ui: island.ui
+                pillHeight: 44
+                open: island.open === "__camera"
+                onActivated: island.open = open ? "" : "__camera"
+                onVisibleChanged: if (!visible && island.open === "__camera") island.open = ""
+            }
+            // Gestures: the armed pill, the hold ring and the caption after a sign fires (shell/GestureHud.qml).
+            GestureHud {
+                id: gestureHud
+                ui: island.ui
+                pillHeight: 44
+            }
+            // Presence: Nimbus is watching for you to step away. The toast card opens by itself when it pauses something.
+            PresencePill {
+                id: presencePill
+                ui: island.ui
+                pillHeight: 44
+                open: island.open === "__presence"
+                onActivated: island.open = open ? "" : "__presence"
+                onVisibleChanged: if (!visible && island.open === "__presence") island.open = ""
+                readonly property bool toast: island.ui.presence.toast === true && visible
+                onToastChanged: if (toast) island.open = "__presence"
+            }
             Repeater {
                 model: island.items
                 delegate: Rectangle {
@@ -161,7 +187,8 @@ PanelWindow {
                     readonly property var d: JSON.parse(json)
                     readonly property real remain: (d.ends || d.at || 0) - island.now
                     readonly property bool isOpen: island.open === key
-                    readonly property color tint: kind === "job" ? island.ui.cyan : kind === "media" ? "#f5add9" : kind === "reminder" ? island.ui.violet
+                    readonly property color tint: kind === "job" || kind === "airdraw" ? island.ui.cyan : kind === "media" ? "#f5add9" : kind === "reminder" ? island.ui.violet
+                                               : kind === "posture" ? "#9debd0" : kind === "maker" ? "#ffd18c"
                                                : remain < 60 ? "#ffca89" : island.ui.cyan
                     height: 44; radius: 18
                     width: content.implicitWidth + 28
@@ -201,9 +228,23 @@ PanelWindow {
                                 c.arc(11, 11, 8.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); c.stroke()
                             }
                         }
+                        // air draw: a pen glyph, the name and the gesture hint (nothing to expand)
+                        Text {
+                            visible: pill.kind === "airdraw"; anchors.verticalCenter: parent.verticalCenter
+                            text: "draw"; font.family: "Material Symbols Rounded"; font.pixelSize: 19; color: pill.tint
+                        }
+                        Text {
+                            visible: pill.kind === "maker"; anchors.verticalCenter: parent.verticalCenter
+                            text: pill.d.icon || "build"; font.family: "Material Symbols Rounded"; font.pixelSize: 19; color: pill.tint
+                        }
                         Text {
                             visible: pill.kind === "reminder"; anchors.verticalCenter: parent.verticalCenter
                             text: "notifications"; font.family: "Material Symbols Rounded"; font.pixelSize: Math.round(19 * island.ui.fs); color: island.ui.violet
+                        }
+                        // posture coach: running, nothing to count down
+                        Text {
+                            visible: pill.kind === "posture"; anchors.verticalCenter: parent.verticalCenter
+                            text: "self_improvement"; font.family: "Material Symbols Rounded"; font.pixelSize: 19; color: pill.tint
                         }
                         // media: album art + little bars when playing
                         Rectangle {
@@ -216,11 +257,17 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             text: pill.kind === "media" ? (pill.d.title || "") : (pill.d.label || (pill.kind === "timer" ? "Timer" : "Reminder"))
                             width: Math.min(implicitWidth, pill.kind === "media" ? 190 : 150); elide: Text.ElideRight
-                            font.family: island.ui.sans; font.pixelSize: Math.round(13 * island.ui.fs); color: island.ui.dim
+                            font.family: island.ui.sans; font.pixelSize: Math.round((pill.kind === "airdraw" ? 15 : 13) * island.ui.fs)
+                            font.weight: pill.kind === "airdraw" ? Font.DemiBold : Font.Normal
+                            color: (pill.kind === "airdraw" || pill.kind === "posture") ? island.ui.ink : island.ui.dim
                         }
                         Text {
-                            visible: pill.kind !== "media"; anchors.verticalCenter: parent.verticalCenter
-                            text: pill.kind === "job" ? (pill.d.state === "running" && pill.d.percent ? pill.d.percent + "%" : pill.d.stage) : island.clock(pill.remain)
+                            visible: pill.kind === "airdraw"; anchors.verticalCenter: parent.verticalCenter
+                            text: pill.d.caption || ""; font.family: island.ui.sans; font.pixelSize: Math.round(13 * island.ui.fs); color: island.ui.dim
+                        }
+                        Text {
+                            visible: pill.kind !== "media" && pill.kind !== "airdraw" && pill.kind !== "posture"; anchors.verticalCenter: parent.verticalCenter
+                            text: pill.kind === "job" ? (pill.d.state === "running" && pill.d.percent ? pill.d.percent + "%" : pill.d.stage) : pill.kind === "maker" ? (pill.d.value || "") : island.clock(pill.remain)
                             font.family: island.ui.sans; font.pixelSize: Math.round(15 * island.ui.fs); font.weight: Font.DemiBold; font.features: { "tnum": 1 }
                             color: pill.remain < 60 && pill.kind === "timer" ? "#ffb86b" : island.ui.ink
                         }
@@ -241,6 +288,7 @@ PanelWindow {
                             }
                         }
                         Text {
+                            visible: pill.kind !== "airdraw"
                             anchors.verticalCenter: parent.verticalCenter
                             font.family: "Material Symbols Rounded"; font.pixelSize: Math.round(16 * island.ui.fs)
                             text: "expand_more"; color: pill.tint
@@ -251,7 +299,7 @@ PanelWindow {
                     MouseArea {
                         id: tap
                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor; hoverEnabled: true
-                        onClicked: island.open = pill.isOpen ? "" : pill.key
+                        onClicked: if (pill.kind !== "airdraw") island.open = pill.isOpen ? "" : pill.key
                     }
                 }
             }
@@ -263,6 +311,28 @@ PanelWindow {
                 }
             }
         }
+    }
+
+    // ---------------------------------------------------------------- the camera card
+    CameraCard {
+        id: cameraCard
+        ui: island.ui
+        visible: island.open === "__camera" && cameraPill.visible
+        x: island.align === "center" ? (parent.width - width) / 2 : island.align === "left" ? 0 : parent.width - width
+        y: island.atBottom ? pills.y - height - 10 : pills.height + 10
+        onDismissed: island.open = ""
+        transformOrigin: island.atBottom ? Item.Bottom : Item.Top
+    }
+
+    // ---------------------------------------------------------------- the presence card (and its toast)
+    PresenceCard {
+        id: presenceCard
+        ui: island.ui
+        visible: island.open === "__presence" && presencePill.visible
+        x: island.align === "center" ? (parent.width - width) / 2 : island.align === "left" ? 0 : parent.width - width
+        y: island.atBottom ? pills.y - height - 10 : pills.height + 10
+        onDismissed: island.open = ""
+        transformOrigin: island.atBottom ? Item.Bottom : Item.Top
     }
 
     // ---------------------------------------------------------------- the open pill's full card

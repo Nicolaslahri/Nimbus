@@ -1,0 +1,17 @@
+{
+  "scheme": "auto",
+  "accentSource": "swatch",
+  "accentSwatch": "#0f9b8e",
+  "accentOS": "#5b9bd5",
+  "themePath": "/home/nicolas/.config/nimbus/theme.json",
+  "themeState": "ok",
+  "themeMessage": "Loaded 14:02. Accent #8ab4f8",
+  "accentTheme": "#8ab4f8",
+  "name": "Nimbus",
+  "persona": "Short, dry and friendly. Switches to Hinglish when I do.",
+  "textScale": 1.0,
+  "reduceMotion": "auto",
+  "reduceTransparency": false,
+  "roundingMode": "os",
+  "a11y": { "announce": "all", "soundCues": true, "keyHints": true, "captions": false, "screenReader": true }
+}

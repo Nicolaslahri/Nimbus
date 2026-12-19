@@ -1,0 +1,311 @@
+{
+  "personas": {
+    "windows_nontechnical": {
+      "os": "windows",
+      "checks": {
+        "brain": {
+          "status": "ok",
+          "detail": "claude"
+        },
+        "browser": {
+          "status": "todo"
+        },
+        "premiere": {
+          "status": "na"
+        },
+        "local_servers": {
+          "status": "na"
+        },
+        "screen_capture": {
+          "status": "na"
+        }
+      },
+      "expect": [
+        "timer",
+        "screen"
+      ]
+    },
+    "linux_power": {
+      "os": "linux",
+      "checks": {
+        "brain": {
+          "status": "ok",
+          "detail": "claude"
+        },
+        "browser": {
+          "status": "ok",
+          "detail": "paired"
+        },
+        "premiere": {
+          "status": "na"
+        },
+        "local_servers": {
+          "status": "ok",
+          "detail": "8080"
+        },
+        "screen_capture": {
+          "status": "ok"
+        }
+      },
+      "expect": [
+        "timer",
+        "screen",
+        "newtab",
+        "summarise"
+      ]
+    },
+    "premiere_editor": {
+      "os": "windows",
+      "checks": {
+        "brain": {
+          "status": "ok",
+          "detail": "claude"
+        },
+        "browser": {
+          "status": "ok"
+        },
+        "premiere": {
+          "status": "ok"
+        },
+        "local_servers": {
+          "status": "na"
+        },
+        "screen_capture": {
+          "status": "na"
+        }
+      },
+      "expect": [
+        "timer",
+        "screen",
+        "newtab",
+        "marker"
+      ]
+    },
+    "local_only": {
+      "os": "linux",
+      "checks": {
+        "brain": {
+          "status": "ok",
+          "detail": "local 127.0.0.1:8080"
+        },
+        "browser": {
+          "status": "todo"
+        },
+        "premiere": {
+          "status": "na"
+        },
+        "local_servers": {
+          "status": "ok"
+        },
+        "screen_capture": {
+          "status": "fail"
+        }
+      },
+      "expect": [
+        "timer",
+        "summarise"
+      ]
+    },
+    "no_brain": {
+      "os": "linux",
+      "checks": {
+        "brain": {
+          "status": "fail"
+        },
+        "browser": {
+          "status": "ok"
+        },
+        "premiere": {
+          "status": "na"
+        },
+        "local_servers": {
+          "status": "na"
+        },
+        "screen_capture": {
+          "status": "ok"
+        }
+      },
+      "expect": [
+        "timer",
+        "newtab"
+      ]
+    }
+  },
+  "part": "9 first wins",
+  "steps": {
+    "try": {
+      "todo": {
+        "live": {
+          "tryit": {
+            "chips": [
+              {
+                "id": "timer",
+                "label": "Set a timer for ten seconds",
+                "needs": [],
+                "run": "Set a timer for ten seconds"
+              },
+              {
+                "id": "screen",
+                "label": "What's on my screen",
+                "needs": [
+                  "brain",
+                  "screen_capture"
+                ],
+                "run": "What's on my screen"
+              },
+              {
+                "id": "newtab",
+                "label": "Open a new tab",
+                "needs": [
+                  "browser"
+                ],
+                "run": "Open a new tab"
+              },
+              {
+                "id": "marker",
+                "label": "Add a marker at the playhead",
+                "needs": [
+                  "premiere"
+                ],
+                "run": "Add a marker at the playhead"
+              },
+              {
+                "id": "summarise",
+                "label": "Summarise my selection",
+                "needs": [
+                  "local_model"
+                ],
+                "run": "Summarise my selection"
+              }
+            ]
+          }
+        }
+      },
+      "checking": {},
+      "ok": {
+        "live": {
+          "tryit": {
+            "chips": [
+              {
+                "id": "timer",
+                "label": "Set a timer for ten seconds",
+                "needs": [],
+                "run": "Set a timer for ten seconds"
+              },
+              {
+                "id": "screen",
+                "label": "What's on my screen",
+                "needs": [
+                  "brain",
+                  "screen_capture"
+                ],
+                "run": "What's on my screen"
+              },
+              {
+                "id": "newtab",
+                "label": "Open a new tab",
+                "needs": [
+                  "browser"
+                ],
+                "run": "Open a new tab"
+              },
+              {
+                "id": "marker",
+                "label": "Add a marker at the playhead",
+                "needs": [
+                  "premiere"
+                ],
+                "run": "Add a marker at the playhead"
+              },
+              {
+                "id": "summarise",
+                "label": "Summarise my selection",
+                "needs": [
+                  "local_model"
+                ],
+                "run": "Summarise my selection"
+              }
+            ],
+            "last": {
+              "n": 1,
+              "id": "timer",
+              "ok": true,
+              "wins": 1
+            }
+          },
+          "first_win": {
+            "id": "timer",
+            "ms": 47000
+          }
+        }
+      },
+      "error": {
+        "live": {
+          "tryit": {
+            "chips": [
+              {
+                "id": "timer",
+                "label": "Set a timer for ten seconds",
+                "needs": [],
+                "run": "Set a timer for ten seconds"
+              },
+              {
+                "id": "screen",
+                "label": "What's on my screen",
+                "needs": [
+                  "brain",
+                  "screen_capture"
+                ],
+                "run": "What's on my screen"
+              },
+              {
+                "id": "newtab",
+                "label": "Open a new tab",
+                "needs": [
+                  "browser"
+                ],
+                "run": "Open a new tab"
+              },
+              {
+                "id": "marker",
+                "label": "Add a marker at the playhead",
+                "needs": [
+                  "premiere"
+                ],
+                "run": "Add a marker at the playhead"
+              },
+              {
+                "id": "summarise",
+                "label": "Summarise my selection",
+                "needs": [
+                  "local_model"
+                ],
+                "run": "Summarise my selection"
+              }
+            ],
+            "last": {
+              "n": 1,
+              "id": "custom",
+              "ok": false,
+              "wins": 0
+            }
+          }
+        }
+      },
+      "skipped": {
+        "live": {
+          "tryit": {
+            "chips": [
+              {
+                "id": "timer",
+                "label": "Set a timer for ten seconds",
+                "needs": [],
+                "run": "Set a timer for ten seconds"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

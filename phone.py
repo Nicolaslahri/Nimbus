@@ -96,7 +96,7 @@ def run(cmd: list[str], timeout: float = 8) -> tuple[int, str]:
     """(exit code, stdout). Never raises; (127, "") when the tool is missing. Tests replace this."""
     try:
         flags = subprocess.CREATE_NO_WINDOW if WIN else 0
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, creationflags=flags)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, creationflags=flags, encoding="utf-8")
         return p.returncode, p.stdout.strip()
     except FileNotFoundError:
         return 127, ""

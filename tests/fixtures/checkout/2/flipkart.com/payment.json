@@ -1,0 +1,86 @@
+{
+  "site": "flipkart.com",
+  "step": "payment",
+  "page_kind": "payment_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": true,
+  "fields": [
+    {
+      "selector": "#pm_0",
+      "semantic": "payment_method_choice",
+      "label": "UPI",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "intent or VPA"
+    },
+    {
+      "selector": "#pm_1",
+      "semantic": "payment_method_choice",
+      "label": "Wallets",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#pm_2",
+      "semantic": "payment_method_choice",
+      "label": "Credit / Debit / ATM Card",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "inline add-card form"
+    },
+    {
+      "selector": "#pm_3",
+      "semantic": "payment_method_choice",
+      "label": "Net Banking",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#pm_4",
+      "semantic": "payment_method_choice",
+      "label": "Cash on Delivery",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "captcha before confirm"
+    },
+    {
+      "selector": "#pm_5",
+      "semantic": "payment_method_choice",
+      "label": "EMI",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "bank + tenure"
+    },
+    {
+      "selector": "#pm_6",
+      "semantic": "payment_method_choice",
+      "label": "Have a Gift Card?",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "distractor"
+    }
+  ],
+  "next_button": {
+    "selector": "#pay",
+    "text": "PAY Rs 1,499",
+    "element": "button",
+    "action": "STOP_show_confirmation_card"
+  },
+  "hard_cases": [
+    "radios are div role=radio not input",
+    "COD needs CAPTCHA: user handoff",
+    "only the selected panel renders fields"
+  ],
+  "decoys": []
+}

@@ -254,7 +254,7 @@ def for_page(url: str, auto_only: bool = False) -> list[Prompt]:
 # ---------------------------------------------------------------- context (OS adapters)
 def _out(*cmd: str, timeout: float = 3) -> str:
     try:
-        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, encoding="utf-8")
         return r.stdout if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""

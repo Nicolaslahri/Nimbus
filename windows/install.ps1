@@ -6,7 +6,8 @@
     %LOCALAPPDATA%\nimbus\venv      a Python virtual environment with the packages below
     windows\fonts\                  the Material Symbols icon font the result cards use (private to Nimbus)
     shell:startup                   a shortcut that starts the bar when you sign in
-  Packages (pip, into the venv only): pillow numpy PySide6 websockets, and for voice sounddevice faster-whisper.
+  Packages (uv pip, into the venv only): everything in windows\requirements.txt (Qt, Pillow, mss, psutil, pycaw, comtypes, winrt, ...), and for voice
+  windows\requirements-voice.txt (sounddevice, faster-whisper; plus NVIDIA's CUDA libraries with -Cuda).
 .PARAMETER NoVoice    Skip the speech packages (typed commands only).
 .PARAMETER Cuda       Also install NVIDIA's cuBLAS/cuDNN wheels (about 1 GB) so voice can use an NVIDIA GPU.
 .PARAMETER NoFont     Do not download the icon font.
@@ -17,15 +18,30 @@
 .PARAMETER Launch     Start Nimbus when done (the one-click installers pass this).
 .PARAMETER DryRun     Print what would be done and change nothing.
 .PARAMETER NoPause    On failure, exit at once instead of waiting for Enter (the setup shows its own message).
+.PARAMETER OpenClaudeSignin
+                      Open Claude Code in its own window to sign in, when it was just installed. Off by default: the
+                      first-run wizard inside Nimbus now handles sign-in. Only for scripted installs that want the old window.
+.PARAMETER NoSignIn   Never open the Claude Code sign-in window (unattended installs), even with -OpenClaudeSignin.
+.PARAMETER Uninstall  Remove what this script made: shortcuts, the sign-in task, the Python environment, uv and its Python.
+                      Your settings and memory in %APPDATA%\nimbus stay unless you also pass -Purge.
+.PARAMETER Purge      With -Uninstall: also delete your settings, memory and logs.
+.NOTES
+  First run: this script writes %LOCALAPPDATA%\nimbus\first-run.json and starts the bar with --first-run, so the setup
+  wizard opens by itself. Everything it prints is also in %LOCALAPPDATA%\nimbus\install.log.
 #>
 [CmdletBinding()]
 param([switch]$NoVoice, [switch]$Cuda, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
-      [switch]$Elevated, [switch]$DryRun, [switch]$NoPause)
+      [switch]$Elevated, [switch]$DryRun, [switch]$NoPause, [switch]$OpenClaudeSignin, [switch]$NoSignIn, [switch]$Uninstall, [switch]$Purge)
 # Switches can also come from the environment (the setup passes none): NIMBUS_NO_VOICE, NIMBUS_NO_CLAUDE, NIMBUS_NO_LAUNCH.
 if ($env:NIMBUS_NO_VOICE) { $NoVoice = $true }
 if ($env:NIMBUS_NO_CLAUDE) { $NoClaude = $true }
 if ($env:NIMBUS_NO_LAUNCH) { $Launch = $false }
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# TLS 1.2 is the floor (Windows PowerShell 5.1 defaults to older); take 1.3 too where this build knows it.
+$tls = [Net.SecurityProtocolType]::Tls12
+if ([Enum]::GetNames([Net.SecurityProtocolType]) -contains 'Tls13') { $tls = $tls -bor [Net.SecurityProtocolType]::Tls13 }
+[Net.ServicePointManager]::SecurityProtocol = $tls
+$env:PYTHONUTF8 = '1'                         # uv and Python print UTF-8 into install.log whatever the code page is
+$env:HF_HUB_DISABLE_SYMLINKS_WARNING = '1'    # the model cache cannot make symlinks without Developer Mode: copies are fine
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is many times slower with its progress bar
 $ErrorActionPreference = 'Stop'
 
@@ -41,20 +57,12 @@ $Log = Join-Path $Data 'install.log'
 try { Start-Transcript -Path $Log -Force | Out-Null } catch { }
 trap {
     Write-Host ''
-    Write-Host "!!  Setting up Nimbus failed: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "    The full log is in $Log" -ForegroundColor Red
+    Write-Host "!!  Nimbus could not finish installing: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "    Everything this run printed is saved in $Log" -ForegroundColor Red
+    Write-Host '    Run the setup again; if it fails again, open an issue on GitHub and attach that file.' -ForegroundColor Red
     try { Stop-Transcript | Out-Null } catch { }
     if (-not $NoPause -and -not $env:CI) { Read-Host 'Press Enter to close' | Out-Null }
     exit 1
-}
-
-# A running Nimbus keeps its Python files open, and Windows then refuses to replace them: stop it first.
-$running = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-    $_.ExecutablePath -and ($_.ExecutablePath -like "$Data\*") -or ($_.CommandLine -and $_.CommandLine -like "*$Repo*" -and $_.ProcessId -ne $PID -and $_.Name -like 'python*') }
-if ($running -and -not $DryRun) {
-    Write-Host "==> Stopping the running Nimbus so its files can be updated" -ForegroundColor Cyan
-    $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Seconds 2
 }
 
 function Say($m)  { Write-Host "==> $m" -ForegroundColor Cyan }
@@ -62,6 +70,66 @@ function Warn($m) { Write-Host "!!  $m" -ForegroundColor Yellow }
 function Do-It([string]$what, [scriptblock]$block) {
     if ($DryRun) { Write-Host "    would run: $what" } else { & $block }
 }
+
+function Get-File([string]$uri, [string]$out) {
+    # Three tries: a flaky network or a proxy hiccup should not fail the whole install.
+    for ($i = 1; $i -le 3; $i++) {
+        try { Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $out; return }
+        catch { if ($i -eq 3) { throw }; Warn "Download failed ($($_.Exception.Message)); trying again"; Start-Sleep -Seconds (3 * $i) }
+    }
+}
+
+# Windows 10 1809 (build 17763) is the oldest the pieces here support.
+if ([Environment]::OSVersion.Version.Build -lt 17763) { Warn 'This Windows is older than 10 version 1809: Nimbus may not work.' }
+
+# A running Nimbus keeps its Python files open, and Windows then refuses to replace them: stop it first.
+$running = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.ProcessId -ne $PID -and (
+        ($_.ExecutablePath -and $_.ExecutablePath -like "$Data\*") -or
+        ($_.CommandLine -and $_.CommandLine -like "*$Repo*" -and $_.Name -like 'python*')) }
+if ($running -and -not $DryRun) {
+    Say "Stopping the running Nimbus so its files can be updated"
+    $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
+}
+
+# ---------------------------------------------------------------- uninstall (for installs made by get.ps1 or from a checkout)
+if ($Uninstall) {
+    Say 'Removing Nimbus'
+    foreach ($lnk in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Nimbus.lnk'), (Join-Path ([Environment]::GetFolderPath('Startup')) 'Nimbus.lnk'))) {
+        Do-It "delete $lnk" { Remove-Item -Force -ErrorAction SilentlyContinue $lnk }
+    }
+    if (Get-ScheduledTask -TaskName 'Nimbus' -ErrorAction SilentlyContinue) {
+        Do-It 'unregister the Nimbus sign-in task' {
+            try { Unregister-ScheduledTask -TaskName 'Nimbus' -Confirm:$false -ErrorAction Stop }
+            catch { Warn 'The administrator sign-in task needs an administrator to remove it: run  schtasks /Delete /TN Nimbus /F  in an elevated terminal.' }
+        }
+    }
+    foreach ($d in @($Venv, (Join-Path $Data 'uv'), (Join-Path $Data 'python'))) {
+        Do-It "delete $d" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $d }
+    }
+    if ($Purge) {
+        Do-It 'delete settings, memory and logs' {
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $env:APPDATA 'nimbus')
+        }
+    }
+    try { Stop-Transcript | Out-Null } catch { }
+    if ($Purge) { Do-It "delete $Data" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Data } }
+    # The folder this script runs from cannot delete itself: a detached command does it a moment after we exit.
+    if (-not $DryRun -and ($Repo -like "$Data\*")) {
+        Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/c', "ping -n 4 127.0.0.1 >nul & rmdir /s /q `"$Repo`""
+    }
+    Say ('Nimbus removed.' + $(if ($Purge) { '' } else { ' Your settings and memory in %APPDATA%\nimbus were kept; pass -Purge to delete them too.' }))
+    exit 0
+}
+
+# ---------------------------------------------------------------- room to work in
+# Python and the packages take about 1.5 GB, the speech model up to 1.6 GB, the CUDA libraries 1 GB more.
+try {
+    $free = (Get-PSDrive -Name (Split-Path -Qualifier $Data).TrimEnd(':') -ErrorAction Stop).Free
+    $need = if ($NoVoice) { 2GB } else { 5GB }
+    if ($free -lt $need) { Warn ("Only {0:N1} GB free on that drive; Nimbus needs about {1} GB. Continuing, but it may run out of space." -f ($free / 1GB), ($need / 1GB)) }
+} catch { }
 
 # ---------------------------------------------------------------- Python, through uv
 # uv (astral.sh, one small exe) fetches its own Python 3.12, so nothing has to be installed first and no admin
@@ -73,9 +141,21 @@ if (-not (Test-Path $Uv)) {
     Do-It "download uv to $Uv" {
         New-Item -ItemType Directory -Force -Path $UvDir | Out-Null
         $zip = Join-Path $env:TEMP 'nimbus-uv.zip'
-        $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
-        Invoke-WebRequest -UseBasicParsing -OutFile $zip `
-            -Uri "https://github.com/astral-sh/uv/releases/latest/download/uv-$arch-pc-windows-msvc.zip"
+        # A 32-bit PowerShell on 64-bit Windows reports x86 here; PROCESSOR_ARCHITEW6432 holds the real one.
+        $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+        $arch = if ($cpu -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+        $uvUrl = "https://github.com/astral-sh/uv/releases/latest/download/uv-$arch-pc-windows-msvc.zip"
+        Get-File $uvUrl $zip
+        # astral publishes a SHA-256 next to each build: check it when it can be fetched (a mismatch is fatal).
+        try {
+            $raw = (Invoke-WebRequest -UseBasicParsing -Uri "$uvUrl.sha256").Content
+            if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }   # served as octet-stream: bytes, not text
+            $want = ([string]$raw).Trim().Split(' ')[0].ToLower()
+        } catch { $want = ''; Warn 'Could not fetch the uv checksum; continuing without checking it.' }
+        if ($want) {
+            $got = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+            if ($got -ne $want) { Remove-Item -Force $zip; throw "The uv download is corrupt (checksum $got, expected $want)" }
+        }
         Expand-Archive -Force $zip $UvDir
         Remove-Item $zip
         $found = Get-ChildItem -Recurse $UvDir -Filter uv.exe | Select-Object -First 1
@@ -86,6 +166,12 @@ $env:UV_PYTHON_INSTALL_DIR = Join-Path $Data 'python'
 
 # ---------------------------------------------------------------- venv
 $VenvPy = Join-Path $Venv 'Scripts\python.exe'
+# A venv whose Python is gone (uv's Python folder cleaned, a half-finished earlier run) has the file but cannot run: rebuild it.
+if ((Test-Path $VenvPy) -and -not $DryRun) {
+    $ok = $false
+    try { & $VenvPy -c 'import sys' 2>&1 | Out-Null; $ok = ($LASTEXITCODE -eq 0) } catch { }
+    if (-not $ok) { Warn 'The existing Python environment is broken; making a new one.'; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Venv }
+}
 if (-not (Test-Path $VenvPy)) {
     Say "Creating the Python environment in $Venv (uv downloads Python 3.12 if needed)"
     Do-It "uv venv --python 3.12 $Venv" {
@@ -98,7 +184,12 @@ function Pip([string[]]$pkgs) {
     Say "pip install $($pkgs -join ' ')"
     Do-It "pip install $($pkgs -join ' ')" {
         & $Uv pip install --python $VenvPy --upgrade @pkgs
-        if ($LASTEXITCODE -ne 0) { throw "installing failed for: $($pkgs -join ' ')" }
+        if ($LASTEXITCODE -ne 0) {
+            Warn 'The package install failed; trying once more.'
+            Start-Sleep -Seconds 3
+            & $Uv pip install --python $VenvPy --upgrade @pkgs
+            if ($LASTEXITCODE -ne 0) { throw "installing failed for: $($pkgs -join ' ')" }
+        }
     }
 }
 Pip @('-r', (Join-Path $Here 'requirements.txt'))           # the updater installs from the same lists
@@ -131,7 +222,7 @@ if (-not $NoFont -and -not (Test-Path $FontFile)) {
         try {
             New-Item -ItemType Directory -Force -Path $FontDir | Out-Null
             $url = 'https://github.com/google/material-design-icons/raw/master/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf'
-            Invoke-WebRequest -Uri $url -OutFile $FontFile -UseBasicParsing
+            Get-File $url $FontFile
         } catch {
             Warn "Could not download the font ($($_.Exception.Message)). Cards will show icon names as text; everything else works."
             Remove-Item -ErrorAction SilentlyContinue $FontFile
@@ -161,19 +252,22 @@ $StartupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Nimbus.lnk'
 if ($Elevated) {
     # A scheduled task with the highest run level starts elevated at sign-in without a UAC prompt each time.
     # Creating it needs admin once: run that one command elevated.
+    # Values go inside single-quoted strings of the generated script: double any apostrophe (O'Brien as a user name).
+    $qPyw = $Pyw.Replace("'", "''"); $qRepo = $Repo.Replace("'", "''"); $qErr = (Join-Path $Data 'elevated-task-error.txt').Replace("'", "''")
+    $qUser = "$env:USERDOMAIN\$env:USERNAME".Replace("'", "''")
     Say 'Registering Nimbus to start with administrator rights at sign-in (Windows asks for permission once)'
     if ($DryRun) { Write-Host '    would run: register elevated scheduled task' } else {
         $taskScript = @"
 `$ErrorActionPreference = 'Stop'
 try {
     Register-ScheduledTask -TaskName 'Nimbus' -Force ``
-        -Action (New-ScheduledTaskAction -Execute '$Pyw' -Argument '$($BarArgs.Replace("'", "''"))' -WorkingDirectory '$Repo') ``
-        -Trigger (New-ScheduledTaskTrigger -AtLogOn -User '$env:USERDOMAIN\$env:USERNAME') ``
-        -Principal (New-ScheduledTaskPrincipal -UserId '$env:USERDOMAIN\$env:USERNAME' -RunLevel Highest -LogonType Interactive) ``
+        -Action (New-ScheduledTaskAction -Execute '$qPyw' -Argument '$($BarArgs.Replace("'", "''"))' -WorkingDirectory '$qRepo') ``
+        -Trigger (New-ScheduledTaskTrigger -AtLogOn -User '$qUser') ``
+        -Principal (New-ScheduledTaskPrincipal -UserId '$qUser' -RunLevel Highest -LogonType Interactive) ``
         -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null
     exit 0
 } catch {
-    `$_ | Out-String | Set-Content -Path '$(Join-Path $Data 'elevated-task-error.txt')'
+    `$_ | Out-String | Set-Content -Path '$qErr'
     exit 1
 }
 "@
@@ -203,41 +297,70 @@ if (-not $NoClaude -and -not (Get-Command claude -ErrorAction SilentlyContinue) 
     Do-It 'install Claude Code' {
         try {
             Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
-            $ClaudeNew = $true
+            $script:ClaudeNew = $true   # script scope: the block runs in a child scope
         } catch { Warn "Claude Code did not install ($($_.Exception.Message)). Install it from https://claude.com/claude-code" }
     }
 }
 $env:Path = (Join-Path $HOME '.local\bin') + ';' + $env:Path
-if ($ClaudeNew -and -not $DryRun) {
-    # Signing in is the one step only the user can do: open Claude Code in its own window for it.
+if ($ClaudeNew -and $OpenClaudeSignin -and -not $DryRun -and -not $NoSignIn) {
+    # Opt-in only (scripted installs). Normally the first-run wizard inside Nimbus does the sign-in.
     Say 'Opening Claude Code so you can sign in with your Claude account (Pro or Max). Close that window when done.'
     Start-Process -FilePath 'cmd.exe' -ArgumentList '/k', 'title Sign in to Claude for Nimbus && claude'
 }
 
+# ---------------------------------------------------------------- hand-off to the first-run wizard
+# bar.py reads this file on start and opens the setup wizard by itself; the wizard's Settings > Setup page links to
+# the log. Written only while onboarding is not finished, so repairing an install never replays the wizard.
+$FirstRun = Join-Path $Data 'first-run.json'
+$ObState = Join-Path (Join-Path $env:APPDATA 'nimbus') 'onboarding.json'
+if (-not $DryRun -and -not (Test-Path $ObState)) {
+    $marker = [ordered]@{
+        fromInstaller = $true
+        os            = 'windows'
+        claudeNew     = [bool]$ClaudeNew
+        voice         = (-not $NoVoice)
+        elevated      = [bool]$Elevated
+        logPath       = $Log
+        installedAt   = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    }
+    try { ($marker | ConvertTo-Json) | Set-Content -Path $FirstRun -Encoding UTF8 }
+    catch { Warn "Could not write $FirstRun ($($_.Exception.Message)); Nimbus still starts, the setup wizard opens from its tray icon." }
+}
+
 if ($Launch -and -not $DryRun) {
-    Say 'Starting Nimbus: press Ctrl+Space to open the bar.'
+    Say 'Starting Nimbus'
     $started = $false
     if ($Elevated) {
         try { Start-ScheduledTask -TaskName 'Nimbus'; $started = $true }
         catch { Warn "Could not start the administrator task ($($_.Exception.Message)); starting normally." }
     }
-    if (-not $started) { Start-Process -FilePath $Pyw -ArgumentList $BarArgs -WorkingDirectory $Repo }
+    if (-not $started) { Start-Process -FilePath $Pyw -ArgumentList ($BarArgs + ' --first-run') -WorkingDirectory $Repo }
 }
 
-# ---------------------------------------------------------------- what is left to do by hand
+# ---------------------------------------------------------------- optional, by hand
+# Which Chromium browsers are here, and the extension folder on the clipboard for the "Load unpacked" dialog.
+$ExtDir = Join-Path $Repo 'extension'
+$BrowserNames = 'Chrome, Edge or Brave'
+try {
+    $found = & $VenvPy -c "import sys; sys.path.insert(0, r'$Repo'); import win_browser_ext as w; print(', '.join(b['name'] for b in w.installed()))" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $found) { $BrowserNames = ($found | Select-Object -First 1).Trim() }
+} catch { }
+if (-not $DryRun) { try { Set-Clipboard -Value $ExtDir } catch { } }
 Write-Host ''
-Say 'Done. Left to do yourself:'
+Write-Host 'Optional, by hand:'
 Write-Host @"
-  1. Claude Code is what Nimbus asks for answers. If you have not signed in yet, run  claude  once in a terminal.
-     (Other plans such as MiniMax: see "Connecting your AI plan" in the README.)
-  2. Browser extension (Chrome or Edge), so Nimbus can read and click inside web pages:
-       open chrome://extensions, switch on "Developer mode", press "Load unpacked",
-       and pick this folder: $Repo\extension
-  3. Start it now without signing out:
-       & "$VenvPy" "$Here\bar.py"          (add --no-voice to skip the microphone)
-     then press Ctrl+Space to open the bar (Ctrl+Alt+Space taps to talk). The tray icon quits it.
-  4. Windows may ask for microphone access the first time: Settings > Privacy > Microphone > allow desktop apps.
-  Nimbus can only click in windows of the same or lower privilege: an "Run as administrator" window ignores it.
+  Browser extension ($BrowserNames found), so Nimbus can read and click inside web pages:
+    open chrome://extensions (Edge: edge://extensions, Brave: brave://extensions), switch on
+    "Developer mode", press "Load unpacked" and pick this folder (it is on your clipboard):
+    $ExtDir
+    Or just tell Nimbus "install your browser extension" and it does the clicks itself.
+  Nimbus can only click in windows of the same or lower privilege: a "Run as administrator" window ignores it
+  (re-run the installer with -Elevated to change that).
 "@
+
+# ---------------------------------------------------------------- done
+Write-Host ''
+if ($Launch -and -not $DryRun) { Say 'Nimbus is open. Press Ctrl+Alt+Space to talk.' }
+else { Say 'Nimbus is installed. Start it from the Start menu, then press Ctrl+Alt+Space to talk.' }
 try { Stop-Transcript | Out-Null } catch { }
 exit 0

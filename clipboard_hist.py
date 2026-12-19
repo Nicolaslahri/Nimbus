@@ -164,7 +164,7 @@ def _active_app() -> str:
             import winsys
             return str(winsys.active_window().get("class", "")) if hasattr(winsys, "active_window") else ""
         if _have("hyprctl"):
-            out = subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, timeout=1).stdout
+            out = subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, timeout=1, encoding="utf-8").stdout
             return str(json.loads(out).get("class", ""))
     except Exception:  # noqa: BLE001
         pass

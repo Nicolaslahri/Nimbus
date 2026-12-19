@@ -60,7 +60,7 @@ def save_config(cfg, path=None):
 
 # ---------------------------------------------------------------- adapters: (devices, default_id)
 def _run(cmd):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=True).stdout
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=True, encoding="utf-8").stdout
 
 
 def list_pulse(run=_run):
@@ -126,7 +126,7 @@ def list_sounddevice_isolated(run=None):
         cmd = [sys.executable, "-I", "-c", _SD_SCRIPT, os.path.dirname(os.path.abspath(__file__))]
         if run is None:
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=True,
-                                 creationflags=0x08000000 if WIN else 0).stdout  # CREATE_NO_WINDOW
+                                 creationflags=0x08000000 if WIN else 0, encoding="utf-8").stdout  # CREATE_NO_WINDOW
         else:
             out = run(cmd)
         devices, default = json.loads(out.strip().splitlines()[-1])

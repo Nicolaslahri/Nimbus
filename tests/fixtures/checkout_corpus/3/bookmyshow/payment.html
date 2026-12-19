@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>bookmyshow payment</title></head>
+<body>
+<!-- fixture: bookmyshow/payment; modelled on public descriptions, not a copy of the site -->
+<div class="paypage">
+<div class="m"><h4>Pay by UPI</h4><input placeholder="Enter your UPI ID"><button>Make Payment</button></div>
+<div class="m"><h4>Debit / Credit Card</h4>
+<div id="card-host"></div></div>
+<paytm-checkout id="paytm"></paytm-checkout>
+</div>
+<script>
+const h=document.getElementById('paytm').attachShadow({mode:'open'});
+h.innerHTML='<label>Card number<input name="cardNumber" autocomplete="cc-number"></label><label>Expiry<input name="exp" autocomplete="cc-exp"></label><label>CVV<input type="password" name="cvv" autocomplete="cc-csc"></label><button>Pay Rs. 1,144.50</button>';
+</script>
+</body></html>

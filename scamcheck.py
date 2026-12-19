@@ -335,7 +335,7 @@ def set_model(fn) -> None:
 
 def _run(*cmd: str, timeout: float = 4) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8").stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 

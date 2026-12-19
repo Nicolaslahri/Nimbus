@@ -70,25 +70,25 @@ class Flow(unittest.TestCase):
         self.assertEqual(len(r["card"]["items"]), 3)
         self.assertIn("Deals", r["card"]["items"][0])
 
-    def test_confirm_requires_dry_run(self):
+    def test_confirm_requires_preview(self):
         unsub.scan(FIXTURE)
         opened = []
         r = unsub.confirm(opened.append, opener=mock.Mock(), archive=mock.Mock())
         self.assertIn("Nothing to confirm", r["say"])
         self.assertEqual(opened, [])
 
-    def test_dry_run_changes_nothing(self):
+    def test_preview_changes_nothing(self):
         unsub.scan(FIXTURE)
         with mock.patch.object(unsub, "one_click_post") as post:
-            r = unsub.dry_run("1 and 2")
+            r = unsub.preview("1 and 2")
         post.assert_not_called()
-        self.assertIn("Dry run", r["say"])
+        self.assertIn("Preview", r["say"])
         self.assertIn("11 emails", r["say"])
         self.assertEqual(unsub.load_rules(), [])
 
     def test_full_confirmed_flow(self):
         unsub.scan(FIXTURE)
-        unsub.dry_run("all")
+        unsub.preview("all")
         opened, archived = [], []
         resp = mock.Mock(status=200)
         opener = mock.Mock()
@@ -112,7 +112,7 @@ class Flow(unittest.TestCase):
 
     def test_failed_one_click_falls_back_to_mailto(self):
         unsub.scan(FIXTURE)
-        unsub.dry_run("1")
+        unsub.preview("1")
         opened = []
         opener = mock.Mock()
         opener.open.side_effect = OSError("down")
@@ -121,14 +121,14 @@ class Flow(unittest.TestCase):
 
     def test_cancel(self):
         unsub.scan(FIXTURE)
-        unsub.dry_run("1")
+        unsub.preview("1")
         unsub.cancel()
         self.assertIn("Nothing to confirm", unsub.confirm(lambda u: None)["say"])
 
     def test_expired_plan(self):
         unsub.scan(FIXTURE)
         unsub._plan["at"] -= unsub.PLAN_TTL + 1
-        self.assertIn("No newsletter list", unsub.dry_run("1")["say"])
+        self.assertIn("No newsletter list", unsub.preview("1")["say"])
 
     def test_not_set_up(self):
         with mock.patch.object(unsub, "fetch_raw", side_effect=unsub.integrations.NotSetUp("mail")):

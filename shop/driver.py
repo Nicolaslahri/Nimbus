@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: MIT
+"""The real browser driver: ``make_driver(adapter, bridge_call, task_id, wallet)`` for ``nimbusd.ShopLink``.
+
+It is ``shop.merchants.driver.AdapterDriver`` over a ``BridgeHost``: a ``BrowserHost`` that reaches the browser only through the
+authenticated extension bridge. What it can do, and what it cannot:
+
+* navigate with a navigation ticket (the extension grants wallet fills only on origins nimbusd named);
+* run merchant routines in the page (``shop.run_routine``). Reads and ordinary clicks need only the ticket. The one routine that
+  spends money, ``press``, is sent with a pay token that is minted from a ``PayPermit`` and is refused by the extension without it;
+* fill a login by handle through the wallet (nonce from the wallet service, value goes service -> host -> page; this module never
+  sees it);
+* look up the saved address's masked hint (label, pincode) so the adapter can pick the matching saved address on the page.
+
+No method here returns page text beyond what the adapter bounds, takes a secret, or can press Pay without a permit.
+"""
+from __future__ import annotations
+
+import re
+import urllib.parse
+from typing import Any, Callable, Mapping, Optional
+
+from .merchants.base import AdapterError, MerchantAdapter, RoutineFailed
+from .merchants.driver import AdapterDriver
+
+_PIN = re.compile(r"\b[1-9][0-9]{5}\b")
+
+
+def _origin(url: str) -> str:
+    p = urllib.parse.urlsplit(str(url or ""))
+    return f"{p.scheme}://{p.netloc}".lower() if p.scheme and p.netloc else ""
+
+
+class BridgeHost:
+    """``BrowserHost`` over ``bridge_call(op, **kw)`` (the extension bridge). One tab per order."""
+
+    def __init__(self, bridge_call: Callable[..., Any], task_id: str, wallet: Any,
+                 mint_pay_token: Optional[Callable[..., str]] = None,
+                 approve_item: Optional[Callable[[str, str], bool]] = None) -> None:
+        self.call, self.task_id, self.wallet = bridge_call, task_id, wallet
+        self.mint = mint_pay_token
+        self.approve_item = approve_item     # (handle, host) -> the user's local yes; None means never approved here
+        self.tab: Optional[int] = None
+        self.url = ""
+        self._permit: Any = None
+
+    # ---- BrowserHost
+    def navigate(self, url: str, ticket: Any) -> None:
+        origins = list(getattr(ticket, "origins", ()) or ()) or ([_origin(url)] if self.tab is None else [])
+        kw: dict[str, Any] = {"url": url, "timeout": 30}
+        if origins:
+            kw.update(ticket_origins=origins, ticket_ttl_s=600)
+        if self.tab is None:
+            kw["newTab"] = True
+        else:
+            self.call("switch_tab", tab=self.tab)       # the order's own tab, even if the user clicked elsewhere
+        r = self.call("navigate", **kw) or {}
+        if isinstance(r.get("tab"), int):
+            self.tab = r["tab"]
+        self.url = str(r.get("url") or url)
+
+    def _need_tab(self) -> int:
+        if self.tab is None:
+            raise RoutineFailed("bridge", "no_tab")
+        return self.tab
+
+    def executor(self, frame: int = 0) -> "_Executor":
+        return _Executor(self, frame)
+
+    def payment_frame_executor(self) -> "Optional[_Executor]":
+        """A payment iframe, when the page has one the extension would let a routine run in. None otherwise."""
+        try:
+            r = self.call("wallet.frames", tab=self._need_tab(), role="cc-number") or {}
+        except Exception:  # noqa: BLE001 - no frames list means no payment frame, never a guess
+            return None
+        for f in r.get("frames") or []:
+            if not f.get("is_top") and f.get("verdict") == "ok" and isinstance(f.get("frameId"), int):
+                return _Executor(self, f["frameId"])
+        return None
+
+    def current_origin(self) -> str:
+        try:
+            r = self.call("state", max=1) or {}
+            if r.get("url"):
+                self.url = str(r["url"])
+        except Exception:  # noqa: BLE001 - keep the last known origin; the extension re-checks every op
+            pass
+        return _origin(self.url)
+
+    def tab_ref(self) -> "tuple[Optional[int], Optional[int]]":
+        return (self.tab, 0)
+
+    def fill_login(self, handle: str) -> None:
+        """Fill username then password by handle. The adapter has opened the form; the extension picks the fields itself."""
+        tab, host = self._need_tab(), (urllib.parse.urlsplit(self.url).hostname or "this page")
+        for role in ("username", "password"):
+            for attempt in (0, 1):
+                try:
+                    nonce = self.wallet.call("authorize_fill", handle=handle, role=role, tab=tab, frame=0, task=self.task_id)["nonce"]
+                    break
+                except RuntimeError as e:
+                    if attempt == 0 and "not_approved" in str(e) and self.approve_item is not None and self.approve_item(handle, host):
+                        self.wallet.call("approve_items", task=self.task_id, handles=[handle])
+                        continue
+                    raise RoutineFailed("login", "wallet_" + re.sub(r"[^a-z0-9]+", "_", str(e).lower())[:24].strip("_")) from None
+            r = self.call("wallet.fill", nonce=nonce, role=role, frame=0, tab=tab, timeout=20) or {}
+            if r.get("ok") is not True:
+                if role == "password" and str(r.get("reason")) in ("no_field", "no_candidate"):
+                    return          # a username-first form: the password field comes on the next page
+                raise RoutineFailed("login", "fill_" + re.sub(r"[^a-z0-9]+", "_", str(r.get("reason") or "refused").lower())[:24])
+
+    def address_query(self, handle: str) -> Mapping[str, str]:
+        """What the wallet's masked hint says: label and pincode. The street line is not available to the daemon."""
+        h = next((x for x in self.wallet.call("list_hints") if x.get("handle") == handle), None)
+        text = str((h or {}).get("text", ""))
+        pin = _PIN.search(text)
+        label = text.split(",")[0].strip() if "," in text else re.sub(_PIN, "", text).strip()
+        q: dict[str, str] = {}
+        if label:
+            q["label"] = label
+        if pin:
+            q["pincode"] = pin.group(0)
+        return q
+
+    # ---- the one place a pay token is made
+    def arm(self, permit: Any) -> None:
+        self._permit = permit
+
+    def disarm(self) -> None:
+        self._permit = None
+
+    def pay_token(self) -> str:
+        p, tab = self._permit, self.tab
+        if p is None or tab is None or self.mint is None:
+            return ""
+        return self.mint(cart_hash=p.cart_hash, total_paise=int(p.total_paise), origin=_origin(self.url) or p.origin, tab=tab, frame=0)
+
+
+class _Executor:
+    def __init__(self, host: BridgeHost, frame: int) -> None:
+        self.host, self.frame = host, frame
+
+    def run(self, spec: dict) -> dict:
+        h = self.host
+        kw: dict[str, Any] = {"tab": h._need_tab(), "frame": self.frame, "spec": spec, "timeout": 20}
+        if isinstance(spec, dict) and spec.get("op") == "press":
+            tok = h.pay_token()
+            if not tok:
+                raise RoutineFailed("press", "no_pay_token")
+            kw["pay_token"] = tok
+        r = h.call("shop.run_routine", **kw)
+        if not isinstance(r, dict):
+            raise RoutineFailed("bridge", "no_answer")
+        if not r.get("ok") and "origin" not in r:        # the extension refused before running anything
+            raise RoutineFailed("bridge", str(r.get("reason") or "refused"))
+        return r
+
+
+class ShopDriver(AdapterDriver):
+    _was_pending = False
+
+    def read_result(self) -> Mapping:
+        """After a "waiting for payment" read, the next read first reloads the merchant's own page (the user has approved by
+        now). Only a page that passes the adapter's origin check is reloaded: a bank or UPI page elsewhere is left alone."""
+        if self._was_pending:
+            self._was_pending = False
+            if _origin(self.host.url) in self.adapter.origins and self.host.current_origin() in self.adapter.origins:
+                self.host.navigate(self.host.url, None)
+        r = super().read_result()
+        self._was_pending = str(r.get("status", "")).lower() == "pending"
+        return r
+
+    def press_pay(self, permit: Any) -> None:
+        self.host.arm(permit)
+        try:
+            super().press_pay(permit)
+        finally:
+            self.host.disarm()
+
+
+def make_driver(adapter: MerchantAdapter, bridge_call: Callable[..., Any], task_id: str, wallet: Any, *,
+                mint_pay_token: Optional[Callable[..., str]] = None, approve_item: Optional[Callable[[str, str], bool]] = None) -> ShopDriver:
+    return ShopDriver(adapter, BridgeHost(bridge_call, task_id, wallet, mint_pay_token, approve_item))
+
+
+__all__ = ["BridgeHost", "ShopDriver", "make_driver", "AdapterError"]

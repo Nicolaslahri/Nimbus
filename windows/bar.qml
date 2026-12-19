@@ -8,6 +8,8 @@
 import QtQuick
 import QtQuick.Layouts
 import "../shell/arc"
+import "ui" as UI
+import "ui/OnboardingWizard" as OB
 
 
 Item {
@@ -17,23 +19,33 @@ Item {
     readonly property bool iconFont: Qt.fontFamilies().includes("Material Symbols Rounded")
 
     // ---- settings (persisted by the bridge)
-    property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)
-    property bool driveConsent: false
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
-    property bool askDeletes: false
+    property string askBefore: "extreme"     // "extreme" (default, only extreme things ask) | "more"
+    readonly property bool askDeletes: askBefore === "more"   // the older cards ask this way
     property var ptt: ({ enabled: true, key: "Super+Space", mode: "hold", supported: false })  // push-to-talk hotkey, from the daemon
     property var grants: null
     property bool showGrants: false
     property var prompts: []
-    property var setup: null
     property var profile: null        // the current mode (Work, Gaming...) from nimbusd's "profile" event
     readonly property bool profilePtt: profile !== null && profile.voice === "ptt"
-    property bool setupHidden: false
     property var diagnose: null       // "Test my setup" result from nimbusd; null = card closed
     property var usage: null
     property bool showUsage: false
     property string feedbackLevel: "normal"      // Quiet | Normal | Detailed (settings: Feedback)
+    property var setup: null
+    property bool setupHidden: false         // old setup-card flag, kept so saved settings round-trip
+    // ---- onboarding (the wizard lives in shell/ui/OnboardingWizard.qml; this file only hosts it)
+    property var ob: null                    // latest `onboarding` object from the daemon {phase, current, steps[], ...}
+    readonly property var obLive: obRouter.live  // last payload per event name, for the wizard's steps (live.mic_level ...)
+    readonly property bool wizardOpen: wizardHost.item ? wizardHost.item.open : false
+    property bool startHandled: false        // the automatic first-run open was decided
+    property bool settingsOpen: false
+    property string settingsSection: ""
+    property var hotkeyFailures: []          // [{combo, ok:false, conflict_with, alternative, action}]: shown until fixed
+    // The microphone stays closed until the user has said yes in the mic step (or already used Nimbus before).
+    property bool micConsent: false
+    readonly property bool wizardLive: wizardOpen
     property bool bridgeUp: false
     property bool offline: false        // no internet: Nimbus works on this PC (local model, speech, voice)
     property int offlineQueued: 0           // requests waiting for the internet
@@ -50,14 +62,12 @@ Item {
     function jobCmd(op, id, when) { toClient({ cmd: "job", op: op, id: id, when: when || undefined }) }
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !jobsPanel.visible && !askConsent && !confirm && !reviewLive
+    readonly property var repo: repoStack   // the "set up a repo" cards; RepoJobCard reads results through this
+    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !jobsPanel.visible && !confirm && !reviewLive && !repoStack.modal
     readonly property bool goalShown: goalPill.shown
     onShowSettingsChanged: if (showSettings) showJobs = false; else foldTimer.restart()
     readonly property var palette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
     PaletteModel { id: paletteModel; ui: root }
-    onAskConsentChanged: if (askConsent) {
-        showSettings = false
-    }
     onListeningChanged: { if (listening) { showSettings = false; paletteModel.close() } wake() }
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
@@ -77,6 +87,7 @@ Item {
     }
     function setAlwaysOn(on) {
         alwaysOn = on
+        if (on) micConsent = true            // switching it on yourself is the consent
         toVoice(on && !profilePtt ? "auto on" : "auto off")
         saveSettings()
     }
@@ -92,6 +103,18 @@ Item {
         if (d.model) model = d.model
         if (voiceReady) toVoice(alwaysOn && !profilePtt ? "auto on" : "auto off")
     }
+    // Camera layer (nimbusd "camera" and "camera_settings" events): the indicator state, when it last arrived (the pill hides
+    // itself after 3 s of silence), and the settings page's feature list.
+    property var camera: ({ active: false, level: "off", features: [], purposes: [], fps: 0, killed: false })
+    property real cameraSeen: 0
+    property var cameraSettings: ({ features: [], killed: false, cloud_target: null, error: "" })
+    function cameraTitle(id) {
+        const f = (cameraSettings.features || []).find(x => x.id === id)
+        if (f) return f.title
+        const t = String(id).replace(/[-_]+/g, " ")
+        return t.charAt(0).toUpperCase() + t.slice(1)
+    }
+    property var gesture: ({ state: "off" })   // last "gesture" event (shell/GestureHud.qml); not stored anywhere
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property var widgetList: []      // desktop widgets for the settings list (windows/widgets_win.py draws them)
     property var widgetTemplates: []
@@ -122,14 +145,26 @@ Item {
     property bool hearing: false
     property bool followUp: false           // the follow-up window is open: listening for a reply, no wake word needed
     property string converseState: "idle"   // idle | speaking | listening (converse.py)
+    // ---- what the listener (voice/listen.py) says about itself: state, and why it ignored the last thing
+    property string lstate: "loading"
+    property var lstateInfo: ({})
+    property string peekLabel: ""
+    property real peekAt: 0
+    property bool orbHovered: false
+    Timer { id: peekClear; interval: 3600; onTriggered: root.peekLabel = "" }
+    function showPeek(o) {
+        const now = Date.now()
+        if (now - root.peekAt < 900) return
+        root.peekAt = now
+        root.peekLabel = o.label || "not for me"
+        peekClear.restart()
+    }
     property real level: 0
     property string partial: ""
     property string status: ""
     property string sayText: ""
     property string errorText: ""
-    property string pendingText: ""
     property string queued: ""
-    property bool askConsent: false
     property real islandX: -1                // shared panel code reads these (the Linux island's position)
     property real islandY: -1
     property var confirm: null               // {id, summary, countdown, t0}
@@ -155,7 +190,7 @@ Item {
     readonly property int liveCount: live.count
 
     // ---- look (same palette as the Linux bar); ResultCard reads these through `ui`
-    readonly property string sans: "Segoe UI"
+    readonly property string sans: UI.Type.sans
     // The look comes from the daemon (themes.py): accent colours, light/dark, size. These are the dark defaults.
     property var look: ({})
     readonly property bool canTop: false      // the bar sits at the bottom of a tall window here
@@ -195,9 +230,11 @@ Item {
     // ---- accessibility: the daemon owns the settings (a11y.py) and sends them in an "a11y" event
     property real fs: 1.0            // text scale, 1.0 to 2.0
     property bool hc: false          // high-contrast theme
+    property bool osHc: false        // Windows high contrast (themeInfo)
     function setA11y(d) {
         root.fs = Math.max(1, Math.min(2, d.text_scale || 1))
         root.hc = d.high_contrast === true
+        UI.Theme.osHighContrast = root.hc || root.osHc  // the shared bar surfaces follow the daemon's contrast setting too
     }
     function a11y(op, dir) { toClient({ cmd: "a11y", op: op, dir: dir || 0 }) }
     Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; onActivated: root.a11y("text_step", 1) }
@@ -207,6 +244,24 @@ Item {
     Shortcut { sequence: "Ctrl+Shift+R"; onActivated: root.a11y("read") }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: root.a11y("stop") }
     Shortcut { sequence: "Ctrl+Shift+A"; onActivated: root.a11y("autoread_toggle") }
+    readonly property color cardTop: UI.Theme.surfaceRaised
+    readonly property color cardBottom: UI.Theme.surfaceBase
+    readonly property color cardSolid: UI.Theme.surfaceBase
+    readonly property color chipOff: UI.Theme.strokeStrong
+    readonly property color onCyan: UI.Theme.textOnAccent
+    readonly property color wash: UI.Theme.dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.05)
+    readonly property color washLine: UI.Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.09)
+    readonly property color tickOff: UI.Theme.dark ? Qt.rgba(1, 1, 1, 0.25) : Qt.rgba(0, 0, 0, 0.2)
+    readonly property color warn: UI.Theme.warning
+
+    readonly property string barStatus: {
+        if (errorText !== "" && !busy) return "error"
+        if (confirm) return "awaiting"
+        if (listening) return hearing ? "hearing" : "listening"
+        if (transcribing) return "transcribing"
+        if (busy) return steps.count > 0 ? "acting" : "thinking"
+        return "idle"
+    }
 
     ListModel { id: steps }   // {cid, label, icon, st: queued|running|ok|fail|skip|not_run, detail, plain, progress, waiting, waitStarted}
     // arc animation (shared with the Linux shell): the controller reads the same state names
@@ -224,7 +279,6 @@ Item {
     FeedbackState {
         id: feedback
         objectName: "feedback"
-        dryMode: root.mode === "dry-run"
         onCommand: cmd => root.toClient(cmd)
     }
     readonly property var fb: feedback
@@ -281,30 +335,43 @@ Item {
         function onHotkeyAction(a) { root.hotkeyAction(a) }
         function onDictatePressed() { root.toClient({ cmd: "dictation", action: "toggle" }) }
         function onPromptHotkey(name) { root.expanded = true; root.send("/" + name) }
-        function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
+        function onShown() { if (root.expanded && !root.busy) composer.focusInput() }
+        function onOpenWizard(step) { root.openWizard(step) }
+        function onOpenSettings(section) { root.openSettings(section) }
     }
 
     Component.onCompleted: {
+        try {   // the Windows look: accent, text scale, transparency and high contrast follow the system
+            const t = JSON.parse(bridge.themeInfo())
+            if (t.accent) UI.Theme.accentOS = t.accent
+            if (t.textScale) UI.Type.scale = t.textScale
+            if (t.reduceTransparency !== undefined) UI.Theme.reduceTransparency = t.reduceTransparency
+            if (t.highContrast !== undefined) { root.osHc = t.highContrast; UI.Theme.osHighContrast = root.hc || root.osHc }
+        } catch (e) {}
         watchMask()
         try {
             const s = JSON.parse(bridge.loadSettings())
-            root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
-            root.driveConsent = s.driveConsent === true
             if (s.model) root.model = s.model
             // Settings saved before always-listening became the default (no "v") start with it on once.
             root.alwaysOn = s.v >= 2 ? s.alwaysOn === true : true
-            root.askDeletes = s.askDeletes === true
             root.quiet = s.quiet === true
             root.reducedMotion = s.reducedMotion === true
+            root.askBefore = (s.askBefore === "more" || (s.askBefore === undefined && s.askDeletes === true)) ? "more" : "extreme"
             root.setupHidden = s.setupHidden === true
             if (["quiet", "normal", "detailed"].indexOf(s.feedback) >= 0) root.feedbackLevel = s.feedback
+            // An explicit answer wins. A settings file from before onboarding, with the mic on and no installer
+            // hand-off file next to it, is someone who already uses Nimbus: they keep what they had.
+            const fresh = Object.keys(JSON.parse(bridge.firstRunInfo())).length > 0
+            root.micConsent = s.micConsent !== undefined ? s.micConsent === true : (!fresh && s.v >= 2 && s.alwaysOn === true)
         } catch (e) {}
         feedback.feedbackLevel = root.feedbackLevel
         bridge.setFeedback(root.feedbackLevel)
+        try { root.hotkeyFailures = JSON.parse(bridge.hotkeyState()).failed || [] } catch (e) {}
     }
     function saveSettings() {
-        bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, driveConsent: root.driveConsent, model: root.model,
-                                            alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotion, setupHidden: root.setupHidden,
+        bridge.saveSettings(JSON.stringify({ v: 2, model: root.model,
+                                            alwaysOn: root.alwaysOn, askBefore: root.askBefore, askDeletes: root.askDeletes, quiet: root.quiet,
+                                            reducedMotion: root.reducedMotion, setupHidden: root.setupHidden, micConsent: root.micConsent,
                                             feedback: root.feedbackLevel }))
     }
 
@@ -334,6 +401,79 @@ Item {
         }
     }
 
+    // ---------------------------------------------------------------- onboarding host
+    // The Router (shell/ui/OnboardingWizard/Router.qml) turns daemon events and voice-process lines into the `live`
+    // map the wizard's steps read. The wizard never talks to the daemon itself: commands leave through fromWizard().
+    OB.Router { id: obRouter; ui: root }
+    function routeLive(ev, d) { obRouter.event(ev, d); if (ev === "tips") root.publishState() }
+    // The Settings pages (Setup, Discover) read this through the bridge: the onboarding object, the tips list, and the
+    // brain in use for the privacy summary.
+    function publishState() {
+        const a = root.ob && root.ob.steps ? root.ob.steps : []
+        const b = a.find(x => x.id === "brain") || ({})
+        const first = b.via && b.via.length ? b.via[0] : ""
+        bridge.publishOnboarding(JSON.stringify({
+            ob: root.ob || ({}), tips: root.obLive.tips || null,
+            provider: first === "claude" ? "Claude" : first === "key" ? "your API provider" : first === "server" ? "your model server" : "",
+            localOnly: first === "local" }))
+    }
+    function stepStatus(id) {
+        const a = root.ob && root.ob.steps ? root.ob.steps : []
+        for (let i = 0; i < a.length; i++) if (a[i].id === id) return a[i].status
+        return ""
+    }
+    function setOb(d) {
+        root.ob = d
+        // The mic step passing is the consent to listen; skipping it ("Use typing only") is not.
+        if (!root.micConsent && stepStatus("mic") === "ok") {
+            root.micConsent = true
+            saveSettings()
+            if (root.alwaysOn && root.voiceReady) toVoice("auto on")
+        }
+        if (!root.startHandled) {
+            root.startHandled = true
+            const m = bridge.startMode()
+            if (m === "force" || (m === "auto" && d.phase !== "done")) root.openWizard("")
+        }
+        root.publishState()
+    }
+    // The wizard shows a shortcut another program took until it is fixed, not for a moment.
+    function noteHotkey(d) {
+        if (!d) return
+        const keep = root.hotkeyFailures.filter(f => (d.action ? f.action !== d.action : f.combo !== d.combo))
+        root.hotkeyFailures = d.ok ? keep : keep.concat([d])
+    }
+    // Open the wizard. "" = full setup, where it was left; "all" = every step again; a step id = that one screen
+    // only (Settings > Setup "Fix"). The wizard also draws the small "Finish setting up" card by itself.
+    property string pendingWizard: ""
+    property string returnTo: ""
+    function openWizard(step) {
+        root.returnTo = root.settingsOpen && step && step !== "all" ? root.settingsSection : ""   // one screen, then back to the page
+        root.settingsOpen = false
+        root.expanded = true
+        bridge.raiseWindow()
+        const w = wizardHost.item
+        if (!w) { pendingWizard = step || "full"; return }
+        w.openWizard(step && step !== "all" ? { mode: "single", step: step } : { mode: "full", showAll: step === "all" })
+        for (const f of root.hotkeyFailures) root.routeLive("hotkey_result", f)
+    }
+    function openSettings(section) {
+        if (wizardHost.item && wizardHost.item.open) wizardHost.item.closeWizard("later")
+        root.settingsSection = section || ""
+        root.settingsOpen = true
+        root.expanded = true
+        bridge.raiseWindow()
+    }
+    function closeSettings() { root.settingsOpen = false; foldTimer.restart() }
+    // Commands from the wizard. Two of them are about the microphone, which this process owns, so they go to the
+    // voice process as well (it meters and switches devices; the daemon only keeps the choice).
+    function fromWizard(cmd, p) {
+        p = p || {}
+        if (cmd === "mic_meter") toVoice(JSON.stringify({ cmd: "meter", on: p.on === true }))
+        else if (cmd === "mic_select") toVoice(JSON.stringify({ cmd: "mic", id: p.id }))
+        toClient(Object.assign({}, p, { cmd: cmd }))
+    }
+
     function toggle() {
         root.expanded = !root.expanded
         if (root.expanded && !root.busy) Qt.callLater(() => input.forceActiveFocus())
@@ -341,10 +481,13 @@ Item {
 
     function pressEsc() {
         if (paletteModel.open) { paletteModel.close(); return }
+        if (sheet.shown) return
+        if (root.wizardOpen) return            // the wizard asks "Finish later?" itself
+        if (root.settingsOpen) { root.closeSettings(); return }
         if (root.reviewLive) { root.reviewAnswer("cancel"); return }     // one Esc ends the pause; two still stop the task
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
-            if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
+            if (root.expanded && !root.confirm && !repoStack.modal) root.expanded = false
             return
         }
         if (root.listening) { toVoice("cancel"); root.partial = ""; return }
@@ -359,17 +502,9 @@ Item {
         if (root.busy) { toClient({ cmd: "stop" }); root.status = "Stopping…" }
     }
 
-    function setMode(m) {
-        if (root.busy) return
-        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.expanded = true; return }
-        root.mode = m
-        saveSettings()
-    }
-
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
-        if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         steps.clear()
         root.card = null
         root.lastText = t
@@ -379,7 +514,7 @@ Item {
         root.busy = true
         feedback.startRun(t)      // "Thinking…" is on screen at once; the daemon's ack confirms
         input.text = ""
-        toClient({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes })
+        toClient({ cmd: "run", text: t, model: root.model, ask_before: root.askBefore })
     }
 
     // A run ended. A step still open is closed by how the run ended, never by guesswork: only a verified finish
@@ -448,7 +583,17 @@ Item {
         try { o = JSON.parse(line) } catch (e) { return }
         feedback.onClient(line)   // the reducer sees every line first (heard, thinking, waits, failures, conn, bg...)
         const d = o.data
-        if (o.ev === "status") {
+        if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
+        root.routeLive(o.ev, d)
+        if (o.ev === undefined && o.error) {      // a message from bar.py itself (the agent or voice process would not start)
+            root.errorText = o.error
+        } else if (o.ev === "onboarding") {
+            root.setOb(d)
+        } else if (o.ev === "hotkey_result") {
+            root.noteHotkey(d)
+        } else if (o.ev === "open_discover") {   // "What can you do?" by voice
+            root.openSettings("discover")
+        } else if (o.ev === "status") {
             root.status = d
         } else if (o.ev === "think") {
             // shown by the reducer as the model and the time on the bar's sub-line; no generic "Working…" any more
@@ -487,7 +632,7 @@ Item {
             dockTimer.stop()
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
+            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "actions" ? 30000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "jobs") {
             // scheduler snapshot (scheduler/ui.py): rows for the Scheduled panel, optional open flag
@@ -543,9 +688,12 @@ Item {
             }
         } else if (o.ev === "palette") {
             paletteModel.onResults(d)
+        } else if (o.ev === "voice") {      // a line for the listener (speaking / task state / mute ...)
+            if (d.line) toVoice(d.line)
         } else if (o.ev === "heard") {
             // what the user sees (live words, "Didn't catch that", "Ignored · reason") comes from the reducer; here only the actions
             if (d.consumed) { root.status = ""; return }   // a skill took the answer ("yes", "the second one")
+            if (d.listener) return          // "stop listening for 10 minutes" and friends: already handled
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) {   // a new request replaces the running one: say so while it stops
                 root.queued = d.request
@@ -610,6 +758,14 @@ Item {
             if (d.show === true) root.showGrants = true
         } else if (o.ev === "prompts") {
             root.prompts = d
+        } else if (o.ev === "camera") {
+            root.camera = d; root.cameraSeen = Date.now()
+        } else if (o.ev === "gesture") {
+            root.gesture = d
+        } else if (o.ev === "confirm_done") {
+            if (root.confirm && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture
+        } else if (o.ev === "camera_settings") {
+            root.cameraSettings = d
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "diagnose") {
@@ -621,6 +777,7 @@ Item {
         } else if (o.ev === "appearance") {
             root.onAppearance(d)
         } else if (o.ev === "bridge") {
+            if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ptt") {
             root.ptt = d
@@ -628,8 +785,10 @@ Item {
             toClient({ cmd: "ptt" })
             root.toClient({ cmd: "feedback", level: root.feedbackLevel })     // a fresh daemon starts at Normal
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
-            if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
+            if (d && d.setup) root.setup = d.setup
+            if (d && d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d && d.keys) root.keys = d.keys
+            if (d && d.onboarding) root.setOb(d.onboarding)
             if (d && d.apis) root.apis = d.apis
             if (d && d.usage) root.usage = d.usage
         } else if (o.ev === "widgets") {          // the widget windows themselves are drawn by widgets_win.py
@@ -670,6 +829,7 @@ Item {
             root.finishRun(oc === "done" && d.verified === true ? "Done" + (d.ms ? "  ·  " + (d.ms / 1000).toFixed(1) + " s" : "") : "", oc, d.verified)
         }
         // conn, fail, control, bg: the reducer owns them (ConnectionNotice, FailureCard, RunControls, the pills)
+        // draw: windows/overlay.qml; snap: the bar is hidden from screen capture, so there is nothing to report
     }
 
     function answer(ok, always) {
@@ -768,25 +928,49 @@ Item {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         feedback.onVoice(line)
+        if (obRouter.voiceLine(line)) { if (o.ev === "voice_status") return }   // level lines go on: the orb moves too
+        else if (o.ev === "mic_error") { obRouter._put("mic_error", o); return }
         if (o.ev === "exited") { voiceExited(); return }       // from bar.py: the speech process stopped
-        if (o.ev === "status") {   // the speech side talking about itself: a model download, a microphone problem, ready
+        if (o.ev === "status" && o.kind !== undefined) {   // the speech side talking about itself: a model download, a microphone problem, ready
             if (o.kind === "model_download") root.voiceNote = { kind: "download", text: o.text || "Downloading the speech model…" }
             else if (o.kind === "mic") root.voiceNote = { kind: "mic", text: "Nimbus can't reach the microphone" }
-            else if (o.kind === "ready") { root.voiceNote = null; root.voiceReady = true; root.voiceCrashes = []; if (root.alwaysOn) toVoice("auto on") }
+            else if (o.kind === "ready") { root.voiceNote = null; root.voiceReady = true; root.voiceCrashes = []; if (root.alwaysOn && root.micConsent && !root.profilePtt) toVoice("auto on") }
             return
         }
         if (o.ev === "transcribing" || o.ev === "ignored") return
+        if (o.ready === false) { root.voiceReady = false; root.transcribing = false }   // the speech side exited; bar.py restarts it
         if (o.ready) {
             root.voiceReady = true; root.voiceNote = null; root.voiceCrashes = []
-            if (root.alwaysOn && !root.profilePtt) toVoice("auto on")
-            root.status = root.alwaysOn && !root.profilePtt ? "Ready: just say “" + root.wakeName + ", …”" : "Ready: Ctrl+Alt+Space to talk"
+            if (root.alwaysOn && root.micConsent && !root.profilePtt) toVoice("auto on")
+            root.status = root.alwaysOn && root.micConsent && !root.profilePtt ? "Ready: just say “" + root.wakeName + ", …”" : "Ready: Ctrl+Alt+Space to talk"
             heardClear.interval = 6000; heardClear.restart()
         }
         if (o.mic !== undefined) { root.micMessage(o.mic); return }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0; toClient({ cmd: "voice", speaking: o.speaking }) }
         if (o.bargein) { toClient({ cmd: "bargein" }); return }
-        if (o.heard !== undefined) { toClient({ cmd: "heard", text: o.heard }); return }
-        if (o.status !== undefined) { root.status = o.status; return }
+        if (o.heard !== undefined) {
+            toClient({ cmd: "heard", text: o.heard, pre: o.pre === true, maybe: o.maybe === true, verdict: o.verdict || "", barge: o.barge === true, p: o.p || 0 })
+            return
+        }
+        if (o.lstate !== undefined) { root.lstate = o.lstate.state || "listening"; root.lstateInfo = o.lstate; return }
+        if (o.ignored !== undefined) { root.showPeek(o); return }
+        if (o.why !== undefined) { root.expanded = true; root.sayText = o.why; return }
+        if (o.enroll !== undefined) {
+            const e = o.enroll
+            root.expanded = true
+            if (e.state === "start") root.status = e.prompt
+            else if (e.state === "clip") root.status = "Got it, " + e.have + " of " + e.need + ". Keep talking."
+            else if (e.state === "done") root.status = "Done. I only listen to your voice now."
+            else if (e.state === "failed") root.status = "Could not learn your voice: " + (e.why || "try again")
+            else if (e.state === "timeout" || e.state === "cancelled") root.status = "Voice learning stopped"
+            heardClear.interval = 8000; heardClear.restart()
+            return
+        }
+        // status lines of the listener's parts ("mic: ok", "loading") are noise unless something is wrong
+        if (o.status !== undefined) {
+            if ((o.component === undefined && o.status !== "loading" && o.status.indexOf("exiting") !== 0) || o.ok === false) root.status = o.status
+            return
+        }
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
@@ -823,6 +1007,7 @@ Item {
     // Tap to start, tap again to send.
     function talkDown() {
         root.expanded = true
+        if (root.lstate === "muted") toVoice("unmute")   // pressing the key always brings the listener back
         if (root.transcribing) return
         if (root.listening) { toVoice("ptt up"); toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"; return }
         if (root.busy) return
@@ -832,7 +1017,7 @@ Item {
         root.status = "Listening…"
     }
 
-    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…" || root.status === "Didn't catch that") root.status = "" }
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…" || root.status === "Didn't catch that" || root.status.startsWith("Say ") || root.status.startsWith("Got it") || root.status.startsWith("Done.") || root.status.startsWith("Could not learn") || root.status.startsWith("Voice learning")) root.status = "" }
     Timer {
         id: cardFade; interval: 14000
         onTriggered: if (resultCard.hovered) restart(); else root.card = null
@@ -840,9 +1025,9 @@ Item {
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
-    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
+    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.paused) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
     Timer { id: foldTimer; interval: 9000
-        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.showJobs && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "" && !root.feedbackBusy) { root.expanded = false; root.showSettings = false } }
+        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.wizardOpen && !root.settingsOpen && !root.showJobs && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !repoStack.modal && !repoStack.showApps && !input.activeFocus && input.text === "" && !root.feedbackBusy) { root.expanded = false; root.showSettings = false } }
     // something from the feedback layer is still on screen: a failure, a receipt, a notice, a run state: the bar stays
     readonly property bool feedbackBusy: feedback.failure !== null || connection.visible || (receiptSlot.visible && receiptCard.relevant && !receiptCard.parked)
                                          || ["stopped", "finished-verified", "finished-unverified", "queued", "heard-miss", "heard-ignored"].indexOf(feedback.runState) >= 0
@@ -858,7 +1043,7 @@ Item {
     // The window is a fixed size and click-through everywhere except these rectangles (see bar.py setMask).
     // Event-driven: a change of any piece's shape or place asks for a refresh, at most once per frame. (It used to
     // poll ten times a second for ever, which kept the bar from ever being idle.)
-    readonly property var maskItems: [orbOnly, liveStrip, permission, setupCard, goalPill, failSlot, cardSlot, receiptSlot, controls, bubble, connection, paletteCard, settingsCard, jobsPanel, reviewPill, suggestCard, loopSlot, composer]
+    readonly property var maskItems: [orbOnly, wizardHost, settingsHost, liveStrip, permission, repoStack, goalPill, cameraPill, cameraCard, jobStrip, failSlot, cardSlot, receiptSlot, controls, bubble, connection, paletteCard, settingsCard, jobsPanel, reviewPill, suggestCard, loopSlot, composer, sheet]
     function maskSoon() { if (!maskTimer.running) maskTimer.start() }
     Timer {
         id: maskTimer
@@ -982,6 +1167,15 @@ Item {
                 progress: arc.progress; muted: arc.muted
             }
         }
+        // the listener's state as a small dot on her shoulder (colours as in ListenChip)
+        Rectangle {
+            visible: root.lstate !== "listening" && root.lstate !== "loading"
+            x: co.width - 15; y: co.height - 15; width: 9; height: 9; radius: 4.5
+            color: ({ hearing: "#83e4fa", thinking: "#bdaaff", working: "#bdaaff", followup: "#8df0b4", speaking: "#ffd479",
+                      muted: "#ff899c", privacy: "#ff899c", call: "#ff899c", paused: "#ff899c", recovering: "#ffd479",
+                      enrolling: "#ffd479", ptt: "#b0b4ce" })[root.lstate] || "#5fb8cc"
+            border.color: "#0b1020"; border.width: 1.5
+        }
         // working: a violet arc around the face
         Rectangle {
             visible: root.busy && !co.arcOn
@@ -1041,16 +1235,90 @@ Item {
             ui: root
         }
 
+        // ---- the setup wizard (shell/ui/OnboardingWizard.qml), in the same column as the cards. It is always loaded: it
+        // draws the wizard while it is open, the small "Finish setting up Nimbus" card when it was left early, and
+        // nothing otherwise. It sits above the bar, so the orb and the bar stay where they are during setup.
+        Loader {
+            id: wizardHost
+            objectName: "wizardHost"
+            Layout.fillWidth: true
+            Layout.preferredHeight: item && item.shown ? item.implicitHeight : 0
+            visible: item !== null && item.shown
+            source: "ui/OnboardingWizard.qml"
+            onLoaded: {
+                if (root.pendingWizard !== "") { const p = root.pendingWizard; root.pendingWizard = ""; root.openWizard(p === "full" ? "" : p) }
+            }
+            Binding { target: wizardHost.item; property: "ob"; value: root.ob || ({}); when: wizardHost.item !== null }
+            Binding { target: wizardHost.item; property: "setup"; value: root.setup || ({}); when: wizardHost.item !== null }
+            Binding { target: wizardHost.item; property: "live"; value: root.obLive; when: wizardHost.item !== null }
+            Binding { target: wizardHost.item; property: "osName"; value: "windows"; when: wizardHost.item !== null }
+            Binding { target: wizardHost.item; property: "busy"; value: root.busy; when: wizardHost.item !== null }
+            Binding { target: wizardHost.item; property: "barExpanded"; value: root.expanded; when: wizardHost.item !== null }
+            Binding { target: wizardHost.item; property: "suppress"; value: root.confirm !== null || root.settingsOpen; when: wizardHost.item !== null }
+            Binding { target: wizardHost.item; property: "maxCardHeight"; value: Math.max(300, root.height - 150); when: wizardHost.item !== null }
+            Connections {
+                target: wizardHost.item
+                function onSend(cmd, payload) { root.fromWizard(cmd, payload) }
+                function onOpened() { bridge.consumeFirstRun() }
+                function onClosed(reason) { if (root.returnTo !== "") { const s = root.returnTo; root.returnTo = ""; root.openSettings(s) } else foldTimer.restart() }
+            }
+        }
+
+        // Camera on: the same pill and card as the Linux island (shared files), in the bar's column.
+        CameraDot {
+            id: cameraPill
+            ui: root
+            open: cameraCard.visible
+            Layout.alignment: Qt.AlignHCenter
+            onActivated: cameraCard.shown = !cameraCard.shown
+        }
+        CameraCard {
+            id: cameraCard
+            property bool shown: false
+            ui: root
+            visible: shown && cameraPill.visible
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: 600
+            Layout.preferredHeight: implicitHeight
+            onDismissed: shown = false
+        }
+
+        GestureHud {
+            ui: root
+            pillHeight: 48
+            Layout.alignment: Qt.AlignHCenter
+        }
+        RepoStack { id: repoStack; ui: root }
+
         GrantsCard { ui: root }
-        SetupCard { id: setupCard; ui: root }
         DiagnoseCard { ui: root }
-        MicCard { ui: root }
         UsageCard { ui: root }
         ProfileChip { ui: root }
 
         GoalPill {
             id: goalPill
             ui: root
+        }
+
+        ListView {
+            id: jobStrip
+            visible: root.expanded && root.showResults && count > 0
+            Layout.fillWidth: true; implicitHeight: 34; orientation: ListView.Horizontal
+            clip: true; spacing: 6
+            Rectangle {
+                anchors.fill: parent
+                z: -1; radius: 12; color: root.glass
+                border.color: root.hairline
+            }
+            model: Object.keys(root.jobs)
+            delegate: NimbusButton {
+                required property string modelData
+                readonly property var entry: root.jobs[modelData] || ({})
+                ui: root
+                text: (entry.label || "") + " · " + (entry.stage || "")
+                selected: !!root.card && root.card.id === modelData
+                onClicked: { root.card = selected ? null : entry; cardFade.stop() }
+            }
         }
 
         // ---- what went wrong, in plain words, with one fix (replaces the raw error line)
@@ -1110,11 +1378,11 @@ Item {
             Layout.alignment: Qt.AlignHCenter
         }
 
-        // ---- what changed and whether it was confirmed (Undo while it can be), or a dry run's "nothing was changed"
+        // ---- what changed and whether it was confirmed (Undo while it can be)
         Item {
             id: receiptSlot
             visible: root.expanded && root.showResults && !root.busy && root.card === null && root.failData === null
-                     && receiptCard.relevant && (root.rawChange !== null || (root.rawExit !== null && root.rawExit.dry === true))
+                     && receiptCard.relevant && root.rawChange !== null
             Layout.fillWidth: true
             implicitHeight: receiptCard.implicitHeight
             ChangeReceipt {
@@ -1215,6 +1483,13 @@ Item {
             onCloseRequested: root.showJobs = false
         }
 
+        // ---- the listener's state / "ignored: TV audio" peek (collapsed bar only; the open bar has its status line)
+        ListenChip {
+            ui: root
+            visible: !root.expanded && text !== ""
+            Layout.alignment: Qt.AlignHCenter
+        }
+
         // ---- collapsed: just the orb
         Item {
             id: orbOnly
@@ -1224,14 +1499,75 @@ Item {
             Orb { id: lone }
         }
 
-        CommandBar {
+        UI.BarShell {
             id: composer
             objectName: "composer"
-            ui: root
-            feedback: fbView
             visible: root.expanded
             Layout.fillWidth: true
-            Orb { x: 11; y: 6; size: 44 }
+            status: root.barStatus
+            level: root.level
+            heard: root.listening || root.transcribing ? root.partial : ""
+            reply: root.sayText
+            request: root.busy ? root.partial : ""
+            dock: "bottom"
+            panelOpen: settingsCard.enabled || paletteModel.open
+            paletteOpen: paletteModel.open
+            paletteHasItems: paletteModel.hasItems
+            onTogglePalette: paletteModel.toggle()
+            onClosePanel: root.pressEsc()
+            onEdited: t => { if (paletteModel.open) paletteModel.search(t); else if (root.showSettings) root.showSettings = false }
+            onPaletteMove: d => paletteModel.move(d)
+            onPaletteRun: paletteModel.runSelected()
+            onRun: text => root.send(text)
+            onStop: root.pressEsc()
+            onToggleListen: root.talkDown()
+            onOpenSettings: root.showSettings = true
+            onFolded: f => { if (f) root.expanded = false }
+        }
+    }
+
+    // ---- Settings window (Windows hosts the Setup and Discover pages; the pages read and send through `bridge`)
+    Loader {
+        id: settingsHost
+        active: root.settingsOpen
+        visible: active && status === Loader.Ready
+        z: 60
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: 8
+        width: Math.min(720, parent.width - 16)
+        height: Math.min(560, parent.height - 130)
+        source: "ui/SettingsWindow.qml"
+        onLoaded: {
+            let extra = []
+            try { extra = JSON.parse(bridge.extraSections()) } catch (e) {}
+            item.sections = extra
+            item.current = root.settingsSection !== "" && extra.some(x => x.id === root.settingsSection) ? root.settingsSection : (extra.length ? extra[0].id : "")
+            item.forceActiveFocus()
+        }
+        Connections {
+            target: settingsHost.item
+            ignoreUnknownSignals: true
+            function onClose() { root.closeSettings() }
+            function onNavigate(section) { root.settingsSection = section }
+        }
+    }
+
+    // One confirmation surface for the daemon's `confirm` and for the Drive consent. It covers the window, so the
+    // mask below opens the whole window while it shows.
+    UI.ConfirmSheet {
+        id: sheet
+        anchors.fill: parent
+        z: 100
+        promptId: root.confirm ? root.confirm.id : ""
+        risk: root.confirm ? (root.confirm.risk || "medium") : "medium"
+        title: root.confirm ? qsTr("Allow this action?") : qsTr("Let Nimbus control this computer?")
+        summary: root.confirm ? root.confirm.summary : qsTr("Nimbus will click, type and open things for you. Risky steps ask first, and you can stop it any time.")
+        countdownS: root.confirm ? root.confirm.countdown : 0
+        verb: root.confirm ? "" : qsTr("Allow")
+        shown: root.confirm !== null   // last: the sheet reads the fields above when it opens
+        onDecide: (id, allow, scope) => {
+            if (root.confirm) root.answer(allow)   // the only thing it asks now: the few extreme actions the daemon flags
         }
     }
 

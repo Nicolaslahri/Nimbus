@@ -1,0 +1,17 @@
+{
+ "site": "dominos.in",
+ "step": "slot",
+ "holdout": true,
+ "page_kind": "slot",
+ "final_pay_step": false,
+ "fields": [
+  {
+   "selector": "input[name=t]",
+   "semantic": "delivery_slot"
+  }
+ ],
+ "next_button": {
+  "text": "Confirm time",
+  "kind": "advance"
+ }
+}

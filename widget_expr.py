@@ -291,7 +291,7 @@ def evaluate(expression: str, scope: dict):
 # ---------------------------------------------------------------- filters
 
 def fmt_time(ts, fmt: str = "%H:%M") -> str:
-    """strftime that also takes %-d, %-I ... (no zero padding) on every OS, and never fails."""
+    """strftime that also takes the no-zero-padding directives (day, hour, ...) on every OS, and never fails."""
     try:
         t = time.localtime(float(ts))
     except (TypeError, ValueError, OverflowError, OSError):

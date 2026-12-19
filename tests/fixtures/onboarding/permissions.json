@@ -1,0 +1,39 @@
+{
+  "pactl_sources": {
+    "with_mic": "50\talsa_input.usb-Blue_Yeti.analog-stereo\tPipeWire\ts16le 2ch 48000Hz\tSUSPENDED\n51\talsa_output.pci.analog-stereo.monitor\tPipeWire\ts16le 2ch 48000Hz\tSUSPENDED\n",
+    "monitor_only": "51\talsa_output.pci.analog-stereo.monitor\tPipeWire\ts16le 2ch 48000Hz\tSUSPENDED\n",
+    "none": ""
+  },
+  "busctl_user": {
+    "with_portal": "NAME                              PID PROCESS\norg.freedesktop.portal.Desktop   1234 xdg-desktop-portal\n",
+    "without_portal": "NAME                              PID PROCESS\norg.freedesktop.Notifications    1301 dunst\n"
+  },
+  "registry": {
+    "allow": {"HKEY_CURRENT_USER": "Allow", "HKEY_LOCAL_MACHINE": "Allow"},
+    "deny_user": {"HKEY_CURRENT_USER": "Deny", "HKEY_LOCAL_MACHINE": "Allow"},
+    "deny_machine": {"HKEY_CURRENT_USER": "Allow", "HKEY_LOCAL_MACHINE": "Deny"},
+    "unset": {}
+  },
+  "deep_links": {
+    "windows": {
+      "mic": "ms-settings:privacy-microphone",
+      "notifications": "ms-settings:notifications"
+    }
+  },
+  "primer_cases": [
+    {"label": "mic - ask", "permId": "mic", "osName": "windows", "state": "ask", "perm": {"id": "mic", "status": "unknown", "how": "Windows has not recorded a choice yet.", "os": "windows", "settings": {"kind": "url", "target": "ms-settings:privacy-microphone", "label": "Open microphone settings"}}},
+    {"label": "mic - waiting", "permId": "mic", "osName": "windows", "state": "waiting", "perm": {"id": "mic", "status": "unknown", "how": "", "os": "windows", "settings": {"kind": "url", "target": "ms-settings:privacy-microphone", "label": "Open microphone settings"}}},
+    {"label": "mic - granted", "permId": "mic", "osName": "windows", "state": "granted", "perm": {"id": "mic", "status": "granted", "how": "", "os": "windows", "settings": {"kind": "url", "target": "ms-settings:privacy-microphone", "label": "Open microphone settings"}}},
+    {"label": "mic - denied (Windows)", "permId": "mic", "osName": "windows", "state": "denied", "perm": {"id": "mic", "status": "denied", "how": "Windows has the microphone turned off for desktop apps.", "os": "windows", "code": "mic_denied", "settings": {"kind": "url", "target": "ms-settings:privacy-microphone", "label": "Open microphone settings"}}},
+    {"label": "mic - unknown", "permId": "mic", "osName": "windows", "state": "unknown", "perm": {"id": "mic", "status": "unknown", "how": "Windows has not recorded a choice yet. It asks the first time Nimbus listens.", "os": "windows", "settings": {"kind": "url", "target": "ms-settings:privacy-microphone", "label": "Open microphone settings"}}},
+    {"label": "input - ask (Linux)", "permId": "input_control", "osName": "linux", "state": "ask", "forText": "click the button you pointed at", "perm": {"id": "input_control", "status": "denied", "how": "/dev/uinput is not writable by your user.", "os": "linux", "settings": {"kind": "command", "target": "echo 'KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\"' | sudo tee /etc/udev/rules.d/80-uinput.rules && sudo usermod -aG input $USER", "label": "Allow /dev/uinput"}}},
+    {"label": "input - denied (Linux)", "permId": "input_control", "osName": "linux", "state": "denied", "perm": {"id": "input_control", "status": "denied", "how": "/dev/uinput is not writable by your user.", "os": "linux", "code": "uinput_missing", "settings": {"kind": "command", "target": "echo 'KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\"' | sudo tee /etc/udev/rules.d/80-uinput.rules && sudo usermod -aG input $USER", "label": "Allow /dev/uinput"}}},
+    {"label": "screen - denied (Linux)", "permId": "screen_capture", "osName": "linux", "state": "denied", "perm": {"id": "screen_capture", "status": "denied", "how": "No screenshot portal or grim was found.", "os": "linux", "code": "screen_denied", "settings": {"kind": "command", "target": "sudo pacman -S xdg-desktop-portal", "label": "Install a screenshot portal"}}}
+  ],
+  "status_rows": [
+    {"permId": "mic", "status": "granted", "detail": "A microphone is available to apps on this session."},
+    {"permId": "input_control", "status": "denied", "detail": "/dev/uinput is not writable by your user."},
+    {"permId": "screen_capture", "status": "unknown", "detail": "The screenshot portal will ask the first time."},
+    {"permId": "notifications", "status": "denied", "optional": true, "detail": "Windows notifications are off."}
+  ]
+}

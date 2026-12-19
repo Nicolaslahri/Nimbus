@@ -276,7 +276,7 @@ def card_action(what: str, arg, emit) -> bool:
 
 def _run(*cmd: str, input: str | None = None, timeout: float = 6) -> str:
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, input=input, timeout=timeout)
+        p = subprocess.run(cmd, capture_output=True, text=True, input=input, timeout=timeout, encoding="utf-8")
         return p.stdout.strip() if p.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -305,13 +305,13 @@ def clipboard_set(text: str) -> bool:
         winsys.clipboard_set(text)
         return True
     if MAC and _have("pbcopy"):
-        subprocess.run(["pbcopy"], input=text, text=True, timeout=3)
+        subprocess.run(["pbcopy"], input=text, text=True, timeout=3, encoding="utf-8")
         return True
     if _have("wl-copy"):
-        subprocess.run(["wl-copy"], input=text, text=True, timeout=3)
+        subprocess.run(["wl-copy"], input=text, text=True, timeout=3, encoding="utf-8")
         return True
     if _have("xclip"):
-        subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+        subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3, encoding="utf-8")
         return True
     return False
 

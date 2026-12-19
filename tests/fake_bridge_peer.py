@@ -37,8 +37,9 @@ class FakePage:
 
 
 class FakePeer:
-    def __init__(self, port, ipc_ms=0.0, scan_ms=0.0, n_elements=120, focus_on_connect=False):
+    def __init__(self, port, ipc_ms=0.0, scan_ms=0.0, n_elements=120, focus_on_connect=False, token="TEST-TOKEN"):
         self.port = port
+        self.token = token
         self.ipc_ms, self.scan_ms = ipc_ms, scan_ms  # simulated extension-side costs
         self.page = FakePage(n_elements)
         self.requests = []  # every request the bridge sent us
@@ -62,13 +63,17 @@ class FakePeer:
                 time.sleep(0.02)
         s.settimeout(None)
         key = base64.b64encode(os.urandom(16)).decode()
-        s.sendall((f"GET /hands HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                   f"Origin: chrome-extension://fake\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        s.sendall((f"GET /hands HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                   f"Origin: chrome-extension://{'a' * 32}\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         head = b""
         while b"\r\n\r\n" not in head:
             head += s.recv(4096)
         assert head.startswith(b"HTTP/1.1 101"), head
         self.sock = s
+        # the bridge wants a hello with the pairing token first, and answers with a welcome
+        self.send({"type": "hello", "v": 2, "token": self.token, "ext": "1.0", "id": "fake-install", "caps": ["state"]})
+        op, payload = self._read()
+        assert json.loads(payload).get("type") == "welcome", payload
         self.connected.set()
         threading.Thread(target=self._loop, daemon=True).start()
         return self

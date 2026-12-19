@@ -1,0 +1,41 @@
+{
+  "site": "licious",
+  "step": "product-prep",
+  "stepType": "product.variant",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "select#w",
+      "semantic": "product.variant",
+      "action": "select",
+      "sensitivity": "low",
+      "signals": [
+        "label~weight",
+        "select"
+      ]
+    },
+    {
+      "selector": "input[name=cut]",
+      "semantic": "product.prep",
+      "action": "choose",
+      "sensitivity": "low",
+      "signals": [
+        "legend~cut type",
+        "radio"
+      ],
+      "note": "User-specific: ask if not given in request"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.add",
+      "label": "Add to cart",
+      "kind": "add-to-cart"
+    }
+  ],
+  "patterns": [],
+  "hardCases": [
+    "unrequested prep option (cut type) -> engine must ask the user, not guess"
+  ]
+}

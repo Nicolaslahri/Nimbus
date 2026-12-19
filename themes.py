@@ -147,7 +147,7 @@ def detect_system_dark(platform: str | None = None, run=None, winreg_mod=None, e
     """True dark, False light, None unknown. Read-only; `run`, `winreg_mod` and `env` exist so tests can mock them."""
     platform = platform or sys.platform
     env = os.environ if env is None else env
-    run = run or (lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=2))
+    run = run or (lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=2, encoding="utf-8"))
     try:
         if platform == "win32":
             if winreg_mod is None:

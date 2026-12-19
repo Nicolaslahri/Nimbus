@@ -81,7 +81,7 @@ class RunJob(unittest.TestCase):
         seen = {}
 
         def go(t):
-            seen.update(sched=t.scheduled, un=t.unattended, conf=t.job_confirmed, ask=t.ask_deletes, ctx=nimbusd._JOB_CTX)
+            seen.update(sched=t.scheduled, un=t.unattended, conf=t.job_confirmed, ask=t.ask_before == "more", ctx=nimbusd._JOB_CTX)
             nimbusd.emit("exit", {"ok": True})
         with Out(), fake_go(go):
             daemon().run_job(mkjob(), "x", unattended=True, confirmed=True)

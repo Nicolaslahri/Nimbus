@@ -1,4 +1,5 @@
 """Browser helpers must act in place: no raising, no workspace switching, no window focus unless asked."""
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -102,10 +103,12 @@ class RaiseBrowser(unittest.TestCase):
         disp.assert_not_called()
 
 
-@unittest.skipUnless(subprocess.run(["which", "node"], capture_output=True).returncode == 0, "node missing")
+@unittest.skipUnless(shutil.which("node") is not None, "node missing")
 class ExtensionNavigate(unittest.TestCase):
     def test_navigate_in_named_window(self):
-        r = subprocess.run(["node", str(ROOT / "tests" / "extension_navigate.cjs")], capture_output=True, text=True)
+        # the rewritten extension keeps this contract in its own suite (extension/test/tabs/tabs.test.mjs)
+        r = subprocess.run(["node", "--test", "--test-name-pattern=navigate newTab focuses the window only when asked",
+                            str(ROOT / "extension" / "test" / "tabs" / "tabs.test.mjs")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 

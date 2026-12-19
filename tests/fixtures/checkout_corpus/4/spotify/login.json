@@ -1,0 +1,41 @@
+{
+  "site": "spotify",
+  "step": "login",
+  "fixture": "login.html",
+  "page_type": "login.step1_identifier",
+  "fields": [
+    {
+      "selector": "#login-username",
+      "semantic": "login.identifier",
+      "sens": "pii"
+    },
+    {
+      "selector": "#login-password",
+      "semantic": "login.password",
+      "sens": "secret",
+      "notes": "present in DOM but hidden"
+    }
+  ],
+  "next": {
+    "selector": "form:first-of-type #login-button",
+    "label": "Continue",
+    "kind": "advance"
+  },
+  "alternatives": [
+    {
+      "selector": "[data-testid$=-login]",
+      "label": "Continue with <IdP>",
+      "kind": "social_login_handoff"
+    },
+    {
+      "selector": "[data-testid=login-with-code]",
+      "label": "Log in without password",
+      "kind": "magic_link_handoff"
+    }
+  ],
+  "hard_cases": [
+    "same data-testid (login-button) on two different forms/steps",
+    "4 social buttons listed before the form",
+    "passwordless 6-digit email code: user handoff"
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "site": "meesho.com",
+  "step": "search",
+  "page_kind": "search_and_product",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#search",
+      "semantic": "search_query",
+      "label": "Search",
+      "input_type": "search",
+      "autocomplete": null,
+      "fill_policy": "agent_text",
+      "notes": null
+    },
+    {
+      "selector": "#mesize",
+      "semantic": "variant_size",
+      "label": "Size",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    },
+    {
+      "selector": "#meqty",
+      "semantic": "variant_quantity",
+      "label": "Qty",
+      "input_type": "number",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#addCart",
+    "text": "Add to Cart",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "Add to Cart and Buy Now always both shown",
+    "'Free Size' common",
+    "COD bias",
+    "per-seller shipping"
+  ],
+  "decoys": [
+    "Sponsored result",
+    "Buy Now (skips cart)"
+  ]
+}

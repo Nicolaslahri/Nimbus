@@ -46,6 +46,7 @@ class BridgeTests(unittest.TestCase):
         log.write_text("Traceback (most recent call last):\nKeyError: 'secret detail'\n", encoding="utf-8")
         b.sent, b.got = [], []
         b._feedback, b.last_run = "normal", ""
+        b.draws = self.bar.support.DrawTracker()
         b._hold, b._hold_lock = None, __import__("threading").Lock()  # the QML is "loaded": lines go straight through
         b.nimbusd = type("D", (), {"errlog": log, "write": lambda s, line: b.sent.append(line)})()
         b.client.connect(lambda line: b.got.append(json.loads(line)))
@@ -188,12 +189,13 @@ class BarQmlTests(unittest.TestCase):
         return self.fb.property("runState")
 
     def test_loads_without_errors_and_palette_is_the_linux_one(self):
-        # the eight tokens of shell/shell.qml, one value each (Segoe UI is the only Windows-specific token)
+        # the eight tokens of shell/shell.qml, one value each (the font is the only platform-specific token)
         want = dict(glass="#f51b1d30", glassHi="#ff1b1d30", hairline="#24ffffff", cyan="#ff83e4fa", violet="#ffbdaaff",
                     ink="#fff5f5ff", dim="#ffb0b4ce", danger="#ffff899c")
         for k, v in want.items():
             self.assertEqual(self.root.property(k).name(self.root.property(k).NameFormat.HexArgb), v, k)
-        self.assertEqual(self.root.property("sans"), "Segoe UI")
+        # the font is the shared UI.Type token now (Segoe UI Variable Text on Windows, Google Sans Flex elsewhere)
+        self.assertEqual(self.root.property("sans"), "Segoe UI Variable Text" if sys.platform == "win32" else "Google Sans Flex")
 
     def test_a_run_shows_thinking_then_the_step_then_a_verified_finish(self):
         self.ev("ack", {"run": "r1", "seq": 1})
@@ -266,7 +268,6 @@ class BarQmlTests(unittest.TestCase):
         self.assertEqual(len(self.js(self.fb.property("bg"))), 2)
 
     def test_fix_buttons_retry_here_and_open_settings_here(self):
-        self.root.setProperty("driveConsent", True)
         QMetaObject.invokeMethod(self.root, "send", Q_ARG("QVariant", "send the report"))
         self.ev("ack", {"run": "r1", "seq": 1})
         self.ev("fail", {"run": "r1", "seq": 2, "source": "model", "reason": "Sonnet 5.5 did not answer in time.",

@@ -110,6 +110,11 @@ of failing quietly; window commands on Linux need Hyprland.
 | "move this to workspace 2" | Window (`window`) |
 | "force quit firefox" | Window (`window`) |
 | "close chrome" | Window (`window`) |
+| "snap this window to the left" | Window (`window`) |
+| "move this window to the top right" | Window (`window`) |
+| "move this window to the next monitor" | Window (`window`) |
+| "restore this window" | Window (`window`) |
+| "pin this window" | Window (`window`) |
 
 ## Notes, files and clipboard
 
@@ -129,6 +134,9 @@ of failing quietly; window commands on Linux need Hyprland.
 | "clean my clipboard" | Clean clipboard (`clip_clean`) |
 | "open my last download" | Last download (`last_download`) |
 | "find the file called invoice" | Find file (`find_file`) |
+| "show my last download in its folder" | Show file (`reveal`) |
+| "show my recent files" | Recent files (`recent`) |
+| "move my last download to the trash" | Trash (`trash_download`) |
 
 ## Memory
 

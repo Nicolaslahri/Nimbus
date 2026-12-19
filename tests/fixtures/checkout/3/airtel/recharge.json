@@ -1,0 +1,37 @@
+{
+  "site": "airtel",
+  "step": "recharge",
+  "url_pattern": "www.airtel.in/recharge-online",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "#mobile-number",
+      "semantic": "bill.account_id",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "floating label implemented as span after input"
+    },
+    {
+      "selector": "input[name=plan]",
+      "semantic": "order.plan_choice",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[name=amt]",
+      "semantic": "payment.amount",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": "button.proceed",
+    "text": "Proceed",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Floating label span follows the input in DOM order",
+    "Plan radio plus free amount: mutually exclusive"
+  ]
+}

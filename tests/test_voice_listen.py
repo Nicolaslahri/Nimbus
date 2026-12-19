@@ -45,7 +45,8 @@ def run_listener(text, tmp):
     speech_end = recording(rec)
     log = os.path.join(tmp, "calls.log")
     env = dict(os.environ, PYTHONPATH=stub, NIMBUS_MIC_FILE=rec, STUB_TEXT=text, STUB_LOG=log, XDG_CACHE_HOME=tmp,
-               NIMBUS_VENV=os.path.join(tmp, "novenv"), NIMBUS_LANGS="en,hi", HOME=tmp)
+               NIMBUS_VENV=os.path.join(tmp, "novenv"), NIMBUS_LANGS="en,hi", HOME=tmp,
+               NIMBUS_LISTEN="legacy")  # listen.py now defaults to the v2 pipeline; this test covers the legacy single-file loop
     p = subprocess.Popen([sys.executable, os.path.join(ROOT, "voice", "listen.py")], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
     q = queue.Queue()

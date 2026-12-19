@@ -58,7 +58,7 @@ def write_private(path: str, text: str) -> None:
 
 def _run(*cmd: str, timeout: float = 2.0, text: str | None = None) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, input=text).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, input=text, encoding="utf-8").stdout
     except Exception:  # noqa: BLE001
         return ""
 

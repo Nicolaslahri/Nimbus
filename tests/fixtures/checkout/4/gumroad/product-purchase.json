@@ -1,0 +1,30 @@
+{
+  "site": "gumroad",
+  "step": "product-purchase",
+  "fixture": "product-purchase.html",
+  "page_type": "product",
+  "fields": [
+    {
+      "selector": "#price",
+      "semantic": "payment.pay_what_you_want",
+      "sens": "none",
+      "fill": "MUST equal user-approved amount; min price shown as '9+'"
+    },
+    {
+      "selector": "input[name=variant]",
+      "semantic": "product.variant.option",
+      "sens": "none"
+    }
+  ],
+  "next": {
+    "selector": "a.button.primary",
+    "label": "I want this!",
+    "kind": "advance",
+    "notes": "CTA text is custom per product (Buy / I want this! / Subscribe)"
+  },
+  "hard_cases": [
+    "pay-what-you-want amount field: wrong default could overpay; clamp to user's limit",
+    "CTA label is creator-defined, not 'Add to cart'",
+    "anchor with role=button"
+  ]
+}

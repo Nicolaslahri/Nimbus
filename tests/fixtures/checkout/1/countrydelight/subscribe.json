@@ -1,0 +1,55 @@
+{
+  "site": "countrydelight",
+  "step": "subscribe",
+  "stepType": "subscription.configure",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input[name=freq]",
+      "semantic": "subscription.frequency",
+      "action": "choose",
+      "sensitivity": "low",
+      "signals": [
+        "legend~frequency",
+        "radio"
+      ]
+    },
+    {
+      "selector": "input#sd",
+      "semantic": "subscription.start_date",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "type=date",
+        "label~start date"
+      ],
+      "note": "Native date input; set ISO value"
+    },
+    {
+      "selector": "input#q",
+      "semantic": "subscription.quantity",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "type=number",
+        "label~quantity"
+      ]
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.sub",
+      "label": "Start subscription",
+      "kind": "advance",
+      "note": "Creates recurring commitment: requires explicit user confirmation, higher risk than one-off cart"
+    }
+  ],
+  "patterns": [
+    "subscription config radio + date + number",
+    "recurring charge"
+  ],
+  "hardCases": [
+    "recurring spend: spending limit must consider monthly projection, not single total"
+  ]
+}

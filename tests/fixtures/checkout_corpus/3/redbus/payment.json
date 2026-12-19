@@ -1,0 +1,30 @@
+{
+  "site": "redbus",
+  "step": "payment",
+  "url_pattern": "www.redbus.in/payment",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[name=vpa]",
+      "semantic": "payment.upi_vpa",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": ".amt b",
+      "semantic": "review.total_amount",
+      "fill": "skip",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": ".upi button",
+    "text": "Pay via UPI app",
+    "kind": "FINAL_PAY",
+    "irreversible": true
+  },
+  "hard_cases": [
+    "Provider hosted fields injected via script (not in static DOM)",
+    "Multiple pay buttons per method; the final one is method-specific"
+  ]
+}

@@ -212,7 +212,7 @@ class InstantCommands(unittest.TestCase):
         self.assertEqual(self.fast("volume badhao")[1], [{"do": "volume", "change": 10}])
         self.assertEqual(self.fast("volume kam karo")[1], [{"do": "volume", "change": -10}])
         self.assertEqual(self.fast("volume 50 karo")[1], [{"do": "volume", "set": 50}])
-        self.assertEqual(self.fast("mute karo")[1], [{"do": "volume", "mute": "toggle"}])
+        self.assertEqual(self.fast("mute karo")[1], [{"do": "volume", "mute": "on"}])
         self.assertEqual(self.fast("gaana band karo")[1][0]["action"], "pause")
         self.assertEqual(self.fast("agla gaana")[1][0]["action"], "next")
         self.assertEqual(self.fast("gaana chalao")[1][0]["action"], "play")

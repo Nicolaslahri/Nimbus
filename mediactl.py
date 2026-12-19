@@ -55,7 +55,7 @@ def _norm(sid: str, ident: str, name: str, status: str, title="", artist="", alb
 
 def _sh(*cmd: str, timeout: float = 6) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8").stdout.strip()
     except Exception:  # noqa: BLE001
         return ""
 

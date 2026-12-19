@@ -1,0 +1,28 @@
+{
+  "pattern": "address_single_page",
+  "lang": "hi",
+  "fields": [
+    {
+      "selector": "[name=a]",
+      "semantic": "address.name"
+    },
+    {
+      "selector": "[name=b]",
+      "semantic": "address.postal_code"
+    },
+    {
+      "selector": "[name=c]",
+      "semantic": "address.line1"
+    },
+    {
+      "selector": "[name=d]",
+      "semantic": "address.line2"
+    },
+    {
+      "selector": "[name=e]",
+      "semantic": "address.city"
+    }
+  ],
+  "next": "button:text(पता सहेजें)",
+  "hard": "opaque names a-e; labels Hindi only"
+}

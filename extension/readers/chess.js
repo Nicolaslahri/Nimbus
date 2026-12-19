@@ -307,4 +307,5 @@ function nimbusReadChess(doc, loc, over) {
   if (!out.ok) out.reason = 'board has no pieces';
   return out;
 }
+if (typeof globalThis !== 'undefined') globalThis.nimbusReadChess = nimbusReadChess;   // loaded as a module by the service worker, where the function is not global by itself
 if (typeof module !== 'undefined' && module.exports) module.exports = nimbusReadChess;

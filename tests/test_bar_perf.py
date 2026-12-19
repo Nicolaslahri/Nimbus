@@ -163,7 +163,6 @@ class RenderedBar(unittest.TestCase):
         self.assertTrue(self.root.property("calm"))
 
     def test_long_runs_keep_a_bounded_step_list(self):
-        self.root.setProperty("driveConsent", True)
         for i in range(60):
             self.br.client.emit(json.dumps({"ev": "step", "data": {"id": f"s{i}", "label": f"Step {i}"}}))
         spin(100)

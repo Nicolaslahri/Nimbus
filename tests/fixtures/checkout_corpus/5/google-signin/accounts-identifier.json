@@ -1,0 +1,12 @@
+{
+  "pattern": "two_step_login_step1",
+  "origin": "accounts.google.com",
+  "fields": [
+    {
+      "selector": "#identifierId",
+      "semantic": "login.username_or_email"
+    }
+  ],
+  "next": "button:has-text(Next)",
+  "hard": "origin is IdP; fill only if user set up wallet cred for accounts.google.com, else hand off"
+}

@@ -1,0 +1,9 @@
+{
+  "dock": "top-right", "alwaysOn": true, "idleHide": false,
+  "language": "hi", "launchAtLogin": true, "timersDock": true, "version": "0.9.3",
+  "languages": [
+    {"value": "en", "label": "English"},
+    {"value": "hi", "label": "हिन्दी (Hindi)"},
+    {"value": "hinglish", "label": "Hinglish"}
+  ]
+}

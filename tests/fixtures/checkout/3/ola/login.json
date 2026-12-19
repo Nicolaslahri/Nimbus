@@ -1,0 +1,29 @@
+{
+  "site": "ola",
+  "step": "login",
+  "url_pattern": "book.olacabs.com",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[name=phone]",
+      "semantic": "auth.phone",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[name=otp]",
+      "semantic": "auth.otp",
+      "fill": "user",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": ".btn",
+    "text": "GET OTP",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Next button text is 'GET OTP' not 'Continue'"
+  ]
+}

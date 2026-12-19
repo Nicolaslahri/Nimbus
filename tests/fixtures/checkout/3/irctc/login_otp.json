@@ -1,0 +1,25 @@
+{
+  "site": "irctc",
+  "step": "login_otp",
+  "url_pattern": "*.irctc.co.in",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[formcontrolname=otp]",
+      "semantic": "auth.otp",
+      "fill": "user",
+      "has_autocomplete_attr": false,
+      "note": "user types OTP; wallet never reads SMS"
+    }
+  ],
+  "next_button": {
+    "selector": "button",
+    "text": "VERIFY",
+    "kind": "submit",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Masked phone in text is not a fillable field",
+    "Resend link is a decoy for 'next'"
+  ]
+}

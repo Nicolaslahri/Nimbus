@@ -757,7 +757,7 @@ def open_url(url: str) -> None:
 def spawn(cmd: str, wait: bool = False) -> str:
     """Run a shell line. Not waited for by default (apps and long jobs), or waited up to 15 s for its first line."""
     if wait:
-        r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=15)
+        r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=15, encoding="utf-8")
         out = (r.stdout or r.stderr or "").strip().splitlines()
         if r.returncode:
             raise RuntimeError((out[0] if out else f"it exited with {r.returncode}")[:200])

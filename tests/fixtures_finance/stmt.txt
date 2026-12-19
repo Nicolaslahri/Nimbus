@@ -1,0 +1,5 @@
+                    HDFC BANK STATEMENT
+Date        Narration                       Withdrawal    Deposit     Balance
+01/12/2025  APOLLO PHARMACY                  640.00                    9,360.00
+02/12/2025  SALARY CREDIT                                 50,000.00   59,360.00
+05/12/2025  IRCTC TICKETS                  1,200.00                   58,160.00

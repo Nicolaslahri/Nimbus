@@ -82,7 +82,7 @@ def save_obs_key(password: str, cfg: dict | None = None) -> str:
     path = key_file(cfg or config())
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(password)
     if not WIN:
         os.chmod(path, 0o600)
@@ -648,7 +648,7 @@ def start_buffer(backend: str, seconds: int) -> int:
     p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                          **({"creationflags": 0x00000200} if WIN else {"start_new_session": True}))
     os.makedirs(state_dir(), exist_ok=True)
-    with open(_pid_file(), "w") as f:
+    with open(_pid_file(), "w", encoding="utf-8") as f:
         json.dump({"pid": p.pid, "backend": backend, "seconds": seconds, "since": time.time()}, f)
     return p.pid
 

@@ -1,3 +1,5 @@
 sounddevice
 faster-whisper
+# For GPU speech recognition on an NVIDIA card (optional, about 1 GB; without them Nimbus falls back to the CPU):
+#   pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
 soundcard

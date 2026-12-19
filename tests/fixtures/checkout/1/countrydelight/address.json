@@ -1,0 +1,59 @@
+{
+  "site": "countrydelight",
+  "step": "address",
+  "stepType": "address.form",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#s1",
+      "semantic": "address.society",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label~society/apartment"
+      ],
+      "note": "Indian apartment complex; map to address.line1 prefix"
+    },
+    {
+      "selector": "input#s2",
+      "semantic": "address.tower",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label~tower/block"
+      ]
+    },
+    {
+      "selector": "input#s3",
+      "semantic": "address.flat",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label~flat"
+      ]
+    },
+    {
+      "selector": "input#s4",
+      "semantic": "address.pincode",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "pattern=6-digit Indian pin",
+        "inputmode=numeric"
+      ]
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.save",
+      "label": "Save address",
+      "kind": "submit-step",
+      "note": "Saving selects this address for delivery; not a payment"
+    }
+  ],
+  "patterns": [],
+  "hardCases": [
+    "society/tower/flat are three fields where western forms have one line1; join order matters"
+  ]
+}

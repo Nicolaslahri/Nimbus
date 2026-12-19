@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nimbus</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main class="card popup" aria-live="polite">
+  <header class="row head">
+    <span id="dot" class="dot" aria-hidden="true"></span>
+    <div class="grow">
+      <div id="status-label" class="title">Nimbus</div>
+      <div id="status-detail" class="fine"></div>
+    </div>
+    <button id="btn-options" class="btn" type="button" title="Settings" aria-label="Settings">Settings</button>
+  </header>
+
+  <section id="pair" class="stack" hidden>
+    <label class="fine" for="pair-code">Pairing code</label>
+    <div class="row">
+      <input id="pair-code" class="input tnum" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="Paste the code from Nimbus">
+      <button id="btn-pair" class="btn primary" type="button">Connect</button>
+    </div>
+    <div id="pair-error" class="banner err" role="alert" hidden></div>
+  </section>
+
+  <section id="actions" class="row" hidden>
+    <button id="btn-connect" class="btn selected" type="button">Reconnect</button>
+    <button id="btn-pause" class="btn" type="button">Pause</button>
+  </section>
+
+  <hr class="divider">
+
+  <section id="task" class="stack" hidden>
+    <div class="row">
+      <span class="dot busy" aria-hidden="true"></span>
+      <div id="task-label" class="grow" style="font-weight:600;font-size:14px"></div>
+      <button id="btn-stop" class="btn primary danger" type="button">Stop</button>
+    </div>
+    <div class="meter" id="task-meter" hidden><i id="task-bar" style="width:0%"></i></div>
+    <ul id="task-steps" class="steps"></ul>
+  </section>
+
+  <section id="site" class="stack">
+    <div class="row">
+      <div class="grow">
+        <div id="site-host" class="label-host">This page</div>
+        <div id="site-note" class="fine"></div>
+      </div>
+      <label class="switch" title="Let Nimbus use this site">
+        <input id="site-toggle" type="checkbox" aria-label="Let Nimbus use this site">
+        <span class="track"></span><span class="thumb"></span>
+      </label>
+    </div>
+    <div id="site-modes" class="row modes" role="group" aria-label="What Nimbus may do on this site" hidden>
+      <button class="chip" type="button" data-mode="allow" aria-pressed="false">Allow</button>
+      <button class="chip" type="button" data-mode="ask" aria-pressed="false">Ask first</button>
+      <button class="chip" type="button" data-mode="readonly" aria-pressed="false">Read only</button>
+      <button class="chip" type="button" data-mode="blocked" aria-pressed="false">Block</button>
+    </div>
+    <div id="site-grant" class="row" hidden>
+      <div class="fine grow">Chrome needs your OK before Nimbus can touch this site.</div>
+      <button id="btn-grant" class="btn primary" type="button">Allow site</button>
+    </div>
+    <div id="site-error" class="banner err" role="alert" hidden></div>
+  </section>
+</main>
+<script type="module" src="popup.js"></script>
+</body>
+</html>

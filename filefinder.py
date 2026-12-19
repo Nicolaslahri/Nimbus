@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import win_store
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -100,7 +101,7 @@ def roots() -> list[str]:
                 pass
         elif not os.path.isdir(p):
             try:
-                got = subprocess.run(["xdg-user-dir", n.upper()], capture_output=True, text=True, timeout=2).stdout.strip()
+                got = subprocess.run(["xdg-user-dir", n.upper()], capture_output=True, text=True, timeout=2, encoding="utf-8").stdout.strip()
                 if got and got != HOME:
                     p = got
             except Exception:  # noqa: BLE001
@@ -464,7 +465,7 @@ def ago(t: float, now: float | None = None) -> str:
         return f"yesterday {clock}"
     if days < 7:
         return then.strftime("%A ") + clock
-    return then.strftime("%-d %b %Y" if not WIN else "%d %b %Y")
+    return then.strftime(win_store.tf("%-d %b %Y") if not WIN else "%d %b %Y")
 
 
 def pretty_path(p: str) -> str:
@@ -817,7 +818,7 @@ def _fallback_name_search(q: Query) -> list[dict]:
         return []
     try:
         out = subprocess.run(["fd", "-i", "--max-results", "8", "-t", "f", ".*".join(q.words), HOME],
-                             capture_output=True, text=True, timeout=8).stdout.splitlines()
+                             capture_output=True, text=True, timeout=8, encoding="utf-8").stdout.splitlines()
     except (OSError, subprocess.SubprocessError):
         return []
     hits = []

@@ -447,7 +447,7 @@ def ocr_image(path: str) -> str:
                 "install tesseract (brew install tesseract on a Mac, your package manager on Linux)")
         raise FlashcardError("I need Tesseract to read the screen, " + hint + ". In a browser with the extension I can read the page directly.")
     p = subprocess.run([exe, path, "stdout", "--psm", "3"], capture_output=True, text=True, timeout=60,
-                       creationflags=0x08000000 if WIN else 0)
+                       creationflags=0x08000000 if WIN else 0, encoding="utf-8")
     return p.stdout
 
 
@@ -463,7 +463,7 @@ def capture_window(path: str) -> bool:
             geo = None
             if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
                 w = json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True,
-                                              timeout=4).stdout or "{}")
+                                              timeout=4, encoding="utf-8").stdout or "{}")
                 if w.get("at"):
                     geo = f"{w['at'][0]},{w['at'][1]} {w['size'][0]}x{w['size'][1]}"
             subprocess.run(["grim", *(["-g", geo] if geo else []), path], timeout=15)

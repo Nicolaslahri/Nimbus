@@ -182,7 +182,7 @@ def read_pointer() -> tuple[int, int] | None:
             if not ctypes.windll.user32.GetCursorPos(ctypes.byref(p)):
                 return None
             return p.x, p.y
-        out = subprocess.run(["hyprctl", "cursorpos"], capture_output=True, text=True, timeout=0.5).stdout
+        out = subprocess.run(["hyprctl", "cursorpos"], capture_output=True, text=True, timeout=0.5, encoding="utf-8").stdout
         m = re.match(r"\s*(-?\d+)\s*,\s*(-?\d+)", out)
         return (int(m.group(1)), int(m.group(2))) if m else None
     except Exception:  # noqa: BLE001

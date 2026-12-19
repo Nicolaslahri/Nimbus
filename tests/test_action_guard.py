@@ -274,7 +274,7 @@ class InNimbusd(unittest.TestCase):
         d.bridge.call.return_value = {"clicked": "Buy now"}
         gate = mock.Mock()
         gate.before_action.return_value = mock.Mock(allow=True)  # the risk gate's own commit step asks on every purchase; this tests the guard's memory
-        with mock.patch.object(nimbusd, "emit"), mock.patch.object(nimbusd.risk_gate, "shared", return_value=gate), \
+        with mock.patch.object(t, "classify_control", return_value=None), mock.patch.object(t, "risk_gate"), mock.patch.object(nimbusd, "emit"), mock.patch.object(nimbusd.risk_gate, "shared", return_value=gate), \
              mock.patch.object(t, "confirm", return_value=True) as conf:
             t.act({"do": "web_click", "n": 5}, [])
             t.act({"do": "web_click", "n": 5}, [])
@@ -297,6 +297,7 @@ class InNimbusd(unittest.TestCase):
 
     def test_send_is_left_to_the_review_pause_when_it_is_on(self):
         nimbusd, d, t = self.task("normal", dry=True)
+        t.text = "message x on discord saying hi"  # the user named the recipient (the risk policy asks about unnamed ones, separately)
         with mock.patch.object(nimbusd, "emit"), mock.patch.object(t, "confirm") as conf:
             r = t.act({"do": "discord", "to": "x", "text": "hi"}, [])
         self.assertIn("would pause", r)  # one countdown with Cancel, not a countdown plus a question

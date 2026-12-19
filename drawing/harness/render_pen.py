@@ -52,7 +52,7 @@ def main(argv=None) -> int:
     tmp = Path(tempfile.mkdtemp(prefix="nimbus-pen-"))
     bg = tmp / "bg.png"
     sample.image(a.w, a.h).save(bg)
-    (tmp / "Scene.qml").write_text(QML % (ROOT / "shell" / "draw", a.w, a.h))
+    (tmp / "Scene.qml").write_text(QML % (ROOT / "shell" / "draw", a.w, a.h), encoding="utf-8")
     app = QGuiApplication(sys.argv[:1])
     from PySide6.QtCore import qInstallMessageHandler
     qInstallMessageHandler(lambda t, c, m: print('LOG', m, file=sys.stderr))

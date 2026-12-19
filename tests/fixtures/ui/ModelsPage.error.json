@@ -1,0 +1,63 @@
+{
+ "providers": [
+  {
+   "id": "anthropic",
+   "name": "Anthropic",
+   "detected": false,
+   "keyState": "saved",
+   "models": [
+    {
+     "id": "claude-sonnet-5-5",
+     "caps": [
+      "vision",
+      "tools"
+     ]
+    },
+    {
+     "id": "claude-haiku-4-5",
+     "caps": [
+      "vision",
+      "tools",
+      "fast"
+     ]
+    },
+    {
+     "id": "claude-opus-4-8",
+     "caps": [
+      "vision",
+      "tools"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "openai",
+   "name": "OpenAI",
+   "detected": false,
+   "keyState": "saved",
+   "models": [
+    {
+     "id": "gpt-5.1",
+     "caps": [
+      "vision",
+      "tools"
+     ]
+    },
+    {
+     "id": "gpt-5.1-mini",
+     "caps": [
+      "tools",
+      "fast"
+     ]
+    }
+   ]
+  }
+ ],
+ "defaultModel": "gpt-5.1",
+ "fastModel": "",
+ "routingOn": true,
+ "connected": false,
+ "addOpen": true,
+ "addError": "Could not reach https://gw.local/v1 (connection refused).",
+ "expanded": []
+}

@@ -1,0 +1,22 @@
+{
+  "site": "amazon-com",
+  "step": "shipping",
+  "fixture": "shipping.html",
+  "page_type": "checkout.shipping",
+  "fields": [
+    {
+      "selector": "input[name=shipSpeed]",
+      "semantic": "shipping.option",
+      "sens": "none",
+      "fill": "choose cheapest unless user constraint; read price from label text"
+    }
+  ],
+  "next": {
+    "selector": "input[type=submit]",
+    "label": "Continue",
+    "kind": "advance"
+  },
+  "hard_cases": [
+    "price and date are inside the label body, not value attr"
+  ]
+}

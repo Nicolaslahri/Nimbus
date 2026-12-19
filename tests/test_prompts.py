@@ -323,7 +323,7 @@ class DaemonHook(Base):
         self.d.start.assert_not_called()
         self.nimbusd.Daemon._page_loaded(self.d, page)
         run = self.d.start.call_args[0][0]
-        self.assertEqual((run["mode"], run["text"]), ("dry-run", "Summarise https://github.com/x/y in 5 bullets"))
+        self.assertEqual((run["read_only"], run["text"]), (True, "Summarise https://github.com/x/y in 5 bullets"))
         self.d.start.reset_mock()
         self.nimbusd.Daemon._page_loaded(self.d, page)  # cooldown
         self.d.start.assert_not_called()

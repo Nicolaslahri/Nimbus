@@ -1,0 +1,5 @@
+module LearnedPageParts
+singleton Meta 1.0 Meta.qml
+Meter 1.0 Meter.qml
+ReviewRow 1.0 ReviewRow.qml
+ItemDetail 1.0 ItemDetail.qml

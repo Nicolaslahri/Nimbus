@@ -1003,13 +1003,13 @@ class Hooks(unittest.TestCase):
 
     def test_extension_exposes_console_errors(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        bg = open(os.path.join(root, "extension", "background.js"), encoding="utf-8").read()
-        self.assertIn('case "console_errors"', bg)
-        manifest = json.load(open(os.path.join(root, "extension", "manifest.json"), encoding="utf-8"))
-        scripts = manifest["content_scripts"]
-        self.assertEqual(scripts[0]["world"], "MAIN")
-        self.assertEqual(scripts[0]["run_at"], "document_start")
-        self.assertTrue(os.path.exists(os.path.join(root, "extension", scripts[0]["js"][0])))
+        extras = open(os.path.join(root, "extension", "src", "ops", "extras.js"), encoding="utf-8").read()
+        self.assertIn('registerOp("console_errors"', extras)
+        # the rewritten extension has no static content scripts: the capture script is registered once all-site access is granted
+        self.assertIn('js: ["console_capture.js"]', extras)
+        self.assertIn('world: "MAIN"', extras)
+        self.assertIn('runAt: "document_start"', extras)
+        self.assertTrue(os.path.exists(os.path.join(root, "extension", "console_capture.js")))
 
     def test_config_repo_reads_the_config(self):
         d = tempfile.mkdtemp()

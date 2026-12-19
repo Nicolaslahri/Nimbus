@@ -1,0 +1,5 @@
+<!doctype html><html><head><meta charset=utf-8><title>shadow-dom web-component-card</title></head><body>
+<pay-card id=pc></pay-card>
+<script>const r=document.getElementById('pc').attachShadow({mode:'open'});r.innerHTML='<label>Card number<input name=num autocomplete=cc-number></label><label>CVV<input name=cvv type=password></label><button>Pay</button>';
+const c=document.createElement('div');c.id='cl';document.body.append(c);c.attachShadow({mode:'closed'}).innerHTML='<input placeholder="Postal code">';</script>
+</body></html>

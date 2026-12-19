@@ -5,7 +5,7 @@
 //   ArcController { id: arc; ui: root }      // ui = the shell root (shell.qml or windows/bar.qml)
 //   ArcView { scene: arc.scene; seq: arc.seq; micLevel: arc.micLevel; speakLevel: arc.speakLevel ... }
 //
-// ui must expose: busy, listening, hearing, transcribing, level, confirm, askConsent, errorText, sayText,
+// ui must expose: busy, listening, hearing, transcribing, level, confirm, errorText, sayText,
 // status, bridgeUp, stepsModel (ListModel with icon/label/st), and optionally quiet, idleHidden, reconnecting,
 // px, py, screenW, screenH, extConnecting, updating, loadingModel, runningCommand.
 //
@@ -131,7 +131,7 @@ QtObject {
         // 2 reconnecting
         if (u.reconnecting === true) return "reconnecting"
         // 3 waiting for the user
-        if (u.confirm || u.askConsent) return "waiting"
+        if (u.confirm) return "waiting"
         // 4 tool scenes
         if (now < _shotUntil) return "screenshot"
         if (_toolRunning || now < _toolEnd) return _tool

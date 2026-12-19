@@ -1,0 +1,103 @@
+{
+ "usage": {
+  "today": {
+   "cost": 4.1,
+   "tokens": 328000,
+   "calls": 49
+  },
+  "month": {
+   "cost": 37.6,
+   "tokens": 37000000,
+   "calls": 3065
+  },
+  "limitDay": 5,
+  "limitMonth": 60,
+  "byModel": [
+   {
+    "name": "क्लॉड सोनेट (बहुत लंबा नाम: Nicolas's very long provider/model identifier string for wrapping tests)",
+    "cost": 31.42,
+    "tokens": 9800000,
+    "calls": 412
+   },
+   {
+    "name": "जेमिनी फ्लैश",
+    "cost": 6.18,
+    "tokens": 4100000,
+    "calls": 903
+   }
+  ],
+  "days": [
+   {
+    "date": "2026-12-06",
+    "cost": 0.4,
+    "tokens": 36000
+   },
+   {
+    "date": "2026-12-07",
+    "cost": 1.1,
+    "tokens": 99000
+   },
+   {
+    "date": "2026-12-08",
+    "cost": 0.0,
+    "tokens": 0
+   },
+   {
+    "date": "2026-12-09",
+    "cost": 2.3,
+    "tokens": 206999
+   },
+   {
+    "date": "2026-12-10",
+    "cost": 3.1,
+    "tokens": 279000
+   },
+   {
+    "date": "2026-12-11",
+    "cost": 0.9,
+    "tokens": 81000
+   },
+   {
+    "date": "2026-12-12",
+    "cost": 1.8,
+    "tokens": 162000
+   },
+   {
+    "date": "2026-12-13",
+    "cost": 4.2,
+    "tokens": 378000
+   },
+   {
+    "date": "2026-12-14",
+    "cost": 2.6,
+    "tokens": 234000
+   },
+   {
+    "date": "2026-12-15",
+    "cost": 0.0,
+    "tokens": 0
+   },
+   {
+    "date": "2026-12-16",
+    "cost": 1.2,
+    "tokens": 108000
+   },
+   {
+    "date": "2026-12-17",
+    "cost": 3.9,
+    "tokens": 351000
+   },
+   {
+    "date": "2026-12-18",
+    "cost": 2.2,
+    "tokens": 198000
+   },
+   {
+    "date": "2026-12-19",
+    "cost": 4.0,
+    "tokens": 360000
+   }
+  ],
+  "currency": "INR"
+ }
+}

@@ -372,8 +372,7 @@ def card_action(daemon, what: str, arg, emit, make_task) -> None:
         return
     clear(d["id"])
     emit("card", {"type": "cancelled", "id": d["id"]})
-    emit("say", "Sent" if what == "reply_send" and not task.dry else
-         "Typed it into the box. Edit it there" if what == "reply_edit" else "Dry run: nothing was sent")
+    emit("say", "Typed it into the box. Edit it there" if what == "reply_edit" else "Sent")
 
 
 def handle_follow_up(task, model: str, t0: float, kind: str, instruction: str, make_brain, emit, make_task) -> bool:

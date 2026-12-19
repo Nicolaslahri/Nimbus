@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Nimbus installer for Linux (Wayland). Safe to run again: it skips what is already done and backs up any
 # config it edits (*.bak-nimbus). Usage: ./install.sh [--dry-run] [--no-voice]
+# The last thing it writes is first-run.json in the config folder: the shell sees it and opens the setup wizard.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="${NIMBUS_VENV:-$HOME/.local/share/nimbus/venv}"
-CONF="$HOME/.config/nimbus"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/nimbus"
+UINPUT="${NIMBUS_UINPUT:-/dev/uinput}"
+LOG="${XDG_DATA_HOME:-$HOME/.local/share}/nimbus/install.log"
 DRY=0; VOICE=1
 for a in "$@"; do
   case "$a" in
@@ -16,10 +19,15 @@ for a in "$@"; do
   esac
 done
 
+if [ "$DRY" = 0 ]; then  # keep a copy of everything this run prints; the wizard can point at it
+  mkdir -p "$(dirname "$LOG")" && exec > >(tee -a "$LOG") 2>&1
+fi
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
 do_()  { if [ "$DRY" = 1 ]; then echo "   would run: $*"; else "$@"; fi; }
 have() { command -v "$1" >/dev/null 2>&1; }
+have_qs() { have qs || have quickshell; }
+QS_FIX=""
 
 # ---------------------------------------------------------------- system packages
 if have pacman; then
@@ -27,24 +35,25 @@ if have pacman; then
   PKGS=(python python-pillow python-packaging python-numpy grim ydotool wtype wl-clipboard libpulse dbus)
   missing=(); for p in "${PKGS[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || missing+=("$p"); done
   if [ ${#missing[@]} -gt 0 ]; then say "Installing: ${missing[*]}"; do_ sudo pacman -S --needed --noconfirm "${missing[@]}"; fi
-  if ! have qs; then
+  if ! have_qs; then
+    QS_FIX="install the AUR package quickshell (for example: paru -S quickshell)"
     if have paru; then do_ paru -S --needed --noconfirm quickshell
-    elif have yay; then do_ yay -S --needed --noconfirm quickshell
-    else warn "Install Quickshell from the AUR (package: quickshell)"; fi
+    elif have yay; then do_ yay -S --needed --noconfirm quickshell; fi
   fi
 elif have apt-get; then
   PM=apt
   say "Installing system packages (apt)"
   do_ sudo apt-get install -y python3 python3-venv python3-pil python3-numpy python3-packaging grim ydotool wtype wl-clipboard pulseaudio-utils dbus
-  have qs || warn "Quickshell is not packaged for this distro: build it from https://quickshell.org"
+  have_qs || QS_FIX="build it from https://quickshell.org (it is not packaged for this distro)"
 elif have dnf; then
   PM=dnf
   say "Installing system packages (dnf)"
   do_ sudo dnf install -y python3 python3-pillow python3-numpy python3-packaging grim ydotool wtype wl-clipboard pulseaudio-utils dbus-tools
-  have qs || warn "Install Quickshell: https://quickshell.org (Fedora COPR: errornointernet/quickshell)"
+  have_qs || QS_FIX="install it from the Fedora COPR errornointernet/quickshell, or https://quickshell.org"
 else
   PM=none
-  warn "Unknown package manager: install python3 (with Pillow, numpy), grim, ydotool, wl-clipboard, parec and Quickshell yourself"
+  warn "Unknown package manager: install python3 (with Pillow, numpy), grim, ydotool, wl-clipboard and parec yourself"
+  have_qs || QS_FIX="build it from https://quickshell.org"
 fi
 
 # ---------------------------------------------------------------- input (ydotool needs /dev/uinput)
@@ -53,12 +62,15 @@ if ! systemctl --user is-active --quiet ydotool 2>/dev/null && ! pgrep -x ydotoo
   if systemctl --user cat ydotool >/dev/null 2>&1; then
     do_ systemctl --user enable --now ydotool
   else
-    warn "No ydotool user service found: run 'ydotoold' at login (your autostart), and make sure /dev/uinput is writable"
+    warn "No ydotool user service found: run 'ydotoold' at login"
   fi
 fi
-if [ ! -w /dev/uinput ]; then
-  warn "/dev/uinput is not writable: add a udev rule, e.g. as root:"
-  echo '     echo KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\" > /etc/udev/rules.d/80-uinput.rules && usermod -aG input '"$USER"
+if [ ! -w "$UINPUT" ]; then
+  if [ -e "$UINPUT" ]; then
+    warn "Clicking and typing need $UINPUT: run  echo 'KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\"' | sudo tee /etc/udev/rules.d/80-uinput.rules && sudo usermod -aG input ${USER:-$(id -un)}  then log in again."
+  else
+    warn "Clicking and typing need /dev/uinput: run  echo uinput | sudo tee /etc/modules-load.d/uinput.conf && sudo modprobe uinput  then log in again."
+  fi
 fi
 
 # ---------------------------------------------------------------- voice (faster-whisper)
@@ -74,6 +86,15 @@ if [ "$VOICE" = 1 ]; then
     do_ "$VENV/bin/pip" install -q --upgrade pip
     do_ "$VENV/bin/pip" install -q faster-whisper numpy "${extra[@]}"
   fi
+  # The speech model itself (not a package): fetch it now, so voice works the moment Nimbus starts.
+  if have nvidia-smi; then wm="${NIMBUS_WHISPER:-large-v3-turbo}"; size="1.6"; else wm="${NIMBUS_WHISPER:-small}"; size="0.5"; fi
+  [ "$wm" = "small" ] && size="0.5"
+  say "Downloading the speech model ($wm, about $size GB, once)"
+  if [ "$DRY" = 1 ]; then
+    echo "   would run: $VENV/bin/python -c download_model('$wm')"
+  elif ! "$VENV/bin/python" -c "from faster_whisper import download_model; download_model('$wm')"; then
+    warn "The speech model did not download; Nimbus fetches it the first time you talk to it."
+  fi
 fi
 
 # ---------------------------------------------------------------- brain
@@ -88,15 +109,14 @@ if [ ! -f "$CONF/config.json" ]; then
 JSON
 fi
 if have claude; then
-  say "Claude Code found: Nimbus will use your Claude plan (run 'claude' once and log in if you have not)"
+  say "Claude Code found: the setup lets you sign in with your Claude plan"
 else
-  warn "Claude Code is not installed. Either install it (https://claude.com/claude-code) to use your Claude plan, or add"
-  echo "     an OpenAI-compatible provider to $CONF/config.json, for example a local model:"
-  echo '     "providers": [{"id": "local", "name": "Local model", "url": "http://127.0.0.1:8080/v1", "model": "my-model", "vision": true}]'
+  warn "Claude Code is not installed; the setup lets you pick another brain (an API key or a local model)."
 fi
 
 # ---------------------------------------------------------------- start with the desktop + keys
-START="qs -p $DIR/shell -n -d"
+QSBIN=qs; have qs || ! have quickshell || QSBIN=quickshell
+START="$QSBIN -p $DIR/shell -n -d"
 if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || have hyprctl; then
   # Caelestia owns hyprland.lua and keeps user additions in hypr-user.lua, so that one comes first.
   LUA=""; for f in "$HOME/.config/caelestia/hypr-user.lua" "$HOME/.config/hypr/hyprland.lua"; do [ -f "$f" ] && LUA="$f" && break; done
@@ -119,6 +139,7 @@ hl.bind("SUPER + ALT + X", hl.dsp.global("nimbus:toggle"))
 hl.bind("SUPER + ALT + V", hl.dsp.global("nimbus:region"))
 hl.bind("SUPER + ALT + D", hl.dsp.global("nimbus:dictate"))
 hl.bind("SUPER + ALT + S", hl.dsp.global("nimbus:dictate-talk"))
+hl.bind("SUPER + ALT + M", hl.dsp.global("nimbus:actions"))
 hl.bind("Escape", hl.dsp.global("nimbus:esc"), { non_consuming = true, ignore_mods = true })
 hl.layer_rule({ match = { namespace = "^nimbus$" }, blur = true, ignore_alpha = 0.15 })
 LUAEOF
@@ -134,6 +155,7 @@ bind = SUPER ALT, X, global, nimbus:toggle
 bind = SUPER ALT, V, global, nimbus:region
 bind = SUPER ALT, D, global, nimbus:dictate
 bind = SUPER ALT, S, global, nimbus:dictate-talk
+bind = SUPER ALT, M, global, nimbus:actions
 bindn = , Escape, global, nimbus:esc
 layerrule = blur, ^nimbus$
 CONFEOF
@@ -148,8 +170,24 @@ else
     say "Adding $AUTO (starts Nimbus at login)"
     [ "$DRY" = 1 ] || { mkdir -p "$(dirname "$AUTO")"; printf '[Desktop Entry]\nType=Application\nName=Nimbus\nExec=%s\n' "$START" > "$AUTO"; }
   fi
-  warn "Bind keys in your desktop's settings: 'qs -p $DIR/shell ipc call nimbus toggle' (open) and '... talk' (push to talk)"
 fi
 
-say "Chrome/Chromium/Brave: open chrome://extensions, turn on Developer mode, Load unpacked → $DIR/extension"
-say "Done. Start it now with: $START"
+# ---------------------------------------------------------------- first-run hand-off
+# Same marker the Windows installer writes. The shell opens the setup wizard when it finds it.
+json_str() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+if [ "$DRY" = 0 ]; then
+  [ "$VOICE" = 1 ] && voice=true || voice=false
+  printf '{\n  "fromInstaller": true,\n  "os": "linux",\n  "claudeNew": false,\n  "voice": %s,\n  "logPath": "%s"\n}\n' \
+    "$voice" "$(json_str "$LOG")" > "$CONF/first-run.json"
+fi
+
+# ---------------------------------------------------------------- the one closing line
+if [ "$DRY" = 1 ]; then
+  say "Dry run finished: nothing was changed."
+elif ! have_qs; then
+  warn "Nimbus is installed but cannot start: Quickshell is missing. ${QS_FIX:-Install it from https://quickshell.org}, then run  $START"
+elif [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || have hyprctl; then
+  say "Nimbus is ready: log in again or run  $START  then press Super+Alt+Z to talk to it."
+else
+  say "Nimbus is ready: run  $START  and its setup will help you pick a shortcut."
+fi

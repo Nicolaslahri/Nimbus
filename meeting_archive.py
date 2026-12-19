@@ -32,6 +32,7 @@ import time
 
 import integrations
 import memory
+import win_store
 
 if sys.platform.startswith("win"):
     _CONF = os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming"), "nimbus")
@@ -414,7 +415,7 @@ def fmt_ts(sec) -> str:
 
 
 def cite(hit: dict) -> str:
-    d = dt.datetime.fromtimestamp(hit["start"]).strftime("%-d %b %Y") if hit.get("start") else ""
+    d = dt.datetime.fromtimestamp(hit["start"]).strftime(win_store.tf("%-d %b %Y")) if hit.get("start") else ""
     parts = [hit["title"], d, fmt_ts(hit["ts"])]
     return " · ".join(p for p in parts if p)
 
@@ -621,12 +622,12 @@ def briefing_card(b: dict, now: dt.datetime | None = None) -> dict:
     if b["agenda"]:
         items.append("Agenda: " + " · ".join(b["agenda"]))
     for m in b["past"]:
-        d = dt.datetime.fromtimestamp(m["start"]).strftime("%-d %b")
+        d = dt.datetime.fromtimestamp(m["start"]).strftime(win_store.tf("%-d %b"))
         why = "same meeting" if m["same_title"] else "with " + ", ".join(m["shared"][:3])
         note = f": {_snippet(m['notes'][0], [], 140)}" if m.get("notes") else ""
         items.append(f"Last time ({d}, {m['title']}, {why}){note}")
     for a in b["actions"]:
-        items.append(f"Open: {a['person']}, {a['text']}  ({a['meeting']}, {dt.datetime.fromtimestamp(a['start']).strftime('%-d %b')})")
+        items.append(f"Open: {a['person']}, {a['text']}  ({a['meeting']}, {dt.datetime.fromtimestamp(a['start']).strftime(win_store.tf('%-d %b'))})")
     if not (b["past"] or b["actions"]):
         items.append("No earlier meetings with these people in your archive")
     mins = int((b["start"] - now).total_seconds() // 60) if b.get("start") else 0

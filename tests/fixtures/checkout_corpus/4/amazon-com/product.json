@@ -1,0 +1,42 @@
+{
+  "site": "amazon-com",
+  "step": "product",
+  "fixture": "product.html",
+  "page_type": "product",
+  "fields": [
+    {
+      "selector": "[role=radiogroup] [role=radio]",
+      "semantic": "product.variant.color",
+      "sens": "none",
+      "notes": "ARIA radio list, not <input>"
+    },
+    {
+      "selector": "#native_dropdown_selected_size_name",
+      "semantic": "product.variant.size",
+      "sens": "none",
+      "notes": "first option is placeholder 'Select'"
+    },
+    {
+      "selector": "#quantity",
+      "semantic": "cart.quantity",
+      "sens": "none"
+    }
+  ],
+  "next": {
+    "selector": "#add-to-cart-button",
+    "label": "Add to Cart",
+    "kind": "advance",
+    "notes": "prefer over Buy Now to keep cart verification step"
+  },
+  "avoid": [
+    {
+      "selector": "#buy-now-button",
+      "label": "Buy Now",
+      "kind": "skip_review"
+    }
+  ],
+  "hard_cases": [
+    "variants as role=radio li elements",
+    "Buy Now bypasses cart: engine must not click it (cart verification required)"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "historyPrivacy": "requests",
+  "retention": 30,
+  "timelineOptIn": true,
+  "exclusions": ["1Password", "mybank.example.com", "~/Documents/Taxes", "व्हाट्सऐप वेब"],
+  "blackoutApps": ["Bitwarden", "KeePassXC"],
+  "guardRules": [
+    {"rule": "Sending a message or posting", "verdict": "confirm"},
+    {"rule": "Buying something or paying", "verdict": "confirm"},
+    {"rule": "Deleting files for good", "verdict": "confirm"},
+    {"rule": "Opening a website Nimbus hasn't visited before", "verdict": "allow"},
+    {"rule": "Typing in a password manager", "verdict": "deny"},
+    {"rule": "Running a shell command that changes the system, with a deliberately long description that must wrap cleanly", "verdict": "confirm", "custom": true},
+    {"rule": "यह कार्य करने से पहले पूछें", "verdict": "confirm", "custom": true}
+  ],
+  "grants": [
+    {"id": "g1", "scope": "Read and write ~/Videos/Projects", "app": "Premiere Pro"},
+    {"id": "g2", "scope": "Always send messages to Priya", "app": "WhatsApp"},
+    {"id": "g3", "scope": "Delete files in ~/Downloads/tmp", "app": "Nimbus files"}
+  ]
+}

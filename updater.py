@@ -140,11 +140,12 @@ def compiles(root: Path) -> None:
             compile(f.read_bytes(), str(f), "exec")
         except (SyntaxError, ValueError) as e:
             raise UpdateError(f"the new code does not compile ({f.name}); update skipped") from e
+WIN = os.name == "nt"
 
 
 def version() -> str:
     try:
-        return VERSION_FILE.read_text().strip()
+        return VERSION_FILE.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
@@ -176,13 +177,60 @@ def _sha(p: Path) -> str:
         return ""
 
 
+def _writable(p: Path) -> None:
+    try:
+        os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
+    except OSError:
+        pass
+
+
+def _replace(src: Path, dst: Path, tries: int = 6) -> None:
+    """os.replace that copes with Windows: a file that is open (antivirus, indexer, a running Python) or read-only
+    refuses to be overwritten. Retry a few times; as a last resort move the old file aside (a loaded DLL or exe
+    can be renamed even when it cannot be overwritten) and put the new one in its place."""
+    for i in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if not WIN:
+                raise
+            if i == 0:
+                _writable(dst)
+            time.sleep(0.2 * (i + 1))
+    aside = dst.with_name(dst.name + ".old")
+    try:
+        aside.unlink()
+    except OSError:
+        pass
+    os.replace(dst, aside)  # may raise: the caller rolls back
+    os.replace(src, dst)
+
+
+def _manifest_files() -> set[str]:
+    try:
+        return {x for x in MANIFEST.read_text(encoding="utf-8-sig").split("\n") if x}
+    except (OSError, ValueError):  # ValueError: a manifest an older build wrote in the Windows ANSI code page
+        return set()
+
+
+def _cleanup_leftovers() -> None:
+    """Remove what an earlier update left beside the files it replaced (.new staging files, .old files moved aside)."""
+    for rel in _manifest_files():
+        for suffix in (".old", ".new"):
+            try:
+                (ROOT / (rel + suffix)).unlink()
+            except OSError:
+                pass
+
+
 def _write_atomic(p: Path, data: bytes, executable: bool = False) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".new")
     tmp.write_bytes(data)
     if executable:
         tmp.chmod(tmp.stat().st_mode | 0o111)
-    os.replace(tmp, p)  # a running reader sees the old or the new file, never half
+    _replace(tmp, p)  # a running reader sees the old or the new file, never half
 
 
 def _skipped(rel: str) -> bool:
@@ -191,7 +239,7 @@ def _skipped(rel: str) -> bool:
 
 def _read_json(p: Path, default):
     try:
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return default
 
@@ -283,7 +331,7 @@ def changed_requirements(files: dict[str, tuple[bytes, bool]]) -> dict[str, list
         if rel not in files:
             continue
         try:
-            cur = _requirements((ROOT / rel).read_text())
+            cur = _requirements((ROOT / rel).read_text(encoding="utf-8-sig"))
         except OSError:
             cur = set()
         new = _requirements(files[rel][0].decode("utf-8", "replace"))
@@ -314,7 +362,7 @@ def sync_packages(reqs: dict[str, list[str]], dirpath: Path) -> list[str]:
         if "voice" in rel and subprocess.run([py, "-c", "import faster_whisper"], capture_output=True).returncode != 0:
             continue
         r = subprocess.run(cmd + ["-r", str(dirpath / rel)], capture_output=True, text=True, timeout=1800,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), encoding="utf-8")
         if r.returncode != 0:
             tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["pip failed"]
             raise UpdateError(f"installing the packages in {rel} failed ({tail[0][:160]}); update not applied")
@@ -403,6 +451,7 @@ def rollback() -> str:
 # ---------------------------------------------------------------- copy mode
 def _apply_copy(sha: str, repo: str, res: dict | None = None) -> None:
     res = {} if res is None else res
+    _cleanup_leftovers()
     check_inputs(repo, BRANCH, sha)
     blob = _get(f"{_codeload()}/{repo}/zip/{sha}", timeout=180)
     if len(blob) > MAX_ZIP:
@@ -421,7 +470,7 @@ def _apply_copy(sha: str, repo: str, res: dict | None = None) -> None:
             except (SyntaxError, ValueError) as e:
                 raise UpdateError(f"{rel} does not compile ({e}); update not applied") from e
 
-    old_manifest = set(filter(None, MANIFEST.read_text().split("\n"))) if MANIFEST.exists() else set()
+    old_manifest = _manifest_files()
     baseline = _read_json(HASHES, {})
     changed, added, local = [], [], []
     for rel, (data, ex) in files.items():
@@ -465,8 +514,8 @@ def _apply_copy(sha: str, repo: str, res: dict | None = None) -> None:
         shutil.copy2(ROOT / rel, d)
     if local:
         res["local_dir"] = str(STATE / "local" / sha[:7])
-    (cur_dir / "meta.json").write_text(json.dumps(meta))
-    (STATE / "journal.json").write_text(json.dumps({"to": sha, "from": meta["from"]}))
+    (cur_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    (STATE / "journal.json").write_text(json.dumps({"to": sha, "from": meta["from"]}), encoding="utf-8")
     try:
         for rel in changed + added:
             _write_atomic(ROOT / rel, files[rel][0], files[rel][1])
@@ -498,7 +547,7 @@ def _apply_git(branch: str, res: dict) -> bool:
     g = ["git", "-C", str(ROOT)]
 
     def run(*a, t=120):
-        return subprocess.run(g + list(a), capture_output=True, text=True, timeout=t)
+        return subprocess.run(g + list(a), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=t)
     if run("status", "--porcelain").stdout.strip():
         res.update(status="skipped", message="This checkout has local changes, so it was not updated.")
         return False
@@ -533,6 +582,13 @@ def _apply_git(branch: str, res: dict) -> bool:
 
 
 # ---------------------------------------------------------------- entry points
+def _config_path() -> Path:
+    """Where the daemon keeps config.json: %APPDATA%\\nimbus on Windows, $XDG_CONFIG_HOME/nimbus elsewhere."""
+    if sys.platform.startswith("win"):
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "nimbus" / "config.json"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nimbus" / "config.json"
+
+
 def check_and_apply(cfg: dict) -> str:
     """Update if there is something newer. Returns the new short version, or '' when nothing changed.
     The outcome (also for failures, which do not raise) is left in LAST for card()."""
@@ -594,7 +650,7 @@ def card(res: dict | None = None) -> dict | None:
 if __name__ == "__main__":  # python updater.py [--check | --rollback]
     cfg = {}
     try:
-        cfg = json.loads((Path.home() / ".config" / "nimbus" / "config.json").read_text())
+        cfg = json.loads(_config_path().read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         pass
     if "--rollback" in sys.argv:

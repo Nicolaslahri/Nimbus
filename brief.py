@@ -21,6 +21,7 @@ import os
 import re
 import threading
 import time
+import win_store
 
 import integrations
 import memory
@@ -145,7 +146,7 @@ def compose(got: dict, now: dt.datetime | None = None) -> dict:
         if r[0]:
             said.append(r[0])
         items += r[1]
-    day = now.strftime("%A %-d %B")
+    day = now.strftime(win_store.tf("%A %-d %B"))
     if not items:
         return {"say": f"{greeting(now)}. I could not reach your calendar, mail or weather. Say set up calendar to start.",
                 "card": {"type": "info", "icon": "wb_sunny", "title": day,
@@ -186,7 +187,7 @@ def configure(action: str, arg: str = "") -> dict:
         if not hhmm:
             raise ValueError(f"I didn't get the time '{arg}'")
         memory.set_slot("brief_time", hhmm)
-        shown = dt.datetime.strptime(hhmm, "%H:%M").strftime("%-I:%M %p").replace(":00 ", " ")
+        shown = dt.datetime.strptime(hhmm, "%H:%M").strftime(win_store.tf("%-I:%M %p")).replace(":00 ", " ")
         return {"say": f"Your daily brief will show every day at {shown}",
                 "card": {"type": "info", "icon": "wb_sunny", "title": "Daily brief", "text": f"Every day at {shown}"}}
     if action == "off":

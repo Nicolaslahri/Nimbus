@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
@@ -9,9 +10,8 @@ Rectangle {
     property alias field: editor
     readonly property bool recording: ui.listening || ui.transcribing
     readonly property bool working: recording || ui.busy
-    readonly property bool driving: ui.mode === "drive"
     readonly property bool drafted: editor.text.trim() !== ""
-    readonly property bool blocked: ui.askConsent || ui.confirm !== null
+    readonly property bool blocked: ui.confirm !== null || (!!ui.repo && ui.repo.modal)
     // Typing "/" shows the saved prompt shortcuts that fit what is typed, in place of the button row.
     readonly property var matches: {
         const t = editor.text
@@ -176,16 +176,6 @@ Rectangle {
         enabled: !bar.blocked
         NimbusButton {
             ui: bar.ui
-            symbol: bar.driving ? "mouse" : "visibility"
-            text: bar.driving ? "Drive" : "Dry run"
-            accent: bar.driving ? "#ffca89" : ui.cyan
-            selected: true
-            hint: "Change control mode"
-            enabled: !bar.working
-            onClicked: bar.openPage(0)
-        }
-        NimbusButton {
-            ui: bar.ui
             symbol: "auto_awesome"
             text: ui.modelLabel() + "  ▾"
             Layout.maximumWidth: Math.round(208 * Math.min(ui.fs, 1.5))
@@ -199,9 +189,9 @@ Rectangle {
             Layout.fillWidth: true; implicitHeight: 32; clip: true
             Row {
                 anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                visible: !bar.working && ui.mentionItems.length > 0
+                visible: !bar.working && bar.ui.mentionItems.length > 0
                 Repeater {
-                    model: ui.mentionItems.slice(0, 4)
+                    model: bar.ui.mentionItems.slice(0, 4)
                     NimbusButton {
                         required property var modelData
                         ui: bar.ui

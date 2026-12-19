@@ -15,6 +15,8 @@ import QtQuick.Controls
 import QtQuick.Shapes
 import QtQuick.Effects
 import "arc"
+import "ui" as UI
+import "ui/OnboardingWizard" as OB
 
 ShellRoot {
     id: root
@@ -26,11 +28,11 @@ ShellRoot {
     readonly property string stateDir: home + "/.local/state/nimbus"
 
     // ---- settings (persisted)
-    property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)
-    property bool driveConsent: false
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
-    property bool askDeletes: false
+    property string askBefore: "extreme"     // "extreme" (default, only extreme things ask) | "more"
+    readonly property bool askDeletes: askBefore === "more"   // older name, kept for cards that still read it
+    readonly property bool wizardLive: wizard.visible              // the first-run wizard owns the setup nudge, so SetupCard stays hidden
     property var grants: null          // folder access state from nimbusd ("grants" event)
     property bool showGrants: false
     property var prompts: []           // saved prompt shortcuts ("prompts" event), for the "/" picker
@@ -53,6 +55,21 @@ ShellRoot {
     property var galleryModels: []    // the widgets the user added, with live data
     property var galleryConfirm: null // {cmd, uid, action, args, message}: ask before deleting
     property string galleryMsg: ""
+    // Camera layer (nimbusd "camera" and "camera_settings" events): the indicator state, when it last arrived (the pill hides
+    // itself after 3 s of silence), and the settings page's feature list.
+    property var camera: ({ active: false, level: "off", features: [], purposes: [], fps: 0, killed: false })
+    property real cameraSeen: 0
+    // Presence feature (nimbusd "presence" event, repeated once a second while it watches): the pill and its toast card.
+    property var presence: ({ active: false, state: "off", toast: false })
+    property real presenceSeen: 0
+    property var cameraSettings: ({ features: [], killed: false, cloud_target: null, error: "" })
+    function cameraTitle(id) {
+        const f = (cameraSettings.features || []).find(x => x.id === id)
+        if (f) return f.title
+        const t = String(id).replace(/[-_]+/g, " ")
+        return t.charAt(0).toUpperCase() + t.slice(1)
+    }
+    property var gesture: ({ state: "off" })   // last "gesture" event (shell/GestureHud.qml); not stored anywhere
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property var widgetList: []      // desktop widgets for the settings list (widgets.py), kept by WidgetLayer
     property var widgetTemplates: []
@@ -77,7 +94,7 @@ ShellRoot {
     // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
     property bool orbHovered: false
     property bool idleHidden: false
-    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || reviewLive || askConsent || orbHovered || dragGhost
+    readonly property bool orbActive: expanded || wizard.open || busy || listening || hearing || lstate === "muted" || lstate === "enrolling" || confirm !== null || reviewLive || orbHovered || dragGhost
     onOrbActiveChanged: { wake(); if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
     // The orb breathes (a one-pixel swell) for a few seconds after something happens, then keeps still: while it
     // animates the shell draws 60 frames a second, and a quiet bar should draw none.
@@ -97,6 +114,19 @@ ShellRoot {
     property bool hearing: false              // always-on: someone is speaking right now
     property bool followUp: false             // the follow-up window is open: listening for a reply, no wake word needed
     property string converseState: "idle"     // idle | speaking | listening (converse.py)
+    // ---- what the listener (voice/listen.py) says about itself: state, and why it ignored the last thing
+    property string lstate: "loading"         // loading listening hearing thinking followup speaking working muted privacy call paused recovering enrolling ptt
+    property var lstateInfo: ({})             // {state, strict, only_me, until, have, need}
+    property string peekLabel: ""             // "TV audio": shown for a few seconds as "ignored: TV audio"
+    property real peekAt: 0
+    Timer { id: peekClear; interval: 3600; onTriggered: root.peekLabel = "" }
+    function showPeek(o) {
+        const now = Date.now()
+        if (now - root.peekAt < 900) return    // a burst of TV lines: one peek, not a flicker
+        root.peekAt = now
+        root.peekLabel = o.label || "not for me"
+        peekClear.restart()
+    }
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
     property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
     property bool expanded: false
@@ -119,8 +149,6 @@ ShellRoot {
     property string status: ""
     property string sayText: ""
     property string errorText: ""
-    property string pendingText: ""          // waits for the drive consent card
-    property bool askConsent: false
     property var confirm: null                // {id, summary, countdown_s, t0}
     property bool paused: false               // the task is held: "You moved the mouse", Pause, or "pause"
     property string pauseReason: ""
@@ -141,6 +169,7 @@ ShellRoot {
     property real px: 0
     property real py: 0
     property bool pointerShown: false
+    property bool airLive: false   // Air draw is steering the pointer: follow it without easing
     property string pointerLabel: ""
     property int ripple: 0
 
@@ -158,7 +187,6 @@ ShellRoot {
     // the surfaces below only read it. Raw copies of the events the cards take as the daemon sent them are kept here.
     FeedbackState {
         id: feedback
-        dryMode: root.mode === "dry-run"
         onCommand: cmd => client.write(JSON.stringify(cmd) + "\n")
     }
     readonly property var fb: feedback
@@ -232,11 +260,9 @@ ShellRoot {
         onLoaded: {
             try {
                 const s = JSON.parse(text())
-                root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
-                root.driveConsent = s.driveConsent === true
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
-                root.askDeletes = s.askDeletes === true
+                root.askBefore = (s.askBefore === "more" || (s.askBefore === undefined && s.askDeletes === true)) ? "more" : "extreme"
                 root.quiet = s.quiet === true
                 root.reducedMotionSetting = s.reducedMotion === true
                 root.setupHidden = s.setupHidden === true
@@ -252,9 +278,34 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, feedbackLevel: root.feedbackLevel, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ model: root.model, alwaysOn: root.alwaysOn, askBefore: root.askBefore, askDeletes: root.askDeletes, feedbackLevel: root.feedbackLevel, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
     }
     Process { id: mkdir }
+
+    // ---------------------------------------------------------------- onboarding
+    OB.Router { id: onboard; ui: root }
+    Binding { target: OB.Look; property: "sans"; value: root.sans }
+    Binding { target: OB.Look; property: "reducedMotion"; value: Quickshell.env("NIMBUS_REDUCE_MOTION") === "1" }
+    // First run: open the wizard by itself, once, and open the bar so the first launch is visible.
+    property bool wizardAutoOpened: false
+    Connections {
+        target: onboard
+        function onOnboardingArrived(ob) {
+            if (ob && ob.phase === "first_run" && !root.wizardAutoOpened && !wizard.open) {
+                root.wizardAutoOpened = true
+                root.expanded = true
+                wizard.openWizard({ mode: "full" })
+            }
+        }
+    }
+
+    // The settings window (shell/ui): opens with `settingsApp`, or Ctrl+, in the window itself.
+    SettingsApp { id: settingsApp; ui: root }
+    GlobalShortcut {
+        appid: "nimbus"; name: "settings"
+        description: "Nimbus: open the settings window"
+        onPressed: settingsApp.open("")
+    }
 
     // ---------------------------------------------------------------- shortcuts
     GlobalShortcut {
@@ -278,6 +329,11 @@ ShellRoot {
         appid: "nimbus"; name: "esc"
         description: "Nimbus: Escape (twice stops everything); bound non-consuming"
         onPressed: root.pressEsc()
+    }
+    GlobalShortcut {
+        appid: "nimbus"; name: "actions"
+        description: "Nimbus: actions on the selected text, link or files"
+        onPressed: root.actionsMenu()
     }
     GlobalShortcut {
         appid: "nimbus"; name: "toggle"
@@ -305,9 +361,9 @@ ShellRoot {
         function dictate(): void { root.dictateToggle() }
         function dictateTalk(): void { root.dictDown(); root.dictUp() }
         function esc(): void { root.pressEsc() }
+        function actions(): void { root.actionsMenu() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
         function prompt(name: string): void { root.expanded = true; root.send("/" + name) }
-        function setMode(m: string): void { root.setMode(m) }
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function meeting(): void { client.write(JSON.stringify({ cmd: "meeting", what: "toggle" }) + "\n") }
@@ -315,6 +371,7 @@ ShellRoot {
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
         function jobs(): void { root.toggleJobs() }
+        function settingsApp(section: string): void { settingsApp.open(section || "general") }
     }
 
     // ---- circle-ask: the dimmed drag overlay (shell/RegionSelect.qml), one per monitor
@@ -381,16 +438,23 @@ ShellRoot {
         if (root.voiceReady) voice.write(root.alwaysOn && !root.profilePtt ? "auto on\n" : "auto off\n")
     }
 
+    // Read the selection (the daemon does that) and show the action chips as a card.
+    function actionsMenu() {
+        root.expanded = true
+        client.write(JSON.stringify({ cmd: "actions_menu" }) + "\n")
+    }
+
     function toggle() {
         root.expanded = !root.expanded
         if (root.expanded && !root.busy) Qt.callLater(() => input.forceActiveFocus())
     }
 
     function pressEsc() {
+        if (wizard.open) { wizard.handleEsc(); return }
         if (paletteModel.open) { paletteModel.close(); return }
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
-            if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
+            if (root.expanded && !root.confirm && !repoStack.modal) root.expanded = false
             return
         }
         if (root.listening) { voice.write("cancel\n"); root.partial = ""; return }
@@ -404,13 +468,6 @@ ShellRoot {
     function stop() {
         if (root.listening) { voice.write("cancel\n"); return }
         if (root.busy) { client.write(JSON.stringify({ cmd: "stop" }) + "\n"); root.status = "Stopping…" }
-    }
-
-    function setMode(m) {
-        if (root.busy) return
-        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.expanded = true; return }
-        root.mode = m
-        saveSettings()
     }
 
     // ---------------------------------------------------------------- voice
@@ -434,6 +491,7 @@ ShellRoot {
     }
 
     function onVoice(line) {
+        onboard.voiceLine(line)
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         feedback.onVoice(line)
@@ -448,7 +506,29 @@ ShellRoot {
         if (o.mic !== undefined) { root.micMessage(o.mic); return }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0; client.write(JSON.stringify({ cmd: "voice", speaking: o.speaking }) + "\n") }
         if (o.bargein) { client.write(JSON.stringify({ cmd: "bargein" }) + "\n"); return }
-        if (o.heard !== undefined) { client.write(JSON.stringify({ cmd: "heard", text: o.heard }) + "\n"); return }
+        if (o.heard !== undefined) {
+            client.write(JSON.stringify({ cmd: "heard", text: o.heard, pre: o.pre === true, maybe: o.maybe === true, verdict: o.verdict || "", barge: o.barge === true, p: o.p || 0 }) + "\n")
+            return
+        }
+        if (o.lstate !== undefined) { root.lstate = o.lstate.state || "listening"; root.lstateInfo = o.lstate; return }
+        if (o.ignored !== undefined) { root.showPeek(o); return }
+        if (o.why !== undefined) {   // "why did you ignore that": the listener's own explanation
+            root.expanded = true
+            root.sayText = o.why
+            return
+        }
+        if (o.enroll !== undefined) {   // "listen to me only": learning the voice
+            const e = o.enroll
+            root.expanded = true
+            if (e.state === "start") root.status = e.prompt
+            else if (e.state === "clip") root.status = "Got it, " + e.have + " of " + e.need + ". Keep talking."
+            else if (e.state === "done") root.status = "Done. I only listen to your voice now."
+            else if (e.state === "failed") root.status = "Could not learn your voice: " + (e.why || "try again")
+            else if (e.state === "timeout" || e.state === "cancelled") root.status = "Voice learning stopped"
+            heardClear.interval = 8000; heardClear.restart()
+            return
+        }
+
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
@@ -470,6 +550,7 @@ ShellRoot {
 
     function talkDown() {
         root.expanded = true
+        if (root.lstate === "muted") voice.write("unmute\n")   // pressing the key always brings the listener back
         if (root.transcribing) return
         if (root.listening) { finishTalk(); return }
         if (root.busy) return
@@ -546,7 +627,7 @@ ShellRoot {
     property int offlineQueued: 0           // requests waiting for the internet
     property string offlineHint: ""     // what the offline chip says on hover
     property string queued: ""   // said while a task ran: runs as soon as that task has stopped
-    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status === "Listening…" || root.status === "Didn't catch that") root.status = "" }
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status === "Listening…" || root.status.startsWith("Say ") || root.status.startsWith("Got it") || root.status.startsWith("Done.") || root.status.startsWith("Could not learn") || root.status.startsWith("Voice learning") || root.status === "Didn't catch that") root.status = "" }
 
     // A run ended. A step still open is closed by how the run ended, never by guesswork: only a verified finish
     // ticks it; a stop marks it "not run"; a failure marks it failed; anything else stays unticked.
@@ -584,7 +665,6 @@ ShellRoot {
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
-        if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         steps.clear()
         root.card = null
         root.lastText = t
@@ -596,7 +676,7 @@ ShellRoot {
         input.text = ""
         mentionItems = []
         if (!client.running) { root.busy = false; feedback.clientExited(); client.running = true; return }
-        client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes, step_mode: root.stepMode }) + "\n")
+        client.write(JSON.stringify({ cmd: "run", text: t, model: root.model, ask_before: root.askBefore, ask_deletes: root.askDeletes, step_mode: root.stepMode }) + "\n")
     }
 
     function stepFor(line) {
@@ -628,6 +708,8 @@ ShellRoot {
         try { o = JSON.parse(line) } catch (e) { return }
         feedback.onClient(line)   // the reducer sees every line first (heard, thinking, waits, failures, conn, bg...)
         const d = o.data
+        if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
+        onboard.event(o.ev, d)
         if (o.ev === "status") {
             root.status = d
         } else if (o.ev === "region_select") {
@@ -645,6 +727,10 @@ ShellRoot {
             root.sayText = d
         } else if (o.ev === "bg") {   // [bg-ui] background jobs, loops, schedules: the island pills and list
             root.bgJobs = (d && d.jobs) || []
+        } else if (o.ev === "install_progress") {
+            if (d.text) root.status = d.text
+        } else if (o.ev === "install_done") {
+            root.sayText = d.summary
         } else if (o.ev === "job") {
             const fresh = !liveHas(d.id)
             if (d.state === "removed") liveRemove(d.id)
@@ -658,6 +744,10 @@ ShellRoot {
                 if (fresh || d.state === "preview") root.expanded = true
             }
         } else if (o.ev === "card") {
+            if (d.type === "airdraw") {   // the Air draw pill on the island; no card
+                if (d.state === "removed") liveRemove("airdraw"); else liveUpsert(d)
+                return
+            }
             if (d.type === "cancelled") {
                 if (root.card && (!d.id || root.card.id === d.id)) root.card = null
                 liveRemove(d.id || ""); return
@@ -666,14 +756,14 @@ ShellRoot {
             if (d.type === "job_countdown") { root.showJobs = false; root.showSettings = false }
             if (d.type === "media") d.id = "media"
             if (d.type === "ring") liveRemove(d.id)
-            const lives = d.type === "timer" || d.type === "reminder" || d.type === "media"
+            const lives = d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "posture" || d.type === "maker"
             if (d.quiet) { if (lives) liveUpsert(d); return }   // an update for the island only
             if (lives && liveHas(d.id)) liveUpsert(d)
             root.card = d
             dockTimer.stop()
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
+            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : d.type === "actions" ? 30000 : d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "maker" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "jobs") {
             // scheduler snapshot (scheduler/ui.py): rows for the Scheduled panel, optional open flag
@@ -763,8 +853,11 @@ ShellRoot {
                 root.status = root.dictating ? "Dictation on: speak, say “stop dictation” to end" : ""
                 if (root.voiceReady) voice.write(root.dictating || root.alwaysOn ? "auto on\n" : "auto off\n")
             }
+        } else if (o.ev === "voice") {      // a line for the listener (speaking / task state / mute ...)
+            if (d.line) voice.write(d.line + "\n")
         } else if (o.ev === "heard") {
             // what the user sees (live words, "Didn't catch that", "Ignored · reason") comes from the reducer; here only the actions
+            if (d.listener) return          // "stop listening for 10 minutes" and friends: already handled
             if (d.consumed) { root.status = ""; return }   // a skill took the answer ("yes", "the second one")
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) {   // a new request replaces the running one: say so while it stops
@@ -777,6 +870,14 @@ ShellRoot {
             subtitles.show(d)
         } else if (o.ev === "draw2") {   // drawing v2 (shell/draw/DrawOverlay.qml): upsert / remove / clear / pen
             drawOverlay.handle(d)
+        } else if (o.ev === "draw") {   // voice click badges and grid (shell/VoiceClickOverlay.qml, click-through)
+            voiceClickOverlay.handle(d)
+        } else if (o.ev === "airpointer") {   // Air draw: the live fingertip, shown with the pointer ring
+            if (d.on) {
+                root.airLive = true; root.pointerLabel = d.down ? "Drawing" : ""
+                root.pointerShown = true; pointerHide.restart()
+                root.px = d.x + (pointerWin.screen ? pointerWin.screen.x : 0); root.py = d.y + (pointerWin.screen ? pointerWin.screen.y : 0)
+            } else { root.airLive = false; root.pointerShown = false; root.pointerLabel = "" }
         } else if (o.ev === "debug") {
             root.showSettings = false
             root.expanded = true
@@ -834,6 +935,16 @@ ShellRoot {
             if (d.show === true) root.showGrants = true
         } else if (o.ev === "prompts") {
             root.prompts = d
+        } else if (o.ev === "camera") {
+            root.camera = d; root.cameraSeen = Date.now()
+        } else if (o.ev === "gesture") {
+            root.gesture = d
+        } else if (o.ev === "confirm_done") {
+            if (root.confirm && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture
+        } else if (o.ev === "presence") {
+            root.presence = d; root.presenceSeen = Date.now()
+        } else if (o.ev === "camera_settings") {
+            root.cameraSettings = d
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "diagnose") {
@@ -960,7 +1071,7 @@ ShellRoot {
     Timer { id: suggestFade; interval: 20000; onTriggered: root.reviewSuggest = null }
 
     Timer { id: rippleTimer; interval: 480; onTriggered: root.ripple++ }
-    Timer { id: pointerHide; interval: 1600; onTriggered: root.pointerShown = false }
+    Timer { id: pointerHide; interval: 1600; onTriggered: { root.pointerShown = false; root.airLive = false } }
 
     // The review pause in the pointer window's own coordinates (layout points minus this screen's origin); null when
     // there is no button to rest on or it is on another screen.
@@ -977,6 +1088,12 @@ ShellRoot {
         id: drawOverlay
         family: root.sans
         onToDaemon: (msg) => client.write(JSON.stringify(msg) + "\n")
+    }
+
+    // ---- voice click: numbered badges / mouse grid, never takes a click
+    VoiceClickOverlay {
+        id: voiceClickOverlay
+        family: root.sans
     }
 
     // ================================================================ pointer companion
@@ -1022,6 +1139,7 @@ ShellRoot {
             ui: root
             family: root.sans
             shown: root.pointerShown
+            live: root.airLive
             x: root.px - (pointerWin.screen ? pointerWin.screen.x : 0)
             y: root.py - (pointerWin.screen ? pointerWin.screen.y : 0)
         }
@@ -1042,12 +1160,10 @@ ShellRoot {
     PaletteModel { id: paletteModel; ui: root }
     function toClient(o) { client.write(JSON.stringify(o) + "\n") }
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !jobsPanel.visible && !askConsent && !confirm && !reviewLive
+    readonly property var repo: repoStack   // the "set up a repo" cards; RepoJobCard reads results through this
+    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !jobsPanel.visible && !confirm && !reviewLive && !repoStack.modal
     readonly property bool goalShown: goalPill.shown
     onShowSettingsChanged: if (showSettings) showJobs = false; else foldTimer.restart()
-    onAskConsentChanged: if (askConsent) {
-        showSettings = false
-    }
     onListeningChanged: if (listening) { showSettings = false; paletteModel.close() }
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
@@ -1125,6 +1241,15 @@ ShellRoot {
     Shortcut { sequence: "Ctrl+Shift+R"; onActivated: root.a11y("read") }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: root.a11y("stop") }
     Shortcut { sequence: "Ctrl+Shift+A"; onActivated: root.a11y("autoread_toggle") }
+    readonly property color cardTop: hc ? "#000000" : lk("glassHi", "#1b1d30")
+    readonly property color cardBottom: hc ? "#000000" : lk("panelBot", "#171928")
+    readonly property color cardSolid: hc ? "#000000" : "#141623"
+    readonly property color chipOff: toggleOff
+    readonly property color onCyan: onAccent
+    readonly property color wash: Qt.rgba(1, 1, 1, 0.06)
+    readonly property color washLine: Qt.rgba(1, 1, 1, 0.08)
+    readonly property color tickOff: Qt.rgba(1, 1, 1, 0.25)
+    readonly property color warn: "#ffc986"
 
     // Steps and replies fade away a few seconds after a task ends; the bar folds back to the orb when idle.
     property bool trayShown: true
@@ -1149,7 +1274,7 @@ ShellRoot {
     }
     Timer {
         id: dockTimer; interval: 3000
-        onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media")) {
+        onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media" || root.card.type === "maker")) {
             if (resultCard.hovered) { restart(); return }
             liveUpsert(root.card); root.card = null
         }
@@ -1203,7 +1328,7 @@ ShellRoot {
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.showJobs && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "" && !root.feedbackBusy) { root.expanded = false; root.showSettings = false } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !wizard.open && !repoStack.modal && !repoStack.showApps && !root.showJobs && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !input.activeFocus && input.text === "" && !root.feedbackBusy) { root.expanded = false; root.showSettings = false } }
     // something from the feedback layer is still on screen: a failure, a receipt, a notice, a run state: the bar stays
     readonly property bool feedbackBusy: feedback.failure !== null || notice.visible || (receiptSlot.visible && receiptCard.relevant && !receiptCard.parked)
                                          || ["stopped", "finished-verified", "finished-unverified", "queued", "heard-miss", "heard-ignored"].indexOf(feedback.runState) >= 0
@@ -1236,7 +1361,7 @@ ShellRoot {
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus"
-        WlrLayershell.keyboardFocus: (root.confirm || root.askConsent) ? WlrKeyboardFocus.Exclusive
+        WlrLayershell.keyboardFocus: (root.confirm || repoStack.wantsKeys) ? WlrKeyboardFocus.Exclusive
                                    : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region { item: root.expanded ? panel : capsule; regions: [ Region { item: loopSlot } ] }
 
@@ -1265,26 +1390,25 @@ ShellRoot {
 
             GrantsCard {
                 ui: root
-                Layout.row: panel.down ? 45 : 11
+                Layout.row: panel.down ? 43 : 14
             }
 
-            ColumnLayout {  // first-run checklist and the "test my setup" result share one slot
+            ColumnLayout {  // the "test my setup" result (the first-run checklist is now the onboarding wizard)
                 Layout.fillWidth: true; spacing: 10
-                visible: setupCard.visible || diagnoseCard.visible
-                Layout.row: panel.down ? 52 : 1
-                SetupCard { id: setupCard; ui: root }
+                visible: diagnoseCard.visible
+                Layout.row: panel.slot(3)
                 DiagnoseCard { id: diagnoseCard; ui: root }
             }
 
             MicCard {
                 ui: root
-                Layout.row: panel.slot(1)
+                Layout.row: panel.slot(4)
             }
 
             // ---- what went wrong, in plain words, with one fix (replaces the raw error line)
             Item {
                 id: failSlot
-                Layout.row: panel.slot(2)
+                Layout.row: panel.slot(5)
                 visible: root.expanded && root.showResults && root.failData !== null && !root.busy
                 Layout.fillWidth: true
                 implicitHeight: failCard.implicitHeight
@@ -1301,24 +1425,47 @@ ShellRoot {
             GoalPill {
                 id: goalPill
                 ui: root
-                Layout.row: panel.down ? 46 : 10
+                Layout.row: panel.down ? 44 : 13
             }
 
             UsageCard {
                 ui: root
-                Layout.row: panel.down ? 48 : 98
+                Layout.row: panel.down ? 42 : 98
             }
 
             ProfileChip {
                 ui: root
-                Layout.row: panel.down ? 47 : 97
+                Layout.row: panel.down ? 40 : 97
+            }
+
+
+            RepoStack {
+                id: repoStack
                 ui: root
-                Layout.row: panel.down ? 48 : 98
+                Layout.row: panel.slot(1)
+            }
+
+            // Setup: the first-run wizard, and the small "Finish setting up" nudge (replaces SetupCard).
+            UI.OnboardingWizard {
+                id: wizard
+                Layout.fillWidth: true
+                Layout.row: panel.slot(2)
+                ob: onboard.live.onboarding || ({})
+                setup: onboard.live.setup || root.setup || ({})
+                live: onboard.live
+                osName: "linux"
+                busy: root.busy
+                barExpanded: root.expanded
+                suppress: root.busy || root.confirm !== null || root.showSettings
+                // leave room for a result card or the task tray when a sample command runs inside the wizard
+                maxCardHeight: Math.max(240, 430 - (cardSlot.visible ? cardSlot.height + 10 : 0) - (bubble.visible ? bubble.height + 10 : 0))
+                onSend: (cmd, payload) => onboard.send(cmd, payload)
+                onOpened: root.expanded = true
             }
 
             // ---- result card (weather, timer, now playing, system, maths...)
             Item {
-                Layout.row: panel.slot(3)
+                Layout.row: panel.slot(6)
                 id: cardSlot
                 visible: root.expanded && root.showResults && root.card !== null
                 Layout.fillWidth: true
@@ -1373,7 +1520,7 @@ ShellRoot {
 
             Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
                 id: loopSlot
-                Layout.row: panel.down ? 48 : 8
+                Layout.row: panel.down ? 46 : 11
                 Layout.alignment: Qt.AlignHCenter
                 visible: root.loopList.length > 0
                 implicitWidth: loopPill.implicitWidth
@@ -1397,16 +1544,16 @@ ShellRoot {
                 event: root.loopEvent
                 running: root.loopList.length > 0
                 theme: ({ cyan: root.cyan, violet: root.violet, ink: root.ink, dim: root.dim, danger: root.danger })
-                Layout.row: panel.down ? 47 : 9
+                Layout.row: panel.down ? 45 : 12
                 Layout.alignment: Qt.AlignHCenter
             }
 
-            // ---- what changed and whether it was confirmed (Undo while it can be), or a dry run's "nothing was changed"
+            // ---- what changed and whether it was confirmed (Undo while it can be)
             Item {
                 id: receiptSlot
-                Layout.row: panel.slot(4)
+                Layout.row: panel.slot(7)
                 visible: root.expanded && root.showResults && !root.busy && root.card === null && root.failData === null
-                         && receiptCard.relevant && (root.rawChange !== null || (root.rawExit !== null && root.rawExit.dry === true))
+                         && receiptCard.relevant && root.rawChange !== null
                 Layout.fillWidth: true
                 implicitHeight: receiptCard.implicitHeight
                 ChangeReceipt {
@@ -1423,7 +1570,7 @@ ShellRoot {
 
             RunControls {
                 id: controls
-                Layout.row: panel.slot(5)
+                Layout.row: panel.slot(8)
                 Layout.fillWidth: true
                 ui: root
                 live: root.busy && root.expanded && !root.confirm
@@ -1435,12 +1582,12 @@ ShellRoot {
                 ui: root
                 fb: fbView
                 entries: steps
-                Layout.row: panel.slot(6)
+                Layout.row: panel.slot(9)
             }
 
             ConnectionNotice {
                 id: notice
-                Layout.row: panel.slot(7)
+                Layout.row: panel.slot(10)
                 ui: root
                 conn: feedback.conn
                 lost: feedback.restartLost
@@ -1453,14 +1600,14 @@ ShellRoot {
 
             QuickPalette {
                 id: paletteCard
-                Layout.row: panel.down ? 48 : 98
+                Layout.row: panel.down ? 41 : 98
                 transformOrigin: panel.down ? Item.Top : Item.Bottom
                 ui: root
             }
 
             AssistantPanel {
                 id: settingsCard
-                Layout.row: panel.down ? 49 : 99
+                Layout.row: panel.down ? 42 : 99
                 transformOrigin: panel.down ? Item.Top : Item.Bottom
                 ui: root
                 field: composer.field
@@ -1505,6 +1652,12 @@ ShellRoot {
                         anchors.centerIn: parent
                         width: root.barWidth
                         transformOrigin: panel.down ? Item.Top : Item.Bottom
+                    }
+                    ListenChip {
+                        ui: root
+                        visible: !root.expanded && text !== ""
+                        x: 66; y: (parent.height - height) / 2
+                        z: 5
                     }
                     CloudOrb {
                         id: orb
@@ -1671,6 +1824,15 @@ ShellRoot {
                 smooth: true; mipmap: true
                 sourceSize: Qt.size(256, 256)
             }
+        }
+        // the listener's state as a small dot on her shoulder (colours as in ListenChip)
+        Rectangle {
+            visible: root.lstate !== "listening" && root.lstate !== "loading"
+            x: co.size - 11; y: co.size - 11; width: 9; height: 9; radius: 4.5
+            color: ({ hearing: "#83e4fa", thinking: "#bdaaff", working: "#bdaaff", followup: "#8df0b4", speaking: "#ffd479",
+                      muted: "#ff899c", privacy: "#ff899c", call: "#ff899c", paused: "#ff899c", recovering: "#ffd479",
+                      enrolling: "#ffd479", ptt: "#b0b4ce" })[root.lstate] || "#5fb8cc"
+            border.color: "#0b1020"; border.width: 1.5
         }
         // working: a violet arc spinning around her
         Shape {

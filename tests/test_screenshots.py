@@ -434,23 +434,12 @@ class Daemon(unittest.TestCase):
         self.assertTrue(down is None or down[1] != [{"do": "scroll_shot"}])
 
     def test_websocket_unmask_matches_the_spec(self):
-        import nimbusd
+        # the daemon's Bridge reads frames in nimbus_bridge now (the old Bridge._frame is gone); same spec check on its unmask
+        import nimbus_bridge
         data = bytes(range(256)) * 3 + b"xyz"
         mask = b"\x12\x34\x56\x78"
         masked = bytes(b ^ mask[i & 3] for i, b in enumerate(data))
-        n = len(data)
-        frame = bytes([0x81, 0x80 | 126]) + n.to_bytes(2, "big") + mask + masked
-        pos = [0]
-
-        class Sock:
-            def recv(self, k):
-                chunk = frame[pos[0]:pos[0] + k]
-                pos[0] += len(chunk)
-                return chunk
-
-        bridge = nimbusd.Bridge.__new__(nimbusd.Bridge)
-        op, got = bridge._frame(Sock())
-        self.assertEqual((op, got), (1, data))
+        self.assertEqual(nimbus_bridge.unmask(masked, mask), data)
 
 
 if __name__ == "__main__":

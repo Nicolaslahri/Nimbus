@@ -171,6 +171,13 @@ def youtube_chapters(markers: list[dict], min_gap: float = 10.0, first_title: st
 
 def _clipboard(text: str) -> bool:
     """Best effort copy to the clipboard; True only when a tool ran and succeeded."""
+    if os.name == "nt":  # clip.exe would garble anything non-ASCII: use the Unicode clipboard
+        try:
+            import winsys
+            winsys.clipboard_set(text)
+            return True
+        except Exception:  # noqa: BLE001
+            pass
     for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "-ib"], ["pbcopy"], ["clip"]):
         if shutil.which(cmd[0]):
             try:

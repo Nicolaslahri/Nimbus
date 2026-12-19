@@ -1,0 +1,21 @@
+{
+  "layerVisible": true,
+  "widgets": [
+    {"id": "w1", "type": "clock", "enabled": true, "pos": {"x": 80, "y": 70}, "size": {"w": 240, "h": 120}, "config": {"format24h": true, "showDate": true}},
+    {"id": "w2", "type": "system-monitor", "enabled": true, "pos": {"x": 80, "y": 230}, "size": {"w": 240, "h": 150}, "config": {"interval": 2, "label": "Home PC"}},
+    {"id": "w3", "type": "pomodoro", "enabled": false, "pos": {"x": 360, "y": 70}, "size": {"w": 220, "h": 160}, "config": {"workMinutes": 25, "breakMinutes": 5, "sound": true},
+      "params": [{"key": "workMinutes", "label": "Work minutes", "type": "number", "default": 25}, {"key": "breakMinutes", "label": "Break minutes", "type": "number", "default": 5}, {"key": "style", "label": "Style", "type": "choice", "options": ["Ring", "Bar"], "default": "Ring"}, {"key": "sound", "label": "Play a sound at the end", "type": "bool"}]},
+    {"id": "w4", "type": "now-playing", "enabled": true, "pos": {"x": 360, "y": 260}, "size": {"w": 320, "h": 130}, "config": {}},
+    {"id": "w5", "type": "weather-glance", "enabled": false, "pos": {"x": 700, "y": 70}, "size": {"w": 220, "h": 140}, "config": {"city": "Mumbai"}},
+    {"id": "w6", "type": "exam-countdown", "enabled": false, "pos": {"x": 700, "y": 240}, "size": {"w": 220, "h": 140}, "name": "बोर्ड परीक्षा काउंटडाउन", "description": "परीक्षा तक कितने दिन बचे हैं।", "config": {"date": "2027-03-12"}},
+    {"id": "w7", "type": "agenda", "enabled": false, "pos": {"x": 80, "y": 420}, "size": {"w": 300, "h": 160}, "name": "Agenda for the whole week including long recurring meetings", "description": "Today on your calendar, with the next three events and their locations spelled out in full.", "config": {}}
+  ],
+  "stickies": [
+    {"id": "s1", "text": "Call the CA about GST filing\nSend invoice batch before Friday", "tint": "neutral2", "pinned": true,
+     "checklist": [{"t": "Collect bank statements", "done": true}, {"t": "Upload purchase register", "done": false}, {"t": "Pay challan", "done": false}]},
+    {"id": "s2", "text": "कल सुबह दवाई लेना और माँ को फ़ोन करना", "tint": "accent", "pinned": true, "checklist": []},
+    {"id": "s3", "text": "Ideas for the Rayo theme hero: slow zoom on the product, no gradient overlay, keep the headline above the fold on mobile too.", "tint": "neutral1", "pinned": false,
+     "checklist": [{"t": "Try 1.04 scale over 12 s", "done": false}]},
+    {"id": "s4", "text": "", "tint": "neutral3", "pinned": false, "checklist": []}
+  ]
+}

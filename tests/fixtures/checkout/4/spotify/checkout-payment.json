@@ -1,0 +1,67 @@
+{
+  "site": "spotify",
+  "step": "checkout-payment",
+  "fixture": "checkout-payment.html",
+  "page_type": "subscription.payment",
+  "fields": [
+    {
+      "selector": "input[name=pm]",
+      "semantic": "payment.method_choice",
+      "sens": "none"
+    },
+    {
+      "selector": "#cardnumber-host iframe",
+      "semantic": "payment.card_number",
+      "sens": "secret",
+      "frame": "cross-origin stripe"
+    },
+    {
+      "selector": "iframe[title*='expiration']",
+      "semantic": "payment.card_expiry",
+      "sens": "secret",
+      "frame": "cross-origin stripe"
+    },
+    {
+      "selector": "iframe[title*='CVC']",
+      "semantic": "payment.card_cvv",
+      "sens": "secret",
+      "frame": "cross-origin stripe",
+      "fill": "handoff"
+    },
+    {
+      "selector": "#card-name",
+      "semantic": "payment.card_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "#upi-id",
+      "semantic": "payment.upi_id",
+      "sens": "pii",
+      "handoff": "user",
+      "fill": "UPI mandate approval in app by user"
+    },
+    {
+      "selector": "[name=marketing]",
+      "semantic": "consent.marketing",
+      "sens": "none",
+      "fill": "NEVER tick; legal-trap wording"
+    },
+    {
+      "selector": "[name=terms]",
+      "semantic": "consent.terms",
+      "sens": "none",
+      "fill": "after user confirm"
+    }
+  ],
+  "next": {
+    "selector": "[data-testid=pay-button]",
+    "label": "Start my Spotify Premium",
+    "kind": "final_pay"
+  },
+  "recurring": true,
+  "hard_cases": [
+    "marketing data-sharing checkbox look-alike next to terms checkbox",
+    "UPI AutoPay mandate: approved in bank app",
+    "label text comes after the iframe, no for= link"
+  ]
+}

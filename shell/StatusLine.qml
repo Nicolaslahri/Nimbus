@@ -14,7 +14,7 @@ import QtQuick
 //   fb.modelLabel  "Sonnet 5.5"               fb.stateSecs    whole seconds spent in the current state
 //   fb.stepLabel   "Opening Gmail"            fb.stepDetail   "Step 3 of ~5"
 //   fb.waitLabel   "Waiting for the page to load"   fb.waitSecs, fb.waitTimeout (seconds, 0 = unknown)
-//   fb.dryRun      bool                       fb.elapsedAfter / whyAfter / stopHintAfter (2 / 5 / 15 s, quiet mode)
+//   fb.elapsedAfter / whyAfter / stopHintAfter (2 / 5 / 15 s, quiet mode)
 Item {
     id: line
     required property var ui
@@ -35,7 +35,6 @@ Item {
     readonly property string stepDetail: fb && fb.stepDetail ? fb.stepDetail : ""
     readonly property string waitLabel: fb && fb.waitLabel ? fb.waitLabel : ""
     readonly property int waitTimeout: fb && fb.waitTimeout ? fb.waitTimeout : 0
-    readonly property bool dryRun: !!(fb && fb.dryRun)
     // The reducer's composed sub-line (see FeedbackView.subLine). Used for every state except listening, whose
     // heading already says "Listening…" once the words arrive.
     readonly property bool fbSub: !!(fb && fb.subLine !== undefined)
@@ -90,20 +89,19 @@ Item {
         return ""
     }
     readonly property string sub: {
-        const dry = dryRun ? "Dry run" + dot + "nothing was changed" : ""
         switch (runState) {
-        case "listening":    return transcript !== "" ? "Listening…" : dry
+        case "listening":    return transcript !== "" ? "Listening…" : ""
         case "heardMiss":    return "Try again, or type it"
         case "heardIgnored": return ignoredText !== "" ? "Ignored" + dot + ignoredText : "Ignored"
         case "thinking":
             if (secs >= stopHintAfter) return "Still waiting on " + modelLabel + dot + "Esc twice to stop"
             if (secs >= whyAfter) return "Still waiting on " + modelLabel + dot + "slow reply"
             return modelLabel
-        case "acting":       return stepDetail !== "" ? stepDetail : dry
+        case "acting":       return stepDetail !== "" ? stepDetail : ""
         case "waiting":
             return waitTimeout > 0 && waitTimeout - waitSecs > 0 ? "gives up in " + (waitTimeout - waitSecs) + " s"
                  : waitTimeout > 0 ? "giving up" : ""
-        case "verifying":    return dry
+        case "verifying":    return ""
         case "paused":       return "Resume" + dot + "Take over"
         case "stopped":      return "Stopped"
         }

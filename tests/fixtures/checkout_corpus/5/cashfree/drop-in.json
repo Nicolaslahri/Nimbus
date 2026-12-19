@@ -1,0 +1,24 @@
+{
+  "pattern": "payment_iframe_dropin",
+  "provider": "cashfree",
+  "fields": [
+    {
+      "selector": "[data-field=card_number]",
+      "semantic": "payment.card_number",
+      "secret": true
+    },
+    {
+      "selector": "[data-field=card_expiry]",
+      "semantic": "payment.card_expiry_combined",
+      "secret": true
+    },
+    {
+      "selector": "[data-field=card_cvv]",
+      "semantic": "payment.card_cvv",
+      "secret": true,
+      "user_supplied": true
+    }
+  ],
+  "next": ".cf-pay (FINAL PAY)",
+  "hard": "no autocomplete; identified by data-field and placeholder only"
+}

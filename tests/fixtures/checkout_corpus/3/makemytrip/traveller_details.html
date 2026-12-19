@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>makemytrip traveller_details</title></head>
+<body>
+<!-- fixture: makemytrip/traveller_details; modelled on public descriptions, not a copy of the site -->
+<section class="traveller">
+<h3>Traveller Details</h3>
+<div class="adult"><h4>ADULT 1</h4>
+<div class="titles"><label><input type="radio" name="t1" value="MR">MR</label><label><input type="radio" name="t1" value="MS">MS</label><label><input type="radio" name="t1" value="MRS">MRS</label></div>
+<input placeholder="First &amp; Middle Name" data-cy="firstName_1" name="firstName">
+<input placeholder="Last Name" data-cy="lastName_1" name="lastName">
+<input placeholder="Mobile No" type="tel" data-cy="mobile">
+<select data-cy="nationality"><option>India</option></select>
+</div>
+<h4>Contact Details</h4>
+<p>Your ticket and flight info will be sent here</p>
+<div class="cc"><select aria-label="Country code"><option>+91</option></select><input type="tel" placeholder="Mobile No" data-cy="contactMobile" autocomplete="tel-national"></div>
+<input type="email" placeholder="Email" data-cy="contactEmail" autocomplete="email">
+<label><input type="checkbox" checked> Trip Secure add-on Rs. 299</label>
+<label><input type="checkbox"> Donate Rs. 10 to charity</label>
+<button data-cy="continue">Continue</button>
+</section>
+</body></html>

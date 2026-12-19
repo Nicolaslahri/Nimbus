@@ -1,0 +1,30 @@
+{
+  "site": "amazon-com",
+  "step": "login-otp",
+  "fixture": "login-otp.html",
+  "page_type": "login.otp",
+  "fields": [
+    {
+      "selector": "#auth-mfa-otpcode",
+      "semantic": "auth.otp",
+      "sens": "secret",
+      "fill": "NEVER filled by agent: handoff to user; do not read SMS",
+      "handoff": "user"
+    },
+    {
+      "selector": "input[name=rememberDevice]",
+      "semantic": "auth.trust_device",
+      "sens": "none",
+      "fill": "ask user"
+    }
+  ],
+  "next": {
+    "selector": "#auth-signin-button",
+    "label": "Sign in",
+    "kind": "advance"
+  },
+  "hard_cases": [
+    "OTP step must pause run; agent only notifies"
+  ],
+  "handoff": "otp"
+}

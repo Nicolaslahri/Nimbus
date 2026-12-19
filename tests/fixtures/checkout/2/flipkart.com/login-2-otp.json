@@ -1,0 +1,33 @@
+{
+  "site": "flipkart.com",
+  "step": "login-2-otp",
+  "page_kind": "otp_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#otp",
+      "semantic": "otp_full",
+      "label": "Enter OTP",
+      "input_type": "text",
+      "autocomplete": "one-time-code",
+      "fill_policy": "user_only",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#verify",
+    "text": "Verify",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "looks like 6 boxes but is one input with letter-spacing",
+    "resend timer disables link"
+  ],
+  "decoys": [
+    "resend link"
+  ]
+}

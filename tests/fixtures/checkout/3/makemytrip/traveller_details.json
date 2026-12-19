@@ -1,0 +1,59 @@
+{
+  "site": "makemytrip",
+  "step": "traveller_details",
+  "url_pattern": "www.makemytrip.com/flights/review",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "[data-cy=firstName_1]",
+      "semantic": "person.given_name",
+      "fill": "auto",
+      "has_autocomplete_attr": false,
+      "note": "placeholder-only label, 'First & Middle'"
+    },
+    {
+      "selector": "[data-cy=lastName_1]",
+      "semantic": "person.family_name",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[name=t1]",
+      "semantic": "person.honorific",
+      "fill": "auto",
+      "has_autocomplete_attr": false,
+      "note": "radio group, must match passport"
+    },
+    {
+      "selector": "[data-cy=contactMobile]",
+      "semantic": "contact.phone",
+      "fill": "auto",
+      "has_autocomplete_attr": false,
+      "note": "has autocomplete tel-national"
+    },
+    {
+      "selector": "[data-cy=contactEmail]",
+      "semantic": "contact.email",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[type=checkbox]",
+      "semantic": "upsell.addon",
+      "fill": "skip",
+      "has_autocomplete_attr": false,
+      "note": "PRE-CHECKED insurance add-on adds cost; uncheck unless asked, verify total"
+    }
+  ],
+  "next_button": {
+    "selector": "[data-cy=continue]",
+    "text": "Continue",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Pre-checked paid add-ons (dark pattern), affects cart verification",
+    "Two phone fields (traveller vs contact)",
+    "Names must match govt ID"
+  ]
+}

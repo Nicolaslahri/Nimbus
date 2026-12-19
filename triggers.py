@@ -245,7 +245,7 @@ class Engine:
 
 def _run(*cmd: str, timeout: float = 5) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8").stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -404,7 +404,7 @@ class DisplayPoller:
         base = "/sys/class/drm"
         for d in os.listdir(base) if os.path.isdir(base) else []:
             try:
-                if open(f"{base}/{d}/status").read().strip() == "connected":
+                if open(f"{base}/{d}/status", encoding="utf-8").read().strip() == "connected":
                     names.add(re.sub(r"^card\d+-", "", d))
             except OSError:
                 pass
@@ -469,7 +469,7 @@ class UsbPoller:
                 continue
             def rd(f):
                 try:
-                    return open(f"{base}/{d}/{f}").read().strip()
+                    return open(f"{base}/{d}/{f}", encoding="utf-8").read().strip()
                 except OSError:
                     return ""
             vid, pid = rd("idVendor"), rd("idProduct")
@@ -514,7 +514,7 @@ def list_processes() -> list[str]:
     for pid in os.listdir("/proc"):
         if pid.isdigit():
             try:
-                names.append(open(f"/proc/{pid}/comm").read().strip())
+                names.append(open(f"/proc/{pid}/comm", encoding="utf-8").read().strip())
             except OSError:
                 pass
     return names

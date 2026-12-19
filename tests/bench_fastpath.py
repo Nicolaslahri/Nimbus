@@ -72,17 +72,18 @@ def measure(fn, phrases, rounds=5, cold=False):
     """Best of `rounds` per phrase; cold=True empties the regex cache first (the first request after a start)."""
     import re
     ts = []
+    clock = time.process_time if cold else time.perf_counter  # cold: our own CPU work, not the load of a busy box
     for p in phrases:
         best = 1e9
         for _ in range(rounds):
             if cold:
                 re.purge()
-            t0 = time.perf_counter()
+            t0 = clock()
             try:
                 fn(p)
             except Exception:  # noqa: BLE001
                 pass
-            best = min(best, time.perf_counter() - t0)
+            best = min(best, clock() - t0)
         ts.append(best * 1000)
     ts.sort()
     return {"p50": statistics.median(ts), "p95": ts[int(len(ts) * 0.95) - 1], "max": ts[-1], "mean": statistics.fmean(ts)}

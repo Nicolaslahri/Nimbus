@@ -608,7 +608,7 @@ def foreground_app() -> str | None:
             return " ".join(p for p in (os.path.splitext(os.path.basename(winsys.window_exe(hwnd) or ""))[0], w.get("class", ""), w.get("title", "")) if p)
         if MAC:
             r = subprocess.run(["osascript", "-e", 'tell application "System Events" to get name of first application process whose frontmost is true'],
-                               capture_output=True, text=True, timeout=3)
+                               capture_output=True, text=True, timeout=3, encoding="utf-8")
             name = r.stdout.strip()
             return name if r.returncode == 0 and name and name.lower() != "nimbus" else None
         import desktop

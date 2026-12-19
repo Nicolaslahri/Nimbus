@@ -233,11 +233,11 @@ class DesktopEnv(Env):
     def _hypr(self, *forms: tuple[str, list[str]]) -> bool:
         """Try a Lua dispatch, then the classic one; True when Hyprland answered ok to either."""
         for lua, classic in forms:
-            r = subprocess.run(["hyprctl", "dispatch", lua], capture_output=True, text=True)
+            r = subprocess.run(["hyprctl", "dispatch", lua], capture_output=True, text=True, encoding="utf-8")
             if r.stdout.strip() == "ok":
                 return True
             if classic:
-                r = subprocess.run(["hyprctl", "dispatch", *classic], capture_output=True, text=True)
+                r = subprocess.run(["hyprctl", "dispatch", *classic], capture_output=True, text=True, encoding="utf-8")
                 if r.stdout.strip() == "ok":
                     return True
         return False

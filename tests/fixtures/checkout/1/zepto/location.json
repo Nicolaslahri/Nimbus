@@ -1,0 +1,37 @@
+{
+  "site": "zepto",
+  "step": "location",
+  "stepType": "location.set",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#loc",
+      "semantic": "address.search",
+      "action": "fill-and-pick-suggestion",
+      "sensitivity": "low",
+      "signals": [
+        "role=combobox",
+        "aria-autocomplete=list",
+        "listbox sibling"
+      ],
+      "note": "Type then click a listbox option; free text alone is not accepted"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.detect",
+      "label": "Detect my location",
+      "kind": "geolocate",
+      "note": "Triggers browser geolocation permission prompt: user grants, never auto-accept"
+    }
+  ],
+  "patterns": [
+    "location gate before browse",
+    "geolocation permission prompt",
+    "combobox suggestions"
+  ],
+  "hardCases": [
+    "must pick from suggestion list (combobox), typing alone does not set location"
+  ]
+}

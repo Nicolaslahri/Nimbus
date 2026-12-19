@@ -74,7 +74,7 @@ class Adapter:
         """[{"pid": int, "name": str, "cmd": str}]"""
         out = []
         if WIN:
-            r = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=10)
+            r = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=10, encoding="utf-8")
             for line in r.stdout.splitlines():
                 p = [x.strip('"') for x in line.split('","')]
                 if len(p) >= 2 and p[1].isdigit():
@@ -86,13 +86,13 @@ class Adapter:
                 try:
                     with open(f"/proc/{d}/cmdline", "rb") as f:
                         argv = [a for a in f.read().decode("utf-8", "replace").split("\0") if a]
-                    with open(f"/proc/{d}/comm") as f:
+                    with open(f"/proc/{d}/comm", encoding="utf-8") as f:
                         comm = f.read().strip()
                 except OSError:
                     continue
                 out.append({"pid": int(d), "name": comm, "cmd": " ".join(argv), "argv": argv})
         else:  # macOS
-            r = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True, timeout=10)
+            r = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True, timeout=10, encoding="utf-8")
             for line in r.stdout.splitlines():
                 p = line.strip().split(None, 1)
                 if len(p) == 2 and p[0].isdigit():
@@ -117,22 +117,22 @@ class Adapter:
                 return False
             return r.left <= 0 and r.top <= 0 and r.right >= m.right and r.bottom >= m.bottom
         if shutil.which("hyprctl"):
-            r = subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, timeout=3)
+            r = subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, timeout=3, encoding="utf-8")
             try:
                 return bool(json.loads(r.stdout).get("fullscreen"))
             except ValueError:
                 return False
         if shutil.which("xdotool") and shutil.which("xprop"):
-            wid = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True, timeout=3).stdout.strip()
+            wid = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True, timeout=3, encoding="utf-8").stdout.strip()
             if wid:
-                st = subprocess.run(["xprop", "-id", wid, "_NET_WM_STATE"], capture_output=True, text=True, timeout=3).stdout
+                st = subprocess.run(["xprop", "-id", wid, "_NET_WM_STATE"], capture_output=True, text=True, timeout=3, encoding="utf-8").stdout
                 return "_NET_WM_STATE_FULLSCREEN" in st
         return False
 
     # -- notifications
     def dnd_get(self) -> bool | None:
         def run(*c):
-            return subprocess.run(c, capture_output=True, text=True, timeout=4).stdout.strip()
+            return subprocess.run(c, capture_output=True, text=True, timeout=4, encoding="utf-8").stdout.strip()
         if WIN:
             import winreg
             try:
@@ -161,7 +161,7 @@ class Adapter:
         """True when event sounds are on."""
         if shutil.which("gsettings") and not WIN:
             out = subprocess.run(["gsettings", "get", "org.gnome.desktop.sound", "event-sounds"], capture_output=True,
-                                 text=True, timeout=4).stdout.strip()
+                                 text=True, timeout=4, encoding="utf-8").stdout.strip()
             return {"true": True, "false": False}.get(out)
         return None
 
@@ -174,7 +174,7 @@ class Adapter:
         """Name (Linux) of the current default output, or None when it cannot be read."""
         if WIN or not shutil.which("wpctl"):
             return None
-        st = subprocess.run(["wpctl", "status"], capture_output=True, text=True, timeout=4).stdout
+        st = subprocess.run(["wpctl", "status"], capture_output=True, text=True, timeout=4, encoding="utf-8").stdout
         if "Sinks:" not in st:
             return None
         part = st.split("Sinks:")[1].split("Sources:")[0]
@@ -211,18 +211,18 @@ class Adapter:
     # -- CPU
     def governor_get(self) -> str | None:
         if WIN:
-            out = subprocess.run(["powercfg", "/getactivescheme"], capture_output=True, text=True, timeout=5).stdout
+            out = subprocess.run(["powercfg", "/getactivescheme"], capture_output=True, text=True, timeout=5, encoding="utf-8").stdout
             m = re.search(r"([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})", out, re.I)
             return m.group(1) if m else None
         if shutil.which("powerprofilesctl"):
-            return subprocess.run(["powerprofilesctl", "get"], capture_output=True, text=True, timeout=4).stdout.strip() or None
+            return subprocess.run(["powerprofilesctl", "get"], capture_output=True, text=True, timeout=4, encoding="utf-8").stdout.strip() or None
         return None
 
     def governor_set(self, value: str) -> None:
         if WIN:
             subprocess.run(["powercfg", "/setactive", WIN_GOV.get(value.lower(), value)], capture_output=True, timeout=8)
         elif shutil.which("powerprofilesctl"):
-            r = subprocess.run(["powerprofilesctl", "set", value], capture_output=True, text=True, timeout=5)
+            r = subprocess.run(["powerprofilesctl", "set", value], capture_output=True, text=True, timeout=5, encoding="utf-8")
             if r.returncode:
                 raise RuntimeError(r.stderr.strip() or "powerprofilesctl failed")
         else:

@@ -70,7 +70,7 @@ def inside(path: str, root: str) -> bool:
 def _user_dir(name: str, fallback: str) -> str:
     if not WIN and not MAC:
         try:
-            out = subprocess.run(["xdg-user-dir", name], capture_output=True, text=True, timeout=2).stdout.strip()
+            out = subprocess.run(["xdg-user-dir", name], capture_output=True, text=True, timeout=2, encoding="utf-8").stdout.strip()
             out = out.rstrip("/\\")
             if out and os.path.abspath(out) != HOME:  # xdg-user-dir answers $HOME when the folder is not set up
                 return out
@@ -153,12 +153,12 @@ def trash(path: str) -> str:
               "if (Test-Path -LiteralPath $p -PathType Container) "
               "{[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p,'OnlyErrorDialogs','SendToRecycleBin')} "
               "else {[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p,'OnlyErrorDialogs','SendToRecycleBin')}")
-        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps, p], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps, p], capture_output=True, text=True, timeout=30, encoding="utf-8")
         if r.returncode:
             raise OSError(r.stderr.strip() or "could not move to the Recycle Bin")
         return "Recycle Bin"
     if shutil.which("gio") and not MAC:
-        r = subprocess.run(["gio", "trash", p], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["gio", "trash", p], capture_output=True, text=True, timeout=30, encoding="utf-8")
         if r.returncode == 0:
             return "Trash"
     return _trash_freedesktop(p)

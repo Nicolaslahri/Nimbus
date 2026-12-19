@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Store</title><script>customElements.define("cart-drawer",class extends HTMLElement{});</script></head>
+<body>
+
+<cart-drawer id="CartDrawer" class="drawer"><div class="drawer__inner" role="dialog" aria-label="Cart">
+<h2>Your cart</h2><cart-items><div class="cart-item" data-variant="4455"><a href="/products/tee">Classic Tee - M / Black</a><div class="price">Rs. 899.00</div>
+<quantity-input><button name="minus" aria-label="Decrease quantity">-</button><input type="number" name="updates[]" value="1" aria-label="Quantity" min="0"><button name="plus" aria-label="Increase quantity">+</button></quantity-input>
+<cart-remove-button><a href="/cart/change?line=1&quantity=0" aria-label="Remove Classic Tee">Remove</a></cart-remove-button></div></cart-items>
+<label for="CartDrawer-Note">Order special instructions</label><textarea id="CartDrawer-Note" name="note"></textarea>
+<div class="totals">Estimated total <b>Rs. 899.00</b></div><p>Taxes, discounts and shipping calculated at checkout.</p>
+<button type="submit" id="CartDrawer-Checkout" name="checkout" form="CartDrawer-Form">Check out</button></div></cart-drawer>
+<form id="CartDrawer-Form" action="/cart" method="post"></form>
+</body></html>

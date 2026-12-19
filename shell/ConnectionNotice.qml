@@ -97,7 +97,7 @@ Rectangle {
     }
     Timer { id: foldTimer; interval: 10000; onTriggered: if (notice.hovered) restart(); else notice._restartedGone = true }
 
-    visible: ui.expanded && !ui.askConsent && !ui.confirm && source !== "none"
+    visible: ui.expanded && !ui.confirm && source !== "none"
     Layout.fillWidth: true
     implicitHeight: 48
     radius: 20

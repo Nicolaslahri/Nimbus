@@ -47,7 +47,7 @@ def save_token(path: str, token: str) -> None:
         raise ValueError("empty token")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(token + "\n")
     os.chmod(path, 0o600)   # also tightens a pre-existing file
 
@@ -64,7 +64,7 @@ def load_token(path: str) -> str:
         except OSError:
             return ""
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return f.read().strip()
     except OSError:
         return ""

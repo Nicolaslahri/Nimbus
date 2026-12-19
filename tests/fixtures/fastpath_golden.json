@@ -1140,7 +1140,7 @@
     {
      "args": {
       "do": "window",
-      "target": "spotify",
+      "target": "Spotify",
       "what": "close"
      },
      "do": "quick"
@@ -1153,7 +1153,7 @@
     {
      "args": {
       "do": "window",
-      "target": "spotify",
+      "target": "Spotify",
       "what": "close"
      },
      "do": "quick"
@@ -1990,7 +1990,7 @@
  "go to the general channel in discord": {
   "command": true,
   "fast_down": [
-   "Opening general in discord",
+   "Opening general in Discord",
    [
     {
      "app": "discord",
@@ -2000,7 +2000,7 @@
    ]
   ],
   "fast_up": [
-   "Opening general in discord",
+   "Opening general in Discord",
    [
     {
      "app": "discord",
@@ -2399,8 +2399,24 @@
  },
  "install htop": {
   "command": true,
-  "fast_down": null,
-  "fast_up": null,
+  "fast_down": [
+   "Installing",
+   [
+    {
+     "do": "install",
+     "what": "install htop"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Installing",
+   [
+    {
+     "do": "install",
+     "what": "install htop"
+    }
+   ]
+  ],
   "quick": null
  },
  "is it going to rain today": {
@@ -2847,7 +2863,7 @@
    [
     {
      "do": "volume",
-     "mute": "toggle"
+     "mute": "on"
     }
    ]
   ],
@@ -2856,7 +2872,7 @@
    [
     {
      "do": "volume",
-     "mute": "toggle"
+     "mute": "on"
     }
    ]
   ],
@@ -3102,7 +3118,7 @@
  "open claude and go to the Freefall chat and ask it to summarise": {
   "command": true,
   "fast_down": [
-   "Opening Freefall in claude",
+   "Opening Freefall in Claude",
    [
     {
      "app": "claude",
@@ -3118,7 +3134,7 @@
    ]
   ],
   "fast_up": [
-   "Opening Freefall in claude",
+   "Opening Freefall in Claude",
    [
     {
      "app": "claude",
@@ -3548,7 +3564,7 @@
     },
     {
      "do": "volume",
-     "mute": "toggle"
+     "mute": "on"
     }
    ]
   ],
@@ -3562,7 +3578,7 @@
     },
     {
      "do": "volume",
-     "mute": "toggle"
+     "mute": "on"
     }
    ]
   ],
@@ -5397,10 +5413,10 @@
  "tell claude to fix the build": {
   "command": true,
   "fast_down": [
-   "Typing in claude",
+   "Typing in Claude",
    [
     {
-     "app": "claude",
+     "app": "Claude",
      "do": "type_in",
      "send": true,
      "text": "Fix the build"
@@ -5408,10 +5424,10 @@
    ]
   ],
   "fast_up": [
-   "Typing in claude",
+   "Typing in Claude",
    [
     {
-     "app": "claude",
+     "app": "Claude",
      "do": "type_in",
      "send": true,
      "text": "Fix the build"
@@ -5901,10 +5917,10 @@
  "type hello there in claude": {
   "command": true,
   "fast_down": [
-   "Typing in claude",
+   "Typing in Claude",
    [
     {
-     "app": "claude",
+     "app": "Claude",
      "do": "type_in",
      "send": true,
      "text": "Hello there"
@@ -5912,10 +5928,10 @@
    ]
   ],
   "fast_up": [
-   "Typing in claude",
+   "Typing in Claude",
    [
     {
-     "app": "claude",
+     "app": "Claude",
      "do": "type_in",
      "send": true,
      "text": "Hello there"
@@ -5965,7 +5981,7 @@
    [
     {
      "do": "volume",
-     "mute": "toggle"
+     "mute": "off"
     }
    ]
   ],
@@ -5974,7 +5990,7 @@
    [
     {
      "do": "volume",
-     "mute": "toggle"
+     "mute": "off"
     }
    ]
   ],
@@ -6870,10 +6886,10 @@
  "write that I'll be late in discord": {
   "command": true,
   "fast_down": [
-   "Typing in discord",
+   "Typing in Discord",
    [
     {
-     "app": "discord",
+     "app": "Discord",
      "do": "type_in",
      "send": true,
      "text": "That I'll be late"
@@ -6881,10 +6897,10 @@
    ]
   ],
   "fast_up": [
-   "Typing in discord",
+   "Typing in Discord",
    [
     {
-     "app": "discord",
+     "app": "Discord",
      "do": "type_in",
      "send": true,
      "text": "That I'll be late"

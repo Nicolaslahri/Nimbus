@@ -226,7 +226,7 @@ Run = Callable[..., "tuple[int, str]"]
 
 def _default_run(argv: list[str], timeout: float = 30.0) -> "tuple[int, str]":
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, shell=False)
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, shell=False, encoding="utf-8")
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except FileNotFoundError:
         return 127, "not found: " + argv[0]

@@ -1,0 +1,58 @@
+{
+  "site": "croma.com",
+  "step": "delivery",
+  "page_kind": "delivery_slot_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#dm1",
+      "semantic": "delivery_mode",
+      "label": "Standard delivery (2-4 days)",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#dm2",
+      "semantic": "delivery_mode",
+      "label": "Pick up at store (Click and Collect)",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#slot",
+      "semantic": "delivery_slot",
+      "label": "Select delivery date",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#inst",
+      "semantic": "addon_install",
+      "label": "Add installation service (Rs 799)",
+      "input_type": "checkbox",
+      "autocomplete": null,
+      "fill_policy": "leave_unchecked_unless_requested",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#cont",
+    "text": "Continue",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "upsell checkboxes carry price: untick unless requested",
+    "store pickup swaps address form for store selector"
+  ],
+  "decoys": []
+}

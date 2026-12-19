@@ -82,8 +82,10 @@ class SiteUrl(unittest.TestCase):
 
 
 class FastPath(unittest.TestCase):
-    def run_fast(self, phrase: str, bridge_up: bool):
-        with mock.patch.object(nimbusd.desktop, "active_window", return_value={"app": "foot", "class": "foot", "title": "shell"}), \
+    def run_fast(self, phrase: str, bridge_up: bool, recent_change: bool = False):
+        # "undo that" is quick undo only when the change journal holds a recent Nimbus change, else Ctrl+Z: pin it.
+        with mock.patch.object(quick.journal, "has_recent", lambda *a, **k: recent_change), \
+             mock.patch.object(nimbusd.desktop, "active_window", return_value={"app": "foot", "class": "foot", "title": "shell"}), \
              mock.patch.object(nimbusd, "spotify_installed", return_value=False), \
              mock.patch.object(nimbusd, "find_app_window", return_value=None), \
              mock.patch.object(quick, "_active_player", return_value=""):
@@ -100,6 +102,14 @@ class FastPath(unittest.TestCase):
                     label, actions = got
                     self.assertTrue(label and actions, phrase)
                     self.assertTrue(contains(expected, actions[0]), f"{phrase!r}: wanted {expected} in {actions[0]}")
+
+    def test_undo_that_is_quick_undo_after_a_recent_nimbus_change(self):
+        label, actions = self.run_fast("undo that", False, recent_change=True)
+        self.assertTrue(contains({"do": "quick", "args": {"do": "undo", "scope": "last"}}, actions[0]), actions[0])
+
+    def test_undo_that_falls_back_to_ctrl_z_without_a_recent_change(self):
+        label, actions = self.run_fast("undo that", False, recent_change=False)
+        self.assertTrue(contains({"do": "key", "keys": "ctrl+z"}, actions[0]), actions[0])
 
     def test_every_action_has_a_do(self):
         for phrase, up, expected in C.FAST:

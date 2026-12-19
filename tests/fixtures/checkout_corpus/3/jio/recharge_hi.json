@@ -1,0 +1,33 @@
+{
+  "site": "jio",
+  "step": "recharge_hi",
+  "url_pattern": "www.jio.com/hi",
+  "lang": "hi",
+  "fields": [
+    {
+      "selector": "#n",
+      "semantic": "bill.account_id",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "Hindi label 'मोबाइल नंबर' = mobile number"
+    },
+    {
+      "selector": ".card",
+      "semantic": "order.plan_choice",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "'दिन'=day; validity parse"
+    }
+  ],
+  "next_button": {
+    "selector": "button.pay",
+    "text": "भुगतान करें",
+    "kind": "FINAL_PAY",
+    "irreversible": true,
+    "note": "'भुगतान करें' = make payment"
+  },
+  "hard_cases": [
+    "Hindi labels and Devanagari numerals possible",
+    "Pay verb in Hindi must be in lexicon: भुगतान, रिचार्ज, जारी रखें, आगे बढ़ें"
+  ]
+}

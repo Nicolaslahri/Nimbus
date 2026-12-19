@@ -120,52 +120,7 @@ class Redaction(unittest.TestCase):
         self.assertNotIn("A" * 40, guard.redact("x " + "A" * 40, blunt=True))
 
 
-class Bridge(unittest.TestCase):
-    def setUp(self):
-        import nimbusd
-        self.nimbusd = nimbusd
-        self.b = nimbusd.Bridge.__new__(nimbusd.Bridge)
-
-    def ok(self, line="GET /hands HTTP/1.1", cfg=None, **h):
-        hdr = {"origin": "chrome-extension://abcdef", "host": "127.0.0.1:8777", "sec-websocket-key": "k"}
-        hdr.update({k.replace("_", "-"): v for k, v in h.items()})
-        with mock.patch.object(self.nimbusd, "load_config", return_value=cfg or {}):
-            return self.b._allowed(line, hdr)
-
-    def test_extension_ok(self):
-        self.assertTrue(self.ok())
-        self.assertTrue(self.ok(origin="moz-extension://1234"))
-
-    def test_web_page_refused(self):
-        self.assertFalse(self.ok(origin="https://evil.example"))
-        self.assertFalse(self.ok(origin=""))
-        self.assertFalse(self.ok(origin="null"))
-
-    def test_rebinding_and_shape(self):
-        self.assertFalse(self.ok(host="evil.example:8777"))
-        self.assertFalse(self.ok(line="GET /other HTTP/1.1"))
-        self.assertFalse(self.ok(line="POST /hands HTTP/1.1"))
-
-    def test_origin_allowlist_and_token(self):
-        cfg = {"bridge_origins": ["chrome-extension://abcdef"]}
-        self.assertTrue(self.ok(cfg=cfg))
-        self.assertFalse(self.ok(cfg=cfg, origin="chrome-extension://other"))
-        cfg = {"bridge_token": "s3cret"}
-        self.assertFalse(self.ok(cfg=cfg))
-        self.assertFalse(self.ok(cfg=cfg, line="GET /hands?token=nope HTTP/1.1"))
-        self.assertTrue(self.ok(cfg=cfg, line="GET /hands?token=s3cret HTTP/1.1"))
-
-    def test_frame_size_capped(self):
-        import socket
-        import struct
-        a, b = socket.socketpair()
-        try:
-            a.sendall(bytes([0x81, 127]) + struct.pack(">Q", 1 << 40))
-            with self.assertRaises(ConnectionError):
-                self.b._frame(b)
-        finally:
-            a.close()
-            b.close()
+# The websocket bridge checks (origin, Host, token, frame cap) moved to nimbus_bridge.py; tests/test_bridge_security.py covers them.
 
 
 def make_zip(entries, top=f"Nimbus-{SHA}", attrs=None):
