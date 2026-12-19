@@ -26,6 +26,7 @@ import urllib.request
 
 import integrations
 import memory
+import memory_review
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -1534,6 +1535,85 @@ def _forget(m):
     return {"do": "forget", "text": m.group(1).strip()}
 
 
+@rule(r"^(?:show|list|what(?:'s| is)) (?:my |the )?(?:pending|unapproved) (?:memor(?:y|ies)|lessons|facts)\??$|^pending memor(?:y|ies)$")
+def _mem_pending(m):
+    return {"do": "mem_review", "op": "show"}
+
+
+@rule(r"^(?:yes,? )?(approve|reject) (?:the |that |this )?(?:pending )?memory(?: (\d+|all))?$|^(approve|reject) all (?:pending )?memories$")
+def _mem_resolve(m):
+    op, ref = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), "all")
+    return {"do": "mem_review", "op": op.lower(), "ref": ref}
+
+
+@rule(r"^edit (?:the |that |this )?(?:pending )?memory(?: (\d+))? to (.+)$")
+def _mem_edit(m):
+    return {"do": "mem_review", "op": "edit", "ref": m.group(1), "text": m.group(2).strip()}
+
+
+@rule(r"^delete (?:pending )?memory (\d+)$")
+def _mem_delete(m):
+    return {"do": "mem_review", "op": "reject", "ref": m.group(1)}
+
+
+@rule(r"^wipe (?:all )?(?:pending )?memor(?:y|ies)$")
+def _mem_wipe(m):
+    return {"do": "mem_review", "op": "wipe"}
+
+
+@rule(r"^confirm wipe(?: memor(?:y|ies))?$")
+def _mem_wipe_ok(m):
+    return {"do": "mem_review", "op": "wipe_confirm"}
+
+
+@rule(r"^export (?:my )?memor(?:y|ies)$")
+def _mem_export(m):
+    return {"do": "mem_review", "op": "export"}
+
+
+@rule(r"^(?:turn |switch )?(on|off) auto[- ]?approve(?: for)?(?: memory| memories)?$")
+def _mem_auto(m):
+    return {"do": "mem_review", "op": "auto", "on": m.group(1).lower() == "on"}
+
+
+def memory_review_action(a: dict):
+    """Run a memory-review command; returns the usual {"say", "card"} reply."""
+    op, ref = a["op"], a.get("ref")
+    notes = lambda title, items: {"type": "notes", "title": title, "items": items}  # noqa: E731
+    if op == "show":
+        items = memory_review.pending()
+        lines = [f"{n}. {i['text']} ({i['at'][:16]}, task {i.get('task') or '-'})" for n, i in enumerate(items, 1)]
+        return {"say": f"{len(items)} waiting for your approval" if items else "Nothing is waiting for approval",
+                "card": notes("Pending memories", lines[::-1][:8])} if items else "Nothing is waiting for approval"
+    if op == "approve" and ref == "all":
+        saved = memory_review.approve_all()
+        return f"Remembered {len(saved)} thing{'s' if len(saved) != 1 else ''}" if saved else "Nothing is waiting"
+    if op == "reject" and ref == "all":
+        n = 0
+        while memory_review.reject():
+            n += 1
+        return f"Dropped {n}" if n else "Nothing is waiting"
+    if op in ("approve", "edit"):
+        saved = memory_review.approve(ref, a.get("text", ""))
+        return {"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
+                                                           "text": saved}} if saved else "Nothing is waiting"
+    if op == "reject":
+        gone = memory_review.reject(ref)
+        return f"Dropped: {gone}" if gone else "Nothing is waiting"
+    if op == "wipe":
+        n = memory_review.request_wipe()
+        return (f"This deletes {n} pending memories. Say \"confirm wipe\" within a minute" if n else "Nothing is waiting")
+    if op == "wipe_confirm":
+        n = memory_review.confirm_wipe()
+        return "Say \"wipe memories\" first" if n < 0 else f"Wiped {n} pending memories"
+    if op == "export":
+        return f"Saved your memories to {memory_review.export()}"
+    if op == "auto":
+        memory_review.set_auto_approve(a["on"])
+        return "New lessons are remembered without asking" if a["on"] else "New lessons wait for your approval"
+    return "Not sure what to do with memories"
+
+
 @rule(r"^what (?:do you know|have you learned|have you learnt|do you remember) about me\??$|^what have you (?:learned|learnt|remembered)\??$|^(?:show )?(?:your|my) memory$")
 def _memory(m):
     return {"do": "memory"}
@@ -1659,7 +1739,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
-          "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
+          "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory", "mem_review": "Memory review",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email"}
 
@@ -1776,6 +1856,8 @@ def run(a: dict, emit) -> str:
         gone = memory.forget(a["text"])
         r = {"say": f"Forgot {len(gone)} thing{'s' if len(gone) != 1 else ''}" if gone else "I didn't know that anyway",
              "card": {"type": "notes", "title": "Forgotten", "items": gone}} if gone else "I didn't know that anyway"
+    elif do == "mem_review":
+        r = memory_review_action(a)
     elif do == "memory":
         items = memory.summary()
         r = {"say": f"I know {len(items)} things about you" if items else "Nothing yet. Say \"remember that ...\"",

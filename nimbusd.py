@@ -36,6 +36,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import uuid
 
 from PIL import Image
 
@@ -2506,6 +2507,7 @@ class Task:
         self.video_seen = False         # the video tools' guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
+        self.task_id = uuid.uuid4().hex[:8]  # provenance for memories learned during this task
 
     # ---- control from the bar
     def stop(self, why: str) -> None:
@@ -2826,8 +2828,9 @@ class Task:
                 self.said = q.question
                 return "asked: " + q.question
         if do == "remember":
-            saved = memory.remember(str(a.get("fact", "")), "learned")
-            return "remembered: " + saved
+            saved = memory.remember(str(a.get("fact", "")), "learned", self.task_id)
+            self.ask_memory(saved)
+            return "remembered (pending approval): " + saved if saved else "nothing to remember"
         if do == "debug_report":
             path = debug_report(self.d)
             emit("debug", {"path": path})
@@ -3494,6 +3497,13 @@ class Task:
         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
         return True
 
+    def ask_memory(self, saved: str) -> None:
+        """Show the "Remember: ...?" card for a lesson that is waiting for approval."""
+        import memory_review
+        item = next((i for i in memory_review.pending() if i["text"] == saved), None)
+        if item:
+            emit("card", memory_review.card(item))
+
     def answer(self, model: str, t0: float) -> bool:
         """A general question (facts, maths in words, translation, writing): answered with text only, no screenshot.
         Returns False when the model says it needs to see the screen or act, and the normal route takes over."""
@@ -3516,7 +3526,7 @@ class Task:
         finally:
             brain.close()
         if r.get("remember"):
-            memory.remember(str(r["remember"]), "learned")
+            self.ask_memory(memory.remember(str(r["remember"]), "learned", self.task_id))
         if r.get("needs_screen") or not r.get("answer"):
             return False
         self.said = r["answer"]
