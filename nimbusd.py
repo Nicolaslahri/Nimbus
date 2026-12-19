@@ -284,6 +284,10 @@ class Bridge:
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
 
 
+def norm_url(u: str) -> str:
+    return re.sub(r"^https?://(?:www\.)?", "", str(u).strip().lower()).split("#")[0].rstrip("/")
+
+
 def browser_window(windows: list[dict]) -> dict | None:
     """The browser window the extension lives in: the most recently used Chromium window."""
     ws = [w for w in windows if BROWSERS.search(w["app"])]
@@ -2881,7 +2885,7 @@ class Task:
         if do == "open":
             target = str(a.get("target", ""))
             cmd = open_command(target)
-            if cmd.startswith("xdg-open 'http") and br.up and br.has_window:
+            if cmd.startswith("xdg-open 'http") and ((br.up and br.has_window) or not NEW_TAB_ASKED.search(self.text)):
                 url = re.search(r"'(.+)'", cmd).group(1)
                 return self.act({"do": "web_go", "url": url, "new_tab": True}, windows)
             if cmd.startswith("gtk-launch"):
@@ -2951,17 +2955,9 @@ class Task:
         # ---- browser, by element
         if not do.startswith("web_") and do != "video":
             raise ValueError(f"unknown action {do!r}")
-        if do == "web_go" and a.get("new_tab") and br.up and br.has_window and not NEW_TAB_ASKED.search(self.text):
+        if do == "web_go" and not (a.get("new_tab") and NEW_TAB_ASKED.search(self.text)):
             # Same tab unless the user asked for a new one: the page they are looking at is the one to change.
-            near = self.browser_window_here()
-            if near != "":  # a browser on this workspace (None: can't tell, e.g. Windows): use its active tab
-                if near:
-                    dispatch(f'hl.dsp.focus({{window="address:{near}"}})')
-                    time.sleep(0.3)  # the extension hears the focus, so its active tab is this window's
-                br.call("navigate", url=a["url"], newTab=False, timeout=15)
-                if not near:
-                    self.raise_browser(windows)
-                return "ok"
+            return self.go_same_tab(a, windows)
         here = self.browser_window_here() if do == "web_go" and a.get("new_tab") and br.up else None
         if here:  # the browser window on this workspace gets the tab, not whichever Chrome window was used last
             dispatch(f'hl.dsp.focus({{window="address:{here}"}})')
@@ -3144,6 +3140,41 @@ class Task:
             out.append(f"{name} ({w}x{h}): " + ("; ".join(on) if on else "no windows") +
                        ". Not in the screenshot; focus a window there to see and use it.")
         return out
+
+    def go_same_tab(self, a: dict, windows: list[dict]) -> str:
+        """Load a URL in the tab the user already has: never a new tab, a new window or another workspace.
+        Order: the browser here; a browser elsewhere (navigated where it is, not focused); no bridge but a focused
+        browser (its address bar); only with no browser window at all, let the system open one."""
+        br, url = self.d.bridge, str(a["url"])
+        bw = browser_window(windows)
+        if br.up and br.has_window:
+            try:
+                st = br.call("state", timeout=2, max=1) or {}  # (page.typed: unsaved text)
+            except Exception:  # noqa: BLE001
+                st = {}
+            if st.get("url") and norm_url(st["url"]) == norm_url(url):
+                return "already there"
+            near = self.browser_window_here()
+            if near:  # a browser on this workspace: its active tab is the one the user sees
+                dispatch(f'hl.dsp.focus({{window="address:{near}"}})')
+                time.sleep(0.3)  # the extension hears the focus
+            if (st.get("page") or {}).get("typed"):  # text typed into this page: leaving would lose it, so a new tab
+                br.call("navigate", url=url, newTab=True, timeout=15)
+                return "ok (new tab: the page you are on has text typed into it)"
+            br.call("navigate", url=url, newTab=False, timeout=15)
+            if near is None:
+                self.raise_browser(windows)
+            elif near == "" and bw:
+                return f"ok (in the browser on workspace {bw.get('workspace')}, not switched)"
+            return "ok"
+        if bw and bw["focused"]:  # no bridge, but the browser is what the user is in: use its address bar
+            self.hands.keys("ctrl+l")
+            self.hands.type(url)
+            self.hands.keys("enter")
+            return "ok"
+        hypr_exec(open_command(url))  # no browser window to reuse
+        time.sleep(0.8)
+        return "ok"
 
     def raise_browser(self, windows: list[dict]) -> None:
         w = browser_window(windows or self.windows())
@@ -3400,9 +3431,14 @@ class Task:
 
     def run_actions(self, actions: list[dict], windows: list[dict]) -> list[str]:
         results = []
+        last_nav = ""
         for a in actions:
             if self.stopped:
                 break
+            nav = norm_url(a.get("url") or a.get("target") or "") if a.get("do") in ("web_go", "open") else ""
+            if nav and nav == last_nav:  # "open it" after "go to it": one navigation, not two
+                continue
+            last_nav = nav
             self.n += 1
             sid = f"s{self.n}"
             pts = self.point(a)
