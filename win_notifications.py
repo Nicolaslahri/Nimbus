@@ -61,7 +61,12 @@ _PS = ("[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notificat
 
 def _show_powershell(xml: str, wait: bool) -> int:
     enc = base64.b64encode(("$ErrorActionPreference='Stop';" + _PS).encode("utf-16-le")).decode()
-    cmd = [shutil.which("powershell") or "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    try:
+        from winsys import ps_exe  # looked up once, not on every toast
+        exe = ps_exe()
+    except Exception:  # noqa: BLE001
+        exe = shutil.which("powershell") or "powershell"
+    cmd = [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
            "-EncodedCommand", enc]
     env = {**os.environ, "NIMBUS_XML": xml}
     flags = NO_WINDOW if sys.platform == "win32" else 0
