@@ -65,7 +65,7 @@ async function handle(req) {
         .map(t => ({ id: t.id, title: (t.title || "").slice(0, 60), url: (t.url || "").slice(0, 120), active: t.active }));
       let page = null;
       try { page = await inPage(tab.id, pageState, [req.max || 120]); } catch (e) { page = { error: String(e.message || e) }; }
-      return { url: tab.url, title: tab.title, tabs, page };
+      return { url: tab.url, title: tab.title, windowId: tab.windowId, tabs, page };
     }
     case "navigate": {
       const url = /^[a-z]+:/.test(req.url) ? req.url : "https://" + req.url;

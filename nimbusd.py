@@ -288,6 +288,27 @@ def norm_url(u: str) -> str:
     return re.sub(r"^https?://(?:www\.)?", "", str(u).strip().lower()).split("#")[0].rstrip("/")
 
 
+def active_workspace() -> str:
+    """Name of the active workspace of the focused monitor (read-only)."""
+    mon = next(m for m in hypr("monitors") if m.get("focused"))
+    return mon["activeWorkspace"]["name"]
+
+
+def visible_browser_window(windows: list[dict]) -> dict | None:
+    """The browser window the user can see: the focused one, else a browser on the focused monitor's active
+    workspace (most recently used first), else none. A browser on another workspace is not on screen."""
+    ws = [w for w in windows if BROWSERS.search(w["app"])]
+    foc = [w for w in ws if w.get("focused")]
+    if foc:
+        return foc[0]
+    try:
+        here = active_workspace()
+    except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError, RuntimeError):
+        return browser_window(windows)  # cannot tell which workspace is shown (Windows, no Hyprland): the last-used one
+    on = [w for w in ws if w.get("workspace") == here]
+    return min(on, key=lambda w: w["recent"]) if on else None
+
+
 def browser_window(windows: list[dict]) -> dict | None:
     """The browser window the extension lives in: the most recently used Chromium window."""
     ws = [w for w in windows if BROWSERS.search(w["app"])]
@@ -3410,23 +3431,31 @@ class Task:
     @staticmethod
     def browser_window_here() -> str | None:
         """The address of a browser window on the active Hyprland workspace ("" if none; None where that cannot be
-        told). A special workspace shown on top (a scratchpad like Spotify's) is put away first: pages belong on the
-        workspace under it."""
+        told). Read-only: it never toggles a special workspace (a scratchpad like Spotify's), so a lookup leaves the
+        screen as it is. Windows of a special workspace are not on the workspace under it."""
         if WIN or not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
             return None
         try:
-            mon = next(m for m in json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True,
-                                                            text=True, timeout=2).stdout) if m.get("focused"))
+            ws = active_workspace()
+        except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError):
+            return None
+        here = [w for w in desktop.list_windows()
+                if w.get("workspace") == ws and not str(w.get("workspace", "")).startswith("special:")
+                and re.search(r"chrom|brave|vivaldi|edge", w.get("class", ""), re.I)]
+        return min(here, key=lambda w: w.get("recent", 99))["address"] if here else ""
+
+    @staticmethod
+    def reveal_special() -> None:
+        """Put away a special workspace shown on top of the focused monitor, for an action that needs the workspace
+        under it. Separate from the lookups, which must not change what the user sees."""
+        try:
+            mon = next(m for m in hypr("monitors") if m.get("focused"))
             sp = (mon.get("specialWorkspace") or {}).get("name", "")
             if sp.startswith("special:"):
                 dispatch(f'hl.dsp.workspace.toggle_special("{sp[8:]}")')
                 time.sleep(0.15)
-            ws = mon["activeWorkspace"]["name"]
-        except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError):
-            return None
-        here = [w for w in desktop.list_windows()
-                if w.get("workspace") == ws and re.search(r"chrom|brave|vivaldi|edge", w.get("class", ""), re.I)]
-        return min(here, key=lambda w: w.get("recent", 99))["address"] if here else ""
+        except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError, RuntimeError):
+            pass
 
     def type_in(self, app: str, text: str, send=True) -> str:
         """Type into an app's message box: bring its window up, click the box (chat apps keep it at the bottom
@@ -3544,22 +3573,36 @@ class Task:
         self.page, self.win = None, None
         if not self.d.bridge.up:
             return None
-        win = browser_window(windows)
+        foc = next((w for w in windows if w.get("focused")), None)
+        win = visible_browser_window(windows)
+        focus_note: dict = {}
+        if not win or not foc or foc["id"] != win["id"]:
+            # The user is not in a browser: say where they are, so the model uses keyboard_focus and does not act on
+            # a page they cannot see.
+            focus_note = {"focus": f"focused window: {foc['app'] if foc else 'none'}"}
+            try:
+                c = hypr("cursorpos")
+                focus_note["pointer position"] = f"{c['x']},{c['y']}"
+            except Exception:  # noqa: BLE001
+                pass
         if not win:
-            return None
+            return focus_note or None
         try:
             st = self.d.bridge.call("state", timeout=4, max=150)
         except Exception as e:  # noqa: BLE001
-            return {"browser": f"unreadable ({e})"}
+            return {**focus_note, "browser": f"unreadable ({e})"}
         page = st.get("page") or {}
         self.page, self.win = page, win
         els = [f"{e['n']} {e['role']} “{e['name']}”" + (f" value=“{e['value']}”" if e.get("value") else "") +
                (" (focused)" if e.get("focused") else "") for e in page.get("elements", [])]
-        return {"browser_window": win["id"], "url": st.get("url"), "title": st.get("title"),
+        note = {**focus_note, "browser_window": win["id"], "url": st.get("url"), "title": st.get("title"),
                 "tabs": [f"{t['id']}{' (active)' if t['active'] else ''} {t['title']}" for t in st.get("tabs", [])][:15],
                 "page_error": page.get("error"),
                 "scroll": f"{page.get('scrollY', 0)}/{page.get('height', 0)}",
                 "elements": els}
+        if focus_note:
+            note["browser_state"] = "browser (not focused, on this workspace)"
+        return note
 
     def go(self, model: str) -> None:
         t0 = time.time()
