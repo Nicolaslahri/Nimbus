@@ -2669,7 +2669,7 @@ class Task:
     def act(self, a: dict, windows: list[dict]) -> str:
         do = a.get("do")
         h, br = self.hands, self.d.bridge
-        g = lh.gate(self.lctx, a)  # learned steps: risky ones always ask, never_replay ones never run
+        g = lh.gate(self.lctx, self.seen_action(a))  # learned steps: risky ones always ask, never_replay ones never run
         if g == "block":
             raise PermissionError("a learned step like that is too risky to replay on its own")
         if g == "confirm":
@@ -3403,6 +3403,14 @@ class Task:
                 still = 0
             prev = cur
 
+    def seen_action(self, a: dict) -> dict:
+        """The action plus the page element it hit (role, name), so learning can tell a password field from its role."""
+        if a.get("do") in ("web_click", "web_type") and a.get("n") is not None:
+            e = self.element(a.get("n"))
+            if e:
+                return {**a, "role": e.get("role", ""), "name": e.get("name", "")}
+        return a
+
     def run_actions(self, actions: list[dict], windows: list[dict]) -> list[str]:
         results = []
         for a in actions:
@@ -3418,17 +3426,17 @@ class Task:
             try:
                 t_act = time.time()
                 r = self.act(a, windows)
-                lh.observe(self.lctx, a, r, True, (time.time() - t_act) * 1000)
+                lh.observe(self.lctx, self.seen_action(a), r, True, (time.time() - t_act) * 1000)
                 emit("result", {"id": sid, "ok": True})
                 results.append(f"{self.label(a)}: {r}")
             except PermissionError as e:
-                lh.observe(self.lctx, a, str(e), False)
+                lh.observe(self.lctx, self.seen_action(a), str(e), False)
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: the user said no")
                 break
             except Exception as e:  # noqa: BLE001
                 log_error(f"action {a.get('do')}")
-                lh.observe(self.lctx, a, str(e), False)
+                lh.observe(self.lctx, self.seen_action(a), str(e), False)
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: FAILED {e}")
                 break
@@ -3468,11 +3476,21 @@ class Task:
             emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return
         lm = lh.instant(self.lctx, self.confirm)  # learned skills: instant, no model, risky ones ask first
+        if not lm:
+            if lh.rewritten(self.lctx):  # a taught "when I say X, treat it as Y"
+                self.text = lh.rewritten(self.lctx)
+            self.text = lh.expand(self.lctx, self.text)  # taught meanings: "my work folder" -> its path
         fp = (lm[0], lm[1]) if lm else fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "")
         if not fp and self.d.overlay_until and not re.search(r"\b(?:it|that|there|this|here|them|those)\b", self.text, re.I):
             emit("draw", {"clear": True})  # a new request that does not point at the highlight: it is done with
             self.d.overlay_until, self.d.overlay = 0.0, []
+        if fp and not fp[1]:  # a taught reply with nothing to do: just say it
+            emit("say", fp[0])
+            self.said = fp[0]
+            lh.replay_done(self.lctx, lm[2] if lm else None, [], self.stopped)
+            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            return
         if fp:
             say, actions = fp
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
@@ -4136,6 +4154,30 @@ class Daemon:
         finally:
             brain.close()
 
+    def dry_run_actions(self, text: str) -> list | None:
+        """What the instant commands would do for this phrase, without doing it (a taught rule binds to it)."""
+        try:
+            got = fast_path(text, self.bridge, False, "")
+        except Exception:  # noqa: BLE001
+            return None
+        return got[1] if got else None
+
+    def background_brain(self, prompt: str, *, system: str = "", max_tokens: int = 800) -> str:
+        """A one-shot model call for learning's idle work (naming a skill, repairing it, reflecting). Never blocks a task."""
+        if not re.search(r"claude|haiku|sonnet|opus", str(self.model), re.I):
+            raise RuntimeError("background learning needs a Claude model")
+        cmd = [*claude_command(), "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config",
+               "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands", "--setting-sources", "",
+               "--no-session-persistence"]
+        if system:
+            cmd += ["--system-prompt", system]
+        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=90,
+                           cwd=tempfile.gettempdir(), env={**os.environ, "MAX_THINKING_TOKENS": "0"},
+                           **({"creationflags": 0x08000000} if WIN else {}))
+        if r.returncode:
+            raise RuntimeError((r.stderr or "model call failed")[-200:])
+        return r.stdout.strip()
+
     def start(self, o: dict) -> None:
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
@@ -4323,7 +4365,7 @@ class Daemon:
                     emit("models", {"models": now, "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
         threading.Thread(target=models_watch, daemon=True).start()
-        lh.start(os.path.dirname(CONFIG), emit)
+        lh.start(os.path.dirname(CONFIG), emit, brain=self.background_brain, resolve=self.dry_run_actions)
         threading.Thread(target=lh.idle_loop, args=(lambda: bool(self.task and getattr(self.task, "_running", False)),),
                          daemon=True).start()
         for line in sys.stdin:

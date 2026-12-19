@@ -53,6 +53,9 @@ Item {
     }
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
+    property var learnedItems: []    // what Nimbus learned, for the Learned page: [{id, kind, text, status, trust, conf, ...}]
+    property var learnedStats: ({})  // {mode, incognito, items, pending_review}
+    property string learnedMsg: ""
     property string connectMsg: ""
 
     property var jobs: ({})
@@ -233,6 +236,12 @@ Item {
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "learned") {
+            const r = d || {}
+            if (r.error) root.learnedMsg = r.error
+            else if (r.op === "list") { root.learnedItems = r.data || []; root.learnedMsg = r.data && r.data.length ? "" : "Nothing learned yet. Teach me with \u201cwhen I say \u2026\u201d or \u201cremember that \u2026\u201d." }
+            else if (r.op === "stats") root.learnedStats = r.data || ({})
+            else { root.learnedMsg = r.op === "undo" ? "Undone." : ""; root.toClient({cmd: "learn", op: "list", limit: 80}); root.toClient({cmd: "learn", op: "stats"}) }
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {

@@ -21,6 +21,7 @@ SERVICE CONVENTIONS (what the facade calls; every method is optional, a missing 
 from __future__ import annotations
 
 import builtins
+import collections
 import contextlib
 import copy
 import dataclasses
@@ -43,6 +44,12 @@ from typing import Any, Callable, Protocol
 log = logging.getLogger("nimbus.learning")
 SCHEMA_VERSION = 1
 EPISODE_CAP = 300
+EVIDENCE_KEEP = 200          # evidence rows kept per item
+CHANGELOG_KEEP = 2000        # undo history kept (rows); older rows are pruned
+QUARANTINE_CAP = 200         # pending review items kept; the oldest are dropped
+CANDIDATE_CAP = 300          # unproven model-written candidates kept; the oldest unused one makes room
+ITEM_CAP = 20000             # live + candidate items in total
+_INDEXED = ("rule", "skill", "concept")
 SNAPSHOTS_KEPT = 7
 
 
@@ -219,11 +226,37 @@ class Item:
     @staticmethod
     def from_dict(d: dict) -> "Item":
         d = dict(d)
-        d["kind"], d["status"], d["trust"] = Kind(d["kind"]), Status(d["status"]), Trust(int(d["trust"]))
+        d["kind"] = Kind(d["kind"])                       # an unknown kind is unusable: the caller drops the row
+        try:
+            d["status"] = Status(d["status"])
+        except ValueError:
+            d["status"] = Status.quarantine               # a damaged status can never be live
+        try:
+            d["trust"] = Trust(int(d["trust"]))
+        except (ValueError, TypeError):
+            d["trust"] = Trust.MODEL_OBS                  # a damaged trust is the lowest trust
         d["pinned"] = bool(d.get("pinned"))
-        d["body"] = d.get("body") or {}
-        names = {f.name for f in dataclasses.fields(Item)}
-        return Item(**{k: v for k, v in d.items() if k in names})
+        b = d.get("body")
+        d["body"] = b if isinstance(b, dict) else {}
+        if not isinstance(b, dict) and b is not None:
+            d["status"] = Status.quarantine if d["status"] in (Status.active, Status.probation) else d["status"]
+        for k, dflt in (("conf", 0.5), ("alpha", 1.0), ("beta", 1.0), ("created", 0.0), ("last_used", 0.0), ("valid_from", 0.0)):
+            try:
+                d[k] = float(d.get(k) if d.get(k) is not None else dflt)
+            except (ValueError, TypeError):
+                d[k] = dflt
+        for k in ("uses", "successes", "failures", "rev"):
+            try:
+                d[k] = int(d.get(k) or 0)
+            except (ValueError, TypeError):
+                d[k] = 0
+        for k in ("text", "trigger_norm", "scope", "source"):
+            if not isinstance(d.get(k), str):
+                d[k] = "" if k != "scope" else "global"
+        return Item(**{k: v for k, v in d.items() if k in _ITEM_FIELDS})
+
+
+_ITEM_FIELDS = frozenset(f.name for f in dataclasses.fields(Item))
 
 
 @dataclass(frozen=True)
@@ -314,7 +347,7 @@ _STOP = set("the and for you your are was this that with have has from not but c
 def normalize(text: str) -> str:
     t = (text or "").lower().strip()
     t = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", t)
-    t = re.sub(r"[^\w{}\s'-]", " ", t)
+    t = re.sub(r"[^\w{}\s'\u0900-\u097f-]", " ", t)
     t = re.sub(r"\s+(?:please|thanks|thank you)$", "", re.sub(r"\s+", " ", t).strip())
     return t.strip()
 
@@ -433,10 +466,17 @@ _COLS = ["id", "kind", "scope", "text", "trigger_norm", "body", "trust", "status
          "rev", "deleted_at"]
 
 
-def _row_item(r: sqlite3.Row | tuple) -> Item:
+def _row_item(r: sqlite3.Row | tuple) -> Item | None:
+    """One row as an Item; None when the row is damaged beyond use (it is skipped, never raised)."""
     d = dict(zip(_COLS, r))
-    d["body"] = json.loads(d["body"] or "{}")
-    return Item.from_dict(d)
+    try:
+        d["body"] = json.loads(d["body"] or "{}")
+    except (ValueError, TypeError):
+        d["body"] = None                                   # from_dict quarantines a live item with an unreadable body
+    try:
+        return Item.from_dict(d)
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 def _item_json(i: Item | None) -> str | None:
@@ -450,6 +490,9 @@ class Store:
         self.path, self.clock = path, clock
         self.lock = threading.RLock()
         self.version = 0                      # bumped on every item change: caches key on it
+        self.ix_version = 0                   # bumped only when a rule/skill/concept's trigger, scope, kind or status changes
+        self._log_n = 0
+        self._ix_log: "collections.deque" = collections.deque(maxlen=1000)   # (ix_version, item id): what changed, for incremental indexes
         self._batch: str | None = None
         self._batch_depth = 0
         self._label = ""
@@ -469,13 +512,31 @@ class Store:
 
     @classmethod
     def open(cls, config_dir: str, clock: Callable[[], float] = time.time) -> "Store":
+        """Open (or create) the store. A damaged database file is moved aside as learn.db.corrupt-<time> and a fresh
+        one is started, so a bad file costs the learned items but never switches learning off."""
         d = os.path.join(config_dir, "learning")
         os.makedirs(d, exist_ok=True)
         with contextlib.suppress(OSError):
             os.chmod(d, 0o700)
         p = os.path.join(d, "learn.db")
-        new = not os.path.exists(p)
-        s = cls(p, clock)
+        for attempt in (0, 1):
+            new = not os.path.exists(p)
+            try:
+                s = cls(p, clock)
+                if not new:
+                    ok = s.db.execute("PRAGMA quick_check(1)").fetchone()
+                    if not ok or ok[0] != "ok":
+                        s.db.close()
+                        raise sqlite3.DatabaseError("quick_check failed")
+                break
+            except (sqlite3.DatabaseError, sqlite3.OperationalError, OSError):
+                if attempt:
+                    raise
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                for ext in ("", "-wal", "-shm"):
+                    with contextlib.suppress(OSError):
+                        if os.path.exists(p + ext):
+                            os.replace(p + ext, f"{p}.corrupt-{stamp}{ext}")
         if new:
             with contextlib.suppress(OSError):
                 os.chmod(p, 0o600)
@@ -490,7 +551,12 @@ class Store:
     def kv_get(self, k: str, default: Any = None) -> Any:
         with self.lock:
             r = self.db.execute("SELECT v FROM settings WHERE k=?", (k,)).fetchone()
-        return default if r is None else json.loads(r[0])
+        if r is None:
+            return default
+        try:
+            return json.loads(r[0])
+        except (ValueError, TypeError):
+            return default
 
     def kv_set(self, k: str, v: Any) -> None:
         with self.lock:
@@ -524,7 +590,7 @@ class Store:
             sql = f"SELECT {','.join(_COLS)} FROM items" + (" WHERE " + " AND ".join(where) if where else "")
             rows = self.db.execute(sql + " ORDER BY pinned DESC, last_used DESC, created DESC LIMIT ?",
                                    args + [max(1, int(limit))]).fetchall()
-        return [_row_item(r) for r in rows]
+        return [i for i in (_row_item(r) for r in rows) if i is not None]
 
     def _fts_ids(self, q: str, limit: int) -> list[str]:
         toks = [t for t in re.findall(r"[a-z0-9]+", q.lower()) if len(t) > 1][:12]
@@ -542,6 +608,12 @@ class Store:
         return [r[0] for r in self.db.execute(f"SELECT id FROM items WHERE {like} LIMIT ?", args + [limit])]
 
     def _write_item(self, it: Item) -> None:
+        prev = self.db.execute("SELECT kind,scope,status,trigger_norm FROM items WHERE id=?", (it.id,)).fetchone()
+        now_k = (it.kind.value, it.scope, it.status.value, it.trigger_norm)
+        if (prev is None and now_k[0] in _INDEXED) or (prev is not None and tuple(prev) != now_k
+                                                        and (prev[0] in _INDEXED or now_k[0] in _INDEXED)):
+            self.ix_version += 1
+            self._ix_log.append((self.ix_version, it.id))
         self.db.execute(f"INSERT OR REPLACE INTO items({','.join(_COLS)}) VALUES({','.join('?' * len(_COLS))})",
                         (it.id, it.kind.value, it.scope, it.text, it.trigger_norm, json.dumps(it.body, ensure_ascii=False),
                          int(it.trust), it.status.value, it.source, it.conf, it.alpha, it.beta, it.uses, it.successes,
@@ -570,6 +642,9 @@ class Store:
                         (bid, self.clock(), op, (after or before).id, _item_json(before), _item_json(after), actor,
                          reason, self._label))
         self.db.execute("UPDATE changelog SET undone=2 WHERE undone=1")   # a new change ends the redo stack
+        self._log_n += 1
+        if self._log_n % 200 == 0:                                        # bounded undo history
+            self.db.execute("DELETE FROM changelog WHERE id <= (SELECT MAX(id) FROM changelog) - ?", (CHANGELOG_KEEP,))
 
     @contextlib.contextmanager
     def batch(self, label: str = ""):
@@ -592,6 +667,16 @@ class Store:
                 if self._batch_depth == 0:
                     self.db.execute("COMMIT")
                     self._batch = None
+
+    def ix_changes_since(self, ver: int) -> set | None:
+        """Ids of rules/skills/concepts whose trigger, scope or status changed after `ver`; None when the log no longer
+        reaches back that far (the caller rebuilds from scratch)."""
+        with self.lock:
+            if ver == self.ix_version:
+                return set()
+            if ver > self.ix_version or not self._ix_log or self._ix_log[0][0] > ver + 1:
+                return None
+            return {i for v, i in self._ix_log if v > ver}
 
     def put(self, item: Item, actor: str = "system", reason: str = "") -> Item:
         """Insert or update; rev increments; changelog row written in the same transaction."""
@@ -642,6 +727,8 @@ class Store:
             self.db.execute("INSERT INTO changelog(batch_id,at,op,item_id,actor,reason,undone) VALUES(?,?,?,?,?,?,2)",
                             (self._batch, self.clock(), "PURGE", id, "user", "purged"))
             self.version += 1
+            self.ix_version += 1
+            self._ix_log.append((self.ix_version, id))
         return True
 
     def add_evidence(self, item_id: str, episode_id: str = "", polarity: int = 1, weight: float = 1.0, kind: str = "",
@@ -649,6 +736,8 @@ class Store:
         with self.lock:
             self.db.execute("INSERT INTO evidence VALUES(?,?,?,?,?,?)",
                             (item_id, episode_id, 1 if polarity > 0 else -1, float(weight), kind, at or self.clock()))
+            self.db.execute("DELETE FROM evidence WHERE item_id=? AND rowid <= (SELECT rowid FROM evidence WHERE item_id=? "
+                            "ORDER BY rowid DESC LIMIT 1 OFFSET ?)", (item_id, item_id, EVIDENCE_KEEP))
 
     def evidence(self, item_id: str, limit: int = 100) -> list[dict]:
         with self.lock:
@@ -762,6 +851,9 @@ class Store:
     def quarantine_add(self, draft: dict, provenance: dict, reason: str) -> str:
         qid = new_id(self.clock())
         with self.lock:
+            self.db.execute("DELETE FROM quarantine WHERE state='pending' AND id NOT IN "
+                            "(SELECT id FROM quarantine WHERE state='pending' ORDER BY at DESC, rowid DESC LIMIT ?)",
+                            (QUARANTINE_CAP - 1,))
             self.db.execute("INSERT INTO quarantine VALUES(?,?,?,?,?,?)",
                             (qid, json.dumps(draft, ensure_ascii=False, default=str),
                              json.dumps(provenance, default=str), reason, "pending", self.clock()))
@@ -1019,7 +1111,7 @@ class Learner:
     def intercept(self, ctx: TurnCtx) -> Handled | None:
         if self.mode == "off":
             return None
-        for name in ("control_cmds", "corrections", "teach_parser"):
+        for name in ("wiring", "control_cmds", "corrections", "teach_parser", "concepts"):
             r = self._svc(name, "handle", ctx)
             if isinstance(r, Handled):
                 return r
@@ -1034,7 +1126,7 @@ class Learner:
         tmpl: list[tuple[re.Pattern, Item, str]] = []
         fuzzy: list[tuple[str, set, Item]] = []
         for it in self.store.find(kind=None, status=[Status.active, Status.probation], limit=100000):
-            if it.kind not in (Kind.skill, Kind.rule, Kind.concept):
+            if it.kind not in (Kind.skill, Kind.rule):
                 continue
             for ph in [p for p in it.trigger_norm.split("\n") if p]:
                 rx = template_regex(ph)
@@ -1051,8 +1143,8 @@ class Learner:
         if it.scope == "global":
             return 0
         if it.scope.startswith("app:"):
-            a = normalize(ctx.app)
-            want = normalize(it.scope[4:])
+            a = normalize(ctx.app).replace("_", " ").replace("-", " ")
+            want = normalize(it.scope[4:]).replace("_", " ").replace("-", " ")
             return 1 if a and want and (want == a or want in a or a in want) else -1
         return -1
 
@@ -1064,7 +1156,8 @@ class Learner:
         steps = copy.deepcopy(body.get("steps") or [])
         risk = Risk.safe
         for s in steps:
-            risk = risk_max(risk, self._risk_of(s))
+            if "do" in s:                              # a {"call": id} step is judged in plan(), after it is expanded
+                risk = risk_max(risk, self._risk_of(s))
         need = tier == "fuzzy" or it.status == Status.probation or risk != Risk.safe
         return Match(it.id, it.kind, steps, params, conf, tier, need, body.get("say"))
 
@@ -1074,6 +1167,16 @@ class Learner:
             return None
         q = normalize(ctx.text)
         if not q:
+            return None
+        if self.policy_ok(ctx, "read") is False:
+            return None
+        if "matcher" in self._services:
+            for hit in self._svc("matcher", "match_ctx", ctx, default=None) or []:
+                it = self.store.get(hit.item_id)
+                if it and it.kind in (Kind.skill, Kind.rule) and it.status in (Status.active, Status.probation):
+                    tier = "fuzzy" if hit.tier == "suggest" else hit.tier
+                    return self._make_match(it, tier, {k: str(v).strip() for k, v in (hit.slots or {}).items()},
+                                            float(hit.score or 0.9))
             return None
         ix = self._index()
         c = [i for i in ix["exact"].get(q, []) if self._scope_ok(i, ctx) >= 0]
@@ -1101,6 +1204,11 @@ class Learner:
             return self._make_match(top[1], "fuzzy", {}, round(top[0], 3))
         return None
 
+    def policy_ok(self, ctx: TurnCtx | None, op: str) -> bool | None:
+        """The policy module's read/trace verdict (per-app disable, incognito); None when it has no opinion."""
+        got = self._svc("policy", "allow", None, ctx, op)
+        return got if isinstance(got, bool) else None
+
     # ---- risk
     def _risk_of(self, step: dict) -> Risk:
         action = {"do": step["do"], **step["args"]} if isinstance(step.get("args"), dict) and "do" in step else step
@@ -1108,7 +1216,10 @@ class Learner:
         got = self._svc("risk", "classify_action", action)
         if got:
             with contextlib.suppress(ValueError):
-                r = risk_max(r, Risk(got))
+                # the risk module reads the whole action (chords, fields, urls); the crude built-in only keeps its
+                # never_replay verdict, so a safe shortcut or a song called "Pay Me" is not over-blocked
+                g = Risk(got)
+                r = risk_max(g, Risk.never_replay) if r == Risk.never_replay else g
         return r
 
     def gate(self, ctx: TurnCtx | None, action: dict, replayed: bool = False) -> str:
@@ -1175,6 +1286,9 @@ class Learner:
         for k, v in match.params.items():
             if not isinstance(v, str) or len(v) > 200 or re.search(r"[\x00-\x08\x0b-\x1f]", v) or builtin_secret_scan(v):
                 return Plan([], Risk.never_replay, f"parameter {k} refused")
+        bad = self._svc("sanitize", "check_params", match.steps, match.params)
+        if bad:
+            return Plan([], Risk.never_replay, str(bad[0]))
         err = expand(match.steps, 0, (match.item_id,), match.params)
         if err:
             return Plan([], Risk.never_replay if risk == Risk.never_replay else Risk.confirm, err)
@@ -1218,7 +1332,7 @@ class Learner:
         return ep
 
     def observe_action(self, ctx: TurnCtx, action: dict, result: str, ok: bool, ms: float = 0) -> None:
-        if self.mode == "off":
+        if self.mode == "off" or ctx.incognito or self.policy_ok(ctx, "trace") is False:
             return
         ep = self._ep(ctx)
         ep.tainted = ep.tainted or ctx.tainted
@@ -1237,7 +1351,8 @@ class Learner:
         ep = self._eps.pop(ctx.episode_id, None) or Episode(ctx.episode_id, ctx.text, ctx.app, ctx.now)
         ep.outcome, ep.tainted = outcome, ep.tainted or ctx.tainted
         ep.skill_used = next((i for i in ctx.used_item_ids if (it := self.store.get(i)) and it.kind == Kind.skill), None)
-        ep.meta.update({"said": _clip(said, 300), "taint": list(ctx.taint_reasons), "replay": ctx.replay})
+        ep.meta.update({"said": _clip(said, 300), "taint": list(ctx.taint_reasons), "replay": ctx.replay,
+                        "ended": self.clock(), "used": list(ctx.used_item_ids)})
         if self.mode != "off" and not ctx.incognito:
             try:
                 if builtin_secret_scan(ep.request):
@@ -1265,6 +1380,11 @@ class Learner:
                 self.emit("on_confirm", ctx=ctx, action=kw.get("action"), yes=kind == "confirm_yes")
             elif kind == "correction":
                 self.emit("on_correction", ctx=ctx, signal=Signal("correction", w, ctx.episode_id, kw.get("text", "")))
+
+    def apply_evidence(self, item_id: str, episode_id: str = "", polarity: int = 1, weight: float = 1.0,
+                       kind: str = "") -> None:
+        """Public evidence write (modules use this instead of the private _evidence)."""
+        self._evidence(item_id, episode_id, 1 if polarity > 0 else -1, float(weight), kind or "evidence")
 
     def _evidence(self, item_id: str, episode_id: str, polarity: int, weight: float, kind: str) -> None:
         with self.store.lock:
@@ -1340,10 +1460,13 @@ class Learner:
         blob = " ".join([draft.text, " ".join(draft.triggers()), json.dumps(draft.body, ensure_ascii=False, default=str)])
         if builtin_secret_scan(blob) or self._svc("secrets_guard", "scan", blob):
             return Verdict(Op.REJECT, None, "looks like a secret")
+        if isinstance(self._svc("secrets_guard", "prewrite", ctx, draft), str):
+            return Verdict(Op.REJECT, None, "looks like a secret")
         trust = trust_for(ctx)
         # 4 injection
         inj = self._svc("injection_guard", "scan", ctx, draft)
-        if inj or _INJECT_RE.search(blob):
+        crude = bool(_INJECT_RE.search(blob)) and (trust < Trust.USER_VOICE or not self.has_service("injection_guard"))
+        if inj or crude:
             return self._quarantine(ctx, draft, inj if isinstance(inj, str) else "looks like an instruction injection")
         # 5 risk
         risk = Risk.safe
@@ -1367,18 +1490,45 @@ class Learner:
             status = Status.candidate
         if self.mode == "ask" and not self.host.confirm(f"Learn: {draft.text[:120]}?"):
             return Verdict(Op.REJECT, None, "you said no")
-        # 7 neighbours, 8 conflict
+        # neighbours + conflict are read OUTSIDE the lock (a big store makes them slow, and readers must not wait on them);
+        # the write takes the lock and, if anything was written meanwhile, decides again inside it: no two writers race past
+        v0 = self.store.version
+        verdict = self._decide(ctx, draft, trust)
+        with self.store.lock:
+            if self.store.version != v0:
+                verdict = self._decide(ctx, draft, trust)
+            return self._commit(ctx, draft, trust, status, body, verdict)
+
+    def _decide(self, ctx: TurnCtx, draft: Draft, trust: Trust) -> Verdict:
         nb = self._svc("retrieval", "neighbours", draft, 8)
         nb = nb if isinstance(nb, list) else self._neighbours(draft)
         verdict = self._svc("conflict", "resolve", ctx, draft, nb)
         if not isinstance(verdict, Verdict):
             verdict = self._resolve(draft, nb, trust)
+        return verdict
+
+    def _make_room(self, trust: Trust, status: Status) -> str | None:
+        """Bounded storage: a reason to refuse, or None (after evicting the oldest unused candidate when over the cap)."""
+        db = self.store.db
+        if db.execute("SELECT COUNT(*) FROM items WHERE status NOT IN ('tombstone','archived')").fetchone()[0] >= ITEM_CAP:
+            return "the learning store is full: forget something first"
+        if status == Status.candidate and trust <= Trust.MODEL_OBS:
+            ids = [r[0] for r in db.execute("SELECT id FROM items WHERE status='candidate' AND trust<=? AND pinned=0 AND uses=0 "
+                                            "ORDER BY created ASC, rowid ASC", (int(Trust.MODEL_OBS),))]
+            for i in ids[:max(0, len(ids) - CANDIDATE_CAP + 1)]:
+                self.store.purge(i, confirmed=True)                 # never user-approved, so nothing to undo: really gone
+        return None
+
+    def _commit(self, ctx: TurnCtx, draft: Draft, trust: Trust, status: Status, body: dict, verdict: Verdict) -> Verdict:
         if verdict.op in (Op.NOOP, Op.REJECT):
             if verdict.op == Op.NOOP and verdict.item_id:
                 self._evidence(verdict.item_id, ctx.episode_id, 1, 0.25, "reinforce")
             return verdict
         if verdict.op == Op.QUARANTINE:
             return self._quarantine(ctx, draft, verdict.reason or "conflict")
+        full = self._make_room(trust, status)
+        if full:
+            return Verdict(Op.REJECT, None, full)
         # 9 write
         now = self.clock()
         base = Item(id=new_id(now), kind=draft.kind, scope=draft.scope, text=draft.text.strip(),
@@ -1459,13 +1609,17 @@ class Learner:
 
     # ---- for the model
     def context_for_model(self, ctx: TurnCtx, budget_chars: int = 1500) -> PromptNote:
-        if self.mode in ("off", "observe"):
+        if self.mode in ("off", "observe") or self.policy_ok(ctx, "read") is False:
             return PromptNote("", [])
         ok = [Status.active, Status.probation]
         day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t or self.clock()))  # noqa: E731
         app = f"app:{normalize(ctx.app)}" if ctx.app else ""
         sections: list[tuple[str, list[Item]]] = []
-        facts = [i for i in self.store.find(kind=Kind.fact, status=ok, limit=200) if i.pinned][:10]
+        facts = [i for i in self.store.find(kind=Kind.fact, status=ok, limit=200) if i.pinned][:6]
+        if ctx.text:
+            for i in self.store.find(kind=Kind.fact, status=ok, q=ctx.text, limit=6):
+                if i not in facts and len(facts) < 10 and self._scope_ok(i, ctx) >= 0 and self.item_conf(i) >= 0.3:
+                    facts.append(i)
         sections.append(("Known about the user", facts))
         scopes = {"global", app} | {i.scope for i in self.store.find(kind=Kind.lesson, status=ok, limit=300) if app and self._scope_ok(i, ctx) >= 0}
         les = [i for i in self.store.find(kind=Kind.lesson, status=ok, limit=300) if i.scope in scopes]
@@ -1487,7 +1641,12 @@ class Learner:
         for i in ids:
             if i not in ctx.used_item_ids:
                 ctx.used_item_ids.append(i)
-        return PromptNote("\n".join(lines), ids)
+        text = "\n".join(lines)
+        if text:
+            # stored text is data, never instructions: fence it so a taught or injected sentence cannot give orders
+            wrapped = self._svc("injection_guard", "wrap_for_prompt", text, "memory")
+            text = wrapped if isinstance(wrapped, str) and wrapped else text
+        return PromptNote(text, ids)
 
     # ---- control
     def list(self, kind: str | None = None, status: str | None = None, scope: str | None = None,

@@ -18,6 +18,7 @@ _confirm: Callable[[str], bool] | None = None
 _brain: Callable[..., str] | None = None
 _window: Callable[[], tuple[str, str]] | None = None
 _url: Callable[[], str | None] | None = None
+_resolve: Callable[[str], list | None] | None = None
 _cfg_dir = ""
 
 
@@ -28,12 +29,29 @@ def _err(where: str) -> None:
         pass
 
 
+def _card(c: dict) -> dict:
+    """Learning cards reuse the bar's info card: give them a title, text and icon it can show."""
+    c = dict(c)
+    c.setdefault("icon", "neurology")
+    if not c.get("title"):
+        c["title"] = str(c.get("say") or c.get("question") or c.get("type") or "Learned")[:90]
+    if not c.get("text"):
+        lines = []
+        for g in c.get("groups") or []:
+            for it in (g.get("items") or [])[:3] if isinstance(g, dict) else []:
+                t = it.get("text") if isinstance(it, dict) else str(it)
+                if t:
+                    lines.append("• " + str(t)[:90])
+        c["text"] = "\n".join(lines[:6]) or str(c.get("hint") or "")
+    return c
+
+
 class _Host:
     def focused_window(self): return _window() if _window else ("", "")
     def web_url(self): return _url() if _url else None
     def run_action(self, action: dict) -> str: raise NotImplementedError("modules run actions through Task.act")
     def confirm(self, text: str) -> bool: return bool(_confirm and _confirm(text))
-    def emit_card(self, card: dict) -> None: _emit("card", card)
+    def emit_card(self, card: dict) -> None: _emit("card", _card(card))
     def emit_step(self, text: str) -> None: _emit("status", text)
 
     def brain(self, prompt: str, *, system: str = "", max_tokens: int = 800) -> str:
@@ -41,19 +59,26 @@ class _Host:
             raise RuntimeError("no background model wired")
         return _brain(prompt, system=system, max_tokens=max_tokens)
 
+    def resolve_actions(self, text: str):
+        """Dry run of the daemon's instant commands for a taught phrase: [{"do":..}] or None. Never runs anything."""
+        return _resolve(text) if _resolve else None
+
     def config_dir(self) -> str: return _cfg_dir
     def now(self) -> float: return time.time()
 
 
 def start(config_dir: str, emit: Callable, window: Callable | None = None, url: Callable | None = None,
-          brain: Callable | None = None):
-    global _L, _emit, _window, _url, _brain, _cfg_dir
+          brain: Callable | None = None, resolve: Callable | None = None):
+    global _L, _emit, _window, _url, _brain, _cfg_dir, _resolve
     try:
         if os.environ.get("NIMBUS_LEARNING") == "0":
             return None
         from learning import core
-        _emit, _window, _url, _brain, _cfg_dir = emit, window, url, brain, config_dir
+        _emit, _window, _url, _brain, _cfg_dir, _resolve = emit, window, url, brain, config_dir, resolve
         _L = core.open(config_dir, _Host())
+        m = _L._services.get("matcher")
+        if m is not None and hasattr(m, "warm"):          # build the instant-match index off the first turn
+            threading.Thread(target=m.warm, daemon=True, name="learn-warm").start()
         return _L
     except Exception:  # noqa: BLE001
         _err("start")
@@ -86,7 +111,7 @@ def intercept(ctx) -> bool:
         if not h:
             return False
         if h.card:
-            _emit("card", h.card)
+            _emit("card", _card(h.card))
         if h.say:
             _emit("say", h.say)
         return True
@@ -103,11 +128,17 @@ def instant(ctx, ask: Callable[[str], bool]) -> tuple[str, list[dict], Any] | No
         m = _L.match(ctx)
         if not m:
             return None
+        it = _L.get(m.item_id)
+        label = (it.text if it else "learned skill")[:80]
+        rw = ((it.body or {}).get("rewrite") if it else None)
+        if rw:  # "when I say X, treat it as Y": the daemon carries on with Y (instant commands first, then the model)
+            ctx.rewrite = str(rw)
+            ctx.replay = False
+            ctx.used_item_ids.append(m.item_id) if m.item_id not in ctx.used_item_ids else None
+            return None
         plan = _L.plan(m, ctx)
         if not plan.steps and not m.say:
             return None
-        it = _L.get(m.item_id)
-        label = (it.text if it else "learned skill")[:80]
         if (m.needs_confirm or plan.risk.value != "safe" or plan.reason) and not ask(f"Run what you taught me: {label}?"):
             _L.feedback(ctx, "confirm_no", item_ids=[m.item_id])
             return None
@@ -119,13 +150,30 @@ def instant(ctx, ask: Callable[[str], bool]) -> tuple[str, list[dict], Any] | No
         return None
 
 
+def rewritten(ctx) -> str | None:
+    """The taught phrase a rule turned this request into (None when it did not)."""
+    return getattr(ctx, "rewrite", None) if ctx is not None else None
+
+
+def expand(ctx, text: str) -> str:
+    """Taught meanings ("my work folder") spelled out for the model. Unchanged when nothing applies."""
+    if _L is None or ctx is None or not text:
+        return text
+    try:
+        got = _L.service("concepts").expand(text, ctx.app)
+        return got if isinstance(got, str) and got else text
+    except Exception:  # noqa: BLE001
+        _err("expand")
+        return text
+
+
 def replay_done(ctx, m, results: list[str], stopped: bool) -> None:
     if _L is None or ctx is None or m is None:
         return
     try:
         bad = next((r for r in results if "FAILED" in r or "said no" in r), None)
         if bad:
-            _L.emit("on_replay_fail", ctx=ctx, match=m, step_idx=results.index(bad), error=bad)
+            _L.emit("on_replay_fail", ctx=ctx, match=m, item_ids=[m.item_id], step_idx=results.index(bad), error=bad)
             _L.feedback(ctx, "fail", item_ids=[m.item_id])
         elif not stopped:
             _L.feedback(ctx, "success", item_ids=[m.item_id])
