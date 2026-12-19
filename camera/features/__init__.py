@@ -1,0 +1,90 @@
+"""Camera features: the registry, the spec every feature fills in, and the context a feature runs with.
+
+(The spec calls this camera/features.py; it is the package's __init__ so camera/features/<id>.py can sit beside it.)
+
+A feature is one file, camera/features/<id>.py, that calls register_feature(FeatureSpec(...)) at import. discover()
+imports every such file (files starting with "_" are examples and are skipped); one that fails to import is logged to
+the returned list and never stops the others. A feature gets a FeatureContext and nothing else: it cannot reach the
+device, the indicator or the consent store.
+"""
+import importlib
+import pkgutil
+import re
+from dataclasses import dataclass, field
+from typing import Callable
+
+from ..errors import CameraError
+
+
+@dataclass
+class Result:
+    ok: bool = True
+    text: str = ""          # what to say
+    card: dict | None = None  # a ResultCard payload, if any
+    data: dict = field(default_factory=dict)
+
+
+@dataclass
+class FeatureContext:
+    broker: object                       # CameraBroker: ctx.broker.lease(id, purpose) is the only way to frames
+    vision: object                       # .ask(image, prompt, system=None, *, feature_id) and .ocr(image)
+    say: Callable[[str], None]
+    card: Callable[[dict], None]
+    draw: Callable[[dict], None]
+    status: Callable[[str], None]
+    confirm: Callable[[str], bool]       # ask the user a yes/no question; False when nobody can answer
+    settings: Callable[..., object]      # settings(key, default=None): this feature's own non-consent options
+
+
+@dataclass
+class FeatureSpec:
+    id: str
+    title: str
+    icon: str
+    default_fps: float
+    phrases: list                         # regex strings; a match routes the request to this feature
+    needs_vision: bool
+    cloud_capable: bool
+    run: Callable[[FeatureContext, str], Result]
+    description: str = ""
+    start_loop: Callable | None = None    # optional: called once at daemon boot, only if the user has granted this feature
+    _compiled: list = field(default_factory=list, repr=False)
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[a-z][a-z0-9_-]*", self.id or ""):
+            raise CameraError(f"bad feature id {self.id!r}")
+        self._compiled = [re.compile(p, re.I) for p in self.phrases]
+
+
+registry: dict = {}
+
+
+def register_feature(spec: FeatureSpec) -> FeatureSpec:
+    registry[spec.id] = spec
+    return spec
+
+
+def unregister_feature(feature_id: str) -> None:
+    registry.pop(feature_id, None)
+
+
+def match_phrase(text: str):
+    """(spec, text) for the first registered feature whose phrase matches, else None."""
+    t = (text or "").strip()
+    for spec in registry.values():
+        if any(rx.search(t) for rx in spec._compiled):
+            return spec, t
+    return None
+
+
+def discover() -> list:
+    """Import every camera/features/<id>.py. Returns [(module_name, error_text)] for the ones that failed."""
+    failed = []
+    for m in pkgutil.iter_modules(__path__):
+        if m.name.startswith("_"):
+            continue
+        try:
+            importlib.import_module(f"{__name__}.{m.name}")
+        except Exception as e:  # noqa: BLE001  (one broken feature never breaks the rest)
+            failed.append((m.name, f"{type(e).__name__}: {e}"))
+    return failed

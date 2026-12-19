@@ -36,6 +36,17 @@ ShellRoot {
     property string homeName: Quickshell.screens.length ? Quickshell.screens[0].name : ""
     // Where the orb sits (its centre, in screen points), set by dragging it; -1 = bottom middle. In the top half of
     // the screen the bar hangs from the top and opens downward.
+    // Camera layer (nimbusd "camera" and "camera_settings" events): the indicator state, when it last arrived (the pill hides
+    // itself after 3 s of silence), and the settings page's feature list.
+    property var camera: ({ active: false, level: "off", features: [], purposes: [], fps: 0, killed: false })
+    property real cameraSeen: 0
+    property var cameraSettings: ({ features: [], killed: false, cloud_target: null, error: "" })
+    function cameraTitle(id) {
+        const f = (cameraSettings.features || []).find(x => x.id === id)
+        if (f) return f.title
+        const t = String(id).replace(/[-_]+/g, " ")
+        return t.charAt(0).toUpperCase() + t.slice(1)
+    }
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
     property string connectMsg: ""   // result of "Connect a server" in settings
@@ -392,6 +403,10 @@ ShellRoot {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "camera") {
+            root.camera = d; root.cameraSeen = Date.now()
+        } else if (o.ev === "camera_settings") {
+            root.cameraSettings = d
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {

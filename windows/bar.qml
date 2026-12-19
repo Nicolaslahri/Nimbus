@@ -51,6 +51,17 @@ Item {
         toVoice(on ? "auto on" : "auto off")
         saveSettings()
     }
+    // Camera layer (nimbusd "camera" and "camera_settings" events): the indicator state, when it last arrived (the pill hides
+    // itself after 3 s of silence), and the settings page's feature list.
+    property var camera: ({ active: false, level: "off", features: [], purposes: [], fps: 0, killed: false })
+    property real cameraSeen: 0
+    property var cameraSettings: ({ features: [], killed: false, cloud_target: null, error: "" })
+    function cameraTitle(id) {
+        const f = (cameraSettings.features || []).find(x => x.id === id)
+        if (f) return f.title
+        const t = String(id).replace(/[-_]+/g, " ")
+        return t.charAt(0).toUpperCase() + t.slice(1)
+    }
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
     property string connectMsg: ""
@@ -240,6 +251,10 @@ Item {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "camera") {
+            root.camera = d; root.cameraSeen = Date.now()
+        } else if (o.ev === "camera_settings") {
+            root.cameraSettings = d
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "bridge") {
@@ -429,6 +444,25 @@ Item {
         PermissionPrompt {
             id: permission
             ui: root
+        }
+
+        // Camera on: the same pill and card as the Linux island (shared files), in the bar's column.
+        CameraDot {
+            id: cameraPill
+            ui: root
+            open: cameraCard.visible
+            Layout.alignment: Qt.AlignHCenter
+            onActivated: cameraCard.shown = !cameraCard.shown
+        }
+        CameraCard {
+            id: cameraCard
+            property bool shown: false
+            ui: root
+            visible: shown && cameraPill.visible
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: 600
+            Layout.preferredHeight: implicitHeight
+            onDismissed: shown = false
         }
 
         SetupCard { ui: root }

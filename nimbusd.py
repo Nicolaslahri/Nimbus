@@ -47,6 +47,11 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+try:  # the camera layer is optional: if it is missing or broken the daemon runs without it
+    import camera  # noqa: E402
+    from camera import router as camera_router, settings_api as camera_settings  # noqa: E402
+except Exception:  # noqa: BLE001
+    camera = camera_router = camera_settings = None
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -3971,6 +3976,12 @@ class Daemon:
         self.overlay_win = ""   # the window a drawing was made over; switching away clears it
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
+        if camera:  # opens nothing: the camera only opens when the user has turned a feature on and asks for it
+            try:
+                camera.configure(emit=emit)
+                camera_router.boot()
+            except Exception:  # noqa: BLE001
+                log_error("camera boot")
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
 
@@ -4110,6 +4121,12 @@ class Daemon:
             brain.close()
 
     def start(self, o: dict) -> None:
+        if camera_router:  # camera off / status / consent / camera features: before any model, even while busy
+            try:
+                if camera_router.route(str(o.get("text", "")), done=lambda ok: emit("exit", {"ok": ok, "ms": 0})):
+                    return
+            except Exception:  # noqa: BLE001
+                log_error("camera route")
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
@@ -4372,7 +4389,11 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go, daemon=True).start()
+            elif cmd == "camera" and camera_settings:  # settings: a camera toggle, "Camera off", ...
+                emit("camera_settings", camera_settings.handle(o))
             elif cmd == "status":
+                if camera_settings:
+                    emit("camera_settings", camera_settings.state())
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
             elif cmd == "quit":
@@ -4381,6 +4402,8 @@ class Daemon:
             self.task.stop("the bar closed")
         if self.spare:
             self.spare.close()
+        if camera:
+            camera.shutdown()
 
 
 if __name__ == "__main__":
