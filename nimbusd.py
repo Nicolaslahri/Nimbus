@@ -77,6 +77,7 @@ import brief  # noqa: E402
 import filefinder  # noqa: E402  (find/open/tidy files)
 import layouts  # noqa: E402  (save and restore workspace layouts)
 import screen_text  # noqa: E402
+import routines  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 desktop.list_windows = hotpath.once_per_request("list_windows", ttl=0.8)(desktop.list_windows)  # one window list per request
 desktop.desktop_apps = hotpath.remember_while_unchanged(desktop.desktop_apps)  # rescanned only when a directory changes
@@ -1263,6 +1264,14 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube\s*,?\s+and\s+(?:play|watch|start)", low)
     if m and is_deictic(m.group(1)):
         return None  # "find this on youtube and play it": the screen says what "this" is
+    rm = routines.parse_manage(t)  # "when I say X do Y", "list my routines", "save that as X"
+    if rm:
+        return f"Routine: {rm['op'].replace('_', ' ')}", [rm]
+    rr = routines.find(t)  # a saved routine whose steps are all instant commands runs with no model
+    if rr:
+        r_say, r_acts, r_slow = routines.expand(rr[0], rr[1], lambda s: fast_path(s, bridge, overlay, last_app))
+        if r_acts and not r_slow:
+            return r_say, r_acts
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube"
                  r"\s*,?\s+and\s+(?:play|watch|start)\s+(?:it|that|the first (?:one|video|result))$", low)
     if m and bridge.up:  # straight to the video page: the model would click around the home feed's previews
@@ -3364,6 +3373,8 @@ class Task:
             return f"Type in {a.get('app', '')}: “{str(a.get('text', ''))[:60]}”"
         if do == "close_window":
             return "Close window"
+        if do in ("routine", "confirm_step"):
+            return routines.label(a)
         simple = {"wait": "Wait", "web_back": "Back", "web_tab": "Switch tab", "focus": "Switch to"}
         if do in simple:
             return f"{simple[do]} {a.get('label', '')}".strip()
@@ -3411,6 +3422,19 @@ class Task:
                 return "would ask you first (deletes something)"
             if not self.confirm(self.label(a)):
                 raise PermissionError("you said no")
+        if do == "confirm_step":  # a routine's sensitive step: asked every run, whatever the settings
+            if self.dry:
+                return f"would ask you first ({a.get('why')})"
+            if not self.confirm(f"{a.get('routine')}: {a.get('why')} ({a.get('step')})"):
+                raise PermissionError("you said no")
+            return "ok"
+        if do == "routine":  # create, list, edit or delete routines
+            if self.dry:
+                return "ok (dry run)"
+            msg = routines.apply(a, self.d.history, lambda s: fast_path(s, br), self.confirm)
+            emit("say", msg)
+            self.said = msg
+            return msg
         if do == "draw":
             d = self.drawing(a)
             emit("draw", d)
@@ -4451,7 +4475,7 @@ class Task:
                 return
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "files", "screen_text"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "files", "screen_text", "routine"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -4469,6 +4493,9 @@ class Task:
             else:
                 emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return
+        rr = routines.find(self.text)
+        if rr:  # a routine with a step the instant path cannot do: the model gets the numbered steps
+            return self.claude(model, routines.model_request(*rr))
         windows = self.windows()
         context = bool(self.d.bridge.up or any(w["focused"] for w in windows))
         # screen-first: a question that may point at the screen (text_only_question) never takes the text route
