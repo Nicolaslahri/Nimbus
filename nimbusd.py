@@ -93,7 +93,10 @@ def emit(ev: str, data) -> None:
     with _out:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
-    if ev != "gesture":  # which hand signs were made is never written down
+    if camera:  # camera events never leave a diary or a picture in the log (camera/logsafe.py)
+        from camera import logsafe  # noqa: PLC0415
+        line = logsafe.line_for_log(ev, line)
+    if line is not None:
         log_line(line)
 
 
