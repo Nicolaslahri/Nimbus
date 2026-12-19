@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import win_models  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -2072,7 +2073,7 @@ class CliBrain:
 # ---------------------------------------------------------------- local and home-server models
 # Ollama and LM Studio on this PC are found by themselves; other servers (a home server, OpenRouter, a vLLM box...)
 # are added once in settings ("connect" below) and kept in the config's "servers" list.
-LOCAL_SERVERS = [("Ollama", "http://127.0.0.1:11434/v1"), ("LM Studio", "http://127.0.0.1:1234/v1")]
+LOCAL_SERVERS = win_models.local_servers()
 VISION = re.compile(r"vl\b|vl[-:]|vision|llava|gemma-?3|minicpm-?v|pixtral|moondream|qwen2\.5-?vl|qwen3-?vl|"
                     r"internvl|mistral-small-3|llama-?4|gpt-4o|gpt-4\.1|gpt-5|claude|gemini|bonsai", re.I)
 _found: dict = {"t": 0.0, "list": []}
@@ -3899,7 +3900,7 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
             "hyprland": cmd("hyprctl", "version", "-j")[:200] if shutil.which("hyprctl") else None,
             "ydotoold_running": bool(cmd("pgrep", "-x", "ydotoold")),
             "uinput_writable": os.access("/dev/uinput", os.W_OK)}),
-        "gpu": cmd("nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader") if shutil.which("nvidia-smi") else None,
+        "gpu": cmd(win_models.nvidia_smi(), "--query-gpu=name,driver_version", "--format=csv,noheader") if win_models.nvidia_smi() else None,
         "desktop_notes": DESKTOP_NOTES,
         "windows": [{"class": w["class"], "size": w["size"]} for w in desktop.list_windows()][:20],
     }
