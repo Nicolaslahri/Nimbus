@@ -1,8 +1,9 @@
-"""Windows notifications for Nimbus: toasts (in-process WinRT first, PowerShell as a fallback) and a best-effort
-reader for the notifications already on screen. Importable anywhere; only the WinRT calls need Windows."""
+"""Windows toasts for Nimbus: in-process WinRT first, PowerShell as a fallback. Importable anywhere; only the
+WinRT and PowerShell calls need Windows. Windows itself honours the Settings notification switches."""
 from __future__ import annotations
 
 import base64
+import logging
 import os
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ import sys
 import threading
 from xml.sax.saxutils import escape as _esc
 
+log = logging.getLogger("nimbus.notifications")
 NO_WINDOW = 0x08000000
 # 'Windows PowerShell' app id: exists on every PC, so a toast from an unregistered app still shows.
 AUMID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
@@ -31,17 +33,6 @@ def toast_xml(title: str, body: str = "", silent: bool = True) -> str:
     lines = f"<text>{t}</text>" + (f"<text>{b}</text>" if b else "")
     return (f'<toast duration="long"><visual><binding template="ToastGeneric">{lines}</binding></visual>'
             f'<audio silent="{"true" if silent else "false"}"/></toast>')
-
-
-def toasts_enabled() -> bool:
-    """False when the Settings master switch for notification banners is off (Nimbus's own do-not-disturb)."""
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                            r"Software\Microsoft\Windows\CurrentVersion\PushNotifications") as k:
-            return winreg.QueryValueEx(k, "ToastEnabled")[0] != 0
-    except Exception:
-        return True
 
 
 def _show_winrt(xml: str) -> None:
@@ -89,50 +80,12 @@ def toast(title: str, body: str = "", wait: bool = False) -> int:
             _show_winrt(xml)
             return 0
         except ImportError:  # packages missing: stop trying. Any other error (a transient COM failure) only
+            log.info("winrt packages missing, using PowerShell for toasts")
             with _lock:      # sends this one toast down the PowerShell path
                 _winrt_ok = False
-        except Exception:
-            pass
-    return _show_powershell(xml, wait)
-
-
-# ---------------------------------------------------------------- reading what is on screen
-
-def read_notifications(limit: int = 10) -> list[dict]:
-    """Toasts currently in Action Centre as [{app, title, body}], newest first.
-
-    Needs the UserNotificationListener permission, which Windows grants only to apps with package identity; a plain
-    Python process is normally refused. Raises RuntimeError with a plain-English reason then."""
-    from winsys import run_async  # lazy: winsys is Windows-only
-    return run_async(_read_async, limit)
-
-
-async def _read_async(limit: int) -> list[dict]:
-    try:
-        from winrt.windows.ui.notifications import NotificationKinds
-        from winrt.windows.ui.notifications.management import UserNotificationListener, UserNotificationListenerAccessStatus
-    except ImportError:
-        raise RuntimeError("reading notifications needs the winrt-Windows.UI.Notifications.Management package")
-    lis = UserNotificationListener.current
-    status = lis.get_access_status()
-    if status != UserNotificationListenerAccessStatus.ALLOWED:
-        status = await lis.request_access_async()
-    if status != UserNotificationListenerAccessStatus.ALLOWED:
-        raise RuntimeError("Windows does not let Nimbus read notifications (Settings > Privacy > Notifications, and "
-                           "it needs an app with package identity)")
-    out = []
-    for n in await lis.get_notifications_async(NotificationKinds.TOAST):
-        try:
-            texts = [t.text for t in n.notification.visual.get_binding("ToastGeneric").get_text_elements()]
-        except Exception:
-            texts = []
-        try:
-            app = n.app_info.display_info.display_name
-        except Exception:
-            app = ""
-        out.append({"app": app,
-                    "title": texts[0] if texts else "", "body": " ".join(texts[1:]), "_t": n.creation_time})
-    out.sort(key=lambda d: str(d["_t"]), reverse=True)
-    for d in out:
-        d.pop("_t", None)
-    return out[:limit]
+        except Exception as e:
+            log.warning("winrt toast failed (%r), falling back to PowerShell", e)
+    rc = _show_powershell(xml, wait)
+    if rc:
+        log.warning("PowerShell toast failed with exit code %s", rc)
+    return rc
