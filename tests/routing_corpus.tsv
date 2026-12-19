@@ -1,0 +1,204 @@
+# label|request. Labels: instant (nimbusd.fast_path / quick handles it), text (answer without a screenshot),
+# fast (one simple screen step), full (multi-step, risky or needs judgement).
+## dev
+instant|set the volume to 30
+instant|unmute
+instant|volume up
+instant|pause the music
+instant|previous track
+instant|set a timer for 10 minutes
+instant|remind me in 20 minutes to stretch
+instant|what time is it
+instant|what's the date
+instant|screenshot
+instant|go to workspace 3
+instant|turn bluetooth off
+instant|turn off the wifi
+instant|set brightness to 60
+instant|close this window
+instant|what's playing
+instant|what is the cpu usage
+instant|battery level
+instant|open settings
+instant|launch Firefox
+instant|open Discord
+instant|open youtube
+instant|play lo-fi beats on spotify
+instant|calculate 340 / 8
+instant|please mute
+instant|remember that my locker code is on the fridge
+text|who wrote Pride and Prejudice
+instant|how many ounces are in a pound
+text|what's the difference between a virus and a bacterium
+text|define serendipity
+text|translate good morning into Spanish
+text|tell me a joke
+text|tell me a fun fact
+text|write a haiku about coffee
+text|suggest a name for a black cat
+text|what year did the Berlin wall fall
+text|is a tomato a fruit
+text|how long does it take to boil an egg
+instant|convert 5 miles to kilometres
+text|what's a synonym for happy
+text|what rhymes with orange
+text|when did world war two end
+text|how tall is mount everest
+text|hello
+text|good morning
+text|how are you
+text|who are you
+text|flip a coin
+text|list three good podcasts about history
+text|pick a random number between one and ten
+text|should I take a cold shower in the morning
+text|how do you say thank you in japanese
+text|write a funny caption about my dog's birthday
+text|summarize what I copied
+text|explain the offside rule in football
+text|which is bigger, a kilobyte or a megabyte
+text|what does GDP stand for
+text|how many days until christmas
+text|describe how photosynthesis works
+text|what is the plural of cactus
+text|how does a bill become a law
+text|explain in detail how TCP congestion control works
+text|write a python function that merges two sorted lists
+instant|open the downloads folder in files
+fast|scroll up a bit
+fast|click the blue button
+fast|click login
+fast|type hello world
+fast|press enter
+fast|press control s
+fast|go to the next tab
+instant|close tab
+instant|maximize this window
+fast|reload the page
+fast|refresh
+fast|search for pizza near me
+fast|look up flights to Lisbon
+fast|switch to Chrome
+fast|move this window to the left
+fast|click the play button
+fast|like this video
+fast|dismiss the popup
+fast|accept the cookies
+fast|copy that
+fast|paste it
+fast|save the file
+fast|show the bookmarks bar
+instant|full screen this video
+fast|scroll to the bottom
+fast|click the three dots menu
+fast|collapse the menu
+fast|click on the first result
+full|open Gmail, find the latest email from my landlord and reply that I will pay on Friday
+full|book the cheapest flight to Berlin for next Friday
+full|compare the prices of these two laptops and tell me which is better
+full|summarize this article
+full|what's this error on my screen
+full|why isn't my wifi working
+full|rename all the files in this folder to include today's date
+full|delete the old screenshots from my downloads
+full|post this on Twitter
+full|trim this clip from 10 seconds to 40 seconds and export it
+full|add captions to the video in Premiere, then export it for tiktok
+full|set up a new git repo, commit these files and push
+full|open the terminal and run the tests
+full|buy the black hoodie in size M and check out
+full|check if the build passed and tell me what failed
+full|go through my inbox and archive all the newsletters
+full|search for Italian restaurants then open the one with the best reviews
+full|create a spreadsheet with my monthly expenses
+full|translate this page into German
+full|find the cheapest 4k monitor on amazon
+full|look through my downloads for the tax invoice and open it
+full|reply to this email and say thanks
+full|something is wrong with the sound, figure out what
+full|open chrome, go to github and star the nimbus repo
+full|take the second option and then confirm it
+full|uninstall the apps I don't use
+full|draw an arrow to the settings icon and explain what it does
+full|set up the screen recording in OBS and start it
+full|what's open on my second monitor
+full|write an email to my boss asking for friday off and send it
+full|check my calendar and tell me what is on tomorrow
+full|which of these tabs is playing sound
+full|like the song that is playing and then queue three similar ones
+full|log in to discord and join the voice channel
+full|read the document and tell me the key points
+full|cut the silences out of this recording
+full|order a pizza from the usual place
+full|figure out why this page loads slowly
+full|open the second video in the list and skip to the end
+full|send the file I just downloaded to Alex on discord
+full|go through each tab and close the ones I'm not using
+full|set my status to away in slack and mute notifications for two hours
+## holdout (written before the last round of rule tweaks)
+instant|set volume to 45 percent
+instant|stop the music
+text|how long is a marathon in miles
+instant|start a 25 minute timer
+instant|what's the temperature outside
+instant|turn the wifi on
+instant|lower the brightness
+instant|open github
+instant|play some jazz on spotify
+instant|what's 2 plus 2
+instant|go to workspace five
+instant|snap a screenshot
+text|what is the tallest building in the world
+text|who painted the mona lisa
+text|how many calories are in a banana
+text|why do cats purr
+text|what's the boiling point of water in fahrenheit
+text|give me three tips for a job interview
+text|translate where is the train station into french
+text|how do astronauts sleep
+text|is it safe to eat eggs every day
+text|write a short thank you note for a birthday present
+text|what is the meaning of the word ephemeral
+text|tell me something interesting about octopuses
+text|which planet has the most moons
+text|explain what an API is in simple words
+text|what's the difference between weather and climate
+text|how much water should I drink in a day
+text|write a bash one-liner that counts the lines in every txt file
+text|can you explain recursion
+fast|open the second tab
+fast|click on the profile picture
+fast|scroll down a little
+fast|press escape
+fast|click the x in the corner
+fast|go to the previous page
+fast|turn the page
+fast|click the thumbs up
+fast|close the popup
+fast|click on settings
+fast|switch to the browser
+fast|type thanks in the reply box
+fast|play the video
+fast|click the green button
+fast|open the menu
+fast|scroll to the top
+full|check my email and tell me if anything is from the bank
+full|find a recipe for lasagna, open it and read me the ingredients
+full|open the pdf, find the section about warranty and summarize it
+full|order two large pizzas from dominos
+full|look at the graph and tell me why sales dropped
+full|clean up my downloads folder and delete duplicates
+full|forward the last email from Priya to my accountant
+full|set up a meeting with the team on thursday morning and send invites
+full|go to amazon, search for usb-c cables, sort by price and open the cheapest
+full|why is this website not loading
+full|compress the video and upload it to drive
+full|copy the table from this page into a spreadsheet
+full|install the latest nvidia driver
+full|resize all the photos in this folder to 1080 wide
+full|log in to my account and cancel my subscription
+full|change the font in this document to something more modern and make the headings bold
+full|what is the error in the terminal and how do I fix it
+full|post a story on instagram with the photo I just took
+full|run the build, and if it fails tell me which test broke
+full|transfer 50 dollars to my brother
