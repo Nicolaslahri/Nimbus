@@ -177,6 +177,10 @@ Before the final, hard-to-undo step of something you asked for, Nimbus parks the
 
 Once the countdown ends and the button is re-checked, the click is final and a late "wait" is not taken. Details are in [docs/review-pause.md](docs/review-pause.md).
 
+### Change journal and undo
+
+Nimbus keeps a journal of what it changed: file moves and renames, files sent to the trash (never `rm`), the clipboard, volume, brightness and window placement (Hyprland). Say "undo that" for the last change, "undo the last task" for everything the last task did, or "what did you change" for a card with a one-click Undo on every row. Undo never overwrites a file that is there now. The journal is a private file in Nimbus's state folder and entries expire after 14 days.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.
