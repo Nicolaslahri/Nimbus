@@ -4165,8 +4165,15 @@ class Task:
                 emit("say", "Cancelled, nothing sent")
             emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return True
+        if p["slot"] == "ha_token":
+            self.secret = True    # the pasted token must not end up in the history that is sent along with later requests
         try:
             value = quick.answer_slot(p["slot"], self.text, p.get("hint", ""))
+        except quick.Declined as e:
+            self.d.pending = None
+            emit("say", str(e))
+            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            return True
         except ValueError as e:
             if len(self.text.split()) >= 3:  # not a name it knows, and a whole phrase: treat it as a new request
                 self.d.pending = None
@@ -4175,7 +4182,7 @@ class Task:
             emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return True
         self.d.pending = None
-        shown = "connected" if value.startswith(("http", "webcal")) else f"is {value}"   # never show secret addresses
+        shown = "connected" if value.startswith(("http", "webcal")) or p["slot"] == "ha_token" else f"is {value}"   # never show secret addresses
         emit("step", {"id": "learn", "label": f"Learned: {memory.SLOT_NAMES.get(p['slot'], p['slot'])} {shown}",
                       "icon": "neurology", "points": []})
         emit("result", {"id": "learn", "ok": True})
@@ -4188,6 +4195,13 @@ class Task:
                 else:
                     emit("say", "Okay, I won't")
                     self.said = "Okay, I won't"
+        except quick.NeedInfo as q:   # a setup that needs one more answer (Home Assistant: address, then token)
+            self.d.pending = {"question": q.question, "slot": q.slot, "then": q.then, "hint": q.hint,
+                              "until": time.time() + 90}
+            head = re.split(r"(?<=[?.])\s", q.question, maxsplit=1)[0]
+            emit("card", {"type": "info", "icon": "help", "title": head, "text": q.question[len(head):].strip() or "Say or type it"})
+            emit("say", q.question)
+            self.said = q.question
         except Exception as e:  # noqa: BLE001
             emit("say", f"Saved {value}, but that failed: {e}")
         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
@@ -4840,7 +4854,7 @@ class Daemon:
             try:
                 t.go(model)
             finally:
-                self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
+                self.history = (self.history + [{"at": time.time(), "request": "(a secret)" if getattr(t, "secret", False) else t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
                 t.hands.release()
