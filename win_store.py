@@ -23,6 +23,13 @@ WIN = sys.platform.startswith("win")
 HOME = os.path.expanduser("~")
 
 
+def tf(fmt: str) -> str:
+    """strftime format that also works on Windows, which spells "no leading zero" %# instead of %-. The one copy:
+    quick.tf and integrations._tf both call it (this module imports neither, so no import cycle). Reads the platform
+    at call time, so a test that fakes win32 sees the Windows spelling."""
+    return fmt.replace("%-", "%#") if sys.platform.startswith("win") else fmt
+
+
 def config_dir() -> str:
     if WIN:
         return os.path.join(os.environ.get("APPDATA") or os.path.join(HOME, "AppData", "Roaming"), "nimbus")

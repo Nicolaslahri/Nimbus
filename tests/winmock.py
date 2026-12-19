@@ -8,7 +8,8 @@ What this proves: the Windows branches import, pick the right paths and build th
 prove: that Win32, COM, winrt or PowerShell behave as the code expects. The windows-latest job in
 .github/workflows/tests.yml and a manual run on a real PC cover that.
 
-Not thread safe, and it swaps module state globally, so use it from one test at a time.
+It swaps module state globally, so a lock makes concurrent users take turns (a second thread waits, it does not see
+half-faked modules). Code under test that runs threads of its own still sees the fake platform while the block is open.
 """
 from __future__ import annotations
 
@@ -18,12 +19,15 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import types
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+
+_LOCK = threading.RLock()  # re-entrant: one thread may nest as_windows() blocks
 
 # Import order matters: the later ones import the earlier ones.
 MODULES = ("memory", "desktop", "winsys", "quick", "integrations", "updater", "nimbusd")
@@ -40,6 +44,13 @@ def _reload_all():
 @contextlib.contextmanager
 def as_windows(env: dict | None = None):
     """Yield a temp dir that stands in for the user profile; %APPDATA% and %LOCALAPPDATA% live under it."""
+    with _LOCK:
+        with _as_windows(env) as home:
+            yield home
+
+
+@contextlib.contextmanager
+def _as_windows(env):
     for name in MODULES:  # import once as the real platform so the reload below has something to reload
         try:
             importlib.import_module(name)

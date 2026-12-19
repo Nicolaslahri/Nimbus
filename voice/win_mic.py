@@ -46,11 +46,13 @@ def cuda_dll_dirs(venvs, prefix=None):
     roots = [v for v in venvs if v]
     if prefix:
         roots.append(prefix)
-    found = []
+    found, seen = [], set()
     for v in roots:
         for pat in (("Lib", "site-packages", "nvidia", "*", "bin"), ("lib", "site-packages", "nvidia", "*", "bin")):
             for d in sorted(glob.glob(os.path.join(v, *pat))):
-                if d not in found:
+                key = os.path.normcase(os.path.realpath(d))  # Windows: Lib and lib are one folder, spelled twice
+                if key not in seen:
+                    seen.add(key)
                     found.append(d)
     return found
 

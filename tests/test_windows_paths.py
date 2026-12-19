@@ -81,6 +81,27 @@ class RestoresLinux(unittest.TestCase):
         self.assertEqual(quick.WIN, before.startswith("win"))
 
 
+    def test_second_thread_waits_instead_of_seeing_half_faked_modules(self):
+        import threading
+        seen = []
+        started = threading.Event()
+
+        def other():
+            started.set()
+            with winmock.as_windows():
+                seen.append("entered")
+
+        with winmock.as_windows():
+            t = threading.Thread(target=other)
+            t.start()
+            started.wait(5)
+            t.join(0.3)  # still blocked on the lock while this block is open
+            self.assertTrue(t.is_alive())
+            self.assertEqual(seen, [])
+        t.join(30)
+        self.assertEqual(seen, ["entered"])
+
+
 class NoPosixOnlyApisAtImport(unittest.TestCase):
     """Importing the daemon's modules on Windows must not touch fcntl, os.getuid or other POSIX-only names."""
 
@@ -108,16 +129,79 @@ class StrftimeNoDash(unittest.TestCase):
         import integrations
         self.assertEqual(integrations._tf("%-d"), "%-d" if not sys.platform.startswith("win") else "%#d")
 
-    def test_no_raw_dash_strftime_outside_tf(self):
-        """%-d / %-I raise ValueError on Windows. Every use has to go through quick.tf()."""
+    @staticmethod
+    def _raw_dash_uses(source: str) -> list[int]:
+        """Line numbers of strftime formats using %-d style (no-padding) directives that are not inside a tf()/_tf()
+        call. Looks at every string constant (f-string parts too), not at strftime( call shapes, so a format held in a
+        variable, built with + or put in an f-string is caught as well."""
+        import ast
         import re
-        pat = re.compile(r"strftime\(\s*[\"'][^\"']*%-")
-        for fn in ("nimbusd.py", "quick.py", "desktop.py", "winsys.py", "memory.py", "integrations.py", "updater.py"):
-            with open(os.path.join(winmock.ROOT, fn), encoding="utf-8") as f:
-                lines = f.readlines()
-            for i, line in enumerate(lines, 1):
-                if pat.search(line):
-                    self.fail(f"{fn}:{i} uses a raw %- strftime format: wrap it in quick.tf()")
+        dash = re.compile(r"%-[a-zA-Z]")
+        tree = ast.parse(source)
+        parents = {}
+        for node in ast.walk(tree):
+            for child in ast.iter_child_nodes(node):
+                parents[child] = node
+
+        def is_tf(call):
+            f = call.func
+            return (isinstance(f, ast.Name) and f.id in ("tf", "_tf")) or (isinstance(f, ast.Attribute) and f.attr == "tf")
+
+        bad = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and dash.search(node.value):
+                up = parents.get(node)
+                while up is not None and not (isinstance(up, ast.Call) and is_tf(up)):
+                    up = parents.get(up)
+                if up is None:
+                    bad.append(node.lineno)
+        return sorted(bad)
+
+    def test_checker_catches_every_shape_of_raw_dash_format(self):
+        bad = self._raw_dash_uses(
+            "import datetime\n"
+            "d.strftime('%-d')\n"                   # 2
+            "FMT = '%a %-I'\n"                      # 3
+            "d.strftime(FMT)\n"
+            "d.strftime(f'{x} %-d')\n"              # 5
+            "d.strftime('%A ' + '%-d')\n"           # 6
+            "d.strftime(\n    '%-m'\n)\n"             # 8
+        )
+        self.assertEqual(bad, [2, 3, 5, 6, 8])
+
+    def test_checker_accepts_tf_wrapping(self):
+        ok = self._raw_dash_uses(
+            "d.strftime(tf('%-d'))\n"
+            "d.strftime(quick.tf('%a %-d' + (' %-I' if x else '')))\n"
+            "d.strftime(_tf(f'%-d {x}'))\n"
+            "'50%- off'\n")  # "%-" not followed by a letter is not a strftime directive
+        self.assertEqual(ok, [])
+
+    def test_no_raw_dash_strftime_anywhere_in_the_tree(self):
+        """%-d / %-I raise ValueError on Windows. Every use has to go through tf(). Scans all product .py files."""
+        skip = {"tests", ".git", ".claude", "node_modules", "__pycache__", "venv", ".venv"}
+        found = []
+        for dirpath, dirs, files in os.walk(winmock.ROOT):
+            dirs[:] = [d for d in dirs if d not in skip]
+            for fn in files:
+                if fn.endswith(".py"):
+                    path = os.path.join(dirpath, fn)
+                    with open(path, encoding="utf-8") as f:
+                        for line in self._raw_dash_uses(f.read()):
+                            found.append(f"{os.path.relpath(path, winmock.ROOT)}:{line}")
+        self.assertEqual(found, [], "raw %- strftime format, wrap it in tf()")
+
+    def test_one_tf_implementation(self):
+        """quick.tf and integrations._tf are the same win_store.tf, not two copies that can drift."""
+        import integrations
+        import quick
+        import win_store
+        self.assertIs(integrations._tf, win_store.tf)
+        with mock.patch.object(sys, "platform", "win32"):
+            self.assertEqual(quick.tf("%-d %-I"), "%#d %#I")
+            self.assertEqual(integrations._tf("%-d"), "%#d")
+        with mock.patch.object(sys, "platform", "linux"):
+            self.assertEqual(quick.tf("%-d"), "%-d")
 
 
 if __name__ == "__main__":

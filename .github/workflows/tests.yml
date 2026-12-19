@@ -1,4 +1,4 @@
-# Unit tests on both platforms. The Windows job also runs the tests that fake win32 on Linux, so a break shows up on
+# Unit tests on both platforms. The Windows job installs the real Windows packages and also runs the tests that fake win32 on Linux, so a break shows up on
 # either OS. Separate from windows.yml, which builds and publishes the installer.
 name: Tests
 on:
@@ -32,9 +32,15 @@ jobs:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: windows/requirements.txt
-      # Only what the modules import at top level. The Windows-only packages (pycaw, winrt, pyvda) are imported lazily
-      # by winsys.py, so the real ones are exercised by windows.yml, not here.
-      - run: python -m pip install pillow numpy psutil packaging tzdata
+      # Linux: only what the modules import at top level; the Windows-only code is faked (tests/winmock.py).
+      - name: Install (Linux)
+        if: runner.os == 'Linux'
+        run: python -m pip install pillow numpy psutil packaging tzdata
+      # Windows: the real packages (PySide6, pycaw, comtypes, winrt, pyvda, monitorcontrol...), so the tests that use
+      # them run for real. Qt tests force the offscreen platform in code, so no window opens on the runner.
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        run: python -m pip install -r windows/requirements.txt tzdata sounddevice
       - name: Unit tests
         run: python -m unittest discover -s tests -v
 

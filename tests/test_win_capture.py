@@ -90,8 +90,34 @@ class Capture(unittest.TestCase):
         wc.draw_cursor(im2, 100, 100, pos=(500, 500))
         self.assertIsNone(im2.getbbox())
 
-    def test_cursor_pos_none_on_linux(self):
-        self.assertIsNone(wc.cursor_pos())
+    def _fake_user32(self, flags, x=0, y=0, ok=True):
+        """A user32 stand-in whose GetCursorInfo fills the CURSORINFO struct the way Windows does."""
+        import ctypes
+
+        class User32:
+            def GetCursorInfo(self, ref):
+                ci = ref._obj
+                ci.flags, ci.pt.x, ci.pt.y = flags, x, y
+                return ok
+        return mock.patch.object(ctypes, "WinDLL", lambda *a, **k: User32(), create=True)
+
+    def test_cursor_pos_reads_the_visible_pointer(self):
+        with self._fake_user32(flags=1, x=120, y=45):
+            self.assertEqual(wc.cursor_pos(), (120, 45))
+
+    def test_cursor_pos_none_when_hidden_or_call_fails(self):
+        with self._fake_user32(flags=0, x=5, y=5):  # CURSOR_SHOWING bit clear: a game or video hid it
+            self.assertIsNone(wc.cursor_pos())
+        with self._fake_user32(flags=1, x=5, y=5, ok=False):
+            self.assertIsNone(wc.cursor_pos())
+
+    def test_cursor_pos_none_without_user32(self):
+        import ctypes
+
+        def boom(*a, **k):
+            raise OSError("no user32")
+        with mock.patch.object(ctypes, "WinDLL", boom, create=True):
+            self.assertIsNone(wc.cursor_pos())
 
     def test_grab_window_falls_back_when_printwindow_black(self):
         black = Image.new("RGB", (20, 20), (0, 0, 0))
