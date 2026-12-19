@@ -49,7 +49,7 @@ Item {
 @unittest.skipUnless(HAVE_QT, "PySide6 not installed")
 class Render(unittest.TestCase):
     def test_page_renders_catalog_and_added_widgets(self):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
         app = QGuiApplication.instance() or QGuiApplication([])
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(tmp)
