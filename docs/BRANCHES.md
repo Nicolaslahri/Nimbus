@@ -230,3 +230,4 @@ Each line gives the branch and its latest commit.
 - `agents/wallet`: 0eaf9a9 Add the wallet-backed ordering flow: saved logins, cards, UPI IDs and addresses, and "order milk from Blinkit"
 - `agents/onboarding`: e38c1f0 Add guided onboarding: first-run wizard, detection, first wins, Windows setup
 - `agents/phone`: 6335012 Add Nimbus on your phone: installable PWA, secure gateway and PC pairing
+- `agents/talkback`: fa146b1 Add optional Talkback: spoken replies with streaming TTS
