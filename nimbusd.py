@@ -4964,6 +4964,11 @@ class Daemon:
         self.widgets = widgets.install(emit)
         import widget_ai
         widget_ai.LLM = self.widget_llm
+        try:
+            import notifications  # notification center: capture + "what did I miss" (see notifications.py)
+            notifications.start(emit)
+        except Exception:  # noqa: BLE001
+            log_error("notifications")
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})

@@ -189,6 +189,14 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Devices**: brightness, Wi-Fi, Bluetooth on/off, "connect my headphones", "switch audio to headphones", mute the mic, do not disturb, night light, lock; sleep, restart and shut down wait 5 s (say "stop" or press Esc twice to cancel).
 - **Status**: battery (including wireless mice, keyboards and headsets), CPU, RAM, disk, IP address.
 - **Media**: "what song is this", skip forward/back N seconds, restart the song, shuffle, repeat.
+- **Notifications** ("what did I miss", "any notifications", "what did I miss in the last hour"). Nimbus keeps a private log
+  of your desktop notifications (Linux: a read-only `dbus-monitor`; Windows: the notification listener, once Windows allows
+  notification access; macOS: not available), ranks them urgent / important / normal / low, and groups them per app.
+  "do not disturb for 2 hours", "quiet hours 10pm to 7am", "mute notifications from Discord", "always allow Signal" hold
+  them quietly and show a summary when the quiet period ends (urgent ones still come through). This is Nimbus's own hold;
+  it does not hide your desktop banners. The log (message text) is stored owner-only, kept 7 days, and "clear
+  notifications" asks you to confirm. "stop capturing notifications" turns it off. Nimbus only reads notifications: it never
+  replies or presses their buttons.
 - **Notes** ("note that ...", "read my notes", kept in ~/Documents/Nimbus notes.md), clipboard, "open my last download", "find the file called ...", settings pages.
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.

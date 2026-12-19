@@ -1703,6 +1703,10 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "mail": "Mail", "compose": "New email", "sticky": "Sticky note", "widget": "Widget"}
 
 
+import notifications  # noqa: E402
+notifications.install(sys.modules[__name__])  # "what did I miss", quiet hours ...
+
+
 # ================================================================ doing it
 
 def run(a: dict, emit) -> str:
@@ -1868,6 +1872,8 @@ def run(a: dict, emit) -> str:
         import widget_ai
         r = widget_ai.command(a, emit)  # emits its own card and speech
         return r
+    elif do.startswith("notif_"):
+        r = notifications.run(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
