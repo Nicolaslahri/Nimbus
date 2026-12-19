@@ -633,8 +633,8 @@ class Feature(LoopCase):
         self.assertEqual(gk.SPEC.default_fps, 10)
         self.assertEqual(gk.SPEC.title, "Gestures")
 
-    def test_registered_with_a_boot_hook_and_nothing_starts_at_import(self):
-        self.assertIs(feat.registry[gk.FEATURE_ID].start_loop, gk.start_loop)
+    def test_registered_without_a_boot_hook_and_nothing_starts_at_import(self):
+        self.assertIsNone(feat.registry[gk.FEATURE_ID].start_loop)  # the camera never starts by itself at boot
         self.assertEqual(self.factory_calls, 0)
 
 

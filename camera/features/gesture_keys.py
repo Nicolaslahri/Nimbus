@@ -350,13 +350,6 @@ def run(ctx, text: str) -> Result:
     return Result(ok=msg.startswith("Gestures are"), text=msg)
 
 
-def start_loop(ctx) -> None:
-    """Daemon boot hook: runs only for a user who has already turned Gestures on in Settings."""
-    msg = start(ctx)
-    if not msg.startswith("Gestures are on"):
-        ctx.say(msg)
-
-
 _LEAD = r"^\W*(?:(?:hey\s+)?nimbus\W+)?"
 _G = r"(?:hand\s+)?gestures?"
 SPEC = FeatureSpec(
@@ -367,7 +360,7 @@ SPEC = FeatureSpec(
              _LEAD + r"(?:what|which)\s+" + _G + r"\s+(?:work|can\s+i\s+use|do\s+you\s+(?:know|understand|support))\W*$"],
     open_phrases=[_LEAD + _G + r"\s+off\W*$", _LEAD + r"(?:disable|stop|turn\s+off)\s+(?:the\s+)?" + _G + r"\W*$",
                   _LEAD + r"(?:what|which)\s+" + _G + r"\s+(?:work|can\s+i\s+use|do\s+you\s+(?:know|understand|support))\W*$"],
-    run=run, start_loop=start_loop,
+    run=run,
     description="Hold a hand sign for a second to answer prompts, stop speech, mute, or skip tracks. Needs MediaPipe.")
 
 
