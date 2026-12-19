@@ -80,14 +80,29 @@ Item {
 
     // ---- look (same palette as the Linux bar); ResultCard reads these through `ui`
     readonly property string sans: "Segoe UI"
-    readonly property color glass: "#f51b1d30"
-    readonly property color glassHi: "#1b1d30"
-    readonly property color hairline: "#24ffffff"
-    readonly property color cyan: "#83e4fa"
-    readonly property color violet: "#bdaaff"
-    readonly property color ink: "#f5f5ff"
-    readonly property color dim: "#b0b4ce"
-    readonly property color danger: "#ff899c"
+    readonly property color glass: hc ? "#ff000000" : "#f51b1d30"
+    readonly property color glassHi: hc ? "#000000" : "#1b1d30"
+    readonly property color hairline: hc ? "#ffffff" : "#24ffffff"
+    readonly property color cyan: hc ? "#00e5ff" : "#83e4fa"
+    readonly property color violet: hc ? "#d9c8ff" : "#bdaaff"
+    readonly property color ink: hc ? "#ffffff" : "#f5f5ff"
+    readonly property color dim: hc ? "#e6e6e6" : "#b0b4ce"
+    readonly property color danger: hc ? "#ff8a8a" : "#ff899c"
+    // ---- accessibility: the daemon owns the settings (a11y.py) and sends them in an "a11y" event
+    property real fs: 1.0            // text scale, 1.0 to 2.0
+    property bool hc: false          // high-contrast theme
+    function setA11y(d) {
+        root.fs = Math.max(1, Math.min(2, d.text_scale || 1))
+        root.hc = d.high_contrast === true
+    }
+    function a11y(op, dir) { toClient({ cmd: "a11y", op: op, dir: dir || 0 }) }
+    Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; onActivated: root.a11y("text_step", 1) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: root.a11y("text_step", -1) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: toClient({ cmd: "a11y", op: "text_set", value: 1.0 }) }
+    Shortcut { sequence: "Ctrl+Shift+H"; onActivated: toClient({ cmd: "a11y", op: "contrast", on: !root.hc }) }
+    Shortcut { sequence: "Ctrl+Shift+R"; onActivated: root.a11y("read") }
+    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: root.a11y("stop") }
+    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: root.a11y("autoread_toggle") }
 
     ListModel { id: steps }   // {cid, label, st: queued|running|ok|fail|skip, detail}
 
@@ -188,6 +203,8 @@ Item {
             root.status = d
         } else if (o.ev === "think") {
             root.status = "Working…"
+        } else if (o.ev === "a11y") {
+            root.setA11y(d)
         } else if (o.ev === "say") {
             root.sayText = d
         } else if (o.ev === "job") {
@@ -351,6 +368,15 @@ Item {
         property real size: 44
         readonly property real voice: Math.min(1, root.level * 1.8)
         width: size + 12; height: size + 12
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: root.expanded ? "Nimbus, press Enter to fold the bar" : "Nimbus, press Enter to open the bar"
+        Keys.onReturnPressed: root.toggle()
+        Keys.onSpacePressed: root.toggle()
+        Rectangle {
+            visible: co.activeFocus; anchors.centerIn: parent; width: parent.width + 6; height: width; radius: width / 2
+            color: "transparent"; border.width: root.hc ? 4 : 2; border.color: root.ink
+        }
         Rectangle {
             anchors.centerIn: parent
             width: co.size + 8 + 10 * co.voice; height: width; radius: width / 2
@@ -368,7 +394,7 @@ Item {
                 SequentialAnimation on v { loops: Animation.Infinite; running: true
                     NumberAnimation { from: 0; to: 0.025; duration: 1800; easing.type: Easing.InOutSine }
                     NumberAnimation { from: 0.025; to: 0; duration: 1800; easing.type: Easing.InOutSine } } }
-            Rectangle { anchors.fill: parent; radius: width / 2; color: "#0b1020"
+            Rectangle { anchors.fill: parent; radius: width / 2; color: root.hc ? "#000000" : "#0b1020"
                 border.color: root.listening ? root.cyan : Qt.rgba(1, 1, 1, 0.18); border.width: 1 }
             // Clip once at high resolution, including on Qt's software renderer.
             Canvas {

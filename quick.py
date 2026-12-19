@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import a11y
 import integrations
 import memory
 
@@ -1643,6 +1644,9 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    ax = a11y.parse_command(t)  # larger text, high contrast, read aloud, speech speed
+    if ax:
+        return "Accessibility", {"do": "a11y", **ax}
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1823,6 +1827,8 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "a11y":
+        r = a11y.apply(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):

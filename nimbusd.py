@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import a11y  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -89,6 +90,7 @@ def emit(ev: str, data) -> None:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    a11y.on_event(ev, data)  # remembers the answer for "read that"; reads it aloud when that is on
 
 
 def _key_path(path: str) -> str:
@@ -4262,6 +4264,8 @@ class Daemon:
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+        _s = a11y.load()
+        emit("a11y", {**_s, "palette": a11y.palette(_s)})
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
@@ -4285,6 +4289,8 @@ class Daemon:
             except ValueError:
                 continue
             cmd, t = o.get("cmd"), self.task
+            if cmd == "esc":
+                a11y.SPEAKER.stop()  # Esc also silences a reading
             if cmd == "run":
                 self.start(o)
             elif cmd == "stop" and t:
@@ -4357,6 +4363,15 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go, daemon=True).start()
+            elif cmd == "a11y":  # the bar's keyboard shortcuts: {"cmd":"a11y","op":"text_step","dir":1}
+                try:
+                    r = a11y.apply({k: v for k, v in o.items() if k != "cmd"}, emit)
+                    if r.get("card"):
+                        emit("card", r["card"])
+                    if r.get("say"):
+                        emit("say", r["say"])
+                except (RuntimeError, ValueError, KeyError) as e:
+                    emit("say", str(e))
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})

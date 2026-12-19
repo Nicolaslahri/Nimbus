@@ -16,6 +16,10 @@ Rectangle {
     readonly property bool showStatus: includeStatus && !ui.busy && !ui.card && !showMessage && ui.status !== ""
     readonly property bool hovered: hover.hovered
     HoverHandler { id: hover }
+    activeFocusOnTab: true
+    Accessible.role: Accessible.StaticText
+    Accessible.name: failed ? "Something went wrong. " + message : receipt ? message : showStatus ? ui.status : "Nimbus activity"
+    Keys.onEscapePressed: if (!tray.ui.busy) tray.ui.trayShown = false
     TapHandler {  // a click on the message dismisses it (buttons inside keep their own clicks)
         enabled: !tray.ui.busy
         cursorShape: Qt.PointingHandCursor
@@ -27,6 +31,7 @@ Rectangle {
     implicitHeight: body.implicitHeight + 28
     radius: 20
     color: ui.glassHi
+    border.width: ui.hc ? 2 : 1
     border.color: failed ? Qt.alpha(ui.danger, 0.5) : ui.hairline
     onVisibleChanged: if (visible) enter.restart()
     NumberAnimation { id: enter; target: tray; property: "opacity"; from: 0; to: 1; duration: 170 }
@@ -49,7 +54,7 @@ Rectangle {
                 text: tray.failed ? "Something went wrong" : tray.receipt ? tray.message :
                       tray.ui.busy ? "In progress" : tray.showStatus ? tray.ui.status : "Nimbus"
                 color: tray.failed ? tray.ui.danger : tray.ui.ink
-                font.family: tray.ui.sans; font.pixelSize: 14; font.weight: Font.DemiBold
+                font.family: tray.ui.sans; font.pixelSize: Math.round(14 * tray.ui.fs); font.weight: Font.DemiBold
             }
             NimbusButton {
                 ui: tray.ui; symbol: "close"; fallback: "×"; hint: "Dismiss activity"
@@ -72,7 +77,7 @@ Rectangle {
                     Layout.preferredWidth: 16; horizontalAlignment: Text.AlignHCenter
                     text: step.st === "ok" ? "✓" : step.st === "fail" ? "×" : step.st === "running" ? "◌" : "–"
                     color: step.st === "fail" ? tray.ui.danger : step.st === "running" ? tray.ui.violet : tray.ui.cyan
-                    font.pixelSize: 16; font.weight: Font.Bold
+                    font.pixelSize: Math.round(16 * tray.ui.fs); font.weight: Font.Bold
                     RotationAnimation on rotation {
                         running: step.visible && step.st === "running"
                         from: 0; to: 360; duration: 900; loops: Animation.Infinite
@@ -82,7 +87,7 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
                     text: step.label + (step.detail ? "  ·  " + step.detail : "")
-                    font.family: tray.ui.sans; font.pixelSize: 13
+                    font.family: tray.ui.sans; font.pixelSize: Math.round(13 * tray.ui.fs)
                     color: step.st === "running" ? tray.ui.ink : tray.ui.dim
                 }
             }
@@ -97,7 +102,7 @@ Rectangle {
                 width: parent.width - 12; wrapMode: Text.Wrap
                 textFormat: tray.failed ? Text.PlainText : Text.MarkdownText
                 text: tray.message; color: tray.ui.ink; lineHeight: 1.2
-                font.family: tray.ui.sans; font.pixelSize: 15
+                font.family: tray.ui.sans; font.pixelSize: Math.round(15 * tray.ui.fs)
             }
         }
     }

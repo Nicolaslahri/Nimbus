@@ -26,9 +26,10 @@ Rectangle {
     implicitHeight: 78 + pages.implicitHeight
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: "#22243a" }
-        GradientStop { position: 1; color: "#171927" }
+        GradientStop { position: 0; color: panel.ui.hc ? "#000000" : "#22243a" }
+        GradientStop { position: 1; color: panel.ui.hc ? "#000000" : "#171927" }
     }
+    border.width: ui.hc ? 2 : 1
     border.color: ui.hairline
     function close() {
         ui.showSettings = false
@@ -37,7 +38,7 @@ Rectangle {
     Keys.onEscapePressed: close()
     component Action: NimbusButton { ui: panel.ui }
     component Caption: Text {
-        font.family: panel.ui.sans; font.pixelSize: 14; color: panel.ui.ink
+        font.family: panel.ui.sans; font.pixelSize: Math.round(14 * panel.ui.fs); color: panel.ui.ink
     }
     component Preference: Item {
         id: pref
@@ -51,7 +52,7 @@ Rectangle {
             id: labels
             anchors.left: parent.left; anchors.right: toggleButton.left; spacing: 2
             Caption { text: pref.label; font.weight: Font.Medium }
-            Caption { text: pref.description; font.pixelSize: 12; color: panel.ui.dim }
+            Caption { text: pref.description; font.pixelSize: Math.round(12 * panel.ui.fs); color: panel.ui.dim }
         }
         Action {
             id: toggleButton
@@ -179,7 +180,7 @@ Rectangle {
                     id: server
                     Layout.fillWidth: true; implicitHeight: 38
                     leftPadding: 12
-                    font.family: panel.ui.sans; font.pixelSize: 13
+                    font.family: panel.ui.sans; font.pixelSize: Math.round(13 * panel.ui.fs)
                     placeholderText: "Server address followed by an optional key"
                     placeholderTextColor: panel.ui.dim; color: panel.ui.ink
                     background: Rectangle { radius: 11; color: "#101220"; border.color: server.activeFocus ? panel.ui.cyan : panel.ui.hairline }
@@ -199,7 +200,7 @@ Rectangle {
             }
             Caption {
                 visible: text !== ""; text: panel.ui.connectMsg
-                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                Layout.fillWidth: true; font.pixelSize: Math.round(12 * panel.ui.fs); color: panel.ui.dim
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
@@ -213,17 +214,26 @@ Rectangle {
                     delegate: Rectangle {
                         required property var modelData
                         readonly property bool picked: provs.chosen === modelData.id
-                        implicitWidth: chip.implicitWidth + 22; implicitHeight: 28; radius: 14
+                        implicitWidth: chip.implicitWidth + 22; implicitHeight: Math.round(28 * panel.ui.fs); radius: 14
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: modelData.name + (modelData.has ? ", key saved" : ", no key")
+                        Accessible.checked: picked
+                        function toggle() { provs.chosen = picked ? "" : modelData.id; panel.ui.keyMsg = ""; if (!picked) keyField.forceActiveFocus() }
+                        Keys.onReturnPressed: toggle()
+                        Keys.onSpacePressed: toggle()
+                        Accessible.onPressAction: toggle()
                         color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : Qt.rgba(1, 1, 1, 0.06)
-                        border.color: picked ? panel.ui.cyan : (modelData.has ? Qt.alpha(panel.ui.cyan, 0.5) : "transparent")
+                        border.width: activeFocus ? 3 : 1
+                        border.color: activeFocus ? panel.ui.ink : picked ? panel.ui.cyan : (modelData.has ? Qt.alpha(panel.ui.cyan, 0.5) : "transparent")
                         Text {
                             id: chip; anchors.centerIn: parent
                             text: (modelData.has ? "✓ " : "") + modelData.name
-                            font.family: panel.ui.sans; font.pixelSize: 12; color: panel.ui.ink
+                            font.family: panel.ui.sans; font.pixelSize: Math.round(12 * panel.ui.fs); color: panel.ui.ink
                         }
                         MouseArea {
                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: { provs.chosen = picked ? "" : modelData.id; panel.ui.keyMsg = ""; if (!picked) keyField.forceActiveFocus() }
+                            onClicked: toggle()
                         }
                     }
                 }
@@ -237,7 +247,7 @@ Rectangle {
                     Layout.fillWidth: true; implicitHeight: 38
                     leftPadding: 12
                     echoMode: TextInput.Password
-                    font.family: panel.ui.sans; font.pixelSize: 13
+                    font.family: panel.ui.sans; font.pixelSize: Math.round(13 * panel.ui.fs)
                     placeholderText: modelPage.chosenKey && modelPage.chosenKey.has
                                      ? "Saved " + modelPage.chosenKey.hint + " · paste to replace"
                                      : "Paste your " + (modelPage.chosenKey ? modelPage.chosenKey.name : "") + " API key"
@@ -268,7 +278,7 @@ Rectangle {
                 text: panel.ui.keyMsg !== "" ? panel.ui.keyMsg
                       : (k && k.env ? "Set by the environment variable; Nimbus uses that one."
                       : (k && k.help ? "Get a key at " + k.help : ""))
-                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                Layout.fillWidth: true; font.pixelSize: Math.round(12 * panel.ui.fs); color: panel.ui.dim
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             }
         }
