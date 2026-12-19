@@ -49,6 +49,8 @@ import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
+from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
+from drawing.prompt import DRAW_PROMPT  # noqa: E402
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -132,6 +134,7 @@ class Bridge:
 
     def __init__(self, port: int) -> None:
         self.port = port
+        self.on_draw_event = None  # set by the daemon: called with {"draw_ev": "scroll"|"resize"|"layout"} from the page
         self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
         self.send_lock = threading.Lock()
         self.waiting: dict[int, tuple[threading.Event, list]] = {}
@@ -214,6 +217,13 @@ class Bridge:
                         continue
                     buf = b""
                     info = self.clients.get(c)
+                    if "draw_ev" in msg and "id" not in msg:   # the page scrolled / resized: drawings follow (drawing/follow.py)
+                        if self.on_draw_event:
+                            try:
+                                self.on_draw_event(msg)
+                            except Exception:  # noqa: BLE001
+                                pass
+                        continue
                     if info is not None and ("focus" in msg or "windows" in msg) and "id" not in msg:
                         if msg.get("focus"):
                             info["focus"] = time.time()
@@ -1512,14 +1522,9 @@ fastest way for files, system settings and anything with a command line (see "de
   {{"do":"open","target":"downloads"}}  an app or folder that is not already open (pages go through web_go; never for "this"/"it"/"that"/"the selected one": those are on the screen, so select, press Enter or click it in place)   {{"do":"focus","window":"0x56..."}}  only when the user asks to go to that window
   {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
 controls media players directly (YouTube in the browser, Spotify...) without clicking
-Drawing on the screen (an overlay over everything; it never touches the apps; screenshot pixels):
-  {{"do":"draw","shape":"text","text":"YES I CAN","x":X,"y":Y,"size":140,"color":"#ff4d4d"}}   size = letter height in screenshot px; x,y = the text's centre. Optional "align":"left", "box":true (text on a dark pill), "font":"serif"|"mono"
-  {{"do":"draw","shape":"arrow","x":X1,"y":Y1,"x2":X2,"y2":Y2,"color":"#ffd84d"}}   points at x2,y2
-  {{"do":"draw","shape":"circle","x":X,"y":Y,"r":R,"color":"#4dff88"}}
-  {{"do":"draw","shape":"box","x":X,"y":Y,"w":W,"h":H,"color":"#4da6ff"}}   x,y = top left; "fill":true for a highlight
-  {{"do":"draw","shape":"line","x":X1,"y":Y1,"x2":X2,"y2":Y2}}   optional "width":6 on any shape
-  {{"do":"clear_drawing"}}
-Drawings stay until cleared or 30 s ("seconds" on a draw to change; 0 = until cleared). Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. For "where is X?" when X is on screen: one turn, a box on it plus an arrow and a short label, no clicks and no navigating. Follow the user's wishes on size, colour, position and wording exactly.
+Drawing on the screen (an overlay over everything; it never touches the apps; v1 x,y,x2,y2,r,w,h in screenshot px still work):
+{DRAW}
+Drawings stay until cleared or 30 s. Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. For "where is X?" when X is on screen: one turn, a box on it plus an arrow and a short label, no clicks and no navigating. Follow the user's wishes on size, colour, position and wording exactly.
 Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
 "destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
 
@@ -1577,6 +1582,7 @@ learned before comes back as "what_you_know_about_the_user": follow it.
 - Nimbus's own browser extension is NOT in any web store. If asked to install Nimbus or its extension in a browser, never search a store: reply done with no actions and say that it can do it itself when they say "install your browser extension".
 """
 
+SYSTEM = SYSTEM.replace("{DRAW}", DRAW_PROMPT.replace("{", "{{").replace("}", "}}"))   # drawing v2 section (drawing/prompt.py)
 
 if WIN:
     SYSTEM = SYSTEM.replace("(Hyprland)", "(Windows)").replace("(bash)", "(PowerShell)")
@@ -3038,6 +3044,10 @@ class Task:
             return "Pause what's playing"
         if do == "clear_drawing":
             return "Clear drawing"
+        if do == "draw_edit":
+            return "Change drawing"
+        if do == "draw_step":
+            return "Next step" if a.get("dir", 1) > 0 else "Previous step"
         if do == "note":
             return "Remember for next time"
         if do == "remember":
@@ -3122,17 +3132,8 @@ class Task:
                 return "would ask you first (deletes something)"
             if not self.confirm(self.label(a)):
                 raise PermissionError("you said no")
-        if do == "draw":
-            d = self.drawing(a)
-            emit("draw", d)
-            self.d.overlay_until = max(self.d.overlay_until, time.time() + (d["seconds"] or 3600))
-            self.d.overlay.append(d.get("text") or d["shape"])
-            self.d.overlay_win = active_window_address()
-            return "drawn"
-        if do == "clear_drawing":
-            emit("draw", {"clear": True})
-            self.d.overlay_until, self.d.overlay = 0.0, []
-            return "cleared"
+        if do in ("draw", "draw_edit", "draw_step", "clear_drawing"):   # drawing v2 (drawing/engine.py)
+            return drawing_host.act(self, a)
         if self.dry and do not in ("wait",):
             if do in ("open",):
                 return f"would run {open_command(str(a.get('target', '')))}"
@@ -3495,34 +3496,6 @@ class Task:
                 emit("say", f"Speed {r['speed']}x")
             return json.dumps(r)
         raise ValueError(f"unknown action {do!r}")
-
-    def drawing(self, a: dict) -> dict:
-        """A draw action in layout points (relative to the monitor), for the bar's overlay."""
-        sc = self.screen
-        k = 1 / sc.k
-
-        def pt(x, y):  # screenshot pixel -> point relative to the monitor (the halves are mapped back)
-            lx, ly = sc.to_layout(min(max(float(x), 0), sc.iw - 1), min(max(float(y), 0), sc.ih - 1))
-            return [lx - sc.x, ly - sc.y]
-        shape = a.get("shape", "text")
-        d = {"shape": shape, "color": a.get("color") or {"text": "#ffffff", "arrow": "#ffd84d"}.get(shape, "#ff4d4d"),
-             "width": round(float(a.get("width", 6)) * k * 1.6, 1), "seconds": float(a.get("seconds", 30)),
-             "id": f"d{time.time_ns()}"}
-        if shape == "text":
-            d.update(text=str(a.get("text", "")), at=([round(sc.w / 2), round(sc.h / 2)] if "x" not in a and "y" not in a
-                             else pt(a.get("x", sc.iw / 2), a.get("y", sc.hh / 2))),
-                     size=round(float(a.get("size", 90)) * k), align=a.get("align", "center"),
-                     box=bool(a.get("box")), font=a.get("font", ""))
-        elif shape in ("arrow", "line"):
-            d.update(at=pt(a["x"], a["y"]), to=pt(a["x2"], a["y2"]), text=str(a.get("text", "")))
-        elif shape == "circle":
-            d.update(at=pt(a["x"], a["y"]), r=round(float(a.get("r", 60)) * k))
-        elif shape == "box":
-            d.update(at=pt(a["x"], a["y"]), size2=[round(float(a.get("w", 200)) * k), round(float(a.get("h", 100)) * k)],
-                     fill=bool(a.get("fill")))
-        else:
-            raise ValueError(f"unknown shape {shape!r}")
-        return d
 
     def scroll_target(self) -> dict | None:
         """The window Nimbus last worked in (if that was within a minute), else the active window."""
@@ -4104,7 +4077,7 @@ class Task:
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
         if not fp and self.d.overlay_until and not re.search(r"\b(?:it|that|there|this|here|them|those)\b", self.text, re.I):
-            emit("draw", {"clear": True})  # a new request that does not point at the highlight: it is done with
+            self.d.draw.clear({})  # a new request that does not point at the highlight: it is done with
             self.d.overlay_until, self.d.overlay = 0.0, []
         if fp:
             say, actions = fp
@@ -4243,9 +4216,9 @@ class Task:
                 web = self.page_note(windows)
                 if web:
                     note["browser"] = web
-                if time.time() < self.d.overlay_until and self.d.overlay:
-                    note["your_drawings_on_screen"] = self.d.overlay[-8:] + [
-                        "(an overlay only you made: remove it with clear_drawing, never by clicking)"]
+                if isinstance(self.d.draw, drawing_host.DrawEngine) and self.d.draw.open():
+                    note["your_drawings"] = self.d.draw.context() + [
+                        "(an overlay only you made: edit it with draw_edit, remove it with clear_drawing, never by clicking)"]
                 if turn == 0:
                     note["task"] = text
                     if SCREENISH.search(text):
@@ -4638,7 +4611,8 @@ class Daemon:
         self.armed_until = 0.0    # after a bare "Nimbus", the next thing said is for Nimbus until then
         self.overlay_until = 0.0  # Nimbus's own drawings stay on screen until then
         self.overlay: list[str] = []
-        self.overlay_win = ""   # the window a drawing was made over; switching away clears it
+        self.overlay_win = ""   # (kept for old callers; drawings now follow and hide with their window: drawing/follow.py)
+        self.draw = drawing_host.make(self, emit, hypr, active_window_address)
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
@@ -4916,19 +4890,8 @@ class Daemon:
             time.sleep(3600)
 
     def _overlay_watch(self) -> None:
-        """A highlight belongs to the window it was drawn over: once the user moves to another window
-        (between tasks, not while Nimbus itself is working), take it down."""
-        while True:
-            time.sleep(0.25)
-            if not (self.overlay_until and self.overlay_win):
-                continue
-            t = self.task
-            if t and not t.stopped and getattr(t, "_running", False):
-                continue
-            now = active_window_address()
-            if now and now != self.overlay_win:
-                emit("draw", {"clear": True})
-                self.overlay_until, self.overlay, self.overlay_win = 0.0, [], ""
+        """Drawings follow their window / page and hide with it (drawing/follow.py)."""
+        drawing_host.start_follow(self, hypr, active_window_address)
 
     def loop(self) -> None:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
@@ -5031,8 +4994,8 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go_key, daemon=True).start()
-            elif cmd == "draw_cleared":  # the user clicked the last drawing away
-                self.overlay_until, self.overlay = 0.0, []
+            elif cmd in ("draw_cleared", "draw_click", "draw_step", "draw_expired", "ink_done", "pen_cancel"):
+                drawing_host.cmd(self, o)   # the overlay reports a click, step, expiry or finished pen stroke
             elif cmd == "keys":
                 emit("keys", api_keys(self.cfg))
             elif cmd == "connect":  # settings: a server address (and key) to add

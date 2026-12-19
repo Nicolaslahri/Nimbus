@@ -1,0 +1,10 @@
+{"actions": [
+ {"do":"draw","group":"tour","shapes":[
+  {"shape":"badge","num":1,"at":{"mark":"m5"},"step":1},
+  {"shape":"callout","text":"Name your project here","at":{"mark":"m5"},"step":1},
+  {"shape":"badge","num":2,"at":{"mark":"m8"},"step":2},
+  {"shape":"callout","text":"Then switch notifications on","at":{"mark":"m8"},"step":2},
+  {"shape":"badge","num":3,"at":{"mark":"m1"},"step":3}
+ ]},
+ {"do":"next"}
+]}

@@ -1,5 +1,6 @@
 // Nimbus Hands: a local bridge between the Nimbus assistant (ws://127.0.0.1:8777) and the browser.
 // The agent asks for the page's interactive elements and clicks or types into them by number.
+if (typeof importScripts === "function") importScripts("draw_bridge.js");   // drawing v2: stable element ids and live boxes so drawings follow the page
 const URL_ = "ws://127.0.0.1:8777/hands";
 let ws = null;
 
@@ -41,6 +42,9 @@ async function activeTab(windowId) {
   if (!tab) throw new Error("no active tab");
   return tab;
 }
+
+// the page's scroll / resize / layout pushes (draw_bridge.js) go on to nimbusd, which moves the drawings
+if (chrome.runtime.onMessage) chrome.runtime.onMessage.addListener((m) => { if (m && m.draw_ev) tell({ draw_ev: m.draw_ev }); });
 
 function waitLoaded(tabId, ms = 8000) {
   return new Promise((resolve) => {
@@ -98,6 +102,7 @@ async function handle(req) {
     case "video": return await inPage(tab.id, pageVideo, [req.action || "", req.value === undefined ? null : req.value]);
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
     case "wait_load": await waitLoaded(tab.id, req.ms || 8000); return {};
+    case "draw_anchor": case "draw_rects": case "draw_watch": return await handleDrawOp(req, tab.id, inPage);
     default: throw new Error("unknown op " + req.op);
   }
 }

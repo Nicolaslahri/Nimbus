@@ -1,0 +1,13 @@
+{"actions": [
+ {"do":"draw","shapes":[
+  {"shape":"circle","at":{"mark":"m1"},"pulse":true},
+  {"shape":"arrow","at":{"px":[620,640]},"to":{"mark":"m2"},"curve":0.4,"text":"Then press Save"},
+  {"shape":"underline","at":{"mark":"m4"},"wavy":true,"color":"danger"},
+  {"shape":"highlight","at":{"mark":"m5"}},
+  {"shape":"callout","at":{"mark":"m3"},"text":"Search runs as you type"},
+  {"shape":"badge","at":{"mark":"m7"},"num":1},
+  {"shape":"measure","at":{"mark":"m2"},"to":{"mark":"m1"}},
+  {"shape":"box","at":{"mark":"m8"},"color":"violet"},
+  {"shape":"label","at":{"mark":"m9"},"text":"Your account","color":"violet"}
+ ]}
+]}
