@@ -175,7 +175,42 @@ class SDProc:
         pass
 
 
+class FileProc:
+    """Test hook (NIMBUS_MIC_FILE=raw 16 kHz s16le): plays a recording as if it were the mic, at real-time pace, so
+    voice/bench.py can time speech-end to dispatch. Writes 'mic-start <unix time>' to stderr on the first read."""
+
+    def __init__(self, path):
+        with open(path, "rb") as f:
+            self.data = f.read()
+        self.pos = 0
+        self.t0 = None
+        self.stdout = self
+
+    def read(self, n=-1):
+        if self.t0 is None:
+            self.t0 = time.time()
+            print(f"mic-start {self.t0:.4f}", file=sys.stderr, flush=True)
+        if n is None or n < 0:
+            n = len(self.data) - self.pos
+        n = min(n, len(self.data) - self.pos)
+        if n <= 0:
+            return b""
+        self.pos += n
+        delay = self.t0 + self.pos / (RATE * 2) - time.time()
+        if delay > 0:
+            time.sleep(delay)
+        return self.data[self.pos - n:self.pos]
+
+    def terminate(self):
+        pass
+
+    def wait(self):
+        pass
+
+
 def open_mic(latency_ms):
+    if os.environ.get("NIMBUS_MIC_FILE"):
+        return FileProc(os.environ["NIMBUS_MIC_FILE"])
     if WIN:
         return SDProc(latency_ms)
     return subprocess.Popen(
