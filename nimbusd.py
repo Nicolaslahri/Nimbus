@@ -38,6 +38,13 @@ import threading
 import time
 import urllib.parse
 
+try:  # cheap start-up: regexes and heavy imports wait until first use (nimbusd_boot.py installs it; so does a direct run)
+    import lazyboot
+    if __name__ == "__main__":
+        lazyboot.install()
+except ImportError:  # pragma: no cover
+    lazyboot = None
+
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -47,6 +54,7 @@ import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
+import discovery_cache  # noqa: E402
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
@@ -1908,16 +1916,27 @@ class ApiBrain:
 _FIND_CACHE: dict = {}
 
 
-def find_cli(tool: str) -> str | None:
+_CLI_ASKED: set = set()
+
+
+def find_cli(tool: str, verify: bool = False) -> str | None:
     """The tool on PATH, or wherever its installer or desktop app put it (a PATH change only reaches new logins,
     and the Windows installers and the desktop app each use their own folders). Searched a few levels deep, at most
-    once a minute per tool."""
+    once a minute per tool. The first answer after a start is last run's (kept by discovery_cache), checked by a
+    real search right after "ready" (verify=True)."""
     import shutil
     if shutil.which(tool):
         return shutil.which(tool)
     hit = _FIND_CACHE.get(tool)
-    if hit and time.time() - hit[0] < 60:
+    if hit and not verify and time.time() - hit[0] < 60:
         return hit[1]
+    if not verify and tool not in _CLI_ASKED:
+        _CLI_ASKED.add(tool)
+        saved = discovery_cache.get("cli", tool)
+        if isinstance(saved, dict) and (saved.get("path") is None or os.path.isfile(str(saved.get("path")))):
+            _FIND_CACHE[tool] = (time.time(), saved.get("path"))
+            discovery_cache.defer(lambda: find_cli(tool, verify=True))
+            return saved.get("path")
     home = os.path.expanduser("~")
     env = os.environ.get
     names = {tool + ".exe", tool + ".cmd", tool + ".bat"} if WIN else {tool}
@@ -1951,6 +1970,7 @@ def find_cli(tool: str) -> str | None:
         if found:
             break
     _FIND_CACHE[tool] = (time.time(), found)
+    discovery_cache.put("cli", tool, {"path": found})
     return found
 
 
@@ -2513,6 +2533,15 @@ def found_providers(cfg: dict, fresh: bool = False) -> list:
     """Models on local servers and the user's added servers, checked at most once a minute."""
     if not fresh and time.time() - _found["t"] < 60:
         return _found["list"]
+    keys = {s.get("url"): s.get("key", "") for s in cfg.get("servers", []) if s.get("url")}
+    sig = json.dumps([LOCAL_SERVERS, sorted(keys)])
+    if not fresh and not _found["t"]:  # the first answer after a start is last run's, checked right after "ready"
+        saved = discovery_cache.get("servers", "found")
+        if isinstance(saved, dict) and saved.get("sig") == sig and isinstance(saved.get("list"), list):
+            out = [{**e, "key": keys.get(e.get("url"), "")} for e in saved["list"] if isinstance(e, dict)]
+            _found.update(t=time.time(), list=out)
+            discovery_cache.defer(lambda: found_providers(cfg, fresh=True))
+            return out
     out = []
     for label, base, key in ([(n, u, "") for n, u in LOCAL_SERVERS]
                              + [(s.get("name") or re.sub(r"^https?://", "", s["url"]).split("/")[0], s["url"], s.get("key", ""))
@@ -2526,6 +2555,7 @@ def found_providers(cfg: dict, fresh: bool = False) -> list:
             out.append({"id": f"srv:{base}#{m}", "name": f"{m} · {label}", "icon": "dns", "url": base, "model": m,
                         "vision": True, "key": key})  # turned off by itself if the server refuses images
     _found.update(t=time.time(), list=out)
+    discovery_cache.put("servers", "found", {"sig": sig, "list": [{k: v for k, v in e.items() if k != "key"} for e in out]})
     return out
 
 
@@ -4625,6 +4655,7 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
 class Daemon:
     def __init__(self) -> None:
         self.cfg = load_config()
+        discovery_cache.configure(os.path.join(os.path.dirname(CONFIG), "discovery.json"))
         self.jobs = media_jobs.Jobs(emit, self.review_grade)
         self.screen = Screen()
         self.bridge = Bridge(int(self.cfg["port"]))
@@ -4930,6 +4961,13 @@ class Daemon:
                 emit("draw", {"clear": True})
                 self.overlay_until, self.overlay, self.overlay_win = 0.0, [], ""
 
+    def _rediscovered(self, before: list) -> None:
+        """The checks that followed "ready" (CLI tools, model servers) found something the bar was not told: tell it."""
+        now = model_list(self.cfg)
+        if now != before:
+            emit("models", {"models": now, "model": self.model})
+            emit("setup", setup_state(self.cfg, self.bridge.up))
+
     def loop(self) -> None:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
@@ -4945,8 +4983,12 @@ class Daemon:
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
         threading.Thread(target=self.premiere_setup, daemon=True).start()
-        emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
+        models0 = model_list(self.cfg)
+        emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": models0,
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+        discovery_cache.release(then=lambda: self._rediscovered(models0))  # last run's tools and servers, now checked
+        if lazyboot:
+            lazyboot.warm_async()  # what start-up postponed, done now, so the first command does not wait for it
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
@@ -5053,7 +5095,7 @@ class Daemon:
             self.spare.close()
 
 
-if __name__ == "__main__":
+def main() -> None:
     if "--once" in sys.argv:  # terminal test: nimbusd.py --once [--dry] "text"
         args = [a for a in sys.argv[1:] if not a.startswith("--")]
         d = Daemon()
@@ -5063,3 +5105,7 @@ if __name__ == "__main__":
             time.sleep(0.1)
         sys.exit(0)
     Daemon().loop()
+
+
+if __name__ == "__main__":
+    main()
