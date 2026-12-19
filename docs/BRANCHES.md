@@ -227,3 +227,4 @@ Each line gives the branch and its latest commit.
 - `agents/drawing`: 637b5ab Finish drawing v2: callouts, spotlight, blur, measure, labels, pen mode, Windows overlay parity and tests (merged into main)
 - `agents/arc-anim-more`: eb224e9 Add 14 new arc scenes (countdown, alarm, notebook, loop, lens, doc scan, vault, pay, code, clone, learn, music, handoff, offline)
 - `agents/listening`: a9b4541 Finish the listening v2 pipeline: capture, VAD, wake word, speaker and addressee checks, supervisor, shell chip and tests
+- `agents/wallet`: 0eaf9a9 Add the wallet-backed ordering flow: saved logins, cards, UPI IDs and addresses, and "order milk from Blinkit"
