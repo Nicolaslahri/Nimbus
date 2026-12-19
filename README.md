@@ -259,6 +259,17 @@ The panel listens on 127.0.0.1 only, refuses browser pages, and needs a random t
 
 The panel and its Premiere scripting library come from [AdobePremiereProMCP](https://github.com/ayushozha/AdobePremiereProMCP) by Ayush Ojha (MIT); see `integrations/premiere/NOTICE`.
 
+## Git and GitHub by voice
+
+Say these with a terminal or editor focused and Nimbus works in that repo (it follows the shell's folder, a path in the
+window title, or the repo you used last; `vgit.default_repo` in config is the last resort).
+
+- **"git status"**, **"stage all and commit"**, **"commit staged"**, **"new branch for the login fix"**, **"stash"**, **"stash pop"**, **"push"**, **"open a PR"**.
+- A commit shows a card first: the diff stat and a message the model wrote from the staged diff (or your own: "commit all changes saying fix typo"). Press Enter or the button, or say yes, to go ahead; nothing is staged or committed before that. Files that look like secrets (`.env`, keys) are flagged and never shown to the model.
+- With the `gh` tool signed in: **"what PRs need my review"**, **"is CI green"**, **"summarise this PR"**, **"why did CI fail"** (the failing job's log tail), **"watch this PR's checks"** (a card and a notification when they finish), **"merge this PR"**.
+- Push, open PR and merge always ask first and never force, skip hooks or amend. Nimbus never sees a GitHub token; `gh` keeps its own login.
+- Optional config under `"vgit"`: `default_repo`, `roots`, `branch_prefix`, `merge_method` (squash, merge or rebase), `poll_seconds`, `url`/`model` for a local OpenAI-compatible drafter.
+
 ## Spotify
 
 "play bohemian rhapsody by queen" plays it in the Spotify app directly. For reliable lookups add a free Spotify
