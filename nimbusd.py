@@ -1972,19 +1972,53 @@ class ApiBrain:
 
 
 _FIND_CACHE: dict = {}
+_FIND_PENDING: dict = {}  # tool -> (time, folders still to look in) after a search that ran out of time
 
 
-_DEEP_SKIP = ("node_modules", ".git", "cache", "Cache", "logs", "site-packages", "__pycache__", "locales", "Lib", "DLLs",
-              "Include", "tcl", "Doc")
+_DEEP_SKIP = ("node_modules", ".git", "cache", "Cache", "logs", "site-packages", "__pycache__", "locales")
+# a Python install's own library folders: skipped only next to a python executable, because a tool may well live under
+# some other folder that happens to be called Lib or Doc (Programs\X\Lib\bin)
+_PY_SKIP = ("Lib", "DLLs", "Include", "tcl", "Doc")
+_PY_EXES = ("python.exe", "pythonw.exe", "python", "python3")
 _DEEP_BUDGET = 2.0  # seconds one search of the big folders may take
 _DEEP_MISS_TTL = 300  # a tool that was not found there is not searched for again for this long
+_DEEP_RESUME_TTL = 15  # a search that ran out of time carries on from where it stopped, but not more often than this
+_DEEP_DEPTH = 5
+
+
+def _deep_search(names: set, queue: list, tool: str, stop: float) -> tuple[str | None, list]:
+    """Breadth first over the folders in `queue` ([(path, depth)]), so shallow folders of every root are seen before
+    the deep part of any one of them. Returns (hit, folders left): the list is empty when the search finished."""
+    i = 0
+    while i < len(queue):
+        if i and time.monotonic() > stop:  # always at least one folder per call, so a resumed search makes progress
+            break
+        cur, depth = queue[i]
+        i += 1
+        try:
+            with os.scandir(cur) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        files = {e.name for e in entries if not e.is_dir(follow_symlinks=False)}
+        hit_name = next((n for n in sorted(names) if n in files), None)
+        if hit_name and (tool != "mcode" or "minimax" in cur.lower() or "programs" not in cur.lower()):
+            return os.path.join(cur, hit_name), []
+        if depth + 1 >= _DEEP_DEPTH:
+            continue
+        is_python = any(x in files for x in _PY_EXES)
+        for e in entries:
+            if e.is_dir(follow_symlinks=False) and e.name not in _DEEP_SKIP and not (is_python and e.name in _PY_SKIP):
+                queue.append((os.path.join(cur, e.name), depth + 1))
+    return None, queue[i:]
 
 
 def find_cli(tool: str) -> str | None:
     """The tool on PATH, or wherever its installer or desktop app put it (a PATH change only reaches new logins,
     and the Windows installers and the desktop app each use their own folders). The usual folders are checked on every
-    call (a few file checks); the big ones are searched a few levels deep, within a time limit, and a miss is
-    remembered for five minutes. A hit is kept for as long as the file is there."""
+    call (a few file checks); the big ones are searched a few levels deep, within a time limit. A search that finishes
+    without a hit is remembered for five minutes; one that runs out of time carries on from where it stopped on a
+    later call, so a tool in a huge or late folder is still found. A hit is kept for as long as the file is there."""
     import shutil
     found = shutil.which(tool)
     if found:
@@ -2004,32 +2038,27 @@ def find_cli(tool: str) -> str | None:
         for n in sorted(names):
             if d and os.path.isfile(os.path.join(d, n)):
                 _FIND_CACHE[tool] = (time.time(), os.path.join(d, n))
+                _FIND_PENDING.pop(tool, None)
                 return _FIND_CACHE[tool][1]
-    if hit and time.time() - hit[0] < _DEEP_MISS_TTL:
+    pending = _FIND_PENDING.get(tool)
+    if pending:
+        if time.time() - pending[0] < _DEEP_RESUME_TTL:
+            return None
+        queue = pending[1]
+    elif hit and time.time() - hit[0] < _DEEP_MISS_TTL:
         return None
-    deep = [os.path.join(home, ".minimax-code"), os.path.join(home, ".minimax"), os.path.join(home, ".codex"),
-            os.path.join(env("LOCALAPPDATA", ""), "Programs"), os.path.join(env("LOCALAPPDATA", ""), "MiniMax"),
-            os.path.join(env("LOCALAPPDATA", ""), "minimax-code"), os.path.join(env("PROGRAMFILES", ""), "MiniMax"),
-            os.path.join(env("PROGRAMFILES", ""), "MiniMax Code")]
-    found = None
-    stop = time.monotonic() + _DEEP_BUDGET
-    for root in deep:
-        if not root or not os.path.isdir(root):
-            continue
-        base = root.count(os.sep)
-        for cur, dirs, files in os.walk(root):
-            if cur.count(os.sep) - base >= 5:
-                dirs[:] = []
-            dirs[:] = [x for x in dirs if x not in _DEEP_SKIP]
-            hit_name = next((n for n in names if n in files), None)
-            if hit_name and (tool != "mcode" or "minimax" in cur.lower() or "programs" not in cur.lower()):
-                found = os.path.join(cur, hit_name)
-                break
-            if time.monotonic() > stop:
-                break
-        if found or time.monotonic() > stop:
-            break
-    _FIND_CACHE[tool] = (time.time(), found)
+    else:
+        deep = [os.path.join(home, ".minimax-code"), os.path.join(home, ".minimax"), os.path.join(home, ".codex"),
+                os.path.join(env("LOCALAPPDATA", ""), "Programs"), os.path.join(env("LOCALAPPDATA", ""), "MiniMax"),
+                os.path.join(env("LOCALAPPDATA", ""), "minimax-code"), os.path.join(env("PROGRAMFILES", ""), "MiniMax"),
+                os.path.join(env("PROGRAMFILES", ""), "MiniMax Code")]
+        queue = [(r, 0) for r in deep if r and os.path.isdir(r)]
+    found, left = _deep_search(names, list(queue), tool, time.monotonic() + _DEEP_BUDGET)
+    if found or not left:
+        _FIND_PENDING.pop(tool, None)
+        _FIND_CACHE[tool] = (time.time(), found)
+    else:
+        _FIND_PENDING[tool] = (time.time(), left)  # not a miss yet: the rest is still to be looked at
     return found
 
 

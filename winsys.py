@@ -460,16 +460,32 @@ def set_default_output(endpoint_id: str) -> None:
 # ================================================================ brightness
 
 _NO_WMI_UNTIL = 0.0  # a desktop PC has no laptop panel: do not start PowerShell to find that out on every call
+_NO_PANEL_TTL = 300  # PowerShell said plainly there is no panel
+_WMI_RETRY_TTL = 20  # PowerShell or WMI failed some other way (timeout, busy WMI service): try again soon
+
+# 'NOPANEL' is printed only when WMI itself says the brightness class does not exist on this machine
+_WMI_BRIGHTNESS_PS = (
+    "try { (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness } "
+    "catch { $c = \"$($_.Exception.NativeErrorCode)\"; "
+    "if ($c -in 'NotSupported','InvalidClass','InvalidNamespace') { 'NOPANEL' } else { throw } }")
 
 
 def _wmi_brightness() -> int | None:
     global _NO_WMI_UNTIL
     if time.monotonic() < _NO_WMI_UNTIL:
         return None
-    r = ps("(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness")
-    if r.returncode == 0 and r.stdout.strip()[:1].isdigit():
-        return int(r.stdout.split()[0])
-    _NO_WMI_UNTIL = time.monotonic() + 300
+    try:
+        r = ps(_WMI_BRIGHTNESS_PS)
+    except (subprocess.SubprocessError, OSError):  # timed out or could not start: not proof of a desktop PC
+        _NO_WMI_UNTIL = time.monotonic() + _WMI_RETRY_TTL
+        return None
+    out = (r.stdout or "").strip()
+    if r.returncode == 0 and out[:1].isdigit():
+        return int(out.split()[0])
+    # a clean "no panel" (WMI said so, or an empty answer from a healthy PowerShell) is remembered for a long time;
+    # any other failure only for a short while, so one hiccup on a laptop does not switch brightness off for minutes
+    no_panel = r.returncode == 0 and (out == "NOPANEL" or not out)
+    _NO_WMI_UNTIL = time.monotonic() + (_NO_PANEL_TTL if no_panel else _WMI_RETRY_TTL)
     return None
 
 

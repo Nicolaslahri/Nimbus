@@ -102,9 +102,10 @@ class WhichTests(unittest.TestCase):
 
     def test_install_is_windows_only(self):
         self.addCleanup(win_perf.uninstall)  # shutil.which must not stay patched whatever the assertions do
-        with mock.patch.object(sys, "platform", "linux"):
-            self.assertFalse(win_perf.install())
-            self.assertIsNot(shutil.which, win_perf.which)
+        for plat in ("linux", "darwin"):
+            with mock.patch.object(sys, "platform", plat):
+                self.assertFalse(win_perf.install())
+                self.assertIsNot(shutil.which, win_perf.which)
         with mock.patch.object(sys, "platform", "win32"):
             self.assertTrue(win_perf.install())
             self.assertIs(shutil.which, win_perf.which)
@@ -187,20 +188,61 @@ class WinsysTests(unittest.TestCase):
             winsys.window_exe(5)  # same handle, a new process behind it
             self.assertEqual(len(calls), 2)
 
-    def test_a_desktop_pc_is_asked_about_its_laptop_panel_once(self):
+    def _wmi(self, results):
+        """Run _wmi_brightness `len(results)` times with PowerShell answering from the list (an exception is raised)."""
         spawned = []
 
         def fake_ps(script, **kw):
             spawned.append(script)
-            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+            r = results[min(len(spawned), len(results)) - 1]
+            if isinstance(r, Exception):
+                raise r
+            return types.SimpleNamespace(returncode=r[0], stdout=r[1], stderr="")
         winsys._NO_WMI_UNTIL = 0.0
         with mock.patch.object(winsys, "ps", fake_ps):
-            for _ in range(4):
-                self.assertIsNone(winsys._wmi_brightness())
-        self.assertEqual(len(spawned), 1)
+            out = [winsys._wmi_brightness() for _ in results]
+        return out, spawned
+
+    def test_a_desktop_pc_is_asked_about_its_laptop_panel_once(self):
+        for answer in ((0, ""), (0, "NOPANEL")):  # WMI says there is no panel
+            out, spawned = self._wmi([answer] * 4)
+            self.assertEqual(out, [None] * 4)
+            self.assertEqual(len(spawned), 1, answer)
         winsys._NO_WMI_UNTIL = 0.0
         with mock.patch.object(winsys, "ps", lambda s, **kw: types.SimpleNamespace(returncode=0, stdout="70\n", stderr="")):
             self.assertEqual(winsys._wmi_brightness(), 70)
+
+    def test_one_powershell_failure_does_not_switch_brightness_off_for_minutes(self):
+        import subprocess
+        for bad in ((1, ""), subprocess.TimeoutExpired("powershell", 15), OSError("no powershell")):
+            out, spawned = self._wmi([bad])
+            self.assertIsNone(out[0])
+            wait = winsys._NO_WMI_UNTIL - time.monotonic()
+            self.assertLessEqual(wait, winsys._WMI_RETRY_TTL, bad)  # a short pause, not the five minutes of a desktop PC
+            self.assertLess(winsys._WMI_RETRY_TTL, winsys._NO_PANEL_TTL)
+            winsys._NO_WMI_UNTIL = 0.0  # the pause over: the next call asks again and gets the panel
+            with mock.patch.object(winsys, "ps", lambda s, **kw: types.SimpleNamespace(returncode=0, stdout="55", stderr="")):
+                self.assertEqual(winsys._wmi_brightness(), 55)
+        out, _ = self._wmi([(0, "")])
+        self.assertGreater(winsys._NO_WMI_UNTIL - time.monotonic(), winsys._WMI_RETRY_TTL)
+        winsys._NO_WMI_UNTIL = 0.0
+
+    def test_a_window_that_refuses_to_be_opened_is_not_opened_again(self):
+        calls = []
+
+        class K:
+            def OpenProcess(self, *a):
+                calls.append(a)
+                return 0  # protected or elevated process
+
+            def CloseHandle(self, h):
+                raise AssertionError("nothing was opened")
+        api = types.SimpleNamespace(k=K(), w=types.SimpleNamespace(DWORD=lambda v: __import__("ctypes").c_ulong(v)))
+        winsys._EXE_CACHE.clear()
+        with mock.patch.object(winsys, "api", lambda: api), mock.patch.object(winsys, "window_pid", lambda h: 100):
+            self.assertEqual([winsys.window_exe(5) for _ in range(5)], [""] * 5)
+        self.assertEqual(len(calls), 1)
+        winsys._EXE_CACHE.clear()
 
     def test_powershell_path_is_looked_up_once(self):
         winsys._PS_EXE.clear()
@@ -220,6 +262,7 @@ class FindCliTests(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
         self.d._FIND_CACHE.clear()
+        self.d._FIND_PENDING.clear()
         self.patches = [mock.patch.dict(os.environ, {"HOME": self.home.name, "USERPROFILE": self.home.name,
                                                       "LOCALAPPDATA": os.path.join(self.home.name, "Local"),
                                                       "APPDATA": os.path.join(self.home.name, "Roaming"),
@@ -232,6 +275,7 @@ class FindCliTests(unittest.TestCase):
         for p in self.patches:
             p.stop()
         self.d._FIND_CACHE.clear()
+        self.d._FIND_PENDING.clear()
         self.home.cleanup()
 
     def touch(self, *parts):
@@ -255,28 +299,80 @@ class FindCliTests(unittest.TestCase):
             exe = self.touch(".local", "bin", "nothing" + (".exe" if self.d.WIN else ""))
             self.assertEqual(self.d.find_cli("nothing"), exe)  # installed a moment ago: seen at once
 
+    def _count_scans(self):
+        n = [0]
+        real = os.scandir
+
+        def counting(*a, **k):
+            n[0] += 1
+            return real(*a, **k)
+        return n, mock.patch.object(os, "scandir", counting)
+
     def test_the_big_folders_are_searched_within_a_time_limit(self):
         for i in range(300):
             self.touch("Local", "Programs", f"app{i}", "a", "b", "f.txt")
         with mock.patch.object(self.d, "_DEEP_BUDGET", 0.0):
-            n = [0]
-            real = os.walk
-
-            def counting(*a, **k):
-                for x in real(*a, **k):
-                    n[0] += 1
-                    yield x
-            with mock.patch.object(os, "walk", counting):
+            n, p = self._count_scans()
+            with p:
                 self.assertIsNone(self.d.find_cli("nothing"))
         self.assertLess(n[0], 5)
 
+    def test_a_search_that_ran_out_of_time_is_not_a_miss_and_carries_on(self):
+        ext = ".exe" if self.d.WIN else ""
+        for i in range(60):  # a big early folder, then the tool at the end of the list of roots
+            self.touch("Local", "Programs", f"app{i}", "a", "b", "f.txt")
+        exe = self.touch("Local", "MiniMax", "deep", "codex" + ext)
+        with mock.patch.object(self.d, "_DEEP_BUDGET", 0.0), mock.patch.object(self.d, "_DEEP_RESUME_TTL", 0):
+            for _ in range(400):  # every call may do one folder before the clock says stop
+                found = self.d.find_cli("codex")
+                if found:
+                    break
+            self.assertEqual(found, exe)
+        self.assertEqual(self.d._FIND_CACHE["codex"][1], exe)
+        self.assertNotIn("codex", self.d._FIND_PENDING)
+
+    def test_a_timed_out_search_is_not_repeated_at_once_nor_cached_for_five_minutes(self):
+        for i in range(30):
+            self.touch("Local", "Programs", f"app{i}", "f.txt")
+        with mock.patch.object(self.d, "_DEEP_BUDGET", 0.0):
+            self.assertIsNone(self.d.find_cli("nothing"))
+            self.assertIn("nothing", self.d._FIND_PENDING)
+            self.assertNotIn("nothing", self.d._FIND_CACHE)  # not stored as a plain miss
+            n, p = self._count_scans()
+            with p:
+                self.assertIsNone(self.d.find_cli("nothing"))  # inside the short pause: no new search
+            self.assertEqual(n[0], 0)
+
+    def test_shallow_folders_of_a_late_root_come_before_the_depths_of_an_early_one(self):
+        ext = ".exe" if self.d.WIN else ""
+        for i in range(40):
+            self.touch("Local", "Programs", f"app{i}", "a", "b", "c", "f.txt")
+        exe = self.touch("PF", "MiniMax", "codex" + ext)
+        with mock.patch.object(self.d, "_DEEP_BUDGET", 0.0), mock.patch.object(self.d, "_DEEP_RESUME_TTL", 0):
+            tries = 0
+            while not self.d.find_cli("codex") and tries < 20:
+                tries += 1
+        self.assertEqual(self.d.find_cli("codex"), exe)
+        self.assertLess(tries, 20)
+
     def test_python_libraries_are_not_walked(self):
         ext = ".exe" if self.d.WIN else ""
+        self.touch("Local", "Programs", "Python", "python" + ext)
         self.touch("Local", "Programs", "Python", "Lib", "site-packages", "x", "codex" + ext)
+        self.touch("Local", "Programs", "Python", "Lib", "codex" + ext)
         self.assertIsNone(self.d.find_cli("codex"))
         self.d._FIND_CACHE.clear()
         self.touch("Local", "Programs", "Python", "bin", "codex" + ext)  # control: outside Lib it is found
         self.assertIsNotNone(self.d.find_cli("codex"))
+
+    def test_a_tool_under_some_other_folder_called_lib_or_doc_is_found(self):
+        ext = ".exe" if self.d.WIN else ""
+        for sub in ("Lib", "Doc", "tcl", "Include", "DLLs"):
+            self.d._FIND_CACHE.clear()
+            self.d._FIND_PENDING.clear()
+            exe = self.touch("Local", "Programs", "X" + sub, sub, "bin", "codex" + ext)  # no python next to it
+            self.assertEqual(self.d.find_cli("codex"), exe, sub)
+            os.remove(exe)
 
 
 class BarTests(unittest.TestCase):
@@ -291,11 +387,11 @@ class BarTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             dest = bar.Path(t) / "qml"
             bar.build_qml(dest)
-            before = {p.name: p.stat().st_mtime_ns for p in dest.iterdir()}
-            self.assertEqual(len(before), 10)
+            before = {str(p.relative_to(dest)): p.stat().st_mtime_ns for p in dest.rglob("*")}
+            self.assertEqual(len([n for n in before if "/" not in n and "\\" not in n]), 13)  # 12 files + the arc folder
             time.sleep(0.02)
             bar.build_qml(dest)
-            self.assertEqual(before, {p.name: p.stat().st_mtime_ns for p in dest.iterdir()})
+            self.assertEqual(before, {str(p.relative_to(dest)): p.stat().st_mtime_ns for p in dest.rglob("*")})
             (dest / "TaskTray.qml").write_text("old")  # a file changed by an update is replaced
             bar.build_qml(dest)
             self.assertEqual((dest / "TaskTray.qml").read_bytes(), (bar.ROOT / "shell" / "TaskTray.qml").read_bytes())
