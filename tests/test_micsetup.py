@@ -194,7 +194,7 @@ Item {
 class CardRenders(unittest.TestCase):
     def test_mic_card_loads_offscreen(self):
         try:
-            os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+            os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QGuiApplication
             from PySide6.QtQuick import QQuickView
