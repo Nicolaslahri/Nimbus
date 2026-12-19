@@ -1,0 +1,51 @@
+{
+  "site": "google-web",
+  "step": "play-redeem-payment",
+  "fixture": "play-redeem-payment.html",
+  "page_type": "payment.provider_frame",
+  "fields": [
+    {
+      "selector": "template [name=cc_number]",
+      "semantic": "payment.card_number",
+      "sens": "secret",
+      "frame": "cross-origin payments.google.com"
+    },
+    {
+      "selector": "template [name=cc_exp]",
+      "semantic": "payment.card_expiry",
+      "sens": "secret",
+      "frame": "cross-origin"
+    },
+    {
+      "selector": "template [name=cc_cvc]",
+      "semantic": "payment.card_cvv",
+      "sens": "secret",
+      "fill": "handoff"
+    },
+    {
+      "selector": "template [name=name]",
+      "semantic": "payment.card_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "template [name=country]",
+      "semantic": "address.country",
+      "sens": "pii"
+    },
+    {
+      "selector": "template [name=postal]",
+      "semantic": "address.postal_code",
+      "sens": "pii"
+    }
+  ],
+  "next": {
+    "selector": "template .b3id-save",
+    "label": "Save",
+    "kind": "advance",
+    "notes": "Save = add to account (persistent change), needs user ok"
+  },
+  "hard_cases": [
+    "Save adds a stored payment instrument to account: not a purchase but persistent; confirm with user",
+    "custom element wrapper c-wiz around iframe"
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "site": "myntra.com",
+  "step": "address",
+  "page_kind": "address_form",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#name",
+      "semantic": "full_name",
+      "label": "Name*",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#phone",
+      "semantic": "phone_national_10",
+      "label": "Mobile No*",
+      "input_type": "tel",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#pincode",
+      "semantic": "postal_code_in",
+      "label": "Pin Code*",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "blur triggers city/state XHR autofill; wait before filling city/state"
+    },
+    {
+      "selector": "#line1",
+      "semantic": "address_line1",
+      "label": "Address (House No, Building, Street, Area)*",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#line2",
+      "semantic": "address_line2",
+      "label": "Locality / Town*",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#landmark",
+      "semantic": "landmark",
+      "label": "Landmark",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "no autocomplete token for landmark; label match"
+    },
+    {
+      "selector": "#city",
+      "semantic": "city",
+      "label": "City / District*",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#state",
+      "semantic": "state_region",
+      "label": "State*",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#myh",
+      "semantic": "address_type",
+      "label": "Home",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#myw",
+      "semantic": "address_type",
+      "label": "Work",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#mydef",
+      "semantic": "default_address",
+      "label": "Make this my default address",
+      "input_type": "checkbox",
+      "autocomplete": null,
+      "fill_policy": "leave_default",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#saveAddr",
+    "text": "ADD ADDRESS",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "slide-in drawer; page behind has fields (focus trap)",
+    "required marked with trailing *"
+  ],
+  "decoys": []
+}

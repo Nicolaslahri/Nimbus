@@ -1,0 +1,26 @@
+{
+  "site": "stripe-checkout",
+  "step": "3ds-challenge",
+  "fixture": "3ds-challenge.html",
+  "page_type": "payment.3ds",
+  "fields": [
+    {
+      "selector": "template input[name=otp]",
+      "semantic": "auth.otp",
+      "sens": "secret",
+      "handoff": "user",
+      "fill": "NEVER"
+    }
+  ],
+  "handoff": "3ds_otp",
+  "next": {
+    "selector": "template button:first-of-type",
+    "label": "Submit",
+    "kind": "advance",
+    "notes": "user clicks"
+  },
+  "hard_cases": [
+    "3DS iframe/redirect to issuing bank origin: agent must pause, show 'complete verification yourself' card",
+    "do not screenshot-read OTP; may include bank branding (phishing look-alike): origin check against 3ds provider"
+  ]
+}

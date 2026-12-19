@@ -1,0 +1,36 @@
+{
+  "site": "actbroadband",
+  "step": "bill_pay",
+  "url_pattern": "www.actcorp.in/pay-bill",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[name=acct]",
+      "semantic": "bill.account_id",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[name=email]",
+      "semantic": "contact.email",
+      "fill": "auto",
+      "has_autocomplete_attr": true
+    },
+    {
+      "selector": "input[name=amt]",
+      "semantic": "payment.amount_mode",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": "button.pay",
+    "text": "Pay Now",
+    "kind": "FINAL_PAY",
+    "irreversible": true
+  },
+  "hard_cases": [
+    "Two buttons in one form (Get Bill vs Pay Now), disambiguate by state",
+    "Radio with embedded input"
+  ]
+}

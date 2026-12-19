@@ -1,0 +1,25 @@
+{
+ "site": "lenskart.com",
+ "step": "product",
+ "holdout": true,
+ "page_kind": "product",
+ "final_pay_step": false,
+ "fields": [
+  {
+   "selector": "select[name=fs]",
+   "semantic": "product.variant.size"
+  },
+  {
+   "selector": "input[name=clr]",
+   "semantic": "product.variant.color"
+  },
+  {
+   "selector": "#q",
+   "semantic": "quantity"
+  }
+ ],
+ "next_button": {
+  "text": "Add to Bag",
+  "kind": "advance"
+ }
+}

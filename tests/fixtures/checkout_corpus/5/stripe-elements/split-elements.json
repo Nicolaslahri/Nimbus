@@ -1,0 +1,24 @@
+{
+  "pattern": "stripe_elements_split",
+  "fields": [
+    {
+      "selector": "iframe[title*='card number'] input[name=cardnumber]",
+      "semantic": "payment.card_number",
+      "secret": true,
+      "frame": "js.stripe.com"
+    },
+    {
+      "selector": "iframe[title*='expiration'] input[name=exp-date]",
+      "semantic": "payment.card_expiry_combined",
+      "secret": true
+    },
+    {
+      "selector": "iframe[title*='CVC'] input[name=cvc]",
+      "semantic": "payment.card_cvv",
+      "secret": true,
+      "user_supplied": true
+    }
+  ],
+  "next": "#submit (host page, FINAL PAY)",
+  "hard": "fields only in cross-origin frames: label lives on host page outside frame; iframe title is the only semantic; type slowly, inputs reformat"
+}

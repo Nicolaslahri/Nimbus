@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>irctc search</title></head>
+<body>
+<!-- fixture: irctc/search; modelled on public descriptions, not a copy of the site -->
+<form class="search">
+<p-autocomplete><input role="combobox" aria-autocomplete="list" aria-label="From" placeholder="From*" class="ui-autocomplete-input" autocomplete="off"></p-autocomplete>
+<button type="button" aria-label="Swap stations">&#8646;</button>
+<p-autocomplete><input role="combobox" aria-autocomplete="list" aria-label="To" placeholder="To*" autocomplete="off"></p-autocomplete>
+<p-calendar><input type="text" readonly placeholder="Journey Date(dd-mm-yyyy)*" aria-label="Journey Date"></p-calendar>
+<p-dropdown><div role="combobox" tabindex="0" aria-label="All Classes" aria-haspopup="listbox"><span>All Classes</span></div></p-dropdown>
+<p-dropdown><div role="combobox" tabindex="0" aria-label="GENERAL"><span>GENERAL</span></div></p-dropdown>
+<label><input type="checkbox"> Person With Disability Concession</label>
+<button type="submit" class="search_btn train_Search">Search</button>
+</form>
+<ul role="listbox" hidden><li role="option">NEW DELHI - NDLS</li><li role="option">MUMBAI CENTRAL - MMCT</li></ul>
+</body></html>

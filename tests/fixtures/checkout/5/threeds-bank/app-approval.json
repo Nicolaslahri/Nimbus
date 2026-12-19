@@ -1,0 +1,6 @@
+{
+  "pattern": "3ds_app_approval",
+  "fields": [],
+  "next": "none (wait)",
+  "nimbus_action": "wait and notify user; do not click 'Use OTP instead'"
+}

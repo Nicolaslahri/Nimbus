@@ -1,0 +1,29 @@
+{
+  "site": "uber",
+  "step": "payment_methods",
+  "url_pattern": "riders.uber.com/wallet",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "[aria-label='Card number']",
+      "semantic": "payment.card_number",
+      "fill": "user",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "[aria-label=CVV]",
+      "semantic": "payment.card_cvv",
+      "fill": "user",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": "form button",
+    "text": "Add card",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Adding a payment method is a settings change, needs explicit user permission"
+  ]
+}

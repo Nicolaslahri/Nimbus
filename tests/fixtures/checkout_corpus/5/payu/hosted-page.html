@@ -1,0 +1,6 @@
+<!doctype html><html><head><meta charset=utf-8><title>payu hosted-page</title></head><body>
+<form action="https://secure.payu.in/_payment" method=post><input type=hidden name=key value=x><input type=hidden name=txnid value=T1><input type=hidden name=hash value=h>
+<ul class=tabs><li data-t=cc>Credit/Debit Cards</li><li data-t=nb>Net Banking</li><li data-t=upi>UPI</li><li data-t=wl>Wallets</li></ul>
+<input id=ccnum name=ccnum placeholder="Card Number" autocomplete=off><input id=ccname name=ccname placeholder="Name on card"><select name=ccexpmon><option>MM</option><option>01</option></select><select name=ccexpyr><option>YYYY</option><option>2028</option></select>
+<input id=ccvv name=ccvv type=password maxlength=4 placeholder=CVV autocomplete=off><button type=submit id=pay>PAY NOW</button></form>
+</body></html>

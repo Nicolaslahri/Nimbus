@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>bescom quick_pay</title></head>
+<body>
+<!-- fixture: bescom/quick_pay; modelled on public descriptions, not a copy of the site -->
+<div class="qp"><h2>Quick Pay (without login)</h2>
+<form action="/qp" method="post">
+<label for="acc">Account ID (10 digits)</label><input id="acc" name="AccountID" maxlength="10">
+<label for="amt2">Enter Amount</label><input id="amt2" name="amount" readonly>
+<label>Captcha</label><img src="data:image/png;base64,AAAA" alt=""><input name="captchaText" autocomplete="off">
+<a href="#" id="refresh">Refresh</a>
+<input type="button" id="fetch" value="Fetch Bill">
+<input type="submit" value="Pay Now" disabled>
+</form></div>
+</body></html>

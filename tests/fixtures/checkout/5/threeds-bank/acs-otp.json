@@ -1,0 +1,15 @@
+{
+  "pattern": "3ds_challenge",
+  "origin": "unknown bank ACS host",
+  "fields": [
+    {
+      "selector": "#otpValue",
+      "semantic": "otp.code",
+      "secret": true,
+      "user_supplied": true
+    }
+  ],
+  "next": "#submitBtn",
+  "nimbus_action": "detect by text (Verified by Visa / Mastercard SecureCode / Authenticate Payment / OTP + amount + card last4); ALWAYS hand to user; never fill",
+  "hard": "bank hosts are arbitrary; often inside iframe or full redirect; may be app-approval only (no inputs), 'Waiting for approval' polling"
+}

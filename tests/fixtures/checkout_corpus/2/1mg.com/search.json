@@ -1,0 +1,62 @@
+{
+  "site": "1mg.com",
+  "step": "search",
+  "page_kind": "search_and_product",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#q",
+      "semantic": "search_query",
+      "label": "Search for medicines and health products",
+      "input_type": "search",
+      "autocomplete": null,
+      "fill_policy": "agent_text",
+      "notes": null
+    },
+    {
+      "selector": "#pk1",
+      "semantic": "pack_choice",
+      "label": "Strip of 10 tablets",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    },
+    {
+      "selector": "#pk2",
+      "semantic": "pack_choice",
+      "label": "Strip of 15 tablets",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    },
+    {
+      "selector": "#qty",
+      "semantic": "variant_quantity",
+      "label": "Qty",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#addCart",
+    "text": "ADD TO CART",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "drug name, strength (500 vs 650mg), pack must match request exactly",
+    "substitutes shown prominently",
+    "Prescription Required badge"
+  ],
+  "decoys": [
+    "Substitutes",
+    "Frequently bought together"
+  ]
+}

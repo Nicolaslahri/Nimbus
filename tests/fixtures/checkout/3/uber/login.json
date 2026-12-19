@@ -1,0 +1,39 @@
+{
+  "site": "uber",
+  "step": "login",
+  "url_pattern": "auth.uber.com/v2",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "#PHONE_NUMBER_or_EMAIL_ADDRESS",
+      "semantic": "auth.identifier",
+      "fill": "auto",
+      "has_autocomplete_attr": true,
+      "note": "autocomplete=username webauthn: passkey conditional UI may pop up; wallet must not click passkey, user handoff"
+    },
+    {
+      "selector": "#PHONE_COUNTRY_CODE",
+      "semantic": "contact.phone_country",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "[id^=PHONE_SMS_OTP]",
+      "semantic": "auth.otp",
+      "fill": "user",
+      "has_autocomplete_attr": false,
+      "note": "4 boxes"
+    }
+  ],
+  "next_button": {
+    "selector": "#forward-button",
+    "text": "Continue",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Passkey conditional UI (webauthn token in autocomplete) -> handoff",
+    "Phone-or-email single field",
+    "OTP then optional password step"
+  ]
+}

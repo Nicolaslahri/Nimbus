@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>redbus passenger_info</title></head>
+<body>
+<!-- fixture: redbus/passenger_info; modelled on public descriptions, not a copy of the site -->
+<form>
+<h4>Passenger 1 | Seat L1</h4>
+<label>Name <input name="name" placeholder="Name"></label>
+<fieldset><legend>Gender</legend><label><input type="radio" name="gender" value="M">Male</label><label><input type="radio" name="gender" value="F">Female</label></fieldset>
+<label>Age <input name="age" type="number"></label>
+<h4>Contact details</h4>
+<p>Your ticket will be sent to these details</p>
+<div><select name="cc"><option>+91</option></select><input name="mobile" type="tel" placeholder="Phone"></div>
+<input name="email" type="email" placeholder="Email ID">
+<select name="state"><option value="">State of residence</option><option>Delhi</option><option>Karnataka</option></select>
+<label><input type="checkbox" checked name="wa"> Send booking details on WhatsApp</label>
+<label><input type="checkbox" checked name="free_cancel"> Add free cancellation Rs 49</label>
+<label><input type="checkbox" name="gst"> I have a GST number (optional)</label>
+<button type="submit">Proceed to pay</button>
+</form>
+</body></html>

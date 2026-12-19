@@ -1,0 +1,30 @@
+{
+  "site": "netflix",
+  "step": "login-hindi",
+  "fixture": "login-hindi.html",
+  "page_type": "login.single_step",
+  "lang": "hi",
+  "fields": [
+    {
+      "selector": "#id_userLoginId",
+      "semantic": "login.identifier",
+      "sens": "pii",
+      "notes": "Hindi label 'ईमेल या मोबाइल नंबर'; autocomplete + name still decisive"
+    },
+    {
+      "selector": "#id_password",
+      "semantic": "login.password",
+      "sens": "secret",
+      "notes": "Hindi label 'पासवर्ड' (transliteration of password)"
+    }
+  ],
+  "next": {
+    "selector": "[data-uia=login-submit-button]",
+    "label": "साइन इन करें",
+    "kind": "advance"
+  },
+  "hard_cases": [
+    "Hindi labels: lexicon needed (साइन इन, पासवर्ड, ईमेल, मोबाइल नंबर, भूल गए)",
+    "form must be understood w/o English keywords: rely on type=password/autocomplete first"
+  ]
+}

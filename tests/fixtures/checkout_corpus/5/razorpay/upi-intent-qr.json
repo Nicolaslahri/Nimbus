@@ -1,0 +1,12 @@
+{
+  "pattern": "upi_intent_or_qr",
+  "fields": [
+    {
+      "selector": "input[name=vpa]",
+      "semantic": "payment.upi_id"
+    }
+  ],
+  "next": "#footer-cta",
+  "nimbus_action": "never click app-intent or scan; stop with card; user approves on phone",
+  "hard": "QR is canvas (no DOM text); intent buttons open external app; polling page with no submit"
+}

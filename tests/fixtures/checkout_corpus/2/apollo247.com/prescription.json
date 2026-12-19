@@ -1,0 +1,39 @@
+{
+  "site": "apollo247.com",
+  "step": "prescription",
+  "page_kind": "prescription_upload",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#rx",
+      "semantic": "prescription_file",
+      "label": "Upload Prescription",
+      "input_type": "file",
+      "autocomplete": null,
+      "fill_policy": "NEVER_agent_user_selects_file",
+      "notes": null
+    },
+    {
+      "selector": "#rxv",
+      "semantic": "rx_valid",
+      "label": "Prescription valid for 6 months",
+      "input_type": "checkbox",
+      "autocomplete": null,
+      "fill_policy": "user_confirms",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#submitRx",
+    "text": "Submit Prescription",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "handoff"
+  ],
+  "decoys": []
+}

@@ -1,0 +1,34 @@
+{
+  "site": "ebay",
+  "step": "checkout-review",
+  "fixture": "checkout-review.html",
+  "page_type": "checkout.review",
+  "fields": [
+    {
+      "selector": "#coupon-in",
+      "semantic": "promo.code",
+      "sens": "none",
+      "fill": "only if user supplied"
+    },
+    {
+      "selector": "iframe[title='Card payment']",
+      "semantic": "payment.card_frame",
+      "sens": "secret",
+      "frame": "cross-origin",
+      "fill": "agent never types: only if saved vault card w/ origin pay.ebay.com; else handoff"
+    }
+  ],
+  "totals": {
+    "total": ".total b"
+  },
+  "next": {
+    "selector": "#confirm-pay",
+    "label": "Confirm and pay",
+    "kind": "final_pay"
+  },
+  "hard_cases": [
+    "single-page checkout: address+pay+review in one DOM",
+    "Change buttons are class=link, no href",
+    "pay iframe origin differs from page origin: allowlist check"
+  ]
+}

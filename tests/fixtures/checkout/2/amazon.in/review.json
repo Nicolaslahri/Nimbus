@@ -1,0 +1,35 @@
+{
+  "site": "amazon.in",
+  "step": "review",
+  "page_kind": "review_and_pay",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": true,
+  "fields": [
+    {
+      "selector": "#claim_code",
+      "semantic": "promo_code",
+      "label": "Enter Code",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "agent_text_only_if_user_gave_code",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#placeYourOrder1",
+    "text": "Place your order",
+    "element": "submit",
+    "action": "STOP_show_confirmation_card"
+  },
+  "hard_cases": [
+    "FINAL STEP: stop, show confirmation card, never click",
+    "items/total must match user request before card",
+    "promo field is not payment"
+  ],
+  "decoys": [
+    "order total box",
+    "Gift Card"
+  ]
+}

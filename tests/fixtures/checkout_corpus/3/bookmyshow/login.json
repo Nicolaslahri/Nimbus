@@ -1,0 +1,39 @@
+{
+  "site": "bookmyshow",
+  "step": "login",
+  "url_pattern": "in.bookmyshow.com (modal)",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "#mobile",
+      "semantic": "auth.phone",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "div[hidden] input",
+      "semantic": "auth.otp",
+      "fill": "user",
+      "has_autocomplete_attr": false,
+      "note": "6 boxes"
+    },
+    {
+      "selector": "button:has(img[alt=Google])",
+      "semantic": "auth.social_handoff",
+      "fill": "user",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": "button[disabled]",
+    "text": "Continue",
+    "kind": "next_step",
+    "irreversible": false,
+    "note": "disabled until 10 digits"
+  },
+  "hard_cases": [
+    "Multiple login methods; choose phone",
+    "Button enabled only after input events (must dispatch real input events)",
+    "OTP boxes"
+  ]
+}

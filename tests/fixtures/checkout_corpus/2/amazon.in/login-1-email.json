@@ -1,0 +1,35 @@
+{
+  "site": "amazon.in",
+  "step": "login-1-email",
+  "page_kind": "login_identifier_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#ap_email",
+      "semantic": "login_identifier",
+      "label": "Email or mobile phone number",
+      "input_type": "text",
+      "autocomplete": "username",
+      "fill_policy": "wallet",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#continue",
+    "text": "Continue",
+    "element": "submit",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "email-then-password two-step",
+    "same input may be phone: classify by value",
+    "'Create your Amazon account' is a decoy"
+  ],
+  "decoys": [
+    "Create your Amazon account",
+    "Need help?"
+  ]
+}

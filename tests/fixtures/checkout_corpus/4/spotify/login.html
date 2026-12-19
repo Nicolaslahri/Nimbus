@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Log in - Spotify</title></head>
+<body>
+
+<div data-testid="login-container"><h1>Log in to Spotify</h1><button data-testid="google-login" class="social">Continue with Google</button><button data-testid="facebook-login">Continue with Facebook</button><button data-testid="apple-login">Continue with Apple</button><button data-testid="phone-login">Continue with phone number</button><hr>
+<form data-encore-id="formGroup"><label for="login-username">Email or username</label><input id="login-username" data-testid="login-username" type="text" placeholder="Email or username" autocomplete="username webauthn" name="username">
+<button id="login-button" data-testid="login-button" type="submit"><span>Continue</span></button></form>
+<form class="pw hidden"><label for="login-password">Password</label><input id="login-password" data-testid="login-password" type="password" autocomplete="current-password"><button data-testid="login-button"><span>Log In</span></button><a data-testid="login-with-code">Log in without password</a></form></div>
+</body></html>

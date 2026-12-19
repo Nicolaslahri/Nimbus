@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Checkout</title></head>
+<body>
+
+<form data-testid="checkout-form"><h1>Add a payment method</h1><div role="radiogroup" aria-label="Payment methods"><label><input type="radio" name="pm" value="card" checked> Debit/Credit card</label><label><input type="radio" name="pm" value="upi"> UPI</label><label><input type="radio" name="pm" value="paytm"> Paytm Wallet</label></div>
+<div class="card"><label for="cardnumber">Card number</label><div id="cardnumber-host"><iframe title="Secure card number input frame" name="__privateStripeFrame10" src="https://js.stripe.com/v3/x"></iframe></div><label>Expiry</label><div><iframe title="Secure expiration date input frame" src="https://js.stripe.com/v3/y"></iframe></div><label>Security code</label><div><iframe title="Secure CVC input frame" src="https://js.stripe.com/v3/z"></iframe></div>
+<label for="card-name">Name on card</label><input id="card-name" autocomplete="cc-name"></div><div id="upi" hidden><label for="upi-id">UPI ID</label><input id="upi-id" placeholder="yourname@bank"></div>
+<label><input type="checkbox" name="marketing"> Share my registration data with Spotify's content providers for marketing purposes.</label><label><input type="checkbox" name="terms"> I agree to the Terms and Conditions of Use.</label>
+<p>You'll be charged Rs. 119 per month after your trial ends. Cancel anytime.</p><button type="submit" data-testid="pay-button">Start my Spotify Premium</button></form>
+</body></html>

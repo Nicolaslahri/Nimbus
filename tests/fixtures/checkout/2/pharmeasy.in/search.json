@@ -1,0 +1,34 @@
+{
+  "site": "pharmeasy.in",
+  "step": "search",
+  "page_kind": "search_and_product",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#q",
+      "semantic": "search_query",
+      "label": "Search for Medicines/Healthcare products",
+      "input_type": "search",
+      "autocomplete": null,
+      "fill_policy": "agent_text",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#add",
+    "text": "Add",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "quantity stepper after Add: glyph-only +/- buttons",
+    "verify strength + pack"
+  ],
+  "decoys": [
+    "Sponsored",
+    "Offers"
+  ]
+}

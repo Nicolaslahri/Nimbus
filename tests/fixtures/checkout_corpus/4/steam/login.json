@@ -1,0 +1,37 @@
+{
+  "site": "steam",
+  "step": "login",
+  "fixture": "login.html",
+  "page_type": "login.single_step",
+  "fields": [
+    {
+      "selector": "input[name=username]",
+      "semantic": "login.identifier",
+      "sens": "pii",
+      "notes": "no id, no <label for>: label is a preceding sibling div"
+    },
+    {
+      "selector": "input[name=password]",
+      "semantic": "login.password",
+      "sens": "secret"
+    },
+    {
+      "selector": ".newlogindialog_Checkbox",
+      "semantic": "login.remember_me",
+      "sens": "none",
+      "notes": "div role=checkbox, not input"
+    }
+  ],
+  "next": {
+    "selector": ".newlogindialog_SubmitButton",
+    "label": "Sign in",
+    "kind": "advance"
+  },
+  "handoff": "steam_guard_or_qr",
+  "hard_cases": [
+    "labels are sibling divs, no for= association",
+    "hashed/CSS-module class names change per deploy: cannot use classes",
+    "Steam Guard code or mobile confirm follows: user handoff",
+    "QR login alternative = handoff"
+  ]
+}

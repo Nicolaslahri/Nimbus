@@ -1,0 +1,12 @@
+{
+  "pattern": "upi_intent_or_qr",
+  "fields": [
+    {
+      "selector": "input[type=tel]",
+      "semantic": "payment.upi_phone"
+    }
+  ],
+  "next": "button:text(Send request)",
+  "nimbus_action": "submitting sends a collect request to user's phone = counts as pay step; stop first",
+  "hard": "timeout page; QR is img with generic alt"
+}

@@ -1,0 +1,39 @@
+{
+  "site": "paytm_bills",
+  "step": "bill_review",
+  "url_pattern": "paytm.com/electricity-bill-payment",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "dl",
+      "semantic": "review.bill_details",
+      "fill": "skip",
+      "has_autocomplete_attr": false,
+      "note": "verify name masked matches user's expected; due date; amount"
+    },
+    {
+      "selector": "input[name=amount]",
+      "semantic": "payment.amount",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "editable amount: do not alter unless task specifies partial"
+    },
+    {
+      "selector": "input[name=wallet]",
+      "semantic": "payment.use_wallet_balance",
+      "fill": "skip",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": "button.pay",
+    "text": "Proceed to Pay Rs. 1,842",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Definition list, no machine labels",
+    "Editable amount field",
+    "Overdue bills may add late fee only visible here"
+  ]
+}

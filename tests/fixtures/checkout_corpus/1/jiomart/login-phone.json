@@ -1,0 +1,33 @@
+{
+  "site": "jiomart",
+  "step": "login-phone",
+  "stepType": "login.phone",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input[name=mobile]",
+      "semantic": "phone.national",
+      "action": "fill",
+      "sensitivity": "medium",
+      "signals": [
+        "autocomplete=tel-national",
+        "type=tel",
+        "label~mobile"
+      ]
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.submit",
+      "label": "Get OTP",
+      "kind": "submit-step"
+    }
+  ],
+  "patterns": [
+    "autocomplete-attributed phone",
+    "one account per mobile/email"
+  ],
+  "hardCases": [],
+  "authFlow": "phone -> otp"
+}

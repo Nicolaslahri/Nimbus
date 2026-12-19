@@ -1,0 +1,26 @@
+{
+  "site": "bescom",
+  "step": "gateway_redirect",
+  "url_pattern": "bescom.../redirect",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[name=msg]",
+      "semantic": "payment.gateway_blob",
+      "fill": "skip",
+      "has_autocomplete_attr": false,
+      "note": "hidden fields never touched"
+    }
+  ],
+  "next_button": {
+    "selector": "noscript input",
+    "text": "Click here to continue",
+    "kind": "redirect",
+    "irreversible": false,
+    "note": "auto-submit; origin change to billdesk -> wallet origin policy re-evaluates"
+  },
+  "hard_cases": [
+    "Hidden-field POST redirect",
+    "Origin switches to payment provider: bind fills to new origin allowlist"
+  ]
+}

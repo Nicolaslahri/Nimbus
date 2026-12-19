@@ -1,0 +1,37 @@
+{
+  "site": "ola",
+  "step": "book_ride",
+  "url_pattern": "book.olacabs.com",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "#pickup",
+      "semantic": "travel.pickup",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "#drop",
+      "semantic": "travel.dropoff",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": ".cat",
+      "semantic": "order.product_variant",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "price in text, class-less"
+    }
+  ],
+  "next_button": {
+    "selector": ".book",
+    "text": "Book Now",
+    "kind": "FINAL_PAY",
+    "irreversible": true
+  },
+  "hard_cases": [
+    "Variants as divs with price text",
+    "Book Now == dispatch"
+  ]
+}

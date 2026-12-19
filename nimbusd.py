@@ -4862,6 +4862,19 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    def _checkout(self, o: dict) -> None:
+        """checkout.* ops. Nothing here returns a secret or can click a pay button (see checkout/engine.py CheckoutOps)."""
+        try:
+            if getattr(self, "_checkout_ops", None) is None:
+                from checkout.engine import CheckoutOps
+                from checkout.metrics import JsonlMetricsSink
+                sink = JsonlMetricsSink(os.path.join(os.path.dirname(LOG), "checkout-metrics.jsonl"))
+                self._checkout_ops = CheckoutOps(self.bridge, emit, metrics=sink, log=log_line)
+            self._checkout_ops.handle(o)
+        except Exception:  # noqa: BLE001
+            log_error("checkout")
+            emit("checkout", {"ok": False, "error": "checkout_unavailable"})
+
     def _card_action(self, o: dict) -> None:
         try:
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
@@ -5045,6 +5058,8 @@ class Daemon:
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+            elif isinstance(cmd, str) and cmd.startswith("checkout."):  # universal checkout: start/status/resume/answer/cancel (no pay op)
+                threading.Thread(target=self._checkout, args=(o,), daemon=True).start()
             elif cmd == "quit":
                 break
         if self.task:

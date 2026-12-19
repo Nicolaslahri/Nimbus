@@ -1,0 +1,359 @@
+[
+ {
+  "site": "aliexpress",
+  "step": "checkout",
+  "page_type": "checkout.single_page",
+  "n_fields": 3,
+  "final_pay": true
+ },
+ {
+  "site": "aliexpress",
+  "step": "login-intl",
+  "page_type": "login.single_step",
+  "n_fields": 3,
+  "final_pay": false
+ },
+ {
+  "site": "aliexpress",
+  "step": "product-sku",
+  "page_type": "product",
+  "n_fields": 3,
+  "final_pay": false
+ },
+ {
+  "site": "amazon-com",
+  "step": "address",
+  "page_type": "checkout.address",
+  "n_fields": 9,
+  "final_pay": false
+ },
+ {
+  "site": "amazon-com",
+  "step": "cart",
+  "page_type": "cart",
+  "n_fields": 0,
+  "final_pay": false
+ },
+ {
+  "site": "amazon-com",
+  "step": "login-email",
+  "page_type": "login.step1_identifier",
+  "n_fields": 1,
+  "final_pay": false
+ },
+ {
+  "site": "amazon-com",
+  "step": "login-otp",
+  "page_type": "login.otp",
+  "n_fields": 2,
+  "final_pay": false
+ },
+ {
+  "site": "amazon-com",
+  "step": "login-password",
+  "page_type": "login.step2_password",
+  "n_fields": 2,
+  "final_pay": false
+ },
+ {
+  "site": "amazon-com",
+  "step": "payment",
+  "page_type": "checkout.payment_select",
+  "n_fields": 2,
+  "final_pay": false
+ },
+ {
+  "site": "amazon-com",
+  "step": "product",
+  "page_type": "product",
+  "n_fields": 3,
+  "final_pay": false
+ },
+ {
+  "site": "amazon-com",
+  "step": "review",
+  "page_type": "checkout.review",
+  "n_fields": 0,
+  "final_pay": true
+ },
+ {
+  "site": "amazon-com",
+  "step": "search",
+  "page_type": "search",
+  "n_fields": 2,
+  "final_pay": false
+ },
+ {
+  "site": "amazon-com",
+  "step": "shipping",
+  "page_type": "checkout.shipping",
+  "n_fields": 1,
+  "final_pay": false
+ },
+ {
+  "site": "apple-web",
+  "step": "signin-iframe",
+  "page_type": "login.step1_identifier",
+  "n_fields": 3,
+  "final_pay": false
+ },
+ {
+  "site": "apple-web",
+  "step": "subscribe-checkout",
+  "page_type": "subscription.plan_choice",
+  "n_fields": 1,
+  "final_pay": false
+ },
+ {
+  "site": "ebay",
+  "step": "checkout-guest-or-login",
+  "page_type": "checkout.auth_gate",
+  "n_fields": 0,
+  "final_pay": false
+ },
+ {
+  "site": "ebay",
+  "step": "checkout-review",
+  "page_type": "checkout.review",
+  "n_fields": 2,
+  "final_pay": true
+ },
+ {
+  "site": "ebay",
+  "step": "login-identifier",
+  "page_type": "login.step1_identifier",
+  "n_fields": 1,
+  "final_pay": false
+ },
+ {
+  "site": "ebay",
+  "step": "login-password",
+  "page_type": "login.step2_password",
+  "n_fields": 2,
+  "final_pay": false
+ },
+ {
+  "site": "ebay",
+  "step": "product-bin",
+  "page_type": "product",
+  "n_fields": 1,
+  "final_pay": false
+ },
+ {
+  "site": "etsy",
+  "step": "cart-multi-shop",
+  "page_type": "cart",
+  "n_fields": 2,
+  "final_pay": false
+ },
+ {
+  "site": "etsy",
+  "step": "checkout-address-card",
+  "page_type": "checkout.single_page",
+  "n_fields": 14,
+  "final_pay": false
+ },
+ {
+  "site": "etsy",
+  "step": "listing",
+  "page_type": "product",
+  "n_fields": 4,
+  "final_pay": false
+ },
+ {
+  "site": "etsy",
+  "step": "login-modal",
+  "page_type": "login.single_step",
+  "n_fields": 3,
+  "final_pay": false
+ },
+ {
+  "site": "google-web",
+  "step": "play-redeem-payment",
+  "page_type": "payment.provider_frame",
+  "n_fields": 6,
+  "final_pay": false
+ },
+ {
+  "site": "google-web",
+  "step": "signin-identifier",
+  "page_type": "login.step1_identifier",
+  "n_fields": 1,
+  "final_pay": false
+ },
+ {
+  "site": "gumroad",
+  "step": "checkout-overlay",
+  "page_type": "checkout.payment_overlay",
+  "n_fields": 4,
+  "final_pay": true
+ },
+ {
+  "site": "gumroad",
+  "step": "product-purchase",
+  "page_type": "product",
+  "n_fields": 2,
+  "final_pay": false
+ },
+ {
+  "site": "netflix",
+  "step": "login-hindi",
+  "page_type": "login.single_step",
+  "n_fields": 2,
+  "final_pay": false
+ },
+ {
+  "site": "netflix",
+  "step": "login",
+  "page_type": "login.single_step",
+  "n_fields": 3,
+  "final_pay": false
+ },
+ {
+  "site": "netflix",
+  "step": "payment-picker",
+  "page_type": "subscription.payment",
+  "n_fields": 7,
+  "final_pay": true
+ },
+ {
+  "site": "netflix",
+  "step": "plan-select",
+  "page_type": "subscription.plan_choice",
+  "n_fields": 1,
+  "final_pay": false
+ },
+ {
+  "site": "shopify-checkout",
+  "step": "cart-drawer",
+  "page_type": "cart",
+  "n_fields": 1,
+  "final_pay": false
+ },
+ {
+  "site": "shopify-checkout",
+  "step": "checkout-information",
+  "page_type": "checkout.address",
+  "n_fields": 14,
+  "final_pay": false
+ },
+ {
+  "site": "shopify-checkout",
+  "step": "checkout-payment",
+  "page_type": "checkout.payment",
+  "n_fields": 6,
+  "final_pay": true
+ },
+ {
+  "site": "shopify-checkout",
+  "step": "checkout-shipping",
+  "page_type": "checkout.shipping",
+  "n_fields": 1,
+  "final_pay": false
+ },
+ {
+  "site": "shopify-checkout",
+  "step": "razorpay-modal",
+  "page_type": "payment.provider_frame",
+  "n_fields": 1,
+  "final_pay": true
+ },
+ {
+  "site": "spotify",
+  "step": "checkout-payment",
+  "page_type": "subscription.payment",
+  "n_fields": 8,
+  "final_pay": true
+ },
+ {
+  "site": "spotify",
+  "step": "login",
+  "page_type": "login.step1_identifier",
+  "n_fields": 2,
+  "final_pay": false
+ },
+ {
+  "site": "spotify",
+  "step": "premium-plans-shadow",
+  "page_type": "subscription.plan_choice",
+  "n_fields": 3,
+  "final_pay": false
+ },
+ {
+  "site": "steam",
+  "step": "age-gate",
+  "page_type": "gate.age",
+  "n_fields": 3,
+  "final_pay": false
+ },
+ {
+  "site": "steam",
+  "step": "app-page-addcart",
+  "page_type": "product",
+  "n_fields": 0,
+  "final_pay": false
+ },
+ {
+  "site": "steam",
+  "step": "checkout-payment",
+  "page_type": "checkout.payment_inline",
+  "n_fields": 15,
+  "final_pay": false
+ },
+ {
+  "site": "steam",
+  "step": "login",
+  "page_type": "login.single_step",
+  "n_fields": 3,
+  "final_pay": false
+ },
+ {
+  "site": "steam",
+  "step": "review-ssa",
+  "page_type": "checkout.review",
+  "n_fields": 2,
+  "final_pay": true
+ },
+ {
+  "site": "stripe-checkout",
+  "step": "3ds-challenge",
+  "page_type": "payment.3ds",
+  "n_fields": 1,
+  "final_pay": false
+ },
+ {
+  "site": "stripe-checkout",
+  "step": "elements-embedded",
+  "page_type": "checkout.payment_embedded",
+  "n_fields": 2,
+  "final_pay": true
+ },
+ {
+  "site": "stripe-checkout",
+  "step": "hosted-session",
+  "page_type": "checkout.payment_hosted",
+  "n_fields": 9,
+  "final_pay": true
+ },
+ {
+  "site": "woocommerce",
+  "step": "checkout-classic",
+  "page_type": "checkout.single_page",
+  "n_fields": 18,
+  "final_pay": true
+ },
+ {
+  "site": "woocommerce",
+  "step": "my-account-login",
+  "page_type": "login.single_step",
+  "n_fields": 3,
+  "final_pay": false
+ },
+ {
+  "site": "woocommerce",
+  "step": "product-variable",
+  "page_type": "product",
+  "n_fields": 3,
+  "final_pay": false
+ }
+]

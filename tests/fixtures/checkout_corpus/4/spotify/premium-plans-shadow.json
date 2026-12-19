@@ -1,0 +1,38 @@
+{
+  "site": "spotify",
+  "step": "premium-plans-shadow",
+  "fixture": "premium-plans-shadow.html",
+  "page_type": "subscription.plan_choice",
+  "fields": [
+    {
+      "selector": "plan-card[plan=individual] >>> [part=cta]",
+      "semantic": "subscription.plan.individual",
+      "sens": "none",
+      "shadow": "open"
+    },
+    {
+      "selector": "plan-card[plan=duo] >>> [part=cta]",
+      "semantic": "subscription.plan.duo",
+      "sens": "none",
+      "shadow": "open"
+    },
+    {
+      "selector": "plan-card[plan=family] >>> [part=cta]",
+      "semantic": "subscription.plan.family",
+      "sens": "none",
+      "shadow": "open"
+    }
+  ],
+  "next": {
+    "selector": "plan-card[plan=individual] >>> [part=cta]",
+    "label": "Try 1 month for Rs. 0",
+    "kind": "advance",
+    "notes": "piercing selector needed; CTA is the plan choice and next step at once"
+  },
+  "recurring": true,
+  "hard_cases": [
+    "open shadow roots: scanners must pierce (declarative shadow DOM here)",
+    "closed shadow roots can only be read via accessibility tree",
+    "'for Rs. 0' trial text hides recurring fee"
+  ]
+}

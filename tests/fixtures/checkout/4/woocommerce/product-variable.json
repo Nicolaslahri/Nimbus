@@ -1,0 +1,42 @@
+{
+  "site": "woocommerce",
+  "step": "product-variable",
+  "fixture": "product-variable.html",
+  "page_type": "product",
+  "fields": [
+    {
+      "selector": "#pa_size",
+      "semantic": "product.variant.size",
+      "sens": "none"
+    },
+    {
+      "selector": "#pa_color",
+      "semantic": "product.variant.color",
+      "sens": "none"
+    },
+    {
+      "selector": "#quantity_1",
+      "semantic": "cart.quantity",
+      "sens": "none",
+      "notes": "label is screen-reader-text containing product name"
+    }
+  ],
+  "next": {
+    "selector": ".single_add_to_cart_button",
+    "label": "Add to cart",
+    "kind": "advance",
+    "notes": "class 'disabled' until all variations chosen: not a real disabled attr"
+  },
+  "avoid": [
+    {
+      "selector": ".reset_variations",
+      "label": "Clear",
+      "kind": "reset"
+    }
+  ],
+  "hard_cases": [
+    "button looks disabled by CSS class only (no disabled attr)",
+    "variation selects use name attribute_pa_*",
+    "price wrapped in bdi/spans with currency symbol separate"
+  ]
+}

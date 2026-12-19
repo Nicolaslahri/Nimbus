@@ -1,0 +1,63 @@
+{
+  "site": "countrydelight",
+  "step": "address-hi",
+  "stepType": "address.form",
+  "lang": "hi",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#flat",
+      "semantic": "address.flat",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label(hi)~फ्लैट / मकान नंबर"
+      ],
+      "note": "Hindi label; match via bilingual lexicon"
+    },
+    {
+      "selector": "input#area",
+      "semantic": "address.line2",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label(hi)~इलाका / कॉलोनी"
+      ],
+      "note": "Hindi label; match via bilingual lexicon"
+    },
+    {
+      "selector": "input#lm",
+      "semantic": "address.landmark",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label(hi)~नज़दीकी लैंडमार्क"
+      ],
+      "note": "Hindi label; match via bilingual lexicon"
+    },
+    {
+      "selector": "input#pin",
+      "semantic": "address.pincode",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label(hi)~पिन कोड"
+      ],
+      "note": "Hindi label; match via bilingual lexicon"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.save",
+      "label": "Save address",
+      "kind": "submit-step",
+      "note": "Saving selects this address for delivery; not a payment"
+    }
+  ],
+  "patterns": [
+    "Devanagari labels"
+  ],
+  "hardCases": [
+    "Hindi labels; transliterated Hindi (Hinglish) placeholders also occur"
+  ]
+}

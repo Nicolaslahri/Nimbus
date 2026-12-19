@@ -1,0 +1,41 @@
+{
+  "site": "irctc",
+  "step": "payment_mode",
+  "url_pattern": "*.irctc.co.in/nget/payment/bkgPaymentOptions",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[name=paymode]",
+      "semantic": "payment.method_choice",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "pick UPI"
+    },
+    {
+      "selector": "#tnc",
+      "semantic": "consent.terms",
+      "fill": "user",
+      "has_autocomplete_attr": false,
+      "note": "T&C accept needs explicit user confirmation"
+    },
+    {
+      "selector": "table",
+      "semantic": "review.total_amount",
+      "fill": "skip",
+      "has_autocomplete_attr": false,
+      "note": "parse Rs. total and compare to limit"
+    }
+  ],
+  "next_button": {
+    "selector": ".pay-btn",
+    "text": "Pay & Book",
+    "kind": "FINAL_PAY",
+    "irreversible": true,
+    "note": "stop here; confirmation card; user completes UPI/3DS"
+  },
+  "hard_cases": [
+    "Button disabled until radio and T&C set",
+    "Redirect to external gateway domain, origin changes",
+    "Amount in table cells, no machine label"
+  ]
+}

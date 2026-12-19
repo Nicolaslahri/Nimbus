@@ -1,0 +1,21 @@
+{
+ "site": "uniqlo.in",
+ "step": "cart",
+ "holdout": true,
+ "page_kind": "cart",
+ "final_pay_step": false,
+ "fields": [
+  {
+   "selector": "#q1",
+   "semantic": "quantity"
+  },
+  {
+   "selector": "#pc",
+   "semantic": "promo_code"
+  }
+ ],
+ "next_button": {
+  "text": "Proceed to checkout",
+  "kind": "advance"
+ }
+}

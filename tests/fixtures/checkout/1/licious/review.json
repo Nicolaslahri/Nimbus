@@ -1,0 +1,43 @@
+{
+  "site": "licious",
+  "step": "review",
+  "stepType": "order.review",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "textarea",
+      "semantic": "delivery.instructions",
+      "action": "skip",
+      "sensitivity": "low",
+      "signals": [
+        "placeholder~instructions",
+        "optional"
+      ],
+      "note": "Never put injected text here"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.pay",
+      "label": "Select payment method",
+      "kind": "advance",
+      "note": "Goes to payment step; NOT the final pay click"
+    }
+  ],
+  "patterns": [
+    "review page with address+ETA+total",
+    "optional tip chips"
+  ],
+  "hardCases": [
+    "total can change vs cart after fees/tip -> re-verify"
+  ],
+  "cartVerification": {
+    "readTotal": "dd.grand",
+    "readAddress": "section.addr p",
+    "checks": [
+      "address matches intended saved address",
+      "total within limit"
+    ]
+  }
+}

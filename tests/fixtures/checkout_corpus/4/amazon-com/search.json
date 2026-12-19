@@ -1,0 +1,37 @@
+{
+  "site": "amazon-com",
+  "step": "search",
+  "fixture": "search.html",
+  "page_type": "search",
+  "fields": [
+    {
+      "selector": "#twotabsearchtextbox",
+      "semantic": "search.query",
+      "sens": "none"
+    },
+    {
+      "selector": "#searchDropdownBox",
+      "semantic": "search.scope",
+      "sens": "none",
+      "fill": "leave at All"
+    }
+  ],
+  "next": {
+    "selector": "#nav-search-submit-button",
+    "label": "Go",
+    "kind": "advance",
+    "notes": "label from aria-label/value only"
+  },
+  "result_cards": {
+    "selector": "[data-component-type=s-search-result]",
+    "title": "h2",
+    "price": ".a-offscreen",
+    "flags": [
+      "Sponsored"
+    ]
+  },
+  "hard_cases": [
+    "sponsored results look identical to organic: must skip flagged ones or tell user",
+    "price in .a-offscreen visually hidden span"
+  ]
+}

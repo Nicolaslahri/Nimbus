@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Select a payment method</title></head>
+<body>
+
+<h1>Select a payment method</h1><form action="/gp/buy/payselect">
+<div class="pmts-instrument"><label><input type="radio" name="ppw-instrumentRowSelection" value="instrumentId=1" checked> <img alt="Visa"> Visa ending in 4242 <span>Nicolas L</span></label></div>
+<div class="pmts-instrument"><label><input type="radio" name="ppw-instrumentRowSelection" value="instrumentId=2"> Amazon Pay balance $0.00</label></div>
+<a href="#" id="addcard">Add a credit or debit card</a>
+<div id="gc"><label for="gc-input">Enter a gift card or promo code</label><input id="gc-input" name="ppw-claimCode"><input type="submit" name="applyPromo" value="Apply"></div>
+<input type="submit" name="ppw-widgetEvent:SetPaymentPlanSelectContinueEvent" value="Use this payment method"></form>
+</body></html>

@@ -284,6 +284,18 @@ developer app's keys (developer.spotify.com → Create app):
 
 Without them Nimbus opens Spotify's search and clicks the top result.
 
+## Orders on any site
+
+Nimbus can fill in and drive a checkout on a site it has never seen. It reads the page the way a person does (labels, placeholders, autocomplete hints, input types, nearby text, English and Hindi), works out which step it is on, and moves through find product, variant, cart, address, delivery slot, review, then stops at the pay step. Site adapters are only a speed-up.
+
+* **Any login or form.** Username and password, email then password, OTP, magic link, social login, passkeys, single page or multi-step, payment iframes (Razorpay, Stripe, PayU, Cashfree, Paytm, PhonePe), shadow DOM, and desktop apps through the accessibility tree.
+* **Your secrets stay out of the model.** The model, if used at all as a fallback, sees field descriptions only, never values. Passwords and card details come from the wallet and are filled only on the origin they are bound to, in the right frame.
+* **The cart is checked against what you asked for.** Wrong item, size, quantity, a late fee, a pre-ticked add-on or a donation stops the run and asks you.
+* **You do the last step.** At the final pay button Nimbus shows a confirmation card (item, total, address, where it pays) and waits. OTP, UPI approval, 3-D Secure, captchas and bank pages are handed to you. Nimbus never clicks the final pay button, and spending limits apply.
+* **Page text cannot give it orders.** Instructions written into a page are treated as page content, not commands.
+
+Details, test commands and known gaps: `docs/checkout.md`.
+
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)

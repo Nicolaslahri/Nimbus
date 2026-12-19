@@ -1,0 +1,35 @@
+{
+  "site": "flipkart.com",
+  "step": "login-1-identifier",
+  "page_kind": "login_identifier_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#login_input",
+      "semantic": "phone_national_10",
+      "label": "Enter Email/Mobile number",
+      "input_type": "tel",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "+91 is static text outside field"
+    }
+  ],
+  "next_button": {
+    "selector": "#req_otp",
+    "text": "Request OTP",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "single input takes email OR mobile: classify by regex",
+    "no <label>: placeholder + floating span only",
+    "'Create an account' link is decoy",
+    "T&C text near button is not a checkbox"
+  ],
+  "decoys": [
+    "Existing User? Log in"
+  ]
+}

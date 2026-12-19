@@ -1,0 +1,33 @@
+{
+  "site": "croma.com",
+  "step": "login-1",
+  "page_kind": "login_identifier_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#username",
+      "semantic": "login_identifier",
+      "label": "Enter mobile number or email ID",
+      "input_type": "text",
+      "autocomplete": "username",
+      "fill_policy": "wallet",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#continue",
+    "text": "Continue",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "branches to password OR OTP by account",
+    "'Login with OTP' link vs password field"
+  ],
+  "decoys": [
+    "Login with Google"
+  ]
+}

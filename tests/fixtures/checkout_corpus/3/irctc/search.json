@@ -1,0 +1,53 @@
+{
+  "site": "irctc",
+  "step": "search",
+  "url_pattern": "*.irctc.co.in/nget/train-search",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[aria-label=From]",
+      "semantic": "travel.origin",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "autocomplete list shows 'NAME - CODE'; pick option, typing alone not enough"
+    },
+    {
+      "selector": "input[aria-label=To]",
+      "semantic": "travel.destination",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[aria-label='Journey Date']",
+      "semantic": "travel.depart_date",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "readonly: needs datepicker widget, cannot type"
+    },
+    {
+      "selector": "[aria-label='All Classes']",
+      "semantic": "travel.class",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "custom div combobox, not <select>"
+    },
+    {
+      "selector": "[aria-label=GENERAL]",
+      "semantic": "travel.quota",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "default GENERAL; Tatkal is a different quota not to be chosen unprompted"
+    }
+  ],
+  "next_button": {
+    "selector": "button.search_btn",
+    "text": "Search",
+    "kind": "navigate",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "PrimeNG widgets: no native select/inputs",
+    "Readonly date input",
+    "Swap button between From/To is an icon-only button"
+  ]
+}

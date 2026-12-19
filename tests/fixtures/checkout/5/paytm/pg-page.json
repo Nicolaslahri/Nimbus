@@ -1,0 +1,24 @@
+{
+  "pattern": "hosted_payment_page_redirect",
+  "provider": "paytm",
+  "fields": [
+    {
+      "selector": "#cardNumber",
+      "semantic": "payment.card_number",
+      "secret": true
+    },
+    {
+      "selector": "#expiry",
+      "semantic": "payment.card_expiry_combined",
+      "secret": true
+    },
+    {
+      "selector": "#cvv",
+      "semantic": "payment.card_cvv",
+      "secret": true,
+      "user_supplied": true
+    }
+  ],
+  "next": "div.paybtn[role=button] (FINAL PAY)",
+  "hard": "pay control is div; tabs are spans not role=tab; card number input groups with spaces"
+}

@@ -1,0 +1,112 @@
+{
+  "site": "croma.com",
+  "step": "address",
+  "page_kind": "address_form",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#name",
+      "semantic": "full_name",
+      "label": "Name",
+      "input_type": "text",
+      "autocomplete": "name",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#phone",
+      "semantic": "phone_national_10",
+      "label": "Mobile",
+      "input_type": "tel",
+      "autocomplete": "tel-national",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#pincode",
+      "semantic": "postal_code_in",
+      "label": "Pincode",
+      "input_type": "text",
+      "autocomplete": "postal-code",
+      "fill_policy": "wallet",
+      "notes": "blur triggers city/state XHR autofill; wait before filling city/state"
+    },
+    {
+      "selector": "#line1",
+      "semantic": "address_line1",
+      "label": "Address Line 1",
+      "input_type": "text",
+      "autocomplete": "address-line1",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#line2",
+      "semantic": "address_line2",
+      "label": "Address Line 2",
+      "input_type": "text",
+      "autocomplete": "address-line2",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#landmark",
+      "semantic": "landmark",
+      "label": "Landmark",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "no autocomplete token for landmark; label match"
+    },
+    {
+      "selector": "#city",
+      "semantic": "city",
+      "label": "City",
+      "input_type": "text",
+      "autocomplete": "address-level2",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#state",
+      "semantic": "state_region",
+      "label": "State",
+      "input_type": "select",
+      "autocomplete": "address-level1",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#email",
+      "semantic": "email",
+      "label": "Email",
+      "input_type": "email",
+      "autocomplete": "email",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#gst",
+      "semantic": "gst_number",
+      "label": "GSTIN (optional)",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "leave blank"
+    }
+  ],
+  "next_button": {
+    "selector": "#save",
+    "text": "Save and continue",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "email required for invoice",
+    "GST optional stays blank"
+  ],
+  "decoys": []
+}

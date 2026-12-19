@@ -1,0 +1,48 @@
+{
+  "site": "makemytrip",
+  "step": "flight_search",
+  "url_pattern": "www.makemytrip.com/flights/",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "[data-cy=fromCity]",
+      "semantic": "travel.origin",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "readonly input; real input appears in popup after click"
+    },
+    {
+      "selector": "[data-cy=toCity],.toCity",
+      "semantic": "travel.destination",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "[data-cy=departure]",
+      "semantic": "travel.depart_date",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "calendar popup, day cells as divs"
+    },
+    {
+      "selector": "[data-cy=travellers]",
+      "semantic": "travel.passenger_count_class",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "popover with steppers"
+    }
+  ],
+  "next_button": {
+    "selector": "[data-cy=submit]",
+    "text": "SEARCH",
+    "kind": "navigate",
+    "irreversible": false,
+    "note": "an <a> without href styled as button"
+  },
+  "hard_cases": [
+    "Inputs are readonly facades; real input only in popup",
+    "Button is <a> without href",
+    "Click-to-open widgets for date/pax",
+    "Airport option text includes code in parentheses"
+  ]
+}

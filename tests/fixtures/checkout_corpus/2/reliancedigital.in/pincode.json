@@ -1,0 +1,31 @@
+{
+  "site": "reliancedigital.in",
+  "step": "pincode",
+  "page_kind": "pincode_gate",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#pin",
+      "semantic": "postal_code_in",
+      "label": "Pincode",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#chk",
+    "text": "Check",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "modal blocks page",
+    "gate pincode may differ from delivery address"
+  ],
+  "decoys": []
+}

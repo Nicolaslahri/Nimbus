@@ -1,0 +1,42 @@
+{
+  "site": "jiomart",
+  "step": "slot",
+  "stepType": "delivery.slot",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input[name=mode]",
+      "semantic": "delivery.mode",
+      "action": "choose",
+      "sensitivity": "low",
+      "signals": [
+        "radio group",
+        "labels home delivery/pick-up"
+      ],
+      "note": "Cost differs: pickup free; ask user if not specified"
+    },
+    {
+      "selector": "input[name=slot]",
+      "semantic": "slot.choice",
+      "action": "choose",
+      "sensitivity": "low",
+      "signals": [
+        "radiogroup~time slot"
+      ]
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.continue",
+      "label": "Continue",
+      "kind": "advance"
+    }
+  ],
+  "patterns": [
+    "delivery mode radio plus slot radio"
+  ],
+  "hardCases": [
+    "slot list changes after mode selection"
+  ]
+}

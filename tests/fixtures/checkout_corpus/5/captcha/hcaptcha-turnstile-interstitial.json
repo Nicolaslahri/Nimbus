@@ -1,0 +1,7 @@
+{
+  "pattern": "captcha",
+  "kind": "cloudflare_turnstile|hcaptcha|interstitial",
+  "nimbus_action": "STOP, hand to user, resume after DOM changes",
+  "detect": "challenges.cloudflare.com, hcaptcha.com, 'Verify you are human', 'Just a moment', 'Press & Hold' (PerimeterX), 'unusual traffic'",
+  "fields": []
+}

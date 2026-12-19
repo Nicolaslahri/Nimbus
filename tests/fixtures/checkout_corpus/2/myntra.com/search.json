@@ -1,0 +1,54 @@
+{
+  "site": "myntra.com",
+  "step": "search",
+  "page_kind": "search_and_product",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#searchBar",
+      "semantic": "search_query",
+      "label": "Search",
+      "input_type": "search",
+      "autocomplete": null,
+      "fill_policy": "agent_text",
+      "notes": null
+    },
+    {
+      "selector": "#mysize",
+      "semantic": "variant_size",
+      "label": "Size",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    },
+    {
+      "selector": "#myqty",
+      "semantic": "variant_quantity",
+      "label": "Qty",
+      "input_type": "number",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#addToBag",
+    "text": "ADD TO BAG",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "size round buttons, class-based selection, strikethrough when sold out",
+    "ADD TO BAG fails with toast if size missing",
+    "WISHLIST button adjacent: avoid",
+    "header icons glyph-only: need aria-label"
+  ],
+  "decoys": [
+    "Sponsored result",
+    "Buy Now (skips cart)"
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "site": "etsy",
+  "step": "cart-multi-shop",
+  "fixture": "cart-multi-shop.html",
+  "page_type": "cart",
+  "cart_items": {
+    "selector": ".line",
+    "title": "first text node",
+    "price": ".price"
+  },
+  "fields": [
+    {
+      "selector": "#note-1",
+      "semantic": "order.note",
+      "sens": "none",
+      "fill": "leave empty"
+    },
+    {
+      "selector": "#coupon-1",
+      "semantic": "promo.code",
+      "sens": "none"
+    }
+  ],
+  "next": {
+    "selector": ".checkout[data-shop-id='1']",
+    "label": "Proceed to checkout",
+    "kind": "advance",
+    "notes": "per-shop checkout: choose the shop containing requested item"
+  },
+  "hard_cases": [
+    "cart grouped by seller: several identical 'Proceed to checkout' buttons",
+    "cart verification must flag extra unrelated items from other shops"
+  ]
+}

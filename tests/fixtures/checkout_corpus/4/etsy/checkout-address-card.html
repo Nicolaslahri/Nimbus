@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Checkout</title></head>
+<body>
+
+<form id="checkout-form"><h2>Contact</h2><input name="email" type="email" aria-label="Email" autocomplete="email">
+<h2>Shipping address</h2><label>Country<select name="country_id" autocomplete="country"><option value="209">United States</option></select></label>
+<label>Full name<input name="name" autocomplete="name"></label><label>Street address<input name="first_line" autocomplete="address-line1"></label>
+<label>Apt / Suite / Other (optional)<input name="second_line" autocomplete="address-line2"></label><label>ZIP code<input name="zip" autocomplete="postal-code"></label>
+<label>City<input name="city" autocomplete="address-level2"></label><label>State<select name="state" autocomplete="address-level1"><option>California</option></select></label>
+<label>Phone (optional)<input name="phone" type="tel" autocomplete="tel"></label>
+<h2>Payment</h2><div id="payment-methods"><label><input type="radio" name="pm" value="card" checked> Credit or debit card</label><label><input type="radio" name="pm" value="paypal"> PayPal</label><label><input type="radio" name="pm" value="gpay"> Google Pay</label></div>
+<div id="card-fields"><div id="adyen-cardnum" class="adyen-checkout__input" data-cse="encryptedCardNumber"><iframe title="Iframe for secured card number" src="https://checkoutshopper-live.adyen.com/x/securedfields"></iframe></div>
+<div data-cse="encryptedExpiryDate"><iframe title="Iframe for secured card expiry date" src="https://checkoutshopper-live.adyen.com/x/securedfields"></iframe></div>
+<div data-cse="encryptedSecurityCode"><iframe title="Iframe for secured card security code" src="https://checkoutshopper-live.adyen.com/x/securedfields"></iframe></div>
+<input name="holderName" placeholder="Name on card" autocomplete="cc-name"></div>
+<button type="submit" id="review-btn">Review your order</button></form>
+</body></html>

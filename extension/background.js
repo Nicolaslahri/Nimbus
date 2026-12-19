@@ -98,6 +98,10 @@ async function handle(req) {
     case "video": return await inPage(tab.id, pageVideo, [req.action || "", req.value === undefined ? null : req.value]);
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
     case "wait_load": await waitLoaded(tab.id, req.ms || 8000); return {};
+    // universal checkout (extension/checkout/*): observe every frame, act in the frame a node lives in, wait for the page to settle
+    case "checkout_observe": return await checkoutObserve(req.tab ? await chrome.tabs.get(req.tab) : tab, req);
+    case "checkout_act": return await checkoutAct(req.tab ? await chrome.tabs.get(req.tab) : tab, req);
+    case "checkout_settle": return await checkoutSettle(req.tab ? await chrome.tabs.get(req.tab) : tab, req);
     default: throw new Error("unknown op " + req.op);
   }
 }
@@ -358,3 +362,86 @@ function pageMedia(action) {
   if (action === "play" || (action === "toggle" && v.paused)) v.play(); else v.pause();
   return { paused: v.paused };
 }
+
+
+// ---- universal checkout bridge (additive). Content scripts in extension/checkout/ (message ns "nimbus.checkout")
+// observe, act and settle inside each frame. This side owns what a page must never be able to claim: the origin
+// of each frame comes from the browser (webNavigation), frames are addressed by the id the browser reported, and a
+// nid is only routed to the frame whose real origin still matches what the engine saw. The wallet value path is
+// not here at all: a fill carries only (nid, role, handle, nonce) and the content script gets the value from the
+// wallet's own background code (message ns "nimbus.wallet"). Nothing returned to nimbusd carries a field value.
+const checkoutFrames = new Map();   // tabId -> Map(framePath -> {frameId, origin})
+const CK = "nimbus.checkout";
+
+function checkoutOrigin(url) { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin.toLowerCase() : ""; } catch (e) { return ""; } }
+
+function checkoutAsk(tabId, frameId, msg, ms = 5000) {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(null), ms);
+    try {
+      chrome.tabs.sendMessage(tabId, { ns: CK, ...msg }, { frameId }, (r) => {
+        clearTimeout(t);
+        if (chrome.runtime.lastError) resolve(null); else resolve(r || null);
+      });
+    } catch (e) { clearTimeout(t); resolve(null); }
+  });
+}
+
+async function checkoutObserve(tab, req) {
+  const frames = (await chrome.webNavigation.getAllFrames({ tabId: tab.id })) || [];
+  const map = new Map();
+  const nodes = [], groups = [], origins = new Set();
+  let top = null;
+  await Promise.all(frames.map(async (f) => {
+    const origin = checkoutOrigin(f.url);
+    await checkoutAsk(tab.id, f.frameId, { type: "set_frame_id", frame_id: f.frameId }, 1500);
+    const r = await checkoutAsk(tab.id, f.frameId, { type: "observe", options: req.options || {} }, 6000);
+    if (!r || r.ok === false || !r.graph || !Array.isArray(r.graph.nodes)) return;
+    const fp = r.frame_path || "t";
+    map.set(fp, { frameId: f.frameId, origin });
+    if (origin) origins.add(origin);
+    if (f.frameId === 0) top = r.graph;
+    for (const n of r.graph.nodes) nodes.push({ ...n, frame_origin: origin || n.frame_origin });   // origin from the browser, not the page
+    for (const g of (r.graph.groups || [])) groups.push(g);
+  }));
+  checkoutFrames.set(tab.id, map);
+  const g = top || {};
+  const topFrame = frames.find(f => f.frameId === 0);
+  const u = new URL((topFrame && topFrame.url) || tab.url || "about:blank");
+  return { graph: { url_origin: checkoutOrigin((topFrame && topFrame.url) || tab.url), url_path: u.pathname, title: g.title || "", lang: g.lang || "",
+                    nodes, groups, frames: [...origins], captured_at: Date.now() / 1000, source: "dom" } };
+}
+
+async function checkoutAct(tab, req) {
+  const a = req.action || {}, want = req.expect || {};
+  const map = checkoutFrames.get(tab.id);
+  const bar = String(a.nid || "").indexOf("|");
+  if (a.op === "wait") return { ok: true };
+  if (!map || bar < 0) throw new Error("observe the page first");
+  const target = map.get(a.nid.slice(0, bar));
+  if (!target) throw new Error("frame is gone");
+  const frames = (await chrome.webNavigation.getAllFrames({ tabId: tab.id })) || [];
+  const live = frames.find(f => f.frameId === target.frameId);
+  const origin = live ? checkoutOrigin(live.url) : "";
+  const topFrame = frames.find(f => f.frameId === 0);
+  // the page may have moved since the engine looked: refuse rather than act on a different origin
+  if (!origin || origin !== target.origin || (want.frame_origin && want.frame_origin !== origin)) throw new Error("frame origin changed");
+  if (want.top_origin && topFrame && checkoutOrigin(topFrame.url) !== want.top_origin) throw new Error("page origin changed");
+  const action = { ...a, expect_origin: origin };
+  const r = await checkoutAsk(tab.id, target.frameId, { type: "perform", action }, 15000);
+  if (!r) return { ok: false, error: { code: "no_answer" } };
+  const err = r.error ? { code: String(r.error.code || "error").slice(0, 40) } : undefined;
+  return { ok: r.ok !== false, error: err };   // only a code goes back: never page text, never a value
+}
+
+async function checkoutSettle(tab, req) {
+  const r = await checkoutAsk(tab.id, 0, { type: "settle", options: { quiet_ms: req.quiet_ms || 400, timeout_ms: req.timeout_ms || 8000 } }, (req.timeout_ms || 8000) + 1500);
+  await waitLoaded(tab.id, 1500);
+  return { settled: !!(r && r.ok !== false) };
+}
+
+// the content script asks whether the network is quiet; without webRequest accounting we cannot tell, so say so (it falls back to DOM quiet)
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.ns === "nimbus.checkout.bg" && msg.type === "network_idle") { sendResponse({ idle: true, known: false }); return false; }
+  return false;
+});

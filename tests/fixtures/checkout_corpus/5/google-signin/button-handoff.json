@@ -1,0 +1,19 @@
+{
+  "pattern": "social_login_handoff",
+  "provider": "google",
+  "handoff": true,
+  "nimbus_action": "pause_and_ask_user (never type Google creds; user completes in popup/new tab)",
+  "fields": [
+    {
+      "selector": "input[name=email]",
+      "semantic": "login.username_or_email"
+    },
+    {
+      "selector": "input[name=pw]",
+      "semantic": "login.password",
+      "secret": true
+    }
+  ],
+  "next": "button (Log in) or user-completed popup",
+  "hard": "cross-origin iframe button; popup window; FedCM prompt"
+}

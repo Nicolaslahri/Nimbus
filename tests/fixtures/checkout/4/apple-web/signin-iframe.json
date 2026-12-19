@@ -1,0 +1,39 @@
+{
+  "site": "apple-web",
+  "step": "signin-iframe",
+  "fixture": "signin-iframe.html",
+  "page_type": "login.step1_identifier",
+  "fields": [
+    {
+      "selector": "template #account_name_text_field",
+      "semantic": "login.identifier",
+      "sens": "pii",
+      "frame": "cross-origin idmsa.apple.com",
+      "notes": "autocomplete 'username webauthn' => passkey conditional UI"
+    },
+    {
+      "selector": "template #password_text_field",
+      "semantic": "login.password",
+      "sens": "secret",
+      "notes": "exists but hidden (class hide) until step 2"
+    },
+    {
+      "selector": "template #remember-me",
+      "semantic": "login.remember_me",
+      "sens": "none"
+    }
+  ],
+  "next": {
+    "selector": "template #sign-in",
+    "label": "Continue",
+    "kind": "advance",
+    "notes": "icon-only arrow button; label from aria-label only"
+  },
+  "handoff": "2fa_device_code_or_passkey",
+  "hard_cases": [
+    "whole login in cross-origin iframe",
+    "icon-only submit",
+    "hidden password field pre-exists (don't fill hidden fields)",
+    "6-digit device code: user handoff"
+  ]
+}

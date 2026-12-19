@@ -1,0 +1,12 @@
+{
+  "pattern": "magic_link",
+  "fields": [
+    {
+      "selector": "input[name=email]",
+      "semantic": "login.email"
+    }
+  ],
+  "next": "button:text(Email me a login link)",
+  "nimbus_action": "submit email then pause; user opens link (Nimbus must not read mailbox unless explicitly granted)",
+  "hard": "no password field; 'webauthn' token in autocomplete"
+}

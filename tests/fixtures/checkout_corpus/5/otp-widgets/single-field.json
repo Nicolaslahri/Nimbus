@@ -1,0 +1,12 @@
+{
+  "pattern": "otp_single",
+  "fields": [
+    {
+      "selector": "input[name=otp]",
+      "semantic": "otp.code",
+      "secret": true,
+      "user_supplied": true
+    }
+  ],
+  "next": "button[type=submit]"
+}

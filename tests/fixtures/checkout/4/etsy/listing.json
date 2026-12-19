@@ -1,0 +1,40 @@
+{
+  "site": "etsy",
+  "step": "listing",
+  "fixture": "listing.html",
+  "page_type": "product",
+  "fields": [
+    {
+      "selector": "#variation-selector-0",
+      "semantic": "product.variant.color",
+      "sens": "none",
+      "notes": "required, matched via label text"
+    },
+    {
+      "selector": "#inventory-variation-select-1",
+      "semantic": "product.variant.size",
+      "sens": "none"
+    },
+    {
+      "selector": "#personalization-input",
+      "semantic": "product.personalization",
+      "sens": "none",
+      "fill": "only text from user request; never PII unless asked"
+    },
+    {
+      "selector": "#listing-page-quantity-select",
+      "semantic": "cart.quantity",
+      "sens": "none"
+    }
+  ],
+  "next": {
+    "selector": "[data-add-to-cart-button]",
+    "label": "Add to cart",
+    "kind": "advance"
+  },
+  "hard_cases": [
+    "multiple selects, each required: engine must detect '(required)' and ask for missing variant from user request",
+    "personalization textarea is optional free text: leave empty if not requested",
+    "item ships internationally: cost line outside price"
+  ]
+}

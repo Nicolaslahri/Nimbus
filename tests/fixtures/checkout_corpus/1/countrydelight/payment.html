@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Country Delight payment</title>
+<!-- Nimbus universal-checkout corpus. Approximate fixture reconstructed from public knowledge; NOT a copy of countrydelight markup. -->
+</head><body>
+<main><h2>Payment options</h2><p class="amt">Amount to pay ₹229</p>
+<div role="tablist" aria-label="Payment methods"><button role="tab" aria-selected="true">UPI</button><button role="tab" aria-selected="false">Cards</button><button role="tab" aria-selected="false">Netbanking</button><button role="tab" aria-selected="false">Cash on delivery</button></div>
+<iframe id="rzp" title="Razorpay Checkout" src="https://api.razorpay.com/v1/checkout/embedded" sandbox="allow-scripts allow-forms allow-same-origin" width="400" height="500"></iframe>
+<label class="cod"><input type="radio" name="pm" value="cod"> Cash on delivery</label>
+<button class="pay-now">Pay ₹229</button>
+</main>
+</body></html>
