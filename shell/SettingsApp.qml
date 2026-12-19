@@ -62,6 +62,19 @@ FloatingWindow {
             p.apikey_remove.connect(function (pid) { ui.keyMsg = ""; ui.toClient({ cmd: "apikey_remove", provider: pid }) })
             p.model.connect(function (mid) { ui.chooseModel(mid) })
             p.provider_add.connect(function (spec) { ui.connectMsg = ""; ui.toClient({ cmd: "connect", text: String(spec && (spec.url || spec.text) || spec || "") }) })
+        } else if (id === "look") {
+            // the orb-look keys live on the shell root (shell.qml); a shell without them gets the defaults
+            p.heroOrb = Qt.binding(() => ui.heroOrb !== false)
+            p.alwaysShowBar = Qt.binding(() => ui.alwaysShowBar === true)
+            p.orbSize = Qt.binding(() => p.snapOrbSize(ui.orbSize))
+            p.orbAdaptiveShade = Qt.binding(() => ui.orbAdaptiveShade !== false)
+            p.setValue.connect(function (key, value) {
+                if (!(key in ui)) return        // this shell does not have the orb look (yet)
+                if (key === "orbSize") ui.orbSize = p.snapOrbSize(value)
+                else if (key === "heroOrb" || key === "alwaysShowBar" || key === "orbAdaptiveShade") ui[key] = value === true
+                else return
+                ui.saveSettings()
+            })
         }
         // other pages keep their own defaults until the daemon sends their data (see shell/ui/README.md)
     }
@@ -77,6 +90,7 @@ FloatingWindow {
         {id: "widgets", label: qsTr("Widgets"), icon: "widgets", source: "WidgetsPage.qml"},
         {id: "profiles", label: qsTr("Profiles"), icon: "person", source: "ProfilesPage.qml"},
         {id: "appearance", label: qsTr("Appearance"), icon: "palette", source: "AppearancePage.qml"},
+        {id: "look", label: qsTr("Look"), icon: "blur_circular", source: "LookPage.qml"},
         {id: "privacy", label: qsTr("Privacy"), icon: "shield", source: "PrivacyPage.qml"},
         {id: "history", label: qsTr("History"), icon: "history", source: "HistoryPage.qml"},
         {id: "usage", label: qsTr("Usage"), icon: "monitoring", source: "UsagePage.qml"},

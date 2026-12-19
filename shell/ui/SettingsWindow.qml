@@ -65,6 +65,7 @@ FocusScope {
         {id: "widgets", label: qsTr("Widgets"), icon: "widgets"},
         {id: "profiles", label: qsTr("Profiles"), icon: "person"},
         {id: "appearance", label: qsTr("Appearance"), icon: "palette"},
+        {id: "look", label: qsTr("Look"), icon: "blur_circular", source: "LookPage.qml"},
         {id: "privacy", label: qsTr("Privacy"), icon: "shield"},
         {id: "history", label: qsTr("History"), icon: "history"},
         {id: "usage", label: qsTr("Usage"), icon: "monitoring"},

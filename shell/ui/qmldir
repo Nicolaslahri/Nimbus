@@ -11,6 +11,7 @@ SetupPage 1.0 SetupPage.qml
 DiscoverPage 1.0 DiscoverPage.qml
 AnswerCards 1.0 AnswerCards.qml
 AppearancePage 1.0 AppearancePage.qml
+LookPage 1.0 LookPage.qml
 AudioPage 1.0 AudioPage.qml
 BarShell 1.0 BarShell.qml
 CardStack 1.0 CardStack.qml
