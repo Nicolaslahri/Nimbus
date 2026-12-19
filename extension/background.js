@@ -330,7 +330,8 @@ function chatPage(op, site, chat, limit, text) {
     hit.click(); await wait(700);
     const head = document.querySelector("#main header span[title], #main header span[dir=auto]");
     const title = ((head && (head.getAttribute("title") || head.innerText)) || "").toLowerCase();
-    if (!title.includes(chat.toLowerCase().split(/\s+/)[0])) throw new Error("the chat that opened was \"" + title + "\", not " + chat);
+    const words = chat.toLowerCase().split(/\s+/).filter(Boolean);   // every spoken word must be in the opened chat's name
+    if (!words.length || !words.every(w => title.includes(w))) throw new Error("the chat that opened was \"" + title + "\", not " + chat);
   }
 
   function chatList() {
