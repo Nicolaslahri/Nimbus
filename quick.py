@@ -1639,6 +1639,59 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+# ---- screen timeline (opt-in, local; see timeline.py)
+@rule(r"^(?:turn on|enable|start|switch on)\s+(?:the\s+|my\s+)?(?:screen\s+(?:timeline|history|memory)|timeline)$"
+      r"|^(?:start|begin)\s+(?:remembering|recording|keeping)\s+(?:my\s+|what(?:'s| is) on my\s+)?screen(?:\s+history)?$")
+def _tl_on(m):
+    return {"do": "timeline", "what": "enable"}
+
+
+@rule(r"^(?:turn off|disable|stop|switch off)\s+(?:the\s+|my\s+)?(?:screen\s+(?:timeline|history|memory)|timeline)$"
+      r"|^stop\s+(?:remembering|recording|keeping)\s+(?:my\s+)?screen(?:\s+history)?$")
+def _tl_off(m):
+    return {"do": "timeline", "what": "disable"}
+
+
+@rule(r"^pause\s+(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|history)$|^(?:pause|stop)\s+(?:recording|capturing)\s+(?:my\s+)?screen$")
+def _tl_pause(m):
+    return {"do": "timeline", "what": "pause"}
+
+
+@rule(r"^(?:resume|unpause|continue)\s+(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|history)$")
+def _tl_resume(m):
+    return {"do": "timeline", "what": "resume"}
+
+
+@rule(r"^(?:screen\s+)?timeline\s+status$|^(?:is\s+)?(?:the\s+)?screen timeline\s+(?:on|running)\??$")
+def _tl_status(m):
+    return {"do": "timeline", "what": "status"}
+
+
+@rule(r"^(?:keep|remember)\s+(?:my\s+)?(?:screen\s+)?(?:timeline|history)\s+(?:for\s+)?(\d+)\s+days?$")
+def _tl_retention(m):
+    return {"do": "timeline", "what": "retention", "days": int(m.group(1))}
+
+
+@rule(r"^(?:never|don'?t|do not)\s+(?:capture|record|remember|save)\s+(?:my\s+)?(?:screen\s+)?(?:when\s+)?(?:in\s+)?(.+?)(?:\s+in the (?:screen )?timeline)?$")
+def _tl_exclude(m):
+    name = m.group(1).strip()
+    return {"do": "timeline", "what": "exclude", "name": name} if len(name.split()) <= 3 else None
+
+
+@rule(r"^(?:delete|clear|purge|erase|wipe|forget)\s+(?:all\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|screen history)$")
+def _tl_purge(m):
+    return {"do": "timeline", "what": "purge"}
+
+
+@rule(r"^(?:search|look through|look in|check|find\s+\w+\s+in)\s+(?:the\s+|my\s+)?(?:screen\s+)?timeline(?:\s+for)?\s*(.*)$"
+      r"|^(?:what was (?:that|the)|what did i see|where was (?:that|the))\s+(.+?\b(?:saw|seen|looking at|read|reading|had open|opened|on (?:my )?screen)\b.*)$"
+      r"|^(?:find|show me|get me)\s+(?:that|the|a)\s+(.+?\b(?:i|we)\s+(?:saw|was (?:looking at|reading)|read|had open|opened)\b.*)$"
+      r"|^what was i (?:looking at|doing|reading)\s*(.*)$")
+def _tl_search(m):
+    q = next((x for x in m.groups() if x is not None), "")
+    return {"do": "timeline", "what": "search", "query": q}
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1661,7 +1714,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "timeline": "Screen timeline"}
 
 
 # ================================================================ doing it
@@ -1823,6 +1876,9 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "timeline":
+        import timeline
+        r = timeline.command(a["what"], a)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -1857,6 +1913,9 @@ def card_action(what: str, arg, emit) -> None:
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
+    elif what.startswith("timeline_"):
+        import timeline
+        timeline.card_action(what, arg, emit)
     elif what == "media_poll":
         try:
             c = now_playing()["card"]
