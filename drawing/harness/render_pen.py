@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 
 QML = '''import QtQuick
-import "file://%s"
+import "%s"
 Rectangle {
     width: %d; height: %d; color: "#0d0e16"
     Image { anchors.fill: parent; source: bgUrl }
@@ -52,7 +52,7 @@ def main(argv=None) -> int:
     tmp = Path(tempfile.mkdtemp(prefix="nimbus-pen-"))
     bg = tmp / "bg.png"
     sample.image(a.w, a.h).save(bg)
-    (tmp / "Scene.qml").write_text(QML % (ROOT / "shell" / "draw", a.w, a.h))
+    (tmp / "Scene.qml").write_text(QML % ((ROOT / "shell" / "draw").as_uri(), a.w, a.h), encoding="utf-8")
     app = QGuiApplication(sys.argv[:1])
     from PySide6.QtCore import qInstallMessageHandler
     qInstallMessageHandler(lambda t, c, m: print('LOG', m, file=sys.stderr))

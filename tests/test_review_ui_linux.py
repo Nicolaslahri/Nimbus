@@ -88,7 +88,7 @@ Item {
 PILL_SCENE = r'''
 import QtQuick
 import QtQuick.Layouts
-import "file://%(shell)s"
+import "%(shell)s"
 Rectangle {
     id: stage
     width: 700; height: 260
@@ -108,7 +108,7 @@ Rectangle {
 PANEL_SCENE = r'''
 import QtQuick
 import QtQuick.Layouts
-import "file://%(shell)s"
+import "%(shell)s"
 Rectangle {
     id: stage
     width: 700; height: panel.implicitHeight + 60
@@ -139,8 +139,8 @@ class Scene:
     """One QML scene in an offscreen QQuickView."""
 
     def __init__(self, tmp: Path, qml: str, tag: str):
-        (tmp / "Ui.qml").write_text(MOCK_UI)
-        (tmp / f"{tag}.qml").write_text(qml % {"shell": SHELL})
+        (tmp / "Ui.qml").write_text(MOCK_UI, encoding="utf-8")
+        (tmp / f"{tag}.qml").write_text(qml % {"shell": SHELL.as_uri()}, encoding="utf-8")
         self.view = QQuickView()
         self.view.engine().addImportPath(str(tmp))
         self.view.setSource(QUrl.fromLocalFile(str(tmp / f"{tag}.qml")))
@@ -451,7 +451,7 @@ class ReviewUiTests(unittest.TestCase):
 
     # ------------------------------------------------------------------ shell.qml wiring (text checks)
     def test_shell_wiring(self):
-        src = (SHELL / "shell.qml").read_text()
+        src = (SHELL / "shell.qml").read_text(encoding="utf-8")
         for needle in ('o.ev === "review"', 'o.ev === "review_end"', 'o.ev === "review_settings"', 'o.ev === "review_suggest"',
                        "ReviewPill {", "ReviewBadge {", "function reviewAnswer(", "function setReviewSettings(",
                        "function forgetReviewLearning(", "function answerReviewSuggest("):

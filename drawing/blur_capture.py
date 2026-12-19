@@ -6,7 +6,8 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 CACHE = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / "nimbus-blur"
 BLOCK = 12  # mosaic block in layout points: unreadable at any text size
@@ -33,7 +34,7 @@ TTL_DEFAULT = 900.0                 # a blur that is never released is still gon
 def _path_of(url: str) -> Path | None:
     if not url.startswith("file://"):
         return None
-    p = Path(unquote(urlparse(url).path))
+    p = Path(url2pathname(urlparse(url).path))   # file:///C:/x -> C:\x on Windows (a bare path would be /C:/x and never match)
     return p if p.parent == CACHE else None   # only ever touch our own files
 
 

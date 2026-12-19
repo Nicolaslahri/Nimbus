@@ -475,6 +475,7 @@ class Learn(unittest.TestCase):
             data = json.load(f)
         self.assertEqual(len(data["events"]), 30)
 
+    @unittest.skipIf(os.name == "nt", "POSIX file modes do not exist on Windows")
     def test_file_private_and_without_content(self):
         self.L.record("message", "instant", "voice")
         mode = stat.S_IMODE(os.stat(self.path).st_mode)

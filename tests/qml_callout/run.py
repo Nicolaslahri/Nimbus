@@ -20,7 +20,7 @@ os.environ["QT_FONT_DPI"] = "96"
 
 ROOT = Path(__file__).resolve().parents[2]
 QML = """import QtQuick
-import "file://%(draw)s"
+import "%(draw)s"
 Rectangle {
     width: %(w)d; height: %(h)d; color: "#e8ebf2"
     Rectangle { x: 40; y: 40; width: %(w)d - 80; height: %(h)d - 80; color: "#ffffff"; border.color: "#c3c8d6" }
@@ -37,12 +37,12 @@ def main() -> int:
     from PySide6.QtQuick import QQuickView
     from PySide6.QtTest import QTest
 
-    qml = QML % {"draw": str(ROOT / "shell" / "draw"), "w": job["w"], "h": job["h"], "type": job["type"],
+    qml = QML % {"draw": (ROOT / "shell" / "draw").as_uri(), "w": job["w"], "h": job["h"], "type": job["type"],
                  "spec": json.dumps(job["spec"]), "mon": json.dumps(job["mon"]), "extra": job.get("extra", ""),
                  "target": ('Rectangle { x: %d; y: %d; width: %d; height: %d; radius: 8; color: "#dfe6ff"; border.color: "#7b8bd6"; '
                             'Text { anchors.centerIn: parent; text: "Save"; font.pixelSize: 15 } }' % tuple(job["tgt"])) if job.get("tgt") else ""}
     tmp = Path(job["png"]).parent / f"scene_{job['type']}.qml"
-    tmp.write_text(qml)
+    tmp.write_text(qml, encoding="utf-8")
     app = QGuiApplication(sys.argv[:1])
     v = QQuickView()
     v.setSource(QUrl.fromLocalFile(str(tmp)))

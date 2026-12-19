@@ -68,7 +68,7 @@ def main(argv=None) -> int:
     ap.add_argument("--dpr", type=float, default=0, help="screenshot pixels per layout point (2 = HiDPI)")
     ap.add_argument("--origin", default="", help="x,y of this monitor in the global layout, e.g. 1920,0")
     a = ap.parse_args(argv)
-    scene = json.loads(Path(a.scene).read_text())
+    scene = json.loads(Path(a.scene).read_text(encoding="utf-8"))
     scr = scene.setdefault("screen", {})
     if a.dark:
         scene["dark"] = True
@@ -96,8 +96,8 @@ def main(argv=None) -> int:
     if not a.bg:
         sample.image(scene["screen"].get("iw", w), scene["screen"].get("ih", h), scene.get("dark", False)).save(bg)
     outw, outh = round(w * scale), round(h * scale)
-    qml = (HERE / "Scene.qml").read_text().replace("SHELL_DRAW", str(ROOT / "shell" / "draw"))
-    (tmp / "Scene.qml").write_text(qml)
+    qml = (HERE / "Scene.qml").read_text(encoding="utf-8").replace("SHELL_DRAW", (ROOT / "shell" / "draw").as_posix())
+    (tmp / "Scene.qml").write_text(qml, encoding="utf-8")
     app = QGuiApplication(sys.argv[:1])
     v = QQuickView()
     ctx = v.rootContext()

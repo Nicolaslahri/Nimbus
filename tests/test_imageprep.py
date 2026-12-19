@@ -162,6 +162,7 @@ class Tools(unittest.TestCase):
 
 
 class Clipboard(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "exercises the Linux wl-paste path with POSIX file:// URIs")
     def test_linux_uri_list_and_image(self):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
