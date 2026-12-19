@@ -240,6 +240,11 @@ def current_desktop(max_age: float = 1.0) -> int | None:
         return _desk_cache[1]
     n = None
     try:
+        try:  # pyvda talks COM, which every thread must join first (nimbusd calls from worker threads)
+            import comtypes
+            comtypes.CoInitialize()
+        except Exception:  # noqa: BLE001  already joined, or comtypes missing
+            pass
         from pyvda import VirtualDesktop
         n = int(VirtualDesktop.current().number)
     except Exception:  # noqa: BLE001
@@ -320,7 +325,7 @@ def list_windows(include_minimized: bool = False) -> list[dict]:
                         "workspace": str(desk) if desk else "", "app": app_name(exe, cls, title), "exe": exe,
                         "pid": pid, "minimized": icon, "maximized": bool(a.u.IsZoomed(hwnd)),
                         "recent": 0 if hwnd == fg else min(99, 1 + len(out))})
-        except OSError:
+        except Exception:  # noqa: BLE001  an exception escaping a ctypes callback returns FALSE and ends the walk
             pass
         return True
     a.u.EnumWindows(a.EnumProc(cb), 0)
