@@ -60,10 +60,10 @@ def _private_write(path: str, text: str) -> None:
     """Write a secret so only this user can read it: created 600 up front (no window where it is wider)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if not sys.platform.startswith("win"):  # Windows keeps it in the user's own profile; chmod means little there
+        os.fchmod(fd, 0o600)  # before any secret is written, also if the file already existed with wider rights
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
-    if not sys.platform.startswith("win"):  # Windows keeps it in the user's own profile; chmod means little there
-        os.chmod(path, 0o600)
 
 
 def token_path(provider: str) -> str:
@@ -360,14 +360,24 @@ class Obsidian:
         return path
 
     @staticmethod
-    def _append(path: str, line: str) -> None:
+    def _read(path: str) -> str:
+        with open(path, encoding="utf-8", newline="") as f:  # newline="": keep the file's own CRLF/LF untouched
+            return f.read()
+
+    @staticmethod
+    def _write(path: str, text: str) -> None:
+        """Replace a note in one step, so Obsidian or a sync tool never sees half a file."""
+        tmp = path + ".nimbus-tmp"
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        os.replace(tmp, path)
+
+    @classmethod
+    def _append(cls, path: str, line: str) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        old = ""
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                old = f.read()
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(old + ("" if not old or old.endswith("\n") else "\n") + line + "\n")
+        old = cls._read(path) if os.path.exists(path) else ""
+        nl = "\r\n" if "\r\n" in old else "\n"
+        cls._write(path, old + ("" if not old or old.endswith("\n") else nl) + line + nl)
 
     def add_task(self, text: str, due: str = "") -> str:
         root = self.vault()
@@ -386,11 +396,11 @@ class Obsidian:
         out = []
         for p in files:
             try:
-                with open(p, encoding="utf-8") as f:
-                    lines = f.read().split("\n")
-            except OSError:
+                lines = self._read(p).split("\n")
+            except (OSError, UnicodeDecodeError):
                 continue
             for i, ln in enumerate(lines):
+                ln = ln.rstrip("\r")
                 m = TASK_RX.match(ln)
                 if not m:
                     continue
@@ -411,25 +421,25 @@ class Obsidian:
             item, many = _pick(self._all_open(root), text)
         if not item:
             return None, many
-        with open(item["path"], encoding="utf-8") as f:
-            lines = f.read().split("\n")
-        if not TASK_RX.match(lines[item["line"]] if item["line"] < len(lines) else ""):
+        lines = self._read(item["path"]).split("\n")
+        cur = lines[item["line"]] if item["line"] < len(lines) else ""
+        m = TASK_RX.match(cur.rstrip("\r"))
+        if not m or DUE_RX.sub("", m.group(2)).strip() != item["title"]:
             raise TaskError("The note changed meanwhile; try again")
-        lines[item["line"]] = TASK_RX.sub(r"\1[x] \2", lines[item["line"]]) + f" ✅ {_now().date().isoformat()}"
-        with open(item["path"], "w", encoding="utf-8", newline="\n") as f:
-            f.write("\n".join(lines))
+        cr = "\r" if cur.endswith("\r") else ""
+        lines[item["line"]] = TASK_RX.sub(r"\1[x] \2", cur.rstrip("\r")) + f" ✅ {_now().date().isoformat()}" + cr
+        self._write(item["path"], "\n".join(lines))
         return item["title"], []
 
     def _all_open(self, root: str) -> list[dict]:
         out = []
         for p in self._notes(root):
             try:
-                with open(p, encoding="utf-8") as f:
-                    lines = f.read().split("\n")
-            except OSError:
+                lines = self._read(p).split("\n")
+            except (OSError, UnicodeDecodeError):
                 continue
             for i, ln in enumerate(lines):
-                m = TASK_RX.match(ln)
+                m = TASK_RX.match(ln.rstrip("\r"))
                 if m:
                     out.append({"title": DUE_RX.sub("", m.group(2)).strip(), "due": "", "path": p, "line": i})
         return out

@@ -205,6 +205,17 @@ class ObsidianTests(Base):
         self.assertIn("- [x] Pay bills ✅ 2026-12-19", open(self.daily(), encoding="utf-8").read())
         self.assertIn("- [ ] Water plants", open(self.daily(), encoding="utf-8").read())
 
+    def test_crlf_notes_keep_their_line_endings(self):
+        with open(self.daily(), "w", encoding="utf-8", newline="") as f:
+            f.write("# Day\r\n- [ ] Pay bills\r\n- [ ] Call mum\r\n")
+        tn.run("add_task", {"text": "water plants", "provider": "obsidian"})
+        tn.run("complete", {"text": "pay bills", "provider": "obsidian"})
+        raw = open(self.daily(), "rb").read()
+        self.assertNotIn(b"\r\r", raw)
+        self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))  # no bare LF introduced
+        self.assertIn(b"- [x] Pay bills \xe2\x9c\x85 2026-12-19\r\n", raw)
+        self.assertIn(b"- [ ] Call mum\r\n", raw)
+
     def test_overdue_task_in_other_note_counts(self):
         put(os.path.join(self.vault, "Project.md"), "- [ ] Send invoice 📅 2026-12-10\n- [ ] Later 📅 2027-01-01\n- [ ] No date\n")
         r = tn.run("list_today", {"provider": "obsidian"})
