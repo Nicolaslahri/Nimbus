@@ -32,9 +32,16 @@ $top = Get-ChildItem $tmp | Select-Object -First 1
 New-Item -ItemType Directory -Force -Path $App | Out-Null
 Copy-Item -Recurse -Force (Join-Path $top.FullName '*') $App
 # What the updater needs: the commit this copy is, and which files it wrote.
-Set-Content -NoNewline -Path (Join-Path $App '.version') -Value $sha
-(Get-ChildItem -Recurse -File $top.FullName | ForEach-Object { $_.FullName.Substring($top.FullName.Length + 1).Replace('\', '/') }) -join "`n" |
-    Set-Content -NoNewline -Path (Join-Path $App '.files')
+# UTF-8 without a byte-order mark, whatever the Windows PowerShell version: the updater (Python) reads these files.
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+[IO.File]::WriteAllText((Join-Path $App '.version'), $sha, $utf8)
+$files = (Get-ChildItem -Recurse -File $top.FullName | ForEach-Object { $_.FullName.Substring($top.FullName.Length + 1).Replace('\', '/') }) -join "`n"
+[IO.File]::WriteAllText((Join-Path $App '.files'), $files, $utf8)
 Remove-Item -Recurse -Force $tmp, $zip
 
-& (Join-Path $App 'windows\install.ps1') -Launch
+# Run the installer in its own PowerShell with the policy bypassed: a default Windows 10/11 account has the policy
+# "Restricted", which refuses to run any .ps1 file (`irm | iex` is not a file, so this script itself got through).
+$self = (Get-Process -Id $PID).Path
+& $self -NoProfile -ExecutionPolicy Bypass -File (Join-Path $App 'windows\install.ps1') -Launch
+# No `exit` here: under `irm | iex` it would close the user's own PowerShell window.
+if ($LASTEXITCODE -ne 0) { throw "Setting up Nimbus failed (code $LASTEXITCODE); see $env:LOCALAPPDATA\nimbus\install.log" }

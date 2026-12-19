@@ -159,6 +159,8 @@ function Shortcut([string]$lnk) {
 Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Nimbus.lnk')
 $StartupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Nimbus.lnk'
 if ($Elevated) {
+    # The task script below is generated text: a quote in a path (a user name like O'Brien) must not break it.
+    $PywQ = $Pyw.Replace("'", "''"); $RepoQ = $Repo.Replace("'", "''"); $ErrQ = (Join-Path $Data 'elevated-task-error.txt').Replace("'", "''")
     # A scheduled task with the highest run level starts elevated at sign-in without a UAC prompt each time.
     # Creating it needs admin once: run that one command elevated.
     Say 'Registering Nimbus to start with administrator rights at sign-in (Windows asks for permission once)'
@@ -167,13 +169,13 @@ if ($Elevated) {
 `$ErrorActionPreference = 'Stop'
 try {
     Register-ScheduledTask -TaskName 'Nimbus' -Force ``
-        -Action (New-ScheduledTaskAction -Execute '$Pyw' -Argument '$($BarArgs.Replace("'", "''"))' -WorkingDirectory '$Repo') ``
+        -Action (New-ScheduledTaskAction -Execute '$PywQ' -Argument '$($BarArgs.Replace("'", "''"))' -WorkingDirectory '$RepoQ') ``
         -Trigger (New-ScheduledTaskTrigger -AtLogOn -User '$env:USERDOMAIN\$env:USERNAME') ``
         -Principal (New-ScheduledTaskPrincipal -UserId '$env:USERDOMAIN\$env:USERNAME' -RunLevel Highest -LogonType Interactive) ``
         -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null
     exit 0
 } catch {
-    `$_ | Out-String | Set-Content -Path '$(Join-Path $Data 'elevated-task-error.txt')'
+    `$_ | Out-String | Set-Content -Path '$ErrQ'
     exit 1
 }
 "@
@@ -203,7 +205,7 @@ if (-not $NoClaude -and -not (Get-Command claude -ErrorAction SilentlyContinue) 
     Do-It 'install Claude Code' {
         try {
             Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
-            $ClaudeNew = $true
+            $script:ClaudeNew = $true   # Do-It runs this block in a child scope: a plain assignment would be lost
         } catch { Warn "Claude Code did not install ($($_.Exception.Message)). Install it from https://claude.com/claude-code" }
     }
 }

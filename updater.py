@@ -32,10 +32,27 @@ SKIP = ("docs/", "design/", ".github/")  # web page images and build files: not 
 UA = {"User-Agent": "nimbus-updater"}
 
 
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flashing up from pythonw
+
+
+def _read(p: Path) -> str:
+    """Text of a small state file. utf-8-sig: get.ps1 (Windows PowerShell 5) may have written a byte-order mark."""
+    return p.read_text(encoding="utf-8-sig")
+
+
+def config_path() -> Path:
+    """Where nimbusd keeps config.json: %APPDATA%\\nimbus on Windows, $XDG_CONFIG_HOME/nimbus elsewhere."""
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "nimbus" / "config.json"
+
+
 def version() -> str:
     try:
-        return VERSION_FILE.read_text().strip()
-    except OSError:
+        return _read(VERSION_FILE).strip()
+    except (OSError, ValueError):
         return ""
 
 
@@ -72,13 +89,17 @@ def _sync_packages() -> None:
     if not (uv.exists() and py.exists()):
         return
     files = [ROOT / "windows" / "requirements.txt"]
-    voice = subprocess.run([str(py), "-c", "import faster_whisper"], capture_output=True).returncode == 0
+    try:
+        voice = subprocess.run([str(py), "-c", "import faster_whisper"], capture_output=True, timeout=120,
+                               creationflags=NO_WINDOW).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        voice = False
     if voice:
         files.append(ROOT / "windows" / "requirements-voice.txt")
     for f in files:
         if f.exists():
             subprocess.run([str(uv), "pip", "install", "--python", str(py), "-r", str(f)],
-                           capture_output=True, timeout=1800, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                           capture_output=True, timeout=1800, creationflags=NO_WINDOW)
 
 
 def _apply_copy(sha: str, repo: str) -> None:
@@ -86,7 +107,10 @@ def _apply_copy(sha: str, repo: str) -> None:
     with urllib.request.urlopen(req, timeout=120) as r:
         blob = r.read()
     reqs_before = {p: _sha(ROOT / p) for p in ("windows/requirements.txt", "windows/requirements-voice.txt")}
-    old = set(MANIFEST.read_text().split("\n")) if MANIFEST.exists() else set()
+    try:
+        old = {x.strip() for x in _read(MANIFEST).split("\n")} if MANIFEST.exists() else set()
+    except (OSError, ValueError):
+        old = set()
     new: set[str] = set()
     with zipfile.ZipFile(io.BytesIO(blob)) as z, tempfile.TemporaryDirectory() as tmp:
         z.extractall(tmp)
@@ -100,8 +124,15 @@ def _apply_copy(sha: str, repo: str) -> None:
             dst = ROOT / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             tmp_dst = dst.with_name(dst.name + ".new")
-            shutil.copyfile(src, tmp_dst)
-            os.replace(tmp_dst, dst)  # atomic per file: a running reader sees the old or the new file, never half
+            try:
+                shutil.copyfile(src, tmp_dst)
+                os.replace(tmp_dst, dst)  # atomic per file: a running reader sees the old or the new file, never half
+            except OSError:
+                try:
+                    tmp_dst.unlink()  # do not leave a half-written .new file behind (Windows: a file in use is refused)
+                except OSError:
+                    pass
+                raise
             new.add(rel)
     for rel in old - new:  # deleted upstream
         if rel and not rel.startswith(KEEP):
@@ -109,10 +140,13 @@ def _apply_copy(sha: str, repo: str) -> None:
                 (ROOT / rel).unlink()
             except OSError:
                 pass
-    MANIFEST.write_text("\n".join(sorted(new)))
-    VERSION_FILE.write_text(sha + "\n")
+    MANIFEST.write_text("\n".join(sorted(new)), encoding="utf-8")
+    VERSION_FILE.write_text(sha + "\n", encoding="utf-8")
     if any(_sha(ROOT / p) != h for p, h in reqs_before.items()):
-        _sync_packages()
+        try:
+            _sync_packages()
+        except (OSError, subprocess.SubprocessError):
+            pass  # the files are in place; a package that did not install shows up as an import error, not a lost update
 
 
 def _apply_git(branch: str) -> bool:
@@ -144,7 +178,7 @@ def check_and_apply(cfg: dict) -> str:
 if __name__ == "__main__":  # python updater.py [--check]
     cfg = {}
     try:
-        cfg = json.loads((Path.home() / ".config" / "nimbus" / "config.json").read_text())
+        cfg = json.loads(config_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
     if "--check" in sys.argv:

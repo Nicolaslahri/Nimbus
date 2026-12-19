@@ -52,26 +52,36 @@ class Child:
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
-        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
+               "NIMBUS_BAR_PID": str(os.getpid())}  # the venv python.exe is a launcher: the daemon's parent is not the bar
         quick = 0
         DATA.mkdir(parents=True, exist_ok=True)
         self.errlog = DATA / f"{self.name}-errors.log"   # tracebacks and warnings: what a debug report needs
         while not self.stopping:
             t0 = time.time()
+            err = None
             try:
-                if self.errlog.exists() and self.errlog.stat().st_size > 1_000_000:
-                    os.replace(self.errlog, self.errlog.with_suffix(".log.1"))
+                try:
+                    if self.errlog.exists() and self.errlog.stat().st_size > 1_000_000:
+                        os.replace(self.errlog, self.errlog.with_name(self.errlog.name + ".1"))
+                except OSError:
+                    pass  # a log that cannot be rotated must not stop the daemon from starting
                 err = open(self.errlog, "ab")
                 self.proc = subprocess.Popen(
                     self.argv, cwd=str(ROOT), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=err, bufsize=0,
                     creationflags=0x08000000 if WIN else 0)  # CREATE_NO_WINDOW: no console flashing up
+                err.close()  # the child has its own copy; an open handle here blocks rotating the log on Windows
+                err = None
                 for raw in iter(self.proc.stdout.readline, b""):
                     line = raw.decode("utf-8", "replace").strip()
                     if line:
                         self.on_line(line)
             except OSError as e:
                 self.on_line(json.dumps({"error": f"{self.name}: {e}"}))
+            finally:
+                if err is not None:
+                    err.close()
             if self.stopping:
                 return
             if self.on_exit:
@@ -170,6 +180,9 @@ class Bridge(QObject):
         from PySide6.QtGui import QCursor
         import ctypes
         v = self.view
+        if getattr(self, "_moving", False):  # a drag is already following the cursor
+            return
+        self._moving = True
         start, origin = QCursor.pos(), v.position()
         timer = QTimer(self)
         timer.setInterval(10)
@@ -180,6 +193,7 @@ class Bridge(QObject):
             if not (ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000):  # left button released
                 timer.stop()
                 timer.deleteLater()
+                self._moving = False
                 place(v, (v.x(), v.y()))  # pulled back if the bar was dropped off every screen
                 save_position(v)
         timer.timeout.connect(step)
@@ -374,9 +388,9 @@ def place(view: QQuickView, pos) -> None:
 
 def load_position():
     try:
-        d = json.loads(POSITION.read_text())
-        return d["x"], d["y"]
-    except (OSError, ValueError, KeyError):
+        d = json.loads(POSITION.read_text(encoding="utf-8"))
+        return int(d["x"]), int(d["y"])
+    except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
@@ -397,12 +411,34 @@ def bring_to_front(view: QQuickView) -> None:
         ctypes.windll.user32.SetForegroundWindow(int(view.winId()))
 
 
+_mutex = None  # the handle must outlive main(): closing it would let a second bar start
+
+
+def take_single_instance(wait: float = 0.0) -> bool:
+    """Create the named mutex that says "a bar is running". After an update the new bar is started while the old one
+    is still shutting down, so a relaunched bar waits up to `wait` seconds for the mutex to be let go."""
+    global _mutex
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateMutexW.restype = ctypes.c_void_p
+    k.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    end = time.time() + wait
+    while True:
+        h = k.CreateMutexW(None, False, "Local\\NimbusBar")
+        if h and ctypes.get_last_error() != 183:  # 183 = ERROR_ALREADY_EXISTS
+            _mutex = h
+            return True
+        if h:
+            k.CloseHandle(h)
+        if time.time() >= end:
+            return False
+        time.sleep(0.2)
+
+
 def main() -> int:
-    if WIN:  # one bar at a time
-        import ctypes
-        ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\NimbusBar")
-        if ctypes.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
-            return 0
+    if WIN and not take_single_instance(wait=10 if os.environ.get("NIMBUS_RELAUNCH") else 0):
+        return 0  # one bar at a time
     voice_on = "--no-voice" not in sys.argv and not os.environ.get("NIMBUS_NO_VOICE")
 
     app = QApplication(sys.argv)
@@ -424,7 +460,7 @@ def main() -> int:
         bridge.shutdown()
         flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]], cwd=str(ROOT),
-                         creationflags=flags, close_fds=True)
+                         env={**os.environ, "NIMBUS_RELAUNCH": "1"}, creationflags=flags, close_fds=True)
         app.quit()
     bridge.relaunch.connect(relaunch)
     view.rootContext().setContextProperty("bridge", bridge)

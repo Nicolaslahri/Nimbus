@@ -29,7 +29,7 @@ UninstallDisplayIcon={app}\windows\nimbus.ico
 CloseApplications=force
 
 [Files]
-Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,__pycache__\*,*.pyc,design\*,docs\*"; Flags: recursesubdirs ignoreversion
+Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,design\*,docs\*,__pycache__\*,*\__pycache__\*,*.pyc,.version,.files"; Flags: recursesubdirs ignoreversion
 
 [Tasks]
 Name: "elevated"; Description: "Let Nimbus control apps that run as administrator (asks for admin permission once)"; Flags: unchecked
@@ -39,7 +39,7 @@ Name: "elevated"; Description: "Let Nimbus control apps that run as administrato
 [UninstallRun]
 Filename: "schtasks.exe"; Parameters: "/Delete /TN Nimbus /F"; Flags: runhidden; RunOnceId: "DropTask"
 ; Stop Nimbus's own Python processes (the ones running from the app folder) so its files can be removed.
-Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{app}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"""; Flags: runhidden; RunOnceId: "StopNimbus"
+Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and $_.Name -like 'python*' -and $_.CommandLine -like '*{app}*' } | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }"""; Flags: runhidden; RunOnceId: "StopNimbus"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\nimbus\venv"

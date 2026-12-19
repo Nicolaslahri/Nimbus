@@ -222,7 +222,10 @@ async def _describe(s, current: bool, art: bool) -> dict:
         length = (tl.end_time - tl.start_time).total_seconds()
         pos = tl.position.total_seconds()
         if d["status"] == "Playing":  # the position was true at last_updated_time: move it on to now
-            pos += max(0.0, (datetime.now(timezone.utc) - tl.last_updated_time).total_seconds())
+            stamp = tl.last_updated_time
+            if stamp.tzinfo is None:  # a naive time from the winrt projection is UTC
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            pos += max(0.0, (datetime.now(timezone.utc) - stamp).total_seconds())
         d["len"] = max(0.0, length)
         d["pos"] = max(0.0, min(pos, length) if length > 0 else pos)
     except Exception:  # noqa: BLE001
@@ -561,9 +564,16 @@ def _clip_put(fmt: int, data: bytes) -> None:
     if not h:
         raise RuntimeError("out of memory")
     p = a.k.GlobalLock(h)
+    if not p:
+        a.k.GlobalFree(h)
+        raise RuntimeError("could not lock clipboard memory")
     ctypes.memmove(p, data, len(data))
     a.k.GlobalUnlock(h)
-    _open_clipboard()
+    try:
+        _open_clipboard()
+    except RuntimeError:
+        a.k.GlobalFree(h)
+        raise
     try:
         a.u.EmptyClipboard()
         if not a.u.SetClipboardData(fmt, h):
@@ -698,7 +708,12 @@ def lock() -> None:
     api().u.LockWorkStation()
 
 
-POWER = {"sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+# rundll32 powrprof.dll,SetSuspendState hibernates instead of sleeping whenever hibernation is switched on (the
+# default on most PCs); the .NET call with 'Suspend' really sleeps.
+_SLEEP = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+          "Add-Type -AssemblyName System.Windows.Forms; "
+          "[System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false) | Out-Null"]
+POWER = {"sleep": _SLEEP,
          "hibernate": ["shutdown", "/h"], "restart": ["shutdown", "/r", "/t", "0"], "shut down": ["shutdown", "/s", "/t", "0"],
          "log out": ["shutdown", "/l"]}
 POWER["suspend"] = POWER["sleep"]
@@ -792,7 +807,7 @@ def window_pid(hwnd: int) -> int:
 
 
 def window_exe(hwnd: int) -> str:
-    """'spotify.exe' for the program that owns this window ('' when unknown)."""
+    """'spotify.exe' (lower case) for the program that owns this window ('' when unknown)."""
     a = api()
     h = a.k.OpenProcess(0x1000, False, window_pid(hwnd))  # PROCESS_QUERY_LIMITED_INFORMATION
     if not h:
@@ -800,7 +815,7 @@ def window_exe(hwnd: int) -> str:
     try:
         buf = ctypes.create_unicode_buffer(1024)
         size = a.w.DWORD(1024)
-        return os.path.basename(buf.value) if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
+        return os.path.basename(buf.value).lower() if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
     finally:
         a.k.CloseHandle(h)
 
@@ -812,7 +827,7 @@ def top_window() -> int | None:
     """The window the user is working in: the front-most one that is not Nimbus' own bar (which has the keyboard focus
     while a command is typed) and not the desktop or taskbar."""
     import desktop
-    own = {os.getpid(), os.getppid()}
+    own = desktop.own_pids()
     best = None
     for w in desktop.list_windows():
         if w.get("class") in _SHELL_CLASSES:
