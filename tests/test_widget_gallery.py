@@ -280,3 +280,49 @@ class Bridge(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Hardening(Base):
+    def test_launch_refuses_shell_breakout_and_odd_schemes(self):
+        for os_name in ("linux", "windows"):
+            with mock.patch.object(adapters, "OS", os_name), mock.patch.dict("sys.modules", {"desktop": mock.Mock()}):
+                for bad in ("x'; rm -rf ~; '", 'a" & calc & "', "a`id`", "a\nb"):
+                    with self.assertRaises(ValueError, msg=bad):
+                        adapters.launch(bad)
+                with self.assertRaises(ValueError):
+                    adapters.launch("ms-msdt://id")
+        with mock.patch.object(adapters, "OS", "windows"):
+            with self.assertRaises(ValueError):
+                adapters.launch("a & b")
+
+    def test_launch_web_link_goes_to_browser(self):
+        with mock.patch.object(adapters.webbrowser, "open") as op:
+            adapters.launch("https://example.com/?a=1&b='2'")
+        op.assert_called_once()
+
+    def test_countdown_accepts_timezone_aware_date(self):
+        uid = self.add("countdown", date="2027-03-14T18:30:00Z")
+        self.assertEqual(self.host.model(uid)["error"], "")
+
+    def test_slow_widgets_honour_refresh_and_actions_invalidate(self):
+        calls = []
+        orig = providers.PROVIDERS["countdown"]
+        with mock.patch.dict(providers.PROVIDERS, {"countdown": lambda c, p: calls.append(1) or orig(c, p)}):
+            uid = self.add("countdown")
+            self.host.model(uid)
+            self.host.model(uid)
+            self.assertEqual(len(calls), 1)
+            self.host.set_params(uid, {"label": "Trip"})
+            self.host.model(uid)
+            self.assertEqual(len(calls), 2)
+
+    def test_fast_widgets_are_not_cached(self):
+        uid = self.add("clock")
+        a = self.host.model(uid)
+        self.assertIsNot(a, self.host.model(uid))
+
+    def test_poll_is_dropped_while_a_request_runs(self):
+        from widgets import bridge
+        with bridge._BUSY:
+            self.assertEqual(bridge.run(self.host, "widgets", {}), [])
+        self.assertEqual(bridge.run(self.host, "widgets", {})[0][0], "widgets")

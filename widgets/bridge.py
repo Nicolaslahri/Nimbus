@@ -4,7 +4,11 @@
 the first call answers with a `widget_confirm` event, and only a repeat with "confirmed": true does the work."""
 from __future__ import annotations
 
+import threading
+
 from .host import Host
+
+_BUSY = threading.Lock()   # one request at a time: the bar polls every 3 s, a slow provider must not pile up threads
 
 
 def snapshot(host: Host) -> tuple[str, dict]:
@@ -33,3 +37,16 @@ def handle(host: Host, cmd: str, o: dict) -> list[tuple[str, dict]]:
         out.append(("widget_msg", {"text": r.get("error") or "That did not work"}))
     out.append(snapshot(host))
     return out
+
+
+def run(host: Host, cmd: str, o: dict) -> list[tuple[str, dict]]:
+    """The daemon's entry point: serialised, and a poll (`widgets`) that finds a request still running is dropped."""
+    if cmd == "widgets":
+        if not _BUSY.acquire(blocking=False):
+            return []
+        try:
+            return [snapshot(host)]
+        finally:
+            _BUSY.release()
+    with _BUSY:
+        return handle(host, cmd, o)

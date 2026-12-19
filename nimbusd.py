@@ -4364,7 +4364,7 @@ class Daemon:
                 def go_widgets(o=o, cmd=cmd):
                     import widgets.bridge as wb
                     self._widget_host = getattr(self, "_widget_host", None) or wb.Host()
-                    for ev, data in (wb.handle(self._widget_host, cmd, o) if cmd != "widgets" else [wb.snapshot(self._widget_host)]):
+                    for ev, data in wb.run(self._widget_host, cmd, o):
                         emit(ev, data)
                 threading.Thread(target=go_widgets, daemon=True).start()
             elif cmd == "quit":

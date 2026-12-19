@@ -147,9 +147,14 @@ def launch(target: str) -> str:
     t = target.strip()
     if not t:
         raise ValueError("empty target")
-    if "://" in t:
+    if "://" in t:  # a link: the browser, never a shell, and only web links (no ms-msdt:// style protocol handlers)
+        if not t.lower().startswith(("http://", "https://")):
+            raise ValueError("only http and https links can be opened from a widget")
         webbrowser.open(t)
         return t
+    if any(c in t for c in "'\"`\n\r\0") or (OS == "windows" and any(c in t for c in "&|<>^%")):
+        # Anything else ends up inside a shell command line (xdg-open '...' / start "" "..."): refuse what could break out.
+        raise ValueError("that target has characters Nimbus will not pass to a shell")
     if OS == "darwin":
         path = os.path.expanduser(t)
         subprocess.Popen(["open", path] if os.path.exists(path) else ["open", "-a", t])

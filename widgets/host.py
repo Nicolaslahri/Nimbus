@@ -15,6 +15,7 @@ class Host:
         self.ctx = ctx or providers.Ctx(self.store)
         self.ctx.store = self.store
         self._state: dict[str, dict] = {}
+        self._cache: dict[str, tuple[float, object, dict]] = {}   # slow widgets (weather, calendar...) honour refresh_s
 
     # ---- catalog
     def supported(self, s: dict) -> bool:
@@ -42,6 +43,7 @@ class Host:
         inst = self._instance(uid)
         if not inst:
             return {"ok": False, "error": "That widget is gone"}
+        self._cache.pop(uid, None)
         merged = {**inst["params"], **(params or {})}
         self.store.update_instance(uid, spec.coerce_params(BY_ID[inst["type"]], merged))
         return {"ok": True}
@@ -55,6 +57,7 @@ class Host:
                     "message": f"Remove the {BY_ID[inst['type']]['name']} widget? Its settings go with it."}
         self.store.remove_instance(uid)
         self._state.pop(uid, None)
+        self._cache.pop(uid, None)
         return {"ok": True}
 
     def _ctx(self, uid: str) -> providers.Ctx:
@@ -66,6 +69,9 @@ class Host:
         if not inst or inst["type"] not in BY_ID:
             return None
         s = BY_ID[inst["type"]]
+        hit = self._cache.get(uid)
+        if hit and s["refresh_s"] >= 30 and time.monotonic() - hit[0] < s["refresh_s"] and hit[1] == self.ctx.now().date():
+            return hit[2]
         params = spec.coerce_params(s, inst["params"])
         try:
             data = providers.PROVIDERS[s["provider"]](self._ctx(uid), params)
@@ -75,6 +81,7 @@ class Host:
         m.update(uid=uid, params=s["params"], params_now=params, refresh_s=s["refresh_s"], size=s["size"],
                  actions=[{"id": a["id"], "label": a["label"], "input": a.get("input", ""), "confirm": bool(a.get("confirm"))}
                           for a in s["actions"]], at=time.time())
+        self._cache[uid] = (time.monotonic(), self.ctx.now().date(), m)
         return m
 
     def models(self) -> list[dict]:
@@ -94,6 +101,7 @@ class Host:
             return {"ok": False, "needs_confirm": True, "message": f"{a['label']}? This cannot be undone."}
         args = dict(args or {})
         args.setdefault("action", action)
+        self._cache.pop(uid, None)
         try:
             return fn(self._ctx(uid), spec.coerce_params(s, inst["params"]), args)
         except Exception as e:  # noqa: BLE001

@@ -278,6 +278,8 @@ def countdown(ctx: Ctx, p: dict) -> dict:
             target = dt.datetime.fromisoformat(raw)
         except ValueError:
             return {"error": "Date should look like 2027-03-14 or 2027-03-14 18:30"}
+        if target.tzinfo is not None:  # "...Z" or "+05:30": compare in local time like everything else here
+            target = target.astimezone().replace(tzinfo=None)
     label = label or "Countdown"
     secs = (target - now).total_seconds()
     if abs(secs) < 86400 and target.date() == now.date() and "T" not in raw and " " not in raw:
