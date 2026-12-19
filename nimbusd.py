@@ -638,7 +638,7 @@ def site_url(low: str) -> str | None:
     m = SITE_REQUEST.fullmatch(low)
     if not m:
         return None
-    site = m["site"]
+    site = re.sub(r"(?: (?:home ?page|home|main page|front page))+$", "", m["site"])  # "youtube home page" is youtube.com
     if not m["tab"] and site in {"spotify", "chatgpt", "discord"}:  # these have desktop apps: open the app
         return None
     host = SITES.get(site)
@@ -658,14 +658,35 @@ def active_window_address() -> str:
         return ""
 
 
-def quiet_others() -> None:
-    """Pause every player that is playing (Linux MPRIS), so a new song or video is the only sound."""
+def quiet_others() -> list[str]:
+    """Pause every player that is playing (Linux MPRIS), so a new song or video is the only sound.
+    Returns the buses it paused, so a request that turns out to be about what was playing can resume them."""
+    paused: list[str] = []
     if WIN:
-        return
+        return paused
     for p in mpris_players():
         if p["status"] == "Playing":
             run("dbus-send", "--session", "--type=method_call", f"--dest={p['bus']}", "/org/mpris/MediaPlayer2",
                 "org.mpris.MediaPlayer2.Player.Pause", check=False)
+            paused.append(p["bus"])
+    return paused
+
+
+def resume_players(buses: list[str]) -> None:
+    for bus in buses:
+        run("dbus-send", "--session", "--type=method_call", f"--dest={bus}", "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player.Play", check=False)
+
+
+DEICTIC = re.compile(r"\b(?:it|that|this|here|them|those|these|the (?:video|song|one|page|tab))\b", re.I)
+
+
+def same_page(a: str, b: str) -> bool:
+    """True when two URLs are the same page (scheme, www., a trailing slash and a #fragment do not matter)."""
+    def norm(u: str) -> str:
+        u = re.sub(r"^https?://(?:www\.)?", "", str(u or "").strip().lower()).split("#")[0]
+        return u.rstrip("/")
+    return bool(a and b) and norm(a) == norm(b)
 
 
 def yt_first(query: str) -> dict:
@@ -1150,6 +1171,10 @@ unless keyboard_focus already is that window.
 - In a browser, a web app's shortcuts can collide with the browser's own (Ctrl+Shift+N opens an incognito window, \
 Ctrl+N a new window, Ctrl+W closes the tab, Ctrl+T a new tab): inside web apps use the page's own menus and buttons \
 instead of such shortcuts.
+- Do not ask what the screen already answers. "window 1", "this" or "that" is the focused window (or the one the pointer \
+is on); "the video" with a video on screen means play/pause it (or the control they named). If "last_actions" is in the \
+note, a quick attempt already did those steps and the screen shows where it got to: continue from there, never redo them. \
+Do not switch to a window that is already focused, and do not open a page the active tab is already on.
 - "say" is brief and in the same language the user wrote the task in (English for an English task).
 - When the user asks HOW to do something or WHERE something is ("how do I…", "show me where…", "teach me…"), do not \
 do it for them: point with arrows and short labels drawn on the screen, step by step, and set "done": true.
@@ -2510,6 +2535,8 @@ class Task:
         self.video_seen = False         # the video tools' guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
+        self.paused: list[str] = []     # players the quiet step paused (resumed if the request was about them)
+        self.focus_dirty = False        # an action since the window list was read may have moved the focus
 
     # ---- control from the bar
     def stop(self, why: str) -> None:
@@ -2712,7 +2739,7 @@ class Task:
         if do == "workspace":
             return desktop.switch_workspace(int(a.get("n", 1)))
         if do == "quiet":
-            quiet_others()
+            self.paused += quiet_others()
             return "ok"
         if do == "premiere":
             fn, args = str(a.get("fn", "")), a.get("args")
@@ -2951,6 +2978,14 @@ class Task:
         # ---- browser, by element
         if not do.startswith("web_") and do != "video":
             raise ValueError(f"unknown action {do!r}")
+        if do == "web_go" and br.up and br.has_window and not NEW_TAB_ASKED.search(self.text) \
+                and self.browser_window_here() != "":
+            try:
+                cur = (br.call("state", timeout=4, max=1) or {}).get("url", "")
+            except Exception:  # noqa: BLE001
+                cur = ""
+            if same_page(cur, a.get("url", "")):
+                return "already there"  # reloading the page the user is looking at helps nobody
         if do == "web_go" and a.get("new_tab") and br.up and br.has_window and not NEW_TAB_ASKED.search(self.text):
             # Same tab unless the user asked for a new one: the page they are looking at is the one to change.
             near = self.browser_window_here()
@@ -3403,6 +3438,11 @@ class Task:
         for a in actions:
             if self.stopped:
                 break
+            if a.get("do") == "focus" and not self.focus_dirty and any(
+                    w["id"] == str(a.get("window", "")) and w.get("focused") for w in windows):
+                continue  # already the focused window: switching to it is a no-op the user would just watch
+            if a.get("do") in ("focus", "open", "workspace", "close_window", "type_in", "spotify"):
+                self.focus_dirty = True
             self.n += 1
             sid = f"s{self.n}"
             pts = self.point(a)
@@ -3470,7 +3510,10 @@ class Task:
             elif any("FAILED" in r for r in res):
                 emit("status", "Asking Claude…")
                 self.n = 0
-                return self.claude(model, f"{self.text}\n(A quick attempt failed: {'; '.join(res)})")
+                if self.paused and DEICTIC.search(self.text):  # "pause it / this video" meant what was playing: put it back
+                    resume_players(self.paused)
+                    self.paused = []
+                return self.claude(model, f"{self.text}\n(A quick attempt failed: {'; '.join(res)})", prior=res)
             else:
                 emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return
@@ -3540,7 +3583,7 @@ class Task:
         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
         return True
 
-    def claude(self, model: str, text: str) -> None:
+    def claude(self, model: str, text: str, prior: list[str] | None = None) -> None:
         t0 = time.time()
         brain = self.brain = self.d.take_brain(model)
         results: list[str] = []
@@ -3555,6 +3598,7 @@ class Task:
                 shooter = threading.Thread(target=lambda: shot_box.append(self.screen.shot()), daemon=True)
                 shooter.start()
                 windows = self.windows()
+                self.focus_dirty = False
                 cur = hypr("cursorpos")
                 kf = next((w for w in windows if w["focused"]), None)
                 note: dict = {"keyboard_focus": f"{kf['app']}: {kf['title']}" if kf else "nothing",
@@ -3586,6 +3630,10 @@ class Task:
                         "(an overlay only you made: remove it with clear_drawing, never by clicking)"]
                 if turn == 0:
                     note["task"] = text
+                    if prior:  # a quick attempt already acted: the screen shows where it got to
+                        note["last_actions"] = prior
+                        note["continuing"] = ("You are continuing: the screen now shows the result of these steps; "
+                                              "do not redo them. Carry on from what is on screen.")
                     recent = [h for h in self.d.history if time.time() - h["at"] < 900][-6:]
                     if recent:
                         note["recent_conversation"] = [
