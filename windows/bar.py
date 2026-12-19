@@ -232,9 +232,10 @@ def build_qml(dest: Path) -> Path:
                     ignore=shutil.ignore_patterns("__pycache__"))
     bar = (HERE / "bar.qml").read_text(encoding="utf-8")
     (dest / "bar.qml").write_text(bar.replace('import "../shell/arc"', 'import "arc"'), encoding="utf-8")
+    (dest / "widget_host.qml").write_bytes((HERE / "widget_host.qml").read_bytes())
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
                  "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
-                 "ReviewPill.qml", "ReviewBadge.qml"):
+                 "ReviewPill.qml", "ReviewBadge.qml", "WidgetView.qml", "WidgetNode.qml"):
         (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
     return dest / "bar.qml"
 
@@ -458,6 +459,11 @@ def main() -> int:
         return 1
 
     overlay = Overlay(app, bridge)  # noqa: F841  (kept alive for the app's lifetime)
+    from widgets_win import WidgetManager  # desktop widgets: one window each, drawn by shell/WidgetView.qml
+    widget_windows = WidgetManager(bridge.send, DATA / "qml")
+    bridge.client.connect(widget_windows.on_line)
+    QTimer.singleShot(3000, widget_windows.request_list)
+    app.aboutToQuit.connect(widget_windows.close)
     view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
     view.show()
     if WIN:

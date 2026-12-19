@@ -39,6 +39,9 @@ ShellRoot {
     // Where the orb sits (its centre, in screen points), set by dragging it; -1 = bottom middle. In the top half of
     // the screen the bar hangs from the top and opens downward.
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
+    property var widgetList: []      // desktop widgets for the settings list (widgets.py), kept by WidgetLayer
+    property var widgetTemplates: []
+    property var widgetConfirm: null // a yes/no the widget runtime is asking: {token, id, kind, prompt}
     property string keyMsg: ""
     property string connectMsg: ""   // result of "Connect a server" in settings
     property real orbCX: -1
@@ -64,6 +67,8 @@ ShellRoot {
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
     property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
     property bool expanded: false
+
+    WidgetLayer { id: widgetLayer; ui: root }
 
     // ---- live state
     property bool busy: false
@@ -427,6 +432,9 @@ ShellRoot {
                                     if (d.keys) root.keys = d.keys }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
+            if (o.ev === "ready") root.toClient({ cmd: "widget_list" })
+        } else if (o.ev && o.ev.indexOf("widget") === 0) {
+            widgetLayer.onEvent(o.ev, d)
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true

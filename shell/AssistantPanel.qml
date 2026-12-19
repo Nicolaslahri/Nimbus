@@ -97,7 +97,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions", "Review pause"]
+            model: ["Settings", "Models", "Quick actions", "Review pause", "Widgets"]
             Action {
                 required property int index
                 required property string modelData
@@ -398,6 +398,78 @@ Rectangle {
                     Caption {
                         visible: panel.forgotten; text: "Forgotten."
                         font.pixelSize: 12; color: panel.ui.dim
+                    }
+                }
+            }
+        }
+        ColumnLayout {
+            id: widgetsPage
+            visible: panel.ui.page === 4
+            Layout.fillWidth: true; spacing: 8
+            Caption {
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim; wrapMode: Text.Wrap
+                text: panel.ui.widgetList.length === 0
+                      ? "No widgets yet. Add one below, or say “add a clock widget”."
+                      : "Drag a widget to move it, drag its corner to resize. Say “hide the clock widget” to put one away."
+            }
+            Rectangle {   // the widget runtime wants a yes: deleting one, or letting one read a device on your network
+                visible: panel.ui.widgetConfirm !== null && panel.ui.widgetConfirm.kind !== "action"
+                Layout.fillWidth: true; implicitHeight: askRow.implicitHeight + 20; radius: 14
+                color: "#1fffffff"; border.color: panel.ui.cyan
+                RowLayout {
+                    id: askRow
+                    anchors { fill: parent; margins: 10 }
+                    spacing: 8
+                    Caption {
+                        Layout.fillWidth: true; font.pixelSize: 13; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                        text: panel.ui.widgetConfirm ? panel.ui.widgetConfirm.prompt : ""
+                    }
+                    Action { text: "Yes"; primary: true; onClicked: panel.ui.toClient({ cmd: "widget_answer", token: panel.ui.widgetConfirm.token, ok: true }) }
+                    Action { text: "No"; onClicked: panel.ui.toClient({ cmd: "widget_answer", token: panel.ui.widgetConfirm.token, ok: false }) }
+                }
+            }
+            Repeater {
+                model: panel.ui.widgetList.slice(0, 8)
+                RowLayout {
+                    id: wrow
+                    required property var modelData
+                    Layout.fillWidth: true; spacing: 8
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 0
+                        Caption { Layout.fillWidth: true; text: wrow.modelData.name; elide: Text.ElideRight }
+                        Caption {
+                            Layout.fillWidth: true; font.pixelSize: 12; elide: Text.ElideRight
+                            color: wrow.modelData.broken ? panel.ui.danger : panel.ui.dim
+                            text: wrow.modelData.broken ? (wrow.modelData.errors.length ? wrow.modelData.errors[0] : "Needs fixing")
+                                  : (wrow.modelData.visible ? "Shown" : "Hidden") + " · " + (wrow.modelData.layer === "overlay" ? "floating" : "on the desktop")
+                        }
+                    }
+                    Action {
+                        visible: !wrow.modelData.broken
+                        symbol: wrow.modelData.visible ? "visibility_off" : "visibility"; fallback: wrow.modelData.visible ? "Hide" : "Show"
+                        hint: wrow.modelData.visible ? "Hide" : "Show"
+                        onClicked: panel.ui.toClient({ cmd: wrow.modelData.visible ? "widget_hide" : "widget_show", id: wrow.modelData.id })
+                    }
+                    Action {
+                        symbol: "delete"; fallback: "Delete"; hint: "Delete (asks first)"; accent: panel.ui.danger
+                        onClicked: panel.ui.toClient({ cmd: "widget_delete", id: wrow.modelData.id })
+                    }
+                }
+            }
+            Caption {
+                visible: panel.ui.widgetList.length > 8
+                font.pixelSize: 12; color: panel.ui.dim
+                text: "and " + (panel.ui.widgetList.length - 8) + " more in the widgets folder"
+            }
+            Flow {
+                Layout.fillWidth: true; spacing: 6
+                Repeater {
+                    model: panel.ui.widgetTemplates
+                    Action {
+                        required property string modelData
+                        text: "+ " + modelData.replace("-", " ")
+                        selected: true; accent: panel.ui.violet
+                        onClicked: panel.ui.toClient({ cmd: "widget_create", template: modelData })
                     }
                 }
             }
