@@ -4,15 +4,15 @@
 
 ### Say it. It's done.
 
-**The open-source AI desktop assistant that's fast enough to actually use.** Talk or type, and Nimbus clicks, types, opens apps,
-plays music and runs your PC for you, on Windows and Linux, with the AI plan you already pay for.
-
 [**⬇ Download for Windows**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe) ·
-[Linux install](#install) · [Why it's fast](#fast-really-fast)
+[Linux install](#install) · [Guide](docs/GUIDE.md) · [Windows](docs/WINDOWS.md) · [Branches](docs/BRANCHES.md)
 
 <img src="docs/img/ui/bar.png" alt="The Nimbus bar: an AI voice assistant for Linux and Windows" width="620">
 
 </div>
+
+Nimbus is an open-source (MIT) desktop assistant for Windows and Linux (Wayland). Talk or type, and it clicks, types, opens apps, plays music and runs your PC.
+Everyday commands are answered on your PC in milliseconds with no AI call, and bigger jobs run on the AI plan you already pay for (Claude, MiniMax, an API key, or a free local model).
 
 ### See it work: 20 voice commands, one take, no cuts
 
@@ -33,38 +33,57 @@ Measured on Nimbus's own logs, 471 real tasks:
 | 🖱 **1.9 s** | median until the first click lands on a task the AI has to look at the screen for. |
 | ✅ **2.9 s** | median for a whole AI task, start to done. |
 
-How:
+How: instant commands skip the AI; each action runs the moment it is written, while the AI is still talking; a second
+AI session is primed in the background so a new task never pays the start-up cost; and speech is recognised on your
+own PC (on the GPU when there is one).
 
-- **Instant commands skip the AI.** Dozens of everyday commands, in all the ways people say them, are understood on your PC and run in milliseconds.
-- **The hands move while the AI is still talking.** Each action runs the moment it is written, not after the whole
-  reply arrives.
-- **A warm brain is always waiting.** A second AI session is started and primed in the background, so a new task never
-  pays the start-up cost.
-- **Speech is recognised on your own PC** (on the GPU when there is one), so "Nimbus, …" starts working as you finish
-  the sentence.
+## Features
 
-## Why Nimbus
+Features marked (opt-in) are off until you turn them on. Most of the list below is being merged from the `integ/*`
+branches into `main`; [docs/BRANCHES.md](docs/BRANCHES.md) shows what has landed.
 
-| | **Nimbus** | Typical AI desktop agent |
-|---|---|---|
-| Everyday commands | **Instant** (9 ms), no AI call | Every request goes through the model: seconds |
-| Doing a task | **Acts while the AI is still writing** | Waits for the full reply, then one step at a time |
-| Cost | **The plan you already have**: Claude, ChatGPT, MiniMax, or a free local model | Another subscription, or pay per use |
-| Voice | **Always listening, on your PC**, wake word "Nimbus" | Push to talk, speech sent to a cloud |
-| See before it acts | **Dry run** points at what it would click | Trust it blind |
-| Platforms | **Windows and Linux** (Wayland) | Usually one OS |
-| Install | **One click**, updates itself | Setup guides, API keys |
-| Source | **Open source (MIT)** | Closed |
+**Core**
+- Voice or text, wake word "Nimbus", always listening on your PC. Quick answers as cards: time, weather, maths, conversions, system info, now playing, timers and reminders.
+- Clicks, types, fills forms, scrolls and drags in any app or web page it can see; a pointer flies to what it means, and arrows, circles and notes are drawn over your screen ([drawing](docs/drawing.md)).
+- Review pause before the last hard-to-undo step (send, post, submit, delete): say "just send it" to skip it ([docs](docs/review-pause.md)). Esc twice stops anything.
+- Remembers your city, apps and habits; folder grants, capability switches and a tamper-evident activity log; a change journal with undo.
 
-## What it does
+**Voice and audio**
+- Dictation mode with AI clean-up, follow-up conversation and barge-in, push-to-talk hotkeys, speech-vocabulary biasing for your own names.
+- Mic and audio-device control (switch output, send one app to another device), live translation and subtitles, accessibility (large text, high contrast, read-aloud), offline mode, a token and cost meter.
 
-- **Runs your PC by voice or text:** "open Spotify and play lo-fi", "move this window to desktop 2", "turn the volume
-  to 30", "screenshot this window", "close Chrome".
-- **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
-- **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
-- **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
-- **Remembers you:** your city, your apps, how you like things done.
-- **Asks before deleting** (if you want it to), and Esc twice stops anything.
+**Screen and desktop**
+- Voice click (numbered badges on everything clickable), circle-ask (drag a box, ask about just that part), eyedropper and contrast check, screenshot annotate and scrolling capture, show-me-how walkthroughs.
+- Desktop widgets (JSON or QML), sticky notes, profiles (Work, Gaming, Focus), themes, a Ctrl+K quick palette, a notification centre and searchable task history.
+- Opt-in local screen timeline you can search in plain words.
+
+**Video and Premiere Pro**
+- Local FFmpeg edits by voice (trim, silence cut, captions, vertical shorts, loudness, colour grade) and about 40 tested Premiere Pro skills. See [Video editing](#video-editing) and [Premiere Pro](#premiere-pro).
+- Clip that (replay-buffer clips filed per game), OBS control, game mode, YouTube chapters and descriptions from your own transcript.
+
+**Work and money**
+- Voice inbox triage, replies in your own style, newsletter sweep and unsubscribe, follow-up tracker and snooze, order and package tracker.
+- Meeting capture, notes and action items, and cited Q&A over past meetings; flashcards and spoken quizzes from your notes.
+- GST invoices with a UPI QR, a payment ledger with an overdue chaser, subscriptions finder and budget alerts, local bank-statement import with "ask your money".
+- Universal checkout: Nimbus can order, log in and reach the pay step on any site, but never pays by itself. Wallet secrets never reach the model ([docs](docs/checkout.md)).
+
+**Connected apps**
+- Spotify, YouTube Music, Jellyfin and Plex, Home Assistant, Google Drive, OneDrive and Dropbox, Todoist, Notion and Obsidian, IMAP/CalDAV mail and calendar, chat helpers, your phone (notifications, find my phone, send a file).
+- Dev helpers: GitHub, Docker and Podman, dev ports, voice git, VS Code, an explain-the-error helper, a sandboxed code runner.
+- Any MCP server as tools, any REST API as a connector, and Nimbus itself as an MCP server and a command line ([MCP](docs/mcp-server.md), [CLI](docs/cli.md)).
+
+**Automation and learning**
+- Custom sentences and quicklinks, drop-in script commands, saved prompt shortcuts, scheduled prompts, event triggers, skill packs (SKILL.md folders).
+- Teach it by saying "when I say good morning, open gmail and calendar"; lessons wait for your approval before they reach any prompt.
+- Continuous goals (watch, decide, act until you say stop) with built-in limits and fair-play guards.
+- Universal installer: "install obs", "get the dark reader extension", "get this repo running", with undo ([docs](docs/installer.md)).
+- Send Nimbus a task from your phone over your own network or Tailscale, no cloud relay.
+
+**Camera** (opt-in, off by default, local-first)
+- Air draw, gesture keys, document scan, lens translate, look-at-this, posture coach, presence pause, reframe tracking, phone as a lens. Every feature needs your grant, shows an indicator while the camera is open, and "camera off" always wins. No face recognition ([docs](docs/phone-lens-integration.md)).
+
+**Safety**
+- Asks before deleting, spend limits and plan approval, a scam and remote-access guard, secrets blanked from debug reports, and a first-run setup that finds your AI and your mic for you ([docs](docs/ONBOARDING.md)).
 
 ### Answers as cards, in milliseconds
 
@@ -83,35 +102,29 @@ How:
 </tr>
 </table>
 
-### See it work
-
 <div align="center">
 <img src="docs/img/demo.gif" alt="Nimbus in action" width="720">
 </div>
 
-### Set up in a minute
-
-Nimbus walks you through it the first time: it finds your AI, gets voice ready, and installs its own browser
-extension while you watch.
-
-<div align="center">
-<img src="docs/img/ui/card-setup.png" alt="The first-run setup card" width="560">
-</div>
-
 ## Install
 
-```bash
-git clone <this repo> ~/nimbus && cd ~/nimbus
-./install.sh            # add --dry-run to see what it would do first
-```
+Nimbus walks you through setup the first time: it finds your AI, gets voice ready and installs its own browser
+extension while you watch.
 
-The installer adds the system packages (grim, ydotool, wl-clipboard, Quickshell), a speech-to-text environment
-(faster-whisper; CUDA if an NVIDIA GPU is present), a config file, and starts Nimbus with your desktop. On Hyprland
-it also binds Super+Alt+X (open the bar), Super+Alt+Z (push to talk) and Esc (twice stops a task); config files it
-edits get a `.bak-nimbus` copy.
+**Windows 10 / 11** (no admin rights, no Python needed; details in [docs/WINDOWS.md](docs/WINDOWS.md))
+1. Download and run [**Nimbus-Setup.exe**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe). Or in PowerShell: `irm https://raw.githubusercontent.com/Nicolaslahri/Nimbus/main/windows/get.ps1 | iex`
+2. Wait a few minutes for the first run to fetch Python, Qt and the speech model, and sign in to Claude Code when it opens (or add another AI under [Brains](#brains)).
+3. Press **Ctrl+Space** to open the bar, **Ctrl+Alt+Space** to talk. Updates are automatic.
+
+**Linux (Wayland, Hyprland tested)**
+1. `git clone https://github.com/Nicolaslahri/Nimbus ~/nimbus && cd ~/nimbus`
+2. `./install.sh` (adds grim, ydotool, wl-clipboard, Quickshell and a speech environment, with CUDA if an NVIDIA GPU is present; config files it edits get a `.bak-nimbus` copy).
+3. Press **Super+Alt+X** to open the bar, **Super+Alt+Z** to talk, **Esc** twice to stop a task.
+
+**macOS** has groundwork only and has never run on a real Mac: see [docs/MACOS.md](docs/MACOS.md).
 
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
-Load unpacked → the `extension` folder.
+Load unpacked → the `extension` folder. More in the [Guide](docs/GUIDE.md); branch map in [docs/BRANCHES.md](docs/BRANCHES.md).
 
 ## Brains
 
