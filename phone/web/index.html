@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b1020">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nimbus">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="robots" content="noindex,nofollow">
+<title>Nimbus</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="stylesheet" href="./tokens.css">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./status.css">
+<link rel="stylesheet" href="./chat.css">
+<link rel="stylesheet" href="./ptt.css">
+<link rel="stylesheet" href="./approvals.css">
+<link rel="stylesheet" href="./screen.css">
+</head>
+<body>
+<div id="app">
+  <div id="island-host"></div>
+  <main id="view"></main>
+  <nav id="tabbar" role="tablist" aria-label="Nimbus" hidden></nav>
+</div>
+<div id="sheets"></div>
+<div id="apv-host"></div>
+<div id="toasts" aria-live="polite"></div>
+<noscript><p style="padding:24px;color:#b0b4ce">Nimbus needs JavaScript.</p></noscript>
+<script src="./feed.js"></script>
+<script src="./status.js"></script>
+<script src="./chat.js"></script>
+<script src="./ptt.js"></script>
+<script src="./approvals.js"></script>
+<script src="./screen.js"></script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

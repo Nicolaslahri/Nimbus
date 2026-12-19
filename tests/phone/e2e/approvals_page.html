@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/approvals.css">
+<style>
+ html,body{margin:0;height:100%;background:linear-gradient(var(--bg-top),var(--bg-bottom));color:var(--ink);font-family:var(--sans)}
+ .island{margin:14px 12px 0;min-height:60px;border-radius:26px;display:flex;align-items:center;gap:12px;padding:8px;
+   background:color-mix(in srgb,var(--violet) 6%,#161827);border:1px solid color-mix(in srgb,var(--violet) 25%,transparent)}
+ .orb{width:44px;height:44px;border-radius:50%;background:#0b1020;border:1px solid #ffffff2e}
+ .l1{font-size:15px;font-weight:600}.l2{font-size:13px;color:var(--dim)}
+ .feed{margin:12px;border-radius:20px;background:var(--glass-hi);border:1px solid var(--hairline);padding:14px 16px;font-size:13px;color:var(--dim)}
+ .feed b{color:var(--ink);font-weight:600;font-size:14px;display:block;margin-bottom:8px}
+</style></head>
+<body>
+<div class="island"><div class="orb"></div><div><div class="l1">Working</div><div class="l2">Sending the invoice to Rahul</div></div></div>
+<div class="feed"><b>In progress</b>Opened Gmail<br>Wrote the reply<br>Attached invoice-1042.pdf</div>
+<script src="/approvals.js"></script>
+<script>
+ window.NOW = Date.now();
+ window.out = [];
+ window.sock = true;
+ window.signMode = "ok";      // ok | none | throw
+ window.signKey = null;       // CryptoKey set by the test
+ window.deviceId = "";
+ window.changes = [];
+ const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+ window.apv = NimbusApprovals.create({
+   root: document.body, now: () => window.NOW, holdMs: window.HOLD || 250, haptics: false,
+   send: f => { if (!window.sock) return false; window.out.push(f); return true; },
+   onChange: s => window.changes.push(s),
+   sign: async ({id, ok}) => {
+     if (window.signMode === "throw") throw new Error("no key");
+     if (!window.signKey) throw new Error("no key");
+     const ts = window.NOW, nonce = b64u(crypto.getRandomValues(new Uint8Array(16)));
+     const msg = new TextEncoder().encode(["CONFIRM", window.deviceId, id, ok ? "1" : "0", ts, nonce].join("|"));
+     const sig = b64u(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"}, window.signKey, msg));
+     return {ts, nonce, sig};
+   },
+ });
+</script></body></html>

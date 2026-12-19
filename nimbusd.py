@@ -82,6 +82,10 @@ FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
 _out = threading.Lock()
+try:
+    from phone import logsafe as _phone_logsafe  # noqa: E402
+except Exception:  # noqa: BLE001  (a missing phone folder must not stop the daemon)
+    _phone_logsafe = None
 
 
 def load_config() -> dict:
@@ -98,6 +102,8 @@ def emit(ev: str, data) -> None:
     with _out:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
+    if _phone_logsafe:  # the phone's one-time pairing secret never goes to the log (phone/logsafe.py)
+        line = _phone_logsafe.line_for_log(ev, line)
     log_line(line)
 
 

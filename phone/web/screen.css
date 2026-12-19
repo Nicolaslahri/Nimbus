@@ -1,0 +1,60 @@
+/* Nimbus phone: screen view. Colours and sizes come from tokens.css (nimbus-design-language), fallbacks match. */
+.sv { --tone: var(--cyan, #83e4fa); display: flex; flex-direction: column; gap: var(--s-5, 10px); }
+.sv .sv-h { margin: 0; font-size: var(--fs-title, 19px); font-weight: 600; line-height: 1.2; }
+.sv .sv-p { margin: 0; font-size: var(--fs-body, 15px); line-height: 1.22; color: var(--ink, #f5f5ff); }
+.sv[data-state="ended"] .sv-p { color: var(--dim, #b0b4ce); }
+.sv .sv-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-6, 12px); }
+.sv .sv-bar { height: 4px; border-radius: 2px; background: var(--hairline, #ffffff24); overflow: hidden; }
+.sv .sv-bar i { display: block; height: 100%; width: 100%; border-radius: inherit; background: var(--tone); transition: width 500ms linear; }
+.sv .sv-count { color: var(--tone); }
+
+/* icons are filled glyphs here (base.css draws outlined ones) */
+.sv .ico, .sv-live .ico { fill: currentColor; stroke: none; }
+.sv .heading .ico { color: var(--tone); }
+
+/* full-screen viewer */
+.sv-live { position: fixed; inset: 0; z-index: 14; display: flex; flex-direction: column; gap: var(--s-5, 10px);
+  padding: calc(var(--safe-top, 0px) + 8px) calc(var(--gutter, 12px) + var(--safe-right, 0px)) calc(var(--safe-bottom, 0px) + 12px) calc(var(--gutter, 12px) + var(--safe-left, 0px));
+  max-width: var(--col, 640px); margin: 0 auto; background: linear-gradient(180deg, var(--bg-top, #141623), var(--bg-bottom, #0b1020));
+  font-family: var(--sans, system-ui, sans-serif); color: var(--ink, #f5f5ff); animation: sv-in 280ms var(--ease-out, cubic-bezier(.215,.61,.355,1)); }
+.sv-live[hidden] { display: none; }
+@keyframes sv-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+
+.sv-head { flex: none; display: flex; align-items: center; gap: var(--s-6, 12px); min-height: var(--island-h, 56px); padding: 6px 6px 6px 18px;
+  border-radius: var(--r-bar, 25px); border: 1px solid var(--cyan, #83e4fa);
+  background: linear-gradient(180deg, var(--bar-top, #272940), var(--bar-bottom, #161725)); box-shadow: 0 3px 10px rgba(0,0,0,.30); }
+.sv-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--cyan, #83e4fa); animation: sv-pulse 900ms var(--ease-sine, ease-in-out) infinite alternate; }
+@keyframes sv-pulse { from { transform: scale(.8); } to { transform: scale(1.2); } }
+.sv-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sv-line { font-size: var(--fs-job, 17px); line-height: 1.2; }
+.sv-sub { font-size: var(--fs-cap, 13px); color: var(--dim, #b0b4ce); font-feature-settings: "tnum" 1; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.sv-sub.short { color: var(--amber, #ffca89); }
+.sv-fit.on .ico { color: var(--cyan, #83e4fa); }
+
+.sv-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; border-radius: var(--r-tray, 20px);
+  border: 1px solid var(--hairline, #ffffff24); background: var(--bg-bottom, #0b1020); touch-action: none; outline: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.sv-stage:focus-visible { border-color: var(--ink, #f5f5ff); }
+.sv-pan { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.sv-pan.anim { transition: transform 240ms var(--ease-out, cubic-bezier(.215,.61,.355,1)); }
+.sv-img { display: block; max-width: none; border-radius: 0; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.sv-wait { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--dim, #b0b4ce); font-size: var(--fs-label, 14px); }
+.sv-wait[hidden] { display: none; }
+
+.sv-foot { flex: none; display: flex; flex-direction: column; gap: var(--s-5, 10px); }
+.sv-note { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--fs-fine, 12px); color: var(--dim, #b0b4ce); text-align: center; }
+.sv-note .ico { width: 16px; height: 16px; color: var(--cyan, #83e4fa); }
+.sv-stop { min-height: 52px; font-size: var(--fs-label, 14px); }
+
+/* phone on its side: the picture gets the width, header and controls shrink to one slim column */
+@media (orientation: landscape) and (max-height: 520px) {
+  .sv-live { flex-direction: row; flex-wrap: wrap; align-content: flex-start; max-width: none; padding-top: calc(var(--safe-top, 0px) + 6px); gap: 8px; }
+  .sv-head { flex: 0 0 100%; min-height: 44px; padding: 2px 4px 2px 16px; }
+  .sv-stage { flex: 1 1 0; height: calc(100% - 100px); }
+  .sv-foot { flex: 0 0 200px; justify-content: flex-end; }
+  .sv-note { text-align: left; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-live, .sv-dot, .sv-pan.anim { animation: none; transition: none; }
+}
