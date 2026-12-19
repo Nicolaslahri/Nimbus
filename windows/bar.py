@@ -22,6 +22,8 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 WIN = sys.platform == "win32"
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import win_bar_support as support  # noqa: E402  (Qt-free helpers: autostart, single instance, drawing bookkeeping)
 ROOT = HERE.parent
 DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
@@ -122,21 +124,28 @@ class Bridge(QObject):
     talkPressed = Signal()     # Ctrl+Alt+Space
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
+    settingsRequested = Signal()  # the tray menu's Settings
 
     def __init__(self, view: QQuickView, avatar: str, voice_on: bool) -> None:
         super().__init__()
         self.view, self._avatar = view, avatar
         self.settings_path = DATA / "settings.json"
+        self.draws = support.DrawTracker()
         self.nimbusd = Child("nimbusd", [find_python(), str(ROOT / "nimbusd.py")], self._client_line, self._client_died,
                              quit_msg='{"cmd":"quit"}')
         self.voice_proc = Child("voice", [find_python(), str(ROOT / "voice" / "listen.py")], self.voice.emit,
-                                retries=3) if voice_on else None
+                                self._voice_died, retries=3) if voice_on else None
 
     # lines arrive on reader threads; emitting a Signal from there is queued to the GUI thread by Qt
     def _client_line(self, line: str) -> None:
         if '"ev": "updated"' in line or '"ev":"updated"' in line:
             self.updated = True
+        self.draws.on_line(line)
         self.client.emit(line)
+
+    def _voice_died(self) -> None:
+        # Like the Linux bar: the speech side is gone until it restarts, so nothing is listening any more.
+        self.voice.emit(json.dumps({"ready": False, "listening": False, "speaking": False}))
 
     def _client_died(self) -> None:
         if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
@@ -184,6 +193,12 @@ class Bridge(QObject):
                 save_position(v)
         timer.timeout.connect(step)
         timer.start()
+
+    @Slot(str, bool)
+    def drawingGone(self, did: str, clicked: bool) -> None:
+        """The overlay removed a drawing. A click on the last one tells the daemon, like the Linux bar does."""
+        if self.draws.gone(did, clicked):
+            self.nimbusd.write(json.dumps({"cmd": "draw_cleared"}))
 
     @Slot()
     def resetPosition(self) -> None:
@@ -303,8 +318,15 @@ class OverlayScreen(QObject):
     """One monitor's overlay window. Nimbus speaks in physical desktop pixels; Qt draws in this window's own
     device-independent pixels, so local() converts (and says whether the point is on this monitor at all)."""
 
+    hitClicked = Signal(str)   # the user clicked on a drawing (its id): the QML removes it
+
     def __init__(self, screen, rect) -> None:
         super().__init__()
+        self.hits: list = []   # [(drawing id, x, y, w, h)] in this window's coordinates
+        self._down = False
+        self._poll = QTimer(self)
+        self._poll.setInterval(30)
+        self._poll.timeout.connect(self._check_click)
         self.screen = screen
         self.rect = rect  # physical (l, t, r, b)
         self._dpr = screen.devicePixelRatio() or 1.0
@@ -324,6 +346,36 @@ class OverlayScreen(QObject):
         l, t, r, b = self.rect
         return {"x": (x - l) / self._dpr, "y": (y - t) / self._dpr, "on": l <= x < r and t <= y < b}
 
+    @Slot(str)
+    def setHits(self, hits_json: str) -> None:
+        """Where the drawings are. The overlay is click-through (so the pointer and drawings never steal a click),
+        so a click on a drawing is seen by watching the left button instead; it still reaches the app below."""
+        try:
+            self.hits = [(str(i), float(x), float(y), float(w), float(h)) for i, x, y, w, h in json.loads(hits_json)]
+        except (ValueError, TypeError):
+            self.hits = []
+        if self.hits and WIN:
+            self._poll.start()
+        else:
+            self._poll.stop()
+            self._down = False
+
+    def _check_click(self) -> None:
+        import ctypes
+        from PySide6.QtGui import QCursor
+        gas = ctypes.windll.user32.GetAsyncKeyState
+        gas.argtypes, gas.restype = [ctypes.c_int], ctypes.c_short  # a SHORT: the high bit is the sign, not part of a wider int
+        down = bool(gas(0x01) & 0x8000)
+        was, self._down = self._down, down
+        if not down or was:
+            return
+        g, p = self.screen.geometry(), QCursor.pos()
+        x, y = p.x() - g.x(), p.y() - g.y()
+        for did, hx, hy, hw, hh in reversed(self.hits):
+            if hx <= x <= hx + hw and hy <= y <= hy + hh:
+                self.hitClicked.emit(did)
+                return
+
     @Slot(bool)
     def setActive(self, on: bool) -> None:
         if on:
@@ -334,6 +386,7 @@ class OverlayScreen(QObject):
             self._shown_once = True
         else:
             self.view.hide()
+            self.setHits("[]")
 
 
 class Overlay:
@@ -400,9 +453,16 @@ def bring_to_front(view: QQuickView) -> None:
 def main() -> int:
     if WIN:  # one bar at a time
         import ctypes
-        ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\NimbusBar")
-        if ctypes.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateMutexW.restype = ctypes.c_void_p
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+        # a bar started by an update's relaunch waits for the old one to let go of the mutex
+        wait = 15.0 if "--relaunched" in sys.argv else 0.0
+        if not support.acquire_single_instance(lambda: k.CreateMutexW(None, False, "Local\\NimbusBar"),
+                                               ctypes.get_last_error, wait, close=k.CloseHandle):
             return 0
+    if "--relaunched" in sys.argv:
+        sys.argv.remove("--relaunched")
     voice_on = "--no-voice" not in sys.argv and not os.environ.get("NIMBUS_NO_VOICE")
 
     app = QApplication(sys.argv)
@@ -423,7 +483,7 @@ def main() -> int:
     def relaunch() -> None:
         bridge.shutdown()
         flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]], cwd=str(ROOT),
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--relaunched"], cwd=str(ROOT),
                          creationflags=flags, close_fds=True)
         app.quit()
     bridge.relaunch.connect(relaunch)
@@ -469,13 +529,47 @@ def main() -> int:
             QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
                 {"ev": "status", "data": "Hotkey taken by another program: " + ", ".join(failed) + " (use the tray icon)"})))
 
-    tray = QSystemTrayIcon(QIcon(str(avatar)), app)
+    ico = HERE / "nimbus.ico"
+    tray = QSystemTrayIcon(QIcon(str(ico if ico.exists() else avatar)), app)
     menu = QMenu()
     act_show = QAction("Open / fold the bar", menu)
     act_show.triggered.connect(hotkey_toggle)
+    act_talk = QAction("Talk (Ctrl+Alt+Space)", menu)
+    act_talk.triggered.connect(talk)
+    act_settings = QAction("Settings", menu)
+
+    def open_settings() -> None:
+        bring_to_front(view)
+        bridge.settingsRequested.emit()
+        bridge.shown.emit()
+    act_settings.triggered.connect(open_settings)
+    act_debug = QAction("Save a debug report", menu)
+    act_debug.triggered.connect(lambda: (bring_to_front(view), bridge.send(json.dumps({"cmd": "debug"}))))
+    act_auto = QAction("Start with Windows", menu)
+    act_auto.setCheckable(True)
+
+    def run_ps(script: str) -> bool:
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                               capture_output=True, timeout=30, creationflags=0x08000000 if WIN else 0)
+            return r.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def toggle_autostart(on: bool) -> None:
+        now = support.set_autostart(on, Path(__file__).resolve(), sys.argv[1:], find_python(), run_ps)
+        act_auto.setChecked(now)
+        if now != on:
+            bridge.client.emit(json.dumps({"ev": "status", "data": "Could not change Start with Windows"}))
+    act_auto.triggered.connect(toggle_autostart)
     act_quit = QAction("Quit Nimbus", menu)
     act_quit.triggered.connect(app.quit)
-    menu.addAction(act_show)
+    for a_ in (act_show, act_talk, act_settings, act_debug):
+        menu.addAction(a_)
+    if WIN:
+        menu.aboutToShow.connect(lambda: act_auto.setChecked(support.autostart_enabled()))
+        menu.addAction(act_auto)
+    menu.addSeparator()
     menu.addAction(act_quit)
     tray.setContextMenu(menu)
     tray.activated.connect(lambda r: hotkey_toggle() if r == QSystemTrayIcon.Trigger else None)

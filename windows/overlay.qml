@@ -23,6 +23,28 @@ Item {
     function removeDrawing(id) {
         for (let i = 0; i < drawings.count; i++) if (drawings.get(i).did === id) { drawings.remove(i); return }
     }
+    // A click on a drawing dismisses it (bar.py watches the mouse over the rectangles sent here), and the last
+    // one clicked away tells the daemon, like the Linux bar.
+    function dismissDrawing(id) {
+        removeDrawing(id)
+        bridge.drawingGone(id, true)
+    }
+    Connections { target: ov; function onHitClicked(id) { root.dismissDrawing(id) } }
+    Timer {
+        id: hitTimer
+        interval: 150; repeat: true; running: drawings.count > 0
+        property string last: ""
+        onTriggered: {
+            const rects = []
+            for (let i = 0; i < annos.count; i++) {
+                const a = annos.itemAt(i)
+                if (a && a.hit.width > 0) rects.push([a.d.id, a.hit.x, a.hit.y, a.hit.width, a.hit.height])
+            }
+            const s = JSON.stringify(rects)
+            if (s !== last) { last = s; ov.setHits(s) }
+        }
+        onRunningChanged: if (!running) { last = ""; ov.setHits("[]") }
+    }
     // Nimbus's coordinates -> this window's; sizes scale with the monitor's DPI.
     function loc(p) { return p ? ov.local(p[0], p[1]) : { x: 0, y: 0, on: false } }
     function sz(v) { return v / ov.dpr }
@@ -72,13 +94,14 @@ Item {
 
     // ---- drawings
     Repeater {
+        id: annos
         model: drawings
         delegate: Nimbus.Annotation {
             required property string json
             d: JSON.parse(json)
             family: "Segoe UI"
             mono: "Consolas"; serif: "Georgia"; stroke: 4; circleRadius: 40
-            onExpired: root.removeDrawing(d.id)
+            onExpired: { root.removeDrawing(d.id); bridge.drawingGone(d.id, false) }
         }
     }
 
