@@ -67,6 +67,10 @@ How:
   200 KB", "export these as @1x @2x @3x webp with png fallbacks named hero-card-hover". Works on a copied image or file,
   always saves a new file beside the original (needs `rembg` / `realesrgan-ncnn-vulkan` for the AI ones; says so if missing).
 - **Inbox triage:** "Go through my inbox" reads each unread thread as one line with a tag (needs-reply, FYI, newsletter, receipt). Say archive, snooze, star, next, or "reply: Thursday works, ask for the invoice" for a draft in your own style (learned from your sent mail, tones: formal, friendly, brief, casual, warm). Drafts are saved to your Drafts folder and never sent. "What do I need to do from this email" proposes todos and an event and adds them only after you say yes. Uses the same mail setup as unread-mail checks.
+- **Remembers your meetings:** "what did we decide about pricing", "every time Priya mentioned the deadline" answer from your
+  saved meeting notes and transcripts (`~/.config/nimbus/meetings/<meeting>/notes.md`, indexed on your PC), with the meeting
+  and timestamp for every line. Five minutes before a calendar event a briefing card shows who is coming, the agenda and
+  open action items from past meetings with the same people; "brief me for my next meeting" does it on demand.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 

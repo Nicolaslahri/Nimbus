@@ -1619,6 +1619,15 @@ def _add_event(m):
     return {"do": "add_event", "title": title.strip(), "day": (day or "").replace("on ", ""), "at": at or ""}
 
 
+@rule(r"^.+$")
+def _meeting_archive(m):
+    import meeting_archive  # answers from the user's own meeting notes; None lets everything else fall through
+    q = meeting_archive.parse_question(m.group(0))
+    if not q or not meeting_archive.has_meetings() and q["kind"] != "brief":
+        return None
+    return {"do": "meeting_brief"} if q["kind"] == "brief" else {"do": "meeting_ask", "q": m.group(0)}
+
+
 @rule(r"^(?:do i have |are there |any )?(?:any )?(?:new |unread )?(?:e-?mails?|mails?|messages in my inbox)(?: from ([a-z0-9 .@'-]+?))?\??$"
       r"|^check (?:my )?(?:e-?mails?|mail|inbox)(?: for (?:mail |emails? )?from ([a-z0-9 .@'-]+))?$"
       r"|^(?:did i get|have i got) (?:any )?(?:new )?(?:e-?mails?|mail)(?: from ([a-z0-9 .@'-]+?))?\??$")
@@ -1726,7 +1735,8 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", "followup": "Mail follow-up", "invoice": "Invoice", "inbox": "Inbox"}
+          "mail": "Mail", "compose": "New email", "followup": "Mail follow-up", "invoice": "Invoice", "inbox": "Inbox",
+          "meeting_ask": "Meetings", "meeting_brief": "Briefing"}
 
 
 # ================================================================ doing it
@@ -1852,10 +1862,15 @@ def run(a: dict, emit) -> str:
         place = answer_slot("weather_place", a["text"])
         r = {"say": f"Home city set to {place}", "card": {"type": "info", "icon": "home_pin", "title": place,
                                                          "text": "Used for weather from now on"}}
-    elif do in ("agenda", "next_event", "mail"):
+    elif do == "meeting_ask":
+        import meeting_archive
+        r = meeting_archive.ask(a["q"])
+    elif do in ("agenda", "next_event", "mail", "meeting_brief"):
         try:
+            if do == "meeting_brief":
+                import meeting_archive
             r = (integrations.agenda(a["day"]) if do == "agenda" else integrations.next_event() if do == "next_event"
-                 else integrations.unread(a.get("from", "")))
+                 else meeting_archive.brief_next() if do == "meeting_brief" else integrations.unread(a.get("from", "")))
         except integrations.NotSetUp as e:
             if e.args[0] == "calendar":
                 raise NeedInfo("Paste your calendar's secret iCal address. " + integrations.SETUP["calendar"][1],

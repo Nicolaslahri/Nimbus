@@ -4949,6 +4949,11 @@ class Daemon:
         quick.TIMERS.emit = emit
         mail_followup.start(emit, quick.notify)  # nudges and snoozed mail coming back (idle until mail is set up)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
+        try:
+            import meeting_archive  # reindexes new meeting notes, shows the briefing card 5 minutes before a calendar event
+            meeting_archive.start_watcher(emit, self.cfg)
+        except Exception:  # noqa: BLE001
+            pass
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
