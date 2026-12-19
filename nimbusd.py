@@ -45,6 +45,7 @@ import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
+import learning_hooks as lh  # noqa: E402  (self-learning; guarded, never raises)
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
@@ -1580,6 +1581,9 @@ manager is Priya"), corrects you in a way that should hold next time ("no, I mea
 something about their setup worth knowing next time, save ONE short line with {{"do":"remember","fact":"..."}} \
 (third person: "Prefers the Claude desktop app over claude.ai"). Not for one-off details of this task. What you \
 learned before comes back as "what_you_know_about_the_user": follow it.
+- Learned lessons and skills come back as "learned" (dated). To record a reusable lesson or skill yourself: \
+{{"do":"learn","kind":"lesson"|"skill","text":"one line","trigger":"phrase the user says","app":"<app>","steps":[...]}} \
+(steps only for a skill that worked). It is reviewed before it is trusted; never put passwords or keys in it.
 - To draw a NEW picture, start on a blank canvas: if the canvas already has a drawing, make a new file first (File > New; choose not to save) unless the user says to add to it, or draw it next to the old one when asked.
 - To draw a picture in an app or site: open it, pick the brush/colour, then plan the whole picture on the canvas and send it as many strokes (outline first, then details, then fills with the bucket tool), several dozen strokes per turn, then look and add more. A quick "sketch" or "doodle" is simpler and fast: pick the brush and draw it in ONE turn with at most 14 strokes of at most 10 points each, then done.
 - When asking another AI (Claude, ChatGPT...) about something on screen, type one or two short sentences: the exact error or line and the question. It can read the files itself. Keep every point inside the canvas.
@@ -2973,9 +2977,12 @@ class Task:
         self.instant = review_pause.parse_instant(text).instant  # "just send it": no review pause this request
         self.pause = None               # the live review pause (review_pause.Pause), if any
         self.url = ""                   # the page's address, for the review detector
+        self.lctx = None                # the learning turn context (learning_hooks)
+        self.source = ""
 
     # ---- control from the bar
     def stop(self, why: str) -> None:
+        lh.feedback(self.lctx, "stop")
         with self.cv:
             if not self.stopped:
                 self.stopped, self.why = True, why
@@ -3013,7 +3020,9 @@ class Task:
         emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
         with self.cv:
             self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=60)
-            return self.answers.get(cid, False) and not self.stopped
+            ok = self.answers.get(cid, False) and not self.stopped
+        lh.feedback(self.lctx, "confirm_yes" if ok else "confirm_no")
+        return ok
 
     # ---- labels and pointer targets
     def element(self, n) -> dict | None:
@@ -3139,6 +3148,14 @@ class Task:
     def act(self, a: dict, windows: list[dict]) -> str:
         do = a.get("do")
         h, br = self.hands, self.d.bridge
+        g = lh.gate(self.lctx, self.seen_action(a))  # learned steps: risky ones always ask, never_replay ones never run
+        if g == "block":
+            raise PermissionError("a learned step like that is too risky to replay on its own")
+        if g == "confirm":
+            if self.dry:
+                return "would ask you first (learned step)"
+            if not self.confirm(self.label(a)):
+                raise PermissionError("you said no")
         name = (self.element(a.get("n")) or {}).get("name", "") if do in ("web_click", "web_type") else ""
         words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target", "fn")) + " " + name
         if self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "key", "premiere") and DESTRUCTIVE.search(words))
@@ -3300,6 +3317,8 @@ class Task:
                 emit("say", q.question)
                 self.said = q.question
                 return "asked: " + q.question
+        if do == "learn":
+            return lh.learn(self.lctx, a)
         if do == "remember":
             saved = memory.remember(str(a.get("fact", "")), "learned")
             return "remembered: " + saved
@@ -3317,6 +3336,7 @@ class Task:
             return self.type_in(str(a.get("app", "")), str(a.get("text", "")), a.get("send", True))
         if do == "run":
             cmd = str(a.get("cmd", "")).strip()
+            lh.taint(self.lctx, "run output")
             shell = ["powershell", "-NoProfile", "-Command", cmd] if sys.platform.startswith("win") else ["bash", "-lc", cmd]
             p = subprocess.run(shell, capture_output=True, text=True, timeout=20,
                                cwd=HOME, stdin=subprocess.DEVNULL)
@@ -4000,6 +4020,14 @@ class Task:
                 still = 0
             prev = cur
 
+    def seen_action(self, a: dict) -> dict:
+        """The action plus the page element it hit (role, name), so learning can tell a password field from its role."""
+        if a.get("do") in ("web_click", "web_type") and a.get("n") is not None:
+            e = self.element(a.get("n"))
+            if e:
+                return {**a, "role": e.get("role", ""), "name": e.get("name", "")}
+        return a
+
     def run_actions(self, actions: list[dict], windows: list[dict]) -> list[str]:
         # Messaging work in another app leaves the user where they were, unless they asked to be taken there.
         visit = [a for a in actions if a.get("do") in ("type_in", "open_chat", "discord", "whatsapp")]
@@ -4036,7 +4064,9 @@ class Task:
             if pts:
                 time.sleep(FLY)
             try:
+                t_act = time.time()
                 r = self.act(a, windows)
+                lh.observe(self.lctx, self.seen_action(a), r, True, (time.time() - t_act) * 1000)
                 emit("result", {"id": sid, "ok": True})
                 results.append(f"{self.label(a)}: {r}")
             except review_pause.ReviewCancelled as e:  # stopped in the review pause: the batch ends, the model is told
@@ -4044,11 +4074,13 @@ class Task:
                 results.append(f"{self.label(a)}: {e.model_note()}")
                 break
             except PermissionError as e:
+                lh.observe(self.lctx, self.seen_action(a), str(e), False)
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: the user said no")
                 break
             except Exception as e:  # noqa: BLE001
                 log_error(f"action {a.get('do')}")
+                lh.observe(self.lctx, self.seen_action(a), str(e), False)
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: FAILED {e}")
                 break
@@ -4078,6 +4110,7 @@ class Task:
             return {**focus_note, "browser": f"unreadable ({e})"}
         page = st.get("page") or {}
         self.page, self.win, self.url = page, win, str(st.get("url") or "")
+        lh.taint(self.lctx, "web page")
         els = [page_element_line(e) for e in page.get("elements", [])]
         note = {**focus_note, "browser_window": win["id"], "url": st.get("url"), "title": st.get("title"),
                 "tabs": [f"{t['id']}{' (active)' if t['active'] else ''} {t['title']}" for t in st.get("tabs", [])][:15],
@@ -4098,12 +4131,30 @@ class Task:
         t0 = time.time()
         if self.answer_pending(t0):
             return
-        fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
+        fw = self.windows()
+        fo = next((w for w in fw if w.get("focused")), None) or {}
+        lh.set_confirm(self.confirm)
+        self.lctx = lh.begin(self.text, self.source, str(fo.get("app", "")), str(fo.get("title", "")))
+        if lh.intercept(self.lctx):  # "when I say X do Y", "forget that": handled with no model
+            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            return
+        lm = lh.instant(self.lctx, self.confirm)  # learned skills: instant, no model, risky ones ask first
+        if not lm:
+            if lh.rewritten(self.lctx):  # a taught "when I say X, treat it as Y"
+                self.text = lh.rewritten(self.lctx)
+            self.text = lh.expand(self.lctx, self.text)  # taught meanings: "my work folder" -> its path
+        fp = (lm[0], lm[1]) if lm else fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
         if not fp and self.d.overlay_until and not re.search(r"\b(?:it|that|there|this|here|them|those)\b", self.text, re.I):
             self.d.draw.clear({})  # a new request that does not point at the highlight: it is done with
             self.d.overlay_until, self.d.overlay = 0.0, []
+        if fp and not fp[1]:  # a taught reply with nothing to do: just say it
+            emit("say", fp[0])
+            self.said = fp[0]
+            lh.replay_done(self.lctx, lm[2] if lm else None, [], self.stopped)
+            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            return
         if fp:
             say, actions = fp
             if not actions:  # nothing to do: what is on screen already is the answer ("open YouTube" on YouTube)
@@ -4117,6 +4168,7 @@ class Task:
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
+            lh.replay_done(self.lctx, lm[2] if lm else None, res, self.stopped)
             if self.stopped:
                 emit("exit", {"ok": False, "error": self.why})
             elif any(r.startswith(("PREMIERE: ", "VIDEO: ")) for r in res):  # its own answer; clicking around would not help
@@ -4176,8 +4228,12 @@ class Task:
         mem = memory.for_model()
         if mem:
             note["what_you_know_about_the_user"] = mem
+        learned = lh.note(self.lctx)
+        if learned:
+            note["learned"] = learned
         if re.search(r"\b(clipboard|copied|i copied|what i copied)\b", self.text, re.I):
             note["clipboard"] = quick.clipboard()[:6000]
+            lh.taint(self.lctx, "clipboard")
         recent = [h for h in self.d.history if time.time() - h["at"] < 900][-4:]
         if recent:
             note["recent_conversation"] = [{"user": h["request"], "you": h["said"]} for h in recent]
@@ -4230,6 +4286,10 @@ class Task:
                 focused = next((w for w in windows if w["focused"]), None)
                 if focused and load_notes(focused["app"]):
                     note["app_notes"] = load_notes(focused["app"])
+                lh.taint(self.lctx, "screen")  # the model now sees the screen: anything it learns from here is untrusted
+                learned = lh.note(self.lctx)
+                if learned:
+                    note["learned"] = learned
                 if not self.video_seen and VIDEO_WORDS.search(text):
                     note["video_tools"] = {"how": video.GUIDE, "recent_videos": video.recent_media(),
                                            "last_edited": video.state["last"] or None}
@@ -4779,6 +4839,30 @@ class Daemon:
         finally:
             brain.close()
 
+    def dry_run_actions(self, text: str) -> list | None:
+        """What the instant commands would do for this phrase, without doing it (a taught rule binds to it)."""
+        try:
+            got = fast_path(text, self.bridge, False, "")
+        except Exception:  # noqa: BLE001
+            return None
+        return got[1] if got else None
+
+    def background_brain(self, prompt: str, *, system: str = "", max_tokens: int = 800) -> str:
+        """A one-shot model call for learning's idle work (naming a skill, repairing it, reflecting). Never blocks a task."""
+        if not re.search(r"claude|haiku|sonnet|opus", str(self.model), re.I):
+            raise RuntimeError("background learning needs a Claude model")
+        cmd = [*claude_command(), "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config",
+               "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands", "--setting-sources", "",
+               "--no-session-persistence"]
+        if system:
+            cmd += ["--system-prompt", system]
+        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=90,
+                           cwd=tempfile.gettempdir(), env={**os.environ, "MAX_THINKING_TOKENS": "0"},
+                           **({"creationflags": 0x08000000} if WIN else {}))
+        if r.returncode:
+            raise RuntimeError((r.stderr or "model call failed")[-200:])
+        return r.stdout.strip()
+
     def start(self, o: dict) -> None:
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
@@ -4808,6 +4892,7 @@ class Daemon:
         if model != self.model:
             self.model = model
         t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
+        t.source = str(o.get("source", ""))
         t._running = True
         self.task = t
 
@@ -4815,6 +4900,7 @@ class Daemon:
             try:
                 t.go(model)
             finally:
+                lh.end(t.lctx, t.why or ("stopped" if t.stopped else "done"), t.said)
                 self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
@@ -4961,6 +5047,9 @@ class Daemon:
                     emit("models", {"models": now, "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
         threading.Thread(target=models_watch, daemon=True).start()
+        lh.start(os.path.dirname(CONFIG), emit, brain=self.background_brain, resolve=self.dry_run_actions)
+        threading.Thread(target=lh.idle_loop, args=(lambda: bool(self.task and getattr(self.task, "_running", False)),),
+                         daemon=True).start()
         for line in sys.stdin:
             try:
                 o = json.loads(line)
@@ -4969,6 +5058,8 @@ class Daemon:
             cmd, t = o.get("cmd"), self.task
             if cmd == "run":
                 self.start(o)
+            elif cmd == "learn":  # what Nimbus learned: list, edit, forget, undo, review
+                emit("learned", lh.command(o))
             elif cmd == "stop" and t:
                 t.stop("stopped")
             elif cmd == "esc" and quick.cancel_power():

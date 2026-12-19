@@ -30,6 +30,14 @@ Rectangle {
         GradientStop { position: 1; color: "#171927" }
     }
     border.color: ui.hairline
+    function refreshLearned() {
+        ui.toClient({cmd: "learn", op: "list", limit: 80})
+        ui.toClient({cmd: "learn", op: "stats"})
+    }
+    Connections {
+        target: panel.ui
+        function onShowSettingsChanged() { if (panel.ui.showSettings && panel.ui.page === 4) panel.refreshLearned() }
+    }
     function close() {
         ui.showSettings = false
         field.forceActiveFocus()
@@ -97,7 +105,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions", "Review pause"]
+            model: ["Settings", "Models", "Quick actions", "Review pause", "Learned"]
             Action {
                 required property int index
                 required property string modelData
@@ -114,7 +122,7 @@ Rectangle {
         id: pages
         x: 22; y: 60; width: parent.width - 44
         spacing: 0
-        Connections { target: panel.ui; function onPageChanged() { fade.restart() } }
+        Connections { target: panel.ui; function onPageChanged() { fade.restart(); if (panel.ui.page === 4) panel.refreshLearned() } }
         NumberAnimation { id: fade; target: pages; property: "opacity"; from: 0.25; to: 1; duration: 180 }
         ColumnLayout {
             visible: panel.ui.page === 0
@@ -434,6 +442,85 @@ Rectangle {
                         panel.field.insert(panel.field.cursorPosition, modelData[2])
                         panel.close()
                     }
+                }
+            }
+        }
+        ColumnLayout {
+            id: learnedPage
+            visible: panel.ui.page === 4
+            Layout.fillWidth: true; spacing: 10
+            readonly property var st: panel.ui.learnedStats || ({})
+            Preference {
+                label: "Learn from what I teach"
+                description: "Only from what you say or show me, never from pages"
+                active: learnedPage.st.mode !== "off"
+                onToggle: { panel.ui.toClient({cmd: "learn", op: "mode", mode: active ? "off" : "on"}); panel.refreshLearned() }
+            }
+            Preference {
+                label: "Incognito"
+                description: "Learn nothing until you turn it off"
+                active: !!learnedPage.st.incognito
+                onToggle: { panel.ui.toClient({cmd: "learn", op: "incognito", on: !active}); panel.refreshLearned() }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
+            ListView {
+                id: learnedList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(250, Math.max(contentHeight, 1))
+                clip: true; spacing: 6
+                model: panel.ui.learnedItems
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    id: row
+                    required property var modelData
+                    readonly property bool off: modelData.status === "disabled"
+                    readonly property bool unsure: modelData.status === "candidate" || modelData.status === "probation" || modelData.status === "suspect"
+                    width: learnedList.width - 12; implicitHeight: rowBody.implicitHeight + 16; radius: 12
+                    color: Qt.rgba(1, 1, 1, 0.05); border.color: panel.ui.hairline
+                    opacity: off ? 0.55 : 1
+                    RowLayout {
+                        id: rowBody
+                        x: 12; y: 8; width: parent.width - 24; spacing: 8
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 1
+                            Caption {
+                                Layout.fillWidth: true; text: row.modelData.text; font.pixelSize: 13
+                                wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                            }
+                            Caption {
+                                font.pixelSize: 11; color: panel.ui.dim
+                                text: row.modelData.kind + " · " + (row.modelData.trust >= 4 ? "you told me" : row.modelData.trust === 3 ? "you showed me" : row.modelData.trust === 2 ? "you confirmed" : "I worked it out")
+                                      + (row.unsure ? " · " + row.modelData.status : "") + (row.off ? " · off" : "")
+                            }
+                        }
+                        Action {
+                            visible: row.unsure; text: "Keep"; implicitHeight: 30; implicitWidth: 56
+                            hint: "Keep this: it will run without asking after a few good runs"
+                            onClicked: panel.ui.toClient({cmd: "learn", op: "confirm", id: row.modelData.id})
+                        }
+                        Action {
+                            text: row.off ? "On" : "Off"; implicitHeight: 30; implicitWidth: 48
+                            hint: row.off ? "Turn this back on" : "Stop using this without forgetting it"
+                            onClicked: panel.ui.toClient({cmd: "learn", op: row.off ? "enable" : "disable", id: row.modelData.id})
+                        }
+                        Action {
+                            text: "Forget"; implicitHeight: 30; implicitWidth: 62
+                            hint: "Forget this (you can undo it)"
+                            onClicked: panel.ui.toClient({cmd: "learn", op: "forget", id: row.modelData.id})
+                        }
+                    }
+                }
+            }
+            Caption {
+                visible: text !== ""; text: panel.ui.learnedMsg
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim; wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Action { text: "Undo last change"; onClicked: panel.ui.toClient({cmd: "learn", op: "undo", n: 1}) }
+                Item { Layout.fillWidth: true }
+                Caption {
+                    visible: (learnedPage.st.pending_review || 0) > 0
+                    text: learnedPage.st.pending_review + " waiting for your review"; font.pixelSize: 12; color: panel.ui.dim
                 }
             }
         }
