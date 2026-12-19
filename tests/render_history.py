@@ -94,7 +94,7 @@ def main(out: str) -> int:
     from PySide6.QtTest import QTest
     root.setProperty("expanded", True)
     QTest.qWait(900)  # the panel fades in
-    ok = root.property("page") == 3 and root.property("showSettings") is True
+    ok = root.property("page") == 7 and root.property("showSettings") is True
     asked = [m for m in stub.sent if m.get("cmd") == "history"]
     from PySide6.QtQuick import QQuickItem
     for it in root.findChildren(QQuickItem):

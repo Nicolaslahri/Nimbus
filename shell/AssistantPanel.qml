@@ -97,7 +97,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions", "Review pause", "Widgets", "Gallery", "Look", "History"]
+            model: ["Settings", "Models", "Quick", "Review", "Widgets", "Gallery", "Look", "History"]
             Action {
                 required property int index
                 required property string modelData
