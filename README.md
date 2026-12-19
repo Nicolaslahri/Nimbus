@@ -45,7 +45,7 @@ How:
 | See before it acts | **Dry run** points at what it would click | Trust it blind |
 | Platforms | **Windows and Linux** (Wayland) | Usually one OS |
 | Install | **One click**, updates itself | Setup guides, API keys |
-| Source | **Open source** | Closed |
+| Source | **Open source (MIT)** | Closed |
 
 ## What it does
 
@@ -226,3 +226,7 @@ links, window listing and focusing.
 - Voice runs on the GPU with an NVIDIA card and on the CPU otherwise (`NIMBUS_WHISPER` picks another model,
   `NIMBUS_MIC` a microphone).
 - Error output of each part is kept in `%LOCALAPPDATA%\nimbus\*-errors.log`; **Save debug report** in settings bundles it.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
