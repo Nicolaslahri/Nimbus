@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import journal  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -2914,6 +2915,7 @@ class Task:
             time.sleep(min(300, int(a.get("ms", 300))) / 1000)  # the screen-settle after each turn does the real waiting
             return "ok"
         if do == "volume":
+            journal.note_volume_change("Muted or unmuted" if "mute" in a else "Changed the volume")
             if WIN:
                 if "set" in a:
                     winsys.volume_set(int(a["set"]))
@@ -4125,7 +4127,8 @@ class Daemon:
 
         def go():
             try:
-                t.go(model)
+                with journal.task(t.text):  # what this task changes is one journal task ("undo the last task")
+                    t.go(model)
             finally:
                 self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]

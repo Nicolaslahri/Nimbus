@@ -25,6 +25,7 @@ import urllib.parse
 import urllib.request
 
 import integrations
+import journal
 import memory
 
 HOME = os.path.expanduser("~")
@@ -1277,6 +1278,10 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
 
     def d(lua):
         sh("hyprctl", "dispatch", lua)
+    if what in ("minimize", "move"):
+        journal.note_window_change("move", address=sel)
+    elif what in ("maximize", "fullscreen"):
+        journal.note_window_change("mode", address=sel)
     if what == "minimize":
         d(f'hl.dsp.window.move({{workspace="special:minimized", follow=false{", " + win if win else ""}}})')
         return "Minimized"
@@ -1298,6 +1303,17 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
             d("hl.dsp.window.kill()")
         return "Force quit"
     raise ValueError(what)
+
+
+def undo_cmd(scope: str) -> dict:
+    """"Undo that" (the last change) or "undo the last task" (everything the last task changed)."""
+    r = journal.undo_task() if scope == "task" else journal.undo_last()
+    out = {"say": r["say"]}
+    if r.get("ok") or scope == "task":
+        tid = r.get("task") or (journal.find(r.get("id", "")) or {}).get("task")
+        if tid:
+            out["card"] = journal.card(tid, title="Undone" if r.get("ok") else "")
+    return out
 
 
 # ================================================================ the words
@@ -1597,6 +1613,26 @@ def _notes(m):
     return {"do": "read_notes"}
 
 
+@rule(r"^undo(?:\s+(?:that|it|this|the\s+last\s+(?:thing|change|action)))?$|^(?:revert|take back|roll back)\s+(?:that|it)$")
+def _(m):
+    # A bare "undo" is also Ctrl+Z in an app: it is ours only when Nimbus changed something a moment ago, or when
+    # the words are explicit about the last change.
+    explicit = bool(re.search(r"last|revert|take back|roll back", m.group(0), re.I))
+    return {"do": "undo", "scope": "last"} if explicit or journal.has_recent(30) else None
+
+
+@rule(r"^(?:undo|revert|roll back)\s+(?:(?:the|my)\s+)?(?:last|previous)\s+task$|^undo\s+(?:that|the)\s+task$"
+      r"|^undo\s+(?:everything|all of that|all that)(?:\s+you\s+(?:just\s+)?did)?$")
+def _(m):
+    return {"do": "undo", "scope": "task"}
+
+
+@rule(r"^(?:what|show me what)\s+(?:did\s+you|have\s+you|you)\s+(?:just\s+)?(?:change|changed|do|did|done)\??$"
+      r"|^(?:show|open)\s+(?:me\s+)?(?:the\s+|my\s+)?(?:recent\s+changes|change\s+journal|journal|undo\s+list|history of changes)$")
+def _(m):
+    return {"do": "journal"}
+
+
 @rule(r"^(?:what(?:'s| is)\s+(?:in\s+)?)?(?:my\s+|the\s+)?clipboard(?:\s+say)?\??$|^what did i (?:just\s+)?copy\??$")
 def _clip(m):
     return {"do": "clipboard"}
@@ -1661,12 +1697,17 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "undo": "Undo", "journal": "Changes"}
 
 
 # ================================================================ doing it
 
 def run(a: dict, emit) -> str:
+    with journal.task(LABELS.get(a.get("do"), str(a.get("do", "")))):  # changes made by this command are one journal task
+        return _run(a, emit)
+
+
+def _run(a: dict, emit) -> str:
     do = a["do"]
     r: dict | str
     if do == "say_time":
@@ -1727,6 +1768,7 @@ def run(a: dict, emit) -> str:
     elif do == "screenshot":
         r = screenshot(a.get("kind", "screen"))
     elif do == "brightness":
+        journal.note_brightness_change("Changed the brightness")
         r = set_brightness(a["arg"])
     elif do == "radio":
         r = radio(a["what"], a["on"])
@@ -1823,6 +1865,11 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "undo":
+        r = undo_cmd(a.get("scope", "last"))
+    elif do == "journal":
+        c = journal.card()
+        r = {"say": "Nothing changed lately" if not c["items"] else "Here's what I changed", "card": c}
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -1845,8 +1892,11 @@ def card_action(what: str, arg, emit) -> None:
         if cancel_power():
             emit("card", {"type": "cancelled", "id": ""})
             emit("say", "Cancelled")
+    elif journal.card_action(what, arg, emit):
+        pass
     elif what == "copy":
         text = str(arg)
+        journal.note_clipboard_change(desc="Copied a note to the clipboard")
         if WIN:
             import winsys
             winsys.clipboard_set(text)

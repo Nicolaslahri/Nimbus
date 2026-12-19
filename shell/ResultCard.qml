@@ -20,7 +20,7 @@ Item {
     readonly property bool power: !!(d && d.countdown)
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
-        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
+        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", journal: "#a9b8ff",
         shot: "#91e7c0", answer: ui.violet
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
@@ -69,7 +69,7 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, journal: journalC, info: infoC, answer: answerC,
                             job: jobC, ring: ringC })[card.kind] || infoC
     }
 
@@ -522,6 +522,46 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
                         symbol: "content_copy"; fallback: "⧉"; hint: "Copy note"; selected: false
                         onClicked: card.action("copy", note.text)
+                    }
+                }
+            }
+        }
+    }
+
+    // What Nimbus changed: one row per change with its own revert button, and "Undo all" for a whole task.
+    Component {
+        id: journalC
+        ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Heading { icon: "history"; caption: card.d.title || "What I changed" }
+                Action {
+                    visible: !!card.d.can_undo_all; symbol: "undo"; text: "Undo all"; primary: true
+                    onClicked: card.action("journal_undo_task", card.d.task)
+                }
+            }
+            Label { text: "Nothing changed lately"; color: card.ui.dim; visible: !changes.count }
+            ListView {
+                id: changes
+                Layout.fillWidth: true; Layout.preferredHeight: Math.min(contentHeight, 258)
+                clip: true; spacing: 6; model: card.d.items || []
+                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                delegate: Rectangle {
+                    id: row
+                    required property var modelData
+                    width: changes.width - 10; height: Math.max(48, what.implicitHeight + 24); radius: 12
+                    color: card.tile
+                    opacity: row.modelData.undone ? 0.5 : 1
+                    Sym { x: 12; anchors.verticalCenter: parent.verticalCenter; text: row.modelData.icon || "history"; color: card.tone; size: 20 }
+                    Label {
+                        id: what; x: 44; width: parent.width - 150; anchors.verticalCenter: parent.verticalCenter
+                        text: row.modelData.text + "  ·  " + (row.modelData.undone ? "undone" : row.modelData.when)
+                        wrapMode: Text.Wrap; elide: Text.ElideNone; size: 14
+                    }
+                    Action {
+                        anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                        visible: !row.modelData.undone; symbol: "undo"; text: "Undo"; selected: false
+                        onClicked: card.action("journal_undo", row.modelData.id)
                     }
                 }
             }
