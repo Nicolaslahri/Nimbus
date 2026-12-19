@@ -52,8 +52,9 @@ def tail(text: str, n: int = 12) -> str:
 # --- PowerShell building -----------------------------------------------------------------
 
 def ps_quote(value: str) -> str:
-    """Single-quote a value for PowerShell (quotes doubled; nothing is interpolated)."""
-    return "'" + str(value).replace("'", "''") + "'"
+    """Single-quote a value for PowerShell (quotes doubled; nothing is interpolated). PowerShell also treats the
+    curly single quotes U+2018 U+2019 U+201A U+201B as quote characters, so those are doubled too."""
+    return "'" + re.sub("['\u2018\u2019\u201a\u201b]", lambda m: m.group(0) * 2, str(value)) + "'"
 
 
 def powershell(script: str) -> list[str]:

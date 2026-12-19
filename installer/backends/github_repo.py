@@ -7,6 +7,7 @@ import re
 import urllib.parse
 
 from .. import pyenv, verify
+from ..elevate_win import ps_quote
 from ..ledger import make_undo
 from ..types import TIER_B, TIER_C, Candidate, Outcome, UndoRecord
 
@@ -83,7 +84,7 @@ class GithubRepoBackend:
     def remove_argv(ctx, dest: str) -> list[str]:
         if ctx.os == "windows":
             return ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                    "Remove-Item -LiteralPath '" + dest.replace("'", "''") + "' -Recurse -Force"]
+                    "Remove-Item -LiteralPath " + ps_quote(dest) + " -Recurse -Force"]
         return ["rm", "-rf", dest]
 
     @staticmethod
@@ -110,13 +111,25 @@ class GithubRepoBackend:
         d = cand.meta.get("dest") or os.path.join(repos_dir(ctx), *cand.name.split("/"))
         return os.path.isdir(os.path.join(d, ".git")), d
 
+    @staticmethod
+    def _removes_only_under(ctx, argv: list[str], root: str) -> bool:
+        """True only for the exact remove command remove_argv() builds, aimed inside `root` (a tampered ledger must not
+        be able to delete anything else)."""
+        if ctx.os == "windows":
+            if len(argv) != 5 or argv[:4] != ["powershell", "-NoProfile", "-NonInteractive", "-Command"]:
+                return False
+            m = re.fullmatch(r"Remove-Item -LiteralPath '((?:[^'\u2018\u2019\u201a\u201b]|'')*)' -Recurse -Force", argv[4])
+            return bool(m) and os.path.realpath(m.group(1).replace("''", "'")).lower().startswith(root.lower() + os.sep)
+        return len(argv) == 3 and argv[:2] == ["rm", "-rf"] and os.path.realpath(argv[2]).startswith(root + os.sep)
+
     def uninstall(self, ctx, undo: UndoRecord) -> Outcome:
         if not undo.remove_argv:
             return Outcome(False, f"Remove {undo.name} with “uninstall {undo.name.split('/')[-1]}” through repo setup.")
         root = os.path.realpath(repos_dir(ctx))
-        if not os.path.realpath(undo.note or "").startswith(root + os.sep):  # a tampered ledger must not rm anything else
-            return Outcome(False, f"I will only remove repositories Nimbus cloned under {root}.")
         for argv in undo.remove_argv:
+            if not self._removes_only_under(ctx, argv, root):  # what runs is checked, not the note beside it
+                return Outcome(False, f"I will only remove repositories Nimbus cloned under {root}.")
+            
             rc, out = ctx.run(argv, timeout=300)
             if rc != 0:
                 return Outcome(False, f"Removing {undo.name} failed.", detail=verify.tail(out))

@@ -281,6 +281,8 @@ class Installer:
         title = (ledger_rec or {}).get("title") or undo.note or undo.name
         if b is None:
             return Result(False, f"I do not know how to remove {title}.")
+        if undo.elevate and not trust.elevated_remove_ok(undo.kind, undo.name, undo.remove_argv):
+            return Result(False, f"I will not remove {title} with administrator rights: its undo record was changed.")
         self.ctx.progress(f"Removing {title}…")
         try:
             out = b.uninstall(self.ctx, undo)

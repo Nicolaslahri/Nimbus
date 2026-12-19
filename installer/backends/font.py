@@ -29,8 +29,7 @@ def _regname(path: str) -> str:
     return " (OpenType)" if path.lower().endswith(".otf") else " (TrueType)"
 
 
-def ps_quote(s: str) -> str:
-    return "'" + s.replace("'", "''") + "'"
+from ..elevate_win import ps_quote  # noqa: E402  (one quoting rule for every PowerShell line, curly quotes included)
 
 
 class FontBackend:

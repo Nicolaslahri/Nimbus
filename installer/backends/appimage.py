@@ -27,6 +27,11 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "app"
 
 
+def _one_line(s: str) -> str:
+    """A .desktop value is one line: a newline in a feed's app name must not add keys (a second Exec=) to the entry."""
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", s).strip() or "App"
+
+
 def apps_dir(ctx: Ctx) -> str:
     return os.path.join(ctx.data_dir(), "apps")
 
@@ -151,7 +156,7 @@ class AppImageBackend:
             os.chmod(dest, 0o755)
             with open(desktop, "w", encoding="utf-8") as f:
                 f.write("[Desktop Entry]\nType=Application\n"
-                        f"Name={title}\nExec=\"{dest}\" %U\nIcon=application-x-executable\n"
+                        f"Name={_one_line(title)}\nExec=\"{dest}\" %U\nIcon=application-x-executable\n"
                         "Terminal=false\nCategories=Utility;\nComment=Installed by Nimbus\n")
         except OSError as e:
             return Outcome(False, f"Could not set up {title}.", detail=str(e))
