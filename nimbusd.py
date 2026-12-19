@@ -4916,7 +4916,16 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    MAKER_ACTIONS = {"maker_check": "is this done", "maker_next": "next step", "maker_end": "end session"}
+
     def _card_action(self, o: dict) -> None:
+        phrase = self.MAKER_ACTIONS.get(str(o.get("what", "")))
+        if phrase and camera_router:  # the maker helper card's buttons say the same phrases (consent, kill switch and all)
+            try:
+                camera_router.route(phrase)
+            except Exception:  # noqa: BLE001
+                log_error("maker card action")
+            return
         try:
             if str(o.get("what", "")).startswith("posture_") and camera:  # the posture coach's break card buttons
                 from camera.features import posture_coach  # noqa: PLC0415

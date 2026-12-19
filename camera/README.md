@@ -40,3 +40,11 @@ Features built on the core:
 - `call-check` (`camera/features/call_check.py`, numbers in `camera/framing_metrics.py`): "check my camera" leases 3 s at
   5 fps, measures the median frame and gives up to 3 tips. "show me" adds a self-view for at most 15 s. Needs a face
   detector: OpenCV (`pip install opencv-python-headless`) unless a test or user sets `call_check.DETECTOR`.
+
+## Maker helper (`camera/features/maker_helper.py`, `camera/maker_session.py`)
+
+Step-by-step cooking, workshop and hardware help that looks only when asked. A session (ordered steps and the current step)
+lives in memory and ends on "end session", the kill switch, or turning the feature off. Each check phrase takes one 1 s lease,
+asks the vision model with the current step, then lets go; nothing is ever read between checks. Session phrases such as
+"next step" only match while a session is live, so they never swallow other commands. Doneness answers are suggestions, protein
+dishes end with "Use a thermometer for meat.", and electrical or gas clearance is never given.

@@ -20,7 +20,7 @@ Item {
     readonly property bool power: !!(d && d.countdown)
     readonly property color tone: (d && d.tone === "violet") ? ui.violet : (d && d.tone) ? d.tone : ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
-        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
+        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", maker: "#ffd18c",
         shot: "#91e7c0", answer: ui.violet, camcheck: ui.cyan, sketch: "#c1a6ff",
         break: "#9debd0", posture: "#9debd0"
     })[kind] || (power ? ui.danger : ui.cyan)
@@ -634,6 +634,47 @@ Item {
                 Action { text: "Read aloud"; symbol: "volume_up"; onClicked: card.action("read_aloud", card.d.translation || "") }
             }
             Label { text: card.d.footnote || ""; size: 12; color: card.ui.dim; Layout.fillWidth: true }
+        }
+    }
+
+    Component {
+        id: makerC
+        ColumnLayout {
+            spacing: 12
+            Heading { icon: card.d.icon || "build"; caption: card.d.heading || "Maker helper" }
+            Label {
+                text: card.d.title || ""; size: 23; bold: true; Layout.fillWidth: true
+                wrapMode: Text.Wrap; maximumLineCount: 2
+            }
+            ScrollText { value: card.d.text || ""; limit: 150 }
+            Rectangle {
+                visible: !!card.d.note
+                Layout.fillWidth: true
+                implicitHeight: noteText.implicitHeight + 24; radius: 14
+                color: card.tile; border.color: card.tileLine
+                ScrollText { id: noteText; x: 12; y: 12; width: parent.width - 24; value: card.d.note || ""; limit: 110 }
+            }
+            RowLayout {
+                spacing: 8
+                NimbusButton {
+                    ui: card.ui; text: "Check"; symbol: "photo_camera"; fallback: "●"
+                    accent: card.tone; primary: true; implicitHeight: 36
+                    hint: "Take one picture and look at this step"
+                    onClicked: card.action("maker_check", null)
+                }
+                NimbusButton {
+                    ui: card.ui; text: "Next"; symbol: "skip_next"; fallback: "›"
+                    accent: card.tone; implicitHeight: 36
+                    onClicked: card.action("maker_next", null)
+                }
+                NimbusButton {
+                    ui: card.ui; text: "End"; symbol: "stop"; fallback: "×"
+                    accent: card.tone; implicitHeight: 36
+                    hint: "End the session. Nothing is saved"
+                    onClicked: card.action("maker_end", null)
+                }
+                Item { Layout.fillWidth: true }
+            }
         }
     }
 

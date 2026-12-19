@@ -386,14 +386,14 @@ ShellRoot {
             d.t0 = Date.now() / 1000
             if (d.type === "media") d.id = "media"
             if (d.type === "ring") liveRemove(d.id)
-            const lives = d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "posture"
+            const lives = d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "posture" || d.type === "maker"
             if (d.quiet) { if (lives) liveUpsert(d); return }   // an update for the island only
             if (lives && liveHas(d.id)) liveUpsert(d)
             root.card = d
             dockTimer.stop()
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
+            cardFade.interval = d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "maker" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
@@ -658,7 +658,7 @@ ShellRoot {
     }
     Timer {
         id: dockTimer; interval: 3000
-        onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media")) {
+        onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media" || root.card.type === "maker")) {
             if (resultCard.hovered) { restart(); return }
             liveUpsert(root.card); root.card = null
         }
