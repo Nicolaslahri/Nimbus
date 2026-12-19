@@ -28,6 +28,10 @@ QtObject {
     property string mode: "drive"
     property bool askConsent: false
     property var confirm: null
+    property bool paused: false
+    property string pauseReason: ""
+    property var stepWait: null
+    property bool stepMode: false
     property bool showSettings: false
     property int page: 0
     property bool voiceReady: true
@@ -37,5 +41,6 @@ QtObject {
     function stop() { log.push("stop") }
     function talkDown() { log.push("talk") }
     function pressEsc() { log.push("esc") }
+    function setStepMode(on) { stepMode = on; log.push("step_mode:" + on) }
     function toClient(m) { log.push("client:" + JSON.stringify(m)) }
 }

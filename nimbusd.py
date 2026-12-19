@@ -79,6 +79,7 @@ import filefinder  # noqa: E402  (find/open/tidy files)
 import layouts  # noqa: E402  (save and restore workspace layouts)
 import screen_text  # noqa: E402
 import routines  # noqa: E402
+import takeover  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 desktop.list_windows = hotpath.once_per_request("list_windows", ttl=0.8)(desktop.list_windows)  # one window list per request
 desktop.desktop_apps = hotpath.remember_while_unchanged(desktop.desktop_apps)  # rescanned only when a directory changes
@@ -101,7 +102,7 @@ if WIN:
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
     LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
-DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
+DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30, "step_mode": False}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 TURN_MAX = 180     # seconds a streaming API turn may last in all, however steadily it drips tokens
@@ -3241,6 +3242,9 @@ class Task:
         self.probes: list[tuple[str, bytes]] = []
         self.screen = d.screen
         self.hands = Hands(dry)
+        self.gate = takeover.Gate(d.cfg.get("step_mode") is True or takeover.wants_step_mode(text), emit)
+        self.watch = takeover.MouseWatch(self.gate, takeover.read_pointer)
+        self.hands.on_move = self.watch.note_agent_move  # the pointer is ours until somebody else moves it
         self.stopped = False
         self.why = ""
         self.escs: list[float] = []
@@ -3266,6 +3270,7 @@ class Task:
             if not self.stopped:
                 self.stopped, self.why = True, why
             self.cv.notify_all()
+        self.gate.stop()  # wakes a paused or step-waiting task
         b = getattr(self, "brain", None)
         if b is not None:  # a Claude turn in progress: end it now instead of waiting it out
             try:
@@ -3280,6 +3285,11 @@ class Task:
         self.escs = [t for t in self.escs if now - t < 1.0] + [now]
         if len(self.escs) >= 2:
             self.stop("Esc pressed twice")
+
+    def takeover_voice(self, text: str) -> bool:
+        """pause / continue / next / skip said aloud while this task runs."""
+        w = takeover.parse_voice(text)
+        return bool(w) and takeover.handle_voice(self.gate, w)
 
     def answer_confirm(self, cid: str, ok: bool) -> None:
         with self.cv:
@@ -4438,6 +4448,15 @@ class Task:
             self.n += 1
             sid = f"s{self.n}"
             pts = self.point(a)
+            verdict = self.gate.before_action(sid, self.label(a), [pts] if pts else [])  # blocks while paused
+            if verdict == "stop":
+                if not self.stopped:
+                    self.stop("stopped at a step")
+                break
+            if verdict == "skip":
+                results.append(f"{self.label(a)}: skipped by the user")
+                continue
+            pauses = self.gate.pauses
             emit("step", {"id": sid, "label": self.label(a), "icon": ICONS.get(a.get("do"), "bolt"),
                           "points": [pts] if pts else []})
             if pts:
@@ -4445,7 +4464,8 @@ class Task:
             try:
                 r = self.act(a, windows)
                 emit("result", {"id": sid, "ok": True})
-                results.append(f"{self.label(a)}: {r}")
+                results.append(f"{self.label(a)}: {r}" + (" (the user took the mouse during this; check the screen)"
+                                                          if self.gate.pauses != pauses else ""))
             except PermissionError as e:
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: the user said no")
@@ -4705,7 +4725,7 @@ class Task:
         last_sent: str | None = None  # the screenshot the model last got: if the screen is the same, it is not sent again
         try:
             for turn in range(max_turns or self.d.cfg["max_turns"]):
-                if self.stopped:
+                if self.stopped or not self.gate.wait_turn():  # a pause holds the next look at the screen too
                     break
                 moved = self.follow_monitor(turn)
                 t_look = time.time()
@@ -5429,6 +5449,11 @@ class Daemon:
         t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
         t._running = True
         self.task = t
+        if o.get("step_mode") is True:
+            t.gate.step_mode(True)
+        emit("step_mode", {"on": t.gate.step})
+        if not t.dry:
+            t.watch.start()
 
         def go():
             t._thread = threading.get_ident()
@@ -5446,6 +5471,7 @@ class Daemon:
                         log_line("task ended without an exit event; sending one")
                         emit("exit", {"ok": not t.stopped, "ms": 0} if not t.stopped else {"ok": False, "error": t.why or "stopped"})
             finally:
+                t.watch.close()
                 self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
@@ -5492,6 +5518,9 @@ class Daemon:
             return
         if STOP_WORDS.match(text) and quick.cancel_power():
             emit("say", "Cancelled")
+            return
+        if running and t.takeover_voice(text):  # "wait" pauses; "continue" resumes (checked before the stop words)
+            emit("heard", {"text": text, "addressed": True, "running": True, "request": "", "how": "takeover", "ms": 0})
             return
         if running and STOP_WORDS.match(text):
             t.stop("you said stop")
@@ -5671,6 +5700,8 @@ class Daemon:
                 emit("say", "Cancelled")
             elif cmd == "esc" and t and getattr(t, "_running", False):
                 t.esc()
+            elif t and takeover.handle_cmd(t.gate, o):  # pause, resume, step {id,do}, step_mode {on}
+                pass
             elif cmd == "confirm" and t:
                 t.answer_confirm(str(o.get("id", "")), o.get("ok") is True)
             elif cmd == "ext_reload":  # after the extension's files changed on disk
