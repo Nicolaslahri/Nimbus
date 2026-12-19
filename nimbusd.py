@@ -495,6 +495,11 @@ def find_app_window(app: str, strict: bool = False) -> dict | None:
     aliases = {"terminal": ("kitty", "foot", "alacritty", "wezterm", "konsole", "gnometerminal", "ghostty", "xterm"),
                "browser": ("chrome", "chromium", "firefox", "brave", "zen"), "chrome": ("googlechrome", "chromium"),
                "files": ("nautilus", "thunar", "dolphin", "nemo"), "code": ("code", "vscodium", "cursor")}
+    if WIN:  # window classes are program names here (WindowsTerminal.exe, explorer.exe...)
+        aliases = {"terminal": ("windowsterminal", "cmd", "powershell", "pwsh", "conhost", "wezterm", "alacritty"),
+                   "browser": ("chrome", "msedge", "firefox", "brave", "vivaldi", "opera"), "chrome": ("googlechrome",),
+                   "edge": ("msedge",), "files": ("explorer",), "explorer": ("explorer",), "code": ("code", "cursor"),
+                   "calculator": ("calculator", "calc"), "notepad": ("notepad",)}
     wants = (want,) + aliases.get(want, ())
     best = None
     for c in desktop.list_windows():

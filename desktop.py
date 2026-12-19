@@ -870,15 +870,7 @@ def _win_folder(key: str) -> str:
                                "PICTURES": "Pictures", "MUSIC": "Music", "VIDEOS": "Videos"}.get(key, ""))
 
 
-def _win_start_menu() -> list[tuple[str, str]]:
-    """[(lowercase name, .lnk path)] from both Start Menu program folders."""
-    roots = [os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), r"Microsoft\Windows\Start Menu\Programs"),
-             os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs")]
-    out = []
-    for r in roots:
-        for d, _dirs, files in os.walk(r):
-            out += [(f[:-4].lower(), os.path.join(d, f)) for f in files if f.lower().endswith(".lnk")]
-    return out
+_WIN_PROGRAM_FILE = re.compile(r"\.(exe|lnk|bat|cmd|msc|msi|ps1)(/|$)", re.I)  # "notepad.exe" is a program, not a site
 
 
 def _win_open_command(target: str) -> str:
@@ -886,7 +878,7 @@ def _win_open_command(target: str) -> str:
     recognises it to route links through the browser extension, and _win_exec turns it into os.startfile."""
     t = target.strip().strip('"')
     low = t.lower().removesuffix(" folder").removeprefix("my ").strip()
-    if "://" in t or re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t):
+    if "://" in t or (re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t) and not _WIN_PROGRAM_FILE.search(t)):
         return f"xdg-open '{t if '://' in t else 'https://' + t}'"
     key = FOLDERS.get(low)
     if key == "HOME":
@@ -896,19 +888,18 @@ def _win_open_command(target: str) -> str:
     if re.match(r"^[A-Za-z]:[\\/]", t) or t.startswith(("\\\\", "~")):
         return f"xdg-open '{os.path.expanduser(t)}'"
     want = _WIN_ALIASES.get(low, low)
+    if '"' in want or "%" in want or "\n" in want:  # would break out of the quotes in `start "" "..."`
+        raise ValueError(f"no app, folder or link called {t!r}")
     if want in _WIN_SCHEMES or low in _WIN_SCHEMES:
         return f'start "" "{_WIN_SCHEMES.get(want) or _WIN_SCHEMES[low]}"'
-    if want.endswith(":") or shutil.which(want):
+    if re.fullmatch(r"[a-z][a-z0-9+.-]*:", want) or shutil.which(want):
         return f'start "" "{want}"'
     if want in ("chrome", "msedge", "firefox", "notepad", "calc", "mspaint", "explorer", "wt"):
         return f'start "" "{want}"'  # registered under App Paths, which `start` knows even when PATH does not
-    menu = _win_start_menu()
-    for name, path in menu:
-        if name == want:
-            return f'start "" "{path}"'
-    for name, path in menu:
-        if want in name:
-            return f'start "" "{path}"'
+    import win_apps  # Start Menu shortcuts and Store (UWP) apps, matched by name
+    hit = win_apps.find(low)
+    if hit:
+        return win_apps.launch_command(hit)
     raise ValueError(f"no app, folder or link called {t!r}")
 
 
