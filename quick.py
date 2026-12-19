@@ -26,6 +26,7 @@ import urllib.request
 
 import integrations
 import memory
+import stickies
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -1340,6 +1341,11 @@ def rule(pattern: str):
     return deco
 
 
+@rule(r"^(.*(?:sticky|stickies|post-?it).*)$")
+def _sticky(m):  # sticky notes: make, add to, tick off, pin, recolour, show (words live in stickies.py)
+    return stickies.match(m.group(1))
+
+
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
 def _time(m):
     return {"do": "say_time"}
@@ -1688,7 +1694,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "sticky": "Sticky note"}
 
 
 # ================================================================ doing it
@@ -1781,6 +1787,8 @@ def run(a: dict, emit) -> str:
         r = now_playing()
     elif do == "media_extra":
         r = media_extra(a["what"], a.get("arg", 0))
+    elif do == "sticky":
+        r = stickies.run(a)
     elif do == "note":
         r = add_note(a["text"])
     elif do == "read_notes":
@@ -1863,7 +1871,9 @@ def run(a: dict, emit) -> str:
 
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
-    if what == "cancel_timer":
+    if what == "sticky":
+        stickies.action(arg, emit)
+    elif what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()

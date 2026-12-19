@@ -4958,6 +4958,12 @@ class Daemon:
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
+        try:  # pinned sticky notes come back after a restart
+            pinned = quick.stickies.pinned_card()
+            if pinned:
+                emit("card", pinned)
+        except Exception:  # noqa: BLE001
+            log_error("sticky restore")
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
