@@ -49,6 +49,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import learning_hooks as lh  # noqa: E402  (self-learning; guarded, never raises)
 import feedback  # noqa: E402  (run ids, plain-words failures, heartbeat: what the bar shows)
 import video  # noqa: E402
+from goals import chess_board as goals_chess_board, engine as goals_engine, events as goals_events, limits as goals_limits, loop as goals_loop, manager as goals_manager, observe as goals_observe, phrases as goals_phrases, registry as goals_registry  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
@@ -90,7 +91,8 @@ if WIN:
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
     LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
-DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
+DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30,
+            "goal_max_cycles": 500, "goal_max_minutes": 120, "goal_max_cost": 1.0, "goal_poll_s": 5}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
@@ -959,7 +961,7 @@ def video_quick(text: str, in_premiere: bool = False) -> dict | None:
                      r"(?: (?:with |using )?(teal[- ]orange|warm|cool|film fade|bleach bypass|b&w|matte))?(?: at (\d+)%?)?", t)
     if m:
         return {"op":"grade", "look":(m[1] or "").replace("teal orange","teal-orange"), "strength":int(m[2] or 100)}
-    m = re.fullmatch(r"install (?:media tool )?(ffmpeg|yt-dlp|whisper-small|anton|opencv)", t)
+    m = re.fullmatch(r"install (?:media tool )?(ffmpeg|yt-dlp|whisper-small|anton|opencv|stockfish)", t)
     if m:
         return {"op":"install_tool","name":m[1]}
     if t in ("transcribe this", "transcribe this clip", "transcribe this video", "transcribe this recording"):
@@ -5189,6 +5191,7 @@ class Daemon:
         self._job_lock = threading.Lock()  # scheduler: starting a job's task and checking busy are one step
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.last_bg: list | None = None   # the last background list sent (only changes are sent)
+        self.goals = goals_manager.GoalManager(emit, self._goal_loop)  # "play chess and keep playing": see goals/
         self.warm(self.model)
 
     def _make_loops(self):
@@ -5404,6 +5407,98 @@ class Daemon:
             payload["error"] = error
         emit("exit", payload)
 
+    def _goal_loop(self, spec):
+        """Build the GoalLoop for a spoken goal with the real screen, hands and model; a string means it cannot start."""
+        cfg = self.cfg
+        if spec.kind == "chess":
+            return self._chess_loop(spec)
+        model = self.model
+        paid = any(p["id"] == model for p in providers(cfg))
+        meter = goals_limits.CostMeter(paid=paid)
+        limits = goals_limits.Limits.from_config(cfg, paid)
+        screen = self.screen
+        task = Task(self, spec.text, False)
+
+        def read():
+            b = screen.shot()
+            data = {"shot": True}
+            if self.bridge.up:   # the page address lets the generic decider refuse a chess game (fair play)
+                try:
+                    data["url"] = self.bridge.call("url", timeout=2).get("url", "")
+                except Exception:  # noqa: BLE001
+                    pass
+            return goals_events.Obs(hashlib.sha1(str(b).encode()).hexdigest()[:12], data)
+
+        def ask(prompt):
+            brain = make_brain(cfg, model, None, "Reply with ONE JSON object only.")
+            try:
+                img = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": screen.shot()}}
+                r = brain.ask([img, {"type": "text", "text": prompt}])
+                return r, getattr(brain, "last_usage", None)
+            finally:
+                brain.close()
+
+        def act(actions):
+            try:
+                task.run_actions(actions, PRESENCE.windows)
+            except Exception:  # noqa: BLE001
+                log_error("goal action")
+
+        decider = goals_registry.make(spec.kind, ask=ask, meter=meter)
+        return goals_loop.GoalLoop(spec, goals_observe.PollObserver(read, 1.0, float(cfg["goal_poll_s"])), decider, act,
+                                   limits, meter, emit, lambda s: emit("say", s), poll_s=float(cfg["goal_poll_s"]))
+
+    def _chess_loop(self, spec):
+        """Chess: read the board from the page (extension), engine moves only where fair play allows, click the squares."""
+        cfg = self.cfg
+        path = goals_engine.find_stockfish()
+        if not path:
+            return "I need Stockfish for chess: say 'install stockfish' first."
+        if not self.bridge.up:
+            return "Chess needs the Nimbus browser extension connected: open lichess or chess.com in the browser it is installed in."
+        bridge = self.bridge
+        task = Task(self, spec.text, False)
+
+        def fetch():
+            r = bridge.call("chess", timeout=6, over=cfg.get("chess_selectors") or None)
+            v = r.get("view")
+            if v and r.get("raw"):   # Windows reports the browser's position in device-independent pixels; screen clicks are physical
+                scale = float(v.get("dpr") or 1) if WIN else 1.0
+                r["raw"]["_view"] = {"x": v["x"] * scale, "y": v["y"] * scale, "scale": scale}
+            return r
+
+        def read():
+            try:
+                r = fetch()
+            except Exception as e:  # noqa: BLE001 - extension down, tab closed, timeout
+                data = goals_chess_board.board_data({"ok": False, "reason": f"extension: {e}"}, "")
+            else:
+                data = goals_chess_board.to_screen(goals_chess_board.board_data(r.get("raw"), r.get("url")), (r.get("raw") or {}).get("_view"))
+            return goals_events.Obs(goals_chess_board.digest(data), data)
+
+        def act(actions):
+            try:
+                task.run_actions(actions, PRESENCE.windows)
+            except Exception:  # noqa: BLE001
+                log_error("goal action")
+
+        decider = goals_registry.make("chess", engine=goals_engine.Stockfish(path), friend_ok=bool(spec.params.get("friend_ok")))
+        loop = goals_loop.GoalLoop(spec, goals_observe.PollObserver(read, 0.5, 2.0), decider, act,
+                                   goals_limits.Limits.from_config(cfg, False), None, emit, lambda s: emit("say", s), poll_s=2.0)
+        end = loop._end
+
+        def end_and_close(why, spoken=True):   # the engine process ends with the goal, whatever ended it
+            try:
+                end(why, spoken)
+            finally:
+                decider.close()
+        loop._end = end_and_close
+        return loop
+
+    def goal_say(self, line: str) -> None:
+        if line:
+            emit("say", line)
+
     def start(self, o: dict) -> None:
         if SCHED_SAFETY is not None:
             SCHED_SAFETY.touch()  # scheduler: someone is here
@@ -5416,6 +5511,14 @@ class Daemon:
             self.end_run(run, "done", verified=True)
             return
         phrase = str(o.get("text","")).lower().strip(" .!")
+        if o.get("mode") != "dry-run":
+            spec = goals_phrases.parse_goal(str(o.get("text", "")))
+            if spec:  # a standing goal: observe, decide, act, repeat until told to stop
+                why = self.goals.start(spec)
+                if why:
+                    emit("say", why)
+                emit("exit", {"ok": not why, "ms": 0})
+                return
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
             if self.jobs.approve_only("export" if export else "render"):
@@ -5642,6 +5745,12 @@ class Daemon:
         text = str(o.get("text", "")).strip()
         if SCHED_SAFETY is not None:
             SCHED_SAFETY.touch()  # scheduler: someone is here
+        if self.goals.active:  # live commands for a running goal come before everything else (stop, pause, slower, yes)
+            handled, line = self.goals.handle_phrase(text)
+            if handled:
+                self.goal_say(line)
+                emit("heard", {"text": text, "addressed": True, "running": True, "request": text, "how": "goal control", "ms": 0})
+                return
         t = self.task
         running = bool(t and getattr(t, "_running", False))
         log_line(json.dumps({"ev": "heard_in", "data": {"text": text, "running": running}}, ensure_ascii=False))
@@ -5953,8 +6062,12 @@ class Daemon:
                 self.start(o)
             elif cmd == "learn":  # what Nimbus learned: list, edit, forget, undo, review
                 emit("learned", lh.command(o))
-            elif cmd == "stop" and t:
-                t.stop("stopped")
+            elif cmd == "ctl":  # {"cmd":"ctl","op":"pause|resume|stop|set|status","params":{}}
+                self.goal_say(self.goals.control(str(o.get("op", "")), o.get("params") or {}))
+            elif cmd == "stop" and (t or self.goals.active):
+                self.goals.stop("stopped")
+                if t:
+                    t.stop("stopped")
             elif cmd == "loop" and self.loops is not None:  # the pill's buttons
                 r = loops_pkg.part("controller").handle_cmd(o, self.loops)
                 if r.get("also_stop_task") and t and getattr(t, "_running", False):

@@ -36,6 +36,7 @@ Item {
     property int page: 0
     readonly property var input: composer.field
     readonly property bool showResults: !settingsCard.visible && !jobsPanel.visible && !askConsent && !confirm && !reviewLive
+    readonly property bool goalShown: goalPill.shown
     onShowSettingsChanged: if (showSettings) showJobs = false; else foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
@@ -453,6 +454,8 @@ Item {
             root.loopList = o.loops || []
             if (o.note) root.loopNote = o.note
             if (o.event) root.loopEvent = o.event
+        } else if (o.ev === "goal" || o.ev === "goal_ask" || o.ev === "goal_end") {
+            goalPill.feed(o.ev, d)
         } else if (o.ev === "confirm") {
             // intent: the plain sentence the `intent` event gave (the reducer has it already); summary stays the technical line
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.timeout_s || d.countdown_s || 60)), t0: Date.now(),
@@ -646,7 +649,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, liveStrip, permission, setupCard, failSlot, cardSlot, receiptSlot, controls, bubble, connection, settingsCard, jobsPanel, reviewPill, suggestCard, loopSlot, composer]) {
+            for (const it of [orbOnly, liveStrip, permission, setupCard, goalPill, failSlot, cardSlot, receiptSlot, controls, bubble, connection, settingsCard, jobsPanel, reviewPill, suggestCard, loopSlot, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -774,6 +777,11 @@ Item {
         }
 
         SetupCard { id: setupCard; ui: root }
+
+        GoalPill {
+            id: goalPill
+            ui: root
+        }
 
         // ---- what went wrong, in plain words, with one fix (replaces the raw error line)
         Item {

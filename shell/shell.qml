@@ -568,6 +568,8 @@ ShellRoot {
             root.loopList = o.loops || []
             if (o.note) root.loopNote = o.note
             if (o.event) root.loopEvent = o.event
+        } else if (o.ev === "goal" || o.ev === "goal_ask" || o.ev === "goal_end") {
+            goalPill.feed(o.ev, d)
         } else if (o.ev === "confirm") {
             // intent: the plain sentence the `intent` event gave (the reducer has it already); summary stays the technical line
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.timeout_s || d.countdown_s || 60)), t0: Date.now(),
@@ -743,6 +745,7 @@ ShellRoot {
     property int page: 0
     readonly property var input: composer.field
     readonly property bool showResults: !settingsCard.visible && !jobsPanel.visible && !askConsent && !confirm && !reviewLive
+    readonly property bool goalShown: goalPill.shown
     onShowSettingsChanged: if (showSettings) showJobs = false; else foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
@@ -932,6 +935,12 @@ ShellRoot {
                     onDismissed: feedback.dismiss()
                     onFixed: id => feedback.dismiss()
                 }
+            }
+
+            GoalPill {
+                id: goalPill
+                ui: root
+                Layout.row: panel.down ? 46 : 10
             }
 
             // ---- result card (weather, timer, now playing, system, maths...)

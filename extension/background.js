@@ -1,6 +1,7 @@
 // Nimbus Hands: a local bridge between the Nimbus assistant (ws://127.0.0.1:8777) and the browser.
 // The agent asks for the page's interactive elements and clicks or types into them by number.
 if (typeof importScripts === "function") importScripts("draw_bridge.js");   // drawing v2: stable element ids and live boxes so drawings follow the page
+importScripts("readers/chess.js");   // nimbusReadChess, injected into the page for the chess goal
 const URL_ = "ws://127.0.0.1:8777/hands";
 let ws = null;
 importScripts("loops/router.js");   // continuous loops (scroll, skip ads, refresh...): in-page engine + router
@@ -128,6 +129,12 @@ async function handle(req) {
     case "highlight": return await inPage(tab.id, pageHighlight, [req.n || 0, req.selector || "", req.label || "", Number(req.seconds) || 5]);
     case "unhighlight": return await inPage(tab.id, pageUnhighlight, []);
     case "probe": return await inPage(tab.id, pageProbe, [req.n || 0, req.selector || ""]);
+    case "url": return { url: tab.url, title: tab.title };
+    case "chess": {   // read the board on the page; view = where the page sits on the screen (daemon turns it into clicks)
+      const raw = await inPage(tab.id, nimbusReadChess, [null, null, req.over || null]);
+      const view = await inPage(tab.id, pageView);
+      return { raw, view, url: tab.url };
+    }
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
     case "wait_load": await waitLoaded(tab.id, req.ms || 8000); return {};
     case "draw_anchor": case "draw_rects": case "draw_watch": return await handleDrawOp(req, tab.id, inPage);
@@ -136,6 +143,11 @@ async function handle(req) {
 }
 
 // ---- functions run inside the page (they must be self-contained)
+
+function pageView() {
+  // top-left of the page area on the screen, in the browser's own pixels (toolbar height = outer minus inner height)
+  return { x: window.screenX + Math.round((outerWidth - innerWidth) / 2), y: window.screenY + (outerHeight - innerHeight) - Math.round((outerWidth - innerWidth) / 2), dpr: window.devicePixelRatio || 1 };
+}
 
 function pageState(max) {
   const sel = 'a[href], button, input, textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem],' +

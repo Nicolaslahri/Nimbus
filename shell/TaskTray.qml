@@ -27,7 +27,7 @@ Rectangle {
     readonly property bool receipt: message === "Copied" || message === "Cancelled"
     readonly property bool showSteps: entries.count > 0
     readonly property bool showMessage: !bodyDelegated && message !== "" && (!ui.card || failed || receipt)
-    readonly property bool showStatus: includeStatus && !ui.busy && !ui.card && !showMessage && ui.status !== ""
+    readonly property bool showStatus: includeStatus && !ui.busy && !ui.card && !showMessage && ui.status !== "" && !ui.goalShown
     readonly property bool showOutcome: fb !== null && outcome !== "idle"
     readonly property int stepLimit: fb && typeof fb.stepLimit === "number" ? fb.stepLimit : 4
     readonly property bool quiet: !!(fb && fb.quiet)
