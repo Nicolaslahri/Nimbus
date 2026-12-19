@@ -20,3 +20,9 @@ Writing a feature: copy `camera/features/_example.py` to `camera/features/<id>.p
 Optional heavy libraries (opencv, mediapipe, onnxruntime, pytesseract) are imported lazily with an install hint.
 
 Config: `~/.config/nimbus/camera.json` (device, width, height, max_fps, ttl_s, hotkey). It cannot enable a feature.
+
+Features built on the core:
+
+- `call-check` (`camera/features/call_check.py`, numbers in `camera/framing_metrics.py`): "check my camera" leases 3 s at
+  5 fps, measures the median frame and gives up to 3 tips. "show me" adds a self-view for at most 15 s. Needs a face
+  detector: OpenCV (`pip install opencv-python-headless`) unless a test or user sets `call_check.DETECTOR`.
