@@ -1196,9 +1196,9 @@ for _sig in (signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM), getattr(
         pass
 if WIN:
     # A console close, logoff or shutdown is not a signal on Windows; and a hard kill runs no handler at all, so
-    # every child also lives in a job object that ends with this process.
+    # every Claude child also lives in a job object that ends with this process.
     win_proc.install_console_handler(lambda: _end_children(1))
-    win_proc.adopt_kill_on_close_job()
+    win_proc.install_kill_job()
 
 
 class ActionStream:
@@ -1285,6 +1285,7 @@ class Brain:
             **(win_proc.popen_flags()),  # CREATE_NO_WINDOW: no console flashing up
             env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
+        win_proc.track_child(self.p)
         self.lines: queue.Queue = queue.Queue()
         self.ready = threading.Event()  # set once the warm-up turn is done (or there is none)
         self.err_tail = ""
@@ -1652,6 +1653,7 @@ class AcpAgent:
                                   cwd=acp_workdir(), creationflags=win_proc.NO_WINDOW if WIN else 0,
                                   env={**os.environ, "MCODE_DISABLE_TELEMETRY": "1"})
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
+        win_proc.track_child(self.p)
         self.n = 0
         self.waiting: dict = {}
         self.updates: dict = {}  # session id -> queue of session/update payloads
@@ -2029,6 +2031,7 @@ class CliBrain:
                 self.proc = subprocess.Popen(self.pre + argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                              text=True, encoding="utf-8", errors="replace", cwd=tmp,
                                              creationflags=win_proc.NO_WINDOW if WIN else 0)
+                win_proc.track_child(self.proc)
                 try:
                     out, err = self.proc.communicate(stdin, timeout=TURN_TIMEOUT * 2)
                 except subprocess.TimeoutExpired:
