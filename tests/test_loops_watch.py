@@ -145,12 +145,12 @@ class Process(unittest.TestCase):
             mkloop(watch.WatchProcess, {}, None)
 
     def test_default_log_probe_reads_only_new_text(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False, newline="") as f:
             f.write("old\n")
         try:
             text, off = watch.probe_log(f.name, 0)
             self.assertEqual(text, "old\n")
-            with open(f.name, "a") as g:
+            with open(f.name, "a", newline="") as g:
                 g.write("new\n")
             self.assertEqual(watch.probe_log(f.name, off)[0], "new\n")
         finally:

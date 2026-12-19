@@ -570,7 +570,8 @@ class WindowsPaths(unittest.TestCase):
         with mock.patch("goals.lichess.os", fake):
             self.assertEqual(lichess.load_token(path), "lip_abc")      # modes mean nothing on NTFS: not refused
         self.assertEqual(lichess.load_token(path), "lip_abc")          # posix: tightened, then read
-        self.assertEqual(os.stat(path).st_mode & 0o077, 0)
+        if os.name != "nt":                                            # NTFS has no posix mode bits to inspect
+            self.assertEqual(os.stat(path).st_mode & 0o077, 0)
 
 
 if __name__ == "__main__":

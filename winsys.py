@@ -812,7 +812,10 @@ def top_window() -> int | None:
     """The window the user is working in: the front-most one that is not Nimbus' own bar (which has the keyboard focus
     while a command is typed) and not the desktop or taskbar."""
     import desktop
-    own = {os.getpid(), os.getppid()}
+    try:
+        own = {os.getpid(), os.getppid()}
+    except OSError:       # no parent process to name (a detached or sandboxed start)
+        own = {os.getpid()}
     best = None
     for w in desktop.list_windows():
         if w.get("class") in _SHELL_CLASSES:

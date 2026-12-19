@@ -1,3 +1,4 @@
+import time
 import unittest
 
 from loops import safety
@@ -84,6 +85,10 @@ class Takeover(unittest.TestCase):
         clock.advance(0.2)
         pt["v"] = (80, 0)
         reg.poll()
+        for _ in range(200):          # each loop's own thread also runs the guard: wait out a stop in flight
+            if (a.state, b.state) == ("done", "done"):
+                break
+            time.sleep(0.01)
         self.assertEqual((a.state, b.state), ("done", "done"))
 
     def test_no_takeover_flag_means_ignored(self):
