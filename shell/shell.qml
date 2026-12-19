@@ -49,7 +49,7 @@ ShellRoot {
     // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
     property bool orbHovered: false
     property bool idleHidden: false
-    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || reviewLive || askConsent || orbHovered || dragGhost
+    readonly property bool orbActive: expanded || busy || listening || hearing || lstate === "muted" || lstate === "enrolling" || confirm !== null || reviewLive || askConsent || orbHovered || dragGhost
     onOrbActiveChanged: { if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
     Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
     property real islandX: -1   // the island dragged to a spot (screen points); -1 = at dockPos
@@ -61,6 +61,19 @@ ShellRoot {
     property real islandGH: 0
     property string dockPos: "top"     // where running things sit: top | top-right | bottom-right
     property bool hearing: false              // always-on: someone is speaking right now
+    // ---- what the listener (voice/listen.py) says about itself: state, and why it ignored the last thing
+    property string lstate: "loading"         // loading listening hearing thinking followup speaking working muted privacy call paused recovering enrolling ptt
+    property var lstateInfo: ({})             // {state, strict, only_me, until, have, need}
+    property string peekLabel: ""             // "TV audio": shown for a few seconds as "ignored: TV audio"
+    property real peekAt: 0
+    Timer { id: peekClear; interval: 3600; onTriggered: root.peekLabel = "" }
+    function showPeek(o) {
+        const now = Date.now()
+        if (now - root.peekAt < 900) return    // a burst of TV lines: one peek, not a flicker
+        root.peekAt = now
+        root.peekLabel = o.label || "not for me"
+        peekClear.restart()
+    }
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
     property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
     property bool expanded: false
@@ -232,7 +245,29 @@ ShellRoot {
         try { o = JSON.parse(line) } catch (e) { return }
         if (o.ready) { root.voiceReady = true; if (root.alwaysOn) voice.write("auto on\n") }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
-        if (o.heard !== undefined) { client.write(JSON.stringify({ cmd: "heard", text: o.heard }) + "\n"); return }
+        if (o.heard !== undefined) {
+            client.write(JSON.stringify({ cmd: "heard", text: o.heard, pre: o.pre === true, maybe: o.maybe === true, verdict: o.verdict || "", barge: o.barge === true, p: o.p || 0 }) + "\n")
+            return
+        }
+        if (o.lstate !== undefined) { root.lstate = o.lstate.state || "listening"; root.lstateInfo = o.lstate; return }
+        if (o.ignored !== undefined) { root.showPeek(o); return }
+        if (o.why !== undefined) {   // "why did you ignore that": the listener's own explanation
+            root.expanded = true
+            root.sayText = o.why
+            return
+        }
+        if (o.enroll !== undefined) {   // "listen to me only": learning the voice
+            const e = o.enroll
+            root.expanded = true
+            if (e.state === "start") root.status = e.prompt
+            else if (e.state === "clip") root.status = "Got it, " + e.have + " of " + e.need + ". Keep talking."
+            else if (e.state === "done") root.status = "Done. I only listen to your voice now."
+            else if (e.state === "failed") root.status = "Could not learn your voice: " + (e.why || "try again")
+            else if (e.state === "timeout" || e.state === "cancelled") root.status = "Voice learning stopped"
+            heardClear.interval = 8000; heardClear.restart()
+            return
+        }
+
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
@@ -248,6 +283,7 @@ ShellRoot {
 
     function talkDown() {
         root.expanded = true
+        if (root.lstate === "muted") voice.write("unmute\n")   // pressing the key always brings the listener back
         if (root.transcribing) return
         if (root.listening) { finishTalk(); return }
         if (root.busy) return
@@ -285,7 +321,7 @@ ShellRoot {
     Timer { id: restartClient; interval: 1500; onTriggered: client.running = true }
     property bool bridgeUp: false
     property string queued: ""   // said while a task ran: runs as soon as that task has stopped
-    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status === "Listening…") root.status = "" }
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status === "Listening…" || root.status.startsWith("Say ") || root.status.startsWith("Got it") || root.status.startsWith("Done.") || root.status.startsWith("Could not learn") || root.status.startsWith("Voice learning")) root.status = "" }
 
     function finishRun(st) {
         {
@@ -398,7 +434,10 @@ ShellRoot {
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
             pointerHide.restart()
+        } else if (o.ev === "voice") {      // a line for the listener (speaking / task state / mute ...)
+            if (d.line) voice.write(d.line + "\n")
         } else if (o.ev === "heard") {
+            if (d.listener) return          // "stop listening for 10 minutes" and friends: already handled
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
@@ -836,6 +875,12 @@ ShellRoot {
                         width: 640
                         transformOrigin: panel.down ? Item.Top : Item.Bottom
                     }
+                    ListenChip {
+                        ui: root
+                        visible: !root.expanded && text !== ""
+                        x: 66; y: (parent.height - height) / 2
+                        z: 5
+                    }
                     CloudOrb {
                         id: orb
                         x: root.expanded ? 17 : 8; y: root.expanded ? 12 : 8
@@ -978,6 +1023,15 @@ ShellRoot {
                 smooth: true; mipmap: true
                 sourceSize: Qt.size(256, 256)
             }
+        }
+        // the listener's state as a small dot on her shoulder (colours as in ListenChip)
+        Rectangle {
+            visible: root.lstate !== "listening" && root.lstate !== "loading"
+            x: co.size - 11; y: co.size - 11; width: 9; height: 9; radius: 4.5
+            color: ({ hearing: "#83e4fa", thinking: "#bdaaff", working: "#bdaaff", followup: "#8df0b4", speaking: "#ffd479",
+                      muted: "#ff899c", privacy: "#ff899c", call: "#ff899c", paused: "#ff899c", recovering: "#ffd479",
+                      enrolling: "#ffd479", ptt: "#b0b4ce" })[root.lstate] || "#5fb8cc"
+            border.color: "#0b1020"; border.width: 1.5
         }
         // working: a violet arc spinning around her
         Shape {

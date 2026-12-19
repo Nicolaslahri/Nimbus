@@ -63,6 +63,20 @@ Item {
     property bool voiceReady: false
     property bool transcribing: false
     property bool hearing: false
+    // ---- what the listener (voice/listen.py) says about itself: state, and why it ignored the last thing
+    property string lstate: "loading"
+    property var lstateInfo: ({})
+    property string peekLabel: ""
+    property real peekAt: 0
+    property bool orbHovered: false
+    Timer { id: peekClear; interval: 3600; onTriggered: root.peekLabel = "" }
+    function showPeek(o) {
+        const now = Date.now()
+        if (now - root.peekAt < 900) return
+        root.peekAt = now
+        root.peekLabel = o.label || "not for me"
+        peekClear.restart()
+    }
     property real level: 0
     property string partial: ""
     property string status: ""
@@ -245,7 +259,10 @@ Item {
                 steps.setProperty(i, "st", d.ok ? "ok" : "fail")
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
+        } else if (o.ev === "voice") {      // a line for the listener (speaking / task state / mute ...)
+            if (d.line) toVoice(d.line)
         } else if (o.ev === "heard") {
+            if (d.listener) return          // "stop listening for 10 minutes" and friends: already handled
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
@@ -376,8 +393,29 @@ Item {
             heardClear.interval = 6000; heardClear.restart()
         }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
-        if (o.heard !== undefined) { toClient({ cmd: "heard", text: o.heard }); return }
-        if (o.status !== undefined) { root.status = o.status; return }
+        if (o.heard !== undefined) {
+            toClient({ cmd: "heard", text: o.heard, pre: o.pre === true, maybe: o.maybe === true, verdict: o.verdict || "", barge: o.barge === true, p: o.p || 0 })
+            return
+        }
+        if (o.lstate !== undefined) { root.lstate = o.lstate.state || "listening"; root.lstateInfo = o.lstate; return }
+        if (o.ignored !== undefined) { root.showPeek(o); return }
+        if (o.why !== undefined) { root.expanded = true; root.sayText = o.why; return }
+        if (o.enroll !== undefined) {
+            const e = o.enroll
+            root.expanded = true
+            if (e.state === "start") root.status = e.prompt
+            else if (e.state === "clip") root.status = "Got it, " + e.have + " of " + e.need + ". Keep talking."
+            else if (e.state === "done") root.status = "Done. I only listen to your voice now."
+            else if (e.state === "failed") root.status = "Could not learn your voice: " + (e.why || "try again")
+            else if (e.state === "timeout" || e.state === "cancelled") root.status = "Voice learning stopped"
+            heardClear.interval = 8000; heardClear.restart()
+            return
+        }
+        // status lines of the listener's parts ("mic: ok", "loading") are noise unless something is wrong
+        if (o.status !== undefined) {
+            if ((o.component === undefined && o.status !== "loading" && o.status.indexOf("exiting") !== 0) || o.ok === false) root.status = o.status
+            return
+        }
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
@@ -394,6 +432,7 @@ Item {
     // Tap to start, tap again to send.
     function talkDown() {
         root.expanded = true
+        if (root.lstate === "muted") toVoice("unmute")   // pressing the key always brings the listener back
         if (root.transcribing) return
         if (root.listening) { toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"; return }
         if (root.busy) return
@@ -403,7 +442,7 @@ Item {
         root.status = "Listening…"
     }
 
-    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…") root.status = "" }
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…" || root.status.startsWith("Say ") || root.status.startsWith("Got it") || root.status.startsWith("Done.") || root.status.startsWith("Could not learn") || root.status.startsWith("Voice learning")) root.status = "" }
     Timer {
         id: cardFade; interval: 14000
         onTriggered: if (resultCard.hovered) restart(); else root.card = null
@@ -498,6 +537,15 @@ Item {
                 aimX: arc.aimX; aimY: arc.aimY; scrollDir: arc.scrollDir; keyCount: arc.keyCount
                 progress: arc.progress; muted: arc.muted
             }
+        }
+        // the listener's state as a small dot on her shoulder (colours as in ListenChip)
+        Rectangle {
+            visible: root.lstate !== "listening" && root.lstate !== "loading"
+            x: co.width - 15; y: co.height - 15; width: 9; height: 9; radius: 4.5
+            color: ({ hearing: "#83e4fa", thinking: "#bdaaff", working: "#bdaaff", followup: "#8df0b4", speaking: "#ffd479",
+                      muted: "#ff899c", privacy: "#ff899c", call: "#ff899c", paused: "#ff899c", recovering: "#ffd479",
+                      enrolling: "#ffd479", ptt: "#b0b4ce" })[root.lstate] || "#5fb8cc"
+            border.color: "#0b1020"; border.width: 1.5
         }
         // working: a violet arc around the face
         Rectangle {
@@ -629,6 +677,13 @@ Item {
                     onClicked: root.answerReviewSuggest(true)
                 }
             }
+        }
+
+        // ---- the listener's state / "ignored: TV audio" peek (collapsed bar only; the open bar has its status line)
+        ListenChip {
+            ui: root
+            visible: !root.expanded && text !== ""
+            Layout.alignment: Qt.AlignHCenter
         }
 
         // ---- collapsed: just the orb

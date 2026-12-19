@@ -295,12 +295,73 @@ developer app's keys (developer.spotify.com → Create app):
 
 Without them Nimbus opens Spotify's search and clicks the top result.
 
+## Listening: what it hears, what it ignores
+
+Nimbus keeps the mic open, but it only acts on what was said **to it**. Everything else is weighed and thrown away:
+TV, YouTube and music (the speaker output is cancelled out of the mic and compared against it), other people in the
+room, its own voice, you talking on a call, background noise, half sentences, and the phrases Whisper invents in
+silence ("Thanks for watching", "Subtitles by ..."). Real commands are never dropped: a follow-up works without the
+wake word while a conversation is open, "stop" and "wait" interrupt it while it speaks or works, and Hindi and
+Hinglish work like English.
+
+**It cannot get stuck.** Every stage has a deadline and a heartbeat; a watchdog forces the listener back to idle when
+anything hangs (a recording that never ends, a decode that never returns, a mic that disappears, a lost "done"
+message from a task or from speech), restarts the part that broke, and as a last resort restarts the whole listener.
+If the new listener keeps crashing it falls back to the old one by itself.
+
+**What the bar shows.** A small dot on the orb for the listening state, and a short peek when something is ignored:
+
+| Shown | Meaning |
+|---|---|
+| (nothing) | listening, the normal state |
+| *Hearing you* / *Listening for a follow-up* / *Speaking* / *Working* | what it is doing right now |
+| *ignored: TV audio* (also *my own voice*, *not your voice*, *talking to someone else*, *unfinished sentence*, *noise*, *you are on a call*) | the last thing it heard and why it was not for Nimbus |
+| *Not listening until 14:32* | muted by voice or by the key |
+| *Learning your voice (1/3)* | enrolment in progress |
+
+Hover the orb to see the state at any time.
+
+**Things you can say** (after the wake word, or in a follow-up):
+
+- "stop listening for 10 minutes" (also "mute yourself for an hour", "go quiet for 5 minutes"; no time means 30
+  minutes, and pressing the talk key brings it back at once; it stays muted across a restart)
+- "why did you ignore that" (also "what did you just ignore"; the answer appears in the bar)
+- "listen to me only": the first time it asks for three sentences to learn your voice, after that only your voice
+  counts, even with the wake word. "listen to everyone" turns it off again. Enrolment stops by itself after 90 s.
+
+**Settings.** The defaults need no setup. Optional file `~/.config/nimbus/listening.toml`:
+
+```toml
+profile = "tv"            # quiet | tv | headset: "tv" is stricter, and asks for your voice when a TV is on
+[wake]
+threshold = 0.6
+[speaker]
+required = false          # the same switch as "listen to me only"
+```
+
+Any key can also be set with `NIMBUS_<SECTION>_<KEY>` (for example `NIMBUS_ADDRESSEE_ACT=0.8`); the old
+`NIMBUS_WHISPER`, `NIMBUS_LANGS` and `NIMBUS_MIC` still work. `NIMBUS_LISTEN=legacy` runs the old single-file
+listener (`voice/listen_legacy.py`). `NIMBUS_SPEAK=1` tells the listener that every answer is spoken aloud.
+
+**Is it any good?** The test harness replays synthetic scenes (TV, two people talking, a call, its own TTS, silence
+that makes Whisper hallucinate, devices that vanish, hung decodes) and reports false accepts per hour, missed
+commands, latency and stuck time (a scene file goes to `harness run <file>`; the two below need none):
+
+```
+python -m voice.listening.harness chaos --n 200
+python -m voice.listening.harness soak --hours 2
+python -m unittest discover -s tests
+```
+
+The listener talks to the bar in JSON lines (`voice/listen.py` documents them at the top); the stages live in
+`voice/listening/` and only talk to each other through `core.py`.
+
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
 - `desktop.py`: screen capture and input
 - `shell/`: the bar (Quickshell)
-- `voice/listen.py`: always-on listening and push to talk
+- `voice/listen.py`: always-on listening and push to talk (a thin shell over `voice/listening/`; `voice/listen_legacy.py` is the fallback)
 - `extension/`: the browser extension
 - Logs: `~/.cache/nimbus.log`
 

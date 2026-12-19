@@ -199,7 +199,15 @@ def notify(title: str, body: str = "") -> None:
         winsys.toast(title, body)
 
 
+ON_SOUND = None   # nimbusd sets this: tells the listener a chime is playing, so it is not heard as speech
+
+
 def sound(name: str) -> None:
+    if ON_SOUND is not None:
+        try:
+            ON_SOUND(name)
+        except Exception:  # noqa: BLE001
+            pass
     f = f"/usr/share/sounds/freedesktop/stereo/{name}.oga"
     if have("paplay") and os.path.exists(f):
         subprocess.Popen(["paplay", f])
