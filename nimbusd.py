@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import repo_setup  # noqa: E402  (set up a GitHub repo on this PC)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -701,6 +702,9 @@ VIDEO_QUICK = [
 ]
 
 
+REPO_SETUP = None  # the daemon's repo_setup.Service, for the module-level quick routes
+
+
 def video_quick(text: str, in_premiere: bool = False) -> dict | None:
     """An edit said plainly ("trim this from 0:10 to 0:45", "cut the silences", "add captions"): no model needed."""
     request = re.sub(r"^(?:please|can you|could you|nimbus,?)\s+", "", text.strip().rstrip(".!?"), flags=re.I)
@@ -796,6 +800,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     sk = editing.match(t)
     if sk and premiere_front(front if front is not None else media_window()):
         return sk[0].name.replace("_", " ").capitalize(), [{"do": "premiere_cmd", "name": sk[0].name, "slots": sk[1]}]
+    rs = REPO_SETUP.match(t) if REPO_SETUP else None
+    if rs:
+        return REPO_SETUP.label(rs), [rs]
     va = video_quick(t, premiere_front(front))
     if va and premiere_front(front) and va["op"] not in ("grade", "sequence_grade", "premiere_proxies", "premiere_sync", "install_tool"):
         va = None
@@ -1116,6 +1123,7 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "desktop_notes")
+  {{"do":"repo_setup","what":"setup","text":"set up github.com/owner/name"}}   find a GitHub repo, show a plan, install it on this PC in isolation, verify it and leave a launcher. Pass the user's own words as "text" (a URL, owner/name or a description). Never type the commands yourself. Also "what":"run|stop|status|list" with "name" for apps it installed
   {{"do":"open","target":"downloads"}}  an app name, folder or URL   {{"do":"focus","window":"0x56..."}}
   {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
 controls media players directly (YouTube in the browser, Spotify...) without clicking
@@ -2594,6 +2602,8 @@ class Task:
             return "Learned: " + str(a.get("fact", ""))[:70]
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
+        if do == "repo_setup":
+            return self.d.setup.label(a)
         if do == "workspace":
             return f"Workspace {a.get('n')}"
         if do == "spotify":
@@ -2817,6 +2827,11 @@ class Task:
             return said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
+        if do == "repo_setup":  # all the work happens in repo_setup; the model only supplies the words
+            said = self.d.setup.act(a)
+            emit("say", said)
+            self.said = said
+            return said
         if do == "quick":
             try:
                 return quick.run(a["args"], emit)
@@ -3956,6 +3971,9 @@ class Daemon:
     def __init__(self) -> None:
         self.cfg = load_config()
         self.jobs = media_jobs.Jobs(emit, self.review_grade)
+        global REPO_SETUP
+        self.setup = REPO_SETUP = repo_setup.Service(
+            emit, lambda: {k: v for k, v in self.cfg.items() if k.startswith("repo_setup.")})
         self.screen = Screen()
         self.bridge = Bridge(int(self.cfg["port"]))
         self.task: Task | None = None
@@ -4300,6 +4318,8 @@ class Daemon:
             except ValueError:
                 continue
             cmd, t = o.get("cmd"), self.task
+            if cmd in ("repo_plan", "repo_pick", "secret", "elevate_done", "app", "confirm") and self.setup.handle_cmd(o):
+                continue  # an answer to repo setup's plan card, repo pick, secret field or admin handoff
             if cmd == "run":
                 self.start(o)
             elif cmd == "stop" and t:
@@ -4318,6 +4338,7 @@ class Daemon:
                         pass
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
+                self.setup.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":
