@@ -131,21 +131,11 @@ class Backend(unittest.TestCase):
         s = U.snapshot(9)
         self.assertEqual(U.act(s.elems[0], "press", timeout=0.05), "busy")
 
-<<<<<<< HEAD
     def test_linux_unavailable(self):
         with mock.patch.object(U, "WIN", False):  # real Windows has WIN true: pose as Linux
             U._factory = U._Backend
             self.assertFalse(U.available())
             self.assertIsNone(U.snapshot())
-=======
-    def test_non_windows_unavailable(self):
-        # Fake a non-Windows OS: on a real Windows runner U.WIN is True and the stock backend would try COM.
-        with mock.patch.object(U, "WIN", False):
-            U._factory = U._Backend
-            self.assertFalse(U.available())
-            self.assertIsNone(U.snapshot())
-            self.assertEqual(U.foreground(), 0)
->>>>>>> agents/win-ci-tests
 
 
 if __name__ == "__main__":
