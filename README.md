@@ -110,6 +110,28 @@ The installer adds the system packages (grim, ydotool, wl-clipboard, Quickshell)
 it also binds Super+Alt+X (open the bar), Super+Alt+Z (push to talk) and Esc (twice stops a task); config files it
 edits get a `.bak-nimbus` copy.
 
+## Push-to-talk hotkey
+
+Hold a key to talk and let go to send, or press once to start and again to send. The default is Super+Space, held.
+Change the key, switch between Hold and Toggle, or turn it off in Settings (click the key field and press the new
+combination; Esc cancels). The choice is kept in `ptt.json` in Nimbus's config folder. While the key is down the
+always-listening wake word is paused, so it never hears you twice.
+
+- **Hyprland:** Nimbus loads the binds into the running Hyprland with `hyprctl keyword` when you change the setting
+  and again when it starts (once you have picked a key). To keep them across a Hyprland restart, put these in
+  `hyprland.conf` (Settings shows the lines for your key):
+
+  ```
+  bind  = SUPER, space, exec, qs ipc call nimbus pttDown
+  bindr = SUPER, space, exec, qs ipc call nimbus pttUp
+  bindr = SUPER, Super_L, exec, qs ipc call nimbus pttUp
+  ```
+  In Toggle mode only the `bind` line is needed. The second `bindr` makes letting go of Super first end the hold.
+- **Windows:** the bar installs a low-level keyboard hook, so the release is seen. The combo's main key is not passed
+  on to other programs (Win+Space no longer switches the input language while Nimbus owns it).
+- **macOS and other desktops:** the key is not available; Settings says so and the bar's mic button still works.
+
+
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
 

@@ -15,6 +15,7 @@ Item {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
     property bool askDeletes: false
+    property var ptt: ({ enabled: true, key: "Super+Space", mode: "hold", supported: false })  // push-to-talk hotkey, from the daemon
     property var setup: null
     property bool setupHidden: false
     property bool bridgeUp: false
@@ -98,6 +99,8 @@ Item {
         function onVoice(line) { root.onVoice(line) }
         function onToggled() { root.toggle() }
         function onTalkPressed() { root.talkDown() }
+        function onPttPressed() { root.pttDown() }
+        function onPttReleased() { root.pttUp() }
         function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
     }
 
@@ -244,7 +247,10 @@ Item {
             root.setup = d
         } else if (o.ev === "bridge") {
             if (d.connected !== undefined) root.bridgeUp = d.connected
+        } else if (o.ev === "ptt") {
+            root.ptt = d
         } else if (o.ev === "ready") {
+            toClient({ cmd: "ptt" })
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
             if (d && d.keys) root.keys = d.keys
@@ -296,11 +302,30 @@ Item {
         }
     }
 
+    // Push-to-talk hotkey (a low-level keyboard hook in bar.py reports press and release).
+    function setPtt(change) { toClient({ cmd: "ptt", set: change }) }
+    property bool pttActive: false   // the hotkey started listening and has not been let go yet
+    function pttDown() {
+        if (!root.ptt.enabled) return
+        if (root.ptt.mode === "hold" && (root.pttActive || root.listening || root.transcribing)) return   // key repeat
+        const idle = !root.listening && !root.busy && root.voiceReady
+        if (idle) toVoice("ptt down")
+        root.talkDown()   // tap-style: the second press of toggle mode sends
+        root.pttActive = idle && root.status === "Listening…"
+    }
+    function pttUp() {
+        const wasActive = root.pttActive
+        root.pttActive = false
+        if (root.ptt.enabled && root.ptt.mode === "hold" && wasActive) {
+            toVoice("ptt up"); toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"
+        }
+    }
+
     // Tap to start, tap again to send.
     function talkDown() {
         root.expanded = true
         if (root.transcribing) return
-        if (root.listening) { toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"; return }
+        if (root.listening) { toVoice("ptt up"); toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"; return }
         if (root.busy) return
         if (!root.voiceReady) { root.status = "Loading speech model…"; return }
         root.errorText = ""; root.sayText = ""; root.partial = ""

@@ -1,5 +1,6 @@
 # Push-to-talk daemon for the Nimbus bar (Quickshell). Keeps faster-whisper loaded on the GPU.
-# stdin commands, one per line: start | stop | cancel | auto on | auto off | quit
+# stdin commands, one per line: start | stop | cancel | auto on | auto off | ptt down | ptt up | quit
+#   (ptt down/up: the push-to-talk hotkey is held; the wake-word listener ignores the mic until a moment after up)
 # stdout JSON lines: {"ready":true} {"level":0..1} {"partial":"..."} {"final":"..."} {"error":"..."}
 #   always-on mode ("auto on"): the mic stays open, speech is cut into utterances by loudness, and each one is
 #   transcribed and sent as {"heard":"...","secs":1.8}; {"speaking":true|false} marks an utterance in progress.
@@ -8,6 +9,9 @@
 import ctypes, glob, json, os, queue, subprocess, sys, threading, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get slower when BLAS spreads over all cores
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import ptt  # noqa: E402  (pure Python: the hotkey Gate)
+gate = ptt.Gate()
 
 WIN = sys.platform == "win32"
 if WIN:  # the bar reads our output as UTF-8; the Windows default code page would break Hindi
@@ -288,7 +292,7 @@ def auto_loop(gen):
         data = proc.stdout.read(frame * 2)
         if not data:
             break
-        if state["rec"] is not None:  # push-to-talk owns the mic for now
+        if state["rec"] is not None or gate.blocked():  # push-to-talk (or its hotkey) owns the mic for now
             pre, seg, talking, voiced, quiet = [], bytearray(), False, 0, 0
             continue
         a = np.frombuffer(data, np.int16).astype(np.float32) / 32768
@@ -327,6 +331,9 @@ def auto_loop(gen):
 
 
 def hear(audio, secs):
+    if gate.blocked():  # the hotkey went down while this was queued: it belongs to push-to-talk
+        vlog("dropped: push-to-talk held")
+        return
     with model_lock:
         t = text_of(audio, final=True)
     if t.strip().lower() in JUNK:
@@ -357,11 +364,16 @@ for line in sys.stdin:
         set_auto(True)
     elif cmd == "auto off":
         set_auto(False)
+    elif cmd == "ptt down":
+        gate.press()
+    elif cmd == "ptt up":
+        gate.release()
     elif cmd == "start":
         start()
     elif cmd == "stop":
         threading.Thread(target=stop, daemon=True).start()
     elif cmd == "cancel":
+        gate.release()
         stop(final=False)
     elif cmd == "quit":
         break

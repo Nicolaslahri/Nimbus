@@ -36,6 +36,7 @@ ShellRoot {
     property string homeName: Quickshell.screens.length ? Quickshell.screens[0].name : ""
     // Where the orb sits (its centre, in screen points), set by dragging it; -1 = bottom middle. In the top half of
     // the screen the bar hangs from the top and opens downward.
+    property var ptt: ({ enabled: true, key: "Super+Space", mode: "hold", supported: false })  // push-to-talk hotkey, from the daemon
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
     property string connectMsg: ""   // result of "Connect a server" in settings
@@ -150,6 +151,8 @@ ShellRoot {
         target: "nimbus"
         function toggle(): void { root.toggle() }
         function talk(): void { root.talkDown(); root.talkUp() }
+        function pttDown(): void { root.pttDown() }
+        function pttUp(): void { root.pttUp() }
         function stop(): void { root.stop() }
         function esc(): void { root.pressEsc() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
@@ -237,7 +240,19 @@ ShellRoot {
         // Held longer than a tap: release sends (push-to-talk). A tap keeps listening until the next tap.
         if (root.listening && Date.now() - root.talkDownAt > 600) finishTalk()
     }
+    // Push-to-talk hotkey (Hyprland binds call these through `qs ipc call nimbus pttDown|pttUp`).
+    function setPtt(change) { client.write(JSON.stringify({ cmd: "ptt", set: change }) + "\n") }
+    function pttDown() {
+        if (!root.ptt.enabled) return
+        if (root.ptt.mode === "hold" && (root.listening || root.transcribing)) return   // key repeat
+        if (!root.listening && !root.busy && root.voiceReady) voice.write("ptt down\n")
+        root.talkDown()   // tap-style: the second press of toggle mode sends
+    }
+    function pttUp() {
+        if (root.ptt.enabled && root.ptt.mode === "hold" && root.listening) finishTalk()
+    }
     function finishTalk() {
+        voice.write("ptt up\n")
         voice.write("stop\n")
         root.transcribing = true
         root.status = "Transcribing…"
@@ -394,8 +409,10 @@ ShellRoot {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "setup") {
             root.setup = d
+        } else if (o.ev === "ptt") {
+            root.ptt = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
-            if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
+            if (o.ev === "ready") { client.write(JSON.stringify({ cmd: "ptt" }) + "\n"); barReport.restart(); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
                                     if (d.setup) root.setup = d.setup
                                     if (d.keys) root.keys = d.keys }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
