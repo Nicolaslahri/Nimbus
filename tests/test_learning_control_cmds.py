@@ -440,7 +440,8 @@ class ExportImport(Base):
             data = json.loads(raw)
             self.assertEqual(data["nimbus_learning"], 1)
             self.assertEqual(len(data["items"]), r["count"])
-            self.assertEqual(oct(os.stat(p).st_mode & 0o777), "0o600")
+            if os.name != "nt":  # Windows has no POSIX mode bits; the profile folder's ACL protects the file
+                self.assertEqual(oct(os.stat(p).st_mode & 0o777), "0o600")
 
     def test_export_kinds_filter_and_skips_forgotten(self):
         teach(self.L)

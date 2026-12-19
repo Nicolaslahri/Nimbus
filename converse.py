@@ -497,6 +497,12 @@ class Speaker:
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 with self._lock:
                     self._proc = proc
+                    cut = gen != self._gen
+                if cut:  # stop() ran between the process starting and us recording it: it found nothing to cut
+                    try:
+                        proc.terminate()
+                    except Exception:  # noqa: BLE001
+                        pass
                 proc.wait()
             except OSError:
                 pass
