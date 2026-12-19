@@ -417,6 +417,17 @@ def load_targets(cfg: dict) -> dict:
     return {str(k).lower(): v for k, v in raw.items() if isinstance(v, dict)}
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def _webhook_ok(url: str) -> bool:
+    """https anywhere, plain http only to this very machine (exact host match, not a prefix)."""
+    u = urllib.parse.urlparse(url)
+    return u.scheme == "https" and bool(u.hostname) or (u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost", "::1"))
+
+
 def _post_file(url: str, path: str, field: str, token: str, extra: dict, timeout: float = 60):
     boundary = uuid.uuid4().hex
     body = b""
@@ -429,7 +440,9 @@ def _post_file(url: str, path: str, field: str, token: str, extra: dict, timeout
     headers = {"Content-Type": f"multipart/form-data; boundary={boundary}", "User-Agent": "Nimbus desktop assistant"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers, method="POST"), timeout=timeout) as r:
+    # no redirects: the bearer token must only ever go to the address the user configured
+    opener = urllib.request.build_opener(_NoRedirect)
+    with opener.open(urllib.request.Request(url, data=body, headers=headers, method="POST"), timeout=timeout) as r:
         return r.status, r.read(2000).decode("utf-8", "replace")
 
 
@@ -457,12 +470,13 @@ def share(path: str, target: str, cfg: dict | None = None, confirm=None, open_ur
             shutil.copy2(path, os.path.join(dest, os.path.basename(path)))
             return f"Saved a copy in {name}"
         if kind in ("webhook", "command"):
-            what = (urllib.parse.urlparse(str(t.get("url", ""))).hostname or "its server") if kind == "webhook" else "a command"
+            what = (urllib.parse.urlparse(str(t.get("url", ""))).hostname or "its server") if kind == "webhook" \
+                else "the command " + (os.path.basename(str((t.get("argv") or ["?"])[0])) or "?")
             if confirm is None or not confirm(f"Send screenshot {os.path.basename(path)} to {name} ({what})?"):
                 return "Not sent"
             if kind == "webhook":
                 url = str(t.get("url", ""))
-                if not url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+                if not _webhook_ok(url):
                     raise ShotError(f"{name} must use an https address")
                 token = _secure_read(t["token_file"]) if t.get("token_file") else ""
                 status, _ = _post_file(url, path, str(t.get("field", "file")), token, dict(t.get("fields") or {}))

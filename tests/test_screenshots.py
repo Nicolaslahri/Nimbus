@@ -299,6 +299,14 @@ class Share(TmpCase):
         if os.name == "posix":
             self.assertEqual(stat.S_IMODE(os.stat(key).st_mode), 0o600)
 
+    def test_webhook_host_is_matched_exactly_and_redirects_are_refused(self):
+        self.assertTrue(screenshots._webhook_ok("https://h.example.com/u"))
+        self.assertTrue(screenshots._webhook_ok("http://localhost:8080/u"))
+        self.assertFalse(screenshots._webhook_ok("http://localhost.evil.com/u"))
+        self.assertFalse(screenshots._webhook_ok("http://127.0.0.1.evil.com/u"))
+        self.assertFalse(screenshots._webhook_ok("ftp://h.example.com/u"))
+        self.assertIsNone(screenshots._NoRedirect().redirect_request(None, None, 302, "", {}, "https://elsewhere/"))
+
     def test_command_target(self):
         p = self.shot()
         cfg = self.cfg(up={"type": "command", "argv": ["uploader", "{file}"]})
@@ -343,7 +351,8 @@ class Share(TmpCase):
             seen["req"] = req
             return R()
 
-        with mock.patch.object(screenshots.urllib.request, "urlopen", fake_open):
+        opener = mock.Mock(open=fake_open)
+        with mock.patch.object(screenshots.urllib.request, "build_opener", return_value=opener):
             screenshots._post_file("https://h.example.com/u", p, "file", "tok", {"channel": "c"})
         req = seen["req"]
         self.assertEqual(req.get_header("Authorization"), "Bearer tok")

@@ -520,6 +520,8 @@ def shot_extras(a: dict, confirm=None):
         return {"say": say, "card": {"type": "shot", "path": path}}
     except screenshots.ShotError as e:
         return str(e)
+    except (OSError, subprocess.SubprocessError, ImportError) as e:  # network down, command failed, Pillow missing
+        return f"Couldn't do that with the screenshot: {e}"
 
 
 # ================================================================ system
@@ -1878,7 +1880,7 @@ def card_action(what: str, arg, emit) -> None:
             screenshots.copy_image(dest)
             emit("card", {"type": "shot", "path": dest})
             emit("say", "Saved and copied")
-        except (screenshots.ShotError, ValueError, KeyError, TypeError, OSError) as e:
+        except (screenshots.ShotError, ValueError, KeyError, TypeError, OSError, ImportError) as e:
             emit("say", f"Couldn't annotate: {e}")
     elif what == "media_poll":
         try:
