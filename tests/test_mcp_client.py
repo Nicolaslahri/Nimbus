@@ -238,8 +238,24 @@ class Http(Base):
             m.HttpTransport("file:///etc/passwd", {})
 
 
-if __name__ == "__main__":
-    unittest.main()
+class Hardening(Base):
+    def test_child_env_hides_other_secrets(self):
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-secret", "PATH": "/bin", "LC_ALL": "C"}):
+            env = m.child_env({"MY_TOKEN": "t"})
+        self.assertNotIn("ANTHROPIC_API_KEY", env)
+        self.assertEqual((env["PATH"], env["LC_ALL"], env["MY_TOKEN"]), ("/bin", "C", "t"))
+
+    def test_cmd_line_quotes_shell_syntax(self):
+        line = m.cmd_line([r"C:\bin\npx.cmd", "-y", "a&b", "plain", "two words"])
+        self.assertIn('"a&b"', line)
+        self.assertIn("plain", line)
+        self.assertNotIn('"plain"', line)
+
+    def test_no_unencrypted_sign_in_to_remote_hosts(self):
+        with self.assertRaises(m.McpError):
+            m.HttpTransport("http://example.com/mcp", {"Authorization": "Bearer x"})
+        m.HttpTransport("http://127.0.0.1:9/mcp", {"Authorization": "Bearer x"})
+        m.HttpTransport("http://example.com/mcp", {})
 
 
 class Daemon(Base):
@@ -296,3 +312,7 @@ class Daemon(Base):
         self.hub.test("fake")
         out = self.task().act({"do": "mcp_find", "query": "delete a note"}, [])
         self.assertEqual(json.loads(out)[0]["tool"], "delete_note")
+
+
+if __name__ == "__main__":
+    unittest.main()

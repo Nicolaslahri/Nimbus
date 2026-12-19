@@ -96,6 +96,35 @@ def resolve_command(cmd: str, env: dict | None = None) -> str | None:
     return expanded if os.path.isfile(expanded) else None
 
 
+_SAFE_ENV = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TEMP", "TMP", "DISPLAY",
+             "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
+             "NODE_EXTRA_CA_CERTS", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "PATHEXT", "SYSTEMROOT",
+             "SYSTEMDRIVE", "COMSPEC", "WINDIR", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",
+             "PROGRAMFILES(X86)", "PROGRAMW6432", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USERDOMAIN",
+             "COMPUTERNAME", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS")
+_SAFE_PREFIX = ("LC_", "XDG_", "NVM_", "FNM_", "VOLTA_", "PNPM_", "NPM_CONFIG_", "UV_", "PYENV_", "BUN_")
+
+
+def child_env(extra: dict | None = None) -> dict:
+    """The environment for an MCP server: the plain basics plus what the user set for that server. The rest of Nimbus's
+    environment (API keys exported in the shell, tokens) is not handed to third-party programs."""
+    base = {k: v for k, v in os.environ.items()
+            if k.upper() in _SAFE_ENV or k.upper().startswith(_SAFE_PREFIX) or k.lower() in ("http_proxy", "https_proxy", "no_proxy")}
+    return {**base, **(extra or {})}
+
+
+def cmd_line(argv: list[str]) -> str:
+    """argv as one cmd.exe command line. list2cmdline only quotes spaces; cmd also treats & | < > ^ ( ) as syntax, so any
+    argument holding one of those is quoted too (a value from a config file must stay one plain argument)."""
+    parts = []
+    for a in argv:
+        q = subprocess.list2cmdline([a])
+        if re.search(r"[&|<>^()%!]", a) and not q.startswith('"'):
+            q = '"' + a.replace('"', '\\"') + '"'
+        parts.append(q)
+    return " ".join(parts)
+
+
 def popen_flags() -> dict:
     """Keep a child quiet: no console window on Windows, its own process group elsewhere (so we can kill the tree)."""
     if WIN:
@@ -344,16 +373,16 @@ class StdioTransport:
     """Newline-delimited JSON-RPC over a child process."""
 
     def __init__(self, command: str, args: list[str], env: dict, cwd: str | None = None):
-        full = resolve_command(command, {**os.environ, **env})
+        full = resolve_command(command, child_env(env))
         if not full:
             raise McpError(f"Could not find the command {command!r}. Is it installed and on your PATH?")
         # a Windows .cmd/.bat shim must go through the shell's own launcher; list form with the full path works for .exe
         argv = [full] + list(args)
         if WIN and full.lower().endswith((".cmd", ".bat")):
-            argv = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/s", "/c", subprocess.list2cmdline(argv)]
+            argv = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/s", "/c", cmd_line(argv)]
         try:
             self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                         env={**os.environ, **env}, cwd=cwd or None, **popen_flags())
+                                         env=child_env(env), cwd=cwd or None, **popen_flags())
         except OSError as e:
             raise McpError(f"Could not start {command}: {e.strerror or e}") from e
         self.lock = threading.Lock()
@@ -450,6 +479,11 @@ class HttpTransport:
     def __init__(self, url: str, headers: dict):
         if not re.match(r"https?://", url, re.I):
             raise McpError("Only http:// and https:// addresses work.")
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+        local = host in ("localhost", "::1") or host.endswith((".local", ".localhost", ".lan", ".home")) or bool(
+            re.match(r"^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", host))
+        if headers and url.lower().startswith("http://") and not local:
+            raise McpError("Sign-in headers would travel unencrypted: use an https:// address for that server.")
         self.url, self.headers = url, dict(headers)
         self.session = ""
         self.version = ""
