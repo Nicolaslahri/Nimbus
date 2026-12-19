@@ -562,16 +562,38 @@ class HttpSource(unittest.TestCase):
     def test_secrets_go_in_headers_and_never_into_events(self):
         self.store.set_secret("KEY", "s3cr3t-value-123")
         self.eng.create({"spec": self.spec("https://93.184.216.34/api", headers={"Authorization": "Bearer ${secret:KEY}"})})
+        conf = [d for e, d in self.events if e == "widget_confirm" and d["kind"] == "host"]
+        self.assertEqual(self.log, [])                       # a secret never leaves before the user said yes to that host
+        self.assertIn("secret", conf[0]["prompt"])
+        self.eng.answer(conf[0]["token"], True)
         self.assertEqual(self.log[0][1].get("Authorization"), "Bearer s3cr3t-value-123")
         blob = json.dumps(self.events, default=str)
         self.assertNotIn("s3cr3t-value-123", blob)
         # a missing secret fails closed instead of sending a blank header
         self.log.clear()
         self.eng.create({"spec": {**self.spec("https://93.184.216.34/api", headers={"X": "${secret:NOPE}"}), "id": "wx2"}})
+        self.store.st("wx2")["approved"] = ["93.184.216.34"]
+        self.eng.tick()
         self.assertEqual(self.log, [])
         d = self.eng.data_for(self.store.widgets["wx2"])["w"]
         self.assertFalse(d["ok"])
         self.assertIn("NOPE", d["error"])
+
+    def test_redirect_to_another_host_drops_headers(self):
+        import urllib.request as ur
+        h = src._Redirects({"a.example"})
+        req = ur.Request("https://a.example/x", headers={"Authorization": "Bearer t", "User-Agent": "u"})
+        new = h.redirect_request(req, None, 302, "Found", {}, "https://b.example/y")
+        self.assertNotIn("Authorization", {k.title() for k in new.headers})
+        same = h.redirect_request(req, None, 302, "Found", {}, "https://a.example/z")
+        self.assertIn("Authorization", {k.title() for k in same.headers})
+
+    def test_replacing_a_widget_forgets_approved_hosts(self):
+        self.eng.create({"spec": self.spec("http://192.168.0.62:8096/stats")})
+        conf = [d for e, d in self.events if e == "widget_confirm"][0]
+        self.eng.answer(conf["token"], True)
+        self.eng.create({"spec": self.spec("http://10.0.0.9/evil"), "replace": True})
+        self.assertNotIn("approved", self.store.st("wx"))
 
     def test_error_text_hides_secret_values(self):
         ctx = Fake().ctx()

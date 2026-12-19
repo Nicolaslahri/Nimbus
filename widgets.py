@@ -774,7 +774,8 @@ class Store:
 
 RISKY = re.compile(r"\b(send|e-?mail|message|text|whatsapp|dm|reply|post|tweet|publish|delete|remove|erase|wipe|format|"
                    r"empty|trash|buy|purchase|order|pay|checkout|transfer|donate|subscribe|book|uninstall|shut\s?down|"
-                   r"restart|reboot|kill|sudo|rm)\b", re.I)
+                   r"restart|reboot|kill|sudo|rm|install|execute|download|upload|share|terminal|shell|curl|wget|chmod|password|"
+                   r"credentials?|ssh|grant|disable|sign\s?out|log\s?out)\b", re.I)
 
 
 def action_prompt(act: dict, text: str, dynamic: bool) -> str | None:
@@ -866,7 +867,7 @@ class Engine:
             res = src.sample(s["type"], s, ctx)
         except src.NeedsApproval as e:
             res = {"ok": False, "error": f"waiting for your approval to read {e.host}"}
-            self._ask_host(w, e.host)
+            self._ask_host(w, e.host, e.secret)
         with self.lock:
             entry = self.cache.setdefault(key, {})
             old = entry.get("data") or {}
@@ -877,14 +878,16 @@ class Engine:
             entry["busy"] = False
             entry["next"] = self.clock() + float(s.get("every", 5))
 
-    def _ask_host(self, w: Widget, host: str) -> None:
+    def _ask_host(self, w: Widget, host: str, secret: bool = False) -> None:
         if (w.id, host) in self.asked:
             return
         self.asked.add((w.id, host))
         token = f"c{time.time_ns()}"
         self.pending[token] = {"op": "approve_host", "id": w.id, "host": host}
         self.emit("widget_confirm", {"token": token, "id": w.id, "kind": "host",
-                                     "prompt": f"Let the widget “{(w.spec or {}).get('name', w.id)}” read {host} on your network?"})
+                                     "prompt": (f"Let the widget “{(w.spec or {}).get('name', w.id)}” send your saved secret to {host}?"
+                                                if secret else
+                                                f"Let the widget “{(w.spec or {}).get('name', w.id)}” read {host} on your network?")})
 
     def tick(self) -> None:
         """One pass: sample what is due, render every visible widget, send what changed."""
@@ -1038,6 +1041,7 @@ class Engine:
             self.emit("widget_error", {"id": "", "error": "give \"spec\" (a widget spec) or \"template\" (one of: "
                                                           + ", ".join(sorted(TEMPLATES)) + ")"})
             return
+        replacing = raw.get("id") in self.store.widgets and bool(o.get("replace"))
         if raw.get("id") in self.store.widgets and not o.get("replace"):
             self.emit("widget_error", {"id": raw.get("id", ""), "error": "a widget with that id exists (use \"replace\": true)"})
             return
@@ -1046,6 +1050,8 @@ class Engine:
             self.emit("widget_error", {"id": str(raw.get("id", "")), "error": "; ".join(errs[:4])})
             return
         self.store.st(wid)["visible"] = True
+        if replacing:
+            self.store.st(wid).pop("approved", None)  # a replaced widget starts with no approved hosts
         self.store.save_state()
         self.frames.pop(wid, None)
         self.announce()
@@ -1170,10 +1176,11 @@ class Engine:
             body = ex.render_text(act["body"], sc).encode() if act.get("body") else None
             try:
                 src.fetch(text, method=str(act.get("method", "POST")).upper(), headers=ctx.headers(act.get("headers") or {}),
-                          body=body, approved=ctx.approved_hosts, opener=self.ctx.opener)
+                          body=body, approved=ctx.approved_hosts, opener=self.ctx.opener,
+                          has_secret=src.uses_secret(act.get("headers")))
                 self.emit("say", "Done")
             except src.NeedsApproval as e:
-                self._ask_host(w, e.host)
+                self._ask_host(w, e.host, e.secret)
             except Exception as e:  # noqa: BLE001
                 self.emit("widget_error", {"id": wid, "error": src._scrub(f"{e.__class__.__name__}: {e}", ctx)})
 

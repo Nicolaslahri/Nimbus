@@ -36,9 +36,10 @@ EVERY = {"clock": (1, 1), "system": (2, 1), "media": (2, 1), "timers": (1, 1), "
 class NeedsApproval(Exception):
     """An http_json source wants a private (LAN or localhost) address: the user has to say yes once."""
 
-    def __init__(self, host: str) -> None:
+    def __init__(self, host: str, secret: bool = False) -> None:
         super().__init__(host)
         self.host = host
+        self.secret = secret  # the request would carry one of the user's stored secrets
 
 
 # ================================================================ OS adapters (each degrades to None)
@@ -257,13 +258,22 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         check_url(newurl, self.approved)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlsplit(newurl).hostname != urllib.parse.urlsplit(req.full_url).hostname:
+            for h in (new.headers, new.unredirected_hdrs):  # never carry a token (or cookie) over to another host
+                for k in list(h):
+                    if k.lower() != "user-agent":
+                        del h[k]
+        return new
 
 
 def fetch(url: str, *, method: str = "GET", headers: dict | None = None, body: bytes | None = None,
-          timeout: float = 8, approved: set[str] | None = None, opener=None) -> bytes:
+          timeout: float = 8, approved: set[str] | None = None, opener=None, has_secret: bool = False) -> bytes:
     approved = approved or set()
     check_url(url, approved)
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if has_secret and host not in approved:  # a stored secret only goes to a host the user said yes to
+        raise NeedsApproval(host, secret=True)
     req = urllib.request.Request(url, data=body, method=method, headers={**UA, **(headers or {})})
     op = opener or urllib.request.build_opener(_Redirects(approved))
     with op.open(req, timeout=min(float(timeout), 15)) as r:
@@ -290,9 +300,13 @@ def pick_path(doc, path: str):
     return cur
 
 
+def uses_secret(headers) -> bool:
+    return any("${secret:" in str(v) for v in (headers or {}).values()) if isinstance(headers, dict) else False
+
+
 def http_json(params: dict, ctx: "Context") -> dict:
     raw = fetch(str(params["url"]), headers=ctx.headers(params.get("headers") or {}), timeout=float(params.get("timeout", 8)),
-                approved=ctx.approved_hosts, opener=ctx.opener)
+                approved=ctx.approved_hosts, opener=ctx.opener, has_secret=uses_secret(params.get("headers")))
     doc = json.loads(raw.decode("utf-8", "replace"))
     out: dict = {"ok": True, "json": doc, "fetched": time.time()}
     for name, path in (params.get("pick") or {}).items():
