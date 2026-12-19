@@ -1639,6 +1639,33 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+@rule(r"^(?:clip\s+(?:that|it|this)|(?:save|make)\s+(?:that|this|a|the)\s+clip|save\s+clip)(?:\s+(?:please|now))?$")
+def _clip_that(m):
+    return {"do": "clip_that", "what": "save"}
+
+
+@rule(r"^(?:clip|save)\s+(?:the\s+)?last\s+(\d+|a|one|half a)\s*(seconds?|secs?|minutes?|mins?)$")
+def _clip_last(m):
+    n = {"a": 1, "one": 1, "half a": 0.5}.get(m.group(1).lower()) or int(m.group(1))
+    secs = int(n * (60 if m.group(2).lower().startswith("m") else 1))
+    return {"do": "clip_that", "what": "save", "secs": max(5, min(secs, 600))} if secs else None
+
+
+@rule(r"^(?:send|put|import|add)\s+(?:the\s+|my\s+)?(?:last|latest)\s+clip\s+(?:to|into|in)\s+(?:my\s+|the\s+)?premiere(?:\s+pro)?(?:\s+project)?$")
+def _clip_premiere(m):
+    return {"do": "clip_that", "what": "premiere"}
+
+
+@rule(r"^(start|stop)\s+(?:the\s+)?clip(?:ping)?\s+(?:buffer|recorder)$|^turn\s+(on|off)\s+(?:the\s+)?clip(?:ping)?\s+(?:buffer|recorder)$")
+def _clip_buffer(m):
+    return {"do": "clip_that", "what": "start" if (m.group(1) or m.group(2)).lower() in ("start", "on") else "stop"}
+
+
+@rule(r"^mark\s+(?:that|this)(?:\s+(?:as|:)\s*(.+))?$")
+def _clip_mark(m):
+    return {"do": "clip_that", "what": "marker", "label": (m.group(1) or "Marker").strip()}
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1661,7 +1688,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "clip_that": "Clip that"}
 
 
 # ================================================================ doing it
@@ -1669,7 +1696,10 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
 def run(a: dict, emit) -> str:
     do = a["do"]
     r: dict | str
-    if do == "say_time":
+    if do == "clip_that":
+        import clipthat
+        r = clipthat.run(a, emit)
+    elif do == "say_time":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
                                                             "title": now.strftime(tf("%-I:%M %p")),
@@ -1857,6 +1887,9 @@ def card_action(what: str, arg, emit) -> None:
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
+    elif what in ("clip_delete", "clip_premiere"):
+        import clipthat
+        clipthat.card_action(what, arg, emit)
     elif what == "media_poll":
         try:
             c = now_playing()["card"]

@@ -63,6 +63,9 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Clips your gameplay:** say "clip that" and the last minute is saved from OBS's replay buffer (or gpu-screen-recorder /
+  ffmpeg), titled from what you just said, filed in a folder per game with a chapters file, and shown as a card with
+  Open, Premiere and Delete (Delete asks twice). "Send the last clip to my Premiere project" imports it.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 

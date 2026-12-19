@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import clipthat  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -3948,6 +3949,7 @@ class Daemon:
         self.spare_lock = threading.Lock()
         self.model = self.cfg["model"]
         self.intent = Intent(self.cfg)
+        clipthat.set_titler(self._clip_title)
         self.last_task_end = 0.0
         self.history: list[dict] = []  # recent requests and what came of them, so follow-ups make sense
         self.armed_until = 0.0    # after a bare "Nimbus", the next thing said is for Nimbus until then
@@ -4000,6 +4002,13 @@ class Daemon:
             if old:
                 old.close()
         threading.Thread(target=go, daemon=True).start()
+
+    def _clip_title(self, prompt: str) -> str:
+        """A short clip title from the user's own model (the quick-answer brain); empty when it fails."""
+        brain = self.take_answerer(self.model)
+        r = brain.ask([{"type": "text", "text": json.dumps({"question": prompt + " Reply with only the title in the answer field."},
+                                                              ensure_ascii=False)}])
+        return str(r.get("answer") or "")
 
     def take_answerer(self, model: str):
         """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
@@ -4143,6 +4152,7 @@ class Daemon:
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
         text = str(o.get("text", "")).strip()
+        clipthat.note_speech(text)  # the last minute of speech titles the next clip
         t = self.task
         running = bool(t and getattr(t, "_running", False))
         if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):
