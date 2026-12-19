@@ -6,3 +6,6 @@ singleton Sfx 1.0 Sfx.qml
 Icon 1.0 Icon.qml
 FocusRing 1.0 FocusRing.qml
 Announcer 1.0 Announcer.qml
+OnboardingWizard 1.0 OnboardingWizard.qml
+SetupPage 1.0 SetupPage.qml
+DiscoverPage 1.0 DiscoverPage.qml

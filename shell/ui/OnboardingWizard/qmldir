@@ -1,0 +1,24 @@
+module NimbusOnboarding
+singleton Look 1.0 Look.qml
+Glyph 1.0 Glyph.qml
+Txt 1.0 Txt.qml
+Btn 1.0 Btn.qml
+StepFrame 1.0 StepFrame.qml
+ProgressDots 1.0 ProgressDots.qml
+StepNode 1.0 StepNode.qml
+InfoRow 1.0 InfoRow.qml
+Router 1.0 Router.qml
+StepWelcome 1.0 StepWelcome.qml
+StepBrain 1.0 StepBrain.qml
+StepMic 1.0 StepMic.qml
+StepHotkey 1.0 StepHotkey.qml
+StepVoiceReply 1.0 StepVoiceReply.qml
+StepConnect 1.0 StepConnect.qml
+StepTry 1.0 StepTry.qml
+MicMeter 1.0 MicMeter.qml
+PermissionPrimer 1.0 PermissionPrimer.qml
+TipCard 1.0 TipCard.qml
+RepairCard 1.0 RepairCard.qml
+ErrorPanel 1.0 ErrorPanel.qml
+EmptyHint 1.0 EmptyHint.qml
+singleton Copy 1.0 Copy.qml

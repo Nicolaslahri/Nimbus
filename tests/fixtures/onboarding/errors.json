@@ -1,0 +1,504 @@
+{
+ "_about": "Fixture for tests/test_onboarding_errors.py. codes = the contract list (plan 4.10); cases = classify() expectations; secrets = text that must come out clean; keep = text that must survive sanitising; empty_states = ids Copy.qml must define.",
+ "codes": [
+  "no_claude",
+  "signin_failed",
+  "signin_timeout",
+  "key_invalid",
+  "key_forbidden",
+  "no_network",
+  "rate_limited",
+  "server_unreachable",
+  "model_missing",
+  "mic_denied",
+  "mic_none",
+  "mic_busy",
+  "voice_engine_failed",
+  "model_download_failed",
+  "no_gpu_cpu_fallback",
+  "hotkey_conflict",
+  "hotkey_register_failed",
+  "uinput_missing",
+  "ydotool_missing",
+  "screen_denied",
+  "bridge_port_busy",
+  "pair_expired",
+  "ext_not_connected",
+  "premiere_missing",
+  "premiere_install_failed",
+  "tts_unavailable",
+  "daemon_down",
+  "unknown"
+ ],
+ "cases": [
+  {
+   "input": "bash: claude: command not found",
+   "ctx": {},
+   "code": "no_claude"
+  },
+  {
+   "input": "Claude Code is not installed",
+   "ctx": {},
+   "code": "no_claude"
+  },
+  {
+   "input": "[Errno 2] No such file or directory: 'claude'",
+   "ctx": {
+    "source": "claude"
+   },
+   "code": "no_claude"
+  },
+  {
+   "input": "Not logged in. Please run /login",
+   "ctx": {},
+   "code": "signin_failed"
+  },
+  {
+   "input": "OAuth error: invalid_grant",
+   "ctx": {},
+   "code": "signin_failed"
+  },
+  {
+   "input": "Sign-in timed out waiting for the browser",
+   "ctx": {},
+   "code": "signin_timeout"
+  },
+  {
+   "input": "timed out",
+   "ctx": {
+    "source": "signin"
+   },
+   "code": "signin_timeout"
+  },
+  {
+   "input": "HTTP 401 invalid x-api-key",
+   "ctx": {},
+   "code": "key_invalid"
+  },
+  {
+   "input": "Incorrect API key provided",
+   "ctx": {},
+   "code": "key_invalid"
+  },
+  {
+   "input": "authentication_error: invalid api key",
+   "ctx": {
+    "source": "key"
+   },
+   "code": "key_invalid"
+  },
+  {
+   "input": "HTTP 403 forbidden: your organization does not have access to this model",
+   "ctx": {},
+   "code": "key_forbidden"
+  },
+  {
+   "input": "permission_error",
+   "ctx": {},
+   "code": "key_forbidden"
+  },
+  {
+   "input": "<urlopen error [Errno -2] Name or service not known>",
+   "ctx": {},
+   "code": "no_network"
+  },
+  {
+   "input": "getaddrinfo failed",
+   "ctx": {},
+   "code": "no_network"
+  },
+  {
+   "input": "Network is unreachable",
+   "ctx": {},
+   "code": "no_network"
+  },
+  {
+   "input": "HTTP 429 rate_limit_error",
+   "ctx": {},
+   "code": "rate_limited"
+  },
+  {
+   "input": "Too many requests",
+   "ctx": {},
+   "code": "rate_limited"
+  },
+  {
+   "input": "ConnectionRefusedError: [Errno 111] Connection refused",
+   "ctx": {
+    "url": "http://127.0.0.1:11434"
+   },
+   "code": "server_unreachable"
+  },
+  {
+   "input": "HTTP 503 service unavailable",
+   "ctx": {},
+   "code": "server_unreachable"
+  },
+  {
+   "input": "Connection timed out",
+   "ctx": {
+    "url": "http://192.168.0.62:8090/v1"
+   },
+   "code": "server_unreachable"
+  },
+  {
+   "input": "model 'qwen3:8b' not found, try pulling it first",
+   "ctx": {},
+   "code": "model_missing"
+  },
+  {
+   "input": "HTTP 404 model_not_found",
+   "ctx": {
+    "source": "local"
+   },
+   "code": "model_missing"
+  },
+  {
+   "input": "Microphone access denied by the system",
+   "ctx": {},
+   "code": "mic_denied"
+  },
+  {
+   "input": "PermissionError: [Errno 13] Permission denied",
+   "ctx": {
+    "source": "mic"
+   },
+   "code": "mic_denied"
+  },
+  {
+   "input": "NotAllowedError: Permission denied",
+   "ctx": {},
+   "code": "mic_denied"
+  },
+  {
+   "input": "No microphone found",
+   "ctx": {},
+   "code": "mic_none"
+  },
+  {
+   "input": "Error querying device -1",
+   "ctx": {},
+   "code": "mic_none"
+  },
+  {
+   "input": "OSError: no default input device",
+   "ctx": {},
+   "code": "mic_none"
+  },
+  {
+   "input": "[Errno 16] Device or resource busy",
+   "ctx": {
+    "source": "mic"
+   },
+   "code": "mic_busy"
+  },
+  {
+   "input": "PaErrorCode -9985: device unavailable",
+   "ctx": {},
+   "code": "mic_busy"
+  },
+  {
+   "input": "voice engine crashed: ctranslate2 error",
+   "ctx": {},
+   "code": "voice_engine_failed"
+  },
+  {
+   "input": "CUDA error: cublas failed to load",
+   "ctx": {},
+   "code": "voice_engine_failed"
+  },
+  {
+   "input": "Download of the speech model failed: connection reset",
+   "ctx": {},
+   "code": "model_download_failed"
+  },
+  {
+   "input": "huggingface_hub: incomplete download",
+   "ctx": {},
+   "code": "model_download_failed"
+  },
+  {
+   "input": "OSError: [Errno 28] No space left on device",
+   "ctx": {
+    "source": "download"
+   },
+   "code": "model_download_failed"
+  },
+  {
+   "input": "CUDA is not available, falling back to CPU",
+   "ctx": {},
+   "code": "no_gpu_cpu_fallback"
+  },
+  {
+   "input": "No CUDA device found; using CPU",
+   "ctx": {},
+   "code": "no_gpu_cpu_fallback"
+  },
+  {
+   "input": "RegisterHotKey failed: error 1409 hotkey is already registered",
+   "ctx": {},
+   "code": "hotkey_conflict"
+  },
+  {
+   "input": "Shortcut already in use by another app",
+   "ctx": {
+    "source": "hotkey"
+   },
+   "code": "hotkey_conflict"
+  },
+  {
+   "input": "RegisterHotKey failed",
+   "ctx": {},
+   "code": "hotkey_register_failed"
+  },
+  {
+   "input": "hyprctl: failed to bind SUPER+space",
+   "ctx": {},
+   "code": "hotkey_register_failed"
+  },
+  {
+   "input": "PermissionError: /dev/uinput",
+   "ctx": {},
+   "code": "uinput_missing"
+  },
+  {
+   "input": "cannot open /dev/uinput: permission denied",
+   "ctx": {},
+   "code": "uinput_missing"
+  },
+  {
+   "input": "ydotool: command not found",
+   "ctx": {},
+   "code": "ydotool_missing"
+  },
+  {
+   "input": "FileNotFoundError: ydotool",
+   "ctx": {},
+   "code": "ydotool_missing"
+  },
+  {
+   "input": "xdg-desktop-portal: screencast request was denied",
+   "ctx": {},
+   "code": "screen_denied"
+  },
+  {
+   "input": "Screen capture permission denied",
+   "ctx": {},
+   "code": "screen_denied"
+  },
+  {
+   "input": "OSError: [Errno 98] Address already in use",
+   "ctx": {},
+   "code": "bridge_port_busy"
+  },
+  {
+   "input": "only one usage of each socket address is normally permitted",
+   "ctx": {},
+   "code": "bridge_port_busy"
+  },
+  {
+   "input": "Pairing code expired",
+   "ctx": {},
+   "code": "pair_expired"
+  },
+  {
+   "input": "invalid pairing code",
+   "ctx": {
+    "source": "pair"
+   },
+   "code": "pair_expired"
+  },
+  {
+   "input": "Browser extension not connected",
+   "ctx": {},
+   "code": "ext_not_connected"
+  },
+  {
+   "input": "No browser connected to the bridge",
+   "ctx": {},
+   "code": "ext_not_connected"
+  },
+  {
+   "input": "Premiere Pro not found",
+   "ctx": {},
+   "code": "premiere_missing"
+  },
+  {
+   "input": "Adobe Premiere is not installed",
+   "ctx": {},
+   "code": "premiere_missing"
+  },
+  {
+   "input": "Failed to install the Premiere panel: access denied",
+   "ctx": {},
+   "code": "premiere_install_failed"
+  },
+  {
+   "input": "PlayerDebugMode could not be set",
+   "ctx": {},
+   "code": "premiere_install_failed"
+  },
+  {
+   "input": "TTS engine not available",
+   "ctx": {},
+   "code": "tts_unavailable"
+  },
+  {
+   "input": "piper: no voices installed",
+   "ctx": {},
+   "code": "tts_unavailable"
+  },
+  {
+   "input": "The Nimbus daemon is not running",
+   "ctx": {},
+   "code": "daemon_down"
+  },
+  {
+   "input": "nimbusd exited unexpectedly",
+   "ctx": {},
+   "code": "daemon_down"
+  },
+  {
+   "input": "BrokenPipeError: [Errno 32] Broken pipe",
+   "ctx": {
+    "source": "daemon"
+   },
+   "code": "daemon_down"
+  },
+  {
+   "input": "something nobody has seen before",
+   "ctx": {},
+   "code": "unknown"
+  },
+  {
+   "input": "",
+   "ctx": {},
+   "code": "unknown"
+  },
+  {
+   "input": "Ok",
+   "ctx": {},
+   "code": "unknown"
+  },
+  {
+   "input": "anything at all",
+   "ctx": {
+    "code": "tts_unavailable"
+   },
+   "code": "tts_unavailable"
+  },
+  {
+   "input": "anything at all",
+   "ctx": {
+    "code": "not_a_real_code"
+   },
+   "code": "unknown"
+  }
+ ],
+ "secrets": [
+  {
+   "input": "401 invalid x-api-key: sk-ant-api03-AbCdEf0123456789xyzXYZ",
+   "forbidden": [
+    "sk-ant-api03",
+    "AbCdEf0123456789xyzXYZ"
+   ]
+  },
+  {
+   "input": "Authorization: Bearer abcdef1234567890ghijkl",
+   "forbidden": [
+    "abcdef1234567890ghijkl"
+   ]
+  },
+  {
+   "input": "request failed for https://api.example.com/v1/models?key=SuperSecretKey99&alt=json",
+   "forbidden": [
+    "SuperSecretKey99"
+   ]
+  },
+  {
+   "input": "{\"api_key\": \"my-very-secret-key-12345\", \"model\": \"x\"}",
+   "forbidden": [
+    "my-very-secret-key-12345"
+   ]
+  },
+  {
+   "input": "api_key=plainvalue123456 token=tok_abcdef123456",
+   "forbidden": [
+    "plainvalue123456",
+    "tok_abcdef123456"
+   ]
+  },
+  {
+   "input": "pairing failed for code 7KQ2-M4XP-93DA",
+   "forbidden": [
+    "7KQ2-M4XP-93DA"
+   ]
+  },
+  {
+   "input": "https://user:hunter2pass@proxy.local:3128 refused",
+   "forbidden": [
+    "hunter2pass"
+   ]
+  },
+  {
+   "input": "x-api-key: AIzaSyA-0123456789abcdefghijklmnopqrstuv",
+   "forbidden": [
+    "AIzaSyA-0123456789abcdefghijklmnopqrstuv"
+   ]
+  },
+  {
+   "input": "bad token ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+   "forbidden": [
+    "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+   ]
+  },
+  {
+   "input": "opaque 9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a",
+   "forbidden": [
+    "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a"
+   ]
+  },
+  {
+   "input": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r",
+   "forbidden": [
+    "eyJhbGciOiJIUzI1NiJ9",
+    "dBjftJeZ4CVPmB92K27uhbUJU1p1r"
+   ]
+  },
+  {
+   "input": "the key typed was hunter2-custom here",
+   "secrets": [
+    "hunter2-custom"
+   ],
+   "forbidden": [
+    "hunter2-custom"
+   ]
+  }
+ ],
+ "keep": [
+  "Permission denied: /dev/uinput",
+  "[Errno 98] Address already in use",
+  "Connection refused at 127.0.0.1:11434",
+  "model 'qwen3:8b' not found"
+ ],
+ "empty_states": [
+  "no_servers",
+  "no_mic",
+  "no_browser",
+  "no_voices",
+  "no_history",
+  "tips_off"
+ ],
+ "setup_steps": [
+  "welcome",
+  "brain",
+  "mic",
+  "hotkey",
+  "voicereply",
+  "connect",
+  "browser",
+  "premiere",
+  "try"
+ ],
+ "garbage_note": "Garbage inputs are built in the test (objects, huge strings, NaN); not stored here."
+}

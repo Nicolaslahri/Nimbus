@@ -91,8 +91,15 @@ How:
 
 ### Set up in a minute
 
-Nimbus walks you through it the first time: it finds your AI, gets voice ready, and installs its own browser
-extension while you watch.
+The first time you open Nimbus it walks you through setup in about two minutes. Only one thing is required, a brain
+for Nimbus to think with (sign in to Claude, paste an API key, or point it at a local model). Everything else, the
+microphone, your shortcut, spoken replies, the browser extension and Premiere Pro, is detected, can be skipped, and
+only appears when it still needs you. It ends with a few real commands to try.
+
+Skipped something, or something broke after an update? Open **Settings > Setup**. Each step shows whether it is ready,
+what is wrong in one plain sentence, and a single button to fix it. **Run full setup again** replays the whole flow,
+and **Copy diagnostics** gives you a report with no keys or pairing codes in it. How it works and how errors map to
+messages: [docs/ONBOARDING.md](docs/ONBOARDING.md).
 
 <div align="center">
 <img src="docs/img/ui/card-setup.png" alt="The first-run setup card" width="560">

@@ -53,11 +53,13 @@ FocusScope {
 
     readonly property var defaultSections: [
         {id: "general", label: qsTr("General"), icon: "tune"},
+        {id: "setup", label: qsTr("Setup"), icon: "checklist", source: "SetupPage.qml"},
         {id: "models", label: qsTr("Models and keys"), icon: "key"},
         {id: "voice", label: qsTr("Voice"), icon: "volume_up"},
         {id: "audio", label: qsTr("Audio"), icon: "mic"},
         {id: "hotkeys", label: qsTr("Hotkeys"), icon: "keyboard"},
         {id: "integrations", label: qsTr("Integrations"), icon: "extension"},
+        {id: "discover", label: qsTr("Discover"), icon: "explore", source: "DiscoverPage.qml"},
         {id: "learned", label: qsTr("Learned"), icon: "psychology"},
         {id: "widgets", label: qsTr("Widgets"), icon: "widgets"},
         {id: "profiles", label: qsTr("Profiles"), icon: "person"},

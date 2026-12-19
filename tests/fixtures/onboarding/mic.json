@@ -1,0 +1,537 @@
+{
+ "part": "mic",
+ "doc": "Part 4. steps.mic.<state> feeds tools/render_onboarding.py (todo=ask, checking=nothing heard from the daemon yet, ok=heard and ready on CPU, error=permission denied, skipped=no microphone). ui.* are the extra states the renderer cannot reach (rendered by hand and used in tests); daemon.* are the mocks for tests/test_onboarding_mic.py.",
+ "steps": {
+  "mic": {
+   "todo": {
+    "live": {
+     "mic_devices": {
+      "devices": [
+       {
+        "id": "1",
+        "name": "Microphone (Realtek Audio)",
+        "default": true
+       },
+       {
+        "id": "4",
+        "name": "Headset (WH-1000XM4 Hands-Free)",
+        "default": false
+       }
+      ],
+      "selected": "1",
+      "permission": "unknown",
+      "os": "windows"
+     },
+     "perm": {
+      "id": "mic",
+      "status": "unknown",
+      "how": "Windows privacy setting",
+      "os": "windows"
+     },
+     "mic_level": {
+      "level": 0.0,
+      "peak": 0.0
+     }
+    }
+   },
+   "checking": {
+    "live": {}
+   },
+   "ok": {
+    "live": {
+     "mic_devices": {
+      "devices": [
+       {
+        "id": "1",
+        "name": "Microphone (Realtek Audio)",
+        "default": true
+       },
+       {
+        "id": "4",
+        "name": "Headset (WH-1000XM4 Hands-Free)",
+        "default": false
+       }
+      ],
+      "selected": "1",
+      "permission": "granted",
+      "os": "windows"
+     },
+     "perm": {
+      "id": "mic",
+      "status": "granted",
+      "how": "Windows privacy setting",
+      "os": "windows"
+     },
+     "mic_level": {
+      "level": 0.46,
+      "peak": 0.5980000000000001
+     },
+     "voice_status": {
+      "phase": "ready",
+      "pct": null,
+      "device": "cpu",
+      "detail": "small"
+     }
+    }
+   },
+   "error": {
+    "live": {
+     "mic_devices": {
+      "devices": [
+       {
+        "id": "1",
+        "name": "Microphone (Realtek Audio)",
+        "default": true
+       },
+       {
+        "id": "4",
+        "name": "Headset (WH-1000XM4 Hands-Free)",
+        "default": false
+       }
+      ],
+      "selected": "1",
+      "permission": "denied",
+      "os": "windows",
+      "code": "mic_denied"
+     },
+     "perm": {
+      "id": "mic",
+      "status": "denied",
+      "how": "Windows privacy setting",
+      "os": "windows"
+     },
+     "mic_level": {
+      "level": 0.0,
+      "peak": 0.0
+     }
+    }
+   },
+   "skipped": {
+    "live": {
+     "mic_devices": {
+      "devices": [],
+      "selected": "",
+      "permission": "unknown",
+      "os": "linux",
+      "code": "mic_none"
+     },
+     "perm": {
+      "id": "mic",
+      "status": "unknown",
+      "how": "PipeWire input source",
+      "os": "linux"
+     },
+     "mic_level": {
+      "level": 0.0,
+      "peak": 0.0
+     }
+    }
+   }
+  }
+ },
+ "ui": {
+  "ask_windows": {
+   "osName": "windows",
+   "live": {
+    "mic_devices": {
+     "devices": [
+      {
+       "id": "1",
+       "name": "Microphone (Realtek Audio)",
+       "default": true
+      },
+      {
+       "id": "4",
+       "name": "Headset (WH-1000XM4 Hands-Free)",
+       "default": false
+      }
+     ],
+     "selected": "1",
+     "permission": "unknown",
+     "os": "windows"
+    },
+    "perm": {
+     "id": "mic",
+     "status": "unknown",
+     "how": "Windows privacy setting",
+     "os": "windows"
+    },
+    "mic_level": {
+     "level": 0.0,
+     "peak": 0.0
+    }
+   }
+  },
+  "granted_silent_linux": {
+   "osName": "linux",
+   "live": {
+    "mic_devices": {
+     "devices": [
+      {
+       "id": "alsa_input.usb-Blue_Yeti-00.analog-stereo",
+       "name": "Blue Yeti Stereo",
+       "default": true
+      },
+      {
+       "id": "alsa_input.pci-0000_00_1f.3.analog-stereo",
+       "name": "Built-in Audio Analog Stereo",
+       "default": false
+      }
+     ],
+     "selected": "alsa_input.usb-Blue_Yeti-00.analog-stereo",
+     "permission": "granted",
+     "os": "linux"
+    },
+    "perm": {
+     "id": "mic",
+     "status": "granted",
+     "how": "PipeWire input source",
+     "os": "linux"
+    },
+    "mic_level": {
+     "level": 0.0,
+     "peak": 0.0
+    },
+    "voice_status": {
+     "phase": "ready",
+     "pct": null,
+     "device": "cuda",
+     "detail": "large-v3-turbo"
+    }
+   }
+  },
+  "granted_loading": {
+   "osName": "linux",
+   "live": {
+    "mic_devices": {
+     "devices": [
+      {
+       "id": "alsa_input.usb-Blue_Yeti-00.analog-stereo",
+       "name": "Blue Yeti Stereo",
+       "default": true
+      },
+      {
+       "id": "alsa_input.pci-0000_00_1f.3.analog-stereo",
+       "name": "Built-in Audio Analog Stereo",
+       "default": false
+      }
+     ],
+     "selected": "alsa_input.usb-Blue_Yeti-00.analog-stereo",
+     "permission": "granted",
+     "os": "linux"
+    },
+    "perm": {
+     "id": "mic",
+     "status": "granted",
+     "how": "PipeWire input source",
+     "os": "linux"
+    },
+    "mic_level": {
+     "level": 0.05,
+     "peak": 0.065
+    },
+    "voice_status": {
+     "phase": "loading",
+     "pct": null,
+     "device": null,
+     "detail": "Checking the speech engine"
+    }
+   }
+  },
+  "granted_downloading": {
+   "osName": "windows",
+   "live": {
+    "mic_devices": {
+     "devices": [
+      {
+       "id": "1",
+       "name": "Microphone (Realtek Audio)",
+       "default": true
+      },
+      {
+       "id": "4",
+       "name": "Headset (WH-1000XM4 Hands-Free)",
+       "default": false
+      }
+     ],
+     "selected": "1",
+     "permission": "granted",
+     "os": "windows"
+    },
+    "perm": {
+     "id": "mic",
+     "status": "granted",
+     "how": "Windows privacy setting",
+     "os": "windows"
+    },
+    "mic_level": {
+     "level": 0.31,
+     "peak": 0.403
+    },
+    "voice_status": {
+     "phase": "downloading",
+     "pct": 42,
+     "device": null,
+     "detail": "1.6 GB"
+    }
+   }
+  },
+  "heard_cpu": {
+   "osName": "windows",
+   "heard": true,
+   "live": {
+    "mic_devices": {
+     "devices": [
+      {
+       "id": "1",
+       "name": "Microphone (Realtek Audio)",
+       "default": true
+      },
+      {
+       "id": "4",
+       "name": "Headset (WH-1000XM4 Hands-Free)",
+       "default": false
+      }
+     ],
+     "selected": "1",
+     "permission": "granted",
+     "os": "windows"
+    },
+    "perm": {
+     "id": "mic",
+     "status": "granted",
+     "how": "Windows privacy setting",
+     "os": "windows"
+    },
+    "mic_level": {
+     "level": 0.46,
+     "peak": 0.5980000000000001
+    },
+    "voice_status": {
+     "phase": "ready",
+     "pct": null,
+     "device": "cpu",
+     "detail": "small"
+    }
+   }
+  },
+  "denied": {
+   "osName": "windows",
+   "live": {
+    "mic_devices": {
+     "devices": [
+      {
+       "id": "1",
+       "name": "Microphone (Realtek Audio)",
+       "default": true
+      },
+      {
+       "id": "4",
+       "name": "Headset (WH-1000XM4 Hands-Free)",
+       "default": false
+      }
+     ],
+     "selected": "1",
+     "permission": "denied",
+     "os": "windows",
+     "code": "mic_denied"
+    },
+    "perm": {
+     "id": "mic",
+     "status": "denied",
+     "how": "Windows privacy setting",
+     "os": "windows"
+    },
+    "mic_level": {
+     "level": 0.0,
+     "peak": 0.0
+    }
+   }
+  },
+  "no_device": {
+   "osName": "linux",
+   "live": {
+    "mic_devices": {
+     "devices": [],
+     "selected": "",
+     "permission": "unknown",
+     "os": "linux",
+     "code": "mic_none"
+    },
+    "perm": {
+     "id": "mic",
+     "status": "unknown",
+     "how": "PipeWire input source",
+     "os": "linux"
+    },
+    "mic_level": {
+     "level": 0.0,
+     "peak": 0.0
+    }
+   }
+  },
+  "engine_error": {
+   "osName": "linux",
+   "live": {
+    "mic_devices": {
+     "devices": [
+      {
+       "id": "alsa_input.usb-Blue_Yeti-00.analog-stereo",
+       "name": "Blue Yeti Stereo",
+       "default": true
+      },
+      {
+       "id": "alsa_input.pci-0000_00_1f.3.analog-stereo",
+       "name": "Built-in Audio Analog Stereo",
+       "default": false
+      }
+     ],
+     "selected": "alsa_input.usb-Blue_Yeti-00.analog-stereo",
+     "permission": "granted",
+     "os": "linux"
+    },
+    "perm": {
+     "id": "mic",
+     "status": "granted",
+     "how": "PipeWire input source",
+     "os": "linux"
+    },
+    "mic_level": {
+     "level": 0.2,
+     "peak": 0.26
+    },
+    "voice_status": {
+     "phase": "error",
+     "pct": null,
+     "device": null,
+     "detail": "The speech model could not be loaded.",
+     "code": "voice_engine_failed"
+    }
+   }
+  },
+  "stream_busy": {
+   "osName": "windows",
+   "live": {
+    "mic_devices": {
+     "devices": [
+      {
+       "id": "1",
+       "name": "Microphone (Realtek Audio)",
+       "default": true
+      },
+      {
+       "id": "4",
+       "name": "Headset (WH-1000XM4 Hands-Free)",
+       "default": false
+      }
+     ],
+     "selected": "1",
+     "permission": "granted",
+     "os": "windows"
+    },
+    "perm": {
+     "id": "mic",
+     "status": "granted",
+     "how": "Windows privacy setting",
+     "os": "windows"
+    },
+    "mic_level": {
+     "level": 0.0,
+     "peak": 0.0
+    },
+    "voice_status": {
+     "phase": "ready",
+     "pct": null,
+     "device": "cpu",
+     "detail": "small"
+    },
+    "mic_error": {
+     "code": "mic_busy",
+     "detail": "The microphone is in use by another app."
+    }
+   }
+  }
+ },
+ "daemon": {
+  "pactl_json": "[{\"index\": 1, \"name\": \"alsa_output.pci-0000_00_1f.3.analog-stereo.monitor\", \"description\": \"Monitor of Built-in Audio\", \"monitor_of_sink\": 2}, {\"index\": 2, \"name\": \"alsa_input.usb-Blue_Yeti-00.analog-stereo\", \"description\": \"Blue Yeti Stereo\", \"monitor_of_sink\": null}, {\"index\": 3, \"name\": \"alsa_input.pci-0000_00_1f.3.analog-stereo\", \"description\": \"Built-in Audio Analog Stereo\", \"monitor_of_sink\": null}]",
+  "pactl_short": "1\talsa_output.x.monitor\tmodule\ts16le\tRUNNING\n2\talsa_input.usb-Blue\tmodule\ts16le\tIDLE\n",
+  "default_source": "alsa_input.usb-Blue_Yeti-00.analog-stereo",
+  "sounddevice": {
+   "devices": [
+    {
+     "name": "Microsoft Sound Mapper - Input",
+     "max_input_channels": 2,
+     "hostapi": 0
+    },
+    {
+     "name": "Microphone (Realtek Audio)",
+     "max_input_channels": 2,
+     "hostapi": 0
+    },
+    {
+     "name": "Speakers (Realtek Audio)",
+     "max_input_channels": 0,
+     "hostapi": 0
+    },
+    {
+     "name": "Microphone (Realtek Audio)",
+     "max_input_channels": 2,
+     "hostapi": 1
+    },
+    {
+     "name": "Headset (WH-1000XM4 Hands-Free)",
+     "max_input_channels": 1,
+     "hostapi": 0
+    }
+   ],
+   "hostapis": [
+    {
+     "name": "MME"
+    },
+    {
+     "name": "Windows WASAPI"
+    }
+   ],
+   "default_hostapi": 0,
+   "default_input": 1
+  },
+  "voice_status_sequence": [
+   {
+    "phase": "loading",
+    "pct": null,
+    "device": null,
+    "detail": "Checking the speech engine"
+   },
+   {
+    "phase": "downloading",
+    "pct": 0,
+    "device": null,
+    "detail": null
+   },
+   {
+    "phase": "downloading",
+    "pct": 42,
+    "device": null,
+    "detail": "1.6 GB"
+   },
+   {
+    "phase": "downloading",
+    "pct": 100,
+    "device": null,
+    "detail": "1.6 GB"
+   },
+   {
+    "phase": "loading",
+    "pct": null,
+    "device": "cpu",
+    "detail": "small"
+   },
+   {
+    "phase": "ready",
+    "pct": null,
+    "device": "cpu",
+    "detail": "small"
+   }
+  ]
+ }
+}

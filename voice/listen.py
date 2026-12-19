@@ -4,6 +4,12 @@
 #   always-on mode ("auto on"): the mic stays open, speech is cut into utterances by loudness, and each one is
 #   transcribed and sent as {"heard":"...","secs":1.8}; {"speaking":true|false} marks an utterance in progress.
 #   Push-to-talk still works and pauses always-on while it runs.
+# Onboarding additions (all backward compatible):
+#   stdin JSON lines: {"cmd":"meter","on":true|false} {"cmd":"mic","id":"<device>"} {"cmd":"reload"}
+#   stdout: {"ev":"voice_status","phase":"loading|downloading|ready|error","pct","device","detail"[,"code","fallback"]}
+#           {"ev":"level","level":0..1,"peak":0..1} about 15 a second, only while the meter is on
+#           {"ev":"mic_error","code":"mic_busy|mic_none","detail":"..."}
+#   The last voice_status is also written to nimbus-voice-status.json beside the log, for the daemon's setup checks.
 # Audio: parec from the default PipeWire source on Linux, the sounddevice package on Windows; 16 kHz mono s16le.
 import ctypes, glob, json, os, queue, subprocess, sys, threading, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get slower when BLAS spreads over all cores
@@ -60,39 +66,191 @@ def say(**kw):
         sys.stdout.flush()
 
 
+ENGINE_CACHE_FILES = ("config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*")
+STATUS_FILE = os.path.join(os.path.dirname(VLOG), "nimbus-voice-status.json")
+status_state = {"phase": "loading", "pct": None, "device": None, "detail": None}
+
+
+class DownloadError(Exception):
+    """The speech model could not be fetched (offline, disk full, blocked)."""
+
+
+def human_size(n: float) -> str:
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{max(1, round(n / 1e6))} MB"
+
+
+def set_status(phase, pct=None, device=None, detail=None, **extra):
+    """One voice_status line (and the same JSON in the status file the daemon reads)."""
+    status_state.update(phase=phase, pct=pct, device=device, detail=detail)
+    say(ev="voice_status", phase=phase, pct=pct, device=device, detail=detail, **extra)
+    try:
+        with open(STATUS_FILE + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"phase": phase, "pct": pct, "device": device, "detail": detail, "pid": os.getpid(),
+                       "updated": time.time(), **extra}, f)
+        os.replace(STATUS_FILE + ".tmp", STATUS_FILE)
+    except OSError:
+        pass
+
+
+def _repo(name: str):
+    """The Hugging Face repo a faster-whisper model name stands for (None: not something we can fetch ourselves)."""
+    if os.path.isdir(name):
+        return None
+    if "/" in name:
+        return name
+    try:
+        from faster_whisper.utils import _MODELS
+        return _MODELS.get(name)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _hub() -> str:
+    return os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+
+
 def _cached(name: str) -> bool:
     """Is this faster-whisper model already downloaded (Hugging Face cache)?"""
-    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+    if os.path.isdir(name):
+        return True
+    repo = _repo(name)
+    hub = _hub()
+    if repo:
+        return bool(glob.glob(os.path.join(hub, "models--" + repo.replace("/", "--"), "snapshots", "*", "model.bin")))
     try:
         return any(name in d for d in os.listdir(hub))
     except OSError:
         return False
 
 
+class _Progress:
+    """Bytes downloaded over bytes expected, across the model's files, as whole percents."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.total = 0
+        self.done = 0
+        self.last = -1
+
+    def add_total(self, n):
+        with self.lock:
+            self.total += int(n or 0)
+        self.report()
+
+    def add(self, n):
+        with self.lock:
+            self.done += int(n or 0)
+        self.report()
+
+    def report(self):
+        with self.lock:
+            if self.total <= 0:
+                return
+            pct = min(100, int(self.done * 100 / self.total))
+            if pct == self.last:
+                return
+            self.last, size = pct, human_size(self.total)
+        set_status("downloading", pct=pct, detail=size, size=self.total)
+
+
+def _download(name: str):
+    """Fetch the model ourselves so the progress can be reported; returns a local path (or the name to let
+    faster-whisper do it quietly when huggingface_hub is not importable)."""
+    repo = _repo(name)
+    if repo is None:
+        return name
+    try:
+        from huggingface_hub import snapshot_download
+        from huggingface_hub.utils import tqdm as hf_tqdm
+        try:
+            from huggingface_hub.utils import enable_progress_bars
+            enable_progress_bars()  # a disabled bar never calls update
+        except Exception:  # noqa: BLE001
+            pass
+    except Exception:  # noqa: BLE001
+        return name
+    prog = _Progress()
+    set_status("downloading", pct=None, detail=None)  # size and percent follow once the files are listed
+    say(status=f"Downloading the speech model ({name}, once)\u2026")
+
+    sink = open(os.devnull, "w")
+
+    class Bar(hf_tqdm):
+        def __init__(self, *a, **kw):
+            kw["file"] = sink
+            super().__init__(*a, **kw)
+            if getattr(self, "unit", "") == "B" and getattr(self, "total", None):
+                prog.add_total(self.total)
+
+        def update(self, n=1):
+            r = super().update(n)
+            if getattr(self, "unit", "") == "B":
+                prog.add(n)
+            return r
+
+    try:
+        return snapshot_download(repo, allow_patterns=list(ENGINE_CACHE_FILES), tqdm_class=Bar)
+    except Exception as e:  # noqa: BLE001
+        raise DownloadError(str(e)[:300]) from e
+    finally:
+        sink.close()
+
+
 def _load(name: str, device: str, compute: str):
-    if not _cached(name):  # the first start downloads it: say so, instead of looking deaf for minutes
-        say(status=f"Downloading the speech model ({name}, once)…")
-    return WhisperModel(name, device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0)
+    path = name if _cached(name) else _download(name)  # the first start downloads it: say so, not look deaf for minutes
+    set_status("loading", device=device, detail=name)
+    return WhisperModel(path, device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0)
 
 
-try:
-    from faster_whisper import WhisperModel
-    if WIN:
-        # Use the GPU when ctranslate2 sees one and its CUDA libraries load; otherwise a smaller model on the CPU.
+def probe_gpu() -> int:
+    """CUDA devices ctranslate2 can see (0 on any failure: never crash the voice process over this)."""
+    try:
         import ctranslate2
-        model = None
-        if ctranslate2.get_cuda_device_count() > 0:
-            try:
-                model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", "float16")
-            except Exception as e:  # noqa: BLE001  (no cuBLAS/cuDNN: fall back rather than stay deaf)
-                print(f"GPU speech model failed, using the CPU: {e}", file=sys.stderr)
-        if model is None:
-            model = _load(os.environ.get("NIMBUS_WHISPER", "small"), "cpu", "int8")
+        return int(ctranslate2.get_cuda_device_count())
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+model = None
+WhisperModel = None
+
+
+def load_engine() -> bool:
+    """Load the speech model: the GPU when ctranslate2 sees one and its libraries load, otherwise a smaller model
+    on the CPU (the same on Windows and Linux). Reports every phase as voice_status. Never raises."""
+    global model, WhisperModel
+    set_status("loading", detail="Checking the speech engine")
+    try:
+        from faster_whisper import WhisperModel as _W
+        WhisperModel = _W
+    except Exception as e:  # noqa: BLE001
+        set_status("error", detail=f"faster-whisper is not installed: {e}"[:300], code="voice_engine_failed")
+        say(error=f"speech model failed to load: {e}")
+        return False
+    forced = os.environ.get("NIMBUS_WHISPER")
+    tries, fallback = [], None
+    if probe_gpu() > 0:
+        tries.append((forced or "large-v3-turbo", "cuda", "float16"))
     else:
-        model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", "float16")
-except Exception as e:  # noqa: BLE001
-    say(error=f"speech model failed to load: {e}")
-    sys.exit(1)
+        fallback = "no_gpu"
+    tries.append((forced or "small", "cpu", "int8"))
+    err = None
+    for name, device, compute in tries:
+        try:
+            model = _load(name, device, compute)
+        except Exception as e:  # noqa: BLE001  (no cuBLAS/cuDNN, no VRAM, offline: try the next one rather than stay deaf)
+            err = e
+            print(f"speech model {name} on {device} failed: {e}", file=sys.stderr)
+            if device == "cuda":
+                fallback = "gpu_failed"
+            continue
+        set_status("ready", device=device, detail=name, **({"fallback": fallback} if device == "cpu" and fallback else {}))
+        return True
+    code = "model_download_failed" if isinstance(err, DownloadError) else "voice_engine_failed"
+    set_status("error", detail=str(err)[:300], code=code)
+    say(error=f"speech model failed to load: {err}")
+    return False
+
 
 RATE = 16000
 model_lock = threading.Lock()
@@ -137,7 +295,7 @@ class SDProc:
         self.buf = bytearray()
         self.closed = False
         self.stdout = self
-        dev = os.environ.get("NIMBUS_MIC") or None  # a device index or name from sounddevice.query_devices()
+        dev = MIC["id"] or None  # a device index or name from sounddevice.query_devices()
         self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", device=int(dev) if dev and dev.isdigit() else dev,
                                         blocksize=RATE * latency_ms // 1000, callback=self._cb)
         self.stream.start()
@@ -175,12 +333,26 @@ class SDProc:
         pass
 
 
+def _config_mic() -> str:
+    """The input device picked in setup (config.json key "mic"), used when NIMBUS_MIC is not set."""
+    base = (os.environ.get("APPDATA") or os.path.expanduser("~")) if WIN else os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+    try:
+        with open(os.path.join(base, "nimbus", "config.json"), encoding="utf-8") as f:
+            return str(json.load(f).get("mic") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+MIC = {"id": os.environ.get("NIMBUS_MIC") or _config_mic()}
+
+
 def open_mic(latency_ms):
     if WIN:
         return SDProc(latency_ms)
-    return subprocess.Popen(
-        ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", f"--latency-msec={latency_ms}"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    cmd = ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", f"--latency-msec={latency_ms}"]
+    if MIC["id"]:
+        cmd.append(f"--device={MIC['id']}")  # a PipeWire source name from `pactl list sources short`
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
 
 def samples():
@@ -350,10 +522,106 @@ def set_auto(on):
         say(auto=False)
 
 
-say(ready=True)
-for line in sys.stdin:
+# ---------------------------------------------------------------- level meter (setup screen)
+meter = {"on": False, "gen": 0, "proc": None}
+METER_HZ = 15
+
+
+def mic_problem(e) -> str:
+    """mic_none when there is no such device, mic_busy for anything else that stopped the stream opening."""
+    t = str(e).lower()
+    return "mic_none" if isinstance(e, (FileNotFoundError,)) or "no device" in t or "invalid device" in t or "not found" in t else "mic_busy"
+
+
+def meter_loop(gen):
+    try:
+        proc = open_mic(50)
+    except Exception as e:  # noqa: BLE001
+        if meter["gen"] == gen:
+            meter["on"] = False
+            say(ev="mic_error", code=mic_problem(e), detail=str(e)[:200])
+        return
+    meter["proc"] = proc
+    chunk = RATE // METER_HZ * 2  # one reading per ~67 ms
+    while meter["gen"] == gen:
+        data = proc.stdout.read(chunk)
+        if meter["gen"] != gen:
+            break
+        if not data:
+            meter["on"] = False
+            say(ev="mic_error", code="mic_none", detail="the microphone stream ended")
+            break
+        a = np.frombuffer(data, np.int16).astype(np.float32) / 32768
+        if a.size:
+            rms = float(np.sqrt(np.mean(a * a)))
+            peak = float(np.max(np.abs(a)))
+        else:
+            rms = peak = 0.0
+        say(ev="level", level=round(min(1.0, rms * 6), 3), peak=round(min(1.0, peak), 3))
+    proc.terminate()
+
+
+def set_meter(on):
+    on = bool(on)
+    if meter["on"] == on:
+        return
+    meter["on"] = on
+    meter["gen"] += 1
+    proc = meter["proc"]
+    meter["proc"] = None
+    if proc is not None:
+        try:
+            proc.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+    if on:
+        threading.Thread(target=meter_loop, args=(meter["gen"],), daemon=True).start()
+
+
+def set_mic(dev):
+    """Use another input from now on: the meter and always-on listening reopen on it (push-to-talk picks it up next press)."""
+    dev = "" if dev is None else str(dev)
+    if dev == MIC["id"]:
+        return
+    MIC["id"] = dev
+    if meter["on"]:
+        set_meter(False)
+        set_meter(True)
+    if auto["on"]:
+        set_auto(False)
+        set_auto(True)
+    say(ev="mic_selected", id=dev)
+
+
+def reload_engine():
+    def run():
+        if load_engine():
+            say(ready=True)
+    if model is None and status_state["phase"] in ("error", "ready"):
+        threading.Thread(target=run, daemon=True).start()
+
+
+def handle(line):
+    """One stdin line: the plain commands (start, stop, ...) or a JSON object {"cmd": ...}. Returns False to quit."""
     cmd = line.strip()
-    if cmd == "auto on":
+    if cmd.startswith("{"):
+        try:
+            o = json.loads(cmd)
+        except ValueError:
+            return True
+        c = o.get("cmd") if isinstance(o, dict) else None
+        if c == "meter":
+            set_meter(o.get("on"))
+        elif c == "mic":
+            set_mic(o.get("id"))
+        elif c == "reload":
+            reload_engine()
+        elif c == "quit":
+            return False
+        return True
+    if cmd in ("start", "auto on") and model is None:
+        say(error="speech model is not loaded yet")
+    elif cmd == "auto on":
         set_auto(True)
     elif cmd == "auto off":
         set_auto(False)
@@ -364,5 +632,19 @@ for line in sys.stdin:
     elif cmd == "cancel":
         stop(final=False)
     elif cmd == "quit":
-        break
-stop(final=False)
+        return False
+    return True
+
+
+def main():
+    if load_engine():
+        say(ready=True)
+    for line in sys.stdin:
+        if not handle(line):
+            break
+    set_meter(False)
+    stop(final=False)
+
+
+if __name__ == "__main__":
+    main()

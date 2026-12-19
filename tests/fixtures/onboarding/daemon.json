@@ -1,0 +1,871 @@
+{
+ "first_run_no_brain": {
+  "note": "Brand new machine, nothing detected: welcome, then brain.",
+  "checks": {
+   "mic": {
+    "status": "todo",
+    "detail": "not checked"
+   },
+   "voice_engine": {
+    "status": "todo",
+    "detail": "not checked"
+   },
+   "hotkeys": {
+    "status": "todo",
+    "detail": "not checked"
+   },
+   "input_control": {
+    "status": "todo",
+    "detail": "not checked"
+   },
+   "screen_capture": {
+    "status": "todo",
+    "detail": "not checked"
+   },
+   "talkback": {
+    "status": "todo",
+    "detail": "not checked"
+   },
+   "browser": {
+    "status": "todo",
+    "detail": "not checked"
+   },
+   "premiere": {
+    "status": "todo",
+    "detail": "not checked"
+   },
+   "brain": {
+    "status": "fail",
+    "detail": "No AI brain yet"
+   },
+   "claude_cli": {
+    "status": "todo",
+    "detail": ""
+   },
+   "local_servers": {
+    "status": "todo",
+    "detail": ""
+   },
+   "os": {
+    "status": "ok",
+    "detail": ""
+   },
+   "desktop": {
+    "status": "ok",
+    "detail": ""
+   },
+   "python": {
+    "status": "ok",
+    "detail": ""
+   },
+   "install_log": {
+    "status": "ok",
+    "detail": ""
+   }
+  },
+  "onboarding": {
+   "version": 1,
+   "phase": "first_run",
+   "current": "welcome",
+   "steps": [
+    {
+     "id": "welcome",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "brain",
+     "status": "fail",
+     "msg": "No AI brain yet",
+     "required": true,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "mic",
+     "status": "todo",
+     "msg": "not checked",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "hotkey",
+     "status": "todo",
+     "msg": "not checked",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "voicereply",
+     "status": "todo",
+     "msg": "not checked",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "connect",
+     "status": "todo",
+     "msg": "not checked",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "try",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": false,
+     "new": false
+    }
+   ],
+   "persona": {
+    "os": "linux",
+    "desktop": "hyprland",
+    "hasClaude": false,
+    "hasPremiere": false,
+    "localServers": [],
+    "kind": "newcomer"
+   },
+   "repair": [],
+   "firstWinAt": null,
+   "timeToWinMs": null,
+   "nudge": false,
+   "offerTryCard": false
+  }
+ },
+ "first_run_claude_ready": {
+  "note": "Claude Code signed in, everything else detected: welcome and try left.",
+  "checks": {
+   "brain": {
+    "status": "ok",
+    "detail": "Claude, signed in"
+   },
+   "claude_cli": {
+    "status": "ok",
+    "detail": ""
+   },
+   "local_servers": {
+    "status": "todo",
+    "detail": ""
+   },
+   "os": {
+    "status": "ok",
+    "detail": ""
+   },
+   "desktop": {
+    "status": "ok",
+    "detail": ""
+   },
+   "python": {
+    "status": "ok",
+    "detail": ""
+   },
+   "install_log": {
+    "status": "ok",
+    "detail": ""
+   },
+   "mic": {
+    "status": "ok",
+    "detail": ""
+   },
+   "voice_engine": {
+    "status": "ok",
+    "detail": ""
+   },
+   "hotkeys": {
+    "status": "ok",
+    "detail": ""
+   },
+   "input_control": {
+    "status": "ok",
+    "detail": ""
+   },
+   "screen_capture": {
+    "status": "ok",
+    "detail": ""
+   },
+   "talkback": {
+    "status": "ok",
+    "detail": ""
+   },
+   "browser": {
+    "status": "ok",
+    "detail": ""
+   },
+   "premiere": {
+    "status": "na",
+    "detail": ""
+   }
+  },
+  "onboarding": {
+   "version": 1,
+   "phase": "first_run",
+   "current": "welcome",
+   "steps": [
+    {
+     "id": "welcome",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "brain",
+     "status": "ok",
+     "msg": "",
+     "required": true,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "hotkey",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "voicereply",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "connect",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "try",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    }
+   ],
+   "persona": {
+    "os": "linux",
+    "desktop": "hyprland",
+    "hasClaude": true,
+    "hasPremiere": false,
+    "localServers": [],
+    "kind": "developer"
+   },
+   "repair": [],
+   "firstWinAt": null,
+   "timeToWinMs": null,
+   "nudge": false,
+   "offerTryCard": false
+  }
+ },
+ "resume_hotkey": {
+  "note": "Closed the wizard on the hotkey step.",
+  "checks": {
+   "brain": {
+    "status": "ok",
+    "detail": "Claude, signed in"
+   },
+   "claude_cli": {
+    "status": "ok",
+    "detail": ""
+   },
+   "local_servers": {
+    "status": "todo",
+    "detail": ""
+   },
+   "os": {
+    "status": "ok",
+    "detail": ""
+   },
+   "desktop": {
+    "status": "ok",
+    "detail": ""
+   },
+   "python": {
+    "status": "ok",
+    "detail": ""
+   },
+   "install_log": {
+    "status": "ok",
+    "detail": ""
+   },
+   "mic": {
+    "status": "todo",
+    "detail": "Microphone not tested"
+   },
+   "voice_engine": {
+    "status": "ok",
+    "detail": ""
+   },
+   "hotkeys": {
+    "status": "warn",
+    "detail": "Super+Space is taken by another app"
+   },
+   "input_control": {
+    "status": "ok",
+    "detail": ""
+   },
+   "screen_capture": {
+    "status": "ok",
+    "detail": ""
+   },
+   "talkback": {
+    "status": "ok",
+    "detail": ""
+   },
+   "browser": {
+    "status": "ok",
+    "detail": ""
+   },
+   "premiere": {
+    "status": "na",
+    "detail": ""
+   }
+  },
+  "onboarding": {
+   "version": 1,
+   "phase": "incomplete",
+   "current": "hotkey",
+   "steps": [
+    {
+     "id": "welcome",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "brain",
+     "status": "ok",
+     "msg": "",
+     "required": true,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "mic",
+     "status": "todo",
+     "msg": "Microphone not tested",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "hotkey",
+     "status": "warn",
+     "msg": "Super+Space is taken by another app",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "voicereply",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "connect",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "try",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    }
+   ],
+   "persona": {
+    "os": "linux",
+    "desktop": "hyprland",
+    "hasClaude": true,
+    "hasPremiere": false,
+    "localServers": [],
+    "kind": "developer"
+   },
+   "repair": [],
+   "firstWinAt": null,
+   "timeToWinMs": null,
+   "nudge": true,
+   "offerTryCard": false
+  }
+ },
+ "skipped_mic": {
+  "note": "Mic skipped; stays skipped.",
+  "checks": {
+   "brain": {
+    "status": "ok",
+    "detail": "Claude, signed in"
+   },
+   "claude_cli": {
+    "status": "ok",
+    "detail": ""
+   },
+   "local_servers": {
+    "status": "todo",
+    "detail": ""
+   },
+   "os": {
+    "status": "ok",
+    "detail": ""
+   },
+   "desktop": {
+    "status": "ok",
+    "detail": ""
+   },
+   "python": {
+    "status": "ok",
+    "detail": ""
+   },
+   "install_log": {
+    "status": "ok",
+    "detail": ""
+   },
+   "mic": {
+    "status": "todo",
+    "detail": ""
+   },
+   "voice_engine": {
+    "status": "ok",
+    "detail": ""
+   },
+   "hotkeys": {
+    "status": "ok",
+    "detail": ""
+   },
+   "input_control": {
+    "status": "ok",
+    "detail": ""
+   },
+   "screen_capture": {
+    "status": "ok",
+    "detail": ""
+   },
+   "talkback": {
+    "status": "ok",
+    "detail": ""
+   },
+   "browser": {
+    "status": "ok",
+    "detail": ""
+   },
+   "premiere": {
+    "status": "na",
+    "detail": ""
+   }
+  },
+  "onboarding": {
+   "version": 1,
+   "phase": "incomplete",
+   "current": "welcome",
+   "steps": [
+    {
+     "id": "welcome",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "brain",
+     "status": "ok",
+     "msg": "",
+     "required": true,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "mic",
+     "status": "skip",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "hotkey",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "voicereply",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "connect",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "try",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    }
+   ],
+   "persona": {
+    "os": "linux",
+    "desktop": "hyprland",
+    "hasClaude": true,
+    "hasPremiere": false,
+    "localServers": [],
+    "kind": "developer"
+   },
+   "repair": [],
+   "firstWinAt": null,
+   "timeToWinMs": null,
+   "nudge": true,
+   "offerTryCard": false
+  }
+ },
+ "repair_mic": {
+  "note": "Set up before; an update left the mic busy.",
+  "onboarding": {
+   "version": 1,
+   "phase": "done",
+   "current": null,
+   "steps": [
+    {
+     "id": "welcome",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "brain",
+     "status": "ok",
+     "msg": "",
+     "required": true,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "mic",
+     "status": "fail",
+     "msg": "Microphone is busy: another app is using it",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "hotkey",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "voicereply",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "connect",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "try",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    }
+   ],
+   "persona": {
+    "os": "linux",
+    "desktop": "hyprland",
+    "hasClaude": true,
+    "hasPremiere": false,
+    "localServers": [],
+    "kind": "developer"
+   },
+   "repair": [
+    {
+     "id": "mic",
+     "since": 2000,
+     "detail": "Microphone is busy: another app is using it"
+    }
+   ],
+   "firstWinAt": null,
+   "timeToWinMs": null,
+   "nudge": false,
+   "offerTryCard": false
+  }
+ },
+ "migrated_existing_user": {
+  "note": "Existing user: no wizard, one try card.",
+  "onboarding": {
+   "version": 1,
+   "phase": "done",
+   "current": null,
+   "steps": [
+    {
+     "id": "welcome",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "brain",
+     "status": "ok",
+     "msg": "",
+     "required": true,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "hotkey",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "voicereply",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "connect",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "try",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    }
+   ],
+   "persona": {
+    "os": "linux",
+    "desktop": "hyprland",
+    "hasClaude": true,
+    "hasPremiere": false,
+    "localServers": [],
+    "kind": "developer"
+   },
+   "repair": [],
+   "firstWinAt": null,
+   "timeToWinMs": null,
+   "nudge": false,
+   "offerTryCard": true
+  }
+ },
+ "premiere_creator": {
+  "note": "Premiere found: the connect step covers it.",
+  "checks": {
+   "brain": {
+    "status": "ok",
+    "detail": "Claude, signed in"
+   },
+   "claude_cli": {
+    "status": "ok",
+    "detail": ""
+   },
+   "local_servers": {
+    "status": "todo",
+    "detail": ""
+   },
+   "os": {
+    "status": "ok",
+    "detail": ""
+   },
+   "desktop": {
+    "status": "ok",
+    "detail": ""
+   },
+   "python": {
+    "status": "ok",
+    "detail": ""
+   },
+   "install_log": {
+    "status": "ok",
+    "detail": ""
+   },
+   "mic": {
+    "status": "ok",
+    "detail": ""
+   },
+   "voice_engine": {
+    "status": "ok",
+    "detail": ""
+   },
+   "hotkeys": {
+    "status": "ok",
+    "detail": ""
+   },
+   "input_control": {
+    "status": "ok",
+    "detail": ""
+   },
+   "screen_capture": {
+    "status": "ok",
+    "detail": ""
+   },
+   "talkback": {
+    "status": "ok",
+    "detail": ""
+   },
+   "browser": {
+    "status": "ok",
+    "detail": ""
+   },
+   "premiere": {
+    "status": "warn",
+    "detail": "Premiere panel not installed"
+   }
+  },
+  "onboarding": {
+   "version": 1,
+   "phase": "first_run",
+   "current": "welcome",
+   "steps": [
+    {
+     "id": "welcome",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "brain",
+     "status": "ok",
+     "msg": "",
+     "required": true,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "hotkey",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "voicereply",
+     "status": "ok",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "connect",
+     "status": "warn",
+     "msg": "Premiere panel not installed",
+     "required": false,
+     "applies": true,
+     "new": false
+    },
+    {
+     "id": "try",
+     "status": "todo",
+     "msg": "",
+     "required": false,
+     "applies": true,
+     "new": false
+    }
+   ],
+   "persona": {
+    "os": "linux",
+    "desktop": "hyprland",
+    "hasClaude": true,
+    "hasPremiere": true,
+    "localServers": [],
+    "kind": "creator"
+   },
+   "repair": [],
+   "firstWinAt": null,
+   "timeToWinMs": null,
+   "nudge": false,
+   "offerTryCard": false
+  }
+ }
+}

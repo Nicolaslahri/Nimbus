@@ -1,50 +1,74 @@
 import QtQuick
-import QtQuick.Layouts
-import ".."
-import "../c"
 
-// Live mic level for the setup step: device name, waveform, plain-language band. level 0..1.
+// Live microphone level for the setup step: flat single-colour cyan bars in the Waveform styling (taller in the
+// middle, 3 px wide, rounded), driven by `level` (0..1) and `peak` (0..1). Nothing here is decorative: a silent
+// room shows a flat row of faint bars, speech makes the middle rise.
+//
+// Reduced motion: no wobble and no smoothing animation, the bars are a static envelope that follows the level.
+// Runs its 30 fps timer only while it is visible and the meter is `active`.
 Rectangle {
     id: root
     property real level: 0
-    property string device: ""
-    property bool live: true               // false = daemon sends no levels
-    readonly property string band: level < 0.03 ? "silent" : level < 0.15 ? "quiet" : level <= 0.85 ? "good" : "loud"
-    readonly property string bandText: !live ? qsTr("No level yet") : band === "silent" ? qsTr("Say something to check the mic")
+    property real peak: 0
+    property bool active: true                 // false: the daemon sends no levels (meter off, no device)
+    property int bars: Math.max(16, Math.min(96, Math.floor((width - 32) / (barWidth + 5))))
+    property real barWidth: 3
+    property bool reduced: Look.reducedMotion
+    readonly property real shown: eased       // what the bars actually draw
+    readonly property string band: !active ? "off" : shown < 0.03 ? "silent" : shown < 0.12 ? "quiet" : shown <= 0.85 ? "good" : "loud"
+    readonly property string bandText: band === "off" ? qsTr("No level yet") : band === "silent" ? qsTr("Silent")
         : band === "quiet" ? qsTr("A bit quiet") : band === "good" ? qsTr("Sounds good") : qsTr("Too loud")
-    readonly property string tone: !live || band === "silent" ? "neutral" : band === "good" ? "success" : "warning"
-    implicitHeight: col.implicitHeight + Theme.sp.lg * 2
-    implicitWidth: 400
-    radius: Theme.r.sm
-    color: Theme.surfaceInput
+
+    property real eased: 0
+    property real phase: 0
+
+    implicitWidth: Look.cardWidth - 2 * Look.pad
+    implicitHeight: 64
+    radius: Look.rInput
+    color: Look.input
     border.width: 1
-    border.color: Theme.hc ? Theme.text : Theme.stroke
-    Accessible.role: Accessible.Grouping
+    border.color: Look.hairline
+    Accessible.role: Accessible.Indicator
     Accessible.name: qsTr("Microphone level")
     Accessible.description: bandText
-    ColumnLayout {
-        id: col
-        anchors { fill: parent; margins: Theme.sp.lg }
-        spacing: Theme.sp.sm
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Theme.sp.sm
-            Icon { name: "mic"; size: 20; color: Theme.textDim }
-            Label { Layout.fillWidth: true; text: root.device !== "" ? root.device : qsTr("No microphone found"); role: "caption"; dim: true; wrapMode: Text.NoWrap; elide: Text.ElideRight }
-        }
-        Waveform {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 40
-            bars: Math.max(12, Math.floor(width / 7))
-            mode: root.live && root.band !== "silent" ? "hearing" : "idle"
-            level: root.level
-            color: root.band === "good" ? Theme.success : root.band === "silent" ? Theme.textFaint : Theme.warning
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Theme.sp.sm
-            Badge { text: root.band === "good" ? qsTr("Good") : root.band === "loud" ? qsTr("Loud") : root.band === "quiet" ? qsTr("Quiet") : qsTr("Silent"); tone: root.tone }
-            Label { Layout.fillWidth: true; text: root.bandText; role: "caption" }
+
+    // Attack fast, release slower, so a word reads as a swell and not a flicker.
+    onLevelChanged: ease(level)
+    onPeakChanged: ease(level)
+    function ease(l) {
+        var target = active ? Math.max(l, peak * 0.5) : 0
+        target = Math.max(0, Math.min(1, target))
+        if (reduced) eased = target
+        else eased = target > eased ? eased + (target - eased) * 0.7 : eased + (target - eased) * 0.22
+    }
+    onActiveChanged: ease(level)
+    Timer {   // keeps the release going when no new level line arrives
+        interval: 33; repeat: true
+        running: root.visible && !root.reduced && root.active && (root.eased > 0.005 || root.level > 0.005)
+        onTriggered: { root.phase += 0.22; root.ease(root.level) }
+    }
+
+    function amp(i) {
+        var n = bars, c = (i - (n - 1) / 2) / (n / 2)       // -1..1
+        var env = 1 - c * c * 0.75                          // taller in the middle
+        var wob = reduced ? 1 : 0.6 + 0.4 * Math.sin(phase + i * 0.7)
+        return Math.min(1, shown * env * wob * 1.7)
+    }
+
+    Row {
+        anchors.centerIn: parent
+        spacing: 5
+        Repeater {
+            model: root.bars
+            Rectangle {
+                required property int index
+                readonly property real a: root.amp(index)
+                width: root.barWidth
+                height: Math.max(3, (root.height - 14) * a)
+                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                radius: width / 2
+                color: a > 0.02 ? Look.cyan : Look.alpha(Look.ink, 0.2)
+            }
         }
     }
 }
