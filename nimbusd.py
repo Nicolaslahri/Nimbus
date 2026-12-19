@@ -763,6 +763,8 @@ def premiere_front(w: dict | None) -> bool:
     if not w:
         return False
     app = str(w.get("app") or w.get("class") or "")
+    if WIN:
+        return premiere.window_is_premiere(w)
     return not BROWSERS.search(app) and premiere.is_premiere(app + " " + str(w.get("title", "")))
 
 
