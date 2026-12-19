@@ -64,6 +64,7 @@ How:
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done.
+- **Cleans your inbox of newsletters:** "clean up newsletters" lists senders by volume and open rate, "unsubscribe from 1 and 3" shows a dry run, "confirm unsubscribe" unsubscribes (one-click or a draft you send) and archives their mail.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
 ### Answers as cards, in milliseconds

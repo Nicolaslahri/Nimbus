@@ -1578,6 +1578,28 @@ def _mail(m):
     return {"do": "mail", "from": next((x for x in m.groups() if x), "").strip()}
 
 
+@rule(r"^(?:clean ?up|sweep|declutter|tidy) (?:my )?(?:newsletters?|inbox newsletters?)$"
+      r"|^(?:find|show) (?:me )?(?:newsletters?|mailing lists?)(?: to unsubscribe(?: from)?)?$")
+def _unsub_scan(m):
+    return {"do": "unsub", "step": "scan"}
+
+
+@rule(r"^(?:unsubscribe|unsub)(?: me)?(?: from)? ((?:all|every|everything|top \d+|first \d+|\d+(?:\s*(?:to|-|through)\s*\d+)?)"
+      r"(?:(?:\s*,\s*|\s+and\s+|\s*,?\s*and\s+|\s+)\d+)*)(?: of them)?$")
+def _unsub_pick(m):
+    return {"do": "unsub", "step": "pick", "text": m.group(1)}
+
+
+@rule(r"^(?:yes,? )?confirm (?:the )?unsubscribe$|^(?:yes,? )?go ahead (?:and )?unsubscribe$")
+def _unsub_go(m):
+    return {"do": "unsub", "step": "confirm"}
+
+
+@rule(r"^cancel (?:the )?unsubscribe$|^(?:never ?mind|cancel) (?:the )?newsletter(?: cleanup)?$")
+def _unsub_no(m):
+    return {"do": "unsub", "step": "cancel"}
+
+
 @rule(r"^(?:e-?mail|write an? e-?mail to|send an? e-?mail to|compose an? e-?mail to|mail)\s+([a-z0-9 .@'-]+?)"
       r"(?:\s+(?:about|regarding|re)\s+(.+?))?(?:\s+(?:saying|that says|and say|telling (?:him|her|them))\s+(.+))?$")
 def _compose(m):
@@ -1661,7 +1683,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "unsub": "Newsletters"}
 
 
 # ================================================================ doing it
@@ -1792,6 +1814,15 @@ def run(a: dict, emit) -> str:
             if e.args[0] == "calendar":
                 raise NeedInfo("Paste your calendar's secret iCal address. " + integrations.SETUP["calendar"][1],
                                "calendar_url", a)
+            title, text = integrations.SETUP[e.args[0]]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "unsub":
+        import unsub
+        try:
+            step = a["step"]
+            r = (unsub.scan() if step == "scan" else unsub.dry_run(a["text"]) if step == "pick"
+                 else unsub.confirm(open_path) if step == "confirm" else unsub.cancel())
+        except integrations.NotSetUp as e:
             title, text = integrations.SETUP[e.args[0]]
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
     elif do == "add_event":
