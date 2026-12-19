@@ -72,7 +72,7 @@ def gpu_users(n: int = 3) -> list[tuple[str, str]]:
         try:
             out = subprocess.run([exe, "--query-compute-apps=pid,process_name,used_memory",
                                   "--format=csv,noheader,nounits"], capture_output=True, text=True,
-                                 timeout=3, creationflags=NO_WINDOW).stdout
+                                 timeout=3, creationflags=NO_WINDOW, encoding="utf-8", errors="replace").stdout
             seen = parse_nvidia_apps(out)
         except (OSError, subprocess.SubprocessError):
             seen = {}

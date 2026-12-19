@@ -71,7 +71,7 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix=".arcrender_", dir=a.out)
     qpath = os.path.join(tmp, "Wrap.qml")
-    open(qpath, "w").write(qml)
+    open(qpath, "w", encoding="utf-8").write(qml)
     v = QQuickView()
     v.setSource(QUrl.fromLocalFile(qpath))
     if v.errors():

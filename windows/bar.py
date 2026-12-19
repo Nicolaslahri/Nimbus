@@ -298,10 +298,12 @@ def build_qml(dest: Path) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     # The arc animations (shell/arc) are imported as "arc" by the shared files and as "../shell/arc" by bar.qml.
     # Copy the folder beside the others so both resolve, and point bar.qml at the copy.
-    (dest / "arc").mkdir(exist_ok=True)
-    for src in sorted((ROOT / "shell" / "arc").iterdir()):
-        if src.is_file():
-            _copy_if_changed(src, dest / "arc" / src.name)
+    arc_src = ROOT / "shell" / "arc"
+    for src in sorted(arc_src.rglob("*")):
+        if src.is_file() and "__pycache__" not in src.parts:
+            out = dest / "arc" / src.relative_to(arc_src)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            _copy_if_changed(src, out)
     bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"')
     target = dest / "bar.qml"
     try:

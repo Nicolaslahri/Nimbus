@@ -57,7 +57,7 @@ def clipboard_files() -> list[str]:
     for cmd in (["wl-paste", "-t", "text/uri-list"], ["xclip", "-selection", "clipboard", "-t", "text/uri-list", "-o"]):
         if shutil.which(cmd[0]):
             try:
-                out = subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout
+                out = subprocess.run(cmd, capture_output=True, text=True, timeout=3, encoding="utf-8", errors="replace").stdout
             except (OSError, subprocess.SubprocessError):
                 continue
             files = [urllib.parse.unquote(u[7:]) for u in out.splitlines() if u.startswith("file://")]
@@ -77,9 +77,9 @@ def set_clipboard_files(paths: list[str]) -> None:
         return
     uris = "".join("file://" + urllib.parse.quote(p) + "\n" for p in paths)
     if shutil.which("wl-copy"):
-        subprocess.run(["wl-copy", "-t", "text/uri-list"], input=uris, text=True, timeout=3)
+        subprocess.run(["wl-copy", "-t", "text/uri-list"], input=uris, text=True, timeout=3, encoding="utf-8", errors="replace")
     elif shutil.which("xclip"):
-        subprocess.run(["xclip", "-selection", "clipboard", "-t", "text/uri-list"], input=uris, text=True, timeout=3)
+        subprocess.run(["xclip", "-selection", "clipboard", "-t", "text/uri-list"], input=uris, text=True, timeout=3, encoding="utf-8", errors="replace")
     else:
         raise RuntimeError("no clipboard tool (install wl-clipboard or xclip)")
 
@@ -229,7 +229,7 @@ def pick_file(title: str = "Choose a file", folder: bool = False, patterns: str 
     for cmd in (["zenity", "--file-selection", "--title", title] + (["--directory"] if folder else []),
                 ["kdialog", "--getexistingdirectory" if folder else "--getopenfilename", HOME]):
         if shutil.which(cmd[0]):
-            r = subprocess.run(cmd, capture_output=True, text=True)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             return r.stdout.strip() or None
     raise RuntimeError("no file dialog tool (install zenity or kdialog)")
 

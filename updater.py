@@ -252,13 +252,13 @@ def _apply_copy(sha: str, repo: str) -> None:
 
 def _apply_git(branch: str) -> bool:
     g = ["git", "-C", str(ROOT)]
-    if subprocess.run(g + ["status", "--porcelain"], capture_output=True, text=True).stdout.strip():
+    if subprocess.run(g + ["status", "--porcelain"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip():
         return False  # local changes: never touch them
-    if subprocess.run(g + ["rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip() != branch:
+    if subprocess.run(g + ["rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip() != branch:
         return False
-    before = subprocess.run(g + ["rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    before = subprocess.run(g + ["rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
     subprocess.run(g + ["pull", "--ff-only", "--quiet"], capture_output=True, timeout=120)
-    return subprocess.run(g + ["rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() != before
+    return subprocess.run(g + ["rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip() != before
 
 
 def check_and_apply(cfg: dict) -> str:

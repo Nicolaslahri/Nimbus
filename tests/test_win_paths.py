@@ -248,13 +248,13 @@ class SubprocessDecoding(unittest.TestCase):
                "4321, [Not Found], 100\n")
         with mock.patch.object(quick, "WIN", True), mock.patch.object(quick.shutil, "which", return_value="nvidia-smi"), \
                 mock.patch.object(quick.subprocess, "run", return_value=mock.Mock(stdout=out)):
-            self.assertEqual(quick.top_users("gpu"), [("chrome.exe", "2.0 GB"), ("nimbus.exe", "512 MB"), ("[Not Found]", "100 MB")])
+            self.assertEqual(quick.top_users("gpu"), [("chrome", "2.0 GB"), ("nimbus", "512 MB"), ("[Not Found]", "100 MB")])
 
     def test_proc_name_without_a_backslash_and_with_forward_slashes(self):
         import quick
         with mock.patch.object(quick, "WIN", True):
-            self.assertEqual(quick._proc_name(1, "chrome.exe"), "chrome.exe")
-            self.assertEqual(quick._proc_name(1, "C:/Apps/My App/tool.exe"), "tool.exe")
+            self.assertEqual(quick._proc_name(1, "chrome.exe"), "chrome")
+            self.assertEqual(quick._proc_name(1, "C:/Apps/My App/tool.exe"), "tool")
             self.assertEqual(quick._proc_name(1, "[Not Found]"), "[Not Found]")
             self.assertEqual(quick._proc_name(1, ""), "")
 

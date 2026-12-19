@@ -4015,7 +4015,7 @@ class Task:
         m = re.match(r'xdg-open "\$\(xdg-user-dir (\w+)\)"$', cmd)
         if m:
             try:
-                return subprocess.run(["xdg-user-dir", m.group(1)], capture_output=True, text=True, timeout=3).stdout.strip()
+                return subprocess.run(["xdg-user-dir", m.group(1)], capture_output=True, text=True, timeout=3, encoding="utf-8", errors="replace").stdout.strip()
             except (OSError, subprocess.SubprocessError):
                 return ""
         m = re.match(r"xdg-open '(/[^']*)'$", cmd)

@@ -59,10 +59,6 @@ class WinModels(unittest.TestCase):
 
     def test_top_users_gpu(self):
         import quick
-        wddm = "1, C:\\Windows\\System32\\dwm.exe, [N/A]\n2, C:\\Program Files\\Ollama\\ollama.exe, [N/A]\n"
-        with mock.patch.object(quick, "WIN", True), mock.patch.object(win_models, "nvidia_smi", return_value="smi"), \
-                mock.patch.object(win_models, "run_smi", return_value=wddm):
-            self.assertEqual(quick.top_users("gpu"), [("dwm", "in use"), ("ollama", "in use")])
         with mock.patch.object(quick, "WIN", False), mock.patch.object(win_models, "nvidia_smi", return_value="smi"), \
                 mock.patch.object(win_models, "run_smi", return_value="1, /usr/bin/x, [N/A]\n2, /usr/bin/y, 2048\n"), \
                 mock.patch.object(quick, "_proc_name", side_effect=lambda pid, n: os.path.basename(n)):

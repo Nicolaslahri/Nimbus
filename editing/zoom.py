@@ -274,7 +274,7 @@ def _media_size(path: str):
     try:
         import video
         if os.path.isfile(path):
-            r = subprocess.run([video.ffmpeg_path(), "-hide_banner", "-i", path], capture_output=True, text=True, timeout=15)
+            r = subprocess.run([video.ffmpeg_path(), "-hide_banner", "-i", path], capture_output=True, text=True, timeout=15, encoding="utf-8", errors="replace")
             m = re.search(r"Video: .*?, (\d{2,5})x(\d{2,5})", r.stderr or "")
             if m:
                 size = (int(m.group(1)), int(m.group(2)))

@@ -421,12 +421,12 @@ def switch_workspace_rel(rel: str) -> str:
         return "FAILED: relative workspaces are not built for Windows yet"
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         ws = {"next": "e+1", "prev": "e-1", "other": "previous"}[rel]
-        r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{workspace="{ws}"}})'], capture_output=True, text=True)
+        r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{workspace="{ws}"}})'], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.stdout.strip() != "ok":
-            r = subprocess.run(["hyprctl", "dispatch", "workspace", ws], capture_output=True, text=True)
+            r = subprocess.run(["hyprctl", "dispatch", "workspace", ws], capture_output=True, text=True, encoding="utf-8", errors="replace")
     elif os.environ.get("SWAYSOCK"):
         r = subprocess.run(["swaymsg", "workspace", {"next": "next", "prev": "prev", "other": "back_and_forth"}[rel]],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     else:
         return "FAILED: no way to step workspaces found on this desktop"
     return "ok" if r.returncode == 0 else f"FAILED: {(r.stdout + r.stderr).strip()[:200]}"

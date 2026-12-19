@@ -123,7 +123,7 @@ def _user_sid() -> str:
     """The current account's SID ('S-1-5-21-...'), which icacls accepts as '*SID' whatever the account is called."""
     import subprocess
     r = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=10,
-                       creationflags=0x08000000)
+                       creationflags=0x08000000, encoding="utf-8", errors="replace")
     m = re.search(r'"(S-1-[0-9-]+)"\s*$', (r.stdout or "").strip())
     return m.group(1) if r.returncode == 0 and m else ""
 

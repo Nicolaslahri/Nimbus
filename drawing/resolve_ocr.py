@@ -142,7 +142,7 @@ def tesseract_backend(image_path: str, shot: ShotMap, timeout: float = 12.0) -> 
         return []
     try:
         tsv = subprocess.run([exe, image_path, "-", "--psm", "11", "tsv"], capture_output=True, text=True,
-                             timeout=timeout).stdout
+                             timeout=timeout, encoding="utf-8", errors="replace").stdout
     except (OSError, subprocess.SubprocessError):
         return []
     return words_from_tsv(tsv, shot)
