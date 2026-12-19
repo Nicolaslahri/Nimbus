@@ -40,6 +40,7 @@ import urllib.parse
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import apihttp  # noqa: E402  (pooled keep-alive HTTP for the model servers)
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
@@ -1372,6 +1373,9 @@ class Brain:
             pass
 
 
+_NO_VISION: set = set()  # (url, model) pairs a server refused images for: remembered across tasks
+
+
 class ApiBrain:
     """The same job as Brain, on any OpenAI-compatible server: a local model (llama.cpp, Ollama, LM Studio, vLLM),
     OpenRouter, OpenAI, Groq, Gemini's OpenAI endpoint... The provider comes from the config's "providers" list."""
@@ -1392,8 +1396,13 @@ class ApiBrain:
         self.messages = [{"role": "system", "content": sysmsg}]
         # Reasoning models (Qwen 3, DeepSeek R1, gpt-oss...) think for many seconds before the first action unless
         # told not to; each server spells it differently. Servers that reject the fields get them dropped (see _ask).
+        self.cache_prompt = True
         self.no_think = {} if prov.get("think") else {
             "chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none", "think": False}
+        if (prov.get("url"), prov.get("model")) in _NO_VISION:
+            prov["vision"] = False  # learned earlier: do not upload a screenshot the model cannot use
+        # The answer to the first turn starts sooner when the TCP/TLS handshake is already done.
+        apihttp.prewarm(prov["url"].rstrip("/") + "/chat/completions")
         self.ready = threading.Event()
         self.ready.set()
         self.closed = False
@@ -1405,16 +1414,18 @@ class ApiBrain:
         self.closed = True
 
     def _content(self, content: list) -> list:
-        out = []
+        # Text first, screenshot last: the screenshot is what changes every turn (and is dropped from old turns),
+        # so a server that caches the prompt prefix can keep this message's text, not only the system prompt.
+        text, imgs = [], []
         for c in content:
             if c.get("type") == "image":
                 if self.prov.get("vision", True):
                     src = c["source"]
-                    out.append({"type": "image_url",
-                                "image_url": {"url": f"data:{src['media_type']};base64,{src['data']}"}})
+                    imgs.append({"type": "image_url",
+                                 "image_url": {"url": f"data:{src['media_type']};base64,{src['data']}"}})
             else:
-                out.append({"type": "text", "text": c.get("text", "")})
-        return out
+                text.append({"type": "text", "text": c.get("text", "")})
+        return (imgs + text) if self.prov.get("image_first") else (text + imgs)
 
     def ask(self, content: list, on_action=None) -> dict:
         r = self._ask(content, on_action)
@@ -1425,7 +1436,6 @@ class ApiBrain:
         return r
 
     def _ask(self, content: list, on_action=None) -> dict | None:
-        import urllib.request
         # Only the newest screenshot is kept: older ones cost time and context and are out of date anyway.
         for m in self.messages:
             if isinstance(m.get("content"), list):
@@ -1434,13 +1444,14 @@ class ApiBrain:
         self.messages.append({"role": "user", "content": self._content(content)})
         body = {"model": self.prov["model"], "messages": self.messages, "stream": True, "temperature": 0.2,
                 "max_tokens": self.prov.get("max_tokens", 1500), **self.no_think, **self.prov.get("extra", {})}
-        req = urllib.request.Request(self.prov["url"].rstrip("/") + "/chat/completions",
-                                     data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json",
-                                              **({"Authorization": f"Bearer {self.key}"} if self.key else {})})
+        url = self.prov["url"].rstrip("/") + "/chat/completions"
+        if apihttp.is_local(urllib.parse.urlsplit(url).hostname or "") and self.cache_prompt:
+            body["cache_prompt"] = True  # llama.cpp: reuse the KV cache of the unchanged prompt start
+        headers = {**({"Authorization": f"Bearer {self.key}"} if self.key else {})}
         stream, text, thinking = ActionStream(), "", False
         try:
-            with urllib.request.urlopen(req, timeout=TURN_TIMEOUT) as r:
+            with apihttp.post(url, json.dumps(body).encode(), headers,
+                              read_timeout=self.prov.get("timeout", TURN_TIMEOUT)) as r:
                 for raw in r:
                     if self.closed:
                         raise RuntimeError("stopped")
@@ -1472,13 +1483,19 @@ class ApiBrain:
             # A server that refuses images (400/415/422 on a turn with a screenshot): this model cannot see. Remember
             # that and answer from text, instead of failing every task.
             code = getattr(e, "code", 0)
+            if code in (400, 422) and self.cache_prompt and "cache_prompt" in str(getattr(e, "body", "")):
+                self.cache_prompt = False  # a local server that does not know the llama.cpp field
+                self.messages.pop()
+                return self._ask(content, on_action)
             if code in (400, 422) and self.no_think:  # the server does not know the no-thinking fields
                 self.no_think = {}
                 self.messages.pop()
                 return self._ask(content, on_action)
-            if code in (400, 415, 422) and self.prov.get("vision", True) and \
+            if (code in (400, 415, 422) or (code == 500 and re.search(r"image|vision|multimodal|mmproj", str(getattr(e, "body", "")), re.I))) \
+                    and self.prov.get("vision", True) and \
                     any(c.get("type") == "image_url" for c in (self.messages[-1].get("content") or []) if isinstance(c, dict)):
                 self.prov["vision"] = False
+                _NO_VISION.add((self.prov.get("url"), self.prov.get("model")))
                 self.messages.pop()
                 return self._ask(content, on_action)
             raise RuntimeError(f"{self.prov.get('name', self.model)}: {e}") from None
@@ -3788,7 +3805,6 @@ class Intent:
         self.lock = threading.Lock()
 
     def _ask_http(self, msg: str) -> str:
-        import urllib.request
         c = self.cfg
         key = ""
         if c.get("key_file"):
@@ -3800,10 +3816,9 @@ class Intent:
                            "chat_template_kwargs": {"enable_thinking": False},
                            "messages": [{"role": "system", "content": INTENT_PROMPT},
                                         {"role": "user", "content": msg}]}).encode()
-        req = urllib.request.Request(c["url"].rstrip("/") + "/chat/completions", body,
-                                     {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})})
-        with urllib.request.urlopen(req, timeout=3) as r:
-            return json.load(r)["choices"][0]["message"]["content"]
+        with apihttp.post(c["url"].rstrip("/") + "/chat/completions", body,
+                          {**({"Authorization": f"Bearer {key}"} if key else {})}, read_timeout=3, connect_timeout=2) as r:
+            return json.loads(r.read())["choices"][0]["message"]["content"]
 
     def _ask_claude(self, msg: str) -> str:
         with self.lock:
