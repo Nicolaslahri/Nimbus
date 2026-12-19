@@ -47,6 +47,7 @@ import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
+import offline  # noqa: E402  (no-internet mode: local model, queue, status)
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import ptt  # noqa: E402  (push-to-talk hotkey setting and its Hyprland/Windows adapters)
@@ -88,7 +89,15 @@ def load_config() -> dict:
     return cfg
 
 
+SAY_HOOK = None  # set by the daemon: called with every spoken reply (offline mode reads it out loud)
+
+
 def emit(ev: str, data) -> None:
+    if ev == "say" and SAY_HOOK:
+        try:
+            SAY_HOOK(str(data))
+        except Exception:  # noqa: BLE001
+            pass
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     with _out:
         sys.stdout.write(line + "\n")
@@ -4102,6 +4111,11 @@ class Task:
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
+        asked = self.text
+        if self.d.offline_gate(self, fp):  # no internet: queued, or an offline-mode command
+            return
+        if self.text != asked:  # a queued request is being run now: look for its instant version too
+            fp = fast_path(self.text, self.d.bridge, False, "", ctx=screen_ctx(self.d.bridge))
         if not fp and self.d.overlay_until and not re.search(r"\b(?:it|that|there|this|here|them|those)\b", self.text, re.I):
             self.d.draw.clear({})  # a new request that does not point at the highlight: it is done with
             self.d.overlay_until, self.d.overlay = 0.0, []
@@ -4643,7 +4657,97 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.net = offline.Offline(os.path.join(os.path.dirname(CONFIG), "offline-queue.json"), self.cfg.get("offline_mode", "auto"))
         self.warm(self.model)
+
+    # ------------------------------------------------------------ offline mode (see offline.py)
+    def local_providers(self) -> list:
+        """Models that answer without the internet: configured providers on this PC or LAN, and found servers."""
+        return [p for p in list(self.cfg.get("providers", [])) + found_providers(self.cfg)
+                if offline.is_private_host(offline.host_of(p.get("url", "")))]
+
+    def offline_model(self, model: str) -> str:
+        """The model to use for this request: the chosen one, or a local one while there is no internet."""
+        if not self.net.offline:
+            return model
+        provs = self.local_providers()
+        if offline.is_local_model(model, provs):
+            self.net.model_label = next((p.get("name") or p["id"] for p in provs if p["id"] == model), model)
+            return model
+        pick = offline.pick_local_model(provs, preferred=str(self.cfg.get("offline_model", "")))
+        self.net.model_label = (pick.get("name") or pick["id"]) if pick else ""
+        return pick["id"] if pick else model
+
+    def net_changed(self, _offline: bool = False) -> None:
+        if self.net.offline:
+            self.offline_model(self.model)  # fills in the label the bar shows
+        emit("offline", self.net.snapshot())
+        if self.net.offline:
+            emit("status", "No internet: working on this PC")
+        elif len(self.net.queue):
+            n = len(self.net.queue)
+            emit("say", f"Back online. {n} request{'s' if n != 1 else ''} waiting: say 'what's queued' to see them.")
+
+    def offline_gate(self, task: "Task", fp) -> bool:
+        """Called at the start of every task. True when the request was handled here (an offline-mode command, or
+        kept for later because it needs the internet / a model that is not reachable)."""
+        text, q = task.text, self.net.queue
+        mode = offline.parse_mode_command(text)
+        if mode:
+            self.net.net.set_mode(mode)
+            save_config_value("offline_mode", mode)
+            self.net_changed()
+            emit("say", {"on": "Offline mode on: I will work on this PC only.",
+                         "auto": "Offline mode is automatic again: I switch when the internet goes."}[mode])
+            emit("exit", {"ok": True, "ms": 0})
+            return True
+        cmd = offline.parse_queue_command(text)
+        if cmd:
+            verb, n = cmd
+            if verb == "list":
+                lines = offline.describe_queue(q)
+                emit("card", {"type": "info", "icon": "cloud_off", "title": "Waiting for the internet",
+                              "text": "\n".join(lines) if lines else "Nothing is waiting."})
+                emit("say", f"{len(lines)} waiting" if lines else "Nothing is waiting")
+                emit("exit", {"ok": True, "ms": 0})
+                return True
+            if verb == "clear":
+                emit("say", f"Dropped {q.clear()} queued request(s)")
+                emit("card", {"type": "info", "icon": "cloud_off", "title": "Queue cleared", "text": "Nothing is waiting."})
+                self.net_changed()
+                emit("exit", {"ok": True, "ms": 0})
+                return True
+            if self.net.offline:
+                emit("say", "Still offline: I will run them as soon as the internet is back.")
+                emit("exit", {"ok": True, "ms": 0})
+                return True
+            item = q.take(n)
+            if not item:
+                held = [i for _, i in q.numbered() if i.get("kind") == "message"]
+                emit("say", "Nothing to run" if not held else "Only messages are waiting: say 'run queued 1' to send one")
+                emit("exit", {"ok": True, "ms": 0})
+                return True
+            task.text = item["text"]  # runs now, as if just asked (it asks before sending or deleting as usual)
+            emit("say", f"Running: {item['text']}" + (f" ({len(q)} more waiting)" if len(q) else ""))
+            self.net_changed()
+            return False
+        if not self.net.offline:
+            return False
+        kind = offline.classify(text)
+        why = ""
+        if kind:
+            why = "needs the internet"
+        elif not fp and not offline.is_local_model(self.offline_model(task.d.model), self.local_providers()):
+            kind, why = "ai", "needs an AI model and none is reachable offline"
+        if not kind:
+            return False
+        q.add(text, kind, why)
+        emit("card", {"type": "info", "icon": "cloud_off", "title": "Kept for when you are online",
+                      "text": f"{text}\n({why})"})
+        emit("say", "No internet. I kept that for later.")
+        emit("offline", self.net.snapshot())
+        emit("exit", {"ok": True, "ms": 0})
+        return True
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -4808,6 +4912,7 @@ class Daemon:
         model = o.get("model") or self.model
         if model != self.model:
             self.model = model
+        model = self.offline_model(model)  # a local model while there is no internet
         t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
         t._running = True
         self.task = t
@@ -4864,6 +4969,8 @@ class Daemon:
         else:
             yes, request, how = self.intent.check(text, windows, since)
         self.armed_until = 0.0
+        if yes:
+            self.net.heard_voice()  # offline: this request is answered out loud
         if how == "wake word" and not request:  # "Nimbus" alone: listen for what comes next
             self.armed_until = time.time() + 10
             how = "wake"
@@ -4975,11 +5082,15 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        global SAY_HOOK
+        SAY_HOOK = lambda text: self.net.maybe_speak(text, self.cfg.get("offline_speak", True) is not False)  # noqa: E731
+        self.net.net.start(self.net_changed)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
+        emit("offline", self.net.snapshot())
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
@@ -5088,6 +5199,7 @@ class Daemon:
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                emit("offline", self.net.snapshot())
             elif cmd in ("hotkeys", "hotkeys_set", "hotkeys_apply"):  # settings: the Hotkeys page (hotkeys.py)
                 threading.Thread(target=self._hotkeys_cmd, args=(o,), daemon=True).start()
             elif cmd == "quit":

@@ -20,6 +20,9 @@ Item {
     property var setup: null
     property bool setupHidden: false
     property bool bridgeUp: false
+    property bool offline: false        // no internet: Nimbus works on this PC (local model, speech, voice)
+    property int offlineQueued: 0           // requests waiting for the internet
+    property string offlineHint: ""     // what the offline chip says on hover
     // [id, icon, name]; the daemon sends the full list when it starts
     property var models: [["claude-sonnet-5-5", "", "Sonnet 5.5"], ["claude-opus-5-5", "", "Opus 5.5"], ["claude-haiku-5-5", "", "Haiku 5.5"]]
     property bool expanded: false
@@ -295,6 +298,8 @@ Item {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "setup") {
             root.setup = d
+        } else if (o.ev === "offline") {
+            root.offline = d.offline === true; root.offlineQueued = d.queued || 0; root.offlineHint = d.hint || ""
         } else if (o.ev === "bridge") {
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ptt") {
