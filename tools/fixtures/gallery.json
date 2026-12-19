@@ -1,0 +1,34 @@
+{
+  "nav": [
+    {"id": "general", "label": "General", "icon": "tune"},
+    {"id": "models", "label": "Models and keys", "icon": "key", "badge": "1"},
+    {"id": "voice", "label": "Voice", "icon": "volume_up"},
+    {"id": "hotkeys", "label": "Hotkeys", "icon": "keyboard"},
+    {"id": "privacy", "label": "Privacy", "icon": "shield"},
+    {"id": "history", "label": "History", "icon": "history"}
+  ],
+  "tabs": [
+    {"id": "mcp", "label": "MCP"},
+    {"id": "rest", "label": "REST", "badge": 3},
+    {"id": "svc", "label": "Services"}
+  ],
+  "rows": [
+    {"title": "Open the Premiere project", "subtitle": "2 minutes ago", "icon": "movie", "keys": ["Ctrl", "1"]},
+    {"title": "Set a timer for ten minutes", "subtitle": "Today, 09:14", "icon": "schedule", "keys": []},
+    {"title": "आज का मौसम बताओ", "subtitle": "Hinglish request", "icon": "language", "keys": []}
+  ],
+  "models": [
+    {"value": "fast", "label": "Claude Haiku (fast)"},
+    {"value": "main", "label": "Claude Sonnet"},
+    {"value": "local", "label": "Local Qwen on the home server"}
+  ],
+  "chips": [
+    {"id": "all", "label": "All"},
+    {"id": "fact", "label": "Facts"},
+    {"id": "rule", "label": "Rules"},
+    {"id": "skill", "label": "Skills"}
+  ],
+  "toast": {"text": "Renamed 14 files. Nothing else was touched.", "action": "Undo"},
+  "segments": [{"state": "done"}, {"state": "done"}, {"state": "running", "frac": 0.45}, {"state": "queued"}, {"state": "queued"}],
+  "deva": "नमस्ते, मैं Nimbus हूँ। आप क्या करवाना चाहते हैं?"
+}
