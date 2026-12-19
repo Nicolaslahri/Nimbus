@@ -1664,6 +1664,10 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "mail": "Mail", "compose": "New email"}
 
 
+import notifications  # noqa: E402
+notifications.install(sys.modules[__name__])  # "what did I miss", quiet hours ...
+
+
 # ================================================================ doing it
 
 def run(a: dict, emit) -> str:
@@ -1823,6 +1827,8 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do.startswith("notif_"):
+        r = notifications.run(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
