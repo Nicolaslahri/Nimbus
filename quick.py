@@ -26,6 +26,7 @@ import urllib.request
 
 import integrations
 import memory
+import phone
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -1639,6 +1640,11 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+@rule(r"^(.+)$")
+def _phone(m):  # last: phone commands (find my phone, battery, texts...), see phone.py
+    return phone.parse(m.group(1))
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1661,7 +1667,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", **phone.LABELS}
 
 
 # ================================================================ doing it
@@ -1823,6 +1829,8 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do.startswith("phone_"):
+        r = phone.run_args(a, clipboard)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
