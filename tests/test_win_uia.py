@@ -131,11 +131,130 @@ class Backend(unittest.TestCase):
         s = U.snapshot(9)
         self.assertEqual(U.act(s.elems[0], "press", timeout=0.05), "busy")
 
-    def test_linux_unavailable(self):
-        with mock.patch.object(U, "WIN", False):  # real Windows has WIN true: pose as Linux
+    def test_unavailable_off_windows(self):
+        orig = U.WIN
+        U.WIN = False            # patched, so the test means the same on real Windows
+        try:
             U._factory = U._Backend
             self.assertFalse(U.available())
             self.assertIsNone(U.snapshot())
+            self.assertEqual(U.foreground(), 0)
+        finally:
+            U.WIN = orig
+
+    def test_current_only_this_turns_list(self):
+        be = FakeBE()
+        U._factory = lambda: be
+        U._shown = None
+        self.assertIsNone(U.current())                       # nothing shown yet
+        U._last = None
+        n = U.turn_note(hwnd=42)
+        self.assertIsNotNone(n)
+        o_fg = U.foreground
+        U.foreground = lambda: 42                            # (real foreground on Windows; fixed here)
+        try:
+            self.assertEqual(U.current().hwnd, 42)
+        finally:
+            U.foreground = o_fg
+        U.forget()                                           # a turn with a browser note instead
+        self.assertIsNone(U.current())
+        U.turn_note(hwnd=42)
+        U._shown.at -= 120                                   # too old (checked before the window)
+        self.assertIsNone(U.current())
+
+    def test_current_needs_same_front_window(self):
+        U._factory = lambda: FakeBE()
+        U.turn_note(hwnd=42)
+        o_w, o_f = U.WIN, U.foreground
+        U.WIN = True
+        try:
+            U.foreground = lambda: 42
+            self.assertIsNotNone(U.current())
+            U.foreground = lambda: 99                        # the user or an earlier action changed the window
+            self.assertIsNone(U.current())
+        finally:
+            U.WIN, U.foreground = o_w, o_f
+
+    def test_turn_without_elements_forgets(self):
+        U._factory = lambda: FakeBE()
+        U.turn_note(hwnd=42)
+        self.assertIsNotNone(U._shown)
+        U._last = None
+        U._slow[43] = time.time() + 99                       # window skipped as slow: no list this turn
+        self.assertIsNone(U.turn_note(hwnd=43))
+        self.assertIsNone(U.current())
+
+    def test_first_call_is_not_a_timeout_while_backend_loads(self):
+        gate = threading.Event()
+
+        def slow_factory():
+            gate.wait(2)
+            return FakeBE()
+        U._factory = slow_factory
+        self.assertIsNone(U.snapshot(11, deadline=0.1))      # backend still loading: skipped
+        self.assertNotIn(11, U._slow)                        # ... and the window is not blamed
+        gate.set()
+        U._worker.ready.wait(2)
+        self.assertIsNotNone(U.snapshot(11))
+
+    def test_warm_starts_worker(self):
+        U._factory = lambda: FakeBE()
+        U.warm()
+        self.assertIsNotNone(U._worker)
+        self.assertTrue(U._worker.ready.wait(2))
+
+    def test_stale_element_is_not_clicked_by_mouse(self):
+        class Dead(FakeBE):
+            gone = True
+
+            def act(self, el, what, text=""):
+                return "point"
+
+            def alive(self, el, box):
+                return not self.gone
+        be = Dead()
+        U._factory = lambda: be
+        s = U.snapshot(5)
+        self.assertEqual(U.act(s.elems[0], "press"), "stale")
+        self.assertFalse(U.alive(s.elems[0]))
+        be.gone = False
+        self.assertEqual(U.act(s.elems[0], "press"), "point")
+        self.assertTrue(U.alive(s.elems[0]))
+
+    def test_act_thread_joins_and_leaves_com(self):
+        log = []
+
+        class Com(FakeBE):
+            def thread_init(self):
+                log.append(("init", threading.current_thread().name))
+                return True
+
+            def thread_exit(self):
+                log.append(("exit", threading.current_thread().name))
+
+            def act(self, el, what, text=""):
+                log.append(("act", threading.current_thread().name))
+                return "invoked"
+        U._factory = lambda: Com()
+        s = U.snapshot(5)
+        self.assertEqual(U.act(s.elems[0], "press"), "invoked")
+        time.sleep(0.05)
+        self.assertEqual([k for k, _ in log], ["init", "act", "exit"])
+        self.assertEqual({n for _, n in log}, {"uia-act"})   # not the worker thread that made the elements
+
+    def test_chromium_window_types_with_keys(self):
+        be = FakeBE()
+        U._factory = lambda: be
+        s = U.snapshot(5)
+        orig = U.window_class
+        try:
+            U.window_class = lambda h: "Chrome_WidgetWin_1"
+            U.act(s.elems[0], "type", "hi")
+            U.window_class = lambda h: "Notepad"
+            U.act(s.elems[0], "type", "hi")
+        finally:
+            U.window_class = orig
+        self.assertEqual([w for _, w, _ in be.acted], ["type_keys", "type"])
 
 
 if __name__ == "__main__":
@@ -147,7 +266,7 @@ class Integration(unittest.TestCase):
         import types
         import nimbusd
         els, _ = U.build([row(50000, "Save", (10, 10, 70, 40), raw="r"), row(50004, "Name", (10, 60, 110, 90), raw="e")], WIN)
-        U._last = U.Snapshot(1, "w", els)
+        U._shown = U.Snapshot(1, "w", els)
         calls = []
 
         class H:
@@ -157,7 +276,8 @@ class Integration(unittest.TestCase):
             def keys(s, k): calls.append(("keys", k))
         t = types.SimpleNamespace(hands=H(), screen=types.SimpleNamespace(x=0, y=0), probe=lambda g: None)
         t.ui_elem = lambda a: nimbusd.Task.ui_elem(t, a)
-        orig = U.act
+        orig, orig_fg = U.act, U.foreground
+        U.foreground = lambda: 1                          # the list's window is in front
         try:
             U.act = lambda e, what, text="", timeout=1.5: "invoked"
             self.assertEqual(nimbusd.Task.act_ui(t, {"do": "ui_click", "n": 1}), "ok")
@@ -168,7 +288,22 @@ class Integration(unittest.TestCase):
             calls.clear()
             U.act = lambda e, what, text="", timeout=1.5: "focused"
             nimbusd.Task.act_ui(t, {"do": "ui_type", "name": "name", "text": "hi", "enter": True})
-            self.assertEqual(calls, [("move", 60, 75), ("type", "hi"), ("keys", "Return")])
+            self.assertEqual(calls, [("move", 60, 75), ("keys", "ctrl+a"), ("type", "hi"), ("keys", "Return")])
+            calls.clear()
+            U.act = lambda e, what, text="", timeout=1.5: "set"      # already typed and focused: only Enter is sent
+            nimbusd.Task.act_ui(t, {"do": "ui_type", "n": 2, "text": "hi", "enter": True})
+            self.assertEqual(calls, [("keys", "Return")])
+            calls.clear()
+            U.act = lambda e, what, text="", timeout=1.5: "stale"
+            self.assertTrue(nimbusd.Task.act_ui(t, {"do": "ui_click", "n": 1}).startswith("FAILED"))
+            self.assertEqual(calls, [])                                 # a gone control is never clicked at old coordinates
+            orig_alive = U.alive
+            U.alive = lambda e, timeout=0.8: False
+            self.assertTrue(nimbusd.Task.act_ui(t, {"do": "ui_click", "n": 1, "count": 2}).startswith("FAILED"))
+            self.assertEqual(calls, [])
+            U.alive = orig_alive
             self.assertTrue(nimbusd.Task.act_ui(t, {"do": "ui_click", "n": 9}).startswith("FAILED"))
+            U._shown = None                                             # no list shown this turn: nothing resolves
+            self.assertTrue(nimbusd.Task.act_ui(t, {"do": "ui_click", "n": 1}).startswith("FAILED"))
         finally:
-            U.act = orig
+            U.act, U.foreground = orig, orig_fg
