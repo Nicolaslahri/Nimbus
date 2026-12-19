@@ -860,3 +860,16 @@ def default_mic_name() -> str:
         return str(sd.query_devices(kind="input").get("name", ""))
     except Exception:  # noqa: BLE001
         return ""
+
+
+def place_window(hwnd: int, x: int, y: int, w: int, h: int) -> None:
+    """Move and size a window (restoring it first when it is minimised or maximised): workspace layouts use it."""
+    a = api()
+    u = a.u
+    u.SetWindowPos.argtypes = [a.w.HWND, a.w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, a.w.UINT]
+    u.SetWindowPos.restype = a.w.BOOL
+    if u.IsZoomed(hwnd):
+        u.ShowWindow(hwnd, 9)  # SW_RESTORE
+    # SWP_NOZORDER | SWP_NOACTIVATE
+    if not u.SetWindowPos(hwnd, None, int(x), int(y), int(w), int(h), 0x0004 | 0x0010):
+        raise OSError(f"SetWindowPos failed ({ctypes.get_last_error()})")

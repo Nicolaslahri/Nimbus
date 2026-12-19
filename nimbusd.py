@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import layouts  # noqa: E402  (save and restore workspace layouts)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -797,6 +798,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         va = None
     if va:
         return video.LABELS.get(va["op"], "Edit video"), [{"do": "edit_video", **va}]
+    lay = layouts.match(t)
+    if lay:
+        return lay[0], [lay[1]]
     url = site_url(re.sub(r"\s+", " ", low))
     if url:
         action = {"do": "web_go", "url": url, "new_tab": True} if bridge.up else {"do": "open", "target": url}
@@ -2596,6 +2600,8 @@ class Task:
             return f"Spotify: {a.get('query', '')}"
         if do == "quick":
             return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
+        if do == "layout":
+            return {"save": "Save layout", "restore": "Set up layout", "delete": "Delete layout"}.get(a.get("op"), "Layouts")
         if do == "premiere":
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
@@ -2809,6 +2815,11 @@ class Task:
                 self.said = said
                 return "PREMIERE: " + said
             emit("say", said)
+            self.said = said
+            return said
+        if do == "layout":
+            said = layouts.run(a, env=layouts.DesktopEnv(), config=load_config(), save=lambda v: save_config_value(layouts.KEY, v),
+                               emit=emit, confirm=self.confirm, dnd=quick.dnd)
             self.said = said
             return said
         if do == "spotify":
