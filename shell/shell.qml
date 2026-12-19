@@ -31,6 +31,8 @@ ShellRoot {
     property bool askDeletes: false
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
     property bool setupHidden: false
+    property var usage: null          // token / cost summary from nimbusd ("usage" event)
+    property bool showUsage: false
     // The monitor the bar lives on, bound to the live screen list: when a display sleeps or is unplugged, Quickshell
     // moves windows to a placeholder screen and, without this binding, never brings them back (the orb vanished).
     readonly property var homeScreen: Quickshell.screens.find(s => s.name === (Hyprland.focusedMonitor ? root.homeName : ""))
@@ -499,11 +501,14 @@ ShellRoot {
             root.ptt = d
         } else if (o.ev === "offline") {
             root.offline = d.offline === true; root.offlineQueued = d.queued || 0; root.offlineHint = d.hint || ""
+        } else if (o.ev === "usage") {
+            root.usage = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
             if (o.ev === "ready") { client.write(JSON.stringify({ cmd: "ptt" }) + "\n"); barReport.restart(); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
                                     if (d.setup) root.setup = d.setup
                                     if (d.keys) root.keys = d.keys
-                                    if (d.apis) root.apis = d.apis }
+                                    if (d.apis) root.apis = d.apis
+                                    if (d.usage) root.usage = d.usage }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "confirm") {
@@ -819,6 +824,11 @@ ShellRoot {
             MicCard {
                 ui: root
                 Layout.row: panel.down ? 52 : 1
+            }
+
+            UsageCard {
+                ui: root
+                Layout.row: panel.down ? 48 : 98
             }
 
             // ---- result card (weather, timer, now playing, system, maths...)

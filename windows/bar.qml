@@ -19,6 +19,8 @@ Item {
     property var ptt: ({ enabled: true, key: "Super+Space", mode: "hold", supported: false })  // push-to-talk hotkey, from the daemon
     property var setup: null
     property bool setupHidden: false
+    property var usage: null
+    property bool showUsage: false
     property bool bridgeUp: false
     property bool offline: false        // no internet: Nimbus works on this PC (local model, speech, voice)
     property int offlineQueued: 0           // requests waiting for the internet
@@ -316,6 +318,8 @@ Item {
             root.setup = d
         } else if (o.ev === "offline") {
             root.offline = d.offline === true; root.offlineQueued = d.queued || 0; root.offlineHint = d.hint || ""
+        } else if (o.ev === "usage") {
+            root.usage = d
         } else if (o.ev === "bridge") {
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ptt") {
@@ -326,6 +330,7 @@ Item {
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
             if (d && d.keys) root.keys = d.keys
             if (d && d.apis) root.apis = d.apis
+            if (d && d.usage) root.usage = d.usage
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
@@ -620,6 +625,7 @@ Item {
 
         SetupCard { ui: root }
         MicCard { ui: root }
+        UsageCard { ui: root }
         ListView {
             id: jobStrip
             visible: root.expanded && root.showResults && count > 0
