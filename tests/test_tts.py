@@ -225,6 +225,11 @@ class Speaking(Sandbox):
         self.assertEqual(FakeProc.made[0].argv[0], "espeak-ng")
         self.assertEqual(FakeProc.made[0].stdin_data, b"Hello there")
 
+    def test_engine_gets_utf8_stdin_environment(self):
+        tts.speak("Namaste, caf\u00e9", wait=True)
+        self.assertEqual(FakeProc.made[0].kw["env"]["PYTHONUTF8"], "1")
+        self.assertIn("UTF8Encoding", tts._sapi_script())
+
     def test_replies_are_silent_until_turned_on(self):
         tts.speak_reply("Hi")
         self.assertEqual(FakeProc.made, [])

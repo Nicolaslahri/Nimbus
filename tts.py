@@ -283,7 +283,8 @@ def _wav_player(path: str) -> list[str] | None:
 
 def _sapi_script() -> str:
     # Voice, speed and text arrive by environment and stdin, so nothing the user said is ever part of the script.
-    return ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+    return ("[Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false; "  # stdin arrives as UTF-8, not the OEM code page
+            "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
             "if ($env:NIMBUS_TTS_VOICE) { try { $s.SelectVoice($env:NIMBUS_TTS_VOICE) } catch {} }; "
             "$s.Rate = [int]$env:NIMBUS_TTS_RATE; $s.Speak([Console]::In.ReadToEnd())")
 
@@ -371,7 +372,8 @@ def _speak_now(pl: dict, my_gen: int) -> bool:
             with _lock:
                 if _gen != my_gen:
                     return False
-                env = {**os.environ, **step.get("env", {})}
+                # Python-based engines (edge-tts, piper-tts) read stdin in the locale's code page on Windows unless told UTF-8.
+                env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", **step.get("env", {})}
                 p = subprocess.Popen(step["argv"], stdin=subprocess.PIPE if step.get("stdin") is not None else subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
                                      **({"creationflags": 0x08000000} if WIN else {}))
@@ -438,9 +440,18 @@ def speak_reply(text: str) -> None:
         return
     try:
         cfg = load()
-        if cfg["replies"]:
-            speak(text, cfg)
+        if not cfg["replies"]:
+            return
+        # Off the caller's thread: finding the voices can start PowerShell or reach the network, and this runs inside emit().
+        threading.Thread(target=lambda: _speak_quiet(text, cfg), daemon=True).start()
     except Exception:  # noqa: BLE001 - voice must never break a reply
+        pass
+
+
+def _speak_quiet(text: str, cfg: dict) -> None:
+    try:
+        speak(text, cfg)
+    except Exception:  # noqa: BLE001
         pass
 
 
