@@ -360,7 +360,12 @@ Item {
             }
             ColumnLayout {
                 spacing: 5; Layout.fillWidth: true
-                Heading { icon: "graphic_eq"; caption: card.d.playing ? "Now playing" : "Paused" }
+                Heading {
+                    icon: "graphic_eq"
+                    caption: (card.d.playing ? "Now playing" : "Paused")
+                             + (({ spotify: " · Spotify", ytmusic: " · YouTube Music", youtube: " · YouTube", jellyfin: " · Jellyfin",
+                                   plex: " · Plex", music: " · Apple Music" })[card.d.source || ""] || "")
+                }
                 Label { text: card.d.title || "Unknown track"; size: 21; bold: true; Layout.fillWidth: true }
                 Label { text: card.d.artist || card.d.player || ""; color: card.ui.dim; Layout.fillWidth: true }
                 RowLayout {
@@ -379,6 +384,11 @@ Item {
                         onClicked: card.action("media", "toggle")
                     }
                     Action { symbol: "skip_next"; fallback: "⏭"; hint: "Next track"; selected: false; iconSize: 24; onClicked: card.action("media", "next") }
+                    Action {
+                        visible: !!card.d.can_like
+                        symbol: "favorite"; fallback: "♥"; hint: "Like this song"; selected: false; iconSize: 22
+                        onClicked: card.action("media", "like")
+                    }
                 }
             }
         }

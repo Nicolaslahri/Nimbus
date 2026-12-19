@@ -270,6 +270,30 @@ developer app's keys (developer.spotify.com → Create app):
 
 Without them Nimbus opens Spotify's search and clicks the top result.
 
+### Queue, likes and mood playlists
+
+Say "connect Spotify" once (this needs your app's `client_id` in the `spotify` block above and the redirect address
+`http://127.0.0.1:8898/callback` added to the app; no client secret is used). Then:
+
+- "queue bohemian rhapsody" or "add hello to the queue" (needs Premium and an open Spotify player, as Spotify requires)
+- "like this song" (or the heart on the now-playing card)
+- "make me a focus playlist" creates a private playlist from mood searches; "play a chill playlist" starts a ready-made one
+
+Tokens live in `media-credentials.json` in the Nimbus config folder (mode 600; `%APPDATA%\nimbus` on Windows). Nothing is
+ever deleted: there is no unlike or playlist removal.
+
+## YouTube Music, Jellyfin and Plex
+
+- "play despacito on YouTube Music" opens the song in your browser (exact match if `pip install ytmusicapi`, otherwise
+  YouTube Music's search page). Pause, skip and the now-playing card work through the browser's media controls.
+- "play the next episode of Severance on the TV" asks Jellyfin or Plex for the next unwatched episode and starts it on
+  the open TV app whose name matches ("on the living room TV"). Set up with `python3 media_cmd.py setup jellyfin` (address,
+  API key, user) or `setup plex` (address, token); the keys are asked without echo and saved with mode 600. The TV app must
+  be open and signed in to the same server. `python3 media_cmd.py status` shows what is set up without printing secrets.
+
+Now playing and the play/pause/skip buttons read every player the same way: MPRIS on Linux, the system media controls on
+Windows, and Music or Spotify through AppleScript on macOS (`mediactl.py`).
+
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
