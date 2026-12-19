@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .geometry import Box, ShotMap
-from .resolve_ocr import OCR_MIN_CONF, OCR_MIN_SCORE, Word, _norm, match_words  # noqa: F401
+from .resolve_ocr import OCR_MIN_CONF, OCR_MIN_SCORE, Word, _norm, label_core, match_words  # noqa: F401
 
 SNAP_PX = 40.0
 SNAP_SHAPES = {"circle", "ellipse", "box", "rbox", "underline", "highlight", "badge", "spotlight", "blur", "callout",
@@ -121,16 +121,18 @@ def resolve(anchor: dict, src: Sources, shape: str = "") -> Resolved:
                 near = src.shot.point(*near_px)
             except ValueError as e:
                 raise Unresolved(str(e), anchor) from None
-        found = src.named(q) if src.named else []
-        if found:
-            if near:
-                found = sorted(found, key=lambda b: (b.cx - near[0]) ** 2 + (b.cy - near[1]) ** 2)
-            b = found[min(anchor.get("nth", 1), len(found)) - 1]
-            return _with_window(Resolved(_stamped(b, src, "a11y" if b.source != "dom" else "dom"), "text", label=q), src)
-        b = match_words(q, src.words() if src.words else [], near, anchor.get("nth", 1))
-        if b is None:
-            raise Unresolved(f"text \"{q}\" not found on screen (target not found)", anchor)
-        return _with_window(Resolved(_stamped(b, src, "ocr"), "text", label=q), src)
+        core = label_core(q)
+        for qq in ((q, core) if core != q else (q,)):
+            found = src.named(qq) if src.named else []
+            if found:
+                if near:
+                    found = sorted(found, key=lambda b: (b.cx - near[0]) ** 2 + (b.cy - near[1]) ** 2)
+                b = found[min(anchor.get("nth", 1), len(found)) - 1]
+                return _with_window(Resolved(_stamped(b, src, "a11y" if b.source != "dom" else "dom"), "text", label=q), src)
+            b = match_words(qq, src.words() if src.words else [], near, anchor.get("nth", 1))
+            if b is not None:
+                return _with_window(Resolved(_stamped(b, src, "ocr"), "text", label=q), src)
+        raise Unresolved(f"text \"{q}\" not found on screen (target not found)", anchor)
     if "px" in anchor:
         px, py = anchor["px"]
         wh = anchor.get("wh")

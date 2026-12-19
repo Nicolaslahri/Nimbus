@@ -28,6 +28,22 @@ def _norm(s: str) -> str:
     return re.sub(r"[^\w]+", " ", s.lower()).strip()
 
 
+_LEAD = re.compile(r"^(?:click(?: on)?|press|tap|hit|the|a|blue|green|primary)\s+", re.I)
+_TAIL = re.compile(r"\s+(?:button|btn|icon|link|key|arrow|option|control|pill|window|app|tab)$", re.I)
+
+
+def label_core(text: str) -> str:
+    """The model writes anchor text like a label ("Send button", "Click Reply button", "the Chrome window"); the
+    screen only has the word itself. Drop the describing words, never to nothing."""
+    s = " ".join(str(text or "").split())
+    for _ in range(4):
+        t = _TAIL.sub("", _LEAD.sub("", s)).strip()
+        if t == s:
+            break
+        s = t
+    return s or " ".join(str(text or "").split())
+
+
 def match_words(query: str, words: list[Word], near=None, nth: int = 1, min_conf: float = OCR_MIN_CONF) -> Box | None:
     """Fuzzy match of `query` (one or more words). Consecutive words on one line are joined; the best-scoring
     distinct boxes are ordered by distance to `near` (layout point) or by reading order; `nth` picks one (1-based)."""
