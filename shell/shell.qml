@@ -61,6 +61,8 @@ ShellRoot {
     property real islandGH: 0
     property string dockPos: "top"     // where running things sit: top | top-right | bottom-right
     property bool hearing: false              // always-on: someone is speaking right now
+    property bool followUp: false             // the follow-up window is open: listening for a reply, no wake word needed
+    property string converseState: "idle"     // idle | speaking | listening (converse.py)
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
     property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
     property bool expanded: false
@@ -271,7 +273,8 @@ ShellRoot {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         if (o.ready) { root.voiceReady = true; if (root.alwaysOn) voice.write("auto on\n") }
-        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
+        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0; client.write(JSON.stringify({ cmd: "voice", speaking: o.speaking }) + "\n") }
+        if (o.bargein) { client.write(JSON.stringify({ cmd: "bargein" }) + "\n"); return }
         if (o.heard !== undefined) { client.write(JSON.stringify({ cmd: "heard", text: o.heard }) + "\n"); return }
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
@@ -445,7 +448,14 @@ ShellRoot {
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
             pointerHide.restart()
+        } else if (o.ev === "converse") {
+            root.followUp = d.state === "listening"
+            if (d.state !== root.converseState) {
+                root.converseState = d.state
+                voice.write((d.state === "speaking" && d.barge_in ? "tts on" : "tts off") + "\n")   // the mic watches for talking-over only while Nimbus speaks
+            }
         } else if (o.ev === "heard") {
+            if (d.consumed) { root.status = ""; return }   // a skill took the answer ("yes", "the second one")
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
@@ -990,6 +1000,19 @@ ShellRoot {
         }
         // the arc animation takes over the disc while Nimbus is doing something; the face returns when idle
         readonly property bool arcOn: arc.scene !== "ready" && arc.scene !== "paired" && arc.scene !== "dormant"
+        // Follow-up window: Nimbus is listening for a reply without the wake word. A calm pulsing ring until it runs out.
+        Rectangle {
+            anchors.centerIn: parent
+            width: co.size + 14; height: width; radius: width / 2
+            color: "transparent"; border.color: root.cyan; border.width: 2
+            visible: opacity > 0
+            opacity: root.followUp && !root.listening && !root.hearing ? ringPulse.v : 0
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            QtObject { id: ringPulse; property real v: 0.35
+                SequentialAnimation on v { loops: Animation.Infinite; running: root.followUp
+                    NumberAnimation { from: 0.35; to: 0.95; duration: 700; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 0.95; to: 0.35; duration: 700; easing.type: Easing.InOutSine } } }
+        }
         ClippingRectangle {
             id: face
             anchors.centerIn: parent

@@ -48,6 +48,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import flashcards
 import media_jobs
+import converse  # noqa: E402  (follow-up window and barge-in)
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import journal  # noqa: E402
@@ -92,12 +93,20 @@ def load_config() -> dict:
     return cfg
 
 
+SAY_HOOK = None  # set by the daemon: sees every "say" (converse.py reads it aloud and opens the follow-up window)
+
+
 def emit(ev: str, data) -> None:
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     with _out:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    if ev == "say" and SAY_HOOK:
+        try:
+            SAY_HOOK(data)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _key_path(path: str) -> str:
@@ -3329,6 +3338,8 @@ class Task:
                 rest = q.question[len(head):].strip()
                 emit("card", {"type": "info", "icon": "help", "title": head, "text": rest or "Say or type it"})
                 emit("say", q.question)
+                self.d.converse.expect(getattr(q, "options", None) and "choice" or "text", skill="quick",
+                                       question=q.question, options=getattr(q, "options", None))
                 self.said = q.question
                 return "asked: " + q.question
         if do == "flashcards":
@@ -4681,6 +4692,9 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        global SAY_HOOK
+        self.converse = converse.Converse(self.cfg, emit, speaker=converse.Speaker())
+        SAY_HOOK = self.converse.on_say
         self.warm(self.model)
 
     def premiere_setup(self) -> None:
@@ -4884,6 +4898,8 @@ class Daemon:
                 t._running = False
                 t.hands.release()
                 self.last_task_end = time.time()
+                if t.said and not t.stopped:
+                    self.converse.after_answer("answer")
                 try:
                     aw = desktop.active_window() or {}
                     self.last_window = aw.get("address", "") or self.last_window
@@ -4920,6 +4936,13 @@ class Daemon:
         PRESENCE.start(self)
         windows = PRESENCE.windows
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
+        fu = self.converse.route(text)  # the follow-up window: first to the skill that just spoke
+        if fu and fu.plain and PRESENCE.playing and not PRESENCE.headset:
+            fu = None  # music or video playing: a bare follow-up could be lyrics, judge it normally
+        if fu:
+            emit("heard", {"text": text, "addressed": True, "running": running, "request": fu.request,
+                           "how": fu.how, "ms": round((time.time() - t0) * 1000), "consumed": fu.consumed})
+            return
         if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
             yes, request, how = True, text, "after wake word"
         elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8 \
@@ -4989,6 +5012,12 @@ class Daemon:
                 os._exit(0)
             time.sleep(3600)
 
+    def _converse_clock(self) -> None:
+        """Lets the follow-up window run out on its own (the ring goes away without any new event)."""
+        while True:
+            time.sleep(0.25)
+            self.converse.tick()
+
     def _overlay_watch(self) -> None:
         """Drawings follow their window / page and hide with it (drawing/follow.py)."""
         drawing_host.start_follow(self, hypr, active_window_address)
@@ -4997,6 +5026,7 @@ class Daemon:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
         threading.Thread(target=self._overlay_watch, daemon=True).start()
+        threading.Thread(target=self._converse_clock, daemon=True).start()
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
         threading.Thread(target=spotify_token_keeper, daemon=True).start()
@@ -5081,6 +5111,10 @@ class Daemon:
                 emit("snap", {"rects": desktop.OWN_RECTS})
             elif cmd == "heard":
                 threading.Thread(target=self.heard, args=(o,), daemon=True).start()
+            elif cmd == "bargein":  # the voice process heard the user talk over Nimbus: stop speaking, listen
+                self.converse.barge_in()
+            elif cmd == "voice":  # someone started or stopped talking: the follow-up window waits for them
+                self.converse.voice_activity(o.get("speaking") is True)
             elif cmd == "model":
                 self.model = o.get("model") or self.model
                 self.warm(self.model)

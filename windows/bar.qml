@@ -63,6 +63,8 @@ Item {
     property bool voiceReady: false
     property bool transcribing: false
     property bool hearing: false
+    property bool followUp: false           // the follow-up window is open: listening for a reply, no wake word needed
+    property string converseState: "idle"   // idle | speaking | listening (converse.py)
     property real level: 0
     property string partial: ""
     property string status: ""
@@ -245,7 +247,14 @@ Item {
                 steps.setProperty(i, "st", d.ok ? "ok" : "fail")
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
+        } else if (o.ev === "converse") {
+            root.followUp = d.state === "listening"
+            if (d.state !== root.converseState) {
+                root.converseState = d.state
+                toVoice(d.state === "speaking" && d.barge_in ? "tts on" : "tts off")   // the mic watches for talking-over only while Nimbus speaks
+            }
         } else if (o.ev === "heard") {
+            if (d.consumed) { root.status = ""; return }   // a skill took the answer ("yes", "the second one")
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
@@ -375,7 +384,8 @@ Item {
             root.status = root.alwaysOn ? "Ready: just say “Nimbus, …”" : "Ready: Ctrl+Alt+Space to talk"
             heardClear.interval = 6000; heardClear.restart()
         }
-        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
+        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0; toClient({ cmd: "voice", speaking: o.speaking }) }
+        if (o.bargein) { toClient({ cmd: "bargein" }); return }
         if (o.heard !== undefined) { toClient({ cmd: "heard", text: o.heard }); return }
         if (o.status !== undefined) { root.status = o.status; return }
         if (o.level !== undefined) root.level = o.level
@@ -454,6 +464,19 @@ Item {
             opacity: root.listening || root.hearing ? 0.35 + 0.65 * co.voice : 0
             Behavior on opacity { NumberAnimation { duration: 120 } }
             Behavior on width { NumberAnimation { duration: 90 } }
+        }
+        // Follow-up window: Nimbus is listening for a reply without the wake word. A calm pulsing ring until it runs out.
+        Rectangle {
+            anchors.centerIn: parent
+            width: co.size + 10; height: width; radius: width / 2
+            color: "transparent"; border.color: root.cyan; border.width: 2
+            visible: opacity > 0
+            opacity: root.followUp && !root.listening && !root.hearing ? ringPulse.v : 0
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            QtObject { id: ringPulse; property real v: 0.35
+                SequentialAnimation on v { loops: Animation.Infinite; running: root.followUp
+                    NumberAnimation { from: 0.35; to: 0.95; duration: 700; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 0.95; to: 0.35; duration: 700; easing.type: Easing.InOutSine } } }
         }
         Item {
             id: face
