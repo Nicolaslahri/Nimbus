@@ -119,7 +119,7 @@ def build(state: NoteState, *, turn: int, text: str, windows: list[dict], pointe
           video: dict | None = None, premiere: dict | None = None, web: dict | None = None,
           drawings: list | None = None, history: list[dict] | None = None, memory: dict | None = None,
           dry: bool = False, last_results: list[str] | None = None, primary_selection: str | None = None,
-          prior: list[str] | None = None) -> dict:
+          prior: list[str] | None = None, app_elements: dict | list | None = None) -> dict:
     """The note for one turn. Mirrors the old inline construction in Task.claude, with the compact forms above."""
     kf = next((w for w in windows if w.get("focused")), None)
     note: dict = {"keyboard_focus": f"{kf['app']}: {cap(kf['title'], MAX_TITLE)}" if kf else "nothing",
@@ -143,6 +143,8 @@ def build(state: NoteState, *, turn: int, text: str, windows: list[dict], pointe
             web = {**web, "elements": state.same("elements", web["elements"], turn, "same page and elements as last turn",
                                                  key=[web.get("url"), web["elements"]])}
         note["browser"] = web
+    if app_elements:
+        note["app_elements"] = app_elements
     if drawings:
         note["your_drawings_on_screen"] = drawings
     if turn == 0:

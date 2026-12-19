@@ -52,6 +52,7 @@ except ImportError:  # pragma: no cover
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import a11y  # noqa: E402
 import apihttp  # noqa: E402  (pooled keep-alive HTTP for the model servers)
 import bridge_fast  # noqa: E402
 import desktop  # noqa: E402
@@ -1681,6 +1682,10 @@ Browser actions (use these whenever the target is in the page list: exact, no gu
   {{"do":"video","action":"next_chapter|prev_chapter|chapter|chapters|speed|seek|seek_to|mute (value true = mute, false = unmute)|skip_ad|like|subscribe|captions|theater|next|fullscreen","value":...}}   \
 the browser's video (YouTube): chapter takes a section number or words from its title; speed 1.5 / "up"; seek seconds
   {{"do":"web_go","url":"youtube.com/results?search_query=lo-fi"}}   open a page that is NOT already visible, in the tab the user is on ("new_tab":true only when they ask for a new tab)
+Native-app actions: when the note has "app_elements" (a numbered list of the front app's buttons, fields, menu items), \
+prefer these over coordinates: exact, and no screenshot guessing:
+  {{"do":"ui_click","n":12}}  optional "count":2, "button":"right"   {{"do":"ui_type","n":5,"text":"report","enter":true}}   click element 5, then type
+No "app_elements" (or the target is not in the list)? Fall back to click x,y from the screenshot.
 Desktop actions (coordinates are screenshot pixels, aim at the centre; always give "label"):
   {{"do":"click","x":X,"y":Y,"label":"Save button"}}  optional "button":"right", "count":2
   {{"do":"move","x":X,"y":Y,"label":"clock"}}   only move the pointer there (hover, point at something), no click
@@ -3209,7 +3214,7 @@ def primary_selection() -> str:
 # ================================================================ one task
 
 DESTRUCTIVE = re.compile(r"\b(delet|remov|trash|uninstall|erase|wipe|empty|discard|rm -)", re.I)
-ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
+ICONS = {"click": "ads_click", "ui_click": "ads_click", "ui_type": "keyboard", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
          "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
@@ -3242,6 +3247,8 @@ class Task:
         self.answers: dict[str, bool] = {}
         self.cv = threading.Condition()
         self.page: dict | None = None   # last page state from the extension
+        self.ui: dict | None = None     # last native-app element snapshot (a11y)
+        self.ui_win: dict | None = None
         self.premiere_seen = False      # Premiere's guide was sent this task
         self.queued_media = False
         self.video_seen = False         # the video tools' guide was sent this task
@@ -3293,8 +3300,20 @@ class Task:
                 return e
         return None
 
+    def ui_element(self, n) -> dict | None:
+        for e in (self.ui or {}).get("elements", []):
+            if e["n"] == n:
+                return e
+        return None
+
     def label(self, a: dict) -> str:
         do = a.get("do")
+        if do == "ui_click":
+            e = self.ui_element(a.get("n"))
+            base = {"right": "Right-click"}.get(a.get("button")) or ("Double-click" if a.get("count", 1) == 2 else "Click")
+            return f"{base} {e['name'] if e and e['name'] else '#' + str(a.get('n'))}"
+        if do == "ui_type":
+            return f"Type “{a.get('text', '')}”" + (" ↵" if a.get("enter") else "")
         if do in ("type", "web_type"):
             return f"Type “{a.get('text', '')}”" + (" ↵" if a.get("enter") else "")
         if do in ("move", "hover"):
@@ -3392,6 +3411,9 @@ class Task:
                 return list(self.screen.to_layout(a["x"], a["y"]))
             if do == "stroke" and a.get("points"):
                 return list(self.screen.to_layout(*a["points"][0]))
+            if do in ("ui_click", "ui_type"):
+                e = self.ui_element(a.get("n"))
+                return list(a11y.click_point(e)) if e else None
             if do in ("web_click", "web_type") and self.win and self.page:
                 e = self.element(a.get("n"))
                 if not e:
@@ -3415,8 +3437,10 @@ class Task:
         do = a.get("do")
         h, br = self.hands, self.d.bridge
         name = (self.element(a.get("n")) or {}).get("name", "") if do in ("web_click", "web_type") else ""
+        if do in ("ui_click", "ui_type"):
+            name = (self.ui_element(a.get("n")) or {}).get("name", "")
         words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target", "fn")) + " " + name
-        if self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "key", "premiere") and DESTRUCTIVE.search(words))
+        if self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "ui_click", "key", "premiere") and DESTRUCTIVE.search(words))
                                  or re.search(r"shift\+del", str(a.get("keys", "")), re.I)):
             if self.dry:
                 return "would ask you first (deletes something)"
@@ -3454,6 +3478,24 @@ class Task:
                 return f"would run {open_command(str(a.get('target', '')))}"
             return "ok (dry run)"
 
+        if do in ("ui_click", "ui_type"):
+            el = self.ui_target(a.get("n"))
+            if not el:
+                raise RuntimeError(f"no element {a.get('n')} in app_elements; click x,y instead")
+            lx, ly = a11y.click_point(el)
+            h.move(lx, ly)
+            time.sleep(0.06)
+            if do == "ui_click":
+                h.click(a.get("button", "left"), int(a.get("count", 1)))
+                return f"clicked {el['name']!r}"
+            h.click("left", 1)
+            time.sleep(0.1)
+            if el["role"] in ("text field", "search field"):
+                h.keys("ctrl+a")  # replace what is there, like web_type
+            h.type(str(a.get("text", "")))
+            if a.get("enter"):
+                h.keys("enter")
+            return "ok"
         if do in ("move", "hover"):
             lx, ly = self.screen.to_layout(a["x"], a["y"])
             h.move(lx, ly)
@@ -4415,6 +4457,32 @@ class Task:
                 break
         return results
 
+    def ui_target(self, n) -> dict | None:
+        """Element n from the latest snapshot, re-read once so a window that moved or reflowed still gets the click."""
+        old = self.ui_element(n)
+        if not old:
+            return None
+        fresh = a11y.snapshot(self.ui_win, force=True)
+        if fresh:
+            same = [e for e in fresh["elements"] if e["role"] == old["role"] and e["name"] == old["name"]]
+            if same:
+                return min(same, key=lambda e: abs(e["n"] - old["n"]))
+        return old
+
+    def app_note(self, windows: list[dict]) -> dict | None:
+        """Numbered elements of the front window when it is a native app with an accessibility tree."""
+        self.ui, self.ui_win = None, None
+        focused = next((w for w in windows if w["focused"]), None)
+        if not focused or BROWSERS.search(focused["app"]):
+            return None
+        snap = a11y.snapshot(focused)
+        if not snap:
+            return None
+        self.ui, self.ui_win = snap, focused
+        lines = a11y.format_lines(snap)
+        log_line(f"app_elements: {focused['app']} {len(lines)} elements")
+        return {"app": snap["app"], "title": snap["title"], "elements": lines}
+
     def page_note(self, windows: list[dict]) -> dict | None:
         self.page, self.win = None, None
         if not self.d.bridge.up:
@@ -4670,6 +4738,8 @@ class Task:
                     self.premiere_seen = True
                 web = self.page_note(windows)
                 sel = primary_selection() if turn == 0 and SCREENISH.search(text) else None
+                app_els = None if web and web.get("browser_window") == next((w["id"] for w in windows if w["focused"]), None) \
+                    else self.app_note(windows)
                 recent = [h for h in self.d.history if time.time() - h["at"] < 900][-6:]
                 note = turn_note.build(
                     self.note_state, turn=turn, text=text, windows=windows,
@@ -4679,7 +4749,8 @@ class Task:
                     drawings=(self.d.overlay[-8:] + ["(an overlay only you made: remove it with clear_drawing, never by clicking)"]
                               if time.time() < self.d.overlay_until and self.d.overlay else None),
                     history=recent, memory=memory.for_model(self.text) if turn == 0 else None, dry=self.dry,
-                    last_results=results, primary_selection=sel, prior=prior)
+                    last_results=results, primary_selection=sel, prior=prior,
+                    app_elements=app_els)
                 ts = time.time()
                 look_ms = round((ts - t_look) * 1000)
                 emit("status", "Thinking…")
