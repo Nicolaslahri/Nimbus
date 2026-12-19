@@ -103,6 +103,8 @@ def _key_path(path: str) -> str:
 
 def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping one old file."""
+    if "unittest" in sys.modules or "pytest" in sys.modules:
+        return  # tests drive fake tasks: their steps must not land in the user's real log
     try:
         if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
             os.replace(LOG, LOG + ".1")
