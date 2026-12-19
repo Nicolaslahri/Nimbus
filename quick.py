@@ -585,7 +585,7 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
         if not exe:
             return []
         out = win_models.run_smi(exe, ["--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader,nounits"])
-        seen = win_models.parse_compute_apps(out)
+        seen = win_models.parse_compute_apps(out, None if WIN else _proc_name)
         if WIN:  # WDDM hides per-process memory: drop the 0 MB rows rather than list them as "0 MB"
             seen = {k: v for k, v in seen.items() if v > 0}
         if not seen and not WIN:  # graphics-only processes: the full table lists them with their memory

@@ -53,7 +53,7 @@ def proc_basename(name: str) -> str:
     return re.sub(r"\.exe$", "", base, flags=re.I) or name
 
 
-def parse_compute_apps(out: str) -> dict[str, int]:
+def parse_compute_apps(out: str, namer=None) -> dict[str, int]:
     """Rows of `--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits` -> {name: MiB}.
     Under Windows WDDM the memory is often [N/A]; such rows still count (as 0) so the process is listed."""
     seen: dict[str, int] = {}
@@ -67,7 +67,7 @@ def parse_compute_apps(out: str) -> dict[str, int]:
             continue
         mem_s = line.rsplit(",", 1)[1].strip()
         mem = int(mem_s) if mem_s.isdigit() else 0
-        k = proc_basename(parts[1])
+        k = namer(int(parts[0]), parts[1]) if namer else proc_basename(parts[1])  # namer: /proc/<pid>/comm on Linux
         seen[k] = seen.get(k, 0) + mem
     return seen
 
