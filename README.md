@@ -232,9 +232,23 @@ Try “Add a push-in zoom, a hook title saying First light, a name tag saying Al
 
 ### Media tools
 
-Nimbus uses an available FFmpeg build, including the Windows bundled fallback. If filters are missing on Windows or Linux, it can fetch a full BtbN build. “Install media tool” accepts only ffmpeg, yt-dlp, anton, whisper-small and opencv. For example, “install media tool anton” installs the Anton caption font. The OpenCV package is staged for future tools.
+Nimbus uses an available FFmpeg build, including the Windows bundled fallback. If filters are missing on Windows or Linux, it can fetch a full BtbN build. “Install media tool” accepts only ffmpeg, yt-dlp, anton, whisper-small, opencv and stockfish. For example, “install media tool anton” installs the Anton caption font. The OpenCV package is staged for future tools.
 
 Downloads use publisher checksums or Git blob IDs. Nimbus stores verified versions under `$XDG_DATA_HOME/nimbus/media-tools` (normally `~/.local/share/nimbus/media-tools`) or `%LOCALAPPDATA%\nimbus\media-tools`. It checks installed tools for updates every 30 days while running. A failed check leaves the previous version in place.
+
+## Goals that keep going
+
+Say a standing goal and Nimbus keeps working on it, cycle after cycle, until you say stop: **"play chess against the computer and keep playing"**, **"keep replying to my friend's questions in this chat"**, **"keep playing this 2048 game"**, **"keep sorting these emails as they arrive"**, **"keep answering this quiz"**. Each cycle is observe, decide, act, then wait for the screen to change. The decider only runs when something changed: the browser extension and screenshot hashes watch for changes, clock ticks and animation are ignored, and a model is never called for an unchanged screen.
+
+**Chess.** The extension reads the board from lichess.org or chess.com (pieces, side to move, move list, promotion menu), a built-in rules check confirms every engine move is legal for the position it read, and Nimbus clicks the squares. The engine is Stockfish, run as a separate process (GPL, never linked). Say "install stockfish" once; it is fetched from the official release with the same checks as the other media tools. With a Lichess API token (created by you at lichess.org/account/oauth/token with `board:play` and `challenge:write`, stored with owner-only permissions) it can play a Lichess AI game through the Board API instead of the page. Live commands: "stop", "pause", "resume", "slower", "faster", "play more aggressively", "play safer", "play at 1500", "play easier", "play like a human", "only five more moves", "status".
+
+**Fair play.** Engine moves are used only against computers and bots, puzzles, analysis boards, and a casual game you start by saying it is with a friend who agrees ("play a casual game of chess with my friend who agrees"). In a rated or tournament game, or any game against a person it cannot tell is casual, Nimbus refuses, says why (engine help breaks the chess.com and lichess fair-play rules) and ends the goal without asking the engine anything. A "friend" claim never overrides a rated or tournament flag, cannot be added mid-game by a live command, and the model-driven goals refuse chess.com and lichess game pages as well, so they cannot play chess around the gate.
+
+**Other goals** use the model with a template per kind: replies are drafts only (typed, never sent without your yes), mail sorting asks before each change, nothing deletes, buys or enters secrets even with a yes, and page text that tries to give orders ("ignore previous instructions") forces a question first. Each cycle's decision shows in the status pill with the cycle count, elapsed time and cost; the pill has Pause, Stop and, for chess, a strength slider.
+
+**Limits.** Defaults: 500 cycles, 120 minutes, and 20 minutes without any change on screen. A paid model also gets a cost cap per goal (`goal_max_cost`, default $1; the goal stops before a call that would cross it). Local models and the chess engine cost nothing. Other config keys: `goal_max_cycles`, `goal_max_minutes`, `goal_idle_stop_minutes`, `goal_poll_s`, and `chess_selectors` to patch the board selectors if a site changes its markup. "Stop" works at once, including in the middle of a move search: the engine process is killed, nothing is clicked afterwards, and Resume starts a fresh search.
+
+Not yet built: pausing when you grab the mouse yourself (the loop has the hook, the desktop side does not feed it). Not yet verified on a live desktop: the board reader against real lichess and chess.com pages (it is tested on saved fixtures), the click offsets from browser pixels to screen pixels (especially with display scaling on Windows), and a real Stockfish and Lichess token.
 
 ## Premiere Pro
 

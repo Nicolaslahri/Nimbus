@@ -49,6 +49,15 @@ class GoalLoop:
     def _cancelled(self) -> bool:
         return self.state != "running"
 
+    def _cancel_think(self) -> None:
+        """Cut a decision that is still being made (kills the chess engine process). Safe from any thread."""
+        fn = getattr(self.decider, "cancel", None)
+        if fn:
+            try:
+                fn()
+            except Exception:  # noqa: BLE001 - stopping must never fail on a decider
+                pass
+
     def pause(self, why: str = "paused") -> None:
         with self.cv:
             if self.state == "running":
@@ -57,6 +66,7 @@ class GoalLoop:
                 if why != "paused":
                     self.say(why)
             self.cv.notify_all()
+        self._cancel_think()
 
     def resume(self) -> None:
         with self.cv:
@@ -71,6 +81,7 @@ class GoalLoop:
             if self.state not in ("stopped", "done"):
                 self.state, self.end_why = "stopped", why
             self.cv.notify_all()
+        self._cancel_think()
 
     def adjust(self, params: dict) -> str:
         """Apply a live 'set' command; returns a short spoken confirmation."""
@@ -161,6 +172,9 @@ class GoalLoop:
                     self.pause(f"Paused: {why}. Say resume")
                     continue
             dec: Decision = self.decider.decide(obs, self.spec, self.memory)
+            if self._cancelled():            # stop or pause landed mid-think: drop the result, never act on it
+                self.last_digest = ""        # a resumed goal looks at the board again
+                continue
             self._pill(dec.summary)
             self.memory.append({"cycle": self.cycle, "kind": dec.kind, "summary": dec.summary})
             if dec.refused:
@@ -195,5 +209,8 @@ class GoalLoop:
             self.actor(acts)
             self.cycle += 1
             self.observer.settle(int(self.spec.params.get("settle_ms", 400)))
-            self.last_digest = self.observer.snapshot().digest
+            post = self.observer.snapshot().digest
+            # A decider that must see the outcome of its own act (chess: a fast bot may already have answered, or the
+            # game ended) gets the next look even though the screen changed while we settled.
+            self.last_digest = obs.digest if getattr(self.decider, "reobserve_after_act", False) else post
         self._end(self.end_why or "stopped")

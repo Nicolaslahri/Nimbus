@@ -2,7 +2,7 @@ import threading
 import time
 import unittest
 
-from goals import fairplay, phrases, registry
+from goals import chessrules as rules, fairplay, phrases, registry
 from goals.deciders.chess import ChessDecider
 from goals.deciders.generic import GenericDecider
 from goals.engine import Stockfish
@@ -220,7 +220,7 @@ class ChessTests(unittest.TestCase):
         return ChessDecider(FakeEngine()).decide(Obs("x", data), GoalSpec("chess", params={"elo": 1500}), [])
 
     def test_move(self):
-        r = self.d(url="https://www.chess.com/play/computer", fen="f", my_turn=True, squares=SQ)
+        r = self.d(url="https://www.chess.com/play/computer", fen=rules.START_FEN, my_turn=True, squares=SQ)
         self.assertEqual(r.kind, "act")
         self.assertEqual(r.actions[1], {"do": "click", "x": 10, "y": 60})
         self.assertIn("e2e4", r.summary)
@@ -229,7 +229,7 @@ class ChessTests(unittest.TestCase):
         self.assertEqual(self.d(url="https://lichess.org/analysis", my_turn=False).summary, "Waiting for opponent")
 
     def test_refuses_rated(self):
-        r = self.d(url="https://lichess.org/xyz", hints={"rated": True}, fen="f", my_turn=True, squares=SQ)
+        r = self.d(url="https://lichess.org/xyz", hints={"rated": True}, fen=rules.START_FEN, my_turn=True, squares=SQ)
         self.assertTrue(r.refused)
         self.assertEqual(r.actions, [])
 

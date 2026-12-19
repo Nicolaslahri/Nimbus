@@ -25,6 +25,7 @@ Item {
     property int page: 0
     readonly property var input: composer.field
     readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
+    readonly property bool goalShown: goalPill.shown
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
@@ -248,6 +249,8 @@ Item {
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
             if (d && d.keys) root.keys = d.keys
+        } else if (o.ev === "goal" || o.ev === "goal_ask" || o.ev === "goal_end") {
+            goalPill.feed(o.ev, d)
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
@@ -334,7 +337,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, composer]) {
+            for (const it of [orbOnly, permission, goalPill, jobStrip, cardSlot, bubble, settingsCard, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -432,6 +435,11 @@ Item {
         }
 
         SetupCard { ui: root }
+
+        GoalPill {
+            id: goalPill
+            ui: root
+        }
         ListView {
             id: jobStrip
             visible: root.expanded && root.showResults && count > 0

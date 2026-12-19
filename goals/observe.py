@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import time
 from typing import Callable
 
 from .events import Obs
@@ -86,7 +87,8 @@ class PollObserver(Observer):
 
     def settle(self, ms: int) -> None:
         stable_for, last, step = 0.0, self.read().digest, 0.1
-        while stable_for * 1000 < ms and not self.cancelled():
+        end = time.monotonic() + max(2.0, ms / 250)      # a page that never goes still (video, ads) must not hold the loop
+        while stable_for * 1000 < ms and not self.cancelled() and time.monotonic() < end:
             with self.cv:
                 self.cv.wait(timeout=step)
             d = self.read().digest
@@ -120,9 +122,9 @@ class PushObserver(Observer):
         return self._obs.digest != last_digest
 
     def settle(self, ms: int) -> None:
-        import time
+        end = time.monotonic() + max(2.0, ms / 250)
         with self.cv:
-            while not self.cancelled():
+            while not self.cancelled() and time.monotonic() < end:
                 before = self._obs.digest
                 self.cv.wait(timeout=ms / 1000)
                 if self._obs.digest == before:

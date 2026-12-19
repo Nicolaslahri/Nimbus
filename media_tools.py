@@ -23,7 +23,7 @@ ROOT = Path((os.getenv("LOCALAPPDATA") or Path.home()/"AppData/Local") if video.
             os.getenv("XDG_DATA_HOME") or Path.home()/".local/share") / "nimbus" / "media-tools"
 EXE = ".exe" if video.WIN else ""
 TOOLS = {"ffmpeg": "ffmpeg"+EXE, "yt-dlp": "yt-dlp"+EXE, "anton": "Anton-Regular.ttf",
-         "whisper-small": "model.bin", "opencv": "cv2"}
+         "whisper-small": "model.bin", "opencv": "cv2", "stockfish": "stockfish"+EXE}
 MONTH = 30*86400
 
 
@@ -73,6 +73,22 @@ def release(name):
                 return [(wheel["url"], wheel["filename"], wheel["size"], "sha256:"+wheel["digests"]["sha256"])]
         raise video.VideoError("No published OpenCV wheel matches this Python.")
     arm = platform.machine().lower() in ("arm64", "aarch64")
+    if name == "stockfish":
+        # Official builds only (GPL, run as a separate process). avx2 build when the CPU has it, else the basic one.
+        if arm:
+            raise video.VideoError("No official Stockfish build for this CPU. Install one and put it on PATH.")
+        avx2 = True
+        if not video.WIN:
+            try:
+                avx2 = " avx2" in Path("/proc/cpuinfo").read_text()
+            except OSError:
+                pass
+        want = ("stockfish-windows-x86-64-" if video.WIN else "stockfish-ubuntu-x86-64-") + ("avx2" if avx2 else "sse41-popcnt")
+        data = metadata("https://api.github.com/repos/official-stockfish/Stockfish/releases/latest")
+        for x in data["assets"]:
+            if x["name"].startswith(want) and x["name"].endswith((".zip", ".tar")):
+                return [(x["browser_download_url"], x["name"], x["size"], x.get("digest") or "")]
+        raise video.VideoError("No matching published release.")
     if name == "ffmpeg":
         project = "BtbN/FFmpeg-Builds"
         suffix = ("win" if video.WIN else "linux") + ("arm64" if arm else "64") + "-gpl." + ("zip" if video.WIN else "tar.xz")
@@ -132,6 +148,29 @@ def unpack(archive, folder):
     archive.unlink()
 
 
+def unpack_stockfish(archive, folder):
+    """The release holds the engine binary plus docs and sources. Take the one binary, nothing else."""
+    def pick(items, size, is_file):
+        files = [m for m in items if is_file(m) and size(m) > 1_000_000 and
+                 Path(m if isinstance(m, str) else m.name).name.lower().startswith("stockfish") and
+                 not Path(m if isinstance(m, str) else m.name).suffix.lower() in (".md", ".txt", ".cpp", ".h", ".nnue")]
+        if not files:
+            raise video.VideoError("The Stockfish archive has no engine binary")
+        return max(files, key=size)
+    with contextlib.ExitStack() as stack:
+        if archive.suffix == ".zip":
+            src = stack.enter_context(zipfile.ZipFile(archive))
+            member = pick(src.namelist(), lambda n: src.getinfo(n).file_size, lambda n: not n.endswith("/"))
+            stream = stack.enter_context(src.open(member))
+        else:
+            src = stack.enter_context(tarfile.open(archive, "r:"))
+            member = pick(src.getmembers(), lambda m: m.size, lambda m: m.isfile())
+            stream = src.extractfile(member)
+        with (folder/TOOLS["stockfish"]).open("xb") as dest:
+            shutil.copyfileobj(stream, dest)
+    archive.unlink()
+
+
 def ensure(name, job):
     if name not in TOOLS:
         raise video.VideoError("Only approved media tools can be installed.")
@@ -165,6 +204,8 @@ def ensure(name, job):
             job.update(index=1, stage="Checking", percent=100, speed="")
             if name == "ffmpeg":
                 unpack(archive, folder)
+            elif name == "stockfish":
+                unpack_stockfish(archive, folder)
             elif name == "yt-dlp":
                 archive.replace(folder/TOOLS[name])
             elif name == "opencv":
@@ -178,7 +219,7 @@ def ensure(name, job):
                 archive.unlink()
             if not (folder/TOOLS[name]).exists():
                 raise video.VideoError("Incomplete media tool")
-            if name in ("ffmpeg", "yt-dlp"):
+            if name in ("ffmpeg", "yt-dlp", "stockfish"):
                 (folder/TOOLS[name]).chmod(0o700)
             job.check()
             folder.rename(root/version)

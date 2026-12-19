@@ -65,7 +65,10 @@ def parse_yes_no(text: str) -> bool | None:
     return None
 
 
-_CHESS = re.compile(_NIM + r"(?:let'?s )?play (?:a (?:game of )?)?chess(?:\b.*)?" + _END, re.I)
+_FRIEND_GAME = re.compile(r"\b(?:casual|friendly)\b.*\b(?:friend|mate|buddy|brother|sister|cousin)\b|"
+                          r"\b(?:friend|mate|buddy|brother|sister|cousin)\b.*\b(?:casual|friendly|agrees?|okay with it|knows)\b|"
+                          r"\bwith (?:my|a) friend who (?:agrees|knows|is okay with it)\b", re.I)
+_CHESS = re.compile(_NIM + r"(?:let'?s )?play (?:an? (?:(?:casual|friendly|quick|rated|unrated) )?(?:game of )?)?chess(?:\b.*)?" + _END, re.I)
 
 
 def parse_goal(text: str) -> GoalSpec | None:
@@ -73,7 +76,10 @@ def parse_goal(text: str) -> GoalSpec | None:
     t = re.sub(_NIM, "", text.strip(), flags=re.I).strip(" .!?")
     low = t.lower()
     if _CHESS.match(text.strip(" .!?")):   # playing chess means playing on, move after move, until told to stop
-        return GoalSpec("chess", t, "auto", "dom")
+        # Engine moves against a person only when the user says it is a casual game with a friend who agrees.
+        # "rated" anywhere in the phrase cancels it: the fair-play gate also refuses rated games on its own.
+        friend = bool(_FRIEND_GAME.search(low)) and not re.search(r"\brated\b(?<!unrated)", low)
+        return GoalSpec("chess", t, "auto", "dom", {"friend_ok": True} if friend else {})
     if re.match(r"keep (?:replying|responding|answering)\b.*\b(?:chat|messages?|friend|questions?|dm)", low) and "quiz" not in low:
         return GoalSpec("generic", t, "draft_only", "dom", {"hint": "reply"})
     if re.match(r"keep (?:answering|solving)\b.*\bquiz", low):

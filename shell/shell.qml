@@ -400,6 +400,8 @@ ShellRoot {
                                     if (d.keys) root.keys = d.keys }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
+        } else if (o.ev === "goal" || o.ev === "goal_ask" || o.ev === "goal_end") {
+            goalPill.feed(o.ev, d)
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
@@ -542,6 +544,7 @@ ShellRoot {
     property int page: 0
     readonly property var input: composer.field
     readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
+    readonly property bool goalShown: goalPill.shown
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
@@ -672,17 +675,23 @@ ShellRoot {
             PermissionPrompt {
                 id: permission
                 ui: root
-                Layout.row: panel.down ? 53 : 0
+                Layout.row: panel.down ? 54 : 0
             }
 
             SetupCard {
                 ui: root
-                Layout.row: panel.down ? 52 : 1
+                Layout.row: panel.down ? 53 : 1
+            }
+
+            GoalPill {
+                id: goalPill
+                ui: root
+                Layout.row: panel.down ? 52 : 2
             }
 
             // ---- result card (weather, timer, now playing, system, maths...)
             Item {
-                Layout.row: panel.down ? 51 : 2
+                Layout.row: panel.down ? 51 : 3
                 id: cardSlot
                 visible: root.expanded && root.showResults && root.card !== null
                 Layout.fillWidth: true
@@ -700,7 +709,7 @@ ShellRoot {
                 id: bubble
                 ui: root
                 entries: steps
-                Layout.row: panel.down ? 50 : 3
+                Layout.row: panel.down ? 50 : 4
             }
 
             AssistantPanel {

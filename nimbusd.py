@@ -45,7 +45,7 @@ import memory  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
-from goals import events as goals_events, limits as goals_limits, loop as goals_loop, manager as goals_manager, observe as goals_observe, phrases as goals_phrases, registry as goals_registry  # noqa: E402
+from goals import chess_board as goals_chess_board, engine as goals_engine, events as goals_events, limits as goals_limits, loop as goals_loop, manager as goals_manager, observe as goals_observe, phrases as goals_phrases, registry as goals_registry  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
@@ -734,7 +734,7 @@ def video_quick(text: str, in_premiere: bool = False) -> dict | None:
                      r"(?: (?:with |using )?(teal[- ]orange|warm|cool|film fade|bleach bypass|b&w|matte))?(?: at (\d+)%?)?", t)
     if m:
         return {"op":"grade", "look":(m[1] or "").replace("teal orange","teal-orange"), "strength":int(m[2] or 100)}
-    m = re.fullmatch(r"install (?:media tool )?(ffmpeg|yt-dlp|whisper-small|anton|opencv)", t)
+    m = re.fullmatch(r"install (?:media tool )?(ffmpeg|yt-dlp|whisper-small|anton|opencv|stockfish)", t)
     if m:
         return {"op":"install_tool","name":m[1]}
     if t in ("transcribe this", "transcribe this clip", "transcribe this video", "transcribe this recording"):
@@ -4116,9 +4116,7 @@ class Daemon:
         """Build the GoalLoop for a spoken goal with the real screen, hands and model; a string means it cannot start."""
         cfg = self.cfg
         if spec.kind == "chess":
-            if not shutil.which("stockfish"):
-                return "I need Stockfish for chess: say 'install stockfish' first."
-            return "Chess needs the board reader in the browser extension, which is not built yet."
+            return self._chess_loop(spec)
         model = self.model
         paid = any(p["id"] == model for p in providers(cfg))
         meter = goals_limits.CostMeter(paid=paid)
@@ -4128,7 +4126,13 @@ class Daemon:
 
         def read():
             b = screen.shot()
-            return goals_events.Obs(hashlib.sha1(str(b).encode()).hexdigest()[:12], {"shot": True})
+            data = {"shot": True}
+            if self.bridge.up:   # the page address lets the generic decider refuse a chess game (fair play)
+                try:
+                    data["url"] = self.bridge.call("url", timeout=2).get("url", "")
+                except Exception:  # noqa: BLE001
+                    pass
+            return goals_events.Obs(hashlib.sha1(str(b).encode()).hexdigest()[:12], data)
 
         def ask(prompt):
             brain = make_brain(cfg, model, None, "Reply with ONE JSON object only.")
@@ -4148,6 +4152,53 @@ class Daemon:
         decider = goals_registry.make(spec.kind, ask=ask, meter=meter)
         return goals_loop.GoalLoop(spec, goals_observe.PollObserver(read, 1.0, float(cfg["goal_poll_s"])), decider, act,
                                    limits, meter, emit, lambda s: emit("say", s), poll_s=float(cfg["goal_poll_s"]))
+
+    def _chess_loop(self, spec):
+        """Chess: read the board from the page (extension), engine moves only where fair play allows, click the squares."""
+        cfg = self.cfg
+        path = goals_engine.find_stockfish()
+        if not path:
+            return "I need Stockfish for chess: say 'install stockfish' first."
+        if not self.bridge.up:
+            return "Chess needs the Nimbus browser extension connected: open lichess or chess.com in the browser it is installed in."
+        bridge = self.bridge
+        task = Task(self, spec.text, False)
+
+        def fetch():
+            r = bridge.call("chess", timeout=6, over=cfg.get("chess_selectors") or None)
+            v = r.get("view")
+            if v and r.get("raw"):   # Windows reports the browser's position in device-independent pixels; screen clicks are physical
+                scale = float(v.get("dpr") or 1) if WIN else 1.0
+                r["raw"]["_view"] = {"x": v["x"] * scale, "y": v["y"] * scale, "scale": scale}
+            return r
+
+        def read():
+            try:
+                r = fetch()
+            except Exception as e:  # noqa: BLE001 - extension down, tab closed, timeout
+                data = goals_chess_board.board_data({"ok": False, "reason": f"extension: {e}"}, "")
+            else:
+                data = goals_chess_board.to_screen(goals_chess_board.board_data(r.get("raw"), r.get("url")), (r.get("raw") or {}).get("_view"))
+            return goals_events.Obs(goals_chess_board.digest(data), data)
+
+        def act(actions):
+            try:
+                task.run_actions(actions, PRESENCE.windows)
+            except Exception:  # noqa: BLE001
+                log_error("goal action")
+
+        decider = goals_registry.make("chess", engine=goals_engine.Stockfish(path), friend_ok=bool(spec.params.get("friend_ok")))
+        loop = goals_loop.GoalLoop(spec, goals_observe.PollObserver(read, 0.5, 2.0), decider, act,
+                                   goals_limits.Limits.from_config(cfg, False), None, emit, lambda s: emit("say", s), poll_s=2.0)
+        end = loop._end
+
+        def end_and_close(why, spoken=True):   # the engine process ends with the goal, whatever ended it
+            try:
+                end(why, spoken)
+            finally:
+                decider.close()
+        loop._end = end_and_close
+        return loop
 
     def goal_say(self, line: str) -> None:
         if line:

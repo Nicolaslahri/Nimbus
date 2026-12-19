@@ -13,7 +13,7 @@ Rectangle {
     readonly property bool receipt: message === "Copied" || message === "Cancelled"
     readonly property bool showSteps: !ui.card && entries.count > 0
     readonly property bool showMessage: message !== "" && (!ui.card || failed || receipt)
-    readonly property bool showStatus: includeStatus && !ui.busy && !ui.card && !showMessage && ui.status !== ""
+    readonly property bool showStatus: includeStatus && !ui.busy && !ui.card && !showMessage && ui.status !== "" && !ui.goalShown
     readonly property bool hovered: hover.hovered
     HoverHandler { id: hover }
     TapHandler {  // a click on the message dismisses it (buttons inside keep their own clicks)
