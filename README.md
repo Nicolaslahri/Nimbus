@@ -259,6 +259,19 @@ The panel listens on 127.0.0.1 only, refuses browser pages, and needs a random t
 
 The panel and its Premiere scripting library come from [AdobePremiereProMCP](https://github.com/ayushozha/AdobePremiereProMCP) by Ayush Ojha (MIT); see `integrations/premiere/NOTICE`.
 
+## Skill packs
+
+Install extra skills from a git URL or a folder. Claude-style `SKILL.md` folders (front matter with a name and description, optional `scripts/` and `references/`), `skills/*/SKILL.md` bundles and Leon `skill.json` skills work unchanged.
+
+```
+python3 nimbusd.py skill add https://github.com/someone/their-skill.git     # or a folder, or a SKILL.md file
+python3 nimbusd.py skill list | update [name] | remove <name> | enable <name> | disable <name> | show <name>
+```
+
+Or say or type **"install skill from <url or path>"**. Nimbus reviews the pack, tells you what it asks for, and installs only after you say **"confirm skill install"**.
+
+Every file is read before anything is installed. A pack that uses the network, starts programs or writes files must declare it (`permissions: [network, shell, filesystem-write]` in its SKILL.md, or `allowed-tools` such as WebFetch or Bash); undeclared use is refused. Some things are refused even when declared: piping a download into a shell, reading SSH keys or Nimbus' own settings, hidden or encoded code, installing itself to run later, links, compiled files, and text that tells the assistant to hide things from you. An update that asks for new permissions waits for your yes, and a bad update leaves the installed copy alone. Installed packs live in `~/.config/nimbus/skills/<name>/` (`%APPDATA%\\nimbus\\skills` on Windows) with a `.nimbus-pack.json` file recording where they came from. Nimbus shows matching `SKILL.md` files to the assistant; it never runs a pack's scripts for you.
+
 ## Spotify
 
 "play bohemian rhapsody by queen" plays it in the Spotify app directly. For reliable lookups add a free Spotify

@@ -1459,6 +1459,16 @@ def _night(m):
     return {"do": "night", "on": g == "on"}
 
 
+@rule(r"^(?:install|add|get)\s+(?:the\s+|a\s+)?skill(?:\s*pack)?\s+(?:from\s+)?(\S.*)$")
+def _skill_install(m):
+    return {"do": "skill_install", "src": m.group(1).strip()}
+
+
+@rule(r"^(?:confirm|yes,?\s*(?:do\s+)?)\s*(?:the\s+)?skill(?:\s*pack)?\s+install(?:ation)?$|^confirm skill$")
+def _skill_confirm(m):
+    return {"do": "skill_confirm"}
+
+
 @rule(r"^(?:lock)\s+(?:the\s+|my\s+)?(?:screen|computer|pc|laptop)$|^lock$")
 def _lock(m):
     return {"do": "lock"}
@@ -1661,7 +1671,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "skill_install": "Skill pack", "skill_confirm": "Skill pack"}
 
 
 # ================================================================ doing it
@@ -1744,6 +1754,12 @@ def run(a: dict, emit) -> str:
         r = lock()
     elif do == "power":
         r = power(a["what"], emit)
+    elif do == "skill_install":  # reviews the pack and waits: nothing is installed until "confirm skill install"
+        import skillpacks
+        r = skillpacks.voice_prepare(a["src"])
+    elif do == "skill_confirm":
+        import skillpacks
+        r = skillpacks.voice_confirm()
     elif do == "settings":
         r = open_settings(a["page"])
     elif do == "system":
