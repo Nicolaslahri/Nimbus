@@ -58,6 +58,7 @@ import desktop  # noqa: E402
 import guard  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
+import diagnose  # noqa: E402  (the 'test my setup' checks)
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import vision  # noqa: E402  (the screenshot pipeline: encoding, frame reuse, what to leave out)
@@ -2188,8 +2189,23 @@ def setup_state(cfg: dict, bridge_up: bool) -> dict:
     import shutil
     has_claude = bool(find_cli("claude"))
     others = [m for m in model_list(cfg) if m[0] not in {c[0] for c in CLAUDE_MODELS}]
+    bx = browser_exe()
+    # What is already on this computer, so the card can say "found Ollama" instead of asking for an address.
+    # Only the cached server scan is read here: setup_state runs often and must not wait on the network.
+    seen = sorted({p["name"].split(" · ")[-1] for p in _found["list"]})
     return {"ai": (has_claude and claude_signed_in()) or bool(others), "claude": has_claude,
-            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up, **premiere.state()}
+            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up,
+            "browser_app": os.path.basename(bx).replace(".exe", "") if bx else "", "servers_found": seen[:4],
+            **premiere.state()}
+
+
+def diagnose_ctx(cfg: dict, bridge_up: bool, model: str) -> dict:
+    """Everything diagnose.run_checks needs, gathered the way the rest of the daemon already knows it."""
+    has_claude = find_cli("claude")
+    return {"win": WIN, "claude": has_claude, "claude_signed_in": bool(has_claude) and claude_signed_in(),
+            "servers": [s for s in cfg.get("servers", []) if s.get("url")], "local_servers": LOCAL_SERVERS,
+            "keys": api_keys(cfg), "bridge_up": bridge_up, "browser_exe": browser_exe(), "model": model,
+            "models": model_list(cfg), "probe": _server_models, "config_path": CONFIG}
 
 
 def open_signin() -> str:
@@ -2766,14 +2782,14 @@ def connect(cfg: dict, text: str) -> dict:
         try:
             models = _server_models(base, key, 5)
         except Exception as e:  # noqa: BLE001
-            last = str(e)
+            last = diagnose.friendly_error(e, base)
             continue
         servers = [s for s in cfg.get("servers", []) if s.get("url") != base] + [{"url": base, **({"key": key} if key else {})}]
         save_config_value("servers", servers)
         cfg["servers"] = servers
         found_providers(cfg, fresh=True)
         return {"ok": True, "url": base, "models": len(models)}
-    return {"ok": False, "error": f"No model server answered at {url} ({last[:120]})"}
+    return {"ok": False, "error": f"No model server answered at {url}. {last}"}
 
 
 def save_config_value(key: str, value) -> None:
@@ -5153,6 +5169,14 @@ class Daemon:
         claude_warm.STATS.add("take", (time.time() - t0) * 1000)
         return b
 
+    def run_diagnose(self) -> None:
+        try:
+            checks = diagnose.run_checks(diagnose_ctx(self.cfg, self.bridge.up, self.model))
+            emit("diagnose", {"checks": checks, "summary": diagnose.summary(checks), "at": int(time.time())})
+        except Exception as e:  # noqa: BLE001
+            log_error("diagnose")
+            emit("diagnose", {"checks": [], "summary": {"head": "The check itself failed: " + str(e)[:100], "ok": 0, "warn": 0, "fail": 1, "off": 0}})
+
     def setup_browser(self, o: dict) -> dict | None:
         """'Install your browser extension': open the browser's extensions page and let Nimbus do the clicks itself
         (Developer mode, Load unpacked, its own folder). Returns the task to run, or None when nothing is left to do."""
@@ -5226,6 +5250,11 @@ class Daemon:
                 return
         if self.task and not self.task.stopped and getattr(self.task, "_running", False):
             emit("exit", {"ok": False, "error": "already busy"})
+            return
+        if diagnose.wants_diagnose(str(o.get("text", ""))):  # "test my setup": a card, no model involved
+            emit("say", "Checking your setup…")
+            threading.Thread(target=self.run_diagnose, daemon=True).start()
+            emit("exit", {"ok": True, "ms": 0})
             return
         if SETUP_BROWSER.search(str(o.get("text", ""))) and o.get("mode") != "dry-run":
             o = self.setup_browser(o)
@@ -5522,6 +5551,14 @@ class Daemon:
                 emit("debug", {"claude": claude_warm.STATS.summary()})
             elif cmd == "setup":  # first-run checklist: current state
                 emit("setup", setup_state(self.cfg, self.bridge.up))
+            elif cmd == "diagnose":  # settings / setup card: "Test my setup"
+                threading.Thread(target=self.run_diagnose, daemon=True).start()
+            elif cmd == "rescan":  # look for local model servers and tools again, now
+                def rescan():
+                    found_providers(self.cfg, fresh=True)
+                    emit("models", {"models": model_list(self.cfg), "model": self.model})
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+                threading.Thread(target=rescan, daemon=True).start()
             elif cmd == "signin":  # first-run checklist: open Claude's sign-in, report when it is done
                 def signin():
                     r = open_signin()

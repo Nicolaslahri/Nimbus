@@ -243,7 +243,7 @@ class Bridge(QObject):
 # ---------------------------------------------------------------- ResultCard
 
 QML_SHARED = ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-              "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml")
+              "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml", "DiagnoseCard.qml")
 
 def build_qml(dest: Path) -> Path:
     """Place the Windows host and shared Qt Quick controls in one component directory."""

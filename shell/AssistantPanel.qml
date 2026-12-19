@@ -144,6 +144,11 @@ Rectangle {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
             RowLayout {
+                Action {
+                    symbol: "health_and_safety"; fallback: "✓"; text: "Test my setup"
+                    hint: "Check the model, voice, browser extension and desktop control"
+                    onClicked: { ui.diagnose = { running: true, checks: [], summary: { head: "Checking…" } }; ui.showSettings = false; ui.toClient({cmd: "diagnose"}) }
+                }
                 Action { symbol: "download"; text: "Save debug report"; onClicked: ui.toClient({cmd: "debug"}) }
                 Item { Layout.fillWidth: true }
                 Action { visible: panel.windows; text: "Quit Nimbus"; onClicked: panel.quitRequested() }

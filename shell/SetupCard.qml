@@ -21,7 +21,7 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 36
-    visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings
+    visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings && ui.diagnose === null
     radius: 24
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
@@ -83,6 +83,7 @@ Rectangle {
         Step {
             symbol: "neurology"; title: "A brain"; done: card.aiOk
             detail: card.aiOk ? "Thinking with " + card.ui.modelLabel() + ". Change it any time from the model menu."
+                                + (card.st.servers_found && card.st.servers_found.length ? " Also found here: " + card.st.servers_found.join(", ") + "." : "")
                   : card.st.claude ? "Sign in with your Claude plan, or connect a model server."
                   : "Use your Claude plan (installed for you), or a model server. Ollama, LM Studio and the ChatGPT "
                     + "or MiniMax apps are found by themselves when installed."
@@ -97,7 +98,13 @@ Rectangle {
             }
             NimbusButton {
                 ui: card.ui; selected: true; accent: card.ui.ink; implicitHeight: 34; text: "Use a server"
-                onClicked: card.ui.showSettings = true
+                hint: "Add a model server or an API key"
+                onClicked: { card.ui.page = 1; card.ui.showSettings = true }
+            }
+            NimbusButton {
+                ui: card.ui; selected: true; accent: card.ui.ink; implicitHeight: 34; text: "Look again"
+                hint: "Search this computer for Ollama, LM Studio and other tools"
+                onClicked: { card.ui.toClient({ cmd: "rescan" }); card.ui.status = "Looking for models…" }
             }
         }
         Step {
@@ -107,10 +114,12 @@ Rectangle {
         Step {
             symbol: "language"; title: "Web pages"; done: card.browserOk
             detail: card.browserOk ? "The browser extension is connected."
-                  : "Faster, exact work in Chrome or Edge. Nimbus installs its extension itself, just watch."
+                  : !card.st.browser_app ? "No Chrome, Edge or Chromium found. Install one to let Nimbus work in web pages."
+                  : !card.aiOk ? "Needs a brain first (step 1): Nimbus does the clicking itself."
+                  : "Found " + card.st.browser_app + ". Nimbus installs its extension itself, just watch."
             NimbusButton {
                 ui: card.ui; primary: true; accent: card.ui.cyan; implicitHeight: 34; text: "Set up for me"
-                enabled: card.aiOk
+                enabled: card.aiOk && !!card.st.browser_app
                 onClicked: card.ui.send("install your browser extension")
             }
         }
@@ -129,14 +138,25 @@ Rectangle {
             text: "Tip: Ctrl+Space opens Nimbus from anywhere, Ctrl+Alt+Space talks. Drag the orb to move it."
             font.family: card.ui.sans; font.pixelSize: 12; color: card.ui.dim
         }
-        Text {
+        RowLayout {
             visible: !card.allDone
-            Layout.alignment: Qt.AlignRight
-            text: "Later"
-            font.family: card.ui.sans; font.pixelSize: 13; color: laterMa.containsMouse ? card.ui.ink : card.ui.dim
-            MouseArea {
-                id: laterMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: card.later = true
+            Layout.fillWidth: true; spacing: 18
+            Text {
+                text: "Test my setup"
+                font.family: card.ui.sans; font.pixelSize: 13; color: testMa.containsMouse ? card.ui.ink : card.ui.dim
+                MouseArea {
+                    id: testMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: { card.ui.diagnose = { running: true, checks: [], summary: { head: "Checking…" } }; card.ui.toClient({ cmd: "diagnose" }) }
+                }
+            }
+            Item { Layout.fillWidth: true }
+            Text {
+                text: "Later"
+                font.family: card.ui.sans; font.pixelSize: 13; color: laterMa.containsMouse ? card.ui.ink : card.ui.dim
+                MouseArea {
+                    id: laterMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: card.later = true
+                }
             }
         }
     }
