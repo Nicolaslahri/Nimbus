@@ -37,7 +37,31 @@ class VideoError(Exception):
 
 # ================================================================ tools
 
+_ffmpeg_found: list = []
+
+
+def _win_ffmpeg_candidates() -> list[str]:
+    """Where Windows package managers leave ffmpeg.exe (the daemon's PATH may predate the install)."""
+    env = os.environ.get
+    local, prog = env("LOCALAPPDATA", ""), env("ProgramFiles", r"C:\Program Files")
+    out = [os.path.join(local, "Microsoft", "WinGet", "Links", "ffmpeg.exe")]
+    out += sorted(glob.glob(os.path.join(local, "Microsoft", "WinGet", "Packages", "*FFmpeg*", "**", "bin", "ffmpeg.exe"),
+                            recursive=True), reverse=True)
+    out += [os.path.join(env("USERPROFILE", ""), "scoop", "shims", "ffmpeg.exe"),
+            os.path.join(env("ChocolateyInstall", r"C:\ProgramData\chocolatey"), "bin", "ffmpeg.exe"),
+            r"C:\ffmpeg\bin\ffmpeg.exe", os.path.join(prog, "ffmpeg", "bin", "ffmpeg.exe")]
+    return [c for c in out if c]
+
+
 def ffmpeg_path() -> str:
+    if _ffmpeg_found and os.path.isfile(_ffmpeg_found[0]):  # found once: do not search the disk on every call
+        return _ffmpeg_found[0]
+    path = _find_ffmpeg()
+    _ffmpeg_found[:] = [path]
+    return path
+
+
+def _find_ffmpeg() -> str:
     from media_tools import installed
     local = installed("ffmpeg")
     if local:
@@ -45,9 +69,8 @@ def ffmpeg_path() -> str:
     p = shutil.which("ffmpeg")
     if p:
         return p
-    for c in ([os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links", "ffmpeg.exe"),
-               r"C:\ffmpeg\bin\ffmpeg.exe"] if WIN else ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]):
-        if c and os.path.isfile(c):
+    for c in (_win_ffmpeg_candidates() if WIN else ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]):
+        if os.path.isfile(c):
             return c
     try:  # pip's imageio-ffmpeg carries its own build
         import imageio_ffmpeg  # type: ignore
@@ -57,13 +80,24 @@ def ffmpeg_path() -> str:
     raise VideoError("ffmpeg is not installed" + (" (winget install Gyan.FFmpeg)" if WIN else ""))
 
 
+def user_folder(name: str) -> str:
+    """Videos / Downloads / Desktop / Pictures: on Windows wherever the shell put it (OneDrive moves them)."""
+    if WIN:
+        try:
+            import winsys
+            return winsys.known_folder(name)
+        except Exception:  # noqa: BLE001
+            pass
+    return os.path.join(os.path.expanduser("~"), name)
+
+
 @contextlib.contextmanager
-def _child(cmd, stopped, binary=False):
+def _child(cmd, stopped, binary=False, env=None):
     """Drain stderr separately so an encoder or transcriber cannot block on a full pipe."""
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err:
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=not binary,
                               encoding=None if binary else "utf-8", errors=None if binary else "replace",
-                              creationflags=NO_WINDOW) as p:
+                              creationflags=NO_WINDOW, env=env) as p:
             done = threading.Event()
             def watch():
                 while not done.wait(.15):
@@ -198,12 +232,12 @@ def remember(path: str) -> None:
 
 def media_folders() -> list[str]:
     h = os.path.expanduser("~")
-    out = [os.path.join(h, d) for d in ("Videos", "Movies", "Downloads", "Desktop", os.path.join("Videos", "Captures"),
-                                         os.path.join("Videos", "Screencasts"), os.path.join("Videos", "OBS"),
-                                         os.path.join("Pictures", "Screenshots"), "Recordings")]
+    vid = user_folder("Videos")
+    out = [os.path.join(h, "Videos"), vid, os.path.join(h, "Movies"), user_folder("Downloads"), user_folder("Desktop"),
+           os.path.join(vid, "Captures"), os.path.join(vid, "Screencasts"), os.path.join(vid, "OBS"),
+           os.path.join(user_folder("Pictures"), "Screenshots"), os.path.join(h, "Recordings")]
     try:
-        out += [os.path.join(h, "Videos", d) for d in os.listdir(os.path.join(h, "Videos"))
-                if os.path.isdir(os.path.join(h, "Videos", d))][:20]
+        out += [os.path.join(vid, d) for d in os.listdir(vid) if os.path.isdir(os.path.join(vid, d))][:20]
     except OSError:
         pass
     return [d for d in dict.fromkeys(out) if os.path.isdir(d)]
@@ -275,7 +309,7 @@ def out_path(src: str, tag: str, ext: str | None = None) -> str:
     ext = ext or (e if e.lower() in (".mp4", ".mov", ".m4v") else ".mp4")
     folder = os.path.dirname(os.path.abspath(src))
     if not os.access(folder, os.W_OK):
-        folder = os.path.join(os.path.expanduser("~"), "Videos", "Nimbus")
+        folder = os.path.join(user_folder("Videos"), "Nimbus")
         os.makedirs(folder, exist_ok=True)
     p = os.path.join(folder, f"{stem} ({tag}){ext}")
     n = 2
@@ -586,7 +620,10 @@ def venv_python() -> str:
         py = os.path.join(v, "Scripts", "python.exe") if WIN else os.path.join(v, "bin", "python")
         if v and os.path.isfile(py):
             return py
-    return sys.executable
+    exe = sys.executable  # the bar runs under pythonw.exe, which has no stdout for the worker's progress lines
+    if WIN and os.path.basename(exe).lower() == "pythonw.exe" and os.path.isfile(os.path.join(os.path.dirname(exe), "python.exe")):
+        return os.path.join(os.path.dirname(exe), "python.exe")
+    return exe
 
 
 def _cache_dir() -> str:
@@ -611,7 +648,7 @@ def transcribe(src: str, progress=None, stopped=None, language: str = "") -> lis
     with tempfile.TemporaryDirectory(dir=_cache_dir()) as folder:
         tmp = os.path.join(folder, "words.json")
         cmd = [venv_python(), os.path.abspath(__file__), "_transcribe", src, tmp, language]
-        with _child(cmd, stopped) as (p, err):
+        with _child(cmd, stopped, env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}) as (p, err):
             for line in p.stdout:
                 if line.startswith("progress ") and progress:
                     progress("Listening to the recording… " + line.split()[1] + "%")
@@ -898,6 +935,10 @@ def build_srt(words: list[dict], offset: float = 0.0) -> str:
     return "\n".join(out)
 
 
+def win_fonts() -> str:
+    return os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "Fonts")
+
+
 def _filter_path(p: str) -> str:
     """A path inside an ffmpeg filter argument (colons and backslashes escaped, Windows drive letters too)."""
     p = os.path.abspath(p).replace("\\", "/")
@@ -923,6 +964,8 @@ def captions(src: str, style: str = "yellow", mode: str = "phrase", caps: bool =
         face = installed("anton")
         if face:
             vf += ":fontsdir=" + _filter_path(str(face.parent))
+    elif WIN and os.path.isdir(win_fonts()):  # some Windows ffmpeg builds have no system font provider
+        vf += ":fontsdir=" + _filter_path(win_fonts())
     ffmpeg(["-i", src, "-vf", vf, *video_codec(), *COMMON_OUT,
             *(["-c:a", "copy"] if info["has_audio"] else []), out], info["duration"], progress, stopped, "Adding captions")
     srt = os.path.splitext(out)[0] + ".srt"

@@ -57,6 +57,9 @@ class Screen:
         if WIN:
             # DPI-aware, so these are physical pixels: the same units SendInput and ImageGrab use (scale is 1).
             self.name, self.x, self.y, self.w, self.h = _win_focused_monitor()
+        elif sys.platform == "darwin":
+            import macsys
+            self.name, self.x, self.y, self.w, self.h = macsys.main_display()
         else:
             mons = hypr("monitors")
             m = next((m for m in mons if m.get("focused")), mons[0])
@@ -121,9 +124,8 @@ class Screen:
         """JPEG base64 of the monitor as the model sees it, our own bar blacked out."""
         # Raw capture at full size and scaling here is ~4x faster than grim's own -s scaling and PNG encoding.
         if WIN:
-            from PIL import ImageGrab
-            # all_screens: without it only the primary monitor can be captured, whatever the bbox says.
-            full = ImageGrab.grab(bbox=(self.x, self.y, self.x + self.w, self.y + self.h), all_screens=True).convert("RGB")
+            import win_capture
+            full = win_capture.grab((self.x, self.y, self.x + self.w, self.y + self.h))
         else:
             raw = subprocess.run(["grim", "-o", self.name, "-t", "ppm", "-"], capture_output=True, check=True).stdout
             full = Image.open(io.BytesIO(raw)).convert("RGB")
@@ -149,7 +151,7 @@ class Screen:
         if WIN:
             for w in list_windows():
                 bx = self.boxes(*w["at"], *w["size"])
-                out.append({"id": w["address"], "app": w["class"], "title": w["title"][:90],
+                out.append({"id": w["address"], "app": w.get("app") or w["class"], "title": w["title"][:90],
                             "box": bx[0] if bx else None, **({"box2": bx[1]} if len(bx) > 1 else {}),
                             "workspace": w["workspace"], "focused": w["recent"] == 0})
             return out
@@ -167,13 +169,19 @@ class Screen:
 
 def grab_region(geo: str) -> Image.Image:
     """A screen region as an RGB image; `geo` is grim's "x,y WxH" in layout points. Same call on every platform."""
+    if sys.platform == "darwin":
+        import macsys
+        m = re.match(r"\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)", geo)
+        if not m:
+            raise ValueError(f"bad region {geo!r}")
+        return macsys.grab_region(*map(int, m.groups()))
     if WIN:
-        from PIL import ImageGrab
+        import win_capture
         m = re.match(r"\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)", geo)
         if not m:
             raise ValueError(f"bad region {geo!r}")
         x, y, w, h = map(int, m.groups())
-        return ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True).convert("RGB")
+        return win_capture.grab((x, y, x + w, y + h))
     raw = subprocess.run(["grim", "-g", geo, "-t", "ppm", "-"], capture_output=True, check=True).stdout
     return Image.open(io.BytesIO(raw)).convert("RGB")
 
@@ -327,7 +335,7 @@ def desktop_apps() -> list[tuple[str, list[str]]]:
             stem = f[:-8]
             names = [stem.lower(), stem.split(".")[-1].lower()]
             try:
-                txt = open(os.path.join(d, f), errors="replace").read()
+                txt = open(os.path.join(d, f), encoding="utf-8", errors="replace").read()
             except OSError:
                 continue
             main = txt.split("\n[", 1)[0]
@@ -348,6 +356,9 @@ FOLDERS = {"downloads": "DOWNLOAD", "download": "DOWNLOAD", "documents": "DOCUME
 def open_command(target: str) -> str:
     if WIN:
         return _win_open_command(target)
+    if sys.platform == "darwin":
+        import macsys
+        return macsys.open_command(target)
     t = target.strip().strip('"')
     low = t.lower().removesuffix(" folder").removeprefix("my ").strip()
     if "://" in t or re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t):
@@ -372,6 +383,9 @@ def open_command(target: str) -> str:
 def hypr_exec(cmd: str) -> None:
     if WIN:
         return _win_exec(cmd)
+    if sys.platform == "darwin":
+        subprocess.Popen(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return
     q = cmd.replace("\\", "\\\\").replace('"', '\\"')
     dispatch(f'hl.dsp.exec_cmd("{q}")')
 
@@ -384,18 +398,18 @@ def switch_workspace(n: int) -> str:
         return _win_switch_desktop(n)
     import shutil
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-        r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{workspace="{n}"}})'], capture_output=True, text=True)
+        r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{workspace="{n}"}})'], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.stdout.strip() != "ok":  # older Hyprland: classic dispatcher
-            r = subprocess.run(["hyprctl", "dispatch", "workspace", str(n)], capture_output=True, text=True)
+            r = subprocess.run(["hyprctl", "dispatch", "workspace", str(n)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     elif os.environ.get("SWAYSOCK"):
-        r = subprocess.run(["swaymsg", "workspace", "number", str(n)], capture_output=True, text=True)
+        r = subprocess.run(["swaymsg", "workspace", "number", str(n)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     elif shutil.which("niri") and os.environ.get("NIRI_SOCKET"):
-        r = subprocess.run(["niri", "msg", "action", "focus-workspace", str(n)], capture_output=True, text=True)
+        r = subprocess.run(["niri", "msg", "action", "focus-workspace", str(n)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     elif shutil.which("wmctrl"):
-        r = subprocess.run(["wmctrl", "-s", str(n - 1)], capture_output=True, text=True)
+        r = subprocess.run(["wmctrl", "-s", str(n - 1)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     elif shutil.which("qdbus") or shutil.which("qdbus6"):
         q = shutil.which("qdbus6") or shutil.which("qdbus")
-        r = subprocess.run([q, "org.kde.KWin", "/KWin", "setCurrentDesktop", str(n)], capture_output=True, text=True)
+        r = subprocess.run([q, "org.kde.KWin", "/KWin", "setCurrentDesktop", str(n)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     else:
         return f"FAILED: no way to switch workspaces found on this desktop"
     return "ok" if r.returncode == 0 else f"FAILED: {(r.stdout + r.stderr).strip()[:200]}"
@@ -425,6 +439,8 @@ def switch_workspace_rel(rel: str) -> str:
 def _session() -> str:
     if sys.platform.startswith("win"):
         return "windows"
+    if sys.platform == "darwin":
+        return "macos"
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return "hyprland"
     if os.environ.get("SWAYSOCK"):
@@ -438,12 +454,15 @@ SESSION = _session()
 
 
 def list_windows() -> list[dict]:
+    if SESSION == "macos":
+        import macsys
+        return macsys.list_windows()
     if SESSION == "hyprland":
         return [{"address": c["address"], "class": c.get("class", ""), "title": c.get("title", ""), "at": c["at"],
                  "size": c["size"], "workspace": c["workspace"]["name"], "recent": c.get("focusHistoryID", 99)}
                 for c in hypr("clients") if c.get("mapped")]
     if SESSION == "sway":
-        tree = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout)
+        tree = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout)
         out = []
 
         def walk(n, ws=""):
@@ -459,10 +478,10 @@ def list_windows() -> list[dict]:
         walk(tree)
         return out
     if SESSION == "x11":
-        active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True).stdout.strip() \
+        active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip() \
             if shutil.which("xdotool") else ""
         out = []
-        for line in subprocess.run(["wmctrl", "-lGx"], capture_output=True, text=True).stdout.splitlines():
+        for line in subprocess.run(["wmctrl", "-lGx"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.splitlines():
             p = line.split(None, 8)
             if len(p) < 8:
                 continue
@@ -471,40 +490,15 @@ def list_windows() -> list[dict]:
                         "size": [w, h], "workspace": ws, "recent": 0 if active and int(wid, 16) == int(active) else 50})
         return out
     if SESSION == "windows":
-        import ctypes
-        from ctypes import wintypes
-        u = ctypes.windll.user32
-        fg, out = u.GetForegroundWindow(), []
-        cloaked = ctypes.c_int(0)
-
-        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
-        def cb(hwnd, _):
-            if not u.IsWindowVisible(hwnd) or u.IsIconic(hwnd) or not u.GetWindowTextLengthW(hwnd):
-                return True
-            # Cloaked = on another virtual desktop or a suspended UWP shell window: visible to EnumWindows, not to the user.
-            try:
-                ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)
-            except OSError:
-                cloaked.value = 0
-            if cloaked.value:
-                return True
-            t = ctypes.create_unicode_buffer(512)
-            u.GetWindowTextW(hwnd, t, 512)
-            c = ctypes.create_unicode_buffer(256)
-            u.GetClassNameW(hwnd, c, 256)
-            r = wintypes.RECT()
-            u.GetWindowRect(hwnd, ctypes.byref(r))
-            # EnumWindows walks top to bottom, so the order is a usable "how recently in front".
-            out.append({"address": str(hwnd), "class": c.value, "title": t.value, "at": [r.left, r.top],
-                        "size": [r.right - r.left, r.bottom - r.top], "workspace": "",
-                        "recent": 0 if hwnd == fg else min(99, 1 + len(out))})
-            return True
-        u.EnumWindows(cb, 0)
-        return out
+        import win_windows
+        return win_windows.list_windows()
     return []
 
 
 def focus_window(address: str) -> None:
+    if SESSION == "macos":
+        import macsys
+        return macsys.focus_window(address)
     if SESSION == "hyprland":
         dispatch(f'hl.dsp.focus({{window="address:{address}"}})')
     elif SESSION == "sway":
@@ -512,10 +506,8 @@ def focus_window(address: str) -> None:
     elif SESSION == "x11":
         subprocess.run(["wmctrl", "-ia", address], capture_output=True)
     elif SESSION == "windows":
-        import ctypes
-        u = ctypes.windll.user32
-        u.ShowWindow(int(address), 9)  # SW_RESTORE
-        u.SetForegroundWindow(int(address))
+        import win_windows
+        win_windows.focus(int(address))
 
 
 def active_window() -> dict | None:
@@ -576,6 +568,32 @@ def focus_target_window() -> dict | None:
 _W = None
 
 
+_DWM = None
+
+
+def _dwm_frame(hwnd, rect) -> int:
+    """DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS) into rect with explicit argtypes (HWND is pointer-sized).
+    Returns the HRESULT, or -1 when dwmapi is unavailable; non-zero means rect was not filled."""
+    global _DWM
+    import ctypes
+    from ctypes import wintypes
+    try:
+        if _DWM is None:
+            _DWM = ctypes.WinDLL("dwmapi")
+            _DWM.DwmGetWindowAttribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+            _DWM.DwmGetWindowAttribute.restype = ctypes.c_long
+        return _DWM.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect))
+    except (AttributeError, OSError):
+        return -1
+
+
+def _win_dpi_aware() -> str:
+    """Per-monitor DPI awareness for the whole process, set before the first window, screen or input call: without it
+    Windows virtualises every size on scaled displays and boxes, screenshots and clicks land off target."""
+    import win_dpi
+    return win_dpi.ensure_process_dpi_aware()
+
+
 def _win():
     """user32 and friends with explicit argument types (64-bit handles are truncated without them), built once."""
     global _W
@@ -613,6 +631,7 @@ def _win():
     u.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
     u.SendInput.restype = wintypes.UINT
     u.GetCursorPos.argtypes = (ctypes.POINTER(wintypes.POINT),)
+    u.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
     u.GetSystemMetrics.argtypes = (ctypes.c_int,)
     u.MapVirtualKeyW.argtypes = (wintypes.UINT, wintypes.UINT)
     u.VkKeyScanW.argtypes = (wintypes.WCHAR,)
@@ -623,15 +642,7 @@ def _win():
                                      wintypes.LPARAM)
     u.EnumDisplayMonitors.argtypes = (wintypes.HDC, ctypes.POINTER(wintypes.RECT), MonEnumProc, wintypes.LPARAM)
 
-    # Per-monitor DPI awareness: without it Windows lies about sizes on scaled displays and clicks land off target.
-    try:
-        u.SetProcessDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
-        u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
-    except (AttributeError, OSError):
-        try:
-            u.SetProcessDPIAware()
-        except (AttributeError, OSError):
-            pass
+    _win_dpi_aware()
 
     _W = types.SimpleNamespace(ctypes=ctypes, wintypes=wintypes, u=u, INPUT=INPUT, MONITORINFOEX=MONITORINFOEX,
                                MonEnumProc=MonEnumProc)
@@ -663,6 +674,22 @@ def _win_cursor() -> tuple[int, int]:
     return p.x, p.y
 
 
+def own_pids() -> set[int]:
+    """Process ids whose windows are Nimbus's own: this process, its parent and the bar itself. The venv's python.exe
+    is a launcher that starts the real interpreter as a child, so the parent is the launcher and the bar is the
+    grandparent: the bar passes its own id down in NIMBUS_BAR_PID."""
+    out = {os.getpid()}
+    try:
+        out.add(os.getppid())
+    except OSError:  # Windows: the parent has already exited (a launcher that handed over) and its id is gone
+        pass
+    try:
+        out.add(int(os.environ.get("NIMBUS_BAR_PID", "")))
+    except ValueError:
+        pass
+    return out
+
+
 def _win_focused_monitor() -> tuple[str, int, int, int, int]:
     """The monitor of the window in front (where the user works), unless that is Nimbus's own bar: then the one under
     the pointer (they just clicked or spoke to the bar there). Else the primary one."""
@@ -673,37 +700,47 @@ def _win_focused_monitor() -> tuple[str, int, int, int, int]:
         fg = W.u.GetForegroundWindow()
         pid = W.wintypes.DWORD()
         W.u.GetWindowThreadProcessId(fg, W.ctypes.byref(pid))
-        if fg and pid.value not in (os.getpid(), os.getppid()):
+        if fg and pid.value not in own_pids():
             r = W.wintypes.RECT()
             W.u.GetWindowRect(fg, W.ctypes.byref(r))
             cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
     except Exception:  # noqa: BLE001
         pass
-    for m in mons:
-        if m[1] <= cx < m[1] + m[3] and m[2] <= cy < m[2] + m[4]:
-            return m[:5]
-    return next((m for m in mons if m[5]), mons[0])[:5]
+    import win_dpi
+    m = win_dpi.monitor_at(mons, cx, cy)  # a point in a gap (monitors of different heights) goes to the nearest one
+    return (m or next((m for m in mons if m[5]), mons[0]))[:5]
+
+
+def _win_client(w: dict) -> dict:
+    app = w.get("app") or w["class"]
+    return {"address": w["address"], "class": app, "initialClass": app, "title": w["title"], "at": w["at"],
+            "size": w["size"], "workspace": {"name": w["workspace"]}, "mapped": True, "hidden": False,
+            "focusHistoryID": w["recent"], "pid": w.get("pid", 0)}
 
 
 def _win_hypr(*args: str):
     """The few hyprctl queries nimbusd makes, answered in hyprctl's JSON shape."""
     what = args[0] if args else ""
     if what == "clients":
-        return [{"address": w["address"], "class": w["class"], "title": w["title"], "at": w["at"], "size": w["size"],
-                 "workspace": {"name": w["workspace"]}, "mapped": True, "hidden": False,
-                 "focusHistoryID": w["recent"]} for w in list_windows()]
+        # class: the program's name ('chrome'), like Hyprland's app id, not the Win32 class ('Chrome_WidgetWin_1')
+        return [_win_client(w) for w in list_windows()]
     if what == "activewindow":
         w = active_window()
         if not w or w["recent"] != 0:
             return {}
-        return {"address": w["address"], "class": w["class"], "title": w["title"], "at": w["at"], "size": w["size"],
-                "workspace": {"name": w["workspace"]}, "mapped": True, "hidden": False, "focusHistoryID": 0}
+        return _win_client(w)
     if what == "cursorpos":
         x, y = _win_cursor()
         return {"x": x, "y": y}
     if what == "monitors":
-        return [{"name": n, "x": x, "y": y, "width": w, "height": h, "scale": 1.0, "focused": (n, x, y, w, h) == _win_focused_monitor()}
-                for n, x, y, w, h, _p in _win_monitors()]
+        foc, ws = _win_focused_monitor(), ""
+        try:
+            import win_windows
+            ws = str(win_windows.current_desktop() or "")
+        except Exception:  # noqa: BLE001
+            pass
+        return [{"name": n, "x": x, "y": y, "width": w, "height": h, "scale": 1.0, "focused": (n, x, y, w, h) == foc,
+                 "activeWorkspace": {"name": ws}} for n, x, y, w, h, _p in _win_monitors()]
     if what == "layers":
         return {}
     raise RuntimeError(f"hyprctl {what}: not available on Windows")
@@ -726,14 +763,22 @@ def _win_dispatch(lua: str) -> None:
             raise RuntimeError(r)
         return
     if "hl.dsp.window.close()" in lua:
-        W.u.PostMessageW(W.u.GetForegroundWindow(), 0x0010, 0, 0)  # WM_CLOSE: the app may still ask to save
+        # The window in front is usually Nimbus's own bar (it has the keyboard while a command is typed): close the
+        # window the user was working in instead.
+        target = W.u.GetForegroundWindow()
+        try:
+            import winsys
+            target = winsys.top_window() or target
+        except Exception:  # noqa: BLE001
+            pass
+        W.u.PostMessageW(target, 0x0010, 0, 0)  # WM_CLOSE: the app may still ask to save
         return
     raise RuntimeError(f"hyprctl dispatch not available on Windows: {lua[:80]}")
 
 
 # ---- input
 
-_MOUSE = {"move": 0x0001, "abs": 0x8000, "vdesk": 0x4000, "wheel": 0x0800,
+_MOUSE = {"move": 0x0001, "abs": 0x8000, "vdesk": 0x4000, "wheel": 0x0800, "hwheel": 0x1000,
           "down": {0: 0x0002, 1: 0x0008, 2: 0x0020}, "up": {0: 0x0004, 1: 0x0010, 2: 0x0040}}
 _KEYUP, _KEYUNICODE, _KEYEXT = 0x0002, 0x0004, 0x0001
 
@@ -750,30 +795,50 @@ _WIN_VK = {
 for _i in range(1, 13):
     _WIN_VK[f"f{_i}"] = 0x6F + _i
 _WIN_VK.update({"minus": 0xBD, "plus": 0xBB, "equal": 0xBB, "comma": 0xBC, "period": 0xBE, "slash": 0xBF})
+for _i in range(13, 25):
+    _WIN_VK[f"f{_i}"] = 0x6F + _i
+_WIN_VK.update({"pause": 0x13, "numlock": 0x90, "scrolllock": 0x91, "rightwin": 0x5C, "rwin": 0x5C, "leftwin": 0x5B,
+                "lwin": 0x5B, "leftshift": 0xA0, "leftctrl": 0xA2, "leftalt": 0xA4, "volumemute": 0xAD,
+                "stop": 0xB2, "stopmedia": 0xB2, "prevsong": 0xB1, "backslash": 0xDC, "semicolon": 0xBA,
+                "grave": 0xC0, "apostrophe": 0xDE, "bracketleft": 0xDB, "bracketright": 0xDD, "apps": 0x5D,
+                "sysrq": 0x2C, "prtsc": 0x2C, "browserback": 0xA6, "browserforward": 0xA7, "browserrefresh": 0xA8,
+                "browserhome": 0xAC})
 # Keys that need KEYEVENTF_EXTENDEDKEY, or Windows reads them as the numpad twins (arrows as numpad 2/4/6/8 ...).
-_WIN_EXT = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0xA3, 0xA5, 0x2C}
+_WIN_EXT = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5, 0x2C, 0x90}
 
 
 def _win_vk(name: str) -> tuple[int, bool]:
     """(virtual key, needs shift) for a key name as the model writes it: 'ctrl', 'page_down', 'f5', 'a', ';'."""
+    vk, mods = _win_vk_mods(name)
+    return vk, bool(mods & 1)
+
+
+def _win_vk_mods(name: str) -> tuple[int, int]:
+    """(virtual key, modifier bits the layout needs: 1 shift, 2 ctrl, 4 alt). AltGr layouts return ctrl+alt (6)."""
     k = name.strip().lower().replace("_", "").replace("-", "") if len(name) > 1 else name.strip().lower()
     if k in _WIN_VK:
-        return _WIN_VK[k], False
+        return _WIN_VK[k], 0
     if len(k) == 1:
         if k.isascii() and k.isalnum():
-            return ord(k.upper()), False
+            return ord(k.upper()), 0
         r = _win().u.VkKeyScanW(k) & 0xFFFF  # punctuation depends on the keyboard layout
         if r != 0xFFFF:
-            return r & 0xFF, bool(r & 0x100)
+            return r & 0xFF, (r >> 8) & 7
     raise ValueError(f"unknown key {name!r}")
 
 
 def _win_input(*items) -> None:
     W = _win()
     arr = (W.INPUT * len(items))(*items)
-    if W.u.SendInput(len(items), arr, W.ctypes.sizeof(W.INPUT)) != len(items):
+    n = W.u.SendInput(len(items), arr, W.ctypes.sizeof(W.INPUT))
+    if n != len(items):
         # Blocked: usually an elevated window in front (UIPI) or a locked desktop.
-        raise RuntimeError("Windows refused the input (is an administrator window or the lock screen in front?)")
+        try:
+            err = W.ctypes.get_last_error()
+        except Exception:  # noqa: BLE001
+            err = 0
+        raise RuntimeError(f"Windows refused the input ({n}/{len(items)} events, error {err}): is an administrator "
+                           "window or the lock screen in front?")
 
 
 def _win_key_item(vk: int, down: bool):
@@ -793,12 +858,19 @@ def _win_mouse_item(flags: int, dx: int = 0, dy: int = 0, data: int = 0):
 def _win_send_mouse(x: int, y: int) -> None:
     """Absolute move to a point of the virtual desktop (all monitors), in physical pixels."""
     W = _win()
+    import win_dpi
     vx, vy = W.u.GetSystemMetrics(76), W.u.GetSystemMetrics(77)
-    vw, vh = max(1, W.u.GetSystemMetrics(78)), max(1, W.u.GetSystemMetrics(79))
-    # SendInput wants 0..65535 across the whole virtual desktop; aim at the middle of the target pixel.
-    nx = min(65535, max(0, int((x - vx + 0.5) * 65536 / vw)))
-    ny = min(65535, max(0, int((y - vy + 0.5) * 65536 / vh)))
+    vw, vh = W.u.GetSystemMetrics(78), W.u.GetSystemMetrics(79)
+    nx, ny = win_dpi.to_abs(x, y, vx, vy, vw, vh)  # 0..65535 over the virtual desktop, negative origins included
     _win_input(_win_mouse_item(_MOUSE["move"] | _MOUSE["abs"] | _MOUSE["vdesk"], nx, ny))
+    # The normalised mapping rounds, and a DPI-virtualised stack can drift a pixel or two: check where the pointer
+    # really is and nudge it with SetCursorPos if it missed, so a click never lands beside the target.
+    try:
+        pt = W.wintypes.POINT()
+        if W.u.GetCursorPos(W.ctypes.byref(pt)) and (abs(pt.x - x) > 1 or abs(pt.y - y) > 1):
+            W.u.SetCursorPos(int(x), int(y))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 class _WinHands(Hands):
@@ -838,43 +910,66 @@ class _WinHands(Hands):
         names = [k.strip() for k in re.split(r"\+(?!$)", combo) if k.strip()]
         vks = []
         for k in names:
-            vk, shift = _win_vk(k)
-            if shift and 0x10 not in vks:
-                vks.append(0x10)
+            vk, mods = _win_vk_mods(k)
+            for bit, mvk in ((1, 0x10), (2, 0x11), (4, 0x12)):  # shift, ctrl, alt: what the layout needs for this key
+                if mods & bit and mvk not in vks and not (mvk == 0x10 and 0xA0 in vks or mvk == 0x11 and 0xA2 in vks
+                                                          or mvk == 0x12 and 0xA4 in vks):
+                    vks.append(mvk)
             vks.append(vk)
         if 0x1B in vks:
             self.esc_at = time.time()
         if self.dry:
             return
         # All presses, then the releases in reverse, in one call so nothing can slip between them.
-        _win_input(*[_win_key_item(v, True) for v in vks], *[_win_key_item(v, False) for v in reversed(vks)])
+        try:
+            _win_input(*[_win_key_item(v, True) for v in vks], *[_win_key_item(v, False) for v in reversed(vks)])
+        except RuntimeError:
+            for v in reversed(vks):  # a half-delivered combo must not leave Ctrl or Shift stuck down
+                try:
+                    _win_input(_win_key_item(v, False))
+                except RuntimeError:
+                    pass
+            raise
 
     def type(self, text: str) -> None:
         if self.dry:
             return
-        text = text.replace("\r\n", "\n")
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        batch: list = []
+
+        def flush() -> None:
+            if batch:
+                _win_input(*batch)
+                batch.clear()
+                time.sleep(0.01)  # a pause per chunk instead of per character: ~10x faster, still no dropped keys
+
         for ch in text:
             if ch == "\n":
-                _win_input(_win_key_item(0x0D, True), _win_key_item(0x0D, False))
+                batch += [_win_key_item(0x0D, True), _win_key_item(0x0D, False)]
             elif ch == "\t":
-                _win_input(_win_key_item(0x09, True), _win_key_item(0x09, False))
+                batch += [_win_key_item(0x09, True), _win_key_item(0x09, False)]
             else:
                 # KEYEVENTF_UNICODE sends the character itself (any language, emoji), whatever the keyboard layout is.
-                units = ch.encode("utf-16-le")
-                items = []
+                units = ch.encode("utf-16-le", errors="replace")
                 for j in range(0, len(units), 2):  # outside the BMP: two surrogate units, each down+up
                     cu = int.from_bytes(units[j:j + 2], "little")
                     for fl in (_KEYUNICODE, _KEYUNICODE | _KEYUP):
                         i = _win().INPUT(type=1)
                         i.ki.wVk, i.ki.wScan, i.ki.dwFlags = 0, cu, fl
-                        items.append(i)
-                _win_input(*items)
-            time.sleep(0.004)
+                        batch.append(i)
+            if len(batch) >= 48 or ch in "\n\t":  # Enter/Tab can move focus: let the app settle before the next char
+                flush()
+        flush()
 
     def scroll(self, notches: int) -> None:
         if not self.dry and notches:
             # Wheel delta is in units of 120, positive = up; our notches are positive down.
             _win_input(_win_mouse_item(_MOUSE["wheel"], data=-notches * 120))
+
+    def hscroll(self, notches: int) -> None:
+        """Sideways wheel; positive = right."""
+        if not self.dry and notches:
+            _win_input(_win_mouse_item(_MOUSE["hwheel"], data=notches * 120))
 
     def stroke(self, pts: list[tuple[int, int]], button: int = 0) -> None:
         """Press, drag through every point (filling gaps so paint apps get a smooth line), release."""
@@ -917,10 +1012,17 @@ _WIN_ALIASES = {"files": "explorer", "file manager": "explorer", "file explorer"
 # Apps that start through a URL scheme (the Store or per-user installs have no stable .exe on PATH).
 _WIN_SCHEMES = {"spotify": "spotify:", "discord": "discord:", "steam": "steam:", "whatsapp": "whatsapp:",
                 "telegram": "tg:", "slack": "slack:"}
-_WIN_CSIDL = {"DESKTOP": 0x00, "DOCUMENTS": 0x05, "MUSIC": 0x0D, "VIDEOS": 0x0E, "PICTURES": 0x27}
+_WIN_CSIDL = {"DESKTOP": 0x10, "DOCUMENTS": 0x05, "MUSIC": 0x0D, "VIDEOS": 0x0E, "PICTURES": 0x27}
 
 
 def _win_folder(key: str) -> str:
+    try:  # the Known Folders API knows Downloads too, and follows OneDrive and a moved folder
+        import winsys
+        path = winsys.known_folder({"DOWNLOAD": "downloads"}.get(key, key.lower()))
+        if path and os.path.isdir(path):
+            return path
+    except Exception:  # noqa: BLE001
+        pass
     if key in _WIN_CSIDL:
         try:
             W = _win()
@@ -933,15 +1035,7 @@ def _win_folder(key: str) -> str:
                                "PICTURES": "Pictures", "MUSIC": "Music", "VIDEOS": "Videos"}.get(key, ""))
 
 
-def _win_start_menu() -> list[tuple[str, str]]:
-    """[(lowercase name, .lnk path)] from both Start Menu program folders."""
-    roots = [os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), r"Microsoft\Windows\Start Menu\Programs"),
-             os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs")]
-    out = []
-    for r in roots:
-        for d, _dirs, files in os.walk(r):
-            out += [(f[:-4].lower(), os.path.join(d, f)) for f in files if f.lower().endswith(".lnk")]
-    return out
+_WIN_PROGRAM_FILE = re.compile(r"\.(exe|lnk|bat|cmd|msc|msi|ps1)(/|$)", re.I)  # "notepad.exe" is a program, not a site
 
 
 def _win_open_command(target: str) -> str:
@@ -949,7 +1043,7 @@ def _win_open_command(target: str) -> str:
     recognises it to route links through the browser extension, and _win_exec turns it into os.startfile."""
     t = target.strip().strip('"')
     low = t.lower().removesuffix(" folder").removeprefix("my ").strip()
-    if "://" in t or re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t):
+    if "://" in t or (re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t) and not _WIN_PROGRAM_FILE.search(t)):
         return f"xdg-open '{t if '://' in t else 'https://' + t}'"
     key = FOLDERS.get(low)
     if key == "HOME":
@@ -959,19 +1053,18 @@ def _win_open_command(target: str) -> str:
     if re.match(r"^[A-Za-z]:[\\/]", t) or t.startswith(("\\\\", "~")):
         return f"xdg-open '{os.path.expanduser(t)}'"
     want = _WIN_ALIASES.get(low, low)
+    if '"' in want or "%" in want or "\n" in want:  # would break out of the quotes in `start "" "..."`
+        raise ValueError(f"no app, folder or link called {t!r}")
     if want in _WIN_SCHEMES or low in _WIN_SCHEMES:
         return f'start "" "{_WIN_SCHEMES.get(want) or _WIN_SCHEMES[low]}"'
-    if want.endswith(":") or shutil.which(want):
+    if re.fullmatch(r"[a-z][a-z0-9+.-]*:", want) or shutil.which(want):
         return f'start "" "{want}"'
     if want in ("chrome", "msedge", "firefox", "notepad", "calc", "mspaint", "explorer", "wt"):
         return f'start "" "{want}"'  # registered under App Paths, which `start` knows even when PATH does not
-    menu = _win_start_menu()
-    for name, path in menu:
-        if name == want:
-            return f'start "" "{path}"'
-    for name, path in menu:
-        if want in name:
-            return f'start "" "{path}"'
+    import win_apps  # Start Menu shortcuts and Store (UWP) apps, matched by name
+    hit = win_apps.find(low)
+    if hit:
+        return win_apps.launch_command(hit)
     raise ValueError(f"no app, folder or link called {t!r}")
 
 
@@ -1026,13 +1119,13 @@ def move_window_to_workspace(address: str, n: int) -> str:
             return f"FAILED: {e}"
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         r = subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.move({{workspace="{n}", window="address:{address}"}})'],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.stdout.strip() != "ok":
             r = subprocess.run(["hyprctl", "dispatch", "movetoworkspacesilent", f"{n},address:{address}"],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
         return "ok" if r.stdout.strip() == "ok" else f"FAILED: {r.stdout.strip()[:200]}"
     if os.environ.get("SWAYSOCK"):
         r = subprocess.run(["swaymsg", f"[con_id={address}]", "move", "container", "to", "workspace", "number", str(n)],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         return "ok" if r.returncode == 0 else f"FAILED: {r.stderr.strip()[:200]}"
     return "FAILED: moving windows between workspaces is not supported on this desktop"

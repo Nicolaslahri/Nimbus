@@ -109,6 +109,47 @@ Item {
     ArcController { id: arc; ui: root }
     readonly property var arcCtl: arc
 
+    // Running things (timers, reminders, now playing) stay on screen as small chips after their card has gone,
+    // like the Linux bar's island. {key, kind, json}
+    ListModel { id: live }
+    property real nowS: Date.now() / 1000
+    function liveHas(key) { for (let i = 0; i < live.count; i++) if (live.get(i).key === key) return true; return false }
+    function liveUpsert(d) {
+        const j = JSON.stringify(d)
+        for (let i = 0; i < live.count; i++) if (live.get(i).key === d.id) { live.setProperty(i, "json", j); return }
+        live.append({ key: d.id, kind: d.type, json: j })
+    }
+    function liveRemove(key) {
+        for (let i = live.count - 1; i >= 0; i--) if (key ? live.get(i).key === key : live.get(i).kind !== "job") live.remove(i)
+    }
+    function isLive(c) { return !!c && (c.type === "timer" || c.type === "reminder" || c.type === "media") }
+    function clock(s) {
+        s = Math.max(0, Math.round(s))
+        const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60
+        return (h > 0 ? h + ":" + (m < 10 ? "0" : "") : "") + m + ":" + (x < 10 ? "0" : "") + x
+    }
+    function liveText(json, now) {
+        let x
+        try { x = JSON.parse(json) } catch (e) { return "" }
+        if (x.type === "timer") return (x.label || "Timer") + " · " + clock(x.ends - now)
+        if (x.type === "reminder") return (x.label || "Reminder") + " · in " + clock(x.at - now)
+        if (x.type === "media") return x.title || "Now playing"
+        return x.label || ""
+    }
+    // timers and reminders whose time has passed leave (the daemon rings them); now playing is refreshed
+    Timer {
+        running: live.count > 0; interval: 1000; repeat: true
+        property int n: 0
+        onTriggered: {
+            root.nowS = Date.now() / 1000
+            for (let i = live.count - 1; i >= 0; i--) {
+                const x = JSON.parse(live.get(i).json)
+                if ((x.type === "timer" && x.ends < root.nowS - 2) || (x.type === "reminder" && x.at < root.nowS - 2)) live.remove(i)
+            }
+            if (++n % 4 === 0 && root.liveHas("media")) root.toClient({ cmd: "card", what: "media_poll" })
+        }
+    }
+
     // ---------------------------------------------------------------- bridge
     Connections {
         target: bridge
@@ -116,6 +157,7 @@ Item {
         function onVoice(line) { root.onVoice(line) }
         function onToggled() { root.toggle() }
         function onTalkPressed() { root.talkDown() }
+        function onSettingsRequested() { root.page = 0; root.expanded = true; root.showSettings = true }
         function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
     }
 
@@ -207,7 +249,9 @@ Item {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         const d = o.data
-        if (o.ev === "status") {
+        if (o.ev === undefined && o.error) {      // a message from bar.py itself (the agent or voice process would not start)
+            root.errorText = o.error
+        } else if (o.ev === "status") {
             root.status = d
         } else if (o.ev === "think") {
             root.status = "Working…"
@@ -228,10 +272,12 @@ Item {
                 if (fresh || d.state === "preview") root.expanded = true
             }
         } else if (o.ev === "card") {
-            if (d.type === "cancelled") { if (root.card && (!d.id || root.card.id === d.id)) root.card = null; return }
-            if (d.quiet) return                       // updates for the Linux island only
+            if (d.type === "cancelled") { if (root.card && (!d.id || root.card.id === d.id)) root.card = null; root.liveRemove(d.id || ""); return }
             d.t0 = Date.now() / 1000
             if (d.type === "media") d.id = "media"
+            if (d.type === "ring") root.liveRemove(d.id)
+            if (root.isLive(d)) root.liveUpsert(d)
+            if (d.quiet) return                       // an update for the chips only
             root.card = d
             root.expanded = true; root.trayShown = true
             cardFade.interval = d.type === "ring" ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
@@ -266,10 +312,12 @@ Item {
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "bridge") {
+            if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ready") {
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
-            if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
+            if (d && d.setup) root.setup = d.setup
+            if (d && d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d && d.keys) root.keys = d.keys
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
@@ -286,7 +334,7 @@ Item {
             if (!d.ok && d.error) root.errorText = d.error
             root.finishRun(d.ok ? "Done" + (d.ms ? " · " + (d.ms / 1000).toFixed(1) + " s" : "") : "")
         }
-        // draw, bridge, snap: nothing to show on Windows yet
+        // draw: windows/overlay.qml; snap: the bar is hidden from screen capture, so there is nothing to report
     }
 
     function answer(ok) {
@@ -369,6 +417,7 @@ Item {
     function onVoice(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
+        if (o.ready === false) { root.voiceReady = false; root.transcribing = false }   // the speech side exited; bar.py restarts it
         if (o.ready) {
             root.voiceReady = true
             if (root.alwaysOn) toVoice("auto on")
@@ -429,7 +478,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, reviewPill, suggestCard, composer]) {
+            for (const it of [orbOnly, permission, liveStrip, jobStrip, cardSlot, bubble, settingsCard, reviewPill, suggestCard, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -544,6 +593,34 @@ Item {
         }
 
         SetupCard { ui: root }
+        // running timers, reminders and now playing (the Linux bar keeps these in its island)
+        ListView {
+            id: liveStrip
+            visible: root.showResults && count > 0 && !settingsCard.visible
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: Math.min(640, contentWidth + 12)
+            implicitHeight: 34; orientation: ListView.Horizontal
+            clip: true; spacing: 6
+            Rectangle {
+                anchors.fill: parent
+                z: -1; radius: 12; color: root.glass
+                border.color: root.hairline
+            }
+            model: live
+            delegate: NimbusButton {
+                required property string json
+                required property string key
+                ui: root
+                text: root.liveText(json, root.nowS)
+                selected: !!root.card && root.card.id === key
+                onClicked: {
+                    if (selected) { root.card = null; return }
+                    root.card = JSON.parse(json)
+                    root.expanded = true
+                    cardFade.restart()
+                }
+            }
+        }
         ListView {
             id: jobStrip
             visible: root.expanded && root.showResults && count > 0

@@ -1,0 +1,114 @@
+import json
+import os
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+import memory
+import quick
+import win_store
+
+
+class Store(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def test_windows_dirs(self):
+        env = {"APPDATA": r"C:\Roam", "LOCALAPPDATA": r"C:\Loc"}
+        with mock.patch.object(win_store, "WIN", True), mock.patch.dict(os.environ, env):
+            self.assertEqual(win_store.config_dir(), os.path.join(r"C:\Roam", "nimbus"))
+            self.assertEqual(win_store.cache_dir(), os.path.join(r"C:\Loc", "nimbus"))
+
+    def test_linux_dirs(self):
+        with mock.patch.object(win_store, "WIN", False), mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/x"}):
+            self.assertEqual(win_store.config_dir(), os.path.join("/x", "nimbus"))
+
+    def test_bom_json(self):
+        p = os.path.join(self.d, "a.json")
+        open(p, "wb").write(b"\xef\xbb\xbf" + json.dumps({"a": 1}).encode())
+        self.assertEqual(win_store.read_json(p), {"a": 1})
+        self.assertEqual(win_store.read_json(p + "x", 5), 5)
+
+    def test_memory_survives_bom_and_roundtrips(self):
+        p = os.path.join(self.d, "memory.json")
+        open(p, "wb").write(b"\xef\xbb\xbf" + json.dumps({"facts": [{"text": "Likes tea"}], "slots": {}}).encode())
+        with mock.patch.object(memory, "PATH", p):
+            self.assertEqual(memory.facts(), ["Likes tea"])
+            memory.remember("Prefers Celsius")
+            self.assertIn("Prefers Celsius", memory.facts())
+
+    def test_replace_retries_permission_error(self):
+        calls = []
+        real = os.replace
+
+        def flaky(a, b):
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError
+            real(a, b)
+        p = os.path.join(self.d, "f.json")
+        with mock.patch("os.replace", flaky), mock.patch("time.sleep"):
+            win_store.write_json_atomic(p, {"k": 1})
+        self.assertEqual(json.load(open(p)), {"k": 1})
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(os.listdir(self.d), ["f.json"])
+
+    def test_concurrent_writes_do_not_collide(self):
+        p = os.path.join(self.d, "c.json")
+        errs = []
+
+        def go(i):
+            try:
+                for _ in range(30):
+                    win_store.write_json_atomic(p, {"i": i})
+            except OSError as e:
+                errs.append(e)
+        ts = [threading.Thread(target=go, args=(i,)) for i in range(4)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(errs, [])
+        self.assertEqual(os.listdir(self.d), ["c.json"])
+
+    def test_rotate_falls_back_to_truncate_when_locked(self):
+        p = os.path.join(self.d, "n.log")
+        open(p, "w").write("".join(f"line {i}\n" for i in range(1000)))
+        with mock.patch("os.replace", side_effect=PermissionError), mock.patch("time.sleep"):
+            win_store.rotate_log(p, limit=1000)
+        self.assertLess(os.path.getsize(p), 400)
+        self.assertTrue(open(p).read().endswith("line 999\n"))
+
+    def test_rotate_renames(self):
+        p = os.path.join(self.d, "n.log")
+        open(p, "w").write("x" * 50)
+        win_store.rotate_log(p, limit=10)
+        self.assertTrue(os.path.exists(p + ".1"))
+
+    def test_import_linux_config(self):
+        src, dst = os.path.join(self.d, "src"), os.path.join(self.d, "dst")
+        os.makedirs(src)
+        json.dump({"key_file": "/home/nick/.config/nimbus/7-key", "mail": {"password_file": "~/.config/nimbus/mp"},
+                   "port": 1}, open(os.path.join(src, "config.json"), "w"))
+        open(os.path.join(src, "memory.json"), "w").write("{}")
+        os.makedirs(dst)
+        open(os.path.join(dst, "memory.json"), "w").write('{"keep": 1}')
+        done = win_store.import_config(src, dst)
+        self.assertEqual(done, ["config.json"])
+        cfg = json.load(open(os.path.join(dst, "config.json")))
+        self.assertEqual(cfg["key_file"], "~/.config/nimbus/7-key")
+        self.assertEqual(cfg["port"], 1)
+        self.assertEqual(open(os.path.join(dst, "memory.json")).read(), '{"keep": 1}')
+
+
+class Notes(unittest.TestCase):
+    def test_note_after_file_without_trailing_newline(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "n.md")
+        open(p, "wb").write(b"\xef\xbb\xbf- 2026-01-01 10:00  old")
+        with mock.patch.object(quick, "NOTES", p):
+            quick.add_note("new\nline")
+            self.assertEqual(quick.read_notes(5), ["new line", "old"])
+
+
+if __name__ == "__main__":
+    unittest.main()
