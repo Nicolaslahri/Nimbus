@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "arc"
 
 Rectangle {
     id: tray
@@ -35,7 +36,21 @@ Rectangle {
         x: 16; y: 14; width: parent.width - 32; spacing: 10
         RowLayout {
             Layout.fillWidth: true; spacing: 9
+            ArcView {                              // the orb-size arc animation replaces the status dot when the host has one
+                visible: tray.ui.arcCtl !== undefined && tray.ui.arcCtl !== null
+                Layout.preferredWidth: 26; Layout.preferredHeight: 26
+                preset: "orb"; showFace: true
+                animate: tray.visible
+                reducedMotion: tray.ui.reducedMotion === true
+                scene: visible ? tray.ui.arcCtl.scene : "ready"
+                seq: visible ? tray.ui.arcCtl.seq : 0
+                micLevel: visible ? tray.ui.arcCtl.micLevel : 0
+                speakLevel: visible ? tray.ui.arcCtl.speakLevel : 0
+                aimX: visible ? tray.ui.arcCtl.aimX : 0.5
+                aimY: visible ? tray.ui.arcCtl.aimY : 0.5
+            }
             Rectangle {
+                visible: tray.ui.arcCtl === undefined || tray.ui.arcCtl === null
                 implicitWidth: 8; implicitHeight: 8; radius: 4
                 color: tray.failed ? tray.ui.danger : tray.ui.busy ? tray.ui.violet : tray.ui.cyan
                 SequentialAnimation on scale {

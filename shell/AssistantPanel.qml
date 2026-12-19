@@ -130,6 +130,12 @@ Rectangle {
                 active: panel.ui.askDeletes
                 onToggle: { panel.ui.askDeletes = !active; panel.ui.saveSettings() }
             }
+            Preference {
+                label: "Quiet"
+                description: "Show Nimbus as muted while you work"
+                active: panel.ui.quiet
+                onToggle: { panel.ui.quiet = !active; panel.ui.saveSettings() }
+            }
             RowLayout {
                 visible: !panel.windows
                 Caption { text: "Timers and music"; Layout.fillWidth: true }

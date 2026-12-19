@@ -13,6 +13,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Shapes
 import QtQuick.Effects
+import "arc"
 
 ShellRoot {
     id: root
@@ -94,6 +95,18 @@ ShellRoot {
 
     ListModel { id: steps }   // {cid, label, icon, st: queued|running|ok|fail, detail}
 
+    // ---- arc animation (shell/arc, ported from jarvis-arc): the orb shows what Nimbus is doing
+    property alias stepsModel: steps
+    property bool quiet: false                  // settings "Quiet": the arc shows the muted scene
+    property bool arcOpen: false                // the large round arc view (middle-click the orb)
+    property bool reducedMotionSetting: false
+    readonly property bool reducedMotion: reducedMotionSetting || Quickshell.env("NIMBUS_REDUCED_MOTION") === "1"
+    readonly property bool reconnecting: restartClient.running
+    readonly property real screenW: homeScreen ? homeScreen.width : 1920
+    readonly property real screenH: homeScreen ? homeScreen.height : 1080
+    ArcController { id: arc; ui: root }
+    readonly property var arcCtl: arc          // shared panels (TaskTray) read the scene from here
+
     FileView {
         path: root.home + "/.local/state/caelestia/scheme.json"
         watchChanges: true
@@ -113,6 +126,8 @@ ShellRoot {
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
                 root.askDeletes = s.askDeletes === true
+                root.quiet = s.quiet === true
+                root.reducedMotionSetting = s.reducedMotion === true
                 root.setupHidden = s.setupHidden === true
                 if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
                 if (typeof s.islandX === "number") { root.islandX = s.islandX; root.islandY = s.islandY }
@@ -125,7 +140,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
     }
     Process { id: mkdir }
 
@@ -363,6 +378,8 @@ ShellRoot {
                 root.px = pts[0][0]; root.py = pts[0][1]
                 if (d.icon === "ads_click") rippleTimer.restart()
             }
+        } else if (o.ev === "screenshot") {
+            arc.noteScreenshot()
         } else if (o.ev === "result") {
             const i = findStep(d.id)
             if (i >= 0) {
@@ -608,6 +625,26 @@ ShellRoot {
         }
     }
     Island { ui: root; items: live }
+    // The big round arc view, opened with a middle-click on the orb; click it to close.
+    PanelWindow {
+        id: arcWin
+        screen: root.homeScreen
+        visible: root.arcOpen
+        implicitWidth: 384; implicitHeight: 384
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "nimbus-arc"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        mask: Region { item: arcFull }
+        ArcFullView {
+            id: arcFull
+            anchors.centerIn: parent
+            controller: arc
+            reducedMotion: root.reducedMotion
+            onClosed: root.arcOpen = false
+        }
+    }
     Timer {
         id: cardFade; interval: 14000
         onTriggered: if (resultCard.hovered) restart(); else root.card = null
@@ -775,8 +812,9 @@ ShellRoot {
                                 root.dragGhost = false
                                 saveSettings()
                             }
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                             onClicked: m => {
+                                if (m.button === Qt.MiddleButton) { root.arcOpen = !root.arcOpen; return }
                                 if (m.button === Qt.RightButton) { root.orbCX = -1; root.orbCY = -1; saveSettings(); return }
                                 if (!dragging) root.expanded ? root.talkDown() : root.toggle()
                             }
@@ -844,6 +882,8 @@ ShellRoot {
             Behavior on opacity { NumberAnimation { duration: 120 } }
             Behavior on width { NumberAnimation { duration: 90 } }
         }
+        // the arc animation takes over the disc while Nimbus is doing something; the face returns when idle
+        readonly property bool arcOn: arc.scene !== "ready" && arc.scene !== "paired" && arc.scene !== "dormant"
         ClippingRectangle {
             id: face
             anchors.centerIn: parent
@@ -855,7 +895,24 @@ ShellRoot {
                 SequentialAnimation on v { loops: Animation.Infinite; running: true
                     NumberAnimation { from: 0; to: 0.025; duration: 1800; easing.type: Easing.InOutSine }
                     NumberAnimation { from: 0.025; to: 0; duration: 1800; easing.type: Easing.InOutSine } } }
+            ArcView {
+                anchors.fill: parent
+                z: 1
+                preset: "orb"
+                visible: opacity > 0.01
+                opacity: co.arcOn ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                animate: co.arcOn
+                showFace: true
+                reducedMotion: root.reducedMotion
+                scene: arc.scene; seq: arc.seq
+                micLevel: arc.micLevel; speakLevel: arc.speakLevel
+                aimX: arc.aimX; aimY: arc.aimY; scrollDir: arc.scrollDir; keyCount: arc.keyCount
+                progress: arc.progress; muted: arc.muted
+            }
             Image {
+                opacity: co.arcOn ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 anchors.fill: parent
                 source: Qt.resolvedUrl("assets/avatar.png")
                 fillMode: Image.PreserveAspectCrop
@@ -865,7 +922,7 @@ ShellRoot {
         }
         // working: a violet arc spinning around her
         Shape {
-            visible: root.busy
+            visible: root.busy && !co.arcOn
             anchors.centerIn: parent
             width: co.size + 8; height: width
             layer.enabled: true; layer.samples: 4
