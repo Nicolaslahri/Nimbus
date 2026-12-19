@@ -9,6 +9,7 @@ sits beside the Linux one where it is cheap to add.
 from __future__ import annotations
 
 import ast
+import ctypes
 import datetime as dt
 import json
 import math
@@ -582,10 +583,47 @@ def gpu_info() -> dict | None:
 
 
 def _proc_name(pid: int, fallback: str) -> str:
+    fallback = fallback.strip()
+    if WIN:  # nvidia-smi gives a full path with spaces, e.g. C:\Program Files\App\app.exe
+        base = re.split(r"[\\/]", fallback)[-1] or fallback
+        return re.sub(r"(?i)\.exe$", "", base)
     try:
         return open(f"/proc/{pid}/comm").read().strip() or os.path.basename(fallback.split()[0])
     except (OSError, IndexError):
         return os.path.basename(fallback.split()[0]) if fallback.split() else fallback
+
+
+def _win_top_users(what: str, n: int) -> list[tuple[str, str]]:
+    """Heaviest processes by CPU or RAM through psutil, grouped by executable name."""
+    try:
+        import psutil
+    except ImportError:
+        return []
+    agg: dict[str, float] = {}
+    procs = []
+    for p in psutil.process_iter(["name", "memory_info"]):
+        try:
+            if what == "cpu":
+                p.cpu_percent(None)  # prime; the real value is read after one short interval below
+            procs.append(p)
+        except (psutil.Error, OSError):
+            continue
+    if what == "cpu":
+        time.sleep(0.3)
+    ncpu = psutil.cpu_count() or 1
+    for p in procs:
+        try:
+            name = re.sub(r"(?i)\.exe$", "", p.info.get("name") or "")
+            if not name or name.lower() in ("system idle process", "idle"):
+                continue
+            v = p.cpu_percent(None) / ncpu if what == "cpu" else float(p.info["memory_info"].rss)
+            agg[name] = agg.get(name, 0) + v
+        except (psutil.Error, OSError, AttributeError, TypeError):
+            continue
+    best = sorted(agg.items(), key=lambda kv: -kv[1])[:n]
+    if what == "cpu":
+        return [(k, f"{v:.0f}%") for k, v in best]
+    return [(k, f"{v / 2**30:.1f} GB" if v >= 2**30 else f"{v / 2**20:.0f} MB") for k, v in best]
 
 
 def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
@@ -613,7 +651,7 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
         return [(k, f"{v / 1024:.1f} GB" if v >= 1024 else f"{v} MB")
                 for k, v in sorted(seen.items(), key=lambda kv: -kv[1])[:n]]
     if WIN:
-        return []
+        return _win_top_users(what, n)
     key = "%cpu" if what == "cpu" else "rss"
     out = subprocess.run(["ps", "-eo", f"comm,{key}", f"--sort=-{key}", "--no-headers"], capture_output=True,
                          text=True, timeout=3).stdout
@@ -892,6 +930,15 @@ if WIN:
 _pending_power: dict = {}
 
 
+def _win_sleep() -> None:
+    """Sleep, not hibernate: `rundll32 powrprof.dll,SetSuspendState 0,1,0` hibernates when hibernation is enabled
+    (the Windows default), so call the API directly with bHibernate=FALSE."""
+    try:
+        ctypes.WinDLL("powrprof").SetSuspendState(0, 1, 0)  # hibernate=False, forceCritical=True, disableWakeEvent=False
+    except (OSError, AttributeError):
+        subprocess.Popen(POWER["sleep"], creationflags=0x08000000, stdin=subprocess.DEVNULL)
+
+
 def power(what: str, emit) -> str:
     """Sleep / restart / shut down after 5 s, so a mistake can be stopped (say stop, or press Esc twice)."""
     cmd = POWER[what]
@@ -902,7 +949,9 @@ def power(what: str, emit) -> str:
 
     def go():
         if not cancel.wait(5):
-            if WIN:
+            if WIN and what in ("sleep", "suspend"):
+                _win_sleep()
+            elif WIN:
                 subprocess.Popen(cmd, creationflags=0x08000000, stdin=subprocess.DEVNULL)  # CREATE_NO_WINDOW
             else:
                 subprocess.Popen(cmd, start_new_session=True)
@@ -1169,8 +1218,6 @@ def clipboard() -> str:
         return sh("wl-paste", "-n")
     if have("xclip"):
         return sh("xclip", "-selection", "clipboard", "-o")
-    if WIN:
-        return sh("powershell", "-NoProfile", "-Command", "Get-Clipboard")
     return ""
 
 
@@ -1208,7 +1255,7 @@ def find_file(name: str) -> dict:
         hits = [h for h in sh("locate", "-i", "-l", "8", name, timeout=8).splitlines() if h.startswith(HOME)]
     if not hits:
         raise RuntimeError(f"no file called {name}")
-    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), "/." in p, len(p)))
+    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), os.sep + "." in p or "/." in p, len(p)))
     open_path(hits[0])
     return {"say": f"Opened {os.path.basename(hits[0])}",
             "card": {"type": "info", "icon": "description", "title": os.path.basename(hits[0]),
