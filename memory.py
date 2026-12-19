@@ -1,7 +1,8 @@
 """What Nimbus has learned about its user, kept between runs in ~/.config/nimbus/memory.json.
 
 - facts: short lines ("Prefers Celsius", "Their Claude chats are about Clinic OS"), from "remember that ...", or saved
-  by the model when the user corrects it or states a preference. All facts go into every request.
+  by the model when the user corrects it or states a preference. Each has an importance (1-3), and short-lived ones
+  expire; the best that fit PROMPT_CHARS go into each request. Secrets are never stored.
 - slots: named answers the instant commands need ("weather_place"), asked for once and then reused.
 """
 from __future__ import annotations
@@ -20,16 +21,42 @@ else:
     PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config")),
                         "nimbus", "memory.json")
 MAX_FACTS = 80
+MAX_FACT_CHARS = 200          # a fact is one short line; longer text is cut
+PROMPT_CHARS = 1600           # budget for the facts sent with each request (about 400 tokens)
+STALE_DAYS = 240              # a low-importance fact the model learned and nobody refreshed this long ago expires
 _lock = threading.Lock()
+_STOP = {"the", "and", "you", "your", "that", "this", "with", "for", "are", "about", "have", "has", "was", "his", "her",
+         "their", "they", "them", "what", "when", "from", "into", "not", "but", "all", "any", "can", "will", "its"}
+# things that must never be stored: the model could pick them up from the screen or the user could dictate them
+_SECRET = re.compile(r"(?i)\b(?:password|passwd|passcode|pin code|api[ _-]?key|secret|token|private key|seed phrase|"
+                     r"cvv|card number|iban|ssn)\b\s*(?:is|=|:)|\b(?:sk|pk|ghp|xox[bp]|AKIA)[-_][A-Za-z0-9_-]{12,}"
+                     r"|\b[A-Za-z0-9+/_-]{32,}\b|\b(?:\d[ -]?){13,19}\b")
+# "today", "tomorrow", "this week": true now, junk later
+_SHORT_LIVED = re.compile(r"(?i)\b(?:today|tonight|tomorrow|this (?:morning|afternoon|evening|week|weekend)|"
+                          r"right now|currently|at the moment|for now|next (?:week|weekend))\b")
+_CORE = re.compile(r"(?i)\b(?:my name|called|named|lives? in|born|birthday|email|e-mail|phone|wife|husband|partner|"
+                   r"girlfriend|boyfriend|son|daughter|mother|father|mom|dad|brother|sister|allerg|works? (?:at|for|as)|"
+                   r"job|always|never|prefers?|favou?rite|hates?|speaks?|timezone|language|default)\b")
 
 
 def _load() -> dict:
     try:
-        d = json.load(open(PATH, encoding="utf-8"))
+        with open(PATH, encoding="utf-8") as fh:
+            d = json.load(fh)
+        if not isinstance(d, dict):
+            raise ValueError("not an object")
+    except FileNotFoundError:
+        d = {}
     except (OSError, ValueError):
         d = {}
-    d.setdefault("facts", [])
-    d.setdefault("slots", {})
+        try:  # keep a damaged file for the user instead of overwriting it with an empty one on the next save
+            os.replace(PATH, PATH + ".corrupt")
+        except OSError:
+            pass
+    facts = [f for f in d.get("facts", []) if isinstance(f, dict) and str(f.get("text", "")).strip()] \
+        if isinstance(d.get("facts"), list) else []
+    d["facts"] = facts
+    d["slots"] = d["slots"] if isinstance(d.get("slots"), dict) else {}
     return d
 
 
@@ -43,44 +70,118 @@ def _save(d: dict) -> None:
 
 
 def _words(s: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9]+", s.lower()) if len(w) > 2}
+    return {w for w in re.findall(r"[a-z0-9]+", s.lower()) if len(w) > 2 and w not in _STOP}
+
+
+def _today() -> str:
+    return time.strftime("%Y-%m-%d")
+
+
+def _age_days(day: str) -> int:
+    try:
+        return max(0, int((time.time() - time.mktime(time.strptime(day, "%Y-%m-%d"))) // 86400))
+    except (ValueError, TypeError, OverflowError):
+        return 0
+
+
+def _importance(text: str, source: str) -> int:
+    """1 = nice to know, 2 = said on purpose, 3 = identity or standing preference."""
+    if _CORE.search(text) or re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text):
+        return 3
+    if _SHORT_LIVED.search(text):
+        return 1
+    return 2 if source == "user" else 1
+
+
+def _expired(f: dict) -> bool:
+    if f.get("expires") and str(f["expires"]) < _today():
+        return True
+    # model-learned trivia nobody touched for a long time; things the user said on purpose never age out
+    return (f.get("source") != "user" and int(f.get("importance", 1)) <= 1
+            and _age_days(str(f.get("at", ""))) > STALE_DAYS)
+
+
+def _score(f: dict, want: set[str] | None = None) -> float:
+    """Higher = more worth sending. Importance first, then freshness, then relevance to the current request."""
+    s = int(f.get("importance", 1)) * 10.0
+    s += max(0.0, 5.0 - _age_days(str(f.get("at", ""))) / 30.0)
+    if f.get("source") == "user":
+        s += 2
+    if want:
+        s += 8.0 * len(want & _words(f["text"])) / max(1, len(_words(f["text"])))
+    return s
+
+
+def _prune(d: dict) -> bool:
+    """Drop expired facts and keep at most MAX_FACTS (lowest score goes first). True when something changed."""
+    before = len(d["facts"])
+    d["facts"] = [f for f in d["facts"] if not _expired(f)]
+    if len(d["facts"]) > MAX_FACTS:
+        keep = sorted(d["facts"], key=_score, reverse=True)[:MAX_FACTS]
+        d["facts"] = [f for f in d["facts"] if any(f is k for k in keep)]
+    return len(d["facts"]) != before
+
+
+def _same(a: set[str], b: set[str]) -> bool:
+    """Two facts say the same thing (or one refines the other) when they share most of the shorter one's words."""
+    return bool(a and b) and len(a & b) / min(len(a), len(b)) >= 0.7
 
 
 def facts() -> list[str]:
-    return [f["text"] for f in _load()["facts"]]
+    return [f["text"] for f in _load()["facts"] if not _expired(f)]
 
 
-def remember(text: str, source: str = "user") -> str:
-    """Save a fact; a fact that mostly repeats an old one replaces it (newer wins). Returns the saved text."""
+def remember(text: str, source: str = "user", importance: int = 0, days: int = 0) -> str:
+    """Save a fact; a fact that mostly repeats an old one replaces it (newer wins, but it keeps the old importance).
+    Returns the saved text, or "" when it was empty or looked like a secret (those are never stored)."""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
     text = re.sub(r"\s+", " ", text).strip().rstrip(".")
-    if not text:
+    if not text or _SECRET.search(text):
         return ""
+    if len(text) > MAX_FACT_CHARS:
+        text = text[:MAX_FACT_CHARS].rsplit(" ", 1)[0].rstrip(",;:- ")
     text = text[0].upper() + text[1:]
     new = _words(text)
+    imp = max(1, min(3, importance)) if importance else _importance(text, source)
+    entry = {"text": text, "at": _today(), "source": source, "importance": imp}
+    if days or (_SHORT_LIVED.search(text) and source != "user"):
+        entry["expires"] = time.strftime("%Y-%m-%d", time.localtime(time.time() + 86400 * (days or 3)))
     with _lock:
         d = _load()
         keep = []
         for f in d["facts"]:
-            old = _words(f["text"])
-            overlap = len(new & old) / max(1, min(len(new), len(old)))
-            if not (overlap >= 0.7 and len(old) and len(new)):
+            if _same(new, _words(f["text"])):
+                entry["importance"] = max(entry["importance"], int(f.get("importance", 1)))
+                if f.get("source") == "user":  # a fact the user said does not turn into a guess because the model repeated it
+                    entry["source"] = "user"
+            else:
                 keep.append(f)
-        keep.append({"text": text, "at": time.strftime("%Y-%m-%d"), "source": source})
-        d["facts"] = keep[-MAX_FACTS:]
+        keep.append(entry)
+        d["facts"] = keep
+        _prune(d)
         _save(d)
     return text
 
 
 def forget(what: str) -> list[str]:
-    """Remove the facts (and slots) that best match `what`; returns what was removed."""
+    """Remove the facts (and slots) that best match `what`; returns what was removed.
+    Only a bare "everything" / "all" wipes the lot: "forget that I like all caps" must not."""
+    low = re.sub(r"[^a-z ]", "", what.lower()).strip()
     want = _words(what)
     gone: list[str] = []
     with _lock:
         d = _load()
-        if re.search(r"\b(everything|all of it|all)\b", what.lower()):
+        if re.fullmatch(r"(?:everything|all|all of it|everything you know(?: about me)?|all of that|it all)", low):
             gone = [f["text"] for f in d["facts"]] + [f"{k}: {v}" for k, v in d["slots"].items()]
+            if gone:
+                try:  # one step of undo for a mistaken wipe
+                    with open(PATH + ".bak", "w", encoding="utf-8") as fh:
+                        json.dump(d, fh, ensure_ascii=False)
+                    os.chmod(PATH + ".bak", 0o600)
+                except OSError:
+                    pass
             d["facts"], d["slots"] = [], {}
-        else:
+        elif want:
             scored = [(len(want & _words(f["text"])), f) for f in d["facts"]]
             best = max((s for s, _ in scored), default=0)
             if best:
@@ -90,8 +191,49 @@ def forget(what: str) -> list[str]:
                 if want & (_words(k.replace("_", " ")) | _words(str(v))):
                     gone.append(f"{k}: {v}")
                     d["slots"].pop(k)
-        _save(d)
+        if gone:
+            _save(d)
     return gone
+
+
+def restore_wipe() -> int:
+    """Undo the last "forget everything". Returns how many facts came back."""
+    try:
+        with open(PATH + ".bak", encoding="utf-8") as fh:
+            old = json.load(fh)
+    except (OSError, ValueError):
+        return 0
+    with _lock:
+        d = _load()
+        have = [_words(f["text"]) for f in d["facts"]]
+        back = [f for f in old.get("facts", []) if isinstance(f, dict) and f.get("text")
+                and not any(_same(_words(f["text"]), h) for h in have)]
+        d["facts"] += back
+        for k, v in old.get("slots", {}).items():
+            d["slots"].setdefault(k, v)
+        _prune(d)
+        _save(d)
+    try:
+        os.remove(PATH + ".bak")
+    except OSError:
+        pass
+    return len(back)
+
+
+def clean() -> int:
+    """Housekeeping (expiry, cap, duplicates); returns how many facts it removed. Safe to call at startup."""
+    with _lock:
+        d = _load()
+        n = len(d["facts"])
+        out: list[dict] = []
+        for f in sorted(d["facts"], key=lambda x: (x.get("at", ""), x.get("importance", 1))):
+            w = _words(f["text"])
+            out = [o for o in out if not _same(w, _words(o["text"]))] + [f]
+        d["facts"] = out
+        _prune(d)
+        if len(d["facts"]) != n:
+            _save(d)
+        return n - len(d["facts"])
 
 
 def slot(name: str) -> str:
@@ -109,18 +251,31 @@ SLOT_NAMES = {"weather_place": "Home city", "calendar_url": "Calendar"}
 
 
 def summary() -> list[str]:
+    """Everything it knows, the most important first (slots, then facts by score)."""
     d = _load()
     out = [f"{SLOT_NAMES.get(k, k.replace('_', ' ').capitalize())}: " + ("connected" if str(v).startswith(("http", "webcal")) else str(v))
            for k, v in d["slots"].items()]
-    return out + [f["text"] for f in d["facts"]]
+    live = [f for f in d["facts"] if not _expired(f)]
+    return out + [f["text"] for f in sorted(live, key=_score, reverse=True)]
 
 
-def for_model() -> dict:
-    """What goes into a request so the model can use it."""
+def for_model(query: str = "", budget: int = PROMPT_CHARS) -> dict:
+    """What goes into a request so the model can use it: the best facts that fit in `budget` characters.
+    Facts that share words with `query` (the current request) rank higher."""
     d = _load()
     out: dict = {}
-    if d["facts"]:
-        out["facts"] = [("The user said: " + f["text"]) if f.get("source") == "user" else f["text"] for f in d["facts"]]
+    live = [f for f in d["facts"] if not _expired(f)]
+    if live:
+        want = _words(query) if query else None
+        lines, used = [], 0
+        for f in sorted(live, key=lambda x: _score(x, want), reverse=True):
+            line = ("The user said: " + f["text"]) if f.get("source") == "user" else f["text"]
+            if used + len(line) > budget:
+                continue
+            lines.append((f.get("at", ""), line))
+            used += len(line)
+        if lines:
+            out["facts"] = [ln for _, ln in sorted(lines, key=lambda x: x[0])]  # oldest first, like they were told
     slots = {k: v for k, v in d["slots"].items() if not str(v).startswith(("http", "webcal"))}  # secret addresses stay out
     if slots:
         out["settings"] = slots

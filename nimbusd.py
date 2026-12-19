@@ -4453,7 +4453,7 @@ class Task:
         Returns False when the model says it needs to see the screen or act, and the normal route takes over."""
         emit("status", "Thinking…")
         note = {"question": self.text, "time": time.strftime("%A %d %B %Y, %H:%M")}
-        mem = memory.for_model()
+        mem = memory.for_model(self.text)
         if mem:
             note["what_you_know_about_the_user"] = mem
         if re.search(r"\b(clipboard|copied|i copied|what i copied)\b", self.text, re.I):
@@ -4567,7 +4567,7 @@ class Task:
                     video=video_note, premiere=premiere_note, web=web,
                     drawings=(self.d.overlay[-8:] + ["(an overlay only you made: remove it with clear_drawing, never by clicking)"]
                               if time.time() < self.d.overlay_until and self.d.overlay else None),
-                    history=recent, memory=memory.for_model() if turn == 0 else None, dry=self.dry,
+                    history=recent, memory=memory.for_model(self.text) if turn == 0 else None, dry=self.dry,
                     last_results=results, primary_selection=sel, prior=prior)
                 ts = time.time()
                 look_ms = round((ts - t_look) * 1000)

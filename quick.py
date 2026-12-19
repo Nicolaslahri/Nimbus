@@ -1570,6 +1570,11 @@ def _forget(m):
     return {"do": "forget", "text": m.group(1).strip()}
 
 
+@rule(r"^(?:undo (?:that )?forget(?:ting)?(?: everything)?|bring back (?:what|everything) you forgot|restore (?:my )?memory)$")
+def _unforget(m):
+    return {"do": "unforget"}
+
+
 @rule(r"^what (?:do you know|have you learned|have you learnt|do you remember) about me\??$|^what have you (?:learned|learnt|remembered)\??$|^(?:show )?(?:your|my) memory$")
 def _memory(m):
     return {"do": "memory"}
@@ -1695,7 +1700,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
-          "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
+          "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email"}
 
@@ -1806,8 +1811,9 @@ def run(a: dict, emit) -> str:
         r = find_file(a["name"])
     elif do == "remember":
         saved = memory.remember(a["text"])
-        r = {"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
-                                                           "text": saved}}
+        r = ({"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
+                                                            "text": saved}} if saved else
+             "I don't store passwords, keys or card numbers, so I skipped that one")
     elif do == "forget":
         gone = memory.forget(a["text"])
         r = {"say": f"Forgot {len(gone)} thing{'s' if len(gone) != 1 else ''}" if gone else "I didn't know that anyway",
@@ -1815,7 +1821,10 @@ def run(a: dict, emit) -> str:
     elif do == "memory":
         items = memory.summary()
         r = {"say": f"I know {len(items)} things about you" if items else "Nothing yet. Say \"remember that ...\"",
-             "card": {"type": "notes", "title": "What I know", "items": items[-8:][::-1]}}
+             "card": {"type": "notes", "title": "What I know", "items": items[:8]}}
+    elif do == "unforget":
+        n = memory.restore_wipe()
+        r = f"Brought back {n} thing{'s' if n != 1 else ''}" if n else "There is nothing to bring back"
     elif do == "set_place":
         place = answer_slot("weather_place", a["text"])
         r = {"say": f"Home city set to {place}", "card": {"type": "info", "icon": "home_pin", "title": place,
