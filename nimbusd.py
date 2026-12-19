@@ -1249,6 +1249,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             got = [fast_path(p, bridge, overlay, last_app, whole=False, ctx=ctx) for p in parts]
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
+    rs = REPO_SETUP.match(t) if REPO_SETUP else None
+    if rs:
+        return REPO_SETUP.label(rs), [rs]
     inst = install_route(t, low)
     if inst:
         return inst
@@ -1259,9 +1262,6 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     sk = editing.match(t)
     if sk and premiere_front(front if front is not None else media_window()):
         return sk[0].name.replace("_", " ").capitalize(), [{"do": "premiere_cmd", "name": sk[0].name, "slots": sk[1]}]
-    rs = REPO_SETUP.match(t) if REPO_SETUP else None
-    if rs:
-        return REPO_SETUP.label(rs), [rs]
     va = video_quick(t, premiere_front(front))
     if va and premiere_front(front) and va["op"] not in ("grade", "sequence_grade", "premiere_proxies", "premiere_sync", "install_tool"):
         va = None

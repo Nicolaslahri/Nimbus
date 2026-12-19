@@ -15,7 +15,10 @@ from repo_setup import advisor as adv
 from repo_setup import elevate, fixer, isolation, safety
 from repo_setup.fixer import Fixer
 from repo_setup.model import Check, LaunchSpec, Plan, RepoRef, Stage, Step, Tier
-from test_repo_setup_core import PY, Base, step
+try:
+    from test_repo_setup_core import PY, Base, step
+except ImportError:  # run as tests.test_repo_setup_fixer
+    from tests.test_repo_setup_core import PY, Base, step
 
 POSIX = os.name == "posix"
 
