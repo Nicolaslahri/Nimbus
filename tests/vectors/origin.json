@@ -1,0 +1,868 @@
+{
+ "version": 1,
+ "note": "Shared golden vectors. The Python module wallet/origin.py and the extension JS twin must both pass every section. Expectations were written by hand from the rules in the module docstring, not generated from the code.",
+ "binding": {
+  "origins": [
+   "https://www.blinkit.com",
+   "https://blinkit.com",
+   "https://zeptonow.com:8443"
+  ],
+  "payment_iframe_origins": [
+   "https://checkout.razorpay.com",
+   "https://api.razorpay.com"
+  ]
+ },
+ "cases": [
+  {
+   "name": "exact www",
+   "origin": "https://www.blinkit.com",
+   "ok": true,
+   "reason": "ok"
+  },
+  {
+   "name": "exact apex",
+   "origin": "https://blinkit.com",
+   "ok": true,
+   "reason": "ok"
+  },
+  {
+   "name": "uppercase host",
+   "origin": "https://WWW.BlinkIt.COM",
+   "ok": true,
+   "reason": "ok"
+  },
+  {
+   "name": "explicit default port",
+   "origin": "https://www.blinkit.com:443",
+   "ok": true,
+   "reason": "ok"
+  },
+  {
+   "name": "trailing slash",
+   "origin": "https://www.blinkit.com/",
+   "ok": true,
+   "reason": "ok"
+  },
+  {
+   "name": "listed non-default port",
+   "origin": "https://zeptonow.com:8443",
+   "ok": true,
+   "reason": "ok"
+  },
+  {
+   "name": "payment iframe listed",
+   "origin": "https://checkout.razorpay.com",
+   "ok": true,
+   "reason": "ok"
+  },
+  {
+   "name": "payment iframe 2",
+   "origin": "https://api.razorpay.com",
+   "ok": true,
+   "reason": "ok"
+  },
+  {
+   "name": "http",
+   "origin": "http://www.blinkit.com",
+   "ok": false,
+   "reason": "not_https"
+  },
+  {
+   "name": "http uppercase",
+   "origin": "HTTP://www.blinkit.com",
+   "ok": false,
+   "reason": "not_https"
+  },
+  {
+   "name": "javascript scheme",
+   "origin": "javascript:alert(1)",
+   "ok": false,
+   "reason": "not_https"
+  },
+  {
+   "name": "data scheme",
+   "origin": "data:text/html,hi",
+   "ok": false,
+   "reason": "not_https"
+  },
+  {
+   "name": "no scheme",
+   "origin": "www.blinkit.com",
+   "ok": false,
+   "reason": "malformed"
+  },
+  {
+   "name": "protocol relative",
+   "origin": "//www.blinkit.com",
+   "ok": false,
+   "reason": "malformed"
+  },
+  {
+   "name": "empty",
+   "origin": "",
+   "ok": false,
+   "reason": "malformed"
+  },
+  {
+   "name": "whitespace inside",
+   "origin": "https://www.blinkit.com ",
+   "ok": false,
+   "reason": "malformed"
+  },
+  {
+   "name": "newline",
+   "origin": "https://www.blinkit.com\n",
+   "ok": false,
+   "reason": "malformed"
+  },
+  {
+   "name": "percent escape",
+   "origin": "https://www.blinkit%2ecom",
+   "ok": false,
+   "reason": "malformed"
+  },
+  {
+   "name": "backslash trick",
+   "origin": "https://evil.test\\@www.blinkit.com",
+   "ok": false,
+   "reason": "malformed"
+  },
+  {
+   "name": "userinfo trick",
+   "origin": "https://www.blinkit.com@evil.test",
+   "ok": false,
+   "reason": "userinfo"
+  },
+  {
+   "name": "userinfo with password",
+   "origin": "https://www.blinkit.com:pw@evil.test",
+   "ok": false,
+   "reason": "userinfo"
+  },
+  {
+   "name": "userinfo to real host",
+   "origin": "https://evil@www.blinkit.com",
+   "ok": false,
+   "reason": "userinfo"
+  },
+  {
+   "name": "path present",
+   "origin": "https://www.blinkit.com/login",
+   "ok": false,
+   "reason": "not_an_origin"
+  },
+  {
+   "name": "query present",
+   "origin": "https://www.blinkit.com?x=1",
+   "ok": false,
+   "reason": "not_an_origin"
+  },
+  {
+   "name": "fragment present",
+   "origin": "https://www.blinkit.com#a",
+   "ok": false,
+   "reason": "not_an_origin"
+  },
+  {
+   "name": "path trick evil first",
+   "origin": "https://evil.test/www.blinkit.com",
+   "ok": false,
+   "reason": "not_an_origin"
+  },
+  {
+   "name": "subdomain suffix trick",
+   "origin": "https://www.blinkit.com.evil.test",
+   "ok": false,
+   "reason": "embedded_domain"
+  },
+  {
+   "name": "apex suffix trick",
+   "origin": "https://blinkit.com.evil.test",
+   "ok": false,
+   "reason": "embedded_domain"
+  },
+  {
+   "name": "deep suffix trick",
+   "origin": "https://login.blinkit.com.evil.test",
+   "ok": false,
+   "reason": "embedded_domain"
+  },
+  {
+   "name": "prefix trick",
+   "origin": "https://evilblinkit.com",
+   "ok": false,
+   "reason": "brand_in_domain"
+  },
+  {
+   "name": "hyphen brand",
+   "origin": "https://blinkit-login.com",
+   "ok": false,
+   "reason": "brand_in_domain"
+  },
+  {
+   "name": "hyphen brand .co",
+   "origin": "https://blinkit-login.co",
+   "ok": false,
+   "reason": "brand_in_domain"
+  },
+  {
+   "name": "other tld same name",
+   "origin": "https://blinkit.co",
+   "ok": false,
+   "reason": "lookalike"
+  },
+  {
+   "name": "other tld .in",
+   "origin": "https://blinkit.in",
+   "ok": false,
+   "reason": "lookalike"
+  },
+  {
+   "name": "co.in tld same name",
+   "origin": "https://blinkit.co.in",
+   "ok": false,
+   "reason": "lookalike"
+  },
+  {
+   "name": "digit one for l",
+   "origin": "https://b1inkit.com",
+   "ok": false,
+   "reason": "lookalike"
+  },
+  {
+   "name": "digit zero for o",
+   "origin": "https://zept0now.com:8443",
+   "ok": false,
+   "reason": "lookalike"
+  },
+  {
+   "name": "unknown tld same name",
+   "origin": "https://blinkit.corn",
+   "ok": false,
+   "reason": "lookalike"
+  },
+  {
+   "name": "hyphen inserted",
+   "origin": "https://blink-it.com",
+   "ok": false,
+   "reason": "lookalike"
+  },
+  {
+   "name": "unlisted subdomain",
+   "origin": "https://cdn.blinkit.com",
+   "ok": false,
+   "reason": "subdomain_not_listed"
+  },
+  {
+   "name": "unlisted deep subdomain",
+   "origin": "https://a.b.blinkit.com",
+   "ok": false,
+   "reason": "subdomain_not_listed"
+  },
+  {
+   "name": "wrong port",
+   "origin": "https://www.blinkit.com:8443",
+   "ok": false,
+   "reason": "port_mismatch"
+  },
+  {
+   "name": "missing listed port",
+   "origin": "https://zeptonow.com",
+   "ok": false,
+   "reason": "port_mismatch"
+  },
+  {
+   "name": "port zero",
+   "origin": "https://www.blinkit.com:0",
+   "ok": false,
+   "reason": "bad_port"
+  },
+  {
+   "name": "port too big",
+   "origin": "https://www.blinkit.com:65536",
+   "ok": false,
+   "reason": "bad_port"
+  },
+  {
+   "name": "port leading zero",
+   "origin": "https://www.blinkit.com:0443",
+   "ok": false,
+   "reason": "bad_port"
+  },
+  {
+   "name": "port non-numeric",
+   "origin": "https://www.blinkit.com:abc",
+   "ok": false,
+   "reason": "bad_port"
+  },
+  {
+   "name": "trailing dot",
+   "origin": "https://www.blinkit.com.",
+   "ok": false,
+   "reason": "trailing_dot"
+  },
+  {
+   "name": "double dot",
+   "origin": "https://www..blinkit.com",
+   "ok": false,
+   "reason": "invalid_host"
+  },
+  {
+   "name": "leading dot",
+   "origin": "https://.blinkit.com",
+   "ok": false,
+   "reason": "invalid_host"
+  },
+  {
+   "name": "underscore host",
+   "origin": "https://www_blinkit.com",
+   "ok": false,
+   "reason": "invalid_host"
+  },
+  {
+   "name": "leading hyphen label",
+   "origin": "https://-blinkit.com",
+   "ok": false,
+   "reason": "invalid_host"
+  },
+  {
+   "name": "ipv4",
+   "origin": "https://192.168.0.62",
+   "ok": false,
+   "reason": "ip_host"
+  },
+  {
+   "name": "ipv4 with port",
+   "origin": "https://127.0.0.1:8443",
+   "ok": false,
+   "reason": "ip_host"
+  },
+  {
+   "name": "ipv4 decimal",
+   "origin": "https://2130706433",
+   "ok": false,
+   "reason": "ip_host"
+  },
+  {
+   "name": "ipv4 hex",
+   "origin": "https://0x7f.0.0.1",
+   "ok": false,
+   "reason": "ip_host"
+  },
+  {
+   "name": "ipv4 octal",
+   "origin": "https://0177.0.0.1",
+   "ok": false,
+   "reason": "ip_host"
+  },
+  {
+   "name": "ipv6",
+   "origin": "https://[::1]",
+   "ok": false,
+   "reason": "ip_host"
+  },
+  {
+   "name": "ipv6 with port",
+   "origin": "https://[2001:db8::1]:8443",
+   "ok": false,
+   "reason": "ip_host"
+  },
+  {
+   "name": "single label",
+   "origin": "https://localhost",
+   "ok": false,
+   "reason": "no_registrable_domain"
+  },
+  {
+   "name": "single label intranet",
+   "origin": "https://intranet",
+   "ok": false,
+   "reason": "no_registrable_domain"
+  },
+  {
+   "name": "public suffix co.in",
+   "origin": "https://co.in",
+   "ok": false,
+   "reason": "public_suffix"
+  },
+  {
+   "name": "public suffix in",
+   "origin": "https://shop",
+   "ok": false,
+   "reason": "no_registrable_domain"
+  },
+  {
+   "name": "public suffix github.io",
+   "origin": "https://github.io",
+   "ok": false,
+   "reason": "public_suffix"
+  },
+  {
+   "name": "co.in neighbour",
+   "origin": "https://shop.co.in",
+   "ok": false,
+   "reason": "origin_mismatch"
+  },
+  {
+   "name": "private suffix tenant",
+   "origin": "https://blinkit.github.io",
+   "ok": false,
+   "reason": "lookalike"
+  },
+  {
+   "name": "punycode label",
+   "origin": "https://xn--blinkt-xya.com",
+   "ok": false,
+   "reason": "punycode"
+  },
+  {
+   "name": "punycode ascii-looking",
+   "origin": "https://xn--blinkit-.com",
+   "ok": false,
+   "reason": "invalid_host"
+  },
+  {
+   "name": "punycode garbage",
+   "origin": "https://xn--zz.com",
+   "ok": false,
+   "reason": "invalid_host"
+  },
+  {
+   "name": "dotless i homograph",
+   "origin": "https://bl\u0131nkit.com",
+   "ok": false,
+   "reason": "confusable"
+  },
+  {
+   "name": "cyrillic a homograph",
+   "origin": "https://bl\u0456nkit.com",
+   "ok": false,
+   "reason": "mixed_script"
+  },
+  {
+   "name": "cyrillic i swap only",
+   "origin": "https://\u0431\u0456.com",
+   "ok": false,
+   "reason": "punycode"
+  },
+  {
+   "name": "mixed script cyrillic a",
+   "origin": "https://\u0430pple.com",
+   "ok": false,
+   "reason": "mixed_script"
+  },
+  {
+   "name": "all cyrillic lookalike",
+   "origin": "https://\u0441\u043e\u043e\u043b.com",
+   "ok": false,
+   "reason": "punycode"
+  },
+  {
+   "name": "greek omicron",
+   "origin": "https://bl\u03bfnkit.com",
+   "ok": false,
+   "reason": "mixed_script"
+  },
+  {
+   "name": "fullwidth",
+   "origin": "https://\uff42linkit.com",
+   "ok": false,
+   "reason": "confusable"
+  },
+  {
+   "name": "idn tld",
+   "origin": "https://\u0431\u043b\u0438\u043d\u043a\u0438\u0442.\u0440\u0444",
+   "ok": false,
+   "reason": "punycode"
+  },
+  {
+   "name": "devanagari idn",
+   "origin": "https://\u0926\u0941\u0915\u093e\u0928.\u092d\u093e\u0930\u0924",
+   "ok": false,
+   "reason": "punycode"
+  },
+  {
+   "name": "cjk plus kana allowed script mix",
+   "origin": "https://\u6771\u4eac\u3068.jp",
+   "ok": false,
+   "reason": "punycode"
+  },
+  {
+   "name": "empty binding",
+   "origin": "https://www.blinkit.com",
+   "ok": false,
+   "reason": "no_binding",
+   "binding": {
+    "origins": [],
+    "payment_iframe_origins": []
+   }
+  },
+  {
+   "name": "binding other site",
+   "origin": "https://www.blinkit.com",
+   "ok": false,
+   "reason": "origin_mismatch",
+   "binding": {
+    "origins": [
+     "https://www.amazon.in"
+    ],
+    "payment_iframe_origins": []
+   }
+  },
+  {
+   "name": "overlong host label",
+   "origin": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+   "ok": false,
+   "reason": "invalid_host"
+  },
+  {
+   "name": "overlong origin",
+   "origin": "https://a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.com",
+   "ok": false,
+   "reason": "malformed"
+  },
+  {
+   "name": "tab char",
+   "origin": "https://www.blinkit.\tcom",
+   "ok": false,
+   "reason": "malformed"
+  },
+  {
+   "name": "nul char",
+   "origin": "https://www.blinkit.com\u0000",
+   "ok": false,
+   "reason": "malformed"
+  }
+ ],
+ "parse": [
+  [
+   "https://WWW.Example.COM:443/",
+   "https://www.example.com",
+   null
+  ],
+  [
+   "https://example.com:8443",
+   "https://example.com:8443",
+   null
+  ],
+  [
+   "http://example.com",
+   null,
+   "not_https"
+  ],
+  [
+   "https://a@example.com",
+   null,
+   "userinfo"
+  ],
+  [
+   "https://example.com/x",
+   null,
+   "not_an_origin"
+  ],
+  [
+   "https://b\u00fccher.example",
+   "https://xn--bcher-kva.example",
+   null
+  ]
+ ],
+ "etld1": [
+  [
+   "www.blinkit.com",
+   "blinkit.com"
+  ],
+  [
+   "blinkit.com",
+   "blinkit.com"
+  ],
+  [
+   "com",
+   null
+  ],
+  [
+   "a.b.blinkit.co.in",
+   "blinkit.co.in"
+  ],
+  [
+   "blinkit.co.in",
+   "blinkit.co.in"
+  ],
+  [
+   "co.in",
+   null
+  ],
+  [
+   "in",
+   null
+  ],
+  [
+   "shop.in",
+   "shop.in"
+  ],
+  [
+   "a.b.co.uk",
+   "b.co.uk"
+  ],
+  [
+   "co.uk",
+   null
+  ],
+  [
+   "example.unknowntld",
+   "example.unknowntld"
+  ],
+  [
+   "x.github.io",
+   "x.github.io"
+  ],
+  [
+   "github.io",
+   null
+  ],
+  [
+   "a.x.github.io",
+   "x.github.io"
+  ],
+  [
+   "a.b.ck",
+   "a.b.ck"
+  ],
+  [
+   "b.ck",
+   null
+  ],
+  [
+   "www.ck",
+   "www.ck"
+  ],
+  [
+   "a.www.ck",
+   "www.ck"
+  ],
+  [
+   "a.b.c.kobe.jp",
+   "b.c.kobe.jp"
+  ],
+  [
+   "city.kobe.jp",
+   "city.kobe.jp"
+  ],
+  [
+   "a.city.kobe.jp",
+   "city.kobe.jp"
+  ],
+  [
+   "example.xn--p1ai",
+   "example.xn--p1ai"
+  ],
+  [
+   "xn--p1ai",
+   null
+  ],
+  [
+   "www.example.com.au",
+   "example.com.au"
+  ],
+  [
+   "a.blogspot.com",
+   "a.blogspot.com"
+  ],
+  [
+   "amazon.in",
+   "amazon.in"
+  ],
+  [
+   "www.amazon.in",
+   "amazon.in"
+  ],
+  [
+   "swiggy.com",
+   "swiggy.com"
+  ],
+  [
+   "Blinkit.COM",
+   "blinkit.com"
+  ]
+ ],
+ "skeleton": [
+  [
+   "blinkit.com",
+   "blinkit.com"
+  ],
+  [
+   "b1inkit.com",
+   "blinkit.com"
+  ],
+  [
+   "Bl1nkit.COM",
+   "blinkit.com"
+  ],
+  [
+   "blinkit.corn",
+   "blinkit.com"
+  ],
+  [
+   "vvww.example.com",
+   "www.example.com"
+  ],
+  [
+   "z\u0435pto.com",
+   "zepto.com"
+  ],
+  [
+   "\u0430pple.com",
+   "apple.com"
+  ],
+  [
+   "bl\u0131nkit.com",
+   "blinkit.com"
+  ],
+  [
+   "\uff42linkit.com",
+   "blinkit.com"
+  ],
+  [
+   "caf\u00e9.com",
+   "cafe.com"
+  ],
+  [
+   "paypa1.com",
+   "paypal.com"
+  ],
+  [
+   "g00gle.com",
+   "google.com"
+  ],
+  [
+   "clock.com",
+   "dock.com"
+  ],
+  [
+   "\u043e\u043e.com",
+   "oo.com"
+  ]
+ ],
+ "mixed_script": [
+  [
+   "blinkit",
+   false
+  ],
+  [
+   "\u0431\u043b\u0438\u043d",
+   false
+  ],
+  [
+   "bl\u0456nkit",
+   true
+  ],
+  [
+   "\u0430pple",
+   true
+  ],
+  [
+   "bl\u03bfnkit",
+   true
+  ],
+  [
+   "blinkit1",
+   false
+  ],
+  [
+   "bl-nk-1t",
+   false
+  ],
+  [
+   "\u6771\u4eac\u3068",
+   false
+  ],
+  [
+   "\u6771\u4eac",
+   false
+  ],
+  [
+   "\ud55c\uae00\u6f22",
+   false
+  ],
+  [
+   "\u6771\u4eac\u3068abc",
+   true
+  ],
+  [
+   "\u0926\u0941\u0915\u093e\u0928",
+   false
+  ],
+  [
+   "\u0926\u0941\u0915\u093e\u0928a",
+   true
+  ],
+  [
+   "",
+   false
+  ]
+ ],
+ "confusables": {
+  "0": "o",
+  "1": "l",
+  "i": "l",
+  "l": "l",
+  "\u0131": "l",
+  "\u0185": "b",
+  "\u01c0": "l",
+  "\u0251": "a",
+  "\u0261": "g",
+  "\u0269": "l",
+  "\u03b1": "a",
+  "\u03b3": "y",
+  "\u03b9": "l",
+  "\u03ba": "k",
+  "\u03bd": "v",
+  "\u03bf": "o",
+  "\u03c1": "p",
+  "\u03c4": "t",
+  "\u03c5": "u",
+  "\u03c7": "x",
+  "\u03f2": "c",
+  "\u03f3": "j",
+  "\u0430": "a",
+  "\u0433": "r",
+  "\u0435": "e",
+  "\u043a": "k",
+  "\u043c": "m",
+  "\u043e": "o",
+  "\u0440": "p",
+  "\u0441": "c",
+  "\u0442": "t",
+  "\u0443": "y",
+  "\u0445": "x",
+  "\u044c": "b",
+  "\u0455": "s",
+  "\u0456": "l",
+  "\u0458": "j",
+  "\u0461": "w",
+  "\u0475": "v",
+  "\u0493": "f",
+  "\u049b": "k",
+  "\u04af": "y",
+  "\u04bb": "h",
+  "\u04bd": "e",
+  "\u04cf": "l",
+  "\u0501": "d",
+  "\u051b": "q",
+  "\u051d": "w",
+  "\u0570": "h",
+  "\u0578": "n",
+  "\u057d": "u",
+  "\u0581": "g",
+  "\u0585": "o",
+  "\u0966": "o",
+  "\u1d22": "z",
+  "\u1e43": "m",
+  "\u212f": "e",
+  "\u2170": "l",
+  "\u217c": "l",
+  "\u217d": "c",
+  "\u217e": "d",
+  "\u217f": "m",
+  "\uff41": "a"
+ }
+}

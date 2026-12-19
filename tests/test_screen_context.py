@@ -71,7 +71,7 @@ const mk = (top, left, text, extra = {}) => {
 const els = [mk(300, 10, "low"), mk(50, 200, "right"), mk(50, 10, "left"), mk(5000, 10, "offscreen"), mk(100, 10, "mid")];
 const video = { paused: true, currentTime: 42.4, duration: 100, getBoundingClientRect: () => ({ width: 640, height: 360, top: 0, bottom: 360 }) };
 global.innerWidth = 1000; global.innerHeight = 800; global.outerWidth = 1000; global.outerHeight = 900;
-global.scrollY = 0; global.devicePixelRatio = 1;
+global.scrollY = 0; global.devicePixelRatio = 1; global.location = { href: "https://shop.test/", origin: "https://shop.test" };
 global.getComputedStyle = () => ({ visibility: "visible", display: "block", opacity: "1" });
 global.getSelection = () => ({ toString: () => "picked words" });
 global.NodeFilter = { SHOW_TEXT: 4 };
@@ -82,6 +82,11 @@ global.document = {
   querySelector: s => s.startsWith("h1") ? { innerText: "Video H1" } : null,
   createTreeWalker: () => { let i = 0; const nodes = [{ nodeValue: " hello  world ", parentElement: mk(10, 10, "", { tagName: "P" }) },
     { nodeValue: "below fold", parentElement: mk(9000, 10, "", { tagName: "P" }) }]; return { nextNode: () => nodes[i++] || null }; },
+};
+// the page state fails closed without the wallet masking helpers: give it plain stand-ins for this ordering test
+globalThis.NimbusWallet = {
+  mask: { isMasked: () => false, describe: () => ({}), reportValue: (el) => el.value, safeUrl: (u) => u },
+  cart: { classifyControl: () => ({ kind: "other" }) },
 };
 eval(src.slice(a, b) + "; globalThis.pageState = pageState;");
 const r = pageState(3);

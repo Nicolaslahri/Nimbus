@@ -1,17 +1,23 @@
 {
   "manifest_version": 3,
   "name": "Nimbus Hands",
-  "version": "0.3.0",
-  "description": "Lets the Nimbus desktop assistant on this computer read and click the page by element instead of by pixels. Talks only to 127.0.0.1.",
+  "version": "0.4.0",
+  "description": "Lets the Nimbus desktop assistant on this computer read and click the page by element instead of by pixels. Talks only to 127.0.0.1 and, for the optional wallet, to the Nimbus native host.",
   "permissions": [
     "scripting",
     "tabs",
-    "alarms"
+    "alarms",
+    "nativeMessaging",
+    "storage"
   ],
   "host_permissions": [
     "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "wallet/pair.html",
+    "default_title": "Nimbus Hands"
   }
 }

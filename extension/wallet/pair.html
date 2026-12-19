@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Nimbus</title>
+<style>
+  body { font: 13px system-ui, sans-serif; margin: 0; padding: 14px; width: 260px; background: #1b1b1f; color: #eee; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  p { margin: 6px 0; color: #bbb; }
+  input { width: 100%; box-sizing: border-box; font: 18px monospace; letter-spacing: 6px; text-align: center; padding: 6px; border-radius: 6px; border: 1px solid #555; background: #111; color: #fff; }
+  button { margin-top: 8px; width: 100%; padding: 7px; border: 0; border-radius: 6px; background: #7c5cff; color: #fff; font-weight: 600; cursor: pointer; }
+  button.alt { background: #333; }
+  #state { font-weight: 600; }
+</style></head>
+<body>
+  <h1>Nimbus Hands</h1>
+  <p id="state">Checking</p>
+  <div id="pairbox">
+    <p>To connect, ask Nimbus for a pairing code, then type the 6 digits here.</p>
+    <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000">
+    <button id="pair">Pair</button>
+  </div>
+  <button id="unpair" class="alt" hidden>Forget pairing</button>
+  <script src="pair_page.js"></script>
+</body></html>

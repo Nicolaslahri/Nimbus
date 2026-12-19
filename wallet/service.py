@@ -487,8 +487,10 @@ def make_backend(settings: Settings) -> Any:
 
 
 def main(argv: Optional[list] = None) -> int:
+    redact.harden_process()
     redact.install_logging_hook()
     redact.install_crash_hooks()
+    redact.install_stream_hook()
     settings = load_settings()
     svc = WalletService(make_backend(settings), settings)
     write_tokens(svc)

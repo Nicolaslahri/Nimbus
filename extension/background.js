@@ -3,25 +3,108 @@
 const URL_ = "ws://127.0.0.1:8777/hands";
 let ws = null;
 
-function connect() {
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-  try { ws = new WebSocket(URL_); } catch (e) { return; }
-  ws.onopen = () => { ws.send(JSON.stringify({ hello: "nimbus-hands", version: chrome.runtime.getManifest().version })); report(); };
-  ws.onmessage = async (m) => {
-    let req;
-    try { req = JSON.parse(m.data); } catch (e) { return; }
-    if (req.ping) { ws.send(JSON.stringify({ pong: true })); return; }
-    let reply;
-    try { reply = { id: req.id, ok: true, data: await handle(req) }; }
-    catch (e) { reply = { id: req.id, ok: false, error: String(e && e.message || e) }; }
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(reply));
-  };
-  ws.onclose = () => { ws = null; setTimeout(connect, 2000); };
-  ws.onerror = () => {};
+// ---- wallet: fill broker, navigation tickets, bridge authentication. If the wallet files are missing the extension
+// cannot authenticate to the daemon and so does not connect at all.
+let retryMs = 2000, walletBroker = null, tickets = null, native = null, session = null, pairCode = null, inbox = Promise.resolve(), outbox = Promise.resolve();
+try {
+  if (typeof importScripts === "function") {
+    importScripts("wallet/origin.js", "wallet/psl_data.js", "wallet/nav_ticket.js", "wallet/frames.js", "wallet/pair.js", "wallet/native.js", "wallet/broker.js");
+    const NW = globalThis.NimbusWallet;
+    tickets = new NW.nav.NavTickets();
+    native = new NW.native.NativeClient(chrome);
+    walletBroker = NW.broker.createBroker({ chrome, native, tickets, getKey: () => (session && session.ready ? session.key : null) });
+  }
+} catch (e) { walletBroker = null; }
+const isWalletOp = (op) => typeof op === "string" && (op.startsWith("wallet.") || op.startsWith("shop."));
+
+// The pairing token lives in chrome.storage.local, the 6-digit code only in memory. Pairing is done in the popup.
+const store = {
+  async getToken() { const r = await chrome.storage.local.get("bridgeToken"); return r.bridgeToken || null; },
+  async setToken(t) { await chrome.storage.local.set({ bridgeToken: t }); },
+  async clearToken() { await chrome.storage.local.remove("bridgeToken"); },
+  peekPairCode() { return pairCode; },
+  takePairCode() { const c = pairCode; pairCode = null; return c; },
+};
+
+// Sealed frames in both directions are processed strictly in order (each one is verified against a counter).
+function tell(m) {
+  if (!ws || ws.readyState !== WebSocket.OPEN || !session || !session.ready) return;
+  const sock = ws;
+  outbox = outbox.then(async () => { const f = await session.seal(m); if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(f)); }).catch(() => {});
 }
+
+async function dispatch(req) {
+  if (!req || typeof req !== "object") return;
+  if (req.ping) { tell({ pong: true }); return; }
+  if (req.op === undefined) return;
+  let reply;
+  try { reply = { id: req.id, ok: true, data: await handle(req) }; }
+  catch (e) { reply = { id: req.id, ok: false, error: String(e && e.message || e) }; }
+  tell(reply);
+}
+
+async function authFailed(e) {
+  const denied = e && e.denied, msg = String(e && e.message || e);
+  if (session && session.mode === "pair") pairCode = null;                                         // a code is single use
+  else if (denied && /not paired|bad proof/.test(msg)) await store.clearToken().catch(() => {});   // daemon forgot us: pair again
+  try { if (ws) ws.close(); } catch (x) { /* closed */ }
+}
+
+function connect() {
+  if (!walletBroker) return;
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  store.getToken().then((token) => {
+    if (!token && !pairCode) return;                           // nothing to prove: the daemon would refuse us anyway
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+    let sock;
+    try { sock = new WebSocket(URL_); } catch (e) { return; }
+    ws = sock;
+    session = new globalThis.NimbusWallet.pair.BridgeSession(chrome.runtime.id, store);
+    const pairing = !!pairCode;
+    sock.onmessage = (m) => {
+      let obj;
+      if (typeof m.data !== "string" || m.data.length > 8 * 1024 * 1024) { try { sock.close(); } catch (e) { /* closed */ } return; }   // frame cap
+      try { obj = JSON.parse(m.data); } catch (e) { return; }
+      if (!session.ready) {                                    // handshake: the daemon proves itself before we do or say anything
+        inbox = inbox.then(async () => {
+          const out = await session.step(obj);
+          if (out) sock.send(JSON.stringify(out));
+          if (session.ready) { retryMs = 2000; tell({ hello: "nimbus-hands", version: chrome.runtime.getManifest().version, ext_id: chrome.runtime.id }); report(); }
+        }).catch(authFailed);
+        return;
+      }
+      const p = inbox.then(() => session.open(obj));
+      inbox = p.catch(() => {});
+      p.then(dispatch, authFailed);
+    };
+    sock.onclose = () => {
+      const was = session;
+      if (ws === sock) { ws = null; session = null; }
+      if (!(was && was.ready)) { if (pairing) pairCode = null; retryMs = Math.min(retryMs * 2, 60000); }   // refused or failed: back off, and a code is single use
+      setTimeout(connect, retryMs);
+    };
+    sock.onerror = () => {};
+  }).catch(() => {});
+}
+// The popup (our own page only) pairs, reports status and forgets.
+if (chrome.runtime.onMessage) chrome.runtime.onMessage.addListener((m, sender, respond) => {
+  if (!sender || sender.id !== chrome.runtime.id || !m || typeof m !== "object") return false;
+  (async () => {
+    if (m.type === "nimbus_pair" && /^\d{6}$/.test(String(m.code))) {
+      pairCode = String(m.code);
+      try { if (ws) ws.close(); } catch (e) { /* closed */ }
+      ws = null; connect();
+      respond({ ok: true });
+    } else if (m.type === "nimbus_unpair") { await store.clearToken(); pairCode = null; try { if (ws) ws.close(); } catch (e) { /* closed */ } respond({ ok: true }); }
+    else if (m.type === "nimbus_status") {
+      respond({ paired: !!(await store.getToken()), connected: !!(session && session.ready), wallet: walletBroker ? await walletBroker.walletEnabled() : false });
+    } else respond({ ok: false });
+  })();
+  return true;
+});
+
 // Several Chrome profiles can each run this extension. Nimbus acts in the one the user was in last, and never
 // opens a tab in a profile without windows (Chrome would open a whole new window for it).
-function tell(o) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(o)); }
 async function report() {
   const wins = await chrome.windows.getAll({ windowTypes: ["normal"] });
   tell({ windows: wins.length, focus: wins.some(w => w.focused) });
@@ -29,6 +112,7 @@ async function report() {
 chrome.windows.onFocusChanged.addListener((id) => { if (id !== chrome.windows.WINDOW_ID_NONE) tell({ focus: true }); });
 chrome.windows.onCreated.addListener(report);
 chrome.windows.onRemoved.addListener(report);
+if (chrome.tabs && chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener((id) => { if (tickets) tickets.revoke(id); });
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 chrome.alarms.create("nimbus-reconnect", { periodInMinutes: 0.5 });
@@ -57,18 +141,34 @@ async function inPage(tabId, func, args = []) {
   return r && r.result;
 }
 
+// Page-side helpers (masking, control classifier) go into the tab before anything that reads or acts on it. If they
+// cannot be injected the op fails: an unmasked page state or an unclassified click is never the fallback.
+async function helpers(tabId) {
+  if (!walletBroker) throw new Error("wallet helpers missing");
+  await walletBroker.helpers(tabId);
+}
+
 async function handle(req) {
+  if (isWalletOp(req.op)) {
+    if (!walletBroker) throw new Error("wallet_disabled");
+    return walletBroker.run(req);
+  }
   const tab = await activeTab(req.windowId);
   switch (req.op) {
     case "state": {
       const tabs = (await chrome.tabs.query(req.windowId ? { windowId: req.windowId } : { lastFocusedWindow: true }))
         .map(t => ({ id: t.id, title: (t.title || "").slice(0, 60), url: (t.url || "").slice(0, 120), active: t.active }));
       let page = null;
-      try { page = await inPage(tab.id, pageState, [req.max || 120]); } catch (e) { page = { error: String(e.message || e) }; }
-      return { url: tab.url, title: tab.title, windowId: tab.windowId, tabs, page };
+      try { await helpers(tab.id); page = await inPage(tab.id, pageState, [req.max || 120]); } catch (e) { page = { error: String(e.message || e) }; }
+      return { url: tab.url, title: tab.title, windowId: tab.windowId, tabs, page, fill_active: !!(walletBroker && walletBroker.fillActive()) };
     }
     case "navigate": {
-      const url = /^[a-z]+:/.test(req.url) ? req.url : "https://" + req.url;
+      // The model may only go to http(s) pages: no javascript:, data:, file:, chrome:, blob: ...
+      const nav = walletBroker ? globalThis.NimbusWallet.nav.modelNavigation(String(req.url))
+        : (u => /^https?:\/\//i.test(u) ? { ok: true, url: u } : { ok: false, reason: "scheme_refused" })(/^[a-z]+:/.test(req.url) ? req.url : "https://" + req.url);
+      if (!nav.ok) throw new Error("navigation refused: " + nav.reason);
+      const url = nav.url;
+      let navTab = tab.id;
       if (req.newTab) {
         let winId = req.windowId;
         if (!winId) {
@@ -77,11 +177,14 @@ async function handle(req) {
           winId = win.id;
         }
         const t = await chrome.tabs.create({ url, active: true, windowId: winId });
+        navTab = t.id;
         if (req.focus) chrome.windows.update(winId, { focused: true }).catch(() => {});   // only when the user asked to go there
         await waitLoaded(t.id);
       }
       else { await chrome.tabs.update(tab.id, { url }); await waitLoaded(tab.id); }
-      return { url };
+      // nimbusd names the origins it is sending the user to; a redirect or popup elsewhere has no ticket and gets no fill
+      if (tickets && Array.isArray(req.ticket_origins) && req.ticket_origins.length) tickets.grant(navTab, req.ticket_origins, (req.ticket_ttl_s || 600) * 1000);
+      return { url, tab: navTab };
     }
     case "windows": {   // so nimbusd can tell which browser window is the one on screen
       const wins = await chrome.windows.getAll({ windowTypes: ["normal"], populate: true });
@@ -90,10 +193,10 @@ async function handle(req) {
     case "back": await chrome.tabs.goBack(tab.id); await waitLoaded(tab.id); return {};
     case "switch_tab": await chrome.tabs.update(req.tab, { active: true }); return {};   // does not raise the window
     case "close_tab": await chrome.tabs.remove(req.tab || tab.id); return {};
-    case "click": { const r = await inPage(tab.id, pageClick, [req.n]); await waitLoaded(tab.id, 3000); return r; }
-    case "type": { const r = await inPage(tab.id, pageType, [req.n, req.text || "", !!req.enter, req.selector || ""]); if (req.enter) await waitLoaded(tab.id, 5000); return r; }
+    case "click": { await helpers(tab.id); const r = await inPage(tab.id, pageClick, [req.n]); await waitLoaded(tab.id, 3000); return r; }
+    case "type": { await helpers(tab.id); const r = await inPage(tab.id, pageType, [req.n, req.text || "", !!req.enter, req.selector || ""]); if (req.enter) await waitLoaded(tab.id, 5000); return r; }
     case "scroll": return await inPage(tab.id, (dy) => { window.scrollBy(0, dy); return { y: window.scrollY }; }, [req.dy || 600]);
-    case "click_selector": { const r = await inPage(tab.id, pageClickSelector, [req.selector, req.nth || 1]); await waitLoaded(tab.id, 3000); return r; }
+    case "click_selector": { await helpers(tab.id); const r = await inPage(tab.id, pageClickSelector, [req.selector, req.nth || 1]); await waitLoaded(tab.id, 3000); return r; }
     case "media": return await inPage(tab.id, pageMedia, [req.action || "toggle"]);
     case "video": return await inPage(tab.id, pageVideo, [req.action || "", req.value === undefined ? null : req.value]);
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
@@ -105,6 +208,8 @@ async function handle(req) {
 // ---- functions run inside the page (they must be self-contained)
 
 function pageState(max) {
+  const NW = globalThis.NimbusWallet;
+  if (!NW || !NW.mask || !NW.cart) return { error: "masking helpers missing" };   // fail closed: never an unmasked state
   const sel = 'a[href], button, input, textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem],' +
     '[role=checkbox], [role=option], [role=searchbox], [role=textbox], [role=combobox], [role=switch], [contenteditable=""],' +
     '[contenteditable=true], [onclick], ytd-video-renderer a#video-title, [tabindex]:not([tabindex="-1"])';
@@ -122,10 +227,12 @@ function pageState(max) {
     if (el.disabled) continue;
     const tag = el.tagName.toLowerCase();
     const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "input" ? (el.type || "text") : tag);
+    const masked = NW.mask.isMasked(el);
     let name = el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") ||
-      (el.innerText || "").replace(/\s+/g, " ").trim() || el.getAttribute("alt") || el.value || "";
+      (el.labels && el.labels[0] ? (el.labels[0].innerText || "").replace(/\s+/g, " ").trim() : "") ||
+      (masked ? "" : (el.innerText || "").replace(/\s+/g, " ").trim() || el.getAttribute("alt") || el.value) || "";
     name = String(name).slice(0, 70);
-    if (!name && !["text", "search", "textarea", "textbox", "searchbox", "combobox"].includes(role)) continue;
+    if (!name && !["text", "search", "textarea", "textbox", "searchbox", "combobox", "email", "password", "tel", "number"].includes(role)) continue;
     cand.push({ el, r, tag, role, name });
   }
   cand.sort((a, b) => (Math.round(a.r.top / 8) - Math.round(b.r.top / 8)) || (a.r.left - b.r.left));
@@ -138,13 +245,16 @@ function pageState(max) {
     const n = out.length + 1;
     el.setAttribute("data-ffn", String(n));
     const item = { n, role, name, box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] };
+    Object.assign(item, NW.mask.describe(el));   // type, autocomplete, href, formAction, masked: for the guard and the risk gate
+    const pk = NW.cart.classifyControl(el).kind;
+    if (pk !== "other") item.pay = pk;           // final_pay / proceed / buy_now: the model cannot click a final_pay by number
     const card = el.closest(cards);
     const par = el.parentElement ? el.parentElement.tagName.toLowerCase() : "";
     if (card && (el.id === "video-title" || /^h[1-6]$/.test(par) || el.querySelector("h1, h2, h3"))) {
       if (!results.has(card)) results.set(card, results.size + 1);
       item.result = results.get(card);
     }
-    if (tag === "input" || tag === "textarea") item.value = String(el.value || "").slice(0, 40);
+    if (tag === "input" || tag === "textarea") item.value = NW.mask.reportValue(el, 40);
     if (el === document.activeElement) item.focused = true;
     out.push(item);
   }
@@ -156,7 +266,7 @@ function pageState(max) {
     if (String("value" in el ? el.value : el.innerText || "").trim().length > 2) { typed = true; break; }
   }
   let selection = "", visible = "", video = null;
-  try { selection = String(getSelection().toString()).slice(0, 1000); } catch (e) { /* none */ }
+  try { selection = NW.mask.isMasked(document.activeElement) ? "" : String(getSelection().toString()).slice(0, 1000); } catch (e) { /* none */ }
   try {
     const parts = [];
     const root = document.querySelector("main, [role=main], article") || document.body;
@@ -165,7 +275,7 @@ function pageState(max) {
     for (let t = walker.nextNode(), seenNodes = 0; t && len < 3000 && seenNodes < 4000; t = walker.nextNode(), seenNodes++) {
       const txt = (t.nodeValue || "").replace(/\s+/g, " ").trim();
       const pe = t.parentElement;
-      if (!txt || !pe || /^(script|style|noscript)$/i.test(pe.tagName)) continue;
+      if (!txt || !pe || /^(script|style|noscript)$/i.test(pe.tagName) || NW.mask.isMasked(pe)) continue;
       const pr = pe.getBoundingClientRect();
       if (pr.width < 1 || pr.height < 1 || pr.bottom < 0 || pr.top > innerHeight || pr.right < 0 || pr.left > innerWidth) continue;
       const ps = getComputedStyle(pe);
@@ -189,13 +299,17 @@ function pageState(max) {
   return {
     typed, elements: out, scrollY: Math.round(scrollY), height: document.documentElement.scrollHeight,
     viewport: [innerWidth, innerHeight], chrome: [outerWidth - innerWidth, outerHeight - innerHeight], zoom: devicePixelRatio,
-    selection, visible_text: visible, video,
+    selection, visible_text: visible, video, url: NW.mask.safeUrl(location.href), origin: location.origin,
   };
 }
 
 function pageClick(n) {
   const el = document.querySelector(`[data-ffn="${n}"]`);
   if (!el) throw new Error(`element ${n} is gone; read the page again`);
+  const NW = globalThis.NimbusWallet;
+  if (!NW || !NW.cart) throw new Error("click helpers missing");
+  const gate = NW.cart.classifyControl(el.closest("button, input[type=submit], [role=button], a[href]") || el).kind;
+  if (gate === "final_pay" || gate === "buy_now") throw new Error("this is a pay control: it is not clickable by number, the user confirms it on the Nimbus card");
   el.scrollIntoView({ block: "center", inline: "center" });
   const r = el.getBoundingClientRect();
   const o = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
@@ -215,6 +329,10 @@ async function pageClickSelector(selector, nth) {
     if (!el) await new Promise(r => setTimeout(r, 100));
   }
   if (!el) throw new Error("nothing matches " + selector);
+  const NW = globalThis.NimbusWallet;
+  if (!NW || !NW.cart) throw new Error("click helpers missing");
+  const gate = NW.cart.classifyControl(el.closest("button, input[type=submit], [role=button], a[href]") || el).kind;
+  if (gate === "final_pay" || gate === "buy_now") throw new Error("this is a pay control: it is not clickable by selector, the user confirms it on the Nimbus card");
   el.scrollIntoView({ block: "center" });
   el.click();
   return { clicked: (el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 80) };
@@ -224,6 +342,11 @@ function pageType(n, text, enter, selector) {
   const el = selector ? [...document.querySelectorAll(selector)].find(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; })
     : n ? document.querySelector(`[data-ffn="${n}"]`) : document.activeElement;
   if (!el) throw new Error(selector ? `nothing matches ${selector}` : `element ${n} is gone; read the page again`);
+  const NW = globalThis.NimbusWallet;
+  if (!NW || !NW.mask || !NW.cart) throw new Error("typing helpers missing");
+  if (NW.mask.isMasked(el)) throw new Error("this field holds a secret: Nimbus fills it from the wallet or the user types it");
+  if (enter && el.form && [...el.form.querySelectorAll("button, input[type=submit]")].some(b => NW.cart.classifyControl(b).kind === "final_pay"))
+    throw new Error("Enter here would submit a payment form: the user confirms it on the Nimbus card");
   el.scrollIntoView({ block: "center" });
   el.focus();
   if (el.isContentEditable) {

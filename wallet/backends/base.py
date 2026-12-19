@@ -16,6 +16,10 @@ class Locked(WalletError):
     pass
 
 
+class AuthFailed(Locked):
+    """Wrong master password (or OS key, token or API key)."""
+
+
 class NotFound(WalletError):
     pass
 

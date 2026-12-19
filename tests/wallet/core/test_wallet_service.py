@@ -154,7 +154,7 @@ class FillFlow(Base):
         n = self.authorize()
         r = self.release(n, origin="https://www.blinkit.com.evil.test", frame_url="https://www.blinkit.com.evil.test/")
         self.assertEqual(r["error"]["code"], "origin_refused")
-        self.assertEqual(r["error"]["reason"], "origin_mismatch")
+        self.assertIn(r["error"]["reason"], ("origin_mismatch", "embedded_domain"))
         self.assertNotIn("value", json.dumps(r))
         evs = self.ok("daemon", "events")
         self.assertEqual(evs[-1]["ev"], "wallet_refused")

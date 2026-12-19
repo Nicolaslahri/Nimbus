@@ -50,10 +50,25 @@ def facts() -> list[str]:
     return [f["text"] for f in _load()["facts"]]
 
 
+def _has_secret(text: str) -> bool:
+    """True when the wallet's redactor would change this text (a card number, password, code, UPI id or token in
+    it). Such a text is never stored. Without the wallet package nothing is checked; if the check itself fails the
+    text counts as secret."""
+    try:
+        from wallet import redact
+    except ImportError:
+        return False
+    try:
+        return redact.scrub_line(text) != text
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def remember(text: str, source: str = "user") -> str:
-    """Save a fact; a fact that mostly repeats an old one replaces it (newer wins). Returns the saved text."""
+    """Save a fact; a fact that mostly repeats an old one replaces it (newer wins). Returns the saved text.
+    A fact that contains a secret is not saved (and "" is returned)."""
     text = re.sub(r"\s+", " ", text).strip().rstrip(".")
-    if not text:
+    if not text or _has_secret(text):
         return ""
     text = text[0].upper() + text[1:]
     new = _words(text)
@@ -99,6 +114,8 @@ def slot(name: str) -> str:
 
 
 def set_slot(name: str, value: str) -> None:
+    if _has_secret(str(value)) and not str(value).startswith(("http", "webcal")):
+        return
     with _lock:
         d = _load()
         d["slots"][name] = value

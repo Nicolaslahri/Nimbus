@@ -35,17 +35,13 @@ from typing import Any, Callable, Mapping, Optional
 from ..config import atomic_write, wallet_dir
 from ..keystore import Keystore, KeystoreUnavailable
 from ..models import FillRole, Handle, ItemKind, MaskedHint, OriginBinding, ROLES_BY_KIND
-from .base import BackendUnavailable, Locked, NotFound, SecretBuf, check_origin
+from .base import AuthFailed, BackendUnavailable, Locked, NotFound, SecretBuf, check_origin
 
 VERSION = 1
 _NPUB = 24
 _AAD_DEK = b"nimbus-wallet/v1/dek"
 _AAD_OS = b"nimbus-wallet/v1/dek-os"
 _AAD_INDEX = b"index|v1"
-
-
-class AuthFailed(Locked):
-    """Wrong master password (or OS key)."""
 
 
 class VaultCorrupt(BackendUnavailable):
@@ -176,6 +172,14 @@ def totp_now(secret_b32: str, at: Optional[float] = None, step: int = 30, digits
     h = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
     o = h[-1] & 15
     return str((struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF) % 10 ** digits).zfill(digits)
+
+
+def _pyrage() -> Any:
+    try:
+        import pyrage
+        return pyrage
+    except ImportError:
+        raise BackendUnavailable("backups need the pyrage package (pip install pyrage)") from None
 
 
 def _clean_label(label: str) -> str:
@@ -357,6 +361,55 @@ class LocalVault:
                 except FileNotFoundError:
                     pass
             self._fails, self._locked_until = 0, 0.0
+
+    # ------------------------------------------------------------ backup (age format)
+    def export_backup(self, path: str, passphrase: SecretBuf) -> int:
+        """Write every item, decrypted, into one age-encrypted file (scrypt passphrase recipient; pyrage, an `age`
+        implementation, does the cryptography). The file is the user's offline backup and can be read with the `age`
+        tool. Needs the vault unlocked. CVV is included only if it was stored. Returns the item count."""
+        pyrage = _pyrage()
+        pw = passphrase.expose_str()
+        if len(pw) < 12:
+            raise ValueError("backup passphrase must be at least 12 characters")
+        with self._lock:
+            dek = self._need_dek().expose()
+            doc = self._read()
+            items = []
+            for hs, entry in sorted(self._index.items()):
+                h = Handle.parse(hs)
+                rec = _aead_decrypt(dek, doc["records"][self._rid(h)], b"rec|" + str(h).encode())
+                items.append({"handle": hs, "label": entry["label"], "binding": entry["binding"],
+                              "fields": json.loads(rec)})
+        plain = bytearray(json.dumps({"format": "nimbus-wallet-export", "v": 1, "created": int(time.time()),
+                                      "items": items}).encode())
+        try:
+            atomic_write(path, pyrage.passphrase.encrypt(bytes(plain), pw))
+        finally:
+            for i in range(len(plain)):
+                plain[i] = 0
+        return len(items)
+
+    def import_backup(self, path: str, passphrase: SecretBuf) -> int:
+        """Read a file made by export_backup() and put() every item (so all validation and the CVV rule apply)."""
+        pyrage = _pyrage()
+        try:
+            with open(path, "rb") as f:
+                blob = f.read(16 * 1024 * 1024 + 1)
+        except OSError:
+            raise BackendUnavailable("the backup file cannot be read") from None
+        if len(blob) > 16 * 1024 * 1024:
+            raise ValueError("backup file is too large")
+        try:
+            doc = json.loads(pyrage.passphrase.decrypt(blob, passphrase.expose_str()))
+        except Exception:  # noqa: BLE001  pyrage raises its own types; all mean wrong passphrase or damaged file
+            raise AuthFailed("wrong backup passphrase or damaged file") from None
+        if not isinstance(doc, dict) or doc.get("format") != "nimbus-wallet-export" or doc.get("v") != 1:
+            raise ValueError("not a Nimbus wallet backup")
+        n = 0
+        for it in doc.get("items", []):
+            self.put(Handle.parse(it["handle"]), it["fields"], OriginBinding.from_dict(it["binding"]), label=it.get("label", ""))
+            n += 1
+        return n
 
     # ------------------------------------------------------------ items
     def _need_dek(self) -> SecretBuf:
