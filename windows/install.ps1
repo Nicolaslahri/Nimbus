@@ -225,14 +225,24 @@ if ($Launch -and -not $DryRun) {
 }
 
 # ---------------------------------------------------------------- what is left to do by hand
+# Which Chromium browsers are here, and the extension folder on the clipboard for the "Load unpacked" dialog.
+$ExtDir = Join-Path $Repo 'extension'
+$BrowserNames = 'Chrome, Edge or Brave'
+try {
+    $found = & $VenvPy -c "import sys; sys.path.insert(0, r'$Repo'); import win_browser_ext as w; print(', '.join(b['name'] for b in w.installed()))" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $found) { $BrowserNames = ($found | Select-Object -First 1).Trim() }
+} catch { }
+if (-not $DryRun) { try { Set-Clipboard -Value $ExtDir } catch { } }
 Write-Host ''
 Say 'Done. Left to do yourself:'
 Write-Host @"
   1. Claude Code is what Nimbus asks for answers. If you have not signed in yet, run  claude  once in a terminal.
      (Other plans such as MiniMax: see "Connecting your AI plan" in the README.)
-  2. Browser extension (Chrome or Edge), so Nimbus can read and click inside web pages:
-       open chrome://extensions, switch on "Developer mode", press "Load unpacked",
-       and pick this folder: $Repo\extension
+  2. Browser extension ($BrowserNames found), so Nimbus can read and click inside web pages:
+       open chrome://extensions (Edge: edge://extensions, Brave: brave://extensions), switch on
+       "Developer mode", press "Load unpacked" and pick this folder (it is on your clipboard):
+       $ExtDir
+       Or just tell Nimbus "install your browser extension" and it does the clicks itself.
   3. Start it now without signing out:
        & "$VenvPy" "$Here\bar.py"          (add --no-voice to skip the microphone)
      then press Ctrl+Space to open the bar (Ctrl+Alt+Space taps to talk). The tray icon quits it.
