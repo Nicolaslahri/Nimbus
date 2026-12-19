@@ -57,7 +57,7 @@ def have(tool: str) -> bool:
 
 def sh(*cmd: str, timeout: float = 6) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout).stdout.strip()
     except Exception:  # noqa: BLE001
         return ""
 
@@ -470,7 +470,11 @@ def convert(amount: float, a: str, b: str) -> dict:
 # ================================================================ screenshots
 
 def screenshot(kind: str = "screen") -> dict:
-    folder = os.path.join(HOME, "Pictures", "Screenshots")
+    if WIN:
+        import winsys
+        folder = os.path.join(winsys.known_folder("pictures"), "Screenshots")
+    else:
+        folder = os.path.join(HOME, "Pictures", "Screenshots")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, time.strftime("Screenshot %Y-%m-%d %H-%M-%S.png"))
     n = 2
@@ -533,7 +537,7 @@ def batteries() -> list[dict]:
 
         def rd(f):
             try:
-                return open(f"{p}/{f}").read().strip()
+                return open(f"{p}/{f}", encoding="utf-8", errors="replace").read().strip()
             except OSError:
                 return ""
         if rd("type") != "Battery" or not rd("capacity"):
@@ -553,7 +557,7 @@ def cpu_percent() -> int:
         return winsys.cpu_percent()
 
     def snap():
-        v = list(map(int, open("/proc/stat").readline().split()[1:]))
+        v = list(map(int, open("/proc/stat", encoding="utf-8").readline().split()[1:]))
         return sum(v), v[3] + v[4]
     t1, i1 = snap()
     time.sleep(0.25)
@@ -576,8 +580,10 @@ def gpu_info() -> dict | None:
 
 
 def _proc_name(pid: int, fallback: str) -> str:
+    if WIN:  # nvidia-smi gives the full exe path, spaces and backslashes included: C:\Program Files\...\chrome.exe
+        return fallback.replace("\\", "/").rsplit("/", 1)[-1].strip() or fallback
     try:
-        return open(f"/proc/{pid}/comm").read().strip() or os.path.basename(fallback.split()[0])
+        return open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace").read().strip() or os.path.basename(fallback.split()[0])
     except (OSError, IndexError):
         return os.path.basename(fallback.split()[0]) if fallback.split() else fallback
 
@@ -591,7 +597,7 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
         seen: dict[str, int] = {}
         for q in ("--query-compute-apps=pid,process_name,used_memory",):
             out = subprocess.run([exe, q, "--format=csv,noheader,nounits"], capture_output=True, text=True,
-                                 timeout=3).stdout
+                                 errors="replace", timeout=3).stdout
             for line in out.splitlines():
                 try:
                     pid, name, mem = [x.strip() for x in line.split(",")]
@@ -642,7 +648,7 @@ def system_card(focus: str = "", top: bool = False) -> dict:
         used, total = winsys.memory()
         tot, av = total // 1024, (total - used) // 1024  # kB, like /proc/meminfo
     else:
-        mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo").read(), re.M))
+        mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo", encoding="utf-8").read(), re.M))
         tot, av = int(mem["MemTotal"]), int(mem["MemAvailable"])
     rows.append({"label": "RAM", "icon": "memory_alt", "pct": round(100 * (tot - av) / tot),
                  "text": f"{(tot - av) / 1048576:.1f} / {tot / 1048576:.0f} GB"})
@@ -1202,7 +1208,7 @@ def find_file(name: str) -> dict:
         hits = [h for h in sh("locate", "-i", "-l", "8", name, timeout=8).splitlines() if h.startswith(HOME)]
     if not hits:
         raise RuntimeError(f"no file called {name}")
-    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), "/." in p, len(p)))
+    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), bool(re.search(r"[\\/]\.", p)), len(p)))
     open_path(hits[0])
     return {"say": f"Opened {os.path.basename(hits[0])}",
             "card": {"type": "info", "icon": "description", "title": os.path.basename(hits[0]),

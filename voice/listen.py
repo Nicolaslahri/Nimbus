@@ -47,8 +47,8 @@ def vlog(msg):
     """What the listener heard or threw away (for debug reports)."""
     try:
         if os.path.exists(VLOG) and os.path.getsize(VLOG) > 2_000_000:
-            os.replace(VLOG, VLOG + ".1")
-        with open(VLOG, "a") as f:
+            os.replace(VLOG, VLOG + ".1")  # PermissionError on Windows if a reader holds it: caught below
+        with open(VLOG, "a", encoding="utf-8", errors="replace") as f:
             f.write(time.strftime("%m-%d %H:%M:%S ") + msg + "\n")
     except OSError:
         pass

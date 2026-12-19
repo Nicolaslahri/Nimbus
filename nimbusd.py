@@ -77,7 +77,7 @@ _out = threading.Lock()
 def load_config() -> dict:
     cfg = dict(DEFAULTS)
     try:
-        cfg.update(json.load(open(CONFIG, encoding="utf-8")))
+        cfg.update(json.load(open(CONFIG, encoding="utf-8-sig")))  # -sig: a Windows editor may add a BOM
     except (OSError, ValueError):
         pass
     return cfg
@@ -999,7 +999,7 @@ def os_name() -> str:
         import platform
         return f"Windows {platform.release()}"
     try:
-        for line in open("/etc/os-release"):
+        for line in open("/etc/os-release", encoding="utf-8", errors="replace"):
             if line.startswith("PRETTY_NAME="):
                 return line.split("=", 1)[1].strip().strip('"')
     except OSError:
@@ -1078,7 +1078,7 @@ def os_name() -> str:
         import platform
         return f"Windows {platform.release()}"
     try:
-        return re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release").read(), re.M).group(1)
+        return re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release", encoding="utf-8", errors="replace").read(), re.M).group(1)
     except Exception:  # noqa: BLE001
         return "Linux"
 
@@ -1381,7 +1381,7 @@ class ApiBrain:
         self.key = prov.get("key", "")
         if prov.get("key_file"):
             try:
-                self.key = open(_key_path(prov["key_file"]), encoding="utf-8").read().strip()
+                self.key = open(_key_path(prov["key_file"]), encoding="utf-8-sig").read().strip()
             except OSError:
                 pass
         elif prov.get("key_env"):
@@ -2139,7 +2139,7 @@ def connect(cfg: dict, text: str) -> dict:
 def save_config_value(key: str, value) -> None:
     """Change one key of the user's config.json (a .bak of the previous file is kept)."""
     try:
-        cur = json.load(open(CONFIG, encoding="utf-8"))
+        cur = json.load(open(CONFIG, encoding="utf-8-sig"))
     except (OSError, ValueError):
         cur = {}
     if os.path.exists(CONFIG):
@@ -2202,7 +2202,7 @@ def preset_key(pid: str, cfg: dict | None = None) -> str:
     if os.environ.get(pre.get("key_env", "")):
         return os.environ[pre["key_env"]].strip()
     try:
-        return open(_key_path(pre["key_file"]), encoding="utf-8").read().strip()
+        return open(_key_path(pre["key_file"]), encoding="utf-8-sig").read().strip()
     except OSError:
         return ""
 
@@ -2842,9 +2842,14 @@ class Task:
             return self.type_in(str(a.get("app", "")), str(a.get("text", "")), a.get("send", True))
         if do == "run":
             cmd = str(a.get("cmd", "")).strip()
-            shell = ["powershell", "-NoProfile", "-Command", cmd] if sys.platform.startswith("win") else ["bash", "-lc", cmd]
-            p = subprocess.run(shell, capture_output=True, text=True, timeout=20,
-                               cwd=HOME, stdin=subprocess.DEVNULL)
+            if sys.platform.startswith("win"):  # UTF-8 out of PowerShell (not the console codepage), and no console flash
+                shell = ["powershell", "-NoProfile", "-Command",
+                         "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ProgressPreference='SilentlyContinue';" + cmd]
+                extra = {"creationflags": 0x08000000}
+            else:
+                shell, extra = ["bash", "-lc", cmd], {}
+            p = subprocess.run(shell, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
+                               cwd=HOME, stdin=subprocess.DEVNULL, **extra)
             out = (p.stdout + ("\n[stderr] " + p.stderr if p.stderr.strip() else "")).strip()
             if p.returncode != 0:
                 return f"FAILED (exit {p.returncode}): {out[:1500] or '(no output)'}"
@@ -3793,7 +3798,7 @@ class Intent:
         key = ""
         if c.get("key_file"):
             try:
-                key = open(_key_path(c["key_file"]), encoding="utf-8").read().strip()
+                key = open(_key_path(c["key_file"]), encoding="utf-8-sig").read().strip()
             except OSError:
                 pass
         body = json.dumps({"model": c.get("model", ""), "max_tokens": 3, "temperature": 0,
@@ -3880,7 +3885,9 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
 
     def cmd(*a: str) -> str:
         try:
-            return subprocess.run(a, capture_output=True, text=True, timeout=5).stdout.strip()[:300]
+            a = [shutil.which(a[0]) or a[0], *a[1:]]  # a full path: Windows cannot start a bare name like claude (a .cmd shim)
+            return subprocess.run(a, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
+                                  creationflags=0x08000000 if WIN else 0).stdout.strip()[:300]
         except Exception as e:  # noqa: BLE001
             return f"({e.__class__.__name__})"
     here = os.path.dirname(os.path.abspath(__file__))

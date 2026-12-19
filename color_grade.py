@@ -283,7 +283,7 @@ def prepare(job):
         if not changed:
             break
     scopes(result,folder/"scopes.png")
-    (folder/"measurements.json").write_text(json.dumps(dict(before=stats,after=output),indent=2))
+    (folder/"measurements.json").write_text(json.dumps(dict(before=stats,after=output),indent=2),encoding="utf-8")
     desc = ("AI review unavailable · " if review_failed else "") + transfer.upper()
     if transfer=="sdr" and stats["range"][2]-stats["range"][0]<.42:
         desc += " · flat, check log profile"
