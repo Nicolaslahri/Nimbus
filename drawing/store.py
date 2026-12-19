@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from .anchors import Resolved
 from .geometry import Box, ShotMap
 from .layout import Rendered
-from .schema import describe_anchor
+from .schema import apply_patch, describe_anchor
 
 GRACE_S = 10.0   # a window-anchored drawing hidden by a window change comes back if the window returns within this
 
@@ -80,6 +80,14 @@ class DrawStore:
             old = min((x for x in self.items.values() if not x.group), key=lambda x: x.created, default=None) \
                 or min(self.items.values(), key=lambda x: x.created)
             self.remove(old.id)
+        return d
+
+    def edit(self, id_: str, patch: dict) -> Drawing:
+        """draw_edit: patch the stored spec (bigger/scale, dx/dy move, recolour, any field). Raises SchemaError on a bad
+        patch and KeyError for an unknown id; the caller re-resolves and re-lays-out the drawing."""
+        d = self.items[id_]
+        d.spec = apply_patch(d.spec, patch)
+        d.expires = 0.0 if d.spec.get("seconds") == 0 else d.expires
         return d
 
     def get(self, id_: str) -> Drawing | None:

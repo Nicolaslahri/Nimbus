@@ -13,7 +13,7 @@ Rectangle {
         delegate: DrawShape {
             required property var modelData
             d: modelData
-            mon: ({ x: 0, y: 0, w: sceneW, h: sceneH, dpr: 1 / sceneScale })   // dpr maps layout points to this stage
+            mon: ({ x: sceneX, y: sceneY, w: sceneW, h: sceneH, dpr: 1 / sceneScale })   // dpr maps layout points to this stage
             family: "DejaVu Sans"
             reduced: reduceMotion
         }

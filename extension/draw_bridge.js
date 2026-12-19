@@ -28,7 +28,8 @@ function pageDrawRects(ids) {
     const out = r.width < 1 || r.height < 1 || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth;
     rects[id] = out ? null : [r.left, r.top, r.width, r.height];
   }
-  return { rects, viewport: [innerWidth, innerHeight], chrome: [outerWidth - innerWidth, outerHeight - innerHeight] };
+  return { rects, viewport: [innerWidth, innerHeight], chrome: [outerWidth - innerWidth, outerHeight - innerHeight],
+           dpr: devicePixelRatio, scroll: [scrollX, scrollY], hidden: document.hidden };
 }
 
 function pageDrawWatch() {
@@ -47,6 +48,8 @@ function pageDrawWatch() {
   };
   addEventListener("scroll", () => push("scroll"), { capture: true, passive: true });
   addEventListener("resize", () => push("resize"), { passive: true });
+  addEventListener("transitionend", () => push("layout"), { capture: true, passive: true });
+  document.addEventListener("visibilitychange", () => push("layout"), { passive: true });
   try { new MutationObserver(() => push("layout")).observe(document.documentElement, { attributes: true, childList: true, subtree: true, attributeFilter: ["style", "class", "hidden"] }); } catch (e) { /* none */ }
   return { ok: true };
 }

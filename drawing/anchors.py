@@ -11,14 +11,12 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from typing import Callable
 
 from .geometry import Box, ShotMap
+from .resolve_ocr import OCR_MIN_CONF, OCR_MIN_SCORE, Word, _norm, match_words  # noqa: F401
 
 SNAP_PX = 40.0
-OCR_MIN_CONF = 0.6
-OCR_MIN_SCORE = 0.6
 SNAP_SHAPES = {"circle", "ellipse", "box", "rbox", "underline", "highlight", "badge", "spotlight", "blur", "callout",
                "label"}
 
@@ -30,13 +28,6 @@ class Unresolved(Exception):
         super().__init__(why)
         self.why = why
         self.anchor = anchor or {}
-
-
-@dataclass
-class Word:
-    text: str
-    box: Box
-    conf: float = 1.0
 
 
 @dataclass
@@ -73,55 +64,17 @@ class Sources:
     now: Callable[[], float] = time.time
 
 
-def _norm(s: str) -> str:
-    return re.sub(r"[^\w]+", " ", s.lower()).strip()
-
-
-def match_words(query: str, words: list[Word], near=None, nth: int = 1) -> Box | None:
-    """Fuzzy OCR match of `query` (one or more words). Consecutive words on one line are joined."""
-    q = _norm(query)
-    if not q:
-        return None
-    qn = len(q.split())
-    ws = [w for w in words if w.conf >= OCR_MIN_CONF and _norm(w.text)]
-    ws.sort(key=lambda w: (round(w.box.cy / max(w.box.h, 1) * 0.5), w.box.x))
-    cands: list[tuple[float, Box]] = []
-    for i in range(len(ws)):
-        for n in range(max(1, qn - 1), qn + 2):
-            run = ws[i:i + n]
-            if len(run) < n:
-                break
-            if n > 1 and any(abs(r.box.cy - run[0].box.cy) > max(run[0].box.h, 1) * 0.6 for r in run):
-                break
-            text = _norm(" ".join(r.text for r in run))
-            score = SequenceMatcher(None, q, text).ratio()
-            if q in text.split() or (len(q) > 3 and q in text):
-                score = max(score, 0.9)
-            if score >= OCR_MIN_SCORE:
-                x0, y0 = min(r.box.x for r in run), min(r.box.y for r in run)
-                x1, y1 = max(r.box.x2 for r in run), max(r.box.y2 for r in run)
-                cands.append((score, Box(x0, y0, x1 - x0, y1 - y0, run[0].box.screen, "ocr")))
-    if not cands:
-        return None
-    best = max(s for s, _ in cands)
-    good = [b for s, b in cands if s >= best - 0.08]
-    # the same word can match as a 1-word and as a 2-word run: keep distinct boxes only
-    uniq: list[Box] = []
-    for b in good:
-        if not any(abs(b.x - u.x) < 2 and abs(b.y - u.y) < 2 for u in uniq):
-            uniq.append(b)
-    if near is not None:
-        uniq.sort(key=lambda b: (b.cx - near[0]) ** 2 + (b.cy - near[1]) ** 2)
-    return uniq[min(max(nth, 1), len(uniq)) - 1]
-
-
 def snap(px: tuple[float, float], boxes: list[Box], limit: float = SNAP_PX) -> Box | None:
-    """The real box a guessed point means: the smallest one containing it, else the nearest within `limit`."""
-    inside = [b for b in boxes if b.contains(*px) and b.w > 2 and b.h > 2]
-    if inside:
-        return min(inside, key=lambda b: b.w * b.h)
-    near = [(b.distance(*px), b) for b in boxes if b.w > 2 and b.h > 2 and b.distance(*px) <= limit]
-    return min(near, key=lambda t: (t[0], t[1].w * t[1].h))[1] if near else None
+    """The real box a guessed point means: the smallest one containing it, else the nearest within `limit`.
+    A nearby small control beats a huge container (pane, window) that merely happens to hold the point."""
+    ok = [b for b in boxes if b.w > 2 and b.h > 2]
+    inside = [b for b in ok if b.contains(*px)]
+    near = [(b.distance(*px), b) for b in ok if not b.contains(*px) and b.distance(*px) <= limit]
+    best_in = min(inside, key=lambda b: b.w * b.h) if inside else None
+    best_near = min(near, key=lambda t: (t[0], t[1].w * t[1].h))[1] if near else None
+    if best_in is not None and best_near is not None and best_in.w * best_in.h > 20 * best_near.w * best_near.h:
+        return best_near
+    return best_in or best_near
 
 
 def _with_window(r: Resolved, src: Sources) -> Resolved:
@@ -193,7 +146,8 @@ def resolve(anchor: dict, src: Sources, shape: str = "") -> Resolved:
                 boxes = src.elements()
             except Exception:  # noqa: BLE001
                 boxes = []
-            hit = snap((lx, ly), boxes)
+            cap = 0.15 * src.shot.w * src.shot.h      # a pane or window is not what a guessed point means
+            hit = snap((lx, ly), [b for b in boxes if b.w * b.h <= cap])
             if hit is not None:
                 rel = ((lx - hit.x) / hit.w, (ly - hit.y) / hit.h)
                 return _with_window(Resolved(_stamped(hit, src, hit.source if hit.source != "px" else "a11y"), "px", True,
@@ -212,3 +166,31 @@ def pieces(anchor: dict, src: Sources) -> list[Box]:
         except ValueError:
             return []
     return []
+
+
+def compose(shot: ShotMap, dom=None, a11y=None, ocr=None, win=None, now: Callable[[], float] = time.time) -> Sources:
+    """Sources from the resolver classes (resolve_dom / resolve_a11y / resolve_ocr / resolve_win), in the order
+    DOM, a11y, OCR, px. Any of them may be None."""
+    src = Sources(shot=shot, now=now)
+    if dom is not None and dom.ready:
+        src.dom, src.dom_id = dom.box, (lambda n: dom.nd(n) or None)
+    if a11y is not None:
+        src.marks = a11y.box
+    parts = [p.named for p in (dom if dom is not None and dom.ready else None, a11y) if p is not None]
+    if parts:
+        src.named = lambda t: [b for f in parts for b in f(t)]
+    if win is not None:
+        src.windows, src.window_at = win.box, win.at
+    if ocr is not None:
+        src.words = ocr.words
+
+    def elements() -> list[Box]:
+        out: list[Box] = []
+        if dom is not None and dom.ready:
+            out += dom.elements()
+        if a11y is not None:
+            out += a11y.elements()
+        return out
+    src.elements = elements
+    src.labels = {**(dom.labels() if dom is not None else {}), **(a11y.labels() if a11y is not None else {})}
+    return src

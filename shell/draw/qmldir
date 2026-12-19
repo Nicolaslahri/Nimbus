@@ -1,1 +1,9 @@
 singleton DrawTokens 1.0 DrawTokens.qml
+StrokeShape 1.0 StrokeShape.qml
+Arrow 1.0 Arrow.qml
+Ellipse 1.0 Ellipse.qml
+Box 1.0 Box.qml
+Underline 1.0 Underline.qml
+Highlighter 1.0 Highlighter.qml
+Freehand 1.0 Freehand.qml
+Measure 1.0 Measure.qml

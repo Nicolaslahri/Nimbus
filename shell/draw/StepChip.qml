@@ -27,14 +27,19 @@ Rectangle {
             visible: root.chip.prev
             width: 54; height: 28; radius: 14; color: backArea.containsMouse ? Qt.alpha(DrawTokens.ink, 0.12) : "transparent"
             Text { anchors.centerIn: parent; text: "Back"; font.family: root.family; font.pixelSize: 14; color: DrawTokens.ink }
-            MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true
+            Behavior on color { ColorAnimation { duration: 120 } }
+            MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onClicked: root.action({ cmd: "draw_step", group: root.chip.group, dir: -1 }) }
         }
         Rectangle {
-            width: 62; height: 28; radius: 14; color: DrawTokens.cyan
+            width: 62; height: 28; radius: 14
+            color: nextArea.containsMouse ? Qt.lighter(DrawTokens.cyan, 1.1) : DrawTokens.cyan
+            scale: nextArea.pressed ? 0.96 : 1
+            Behavior on color { ColorAnimation { duration: 120 } }
+            Behavior on scale { NumberAnimation { duration: 90 } }
             Text { anchors.centerIn: parent; text: root.chip.next_label; font.family: root.family; font.pixelSize: 14
                    font.weight: Font.DemiBold; color: DrawTokens.glass }
-            MouseArea { anchors.fill: parent
+            MouseArea { id: nextArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onClicked: root.action({ cmd: "draw_step", group: root.chip.group, dir: 1 }) }
         }
     }

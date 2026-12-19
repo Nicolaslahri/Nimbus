@@ -1,13 +1,14 @@
 """The drawing section of the model prompt (schema v2), kept in one place and under test."""
+from . import schema
 
-DRAW_PROMPT = """\
+_TEMPLATE = """\
 Draw on the user's screen to point things out. Name the target, do not guess pixels:
   {"do":"draw","shape":"circle","at":{"n":12}}        page element number n (from the page list)
   {"do":"draw","shape":"box","at":{"mark":"m7"}}      a control from the marks list
   {"do":"draw","shape":"underline","at":{"text":"Save"}}   words on screen (add "near":[x,y] or "nth":2 if it shows twice)
   {"do":"draw","shape":"box","at":{"win":"active"}}   the window
   Use raw x,y (screenshot px) only when nothing above matches; they snap to a real element within 40 px.
-Shapes: text arrow line circle ellipse box rbox underline highlight badge callout spotlight blur ink measure label.
+Shapes: {SHAPES}.
   arrow/line/measure: "at" then "to" (targets or px), optional "curve":-1..1, "text" for a tag.
   circle/ellipse/box/rbox/underline("wavy":true)/highlight/spotlight: around the target, no sizes needed.
   badge: "num":1.. at the target's corner. callout: "text" beside the target with a leader line. label: short tag.
@@ -22,6 +23,14 @@ Change a drawing with {"do":"draw_edit","id":"d3","patch":{"color":"danger","sca
 "your_drawings" lists what is already on screen: edit or clear those before drawing again.
 If a draw returns {"ok":false,"why":...} the target was not found: look again and retry with another anchor.
 When the user draws and says "explain what I circled", you get "drawn_region" (a crop and the polyline): answer about it."""
+
+
+def build_prompt(shapes=schema.SHAPES) -> str:
+    """The prompt section as a string; shapes is the list the host accepts (schema.SHAPES by default)."""
+    return _TEMPLATE.replace("{SHAPES}", " ".join(shapes))
+
+
+DRAW_PROMPT = build_prompt()
 
 
 def your_drawings_note(lines: list[str]) -> dict:

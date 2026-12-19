@@ -22,6 +22,8 @@ QtObject {
     readonly property color glass: "#f51b1d30"
     // token: casing #99101322
     readonly property color casing: "#99101322"
+    // token: navy #101322
+    readonly property color navy: "#101322"
     // token: scrim #99070914
     readonly property color scrim: "#99070914"
 
@@ -53,4 +55,14 @@ QtObject {
         return name   // a hex string from the model
     }
     function drawMs(length) { return Math.round(Math.max(drawMsMin, Math.min(drawMsMax, drawMsMin + length * 0.9))) }
+
+    // WCAG contrast helpers: pick text/stroke colours that stay readable on whatever is behind them.
+    function _lin(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+    function luminance(c) { const k = Qt.color(c); return 0.2126 * _lin(k.r) + 0.7152 * _lin(k.g) + 0.0722 * _lin(k.b) }
+    function contrast(a, b) {
+        const la = luminance(a), lb = luminance(b)
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+    }
+    // ink or glass, whichever reads better on bg
+    function onColor(bg) { return contrast(ink, bg) >= contrast(glass, bg) ? ink : glass }
 }

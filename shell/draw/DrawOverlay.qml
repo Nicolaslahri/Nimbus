@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Wayland
 import QtQuick
 import "DrawMap.js" as DM
+import "HitGeometry.js" as HG
 
 // Nimbus drawings, Linux host: one transparent layer-shell window per monitor (nimbus-draw).
 //
@@ -68,16 +69,7 @@ Scope {
     }
 
     function list() { ov.rev; return Object.keys(ov.shapes).map(k => ov.shapes[k]) }
-    function hitsFor(screenName) {
-        ov.rev
-        const out = []
-        for (const d of list()) {
-            if (d.screen !== screenName || d.leaving) continue
-            for (const h of (d.hits || [])) out.push({ id: d.id, x: h[0], y: h[1], w: h[2], h: h[3], chip: false })
-            if (d.chip && d.chip.rect) out.push({ id: d.id, x: d.chip.rect[0], y: d.chip.rect[1], w: d.chip.rect[2], h: d.chip.rect[3], chip: true })
-        }
-        return out.slice(0, 96)
-    }
+    function hitsFor(screenName) { ov.rev; return HG.forScreen(list(), screenName) }
 
     // ------------------------------------------------------------ one window per monitor
     Variants {
@@ -96,16 +88,9 @@ Scope {
             WlrLayershell.namespace: "nimbus-draw"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             visible: mine.length > 0
-            mask: Region { regions: hitRegions.instances }
-
-            Variants {
-                id: hitRegions
-                model: win.hits
-                Region {
-                    required property var modelData
-                    x: modelData.x - win.mon.x; y: modelData.y - win.mon.y; width: modelData.w; height: modelData.h
-                }
-            }
+            // click mask: one small Region per hit rect, bound to the drawings, so it follows motion
+            mask: dm.region
+            DrawMask { id: dm; rects: HG.toLocal(win.hits, win.mon) }
 
             Repeater {
                 model: win.mine

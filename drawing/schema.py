@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 from . import tokens
+from .compat import upgrade_v1, v1_clear  # noqa: F401
 
 SHAPES = ("text", "arrow", "line", "circle", "ellipse", "box", "rbox", "underline", "highlight", "badge", "callout",
           "spotlight", "blur", "ink", "measure", "label")
@@ -102,33 +103,6 @@ def describe_anchor(a: dict) -> str:
     if "px" in a:
         return f"px {a['px'][0]:.0f},{a['px'][1]:.0f}"
     return "?"
-
-
-def upgrade_v1(a: dict) -> dict:
-    """v1 fields -> v2 anchors. v1 shapes keep their meaning: circle r is a radius around x,y, box x,y is top-left."""
-    b = dict(a)
-    shape = b.get("shape", "text")
-    has = lambda *ks: all(b.get(k) is not None for k in ks)  # noqa: E731
-    if "at" not in b and has("x", "y"):
-        if shape == "box" and has("w", "h"):
-            b["at"] = {"px": [b["x"], b["y"]], "wh": [b["w"], b["h"]]}
-        elif shape == "circle":
-            r = float(b.get("r", 60))
-            b["at"] = {"px": [b["x"], b["y"]], "wh": [0, 0]}
-            b["radius_px"] = r
-        else:
-            b["at"] = {"px": [b["x"], b["y"]]}
-    if "to" not in b and has("x2", "y2"):
-        b["to"] = {"px": [b["x2"], b["y2"]]}
-    if shape == "box" and "wh" not in b.get("at", {}) and has("w", "h") and "at" in b and isinstance(b["at"], dict):
-        b["at"] = dict(b["at"], wh=[b["w"], b["h"]])
-    if b.get("fill") is True:
-        b["fill"] = 0.22
-    elif b.get("fill") is False:
-        b["fill"] = 0
-    if shape == "text" and b.get("box") and "fill" not in b:
-        b["fill"] = 0.96
-    return b
 
 
 def normalize_one(a: dict, defaults: dict | None = None) -> dict:
@@ -227,8 +201,27 @@ def normalize_one(a: dict, defaults: dict | None = None) -> dict:
     return s
 
 
-def normalize(action: dict) -> tuple[list[dict], list[str]]:
-    """A whole {"do":"draw"} action -> (specs, errors). One bad shape does not lose the others."""
+def _px_points(s: dict):
+    for k in ("at", "to"):
+        a = s.get(k)
+        if a and "px" in a:
+            yield k, a["px"], a.get("wh")
+    for p in s.get("points", ()):
+        yield "points", p, None
+
+
+def check_bounds(s: dict, iw: float, ih: float) -> None:
+    """Reject px that fall outside the screenshot the model was shown. Never clamp: a clamped guess lands on the wrong thing."""
+    for k, (x, y), wh in _px_points(s):
+        if not (0 <= x < iw and 0 <= y < ih):
+            raise SchemaError(f"{k} px {x:.0f},{y:.0f} is outside the {iw:.0f}x{ih:.0f} screenshot")
+        if wh and (x + wh[0] > iw + 0.5 or y + wh[1] > ih + 0.5):
+            raise SchemaError(f"{k} rectangle {x:.0f},{y:.0f} {wh[0]:.0f}x{wh[1]:.0f} is outside the {iw:.0f}x{ih:.0f} screenshot")
+
+
+def normalize(action: dict, image: tuple[float, float] | None = None, new_id=None) -> tuple[list[dict], list[str]]:
+    """A whole {"do":"draw"} action -> (specs, errors). One bad shape does not lose the others.
+    image=(w, h) rejects off-image px; new_id() supplies an id for every spec that came without one."""
     if not isinstance(action, dict):
         return [], ["draw action must be an object"]
     shapes = action.get("shapes")
@@ -244,7 +237,12 @@ def normalize(action: dict) -> tuple[list[dict], list[str]]:
     specs, errs = [], []
     for i, it in enumerate(items):
         try:
-            specs.append(normalize_one({k: v for k, v in it.items() if k not in ("do", "shapes")}, defaults))
+            sp = normalize_one({k: v for k, v in it.items() if k not in ("do", "shapes")}, defaults)
+            if image:
+                check_bounds(sp, image[0], image[1])
+            if new_id and not sp.get("id"):
+                sp["id"] = new_id()
+            specs.append(sp)
         except (SchemaError, TypeError, KeyError) as e:
             errs.append(f"shape {i + 1}: {e}" if shapes is not None else str(e))
     return specs, errs

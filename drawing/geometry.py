@@ -2,6 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import NamedTuple
+
+
+class Point(NamedTuple):
+    """A point in absolute layout points."""
+    x: float
+    y: float
 
 
 @dataclass(frozen=True)
@@ -77,6 +84,11 @@ class Monitor:
 
     def to_json(self) -> dict:
         return {"name": self.name, "x": self.x, "y": self.y, "w": self.w, "h": self.h, "dpr": self.dpr}
+
+    @classmethod
+    def from_json(cls, o: dict) -> "Monitor":
+        return cls(str(o.get("name", "")), float(o.get("x", 0)), float(o.get("y", 0)), float(o.get("w", 0)),
+                   float(o.get("h", 0)), float(o.get("dpr") or 1.0))
 
 
 def monitor_for(box: Box, monitors: list[Monitor]) -> Monitor | None:
@@ -184,3 +196,52 @@ class ShotMap:
                 parts.append(Box(self.x + dx + px / self.k, self.y + (t - y0) / self.k, pw / self.k, (b - t) / self.k,
                                  self.name, "px"))
         return parts or [Box(*self.point(px, min(py, self.hh - 1)), pw / self.k, ph / self.k, self.name, "px")]
+
+    # -------- seam helpers (ultrawide: the image is two halves stacked) --------
+    @property
+    def seam_x(self) -> float:
+        """Layout x where the left half ends and the right half starts (only meaningful when split)."""
+        return self.x + self.hw
+
+    def half_of(self, py: float) -> int:
+        """0 = left half, 1 = right half, -1 = on the divider strip (or not split: always 0)."""
+        if not self.split:
+            return 0
+        if py < self.hh:
+            return 0
+        return 1 if py >= self.hh + self.GAP else -1
+
+    def points(self, pts: list) -> list[tuple[float, float]]:
+        """A polyline of screenshot pixels as layout points. A stroke that crosses the divider just jumps to the
+        other half in layout space (a straight segment between the mapped ends is the true line on screen)."""
+        return [self.point(p[0], p[1]) for p in pts]
+
+    def split_layout_box(self, box: Box) -> list[Box]:
+        """A layout box cut at the seam, one box per half (so it can be mapped back to image rectangles)."""
+        if not self.split or not (box.x < self.seam_x < box.x2):
+            return [box]
+        return [replace(box, w=self.seam_x - box.x), replace(box, x=self.seam_x, w=box.x2 - self.seam_x)]
+
+    def image_rects(self, box: Box) -> list[list[float]]:
+        """Layout box -> rectangles [x, y, w, h] in screenshot pixels (two when it crosses the seam)."""
+        out = []
+        for b in self.split_layout_box(box):
+            x, y = self.image_point(b.x, b.y)
+            out.append([x, y, b.w * self.k, b.h * self.k])
+        return out
+
+
+def screenshot_to_layout(shots: list[ShotMap], name: str, px: float, py: float) -> Point:
+    """Pixel of the named monitor's screenshot -> absolute layout point. Unknown monitor name is an error."""
+    shot = next((s for s in shots if s.name == name), None)
+    if shot is None:
+        raise ValueError(f"no screenshot for monitor {name!r}")
+    return Point(*shot.point(px, py))
+
+
+def overlay_pieces(box: Box, monitors: list[Monitor]) -> list[tuple[Monitor, Box]]:
+    """Which overlays draw this box and the part each one is responsible for: the whole box on the majority
+    monitor (so strokes and text stay in one piece), plus nothing on the others. Clipped parts only matter for
+    hit regions; use clip_to_monitors for those."""
+    m = monitor_for(box, monitors)
+    return [(m, box)] if m else []

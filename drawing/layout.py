@@ -206,7 +206,9 @@ def place_card(w: float, h: float, target: Box, mon: Box, gap: float = 28.0, mar
 
 def build(spec: dict, at: Resolved | None, to: Resolved | None, mon: Monitor, scale: float,
           blur_src: str = "") -> Rendered:
-    """`scale` = layout points per screenshot pixel (1/k), for the sizes the model gives in screenshot px."""
+    """`scale` = layout points per screenshot pixel (1/k), for the sizes the model gives in screenshot px.
+    Default text sizes are layout points (design language: 14-19), so they read the same at 1x, 2x and on a
+    downscaled screenshot."""
     shape = spec["shape"]
     color = spec.get("color") or tokens.DEFAULT_COLOR.get(shape, "cyan")
     sc = float(spec.get("scale", 1.0))
@@ -235,8 +237,9 @@ def _b_line(r, spec, tb, to, mon, mbox, color, wpt, scale, sc, blur_src):
     shape = spec["shape"]
     cv = spec.get("curve", 0.0)
     ca, cb = (tb.cx, tb.cy), (tt.cx, tt.cy)
-    a = edge_point(tb, cb, 4) if tb.w or tb.h else ca
-    b = edge_point(tt, ca, 6 if shape == "arrow" else 2) if tt.w or tt.h else cb
+    gap_a, gap_b = (0, 0) if shape == "measure" else (4, 6 if shape == "arrow" else 2)   # a measure reads edge to edge
+    a = edge_point(tb, cb, gap_a) if tb.w or tb.h else ca
+    b = edge_point(tt, ca, gap_b) if tt.w or tt.h else cb
     length = math.dist(a, b)
     if length < 1:
         b = (a[0] + 1, a[1])
@@ -270,7 +273,7 @@ def _b_line(r, spec, tb, to, mon, mbox, color, wpt, scale, sc, blur_src):
         _pill(r, txt, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, mbox, color, size=15 * sc, font="mono", center=True)
     elif spec.get("text"):
         mid = bezier_pts(a, ctrl, b, 2)[1] if cv else ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        _pill(r, spec["text"], mid[0], mid[1], mbox, color, size=(spec.get("size") or 19 * scale) * sc, center=True,
+        _pill(r, spec["text"], mid[0], mid[1], mbox, color, size=(spec.get("size") or 19) * sc, center=True,
               offset=(nx * 40, ny * 40))
     r.hits += polyline_rects(pts, max(HIT_PAD, wpt))
     r.box = Box(min(a[0], b[0]), min(a[1], b[1]), abs(a[0] - b[0]) or 1, abs(a[1] - b[1]) or 1, mon.name)
@@ -393,17 +396,17 @@ def _card(r: Rendered, text: str, tb: Box, mbox: Box, color: str, size: float, f
 
 
 def _b_callout(r, spec, tb, to, mon, mbox, color, wpt, scale, sc, blur_src):
-    size = (spec.get("size") or 17 * scale) * sc
+    size = (spec.get("size") or 17) * sc
     _card(r, spec["text"], tb, mbox, color, size, spec.get("font", "ui"), mon, 34 * sc, spec.get("_avoid"))
 
 
 def _b_label(r, spec, tb, to, mon, mbox, color, wpt, scale, sc, blur_src):
-    size = (spec.get("size") or 14 * scale) * sc
+    size = (spec.get("size") or 14) * sc
     _card(r, spec["text"], tb, mbox, color, size, spec.get("font", "ui"), mon, 22 * sc, spec.get("_avoid"))
 
 
 def _b_text(r, spec, tb, to, mon, mbox, color, wpt, scale, sc, blur_src):
-    size = (spec.get("size") or 56 * scale) * sc
+    size = (spec.get("size") or 56) * sc
     font = spec.get("font", "ui")
     pill = bool(spec.get("box"))
     maxw = mbox.w - 80
