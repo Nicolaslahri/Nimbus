@@ -3290,7 +3290,14 @@ class Task:
             return spotify_play(str(a.get("query", "")), bool(a.get("launch", True)))
         if do == "quick":
             try:
-                return quick.run(a["args"], emit)
+                try:
+                    return quick.run(a["args"], emit)
+                except quick.NeedConfirm as c:  # a command that runs something here: ask first
+                    if not self.confirm(c.summary):
+                        emit("say", "Okay, I won't")
+                        self.said = "Okay, I won't"
+                        return "declined: " + c.summary
+                    return quick.run(c.then, emit)
             except quick.NeedInfo as q:
                 self.d.pending = {"question": q.question, "slot": q.slot, "then": q.then, "hint": q.hint,
                                   "until": time.time() + 90}
@@ -4162,7 +4169,14 @@ class Task:
                       "icon": "neurology", "points": []})
         emit("result", {"id": "learn", "ok": True})
         try:
-            self.said = quick.run(p["then"], emit)
+            try:
+                self.said = quick.run(p["then"], emit)
+            except quick.NeedConfirm as c:  # e.g. start the dev server in the project just named: still ask first
+                if self.confirm(c.summary):
+                    self.said = quick.run(c.then, emit)
+                else:
+                    emit("say", "Okay, I won't")
+                    self.said = "Okay, I won't"
         except Exception as e:  # noqa: BLE001
             emit("say", f"Saved {value}, but that failed: {e}")
         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})

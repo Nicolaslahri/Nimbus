@@ -105,7 +105,7 @@ def set_slot(name: str, value: str) -> None:
         _save(d)
 
 
-SLOT_NAMES = {"weather_place": "Home city", "calendar_url": "Calendar"}
+SLOT_NAMES = {"weather_place": "Home city", "calendar_url": "Calendar", "dev_project": "Project"}
 
 
 def summary() -> list[str]:
