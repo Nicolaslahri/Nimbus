@@ -8,8 +8,8 @@
 //       cardsDown: panel.down                    // caption goes on the side away from the card stack
 //       onClicked: root.expanded ? root.talkDown() : root.toggle()
 //       onStopRequested: root.stop()
-//       onDragMoved: (wx, wy) => { root.ghostX = winX + wx; root.ghostY = winY + wy }     // optional ghost
-//       onDragReleased: (cx, cy) => ...          // orb centre in window coordinates; add the window origin
+//       onDragMoved: (cx, cy) => ...             // live orb centre in window coordinates; draw the orb there (the window itself never moves mid-drag)
+//       onDragReleased: (cx, cy) => ...          // final orb centre in window coordinates (also fired when the grab is cancelled); add the window origin
 //       onResetRequested: { root.orbCX = -1; root.orbCY = -1; saveSettings() }
 //   }
 //
@@ -56,7 +56,7 @@ Item {
 
     signal clicked()
     signal dragStarted()
-    signal dragMoved(real wx, real wy)          // pointer in window coordinates while dragging
+    signal dragMoved(real cx, real cy)          // where the orb centre is now (grab offset kept), window coordinates, while dragging
     signal dragReleased(real cx, real cy)       // new orb centre in window coordinates
     signal resetRequested()                      // right-click: back to the default spot
     signal stopRequested()
@@ -117,7 +117,9 @@ Item {
         x: root._fly * (root.slotPt.x - root.width / 2)
         y: root._fly * (root.slotPt.y - root.height / 2)
         scale: root.visualScale * (1 + 0.04 * root.hoverAmt - 0.04 * root.pressAmt)
-        opacity: root.dragging ? 0.25 : (root.ghost ? 0.9 : 1)
+        // while dragged, the live copy in the full-screen pointer window is the orb the user sees; this one fades out
+        // under the pointer's grab (its window must not move or change, or the compositor may end the grab)
+        opacity: root.dragging ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: 140 } }
         transformOrigin: Item.Center
 
@@ -169,11 +171,14 @@ Item {
             enabled: !root.ghost
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            preventStealing: true
             cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
 
             property point start                  // press point, window coordinates
+            property point home: Qt.point(0, 0)   // orb centre at press, window coordinates (the collapsed spot, not the avatar slot)
             property point dragCenter: Qt.point(0, 0)
             property bool dragging: false
+            property bool dragFired: false        // a drag happened since the press: the release must not count as a click
             property bool longFired: false
             property bool onOrb: false
 
@@ -181,28 +186,34 @@ Item {
                 const r = width / 2, dx = mx - r, dy = my - r
                 return dx * dx + dy * dy <= r * r
             }
-            function homeCenter() {                  // orb centre now, window coordinates
-                return hitItem.mapToItem(null, hitItem.width / 2, hitItem.height / 2)
+            function homeCenter() {                  // the orb's own spot (not the avatar slot it flies to), window coordinates
+                return root.mapToItem(null, root.width / 2, root.height / 2)
             }
+            // The window holding this orb stays put for the whole grab: pointer coordinates are stable, so the orb centre is
+            // the press-time centre plus the pointer's travel. Nothing is mapped, unmapped or resized while the button is down.
             onPositionChanged: m => {
                 if (!dragging) root.orbHover = inside(m.x, m.y)
-                if (!(m.buttons & Qt.LeftButton) || !pressed) return
+                if (!(m.buttons & Qt.LeftButton) || !pressed || root.expanded || root.ghost) return
                 const q = mapToItem(null, m.x, m.y)
                 if (!dragging && Math.abs(q.x - start.x) + Math.abs(q.y - start.y) < 6) return
-                if (!dragging) { dragging = true; longPress.stop(); root.dragStarted() }
-                const c = homeCenter()
-                dragCenter = Qt.point(c.x + q.x - start.x, c.y + q.y - start.y)
-                root.dragMoved(q.x, q.y)
+                if (!dragging) { dragging = true; dragFired = true; longPress.stop(); root.dragStarted() }
+                dragCenter = Qt.point(home.x + q.x - start.x, home.y + q.y - start.y)
+                root.dragMoved(dragCenter.x, dragCenter.y)
             }
             onEntered: root.orbHover = true
             onExited: if (!dragging) root.orbHover = false
             onPressed: m => {
                 if (!inside(m.x, m.y)) { m.accepted = false; return }
                 start = mapToItem(null, m.x, m.y)
-                dragging = false; longFired = false
+                home = homeCenter()
+                dragging = false; dragFired = false; longFired = false
                 if (m.button === Qt.LeftButton && root.working && !root.expanded) longPress.restart()
             }
-            onCanceled: { longPress.stop(); dragging = false }
+            // the compositor took the grab away (focus change, layer re-arranged): keep the orb where it was last drawn
+            onCanceled: {
+                longPress.stop()
+                if (dragging) { dragging = false; root.dragReleased(dragCenter.x, dragCenter.y) }
+            }
             onReleased: m => {
                 longPress.stop()
                 if (dragging) {
@@ -212,7 +223,7 @@ Item {
                 }
             }
             onClicked: m => {
-                if (dragging || longFired || !inside(m.x, m.y)) return
+                if (dragging || dragFired || longFired || !inside(m.x, m.y)) return
                 if (m.button === Qt.MiddleButton) { if (root.ui && root.ui.arcOpen !== undefined) root.ui.arcOpen = !root.ui.arcOpen; return }
                 if (m.button === Qt.RightButton) { root.resetRequested(); return }
                 root.clicked()
@@ -298,6 +309,7 @@ Item {
         const now = Date.now()
         if (ui.listening && ui.partial) return { src: "partial", text: clip(ui.partial, true), danger: false }
         if (_errUntil > now && ui.errorText) return { src: "error", text: clip(ui.errorText, false), danger: true }
+        if (arc.demoCaption) return { src: "demo", text: clip(arc.demoCaption, false), danger: false }   // ArcDemo: the scene's name
         const sc = arc.scene
         if (toolText[sc] !== undefined) return { src: "tool", text: clip(arc.toolLabel || toolText[sc], false), danger: false }
         if (_doneUntil > now) return { src: "done", text: "Done", danger: false }
@@ -332,6 +344,7 @@ Item {
         ignoreUnknownSignals: true
         function onSceneChanged() { if (root.arc.scene === "complete") root._doneUntil = Date.now() + 1200; root.refresh() }
         function onToolLabelChanged() { root.refresh() }
+        function onDemoCaptionChanged() { root.refresh() }
     }
     Component.onCompleted: { syncSlot(); refresh() }
 

@@ -45,6 +45,11 @@ ShellRoot {
     property real orbCX: -1
     property real orbCY: -1
     property bool dragGhost: false   // while the orb is dragged, a copy follows the cursor; the bar moves on release
+    // The pointer window (full screen, no input) is mapped as soon as the pointer is over the orb and stays mapped a while after,
+    // so that starting a drag never maps a layer surface in the middle of the button grab.
+    property bool pointerPreMap: false
+    onOrbHoveredChanged: { if (orbHovered) { pointerPreMap = true; preMapOff.stop() } else preMapOff.restart() }
+    Timer { id: preMapOff; interval: 2500; onTriggered: if (!root.orbHovered && !root.dragGhost) root.pointerPreMap = false }
     property real ghostX: 0
     property real ghostY: 0
     // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
@@ -125,7 +130,16 @@ ShellRoot {
     readonly property bool reconnecting: restartClient.running
     readonly property real screenW: homeScreen ? homeScreen.width : 1920
     readonly property real screenH: homeScreen ? homeScreen.height : 1080
+    // NIMBUS-ORB: inputs the arc controller reads (see shell/arc/README.md, "Which state shows which scene")
+    property bool extConnecting: false          // the browser extension is being installed
+    property bool updating: false               // an update was just downloaded
+    property bool loadingModel: false           // the speech model is loading (first 60 s of the voice process)
+    property bool runningCommand: false         // a terminal step is running
+    property bool offline: false                // hosts may set this to force the offline scene (the daemon sends "orb" offline events)
+    Timer { id: updatingClear; interval: 6000; onTriggered: root.updating = false }
+    Timer { id: modelLoadClear; interval: 60000; onTriggered: root.loadingModel = false }
     ArcController { id: arc; ui: root }
+    ArcDemo { id: arcDemo; base: arc; ui: root }     // "show me your animations": every scene on the orb (shell/arc/ArcDemo.qml)
     readonly property var arcCtl: arc          // shared panels (TaskTray) read the scene from here
 
     FileView {
@@ -199,6 +213,8 @@ ShellRoot {
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
+        // demo("all") tours every arc scene on the orb, demo("thinking") shows one, demo("stop") ends it; returns what it did
+        function demo(scene: string): string { return arcDemo.show(scene) }
     }
 
     function toggle() {
@@ -211,6 +227,7 @@ ShellRoot {
     function wake() { if (!root.heroOn) root.expanded = true }
 
     function pressEsc() {
+        if (arcDemo.running) { arcDemo.stop(); return }
         const act = HL.escAction({ busy: root.busy, listening: root.listening, expanded: root.expanded,
                                    settingsOpen: stack.settings.enabled, blocked: root.confirm !== null || root.askConsent })
         if (act === "settings") { stack.settings.close(); return }
@@ -244,14 +261,15 @@ ShellRoot {
         command: ["sh", "-c", 'for p in "$NIMBUS_VENV" "$HOME/.local/share/nimbus/venv" "$HOME/AI/caller/.venv"; do [ -n "$p" ] && [ -x "$p/bin/python" ] && exec "$p/bin/python" "$0"; done; exec python3 "$0"', root.shellDir + "/../voice/listen.py"]
         stdout: SplitParser { onRead: data => root.onVoice(data) }
         stderr: SplitParser { onRead: data => {} }
-        onExited: (code, status) => { root.voiceReady = false; root.listening = false; voiceRestart.start() }
+        onExited: (code, status) => { root.voiceReady = false; root.listening = false; root.loadingModel = false; voiceRestart.start() }
+        onRunningChanged: if (running) { root.loadingModel = true; modelLoadClear.restart() }
     }
     Timer { id: voiceRestart; interval: 3000; onTriggered: voice.running = true }
 
     function onVoice(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
-        if (o.ready) { root.voiceReady = true; if (root.alwaysOn) voice.write("auto on\n") }
+        if (o.ready) { root.voiceReady = true; root.loadingModel = false; if (root.alwaysOn) voice.write("auto on\n") }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
         if (o.heard !== undefined) { client.write(JSON.stringify({ cmd: "heard", text: o.heard }) + "\n"); return }
         if (o.level !== undefined) root.level = o.level
@@ -367,10 +385,12 @@ ShellRoot {
         const d = o.data
         if (o.ev === "status") {
             root.status = d
+            root.extConnecting = typeof d === "string" && d.indexOf("Installing the browser extension") === 0
         } else if (o.ev === "think") {
             root.status = "Working…"
         } else if (o.ev === "say") {
             root.sayText = d
+            if (typeof d === "string" && /extension connected/i.test(d)) root.extConnecting = false
         } else if (o.ev === "job") {
             const fresh = !liveHas(d.id)
             if (d.state === "removed") liveRemove(d.id)
@@ -385,11 +405,13 @@ ShellRoot {
             }
         } else if (o.ev === "card") {
             if (d.type === "cancelled") {
+                arc.noteCard(d)
                 if (root.card && (!d.id || root.card.id === d.id)) root.card = null
                 liveRemove(d.id || ""); return
             }
             d.t0 = Date.now() / 1000
             if (d.type === "media") d.id = "media"
+            arc.noteCard(d)
             if (d.type === "ring") liveRemove(d.id)
             const lives = d.type === "timer" || d.type === "reminder" || d.type === "media"
             if (d.quiet) { if (lives) liveUpsert(d); return }   // an update for the island only
@@ -403,6 +425,7 @@ ShellRoot {
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
             steps.append({ cid: d.id, label: d.label, icon: d.icon, st: "running", detail: "" })
+            root.runningCommand = d.icon === "terminal"
             const pts = d.points || []
             if (pts.length > 0) {
                 root.pointerLabel = d.label
@@ -413,7 +436,10 @@ ShellRoot {
             }
         } else if (o.ev === "screenshot") {
             arc.noteScreenshot()
+        } else if (o.ev === "demo") {      // "show me your animations"
+            arcDemo.show((d && d.scene) || "all")
         } else if (o.ev === "result") {
+            root.runningCommand = false
             const i = findStep(d.id)
             if (i >= 0) {
                 steps.setProperty(i, "st", d.ok ? "ok" : "fail")
@@ -460,7 +486,13 @@ ShellRoot {
             root.reviewSettings = root.cleanReviewSettings(d)
         } else if (o.ev === "review_suggest") {
             if (d && d.id && d.text) { root.reviewSuggest = d; root.wake(); suggestFade.restart() }
+        } else if (o.ev === "orb") {                  // NIMBUS-ORB: the daemon asks for a scene (nimbusd.orb_note)
+            arc.noteOrb(d && d.kind, d)
+        } else if (o.ev === "updated") {
+            root.updating = true; updatingClear.restart()
         } else if (o.ev === "exit") {
+            root.extConnecting = false; root.runningCommand = false
+            if (d.ok) arc.noteOrb("offline", { on: false })
             if (!d.ok && d.error) root.errorText = d.error
             root.finishRun(d.ok ? "Done" + (d.ms ? " · " + (d.ms / 1000).toFixed(1) + " s" : "") : "")
         }
@@ -501,6 +533,7 @@ ShellRoot {
         reviewClear.interval = outcome === "fired" ? 420 : 220      // the check shows a moment, then the card fades
         reviewClear.restart()
         if (outcome === "cancelled" && !(d && d.source === "stop")) {
+            arc.noteHandoff()                           // NIMBUS-ORB: the user took over
             root.errorText = ""; root.sayText = "Cancelled"; root.trayShown = true; root.fadeTray()
         } else if (outcome === "target_lost") {
             root.sayText = ""; root.errorText = "The button moved, so I stopped."
@@ -559,6 +592,7 @@ ShellRoot {
     // ================================================================ pointer companion
     PanelWindow {
         id: pointerWin
+        objectName: "pointerWin"
         screen: root.homeScreen
         anchors { top: true; bottom: true; left: true; right: true }
         color: "transparent"
@@ -578,14 +612,16 @@ ShellRoot {
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
         }
-        HeroOrb {           // the orb-only look's drag ghost: the same orb, following the cursor
-            visible: root.dragGhost && root.heroOn
+        HeroOrb {           // the orb-only look's live drag copy: the same orb, at the cursor (grab offset kept), cross-fading with the real one
+            opacity: root.dragGhost ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
+            visible: root.heroOn && opacity > 0.01
             ghost: true
-            ui: root; arc: arc
+            ui: root; arc: arcDemo
             orbSize: root.orbSize
             x: root.ghostX - width / 2; y: root.ghostY - height / 2
         }
-        visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost || root.reviewBadge !== null
+        visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost || root.reviewBadge !== null || (root.heroOn && root.pointerPreMap)
 
         ReviewBadge {
             ui: root
@@ -946,7 +982,7 @@ ShellRoot {
             objectName: "heroOrb"
             visible: root.heroOn
             ui: root
-            arc: arc
+            arc: arcDemo
             orbSize: root.orbSize
             expanded: root.flyExpanded
             avatarSlot: composer.avatarSlot
@@ -958,9 +994,13 @@ ShellRoot {
             onHoveredChanged: root.orbHovered = hovered
             onClicked: root.expanded ? root.talkDown() : root.toggle()
             onStopRequested: root.stop()
-            onDragMoved: (wx, wy) => { root.ghostX = barWin.margins.left + wx; root.ghostY = barWin.winY + wy; root.dragGhost = true }
+            // the bar window stays put while the button is down; the live copy in pointerWin carries the orb, clamped like the drop
+            onDragMoved: (cx, cy) => {
+                const c = HL.dragLanding(barWin.margins.left, barWin.winY, cx, cy, barWin.sw, barWin.sh, root.orbSize)
+                root.ghostX = c.x; root.ghostY = c.y; root.dragGhost = true
+            }
             onDragReleased: (cx, cy) => {
-                const c = HL.clampOrbCenter(barWin.margins.left + cx, barWin.winY + cy, barWin.sw, barWin.sh, root.orbSize)
+                const c = HL.dragLanding(barWin.margins.left, barWin.winY, cx, cy, barWin.sw, barWin.sh, root.orbSize)
                 root.orbCX = c.x; root.orbCY = c.y
                 root.dragGhost = false
                 saveSettings()

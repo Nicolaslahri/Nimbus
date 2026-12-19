@@ -47,7 +47,8 @@ Item {
     property real glowRadius: 1            // bloom radius multiplier (ease to ~0.6 while the bar is open)
     property real shade: 0.4               // 0..1 faint dark vignette strength (see Hero.shadeForLuma), 0 = none
     property real hover: 0                 // 0..1 pointer hover boost
-    property int idleFps: 12               // paint rate of the resting scenes (ready, dormant, paired, muted, offline)
+    property int idleFps: 30               // paint rate of the resting scenes (ready, dormant, paired, muted, offline)
+    property bool adaptive: false          // true: drop detail when the JS frame cost stays high (never in hero mode: the look must not change)
 
     // ---- outputs
     readonly property string effectivePreset: hero ? "hero" : (preset !== "auto" ? preset
@@ -63,6 +64,8 @@ Item {
     readonly property int lineCount: _lines
     readonly property int discCount: _discs
     readonly property bool idle: !frameTick.running
+    readonly property int paintCount: _paints         // painted frames since creation (bench, tests)
+    property int _paints: 0
     property real _frameMs: 0
     property int _quality: 0
     property int _lines: 0
@@ -81,6 +84,9 @@ Item {
     property int _frameNo: 0
     property real _lastMs: 0
     property real _lastPaintMs: 0
+    property real _trigDt: 0               // dt (s) between the pacing timer ticks that requested this paint (steadier than paint-thread time)
+    readonly property bool _active: visible && animate && !reducedMotion && opacity > 0 && width > 0
+    property real _simT: 0                 // offline clock (fixedDt > 0 only)
     property real _t: 0                    // hero clock (seconds, advances with the painted dt)
     property var _grads: ({})
     property int _gradCount: 0
@@ -137,9 +143,14 @@ Item {
             var t0 = Date.now()
             var g = getContext("2d")
             var size = width
-            var now = t0 / 1000
-            var dt = root.fixedDt > 0 ? root.fixedDt : (root._lastMs > 0 ? Math.min(root.hero ? 0.16 : 0.1, now - root._lastMs) : 0.016)
+            var now = root.fixedDt > 0 ? (root._simT += root.fixedDt) : t0 / 1000   // offline renders: simulated clock, so frames reproduce
+            var dt
+            if (root.fixedDt > 0) dt = root.fixedDt
+            else if (root._trigDt > 0) dt = root._trigDt            // frame-clock dt: vsync aligned, so steady even when the paint thread is late
+            else { dt = root._lastMs > 0 ? Math.min(root.hero ? 0.16 : 0.1, now - root._lastMs) : 0.016; root._lastPaintMs = t0 }
+            root._trigDt = 0
             root._lastMs = now
+            root._paints++
             var p = root.effectivePreset, q = root._quality
             var inp = eng.inp
             inp.mic = root.micLevel; inp.x = root.aimX; inp.y = root.aimY; inp.dir = root.scrollDir
@@ -219,27 +230,38 @@ Item {
             // adaptive quality from the JS cost of the frame
             var ms = Date.now() - t0
             root._frameMs = root._frameMs * 0.9 + ms * 0.1
-            if (ms > 8) { root._slow++; root._good = 0 } else { root._good++; root._slow = 0 }
+            if (!root.adaptive && hero) { root._slow = 0; root._good = 0 }
+            else if (ms > 8) { root._slow++; root._good = 0 } else { root._good++; root._slow = 0 }
             if (root._slow >= 20 && root._quality < 4) { root._quality++; root._slow = 0 }
             if (root._good >= 120 && root._quality > 0) { root._quality--; root._good = 0 }
             root._lines = D.stats.lines; root._discs = D.stats.discs
         }
     }
 
-    // vsync driven, no timers. Orb runs at 30 fps, dormant at 15, reduced motion renders only on change.
+    // vsync driven for the small previews (orb 30 fps, dormant 15); the hero orb is paced by `pace` below. Reduced motion renders only on change.
     FrameAnimation {
         id: frameTick
-        running: root.visible && root.animate && !root.reducedMotion && root.opacity > 0 && root.width > 0
+        running: root._active && !root.hero
         onTriggered: {
             root._frameNo++
-            if (root.hero) {
-                // time based so a 144 Hz display does not change the rate; idle scenes drop to idleFps
-                var nowMs = Date.now(), gap = 1000 / Math.max(1, root.targetFps)
-                if (nowMs - root._lastPaintMs >= gap - 4) { root._lastPaintMs = nowMs; cv.requestPaint() }
-                return
-            }
             var stride = root.scene === "dormant" ? 4 : (root.effectivePreset === "orb" ? 2 : 1)
             if (root._frameNo % stride === 0) cv.requestPaint()
+        }
+    }
+
+    // Hero pacing: one precise timer at the scene's paint rate. The window renders only when a paint finished (one
+    // texture update per paint), instead of the display rate (240 Hz here) a running FrameAnimation forces.
+    Timer {
+        id: pace
+        running: root.hero && root._active
+        repeat: true
+        interval: Math.max(4, Math.round(1000 / Math.max(1, root.targetFps)))
+        triggeredOnStart: true
+        onTriggered: {
+            var nowMs = Date.now(), el = nowMs - root._lastPaintMs
+            root._trigDt = (root._lastPaintMs > 0 && el < 160) ? el / 1000 : 1 / 60
+            root._lastPaintMs = nowMs
+            cv.requestPaint()
         }
     }
 

@@ -1593,6 +1593,12 @@ def _ip(m):
     return {"do": "ip"}
 
 
+@rule(r"^(?:(?:show|play|run|start|do|give|cycle through|go through|demo)(?: me)?(?: all| every)?(?: of)?(?: your| the| all your| all the)?(?: orb| arc)? (?:animations?|scenes|visuals|moods)(?: demo)?"
+      r"|(?:orb|animation|animations) demo|(?:show(?: me)?|let me see) what (?:the|your) orb can do)\??$")
+def _demo(m):
+    return {"do": "demo"}
+
+
 @rule(r"^(?:what(?:'s| is)\s+(?:this\s+)?(?:song|track|playing)|what song is (?:this|playing)|who(?:'s| is) (?:this|singing|playing)|name (?:of )?this song)\??$")
 def _np(m):
     return {"do": "now_playing"}
@@ -1760,7 +1766,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "demo": "Animations"}
 
 
 # ================================================================ doing it
@@ -1847,6 +1853,9 @@ def run(a: dict, emit) -> str:
         r = open_settings(a["page"])
     elif do == "system":
         r = system_card(a.get("focus", ""), a.get("top", False))
+    elif do == "demo":      # the orb shows every arc scene, each named in its caption (shell/arc/ArcDemo.qml)
+        emit("demo", {"scene": "all"})
+        r = {"say": "Here are all my animations"}
     elif do == "ip":
         r = ip_card()
     elif do == "now_playing":
