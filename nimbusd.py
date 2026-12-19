@@ -66,6 +66,7 @@ import media_jobs
 import discovery_cache  # noqa: E402
 import hinglish  # noqa: E402  (Hindi/Hinglish phrasings -> the English commands below)
 import quick  # noqa: E402
+import replies  # noqa: E402
 import hotpath  # noqa: E402  (keeps the instant-command path off slow external calls)
 import turn_note  # noqa: E402  (the compact per-turn note)
 import routing  # noqa: E402  (which path a request takes: instant, text, fast model, full model)
@@ -4414,6 +4415,8 @@ class Task:
         t0 = time.time()
         if self.answer_pending(t0):
             return
+        if self.reply_request(model, t0):
+            return
         route = self.route = routing.classify(self.text, quick_match=quick.match) if routing.enabled(self.d.cfg) else None
         if route and route.tier in (routing.FAST, routing.FULL) and time.time() >= self.d.overlay_until:
             # a screen task: grab the screenshot now, while the instant-command check and the brain hand-over run
@@ -4470,6 +4473,23 @@ class Task:
         if fast != model:  # one simple step: the cheap model first, the full one if it does not get there quickly
             return self.claude(fast, text, fast=True, max_turns=routing.FAST_MAX_TURNS, escalate=model)
         self.claude(model, text)
+
+    def reply_request(self, model: str, t0: float) -> bool:
+        """"Reply to this" drafts an answer on a card (never sent by itself); "send it" / "shorter" act on the draft."""
+        brain = lambda: make_brain(self.d.cfg, model, None, replies.PROMPT)  # noqa: E731
+        task = lambda: Task(self.d, "", self.dry)  # noqa: E731
+        try:
+            fu = replies.follow_up(self.text)
+            if fu:
+                return replies.handle_follow_up(self, model, t0, fu[0], fu[1], brain, emit, task)
+            ask = replies.match(self.text)
+            if ask is not None:
+                return replies.handle(self, model, t0, ask, brain, emit)
+        except Exception:  # noqa: BLE001
+            log_error("reply")
+            emit("exit", {"ok": False, "error": "The reply did not work"})
+            return True
+        return False
 
     def answer_pending(self, t0: float) -> bool:
         """The last instant command asked something ("Which city are you in?"): this request may be the answer."""
@@ -5391,6 +5411,9 @@ class Daemon:
 
     def _card_action(self, o: dict) -> None:
         try:
+            if str(o.get("what", "")).startswith("reply_"):
+                replies.card_action(self, str(o["what"]), o.get("arg"), emit, lambda: Task(self, "", False))
+                return
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")

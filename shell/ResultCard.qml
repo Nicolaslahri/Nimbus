@@ -49,7 +49,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet
+        shot: "#91e7c0", answer: ui.violet, reply: ui.violet
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -92,7 +92,7 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC, reply: replyC,
                             job: jobC, ring: ringC })[card.kind] || infoC
     }
 
@@ -577,6 +577,42 @@ Item {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
             ScrollText { value: card.d.text; limit: 255 }
+        }
+    }
+
+    // A drafted reply: nothing is sent until Send is pressed (or "send it" is said). Edit types it into the box unsent.
+    Component {
+        id: replyC
+        ColumnLayout {
+            id: rep
+            spacing: 12
+            Heading { icon: "reply"; caption: card.d.q || "Reply" }
+            Label { visible: !!card.d.where; text: card.d.where || ""; size: 12; color: card.ui.dim }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: Math.min(220, Math.max(64, draft.contentHeight + 20)); radius: 12
+                color: card.tile; border.color: draft.activeFocus ? card.tone : card.tileLine
+                Flickable {
+                    anchors.fill: parent; anchors.margins: 10; clip: true
+                    contentHeight: draft.contentHeight; contentWidth: width
+                    Controls.TextArea.flickable: Controls.TextArea {
+                        id: draft
+                        text: card.d.text || ""
+                        wrapMode: TextEdit.Wrap; selectByMouse: true; padding: 0
+                        font.family: card.ui.sans; font.pixelSize: 14; color: card.ui.ink
+                        background: null
+                    }
+                }
+            }
+            RowLayout {
+                spacing: 8
+                Action { symbol: "send"; text: "Send"; primary: true
+                    onClicked: card.action("reply_send", { id: card.d.id, text: draft.text }) }
+                Action { symbol: "edit"; text: "Edit"
+                    onClicked: card.action("reply_edit", { id: card.d.id, text: draft.text }) }
+                Action { symbol: "close"; text: "Cancel"; selected: false
+                    onClicked: card.action("reply_cancel", { id: card.d.id }) }
+            }
         }
     }
 }

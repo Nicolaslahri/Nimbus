@@ -105,6 +105,7 @@ async function handle(req) {
     case "close_tab": await chrome.tabs.remove(req.tab || tab.id); return {};
     case "click": { const r = await inPage(tab.id, pageClick, [req.n]); await waitLoaded(tab.id, 3000); return r; }
     case "type": { const r = await inPage(tab.id, pageType, [req.n, req.text || "", !!req.enter, req.selector || ""]); if (req.enter) await waitLoaded(tab.id, 5000); return r; }
+    case "conversation": return await inPage(tab.id, pageConversation, [req.max || 6000]);
     case "scroll": return await inPage(tab.id, (dy) => { window.scrollBy(0, dy); return { y: window.scrollY }; }, [req.dy || 600]);
     case "click_selector": { const r = await inPage(tab.id, pageClickSelector, [req.selector, req.nth || 1]); await waitLoaded(tab.id, 3000); return r; }
     case "media": return await inPage(tab.id, pageMedia, [req.action || "toggle"]);
@@ -265,7 +266,7 @@ async function pageClickSelector(selector, nth) {
 
 function pageType(n, text, enter, selector) {
   const el = selector ? [...document.querySelectorAll(selector)].find(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; })
-    : n ? document.querySelector(`[data-ffn="${n}"]`) : document.activeElement;
+    : n === "reply" ? document.querySelector("[data-nimbus-reply]") : n ? document.querySelector(`[data-ffn="${n}"]`) : document.activeElement;
   if (!el) throw new Error(selector ? `nothing matches ${selector}` : `element ${n} is gone; read the page again`);
   el.scrollIntoView({ block: "center" });
   el.focus();
@@ -287,6 +288,36 @@ function pageType(n, text, enter, selector) {
     if (go && el.form) { if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit(); }
   }
   return { typed: text.length };
+}
+
+// "Reply to this": the conversation's text (latest last), the user's selection, and the message box to type into.
+function pageConversation(max) {
+  const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
+    return r.width > 20 && r.height > 14 && cs.visibility !== "hidden" && cs.display !== "none"; };
+  const editable = (el) => el && (el.isContentEditable || el.tagName === "TEXTAREA" ||
+    (el.tagName === "INPUT" && /^(text|search|)$/.test(el.type)) || el.getAttribute("role") === "textbox");
+  document.querySelectorAll("[data-nimbus-reply]").forEach(e => e.removeAttribute("data-nimbus-reply"));
+  let box = editable(document.activeElement) ? document.activeElement : null;
+  if (!box) {
+    const all = [...document.querySelectorAll("textarea, [contenteditable=true], [contenteditable=''], [role=textbox], input[type=text]")].filter(vis);
+    box = all[all.length - 1] || null;   // the compose box is usually the last one on the page
+  }
+  if (box) box.setAttribute("data-nimbus-reply", "1");
+  const host = location.hostname.replace(/^www\./, "");
+  let root = null;
+  const pick = (sels) => { for (const s of sels) { const e = document.querySelector(s); if (e && (e.innerText || "").length > 40) return e; } return null; };
+  if (/web\.whatsapp\.com$/.test(host)) root = pick(["#main"]);
+  else if (/discord\.com$/.test(host)) root = pick(["[data-list-id=chat-messages]", "main"]);
+  else if (/mail\.google\.com$/.test(host)) {
+    const bodies = [...document.querySelectorAll(".a3s")].filter(vis).slice(-3);
+    const subj = (document.querySelector("h2.hP") || {}).innerText || "";
+    if (bodies.length) return { url: location.href, host, title: document.title, selection: String(getSelection()),
+      text: ("Subject: " + subj + "\n\n" + bodies.map(b => b.innerText).join("\n\n---\n\n")).slice(-max),
+      box: box ? { found: true, value: (box.value !== undefined ? box.value : box.innerText || "").slice(0, 1500) } : { found: false } };
+  } else root = pick(["[role=log]", "[role=feed]", "main", "[role=main]", "#main"]);
+  const text = ((root || document.body).innerText || "").slice(-max);
+  return { url: location.href, host, title: document.title, selection: String(getSelection()), text,
+           box: box ? { found: true, value: (box.value !== undefined ? box.value : box.innerText || "").slice(0, 1500) } : { found: false } };
 }
 
 // Video controls: any <video> for speed / seek / mute; YouTube's own buttons for the rest; chapters ("sections")
