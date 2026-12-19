@@ -16,6 +16,7 @@ pointer is the "airpointer" event (the CursorGuide ring) and the Island pill is 
 import itertools
 import json
 import subprocess
+import sys
 import threading
 import time
 
@@ -75,6 +76,16 @@ def screen_size(ctx=None):
             return float(v[0]), float(v[1])
     except Exception:  # noqa: BLE001
         pass
+    if sys.platform == "win32":
+        try:
+            import ctypes  # noqa: PLC0415
+            u = ctypes.windll.user32
+            w, h = float(u.GetSystemMetrics(0)), float(u.GetSystemMetrics(1))   # primary monitor, in the process's DPI units
+            if w > 0 and h > 0:
+                return w, h
+        except Exception:  # noqa: BLE001
+            pass
+        return 1920.0, 1080.0
     try:
         out = subprocess.run(["hyprctl", "-j", "monitors"], capture_output=True, text=True, timeout=1.5).stdout
         mons = json.loads(out)
