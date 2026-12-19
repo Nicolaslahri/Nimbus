@@ -225,7 +225,13 @@ class Bridge(QObject):
 def build_qml(dest: Path) -> Path:
     """Place the Windows host and shared Qt Quick controls in one component directory."""
     dest.mkdir(parents=True, exist_ok=True)
-    (dest / "bar.qml").write_bytes((HERE / "bar.qml").read_bytes())
+    # The arc animations (shell/arc) are imported as "arc" by the shared files and as "../shell/arc" by bar.qml.
+    # Copy the folder beside the others so both resolve, and point bar.qml at the copy.
+    import shutil
+    shutil.copytree(ROOT / "shell" / "arc", dest / "arc", dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    bar = (HERE / "bar.qml").read_text(encoding="utf-8")
+    (dest / "bar.qml").write_text(bar.replace('import "../shell/arc"', 'import "arc"'), encoding="utf-8")
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
                  "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
                  "ReviewPill.qml", "ReviewBadge.qml"):
