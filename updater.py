@@ -132,7 +132,7 @@ def _write_text(p: Path, text: str) -> None:
 def _manifest_files() -> set[str]:
     try:
         return {x for x in MANIFEST.read_text(encoding="utf-8").split("\n") if x}
-    except OSError:
+    except (OSError, ValueError):  # ValueError: a manifest an older build wrote in the Windows ANSI code page
         return set()
 
 
