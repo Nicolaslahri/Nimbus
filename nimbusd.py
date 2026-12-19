@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import sentences  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -3435,6 +3436,7 @@ class Task:
         t0 = time.time()
         if self.answer_pending(t0):
             return
+        self.text = sentences.rewrite(self.text)  # a custom "prompt"/"skill" sentence becomes the words for the AI
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "")
         if not fp and self.d.overlay_until and not re.search(r"\b(?:it|that|there|this|here|them|those)\b", self.text, re.I):
@@ -4369,6 +4371,8 @@ class Daemon:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["sentences"]:  # nimbusd.py sentences test "phrase" | list | check
+        sys.exit(sentences.main(sys.argv[2:]))
     if "--once" in sys.argv:  # terminal test: nimbusd.py --once [--dry] "text"
         args = [a for a in sys.argv[1:] if not a.startswith("--")]
         d = Daemon()
