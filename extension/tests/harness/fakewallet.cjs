@@ -18,7 +18,7 @@ class FakeWallet {
       get state() { return self.up ? "connected" : "missing"; },
       available: async () => self.up,
       releaseFill: async (p) => {
-        self.log.push({ origin: p.origin, role: p.role, tab: p.tab, frame: p.frame });
+        self.log.push({ origin: p.origin, role: p.role, tab: p.tab, frame: p.frame, top_origin: p.top_origin });
         const err = (reason) => { const e = new Error(reason); e.reason = reason; return e; };
         if (!self.up) throw err("native_unavailable");
         const n = self.nonces.get(p.nonce); self.nonces.delete(p.nonce);
@@ -29,6 +29,8 @@ class FakeWallet {
         const item = self.items.get(n.handle);
         const v = O.originMatches(p.origin, item.binding, { role: p.role });
         if (!v.ok) throw err(v.reason);
+        // service rule: a cross-origin frame is filled only when the TOP page is one of the item's own origins
+        if (p.top_origin !== p.origin && !(item.binding.origins || []).includes(p.top_origin)) throw err("top_origin_mismatch");
         return { ok: true, value: item.values[p.role] };
       },
     };

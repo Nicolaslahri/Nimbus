@@ -190,9 +190,25 @@ class FillFlow(Base):
     def test_payment_iframe(self):
         pay = "https://checkout.razorpay.com"
         n = self.authorize("card:hdfc", "cc-number")
-        self.assertEqual(self.release(n, origin=pay, frame_url=pay + "/x", role="cc-number")["result"]["value"], CARD)
+        self.assertEqual(self.release(n, origin=pay, frame_url=pay + "/x", role="cc-number", top_origin=OK)["result"]["value"], CARD)
         n = self.authorize("login:blinkit", "password")
         self.assertEqual(self.release(n, origin=pay, frame_url=pay + "/x")["error"]["code"], "origin_refused")
+
+    def test_payment_iframe_on_an_unbound_top_page_is_refused(self):
+        """A gateway origin in the binding must not let ANY page that embeds the gateway collect the card."""
+        pay, evil = "https://checkout.razorpay.com", "https://www.evil-shop.example"
+        for top in (evil, ""):           # wrong top page, and a caller that does not say which page it is
+            n = self.authorize("card:hdfc", "cc-number")
+            kw = {"top_origin": top} if top else {}
+            r = self.release(n, origin=pay, frame_url=pay + "/x", role="cc-number", **kw)
+            self.assertEqual(r["error"]["code"], "origin_refused")
+            self.assertEqual(r["error"]["reason"], "top_origin_mismatch" if top else "top_origin_unknown")
+        n = self.authorize("card:hdfc", "cc-number")
+        self.assertEqual(self.release(n, origin=pay, frame_url=pay + "/x", role="cc-number", top_origin="javascript:1")["error"]["reason"],
+                         "top_origin_unknown")
+        # a hosted payment page that is the top page itself still works
+        n = self.authorize("card:hdfc", "cc-number")
+        self.assertEqual(self.release(n, origin=pay, frame_url=pay + "/x", role="cc-number", top_origin=pay)["result"]["value"], CARD)
 
     def test_locked_wallet_gives_no_nonce_and_burns_old_ones(self):
         n = self.authorize()

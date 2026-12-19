@@ -9,7 +9,7 @@ add-on id). The installer pins the allowed callers into the launcher as --chrome
 that is not pinned gets no reply and exit code 2. The browser enforces the same list from the manifest first.
 
 Requests from the extension (all keys required except id; unknown keys are refused):
-  {"type": "fill", "nonce", "origin", "frame_url", "role", "tab", "frame", "id"?}
+  {"type": "fill", "nonce", "origin", "frame_url", "role", "tab", "frame", "top_origin"?, "id"?}
   {"type": "ping", "id"?}
 Replies:
   {"ok": true, "value": "..."}                          fill
@@ -41,7 +41,7 @@ SEEN_CAP = 4096
 _NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 _ROLES = frozenset({"username", "password", "totp", "cc-number", "cc-exp", "cc-name", "cc-csc", "address-line1",
                     "address-line2", "address-city", "address-state", "address-postal", "phone", "upi-id"})
-_FILL_KEYS = frozenset({"type", "nonce", "origin", "frame_url", "role", "tab", "frame", "id"})
+_FILL_KEYS = frozenset({"type", "nonce", "origin", "frame_url", "role", "tab", "frame", "top_origin", "id"})
 _PING_KEYS = frozenset({"type", "id"})
 _CODES = frozenset({"locked", "not_approved", "origin_refused", "not_found", "unavailable", "bad_request", "auth",
                     "forbidden"})
@@ -168,6 +168,9 @@ class Host:
             return _err(rid, "bad_request")
         nonce, origin, frame_url, role = msg.get("nonce"), msg.get("origin"), msg.get("frame_url"), msg.get("role")
         tab, frame = msg.get("tab"), msg.get("frame")
+        top = msg.get("top_origin")
+        if top is not None and not (isinstance(top, str) and 0 < len(top) <= 300):
+            return _err(rid, "bad_request")
         if not (isinstance(nonce, str) and _NONCE_RE.match(nonce)):
             return _err(rid, "bad_request")
         if not (isinstance(origin, str) and 0 < len(origin) <= 300 and isinstance(frame_url, str) and 0 < len(frame_url) <= 2048):
@@ -180,7 +183,8 @@ class Host:
         while len(self._seen) > SEEN_CAP:
             self._seen.pop(next(iter(self._seen)))
         try:
-            res = self._call("release_fill", nonce=nonce, origin=origin, frame_url=frame_url, role=role, tab=tab, frame=frame)
+            res = self._call("release_fill", nonce=nonce, origin=origin, frame_url=frame_url, role=role, tab=tab, frame=frame,
+                              **({"top_origin": top} if top else {}))
         except Exception as e:  # noqa: BLE001  never include str(e): it may carry service text
             code = getattr(e, "code", None)
             reason = getattr(e, "reason", None)
