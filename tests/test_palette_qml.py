@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
 try:
     from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot, Property, QEvent
     from PySide6.QtGui import QGuiApplication, QKeyEvent
