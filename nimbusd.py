@@ -4698,6 +4698,13 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.mcp = None  # the MCP server's HTTP endpoint, when the config turns it on (see mcp_server.py)
+        try:
+            import mcp_server  # noqa: E402
+            host = mcp_server.Host(self.cfg, self.bridge, emit)
+            self.mcp = host if host.start() else None
+        except Exception:  # noqa: BLE001
+            log_error("mcp server")
         self.warm(self.model)
 
     def premiere_setup(self) -> None:
@@ -5055,6 +5062,8 @@ class Daemon:
                 emit("say", "Cancelled")
             elif cmd == "esc" and t and getattr(t, "_running", False):
                 t.esc()
+            elif cmd == "confirm" and self.mcp and self.mcp.answer(str(o.get("id", "")), o.get("ok") is True):
+                pass  # an MCP client's question; the bar's card answered it
             elif cmd == "confirm" and t:
                 t.answer_confirm(str(o.get("id", "")), o.get("ok") is True)
             elif cmd == "review" and t:  # the review pill's Cancel / Send now
