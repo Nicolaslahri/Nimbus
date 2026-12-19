@@ -4,6 +4,7 @@
 // A separate overlay window draws annotations and the cursor guide.
 import QtQuick
 import QtQuick.Layouts
+import "../shell/arc"
 
 
 Item {
@@ -90,6 +91,13 @@ Item {
     readonly property color danger: "#ff899c"
 
     ListModel { id: steps }   // {cid, label, st: queued|running|ok|fail|skip, detail}
+    // arc animation (shared with the Linux shell): the controller reads the same state names
+    property alias stepsModel: steps
+    property bool quiet: false
+    property bool reducedMotion: false
+    readonly property bool reconnecting: false
+    ArcController { id: arc; ui: root }
+    readonly property var arcCtl: arc
 
     // ---------------------------------------------------------------- bridge
     Connections {
@@ -110,12 +118,14 @@ Item {
             // Settings saved before always-listening became the default (no "v") start with it on once.
             root.alwaysOn = s.v >= 2 ? s.alwaysOn === true : true
             root.askDeletes = s.askDeletes === true
+            root.quiet = s.quiet === true
+            root.reducedMotion = s.reducedMotion === true
             root.setupHidden = s.setupHidden === true
         } catch (e) {}
     }
     function saveSettings() {
         bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, driveConsent: root.driveConsent, model: root.model,
-                                            alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, setupHidden: root.setupHidden }))
+                                            alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotion, setupHidden: root.setupHidden }))
     }
 
     function toClient(o) { bridge.send(JSON.stringify(o)) }
@@ -350,6 +360,7 @@ Item {
         id: co
         property real size: 44
         readonly property real voice: Math.min(1, root.level * 1.8)
+        readonly property bool arcOn: arc.scene !== "ready" && arc.scene !== "paired" && arc.scene !== "dormant"
         width: size + 12; height: size + 12
         Rectangle {
             anchors.centerIn: parent
@@ -385,11 +396,27 @@ Item {
                     c.clip()
                     c.drawImage(bridge.avatarUrl, 0, 0, 128, 128)
                 }
+                opacity: co.arcOn ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            }
+            // the arc animation takes over the disc while Nimbus is doing something
+            ArcView {
+                anchors.fill: parent
+                preset: "orb"; showFace: true
+                visible: opacity > 0.01
+                opacity: co.arcOn ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                animate: co.arcOn
+                reducedMotion: root.reducedMotion
+                scene: arc.scene; seq: arc.seq
+                micLevel: arc.micLevel; speakLevel: arc.speakLevel
+                aimX: arc.aimX; aimY: arc.aimY; scrollDir: arc.scrollDir; keyCount: arc.keyCount
+                progress: arc.progress; muted: arc.muted
             }
         }
         // working: a violet arc around the face
         Rectangle {
-            visible: root.busy
+            visible: root.busy && !co.arcOn
             anchors.centerIn: parent
             width: co.size + 8; height: width; radius: width / 2
             color: "transparent"; border.width: 2.5; border.color: Qt.alpha(root.violet, 0.25)

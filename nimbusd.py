@@ -4186,6 +4186,7 @@ class Task:
                 moved = self.follow_monitor(turn)
                 t_look = time.time()
                 shot_box: list = []   # the screenshot is taken while the windows and the page are read
+                emit("screenshot", {})   # hint for the bar's arc animation
                 shooter = threading.Thread(target=lambda: shot_box.append(self.screen.shot()), daemon=True)
                 shooter.start()
                 windows = self.windows()
