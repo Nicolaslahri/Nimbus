@@ -67,7 +67,8 @@ class BuildQml(unittest.TestCase):
         qml = bar.build_qml(d)
         self.assertTrue(qml.exists())
         before = {p.name: p.stat().st_mtime_ns for p in d.glob("*.qml")}
-        self.assertEqual(len(before), 2 + len(bar.QML_SHARED))  # bar.qml, widget_host.qml and the shared files
+        want = {"bar.qml", "widget_host.qml", "LiveStrip.qml"} | set(bar.QML_SHARED) | {p.name for p in bar.shared_components() if p.suffix == ".qml"}
+        self.assertEqual(set(before), want)  # the host files, LiveStrip and every shared control
         time.sleep(0.02)
         bar.build_qml(d)
         self.assertEqual(before, {p.name: p.stat().st_mtime_ns for p in d.glob("*.qml")})

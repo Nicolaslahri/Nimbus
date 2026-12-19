@@ -11,6 +11,9 @@ PanelWindow {
     required property var ui          // the shell root
     required property ListModel items // {key, kind, json}
     property string open: ""          // key of the pill whose card is open
+    // --- background work (jobs, loops, schedules): the jobs array of the daemon's latest `bg` event ---
+    property var bg: []
+    readonly property bool bgOpen: open.startsWith("bg:")
     // Dragged somewhere (islandX >= 0): it stays there, laid out from its left edge. Otherwise the dock setting.
     readonly property bool free: ui.islandX >= 0
     readonly property bool atBottom: !free && ui.dockPos === "bottom-right"
@@ -18,7 +21,7 @@ PanelWindow {
     readonly property real sw: screen ? screen.width : 1920
     readonly property real sh: screen ? screen.height : 1080
 
-    visible: items.count > 0
+    visible: items.count > 0 || bgItems.count > 0
     anchors { top: !atBottom; bottom: atBottom; left: free; right: !free && align === "right" }
     margins {
         top: free ? Math.max(0, Math.min(ui.islandY, sh - 60)) : 10; bottom: 10
@@ -32,7 +35,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "nimbus-island"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    mask: Region { item: pills; Region { item: openCard } }
+    mask: Region { item: pills; Region { item: openCard } Region { item: bgCard } }
 
     property real now: Date.now() / 1000
     Timer { running: island.visible; interval: 250; repeat: true; onTriggered: island.now = Date.now() / 1000 }
@@ -51,9 +54,32 @@ PanelWindow {
     Connections {
         target: island.items
         function onCountChanged() {
-            if (island.open && !island.dataOf(island.open)) island.open = ""
+            if (island.open && !island.bgOpen && !island.dataOf(island.open)) island.open = ""
+            island.syncBg()
         }
     }
+
+    // --- background work: one pill per live job, loop or schedule, only while it exists ---
+    ListModel { id: bgItems }
+    function hasLive(id) { for (let i = 0; i < items.count; i++) if (items.get(i).key === id) return true; return false }
+    function syncBg() {
+        const want = {}, order = []
+        for (const j of (bg || [])) {
+            if (!j || !j.id || j.state === "done") continue
+            if (j.kind === "job" && hasLive(j.id)) continue   // the job card pill already shows it
+            want["bg:" + j.id] = j; order.push(j)
+        }
+        for (let i = bgItems.count - 1; i >= 0; i--) if (!want[bgItems.get(i).key]) bgItems.remove(i)
+        for (const j of order) {
+            const key = "bg:" + j.id, json = JSON.stringify(j)
+            let at = -1
+            for (let i = 0; i < bgItems.count; i++) if (bgItems.get(i).key === key) { at = i; break }
+            if (at < 0) bgItems.append({ key: key, kind: j.kind || "job", json: json })
+            else if (bgItems.get(at).json !== json) { bgItems.setProperty(at, "kind", j.kind || "job"); bgItems.setProperty(at, "json", json) }
+        }
+        if (bgOpen && !want[open]) open = ""
+    }
+    onBgChanged: syncBg()
 
     // ---------------------------------------------------------------- pills
     Flickable {
@@ -118,6 +144,13 @@ PanelWindow {
             y: 2; spacing: 8
             layoutDirection: island.align === "right" ? Qt.RightToLeft : Qt.LeftToRight
             move: Transition { NumberAnimation { properties: "x"; duration: 240; easing.type: Easing.OutCubic } }
+            Repeater {   // a failed background item goes first: it needs you
+                model: bgItems
+                delegate: BgPill {
+                    host: island; visible: failed
+                    onActivated: island.open = isOpen ? "" : key
+                }
+            }
             Repeater {
                 model: island.items
                 delegate: Rectangle {
@@ -222,6 +255,13 @@ PanelWindow {
                     }
                 }
             }
+            Repeater {   // the rest of the background work, after the timers and now playing
+                model: bgItems
+                delegate: BgPill {
+                    host: island; visible: !failed
+                    onActivated: island.open = isOpen ? "" : key
+                }
+            }
         }
     }
 
@@ -230,12 +270,25 @@ PanelWindow {
         id: openCard
         ui: island.ui
         solid: true
-        visible: island.open !== "" && d !== null
-        d: island.open !== "" && island.ui.liveRev >= 0 ? island.dataOf(island.open) : null
+        visible: island.open !== "" && !island.bgOpen && d !== null
+        d: island.open !== "" && !island.bgOpen && island.ui.liveRev >= 0 ? island.dataOf(island.open) : null
         width: 600
         x: island.align === "center" ? (parent.width - width) / 2 : island.align === "left" ? 0 : parent.width - width
         y: island.atBottom ? pills.y - height - 10 : pills.height + 10
         onAction: (what, arg) => { if (what === "dismiss") island.open = ""; else island.ui.cardAction(what, arg) }
+        transformOrigin: island.atBottom ? Item.Bottom : Item.Top
+    }
+
+    // ---------------------------------------------------------------- the open background pill's list
+    BackgroundList {
+        id: bgCard
+        ui: island.ui
+        entries: island.bg
+        focusKey: island.open
+        visible: island.bgOpen
+        width: 600
+        x: island.align === "center" ? (parent.width - width) / 2 : island.align === "left" ? 0 : parent.width - width
+        y: island.atBottom ? pills.y - height - 10 : pills.height + 10
         transformOrigin: island.atBottom ? Item.Bottom : Item.Top
     }
 }

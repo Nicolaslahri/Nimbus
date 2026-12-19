@@ -209,7 +209,7 @@ class Windows(unittest.TestCase):
         self.assertEqual(u.reg[1], (0x2 | 0x4000, 0x20))             # Ctrl+Space
         self.assertEqual(u.reg[2], (0x2 | 0x1 | 0x4000, 0x20))       # Ctrl+Alt+Space
         self.assertEqual(u.reg[3][1], ord("S"))
-        self.assertEqual(len(be.ids), 6)
+        self.assertEqual(len(be.ids), 8)  # the six core actions plus region and dictate
 
     def test_taken_chord_reported_and_reregister_releases_old(self):
         u = FakeUser32(taken={(0x2 | 0x1, ord("R"))})

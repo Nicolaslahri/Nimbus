@@ -876,7 +876,16 @@
     }
    ]
   ],
-  "quick": null
+  "quick": [
+   "Quicklink",
+   {
+    "do": "custom",
+    "kind": "link",
+    "name": "yt",
+    "query": "",
+    "url": "https://www.youtube.com/"
+   }
+  ]
  },
  "cancel my reminder": {
   "command": true,
@@ -1967,7 +1976,16 @@
     }
    ]
   ],
-  "quick": null
+  "quick": [
+   "Quicklink",
+   {
+    "do": "custom",
+    "kind": "link",
+    "name": "reddit",
+    "query": "",
+    "url": "https://www.reddit.com/"
+   }
+  ]
  },
  "go to the general channel in discord": {
   "command": true,
@@ -2431,24 +2449,45 @@
  "launch spotify": {
   "command": true,
   "fast_down": [
-   "Opening spotify",
+   "Quicklink",
    [
     {
-     "do": "open",
-     "target": "spotify"
+     "args": {
+      "do": "custom",
+      "kind": "link",
+      "name": "spotify",
+      "query": "",
+      "url": "https://open.spotify.com/"
+     },
+     "do": "quick"
     }
    ]
   ],
   "fast_up": [
-   "Opening spotify",
+   "Quicklink",
    [
     {
-     "do": "open",
-     "target": "spotify"
+     "args": {
+      "do": "custom",
+      "kind": "link",
+      "name": "spotify",
+      "query": "",
+      "url": "https://open.spotify.com/"
+     },
+     "do": "quick"
     }
    ]
   ],
-  "quick": null
+  "quick": [
+   "Quicklink",
+   {
+    "do": "custom",
+    "kind": "link",
+    "name": "spotify",
+    "query": "",
+    "url": "https://open.spotify.com/"
+   }
+  ]
  },
  "let's go": {
   "command": false,
@@ -2958,7 +2997,16 @@
     }
    ]
   ],
-  "quick": null
+  "quick": [
+   "Quicklink",
+   {
+    "do": "custom",
+    "kind": "link",
+    "name": "yt",
+    "query": "",
+    "url": "https://www.youtube.com/"
+   }
+  ]
  },
  "no no wait": {
   "command": false,
@@ -3177,7 +3225,16 @@
     }
    ]
   ],
-  "quick": null
+  "quick": [
+   "Quicklink",
+   {
+    "do": "custom",
+    "kind": "link",
+    "name": "gmail",
+    "query": "",
+    "url": "https://mail.google.com/"
+   }
+  ]
  },
  "open my last download": {
   "command": true,
@@ -3416,7 +3473,16 @@
     }
    ]
   ],
-  "quick": null
+  "quick": [
+   "Quicklink",
+   {
+    "do": "custom",
+    "kind": "link",
+    "name": "yt",
+    "query": "",
+    "url": "https://www.youtube.com/"
+   }
+  ]
  },
  "organize my downloads folder by type": {
   "command": false,
@@ -4620,7 +4686,16 @@
     }
    ]
   ],
-  "quick": null
+  "quick": [
+   "Quicklink",
+   {
+    "do": "custom",
+    "kind": "link",
+    "name": "yt",
+    "query": "cats falling",
+    "url": "https://www.youtube.com/results?search_query=cats+falling"
+   }
+  ]
  },
  "select all": {
   "command": true,
@@ -6125,9 +6200,25 @@
   ]
  },
  "what does this error mean": {
-  "command": false,
-  "fast_down": null,
-  "fast_up": null,
+  "command": true,
+  "fast_down": [
+   "Why it failed",
+   [
+    {
+     "do": "errhelp",
+     "what": "explain"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Why it failed",
+   [
+    {
+     "do": "errhelp",
+     "what": "explain"
+    }
+   ]
+  ],
   "quick": null
  },
  "what is 2+2": {
@@ -6718,24 +6809,20 @@
  "why is my build failing": {
   "command": true,
   "fast_down": [
-   "Explaining error",
+   "Why it failed",
    [
     {
-     "args": {
-      "do": "dev_explain_error"
-     },
-     "do": "quick"
+     "do": "errhelp",
+     "what": "explain"
     }
    ]
   ],
   "fast_up": [
-   "Explaining error",
+   "Why it failed",
    [
     {
-     "args": {
-      "do": "dev_explain_error"
-     },
-     "do": "quick"
+     "do": "errhelp",
+     "what": "explain"
     }
    ]
   ],

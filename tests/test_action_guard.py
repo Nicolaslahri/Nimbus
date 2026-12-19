@@ -272,7 +272,10 @@ class InNimbusd(unittest.TestCase):
         nimbusd, d, t = self.task("normal")
         t.page = {"elements": [{"n": 5, "role": "button", "name": "Buy now"}]}
         d.bridge.call.return_value = {"clicked": "Buy now"}
-        with mock.patch.object(nimbusd, "emit"), mock.patch.object(t, "confirm", return_value=True) as conf:
+        gate = mock.Mock()
+        gate.before_action.return_value = mock.Mock(allow=True)  # the risk gate's own commit step asks on every purchase; this tests the guard's memory
+        with mock.patch.object(nimbusd, "emit"), mock.patch.object(nimbusd.risk_gate, "shared", return_value=gate), \
+             mock.patch.object(t, "confirm", return_value=True) as conf:
             t.act({"do": "web_click", "n": 5}, [])
             t.act({"do": "web_click", "n": 5}, [])
         self.assertEqual(conf.call_count, 1)

@@ -1,4 +1,4 @@
-import json, os, sys, tempfile, time, unittest
+import json, os, sys, tempfile, time, unittest, unittest.mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import memory
 
@@ -7,6 +7,9 @@ class MemoryTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         memory.PATH = os.path.join(self.tmp, "memory.json")
+        p = unittest.mock.patch.object(memory, "REVIEW_LEARNED", False)  # these test the store; the review queue has its own tests
+        p.start()
+        self.addCleanup(p.stop)
 
     def raw(self):
         return json.load(open(memory.PATH))

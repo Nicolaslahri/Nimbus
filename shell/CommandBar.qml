@@ -5,12 +5,26 @@ import QtQuick.Controls.Basic
 Rectangle {
     id: bar
     required property var ui
+    property var feedback: null   // FeedbackState (optional); StatusLine falls back to ui.partial / ui.status without it
     property alias field: editor
     readonly property bool recording: ui.listening || ui.transcribing
     readonly property bool working: recording || ui.busy
     readonly property bool driving: ui.mode === "drive"
     readonly property bool drafted: editor.text.trim() !== ""
     readonly property bool blocked: ui.askConsent || ui.confirm !== null
+    // Typing "/" shows the saved prompt shortcuts that fit what is typed, in place of the button row.
+    readonly property var matches: {
+        const t = editor.text
+        if (t.charAt(0) !== "/" || t.indexOf(" ") >= 0 || !ui.prompts) return []
+        const q = t.slice(1).toLowerCase()
+        return ui.prompts.filter(p => p.name.indexOf(q) >= 0).slice(0, 4)
+    }
+    readonly property bool picking: matches.length > 0 && !working
+    function complete(name) {
+        editor.text = "/" + name + " "
+        editor.forceActiveFocus()
+        editor.cursorPosition = editor.length
+    }
     implicitHeight: 84 + Math.round(32 * ui.fs)
     radius: 25
     // Esc from anywhere inside the bar (a focused button, the field) means the same as the global Esc.
@@ -75,14 +89,15 @@ Rectangle {
             selectionColor: bar.ui.violet
             selectedTextColor: "#131527"
             placeholderTextColor: bar.ui.dim
-            placeholderText: bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady
-                             || bar.ui.status === "Didn't catch that" ? bar.ui.status : "Ask " + bar.ui.assistantName + " anything…"
+            placeholderText: statusLine.active && !bar.working ? ""
+                             : bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady ? bar.ui.status : "Ask " + bar.ui.assistantName + " anything…"
             Accessible.name: "Ask " + bar.ui.assistantName
             Accessible.description: placeholderText
             onAccepted: bar.ui.palette.open && bar.ui.palette.hasItems ? bar.ui.palette.runSelected() : bar.ui.send(text)
             onTextEdited: {
                 if (bar.ui.palette.open) bar.ui.palette.search(text)
                 else if (bar.ui.showSettings) bar.ui.showSettings = false
+                bar.ui.mentionQuery(text)
             }
             Keys.onEscapePressed: bar.ui.pressEsc()
             Keys.onPressed: (e) => {
@@ -94,24 +109,17 @@ Rectangle {
                 else if (e.key === Qt.Key_PageDown) { p.move(5); e.accepted = true }
                 else if (e.key === Qt.Key_PageUp) { p.move(-5); e.accepted = true }
             }
+            Keys.onTabPressed: (e) => { if (bar.picking) bar.complete(bar.matches[0].name); else e.accepted = false }  // not picking: Tab moves the quick-actions list (onPressed)
         }
-        Column {
-            visible: bar.working
-            width: parent.width
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 3
-            Text {
-                width: parent.width; elide: Text.ElideLeft; textFormat: Text.PlainText
-                text: bar.ui.partial || (bar.ui.transcribing ? "Transcribing…" : bar.recording ? "Listening…" : bar.ui.status)
-                font.family: bar.ui.sans; font.pixelSize: Math.round(17 * bar.ui.fs); color: bar.ui.ink
-                Accessible.role: Accessible.StaticText
-            }
-            Text {
-                visible: bar.ui.partial !== ""
-                width: parent.width; elide: Text.ElideRight
-                text: bar.ui.status
-                font.family: bar.ui.sans; font.pixelSize: Math.round(13 * bar.ui.fs); color: bar.ui.dim
-            }
+        // Heard, thinking, waiting, verifying: see StatusLine.qml. Idle states leave the field alone; a miss or an
+        // ignored phrase sits over the empty field and goes away as soon as the user types.
+        StatusLine {
+            id: statusLine
+            ui: bar.ui
+            fb: bar.feedback
+            anchors.fill: parent
+            visible: bar.working || (active && !bar.drafted)
+            enabled: false
         }
     }
     NimbusButton {
@@ -140,6 +148,30 @@ Rectangle {
     }
     Rectangle { x: 18; y: 68; width: parent.width - 36; height: 1; color: bar.ui.hairline }
     RowLayout {
+        visible: bar.picking
+        x: 14; y: 76; width: parent.width - 28; spacing: 5
+        enabled: !bar.blocked
+        Repeater {
+            model: bar.matches
+            NimbusButton {
+                required property var modelData
+                ui: bar.ui
+                symbol: modelData.scope === "page" ? "language" : "bolt"
+                fallback: modelData.scope === "page" ? "◍" : "/"
+                text: "/" + modelData.name
+                Layout.maximumWidth: 150
+                hint: modelData.description
+                onClicked: bar.complete(modelData.name)
+            }
+        }
+        Item { Layout.fillWidth: true }
+        Text {
+            text: "Tab to pick"
+            font.family: bar.ui.sans; font.pixelSize: 12; color: bar.ui.dim
+        }
+    }
+    RowLayout {
+        visible: !bar.picking
         x: 14; y: 76; width: parent.width - 28; spacing: 5
         enabled: !bar.blocked
         NimbusButton {
@@ -163,7 +195,25 @@ Rectangle {
             onClicked: bar.openPage(1)
         }
         OfflineBadge { ui: bar.ui; enabled: !bar.working }
-        Item { Layout.fillWidth: true }
+        Item {
+            Layout.fillWidth: true; implicitHeight: 32; clip: true
+            Row {
+                anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                visible: !bar.working && ui.mentionItems.length > 0
+                Repeater {
+                    model: ui.mentionItems.slice(0, 4)
+                    NimbusButton {
+                        required property var modelData
+                        ui: bar.ui
+                        text: modelData.insert.length > 26 ? modelData.insert.slice(0, 24) + "…" : modelData.insert
+                        hint: modelData.label + (modelData.hint ? "  ·  " + modelData.hint : "")
+                        selected: true
+                        accent: bar.ui.violet
+                        onClicked: bar.ui.applyMention(modelData.insert)
+                    }
+                }
+            }
+        }
         NimbusButton {
             ui: bar.ui
             visible: !bar.working
@@ -180,6 +230,16 @@ Rectangle {
             hint: "Token usage today"
             selected: ui.showUsage
             onClicked: ui.showUsage = !ui.showUsage
+        }
+        NimbusButton {
+            objectName: "jobsButton"
+            ui: bar.ui
+            visible: !bar.working
+            symbol: "event_upcoming"; fallback: "◷"
+            text: ui.schedCount > 0 ? String(ui.schedCount) : ""
+            hint: "Scheduled jobs"
+            selected: ui.showJobs
+            onClicked: { ui.showJobs = !ui.showJobs; if (!ui.showJobs) editor.forceActiveFocus() }
         }
         NimbusButton {
             ui: bar.ui

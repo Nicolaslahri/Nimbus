@@ -592,8 +592,11 @@ class OverlayHost(unittest.TestCase):
 class Sources(unittest.TestCase):
     def test_bar_py_copies_the_review_files(self):
         src = (ROOT / "windows" / "bar.py").read_text(encoding="utf-8")
-        self.assertIn('"ReviewPill.qml"', src)
-        self.assertIn('"ReviewBadge.qml"', src)
+        self.assertIn("shared_components()", src)   # every shell/*.qml that does not need Quickshell is copied
+        for name in ("ReviewPill.qml", "ReviewBadge.qml"):
+            f = ROOT / "shell" / name
+            self.assertTrue(f.exists())
+            self.assertNotIn("import Quickshell", f.read_text(encoding="utf-8"))
 
     def test_bar_qml_masks_the_pill_and_the_suggestion(self):
         src = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")

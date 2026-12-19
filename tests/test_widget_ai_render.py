@@ -61,8 +61,10 @@ class Render(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
         cls.dir = tempfile.mkdtemp()
-        for n in ("ResultCard.qml", "WidgetCard.qml", "StickyBoard.qml", "ShotAnnotator.qml", "NimbusButton.qml", "JobCard.qml"):
-            shutil.copy(os.path.join(ROOT, "shell", n), cls.dir)
+        for n in sorted(os.listdir(os.path.join(ROOT, "shell"))):  # ResultCard pulls in many shared cards; copy them all, as the bar does
+            if n != "shell.qml" and n.endswith((".qml", ".js")):
+                shutil.copy(os.path.join(ROOT, "shell", n), cls.dir)
+        shutil.copytree(os.path.join(ROOT, "shell", "arc"), os.path.join(cls.dir, "arc"), ignore=shutil.ignore_patterns("__pycache__"))
         with open(os.path.join(cls.dir, "Host.qml"), "w") as f:
             f.write(HOST)
         cls.messages = []
@@ -151,5 +153,8 @@ class WindowsHost(unittest.TestCase):
         self.assertIn('"WidgetCard.qml"', src)
         self.assertTrue(os.path.exists(os.path.join(ROOT, "shell", "WidgetCard.qml")))
         rc = open(os.path.join(ROOT, "shell", "ResultCard.qml"), encoding="utf-8").read()
+        self.assertIn("def shared_components", src)  # every shell/*.qml that does not import Quickshell is copied
         for name in re.findall(r"\b([A-Z]\w+Card|NimbusButton)\s*\{", rc):
-            self.assertIn(f'"{name}.qml"', src, name)
+            f = os.path.join(ROOT, "shell", f"{name}.qml")
+            self.assertTrue(os.path.exists(f), name)
+            self.assertNotIn("import Quickshell", open(f, encoding="utf-8").read(), name)  # so the Windows bar can load it

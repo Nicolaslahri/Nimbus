@@ -175,7 +175,7 @@ of failing quietly; window commands on Linux need Hyprland.
 | "when is my next meeting" | Next event (`next_event`) |
 | "add dentist to my calendar tomorrow" | New event (`add_event`) |
 | "any new email from Sam" | Mail (`mail`) |
-| "check my inbox" | Mail (`mail`) |
+| "check my email" | Mail (`mail`) |
 | "email Sam about lunch saying see you at one" | New email (`compose`) |
 
 ## Video editing (local FFmpeg)
@@ -252,7 +252,7 @@ of failing quietly; window commands on Linux need Hyprland.
 | "volume up" | `volume` |
 | "set volume to 30" | `volume` |
 | "mute" | `volume` |
-| "open spotify" | `open` |
+| "open spotify" | `quick` |
 | "go to workspace 2" | `workspace` |
 | "google best pizza near me" | `open` |
 | "search youtube for lofi" | `open` |

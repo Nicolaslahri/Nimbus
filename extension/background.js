@@ -1,8 +1,10 @@
 // Nimbus Hands: a local bridge between the Nimbus assistant (ws://127.0.0.1:8777) and the browser.
 // The agent asks for the page's interactive elements and clicks or types into them by number.
 if (typeof importScripts === "function") importScripts("draw_bridge.js");   // drawing v2: stable element ids and live boxes so drawings follow the page
+if (typeof importScripts === "function") importScripts("readers/chess.js");   // nimbusReadChess, injected into the page for the chess goal
 const URL_ = "ws://127.0.0.1:8777/hands";
 let ws = null;
+if (typeof importScripts === "function") importScripts("loops/router.js");   // continuous loops (scroll, skip ads, refresh...): in-page engine + router
 
 function connect() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
@@ -12,6 +14,13 @@ function connect() {
     let req;
     try { req = JSON.parse(m.data); } catch (e) { return; }
     if (req.ping) { ws.send(JSON.stringify({ pong: true })); return; }
+    if (typeof req.op === "string" && req.op.startsWith("loop_")) {   // loops are pinned to their own tab, not "the active tab"
+      let r;
+      try { r = { id: req.id, ok: true, data: await NimbusLoops.handle(req, tell) }; }
+      catch (e) { r = { id: req.id, ok: false, error: String(e && e.message || e) }; }
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(r));
+      return;
+    }
     let reply;
     try { reply = { id: req.id, ok: true, data: await handle(req) }; }
     catch (e) { reply = { id: req.id, ok: false, error: String(e && e.message || e) }; }
@@ -30,6 +39,11 @@ async function report() {
 chrome.windows.onFocusChanged.addListener((id) => { if (id !== chrome.windows.WINDOW_ID_NONE) tell({ focus: true }); });
 chrome.windows.onCreated.addListener(report);
 chrome.windows.onRemoved.addListener(report);
+// A page finished loading in the active tab: tell Nimbus its address and title (loopback only). Nimbus uses it only
+// to offer saved prompts that the user marked `auto: true` for that domain, and only if "prompt_auto" is on.
+chrome.tabs.onUpdated.addListener((id, info, tab) => {
+  if (info.status === "complete" && tab.active && /^https?:/.test(tab.url || "")) tell({ page: { url: tab.url, title: tab.title || "" } });
+});
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 chrome.alarms.create("nimbus-reconnect", { periodInMinutes: 0.5 });
@@ -59,6 +73,16 @@ function waitLoaded(tabId, ms = 8000) {
 async function inPage(tabId, func, args = []) {
   const [r] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
   return r && r.result;
+}
+
+function pageParagraphs() {
+  const root = document.querySelector("article, main, [role=main]") || document.body;
+  const els = [...root.querySelectorAll("h1,h2,h3,p,li,blockquote")].filter(e => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && (e.innerText || "").trim().length > 1;
+  });
+  window.__nimbusParas = els;
+  return { paragraphs: els.map(e => e.innerText.replace(/\s+/g, " ").trim()).slice(0, 400) };
 }
 
 async function handle(req) {
@@ -105,6 +129,19 @@ async function handle(req) {
       const wins = await chrome.windows.getAll({ windowTypes: ["normal"], populate: true });
       return wins.map(w => ({ id: w.id, focused: w.focused, title: ((w.tabs || []).find(t => t.active) || {}).title || "" }));
     }
+    case "text": return await inPage(tab.id, () => ({ title: document.title, url: location.href,
+      selection: String(getSelection() || "").slice(0, 20000), text: (document.body ? document.body.innerText : "").slice(0, 60000) }));
+    case "tabs_all": return await listAllTabs();
+    case "tabs_read": return await readTabs(req.tabs || [], req.max || 6000);
+    case "tabs_close": return await closeTabs(req.tabs || []);
+    case "selection": return { text: String(await inPage(tab.id, () => String(getSelection() || "")).catch(() => "") || "").slice(0, 20000) };
+    case "meta": return { url: tab.url, title: tab.title, ...(await inPage(tab.id, pageMeta, [])) };
+
+    case "page_context": {   // for saved prompts: {url}, {title} and the text selected on the page
+      let selection = "";
+      try { selection = String(await inPage(tab.id, () => String(getSelection() || "").slice(0, 20000)) || ""); } catch (e) {}
+      return { url: tab.url || "", title: tab.title || "", selection };
+    }
     case "back": await chrome.tabs.goBack(tab.id); await waitLoaded(tab.id); return {};
     case "switch_tab": await chrome.tabs.update(req.tab, { active: true }); return {};   // does not raise the window
     case "close_tab": await chrome.tabs.remove(req.tab || tab.id); return {};
@@ -112,6 +149,12 @@ async function handle(req) {
     case "type": { const r = await inPage(tab.id, pageType, [req.n, req.text || "", !!req.enter, req.selector || ""]); if (req.enter) await waitLoaded(tab.id, 5000); return r; }
     case "conversation": return await inPage(tab.id, pageConversation, [req.max || 6000]);
     case "scroll": return await inPage(tab.id, (dy) => { window.scrollBy(0, dy); return { y: window.scrollY }; }, [req.dy || 600]);
+    case "page_paragraphs": return await inPage(tab.id, pageParagraphs, []);   // read-along: the readable blocks, in order
+    case "scroll_paragraph": return await inPage(tab.id, (i) => {
+      const el = (window.__nimbusParas || [])[i];
+      if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+      return { ok: !!el };
+    }, [req.index | 0]);
     case "click_selector": { const r = await inPage(tab.id, pageClickSelector, [req.selector, req.nth || 1]); await waitLoaded(tab.id, 3000); return r; }
     case "media": return await inPage(tab.id, pageMedia, [req.action || "toggle"]);
     case "video": return await inPage(tab.id, pageVideo, [req.action || "", req.value === undefined ? null : req.value]);
@@ -120,7 +163,17 @@ async function handle(req) {
     case "unhighlight": return await inPage(tab.id, pageUnhighlight, []);
     case "probe": return await inPage(tab.id, pageProbe, [req.n || 0, req.selector || ""]);
     case "scroll_capture": return await scrollCapture(tab, req.max_frames || 40);
+    case "url": return { url: tab.url, title: tab.title };
+    case "chess": {   // read the board on the page; view = where the page sits on the screen (daemon turns it into clicks)
+      const raw = await inPage(tab.id, nimbusReadChess, [null, null, req.over || null]);
+      const view = await inPage(tab.id, pageView);
+      return { raw, view, url: tab.url };
+    }
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
+    case "console_errors": {   // the page's recent errors, kept by console_capture.js (only pages opened after the extension loaded)
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: () => (window.__nimbusErrors || []).slice(-12) });
+      return { url: tab.url, errors: (r && r.result) || [] };
+    }
     case "wait_load": await waitLoaded(tab.id, req.ms || 8000); return {};
     case "draw_anchor": case "draw_rects": case "draw_watch": return await handleDrawOp(req, tab.id, inPage);
     default: throw new Error("unknown op " + req.op);
@@ -169,7 +222,42 @@ async function scrollCapture(tab, maxFrames) {
   return { frames, height: truncated ? Math.min(m.h, frames[frames.length - 1].y + m.vh) : m.h, dpr: m.dpr, title: m.title, truncated };
 }
 
+// ---- tabs_ask: several tabs in one request. Every tab is read in the background (never switched to).
+
+async function listAllTabs() {
+  const tabs = await chrome.tabs.query({ windowType: "normal" });
+  const [cur] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return tabs.map(t => ({
+    id: t.id, windowId: t.windowId, title: (t.title || "").slice(0, 120), url: (t.url || "").slice(0, 300),
+    active: !!t.active, highlighted: !!t.highlighted, current: !!cur && t.windowId === cur.windowId,
+    accessed: t.lastAccessed || 0, index: t.index, audible: !!t.audible, pinned: !!t.pinned,
+  }));
+}
+
+async function readTabs(ids, max) {
+  ids = ids.slice(0, 12);
+  return await Promise.all(ids.map(async (id) => {
+    try {
+      const tab = await chrome.tabs.get(id);
+      if (!/^https?:|^file:/.test(tab.url || "")) return { id, title: tab.title || "", url: tab.url || "", error: "this page cannot be read" };
+      const r = await inPage(id, pageExtract, [max]);
+      return { id, title: tab.title || "", url: tab.url || "", ...(r || {}) };
+    } catch (e) { return { id, error: String((e && e.message) || e) }; }
+  }));
+}
+
+async function closeTabs(ids) {
+  ids = ids.filter(n => Number.isInteger(n)).slice(0, 30);
+  await chrome.tabs.remove(ids);
+  return { closed: ids.length };
+}
+
 // ---- functions run inside the page (they must be self-contained)
+
+function pageView() {
+  // top-left of the page area on the screen, in the browser's own pixels (toolbar height = outer minus inner height)
+  return { x: window.screenX + Math.round((outerWidth - innerWidth) / 2), y: window.screenY + (outerHeight - innerHeight) - Math.round((outerWidth - innerWidth) / 2), dpr: window.devicePixelRatio || 1 };
+}
 
 async function pageState(max, since, settle) {   // injected alone into the page: no helpers outside this function
   // A tracker lives in this page (this extension's isolated world) for as long as the document does. It bumps a
@@ -646,4 +734,61 @@ function chatPage(op, site, chat, limit, text) {
     return { sent: true };
   }
   return { chat_list: chatList, chat_read: chatRead, chat_send: chatSend }[op]();
+}
+
+// Readable text plus the structured facts that make tabs comparable (price, rating, JSON-LD). Self-contained.
+function pageExtract(max) {
+  const root = document.querySelector("main, article, [role=main]") || document.body;
+  const clone = root.cloneNode(true);
+  clone.querySelectorAll("script, style, noscript, nav, footer, header, aside, form, svg, iframe, [aria-hidden=true]").forEach(e => e.remove());
+  let text = (clone.innerText || clone.textContent || "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  if (text.length < 400 && root !== document.body) text = (document.body.innerText || "").replace(/\s+/g, " ").trim();
+  const facts = [];
+  for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      const walk = (o) => {
+        if (!o || typeof o !== "object") return;
+        if (Array.isArray(o)) { o.forEach(walk); return; }
+        const t = [].concat(o["@type"] || []).join(",");
+        if (/Product|Offer|Recipe|Hotel|Event|SoftwareApplication|LocalBusiness/.test(t)) {
+          const f = {}; for (const k of ["name", "price", "priceCurrency", "lowPrice", "highPrice", "ratingValue", "reviewCount", "availability", "brand", "datePublished"]) if (o[k] != null && typeof o[k] !== "object") f[k] = o[k];
+          if (o.offers) walk(o.offers); if (o.aggregateRating) walk(o.aggregateRating); if (o.brand && o.brand.name) f.brand = o.brand.name;
+          if (Object.keys(f).length) facts.push(f);
+        }
+        if (o["@graph"]) walk(o["@graph"]);
+      };
+      walk(JSON.parse(s.textContent));
+    } catch (e) {}
+  }
+  const meta = (n) => { const m = document.querySelector(`meta[property="${n}"], meta[name="${n}"], meta[itemprop="${n}"]`); return m ? m.content : ""; };
+  const price = meta("product:price:amount") || meta("og:price:amount") || meta("price");
+  if (price) facts.push({ price, priceCurrency: meta("product:price:currency") || meta("og:price:currency") || "" });
+  return { text: text.slice(0, max), facts: facts.slice(0, 6), description: meta("og:description").slice(0, 300) };
+}
+// Research clipper: the selection plus citation data (Highwire citation_* tags, Dublin Core, JSON-LD, OpenGraph, DOI).
+function pageMeta() {
+  const m = (...names) => { for (const n of names) { const e = document.querySelector(`meta[name="${n}" i],meta[property="${n}" i]`); if (e && e.content) return e.content.trim(); } return ""; };
+  const all = (n) => [...document.querySelectorAll(`meta[name="${n}" i]`)].map(e => e.content.trim()).filter(Boolean);
+  let authors = all("citation_author"); if (!authors.length) authors = all("dc.creator");
+  if (!authors.length && m("author")) authors = [m("author")];
+  let ld = {};
+  for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try { let j = JSON.parse(s.textContent); j = Array.isArray(j) ? j[0] : (j["@graph"] ? j["@graph"][0] : j);
+      if (j && (j.headline || j.name)) { ld = j; break; } } catch (e) {}
+  }
+  if (!authors.length && ld.author) authors = [].concat(ld.author).map(a => typeof a === "string" ? a : a.name).filter(Boolean);
+  const pages = m("citation_firstpage") ? m("citation_firstpage") + (m("citation_lastpage") ? "-" + m("citation_lastpage") : "") : "";
+  const doi = m("citation_doi", "dc.identifier.doi", "prism.doi").replace(/^doi:/i, "");
+  return {
+    selection: String(getSelection() || ""),
+    pdf: document.contentType === "application/pdf",
+    meta: {
+      title: m("citation_title", "dc.title", "og:title") || ld.headline || ld.name || document.title,
+      authors, doi, url: m("citation_abstract_html_url", "og:url") || location.href,
+      date: m("citation_publication_date", "citation_date", "dc.date", "article:published_time") || ld.datePublished || "",
+      site: m("og:site_name") || (ld.publisher && ld.publisher.name) || "",
+      journal: m("citation_journal_title", "prism.publicationName"), volume: m("citation_volume"),
+      issue: m("citation_issue"), pages, pdf: document.contentType === "application/pdf",
+    },
+  };
 }

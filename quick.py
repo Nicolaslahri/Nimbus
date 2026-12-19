@@ -31,17 +31,24 @@ import filecmds
 import hinglish
 import focus as focus_mod
 import homeassistant
+import imageprep
+import inbox
 import integrations
 import mailcal
 import mediactl
 import media_cmd
 import tasks_notes
+import journal
 import memory
 import notes
 import phone
 import stickies
 import reminders
 import screenshots
+import memory_review
+import scamcheck
+
+import schedule_prompts
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -1132,6 +1139,32 @@ def _now_playing() -> dict:
                                  "len": length, "playing": playing, "player": p.split(".")[3]}}
 
 
+_MEDIA_LAST: dict = {}
+
+
+def media_card_changed(card: dict, force: bool = False) -> bool:
+    """Is this media card news? The bar polls the player; a card is sent only when the track or the playing state
+    changed, or the position jumped (a seek, not just time passing). `force` for a button the user just pressed."""
+    now = time.time()
+    last = _MEDIA_LAST.get("card")
+    _MEDIA_LAST["card"] = (dict(card), now)
+    if force or last is None:
+        return True
+    old, then = last
+    if (old.get("title"), old.get("artist"), old.get("player")) != (card.get("title"), card.get("artist"), card.get("player")):
+        return True
+    if bool(old.get("playing")) != bool(card.get("playing")):
+        return True
+    expected = float(old.get("pos") or 0) + ((now - then) if old.get("playing") else 0)
+    return abs(float(card.get("pos") or 0) - expected) > 3.0
+
+
+def emit_media(emit, card: dict, force: bool = False) -> None:
+    card["quiet"] = True
+    if media_card_changed(card, force):
+        emit("card", card)
+
+
 def media_extra(what: str, arg: float = 0) -> str:
     if WIN:
         return _win_media_extra(what, arg)
@@ -1364,6 +1397,10 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
 
     def d(lua):
         sh("hyprctl", "dispatch", lua)
+    if what in ("minimize", "move"):
+        journal.note_window_change("move", address=sel)
+    elif what in ("maximize", "fullscreen"):
+        journal.note_window_change("mode", address=sel)
     if what == "minimize":
         d(f'hl.dsp.window.move({{workspace="special:minimized", follow=false{", " + win if win else ""}}})')
         return "Minimized"
@@ -1387,6 +1424,17 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
     raise ValueError(what)
 
 
+def undo_cmd(scope: str) -> dict:
+    """"Undo that" (the last change) or "undo the last task" (everything the last task changed)."""
+    r = journal.undo_task() if scope == "task" else journal.undo_last()
+    out = {"say": r["say"]}
+    if r.get("ok") or scope == "task":
+        tid = r.get("task") or (journal.find(r.get("id", "")) or {}).get("task")
+        if tid:
+            out["card"] = journal.card(tid, title="Undone" if r.get("ok") else "")
+    return out
+
+
 # ================================================================ the words
 
 ASKS = r"(?:what(?:'s|s| is)|tell me|show me|how(?:'s| is)|check|give me)?\s*(?:the\s+|my\s+)?"
@@ -1403,6 +1451,33 @@ def rule(pattern: str):
 @rule(r"^(.*(?:sticky|stickies|post-?it).*)$")
 def _sticky(m):  # sticky notes: make, add to, tick off, pin, recolour, show (words live in stickies.py)
     return stickies.match(m.group(1))
+
+
+@rule(r"^(?:(?:when|whenever|if|every time|each time|once)\s+.+|(?:list|show|what are)\s+(?:me\s+)?(?:all\s+)?(?:my\s+)?(?:triggers|automations)"
+      r"|what triggers do i have|(?:disable|turn off|pause|enable|turn on|resume)\s+(?:the\s+)?.*(?:trigger|automation).*)$")
+def _trigger_voice(m):  # event triggers: "when I plug in the monitor, move Chrome to it", "list my triggers", "disable ..."
+    import triggers
+    return triggers.voice_rule(m.string)
+
+
+def _inbox_rule(m):
+    """Inbox triage owns its phrases ("next", "archive", "reply: ...") only while a triage walk is running."""
+    return {"do": "inbox", "text": m.group(0)} if inbox.handles(m.group(0)) else None
+
+
+RULES.insert(0, (re.compile(r"^.+$", re.I | re.S), _inbox_rule))  # first, so "next" means the next email, not the next track
+_THING = r"(?:message|email|e-mail|mail|text|sms|call|link|site|website|page|offer|pop-?up|notification|letter|whatsapp|dm|invoice|screen|one|number)"
+_SCAMMY = r"(?:a\s+)?(?:scam|scams|scammy|phishing|fraud|fraudulent|con)"
+_REAL = r"(?:legit|legitimate|real|fake|genuine|safe|suspicious|trustworthy)"
+
+
+@rule(r"^(?:is|does|do|could|can you tell if|check (?:if|whether))\s+(?:this|that|it|the|my)?\s*(?:\w+\s+){0,2}?" + _SCAMMY + r"\b.*$"
+      r"|^(?:is|are)\s+(?:this|that|these|the|my)\s+(?:\w+\s+)?" + _THING + r"\s+(?:a\s+|really\s+)?" + _REAL + r"\b.*$"
+      r"|^(?:scam|phishing)\s*check\b.*$"
+      r"|^check\s+(?:this|that|it|the\s+\w+)\s+(?:for|if|is)\s+.*(?:scam|phishing|fraud|fake|legit).*$"
+      r"|^(?:am i|is someone)\s+(?:being\s+)?(?:scammed|scamming me).*$")
+def _scam(m):
+    return {"do": "scam_check", "source": scamcheck.source_of(m.group(0))}
 
 
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
@@ -1555,6 +1630,12 @@ def _convert2(m):
     return {"do": "convert", "amount": m.group(2) or "1", "a": m.group(3), "b": m.group(1)}
 
 
+@rule(r"(?i)^(?!.*(?:song|music|playlist|video|album)).*(?:colou?r|eye ?dropper|palette|contrast|swatch|\bpick$|#[0-9a-f]{3,6}\b)")
+def _palette(m):
+    import colorpick  # eyedropper, palette and contrast check (numpy + Pillow, loaded only when asked)
+    return colorpick.parse(m.string)
+
+
 @rule(r"^(?:take|grab|capture|make)\s+(?:a\s+)?(?:screen ?shot|screen capture|snapshot)(?:\s+of\s+(?:the\s+|this\s+|an\s+|a\s+)?(window|area|region|part|selection|screen|whole screen))?$"
       r"|^screen ?shot(?:\s+(?:the|this)\s+(window|area|region|screen))?$")
 def _shot(m):
@@ -1643,6 +1724,24 @@ def _audio_mute(m):
 def _mic(m):
     g = next(x for x in m.groups() if x).lower()
     return {"do": "mic", "state": {"mute": "on", "unmute": "off", "off": "on", "on": "off"}[g]}
+
+
+@rule(r"^(?:turn|switch|put|set|start|stop|enable|disable)\s+(on|off)?\s*(?:my\s+|the\s+)?(?:game|gaming)\s+mode\s*(on|off)?$"
+      r"|^(?:game|gaming)\s+mode\s*(on|off)?$|^(?:enter|exit|leave|start|stop|end)\s+(?:game|gaming)\s+mode$")
+def _game_mode(m):
+    t = m.group(0).lower()
+    if re.match(r"(?:exit|leave|end)\s", t):  # the window-close rule would take "exit ..." first
+        return {"do": "profile", "what": "off"}
+    for rx, fn in RULES:  # "gaming mode", "start game mode", "turn off gaming mode" belong to the modes (profiles.py), which also run this
+        if fn.__name__ in ("_profile_set", "_profile_off"):
+            pm = rx.match(re.sub(r"^(?:please\s+)?", "", t))
+            if pm and fn(pm):
+                return None
+    g = next((x for x in m.groups() if x), "").lower()
+    on = {"on": True, "off": False}.get(g)
+    if on is None:
+        on = True if re.match(r"(?:turn|switch|put|set|start|enable|enter)\b", t) else False if re.match(r"(?:stop|disable|exit|leave|end)\b", t) else None
+    return {"do": "game_mode", "on": on}
 
 
 @rule(r"^(?:turn\s+|switch\s+)?(on|off|enable|disable|toggle)\s+(?:do not disturb|dnd|notifications)$"
@@ -1743,6 +1842,85 @@ def _unforget(m):
     return {"do": "unforget"}
 
 
+@rule(r"^(?:show|list|what(?:'s| is)) (?:my |the )?(?:pending|unapproved) (?:memor(?:y|ies)|lessons|facts)\??$|^pending memor(?:y|ies)$")
+def _mem_pending(m):
+    return {"do": "mem_review", "op": "show"}
+
+
+@rule(r"^(?:yes,? )?(approve|reject) (?:the |that |this )?(?:pending )?memory(?: (\d+|all))?$|^(approve|reject) all (?:pending )?memories$")
+def _mem_resolve(m):
+    op, ref = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), "all")
+    return {"do": "mem_review", "op": op.lower(), "ref": ref}
+
+
+@rule(r"^edit (?:the |that |this )?(?:pending )?memory(?: (\d+))? to (.+)$")
+def _mem_edit(m):
+    return {"do": "mem_review", "op": "edit", "ref": m.group(1), "text": m.group(2).strip()}
+
+
+@rule(r"^delete (?:pending )?memory (\d+)$")
+def _mem_delete(m):
+    return {"do": "mem_review", "op": "reject", "ref": m.group(1)}
+
+
+@rule(r"^wipe (?:all )?(?:pending )?memor(?:y|ies)$")
+def _mem_wipe(m):
+    return {"do": "mem_review", "op": "wipe"}
+
+
+@rule(r"^confirm wipe(?: memor(?:y|ies))?$")
+def _mem_wipe_ok(m):
+    return {"do": "mem_review", "op": "wipe_confirm"}
+
+
+@rule(r"^export (?:my )?memor(?:y|ies)$")
+def _mem_export(m):
+    return {"do": "mem_review", "op": "export"}
+
+
+@rule(r"^(?:turn |switch )?(on|off) auto[- ]?approve(?: for)?(?: memory| memories)?$")
+def _mem_auto(m):
+    return {"do": "mem_review", "op": "auto", "on": m.group(1).lower() == "on"}
+
+
+def memory_review_action(a: dict):
+    """Run a memory-review command; returns the usual {"say", "card"} reply."""
+    op, ref = a["op"], a.get("ref")
+    notes = lambda title, items: {"type": "notes", "title": title, "items": items}  # noqa: E731
+    if op == "show":
+        items = memory_review.pending()
+        lines = [f"{n}. {i['text']} ({i['at'][:16]}, task {i.get('task') or '-'})" for n, i in enumerate(items, 1)]
+        return {"say": f"{len(items)} waiting for your approval" if items else "Nothing is waiting for approval",
+                "card": notes("Pending memories", lines[::-1][:8])} if items else "Nothing is waiting for approval"
+    if op == "approve" and ref == "all":
+        saved = memory_review.approve_all()
+        return f"Remembered {len(saved)} thing{'s' if len(saved) != 1 else ''}" if saved else "Nothing is waiting"
+    if op == "reject" and ref == "all":
+        n = 0
+        while memory_review.reject():
+            n += 1
+        return f"Dropped {n}" if n else "Nothing is waiting"
+    if op in ("approve", "edit"):
+        saved = memory_review.approve(ref, a.get("text", ""))
+        return {"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
+                                                           "text": saved}} if saved else "Nothing is waiting"
+    if op == "reject":
+        gone = memory_review.reject(ref)
+        return f"Dropped: {gone}" if gone else "Nothing is waiting"
+    if op == "wipe":
+        n = memory_review.request_wipe()
+        return (f"This deletes {n} pending memories. Say \"confirm wipe\" within a minute" if n else "Nothing is waiting")
+    if op == "wipe_confirm":
+        n = memory_review.confirm_wipe()
+        return "Say \"wipe memories\" first" if n < 0 else f"Wiped {n} pending memories"
+    if op == "export":
+        return f"Saved your memories to {memory_review.export()}"
+    if op == "auto":
+        memory_review.set_auto_approve(a["on"])
+        return "New lessons are remembered without asking" if a["on"] else "New lessons wait for your approval"
+    return "Not sure what to do with memories"
+
+
 @rule(r"^what (?:do you know|have you learned|have you learnt|do you remember) about me\??$|^what have you (?:learned|learnt|remembered)\??$|^(?:show )?(?:your|my) memory$")
 def _memory(m):
     return {"do": "memory"}
@@ -1760,6 +1938,10 @@ DAYWORD = r"(today|tonight|tomorrow|this week|(?:on )?(?:monday|tuesday|wednesda
 @rule(r"^(?:what(?:'s| is)|how(?:'s| is)) (?:on )?my day(?: (?:looking|like|look like))?(?: today)?\??$|^(?:what(?:'s| is) )?(?:my |the )?(?:daily|morning) (?:brief(?:ing)?|summary|rundown)$"
       r"|^(?:brief me|(?:give me |show me )?(?:my )?(?:day(?:'s)? (?:brief|rundown|summary)|daily brief(?:ing)?)|catch me up)$")
 def _brief(m):
+    if m.group(0).lower().startswith("catch me up"):
+        import meeting_capture
+        if meeting_capture.active():
+            return None  # while a meeting records, "catch me up" is the meeting catch-up (meeting_notes)
     return {"do": "brief", "act": "show"}
 
 
@@ -1820,6 +2002,15 @@ def _add_event(m):
     return {"do": "add_event", "title": title.strip(), "day": (day or "").replace("on ", ""), "at": at or ""}
 
 
+@rule(r"^.+$")
+def _meeting_archive(m):
+    import meeting_archive  # answers from the user's own meeting notes; None lets everything else fall through
+    q = meeting_archive.parse_question(m.group(0))
+    if not q or not meeting_archive.has_meetings() and q["kind"] != "brief":
+        return None
+    return {"do": "meeting_brief"} if q["kind"] == "brief" else {"do": "meeting_ask", "q": m.group(0)}
+
+
 @rule(r"^(?:do i have |are there |any )?(?:any )?(?:new |unread )?(?:e-?mails?|mails?|messages in my inbox)(?: from ([a-z0-9 .@'-]+?))?\??$"
       r"|^check (?:my )?(?:e-?mails?|mail|inbox)(?: for (?:mail |emails? )?from ([a-z0-9 .@'-]+))?$"
       r"|^(?:did i get|have i got) (?:any )?(?:new )?(?:e-?mails?|mail)(?: from ([a-z0-9 .@'-]+?))?\??$")
@@ -1851,12 +2042,73 @@ def _cancel_pending(m):
     return {"do": "cancel_pending"}
 
 
+@rule(r"^(?:clean ?up|sweep|declutter|tidy) (?:my )?(?:newsletters?|inbox newsletters?)$"
+      r"|^(?:find|show) (?:me )?(?:newsletters?|mailing lists?)(?: to unsubscribe(?: from)?)?$")
+def _unsub_scan(m):
+    return {"do": "unsub", "step": "scan"}
+
+
+@rule(r"^(?:unsubscribe|unsub)(?: me)?(?: from)? ((?:all|every|everything|top \d+|first \d+|\d+(?:\s*(?:to|-|through)\s*\d+)?)"
+      r"(?:(?:\s*,\s*|\s+and\s+|\s*,?\s*and\s+|\s+)\d+)*)(?: of them)?$")
+def _unsub_pick(m):
+    return {"do": "unsub", "step": "pick", "text": m.group(1)}
+
+
+@rule(r"^(?:yes,? )?confirm (?:the )?unsubscribe$|^(?:yes,? )?go ahead (?:and )?unsubscribe$")
+def _unsub_go(m):
+    return {"do": "unsub", "step": "confirm"}
+
+
+@rule(r"^cancel (?:the )?unsubscribe$|^(?:never ?mind|cancel) (?:the )?newsletter(?: cleanup)?$")
+def _unsub_no(m):
+    return {"do": "unsub", "step": "cancel"}
+
+
+@rule(r"^(?:summari[sz]e|write (?:up )?(?:the )?notes (?:for|of|from)|take notes (?:of|on|for)|give me (?:the )?notes (?:for|of|from))\s+(?:the |my |this )?(?:last |current )?(?:meeting|call)(?: notes)?$"
+      r"|^(?:meeting|call) (?:notes|summary)$|^(?:summari[sz]e|stop) (?:the )?(?:meeting|call) and (?:write|take|make) (?:the )?notes$")
+def _meeting_notes(m):
+    return {"do": "meeting_notes", "what": "notes"}
+
+
+@rule(r"^what did i miss(?: (?:in|over) the (?:last|past) (\d+|a|an|one|five|ten|fifteen|twenty|thirty) (?:min(?:ute)?s?|hours?))?(?: in the (?:meeting|call))?$|^catch me up$")
+def _meeting_missed(m):
+    n = (m.group(1) or "").lower() if m.lastindex else ""
+    words = {"a": 1, "an": 1, "one": 1, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30}
+    mins = int(n) if n.isdigit() else words.get(n, 0)
+    if mins and re.search(r"hour", m.group(0), re.I):
+        mins *= 60
+    return {"do": "meeting_notes", "what": "missed", "minutes": mins or 0}
+
+
+@rule(r"^(?:list|show|what are) (?:my |the )?meeting recipes$|^meeting recipes$")
+def _meeting_recipes(m):
+    return {"do": "meeting_notes", "what": "recipes"}
+
+
+@rule(r"^(?:run|use|apply|do)\s+(?:the\s+)?([\w :-]+?)\s+recipe(?:\s+(?:on|for)\s+(?:the |this |my )?(?:meeting|call))?$")
+def _meeting_recipe(m):
+    return {"do": "meeting_notes", "what": "recipe", "name": m.group(1)}
+
+
+@rule(r"^(?:draft|write) (?:a |the )?follow-?up(?: e-?mail)?(?: for| after| from)? ?(?:the |this |my )?(?:meeting|call)?$")
+def _meeting_draft(m):
+    return {"do": "meeting_notes", "what": "draft"}
+
+
 @rule(r"^(?:e-?mail|write an? e-?mail to|send an? e-?mail to|compose an? e-?mail to|mail)\s+([a-z0-9 .@'-]+?)"
       r"(?:\s+(?:about|regarding|re)\s+(.+?))?(?:\s+(?:saying|that says|and say|telling (?:him|her|them))\s+(.+))?$")
 def _compose(m):
     if not (m.group(2) or m.group(3)):
         return None
     return {"do": "compose", "to": m.group(1).strip(), "subject": (m.group(2) or "").strip(), "body": (m.group(3) or "").strip()}
+
+
+@rule(r"^(?:(?:create|make|generate|raise|new|send)\s+)?(?:a\s+|an\s+)?(?:gst\s+|tax\s+)?invoice\s+.+$")
+def _invoice(m):
+    import invoices
+    req = invoices.parse_request(m.group(0))
+    return {"do": "invoice", "req": req} if req else None
+
 
 @rule(r"^(?:take a note|make a note|add a note|save a note|note to self|note|write down|jot down)\s*(?:that\s+|:\s*)?(.+)$")
 def _note(m):
@@ -1912,6 +2164,26 @@ def _todo_done(m):
 def _notes_dir(m):
     p = (m.group(1) or m.group(2)).strip()
     return {"do": "notes_dir", "path": p} if re.match(r"^[~/.\w\\: -]+$", p) and ("/" in p or "~" in p or "\\" in p) else None
+
+
+@rule(r"^undo(?:\s+(?:that|it|this|the\s+last\s+(?:thing|change|action)))?$|^(?:revert|take back|roll back)\s+(?:that|it)$")
+def _(m):
+    # A bare "undo" is also Ctrl+Z in an app: it is ours only when Nimbus changed something a moment ago, or when
+    # the words are explicit about the last change.
+    explicit = bool(re.search(r"last|revert|take back|roll back", m.group(0), re.I))
+    return {"do": "undo", "scope": "last"} if explicit or journal.has_recent(30) else None
+
+
+@rule(r"^(?:undo|revert|roll back)\s+(?:(?:the|my)\s+)?(?:last|previous)\s+task$|^undo\s+(?:that|the)\s+task$"
+      r"|^undo\s+(?:everything|all of that|all that)(?:\s+you\s+(?:just\s+)?did)?$")
+def _(m):
+    return {"do": "undo", "scope": "task"}
+
+
+@rule(r"^(?:what|show me what)\s+(?:did\s+you|have\s+you|you)\s+(?:just\s+)?(?:change|changed|do|did|done)\??$"
+      r"|^(?:show|open)\s+(?:me\s+)?(?:the\s+|my\s+)?(?:recent\s+changes|change\s+journal|journal|undo\s+list|history of changes)$")
+def _(m):
+    return {"do": "journal"}
 
 
 @rule(r"^(?:what(?:'s| is)\s+(?:in\s+|on\s+)?)?(?:my\s+|the\s+)?clipboard(?:\s+say)?\??$|^what did i (?:just\s+)?copy\??$")
@@ -2200,18 +2472,164 @@ def _widget(m):  # last in line: AI-made desktop widgets ("make me a widget that
     return widget_ai.match(m.group(1))
 
 
+def _sched_match(t: str) -> dict | None:
+    try:
+        import scheduler  # optional: the daemon works without it
+        return scheduler.match(t)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@rule(r"^(?:clip\s+(?:that|it|this)|(?:save|make)\s+(?:that|this|a|the)\s+clip|save\s+clip)(?:\s+(?:please|now))?$")
+def _clip_that(m):
+    return {"do": "clip_that", "what": "save"}
+
+
+@rule(r"^(?:clip|save)\s+(?:the\s+)?last\s+(\d+|a|one|half a)\s*(seconds?|secs?|minutes?|mins?)$")
+def _clip_last(m):
+    n = {"a": 1, "one": 1, "half a": 0.5}.get(m.group(1).lower()) or int(m.group(1))
+    secs = int(n * (60 if m.group(2).lower().startswith("m") else 1))
+    return {"do": "clip_that", "what": "save", "secs": max(5, min(secs, 600))} if secs else None
+
+
+@rule(r"^(?:send|put|import|add)\s+(?:the\s+|my\s+)?(?:last|latest)\s+clip\s+(?:to|into|in)\s+(?:my\s+|the\s+)?premiere(?:\s+pro)?(?:\s+project)?$")
+def _clip_premiere(m):
+    return {"do": "clip_that", "what": "premiere"}
+
+
+@rule(r"^(start|stop)\s+(?:the\s+)?clip(?:ping)?\s+(?:buffer|recorder)$|^turn\s+(on|off)\s+(?:the\s+)?clip(?:ping)?\s+(?:buffer|recorder)$")
+def _clip_buffer(m):
+    return {"do": "clip_that", "what": "start" if (m.group(1) or m.group(2)).lower() in ("start", "on") else "stop"}
+
+
+@rule(r"^mark\s+(?:that|this)(?:\s+(?:as|:)\s*(.+))?$")
+def _clip_mark(m):
+    import meeting_capture
+    if meeting_capture.active():
+        return None  # while a meeting is recording "mark this" drops a meeting bookmark instead
+    return {"do": "clip_that", "what": "marker", "label": (m.group(1) or "Marker").strip()}
+
+
+@rule(r"^(?:start|begin|take|record|capture|start recording)\s+(?:recording\s+)?(?:the\s+|a\s+|my\s+|this\s+|some\s+)?(meeting|lecture|class|standup)(?:\s+(?:notes|audio|recording))?"
+      r"(?:\s+(?:called|named|titled|about|for)\s+(.+))?$")
+def _meeting_start(m):
+    return {"do": "meeting", "what": "start", "kind": m.group(1).lower(), "title": (m.group(2) or "").strip()}
+
+
+@rule(r"^record\s+(?:this\s+|the\s+|my\s+|a\s+)?(?:call|zoom call|video call|meeting call)$")
+def _meeting_call(m):
+    return {"do": "meeting", "what": "start", "kind": "call", "title": ""}
+
+
+@rule(r"^(?:stop|end|finish|finished with|done with)\s+(?:the\s+|this\s+|my\s+)?(?:recording|(?:meeting|lecture|class|standup|call)(?:\s+(?:notes|recording))?)$"
+      r"|^stop recording(?:\s+(?:the\s+|this\s+)?(?:meeting|lecture|class|call))?$")
+def _meeting_stop(m):
+    import meeting_capture
+    return {"do": "meeting", "what": "stop"} if meeting_capture.active() else None
+
+
+@rule(r"^(?:mark (?:this|that|it)|bookmark(?: this| that| it)?|mark the moment|flag (?:this|that))\b(?:\s+moment)?(?:\s*[:,-]\s*|\s+as\s+)?(.*)$")
+def _meeting_mark(m):
+    import meeting_capture  # only while recording: "mark this" means other things otherwise
+    return {"do": "meeting", "what": "mark", "note": m.group(1).strip()} if meeting_capture.active() else None
+
+
+@rule(r"^(?:are you recording|(?:meeting|recording) status|how long (?:have we|have you) been recording)\??$")
+def _meeting_status(m):
+    return {"do": "meeting", "what": "status"}
+
+
+@rule(r"^(?:remind me|ping me|tell me|let me know|nudge me|alert me|snooze|follow[- ]?up|remind me to follow up|chase|nudge|"
+      r"bring|resurface|unsnooze|wake|cancel|stop|forget|drop|remove|what|which|list|show)\b.*$")
+def _followup(m):  # mail follow-ups and snooze; mail_followup decides if the sentence is really one of its own
+    import mail_followup
+    return mail_followup.match(m.group(0))
+# ---- screen timeline (opt-in, local; see timeline.py)
+@rule(r"^(?:turn on|enable|start|switch on)\s+(?:the\s+|my\s+)?(?:screen\s+(?:timeline|history|memory)|timeline)$"
+      r"|^(?:start|begin)\s+(?:remembering|recording|keeping)\s+(?:my\s+|what(?:'s| is) on my\s+)?screen(?:\s+history)?$")
+def _tl_on(m):
+    return {"do": "timeline", "what": "enable"}
+
+
+@rule(r"^(?:turn off|disable|stop|switch off)\s+(?:the\s+|my\s+)?(?:screen\s+(?:timeline|history|memory)|timeline)$"
+      r"|^stop\s+(?:remembering|recording|keeping)\s+(?:my\s+)?screen(?:\s+history)?$")
+def _tl_off(m):
+    return {"do": "timeline", "what": "disable"}
+
+
+@rule(r"^pause\s+(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|history)$|^(?:pause|stop)\s+(?:recording|capturing)\s+(?:my\s+)?screen$")
+def _tl_pause(m):
+    return {"do": "timeline", "what": "pause"}
+
+
+@rule(r"^(?:resume|unpause|continue)\s+(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|history)$")
+def _tl_resume(m):
+    return {"do": "timeline", "what": "resume"}
+
+
+@rule(r"^(?:screen\s+)?timeline\s+status$|^(?:is\s+)?(?:the\s+)?screen timeline\s+(?:on|running)\??$")
+def _tl_status(m):
+    return {"do": "timeline", "what": "status"}
+
+
+@rule(r"^(?:keep|remember)\s+(?:my\s+)?(?:screen\s+)?(?:timeline|history)\s+(?:for\s+)?(\d+)\s+days?$")
+def _tl_retention(m):
+    return {"do": "timeline", "what": "retention", "days": int(m.group(1))}
+
+
+@rule(r"^(?:never|don'?t|do not)\s+(?:capture|record|remember|save)\s+(?:my\s+)?(?:screen\s+)?(?:when\s+)?(?:in\s+)?(.+?)(?:\s+in the (?:screen )?timeline)?$")
+def _tl_exclude(m):
+    name = m.group(1).strip()
+    return {"do": "timeline", "what": "exclude", "name": name} if len(name.split()) <= 3 else None
+
+
+@rule(r"^(?:delete|clear|purge|erase|wipe|forget)\s+(?:all\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|screen history)$")
+def _tl_purge(m):
+    return {"do": "timeline", "what": "purge"}
+
+
+@rule(r"^(?:search|look through|look in|check|find\s+\w+\s+in)\s+(?:the\s+|my\s+)?(?:screen\s+)?timeline(?:\s+for)?\s*(.*)$"
+      r"|^(?:what was (?:that|the)|what did i see|where was (?:that|the))\s+(.+?\b(?:saw|seen|looking at|read|reading|had open|opened|on (?:my )?screen)\b.*)$"
+      r"|^(?:find|show me|get me)\s+(?:that|the|a)\s+(.+?\b(?:i|we)\s+(?:saw|was (?:looking at|reading)|read|had open|opened)\b.*)$"
+      r"|^what was i (?:looking at|doing|reading)\s*(.*)$")
+def _tl_search(m):
+    q = next((x for x in m.groups() if x is not None), "")
+    return {"do": "timeline", "what": "search", "query": q}
+
+
 def match(text: str) -> tuple[str, dict] | None:
     if not isinstance(text, hinglish.Translated):
         text = hinglish.normalize(text) or text
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!?").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    sched = _sched_match(t)  # jobs: "in an hour ...", "every weekday ...", "cancel the 9 am one", "list my jobs"
+    if sched:
+        return LABELS["schedule"], sched
+    try:  # your own sentences first, then the built-in rules, then quicklinks (sentences.py; a broken file never blocks)
+        import sentences
+        hit = sentences.match(t)
+        if hit:
+            return hit
+    except Exception:  # noqa: BLE001
+        sentences = None
+    ip = imageprep.parse(t)
+    if ip:
+        return "Image", ip
+    sp = schedule_prompts.match(t)  # "every weekday at 9am check my inbox", "list my schedules"
+    if sp:
+        return sp
     dev = devtools.match(t)  # GitHub, terminal, editor and Docker phrases come before the general rules
     if dev:
         return dev
     mm = media_cmd.match(t)  # queue, like, mood playlists, YouTube Music, Jellyfin/Plex (media_cmd.py)
     if mm:
         return mm
+    if re.search(r"follow[- ]?up|repl|snooze|answer|respond|hear back", t, re.I):
+        import mail_followup  # "remind me if he doesn't reply in 3 days" is a mail follow-up, not a timed reminder
+        fu = mail_followup.match(t)
+        if fu:
+            return "Mail follow-up", fu
     rc = reminders.parse_command(t)  # reminders, alarms, snooze: repeating, app-triggered, "tomorrow", day names
     if rc:
         return LABELS.get(rc["do"], rc["do"]), rc
@@ -2236,26 +2654,42 @@ def match(text: str) -> tuple[str, dict] | None:
             args = fn(m)
             if args:
                 return LABELS.get(args["do"], args["do"]), args
-    return None
+    # Trailing rule modules run after every rule above, in order; a module that fails to load is skipped.
+    for modname, label_fn in (("obs", None), ("orders", "Orders")):
+        try:
+            mod = __import__(modname)
+            args = mod.match(t)
+        except Exception:  # noqa: BLE001
+            continue
+        if args:
+            return (mod.LABELS[args["do"]] if label_fn is None else label_fn), args
+    try:
+        return sentences.match_links(t) if sentences else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
-LABELS = {"rem_add": "Reminder", "rem_snooze": "Snooze", "rem_list": "Reminders", "rem_cancel": "Cancel reminder",
+LABELS = {"schedule": "Scheduling", "schedule_prompt": "Schedule", "rem_add": "Reminder", "rem_snooze": "Snooze", "rem_list": "Reminders", "rem_cancel": "Cancel reminder",
           "say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
           "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "audio_list": "Audio devices",
           "audio_app": "Audio output", "audio_vol": "Volume", "audio_mute": "Volume", "mic": "Microphone", "dnd": "Do not disturb",
-          "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
+          "night": "Night light", "game_mode": "Game mode", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
           "read_notes": "Notes", "todo_add": "Todo", "todo_list": "Todos", "todo_done": "Todo done",
           "note_search": "Search notes", "notes_dir": "Notes folder", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
-          "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory",
+          "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory", "mem_review": "Memory review",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "brief": "Daily brief", "focus": "Focus", "pc": "PC check", **clipboard_hist.LABELS,
           "shot_share": "Sharing screenshot", "shot_annotate": "Annotate screenshot", "shot_copy": "Copy screenshot",
           "scroll_shot": "Page screenshot", "media_svc": "Media", "cloud_find": "Cloud files", "send_phone": "Send to phone",
           "mail_reply": "Drafting reply", "confirm_pending": "Confirming", "cancel_pending": "Cancelling", "ha": "Home",
           "msg_send": "Message", "msg_read": "Reading chat", "msg_unread": "Unread messages", **devtools.LABELS,
+          "unsub": "Newsletters", "undo": "Undo", "journal": "Changes", "clip_that": "Clip that", "trigger": "Trigger",
+          "followup": "Mail follow-up", "invoice": "Invoice", "inbox": "Inbox",
+          "meeting_ask": "Meetings", "meeting_brief": "Briefing", "meeting": "Meeting notes", "meeting_notes": "Meeting notes",
+          "orders": "Orders", "palette": "Colour", "scam_check": "Checking for a scam", "timeline": "Screen timeline",
           **tasks_notes.LABELS, **phone.LABELS, "sticky": "Sticky note", "widget": "Widget", "profile": "Mode", "translate": "Translating"}
 
 
@@ -2267,7 +2701,15 @@ notifications.install(sys.modules[__name__])  # "what did I miss", quiet hours .
 # ================================================================ doing it
 
 def run(a: dict, emit, confirm=None) -> str:
+    with journal.task(LABELS.get(a.get("do"), str(a.get("do", "")))):  # changes made by this command are one journal task
+        return _run(a, emit, confirm)
+
+
+def _run(a: dict, emit, confirm=None) -> str:
     do = a["do"]
+    if do == "schedule":  # the scheduler speaks and shows its own cards through emit
+        import scheduler
+        return scheduler.run_action(a, emit) or "ok"
     r: dict | str
     if GATE and do != "profile":
         GATE("quick:" + do)  # the current profile may forbid it (raises PermissionError)
@@ -2275,11 +2717,28 @@ def run(a: dict, emit, confirm=None) -> str:
         if not PROFILE_HOOK:
             raise ValueError("modes are not running")
         r = PROFILE_HOOK(a)
+        try:  # the Gaming mode and the game-mode system tweaks (quiet notifications, background apps) are one switch
+            import gamemode
+            if a.get("what") == "set" and a.get("name") == "gaming":
+                gamemode.command(True)
+            elif a.get("what") == "off" and gamemode.get().on:
+                gamemode.command(False)
+        except Exception as e:  # noqa: BLE001
+            sys.stderr.write(f"game mode: {e}\n")
+    elif do == "clip_that":
+        import clipthat
+        r = clipthat.run(a, emit)
     elif do == "say_time":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
                                                             "title": now.strftime(tf("%-I:%M %p")),
                                                             "text": now.strftime(tf("%A, %-d %B"))}}
+    elif do == "trigger":
+        import triggers
+        r = triggers.voice_run(a)
+    elif do.startswith("obs_"):
+        import obs
+        r = obs.run(a, emit)
     elif do == "say_date":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("%A, %-d %B %Y")), "card": {"type": "info", "icon": "calendar_today",
@@ -2385,7 +2844,11 @@ def run(a: dict, emit, confirm=None) -> str:
         r = shot_extras(a, confirm)
     elif do == "scroll_shot":  # reaches here only when nimbusd had no browser connection to hand it to
         r = "Full-page capture needs the Nimbus browser extension; load it in Chrome first"
+    elif do == "palette":
+        import colorpick
+        r = colorpick.run(a, emit)
     elif do == "brightness":
+        journal.note_brightness_change("Changed the brightness")
         r = set_brightness(a["arg"])
     elif do == "radio":
         r = radio(a["what"], a["on"])
@@ -2409,6 +2872,9 @@ def run(a: dict, emit, confirm=None) -> str:
         r = mic_mute(a["state"])
     elif do == "dnd":
         r = dnd(a["on"])
+    elif do == "game_mode":
+        import gamemode
+        r = gamemode.command(a["on"])
     elif do == "night":
         r = night_light(a["on"])
     elif do == "lock":
@@ -2458,6 +2924,8 @@ def run(a: dict, emit, confirm=None) -> str:
         gone = memory.forget(a["text"])
         r = {"say": f"Forgot {len(gone)} thing{'s' if len(gone) != 1 else ''}" if gone else "I didn't know that anyway",
              "card": {"type": "notes", "title": "Forgotten", "items": gone}} if gone else "I didn't know that anyway"
+    elif do == "mem_review":
+        r = memory_review_action(a)
     elif do == "memory":
         items = memory.summary()
         r = {"say": f"I know {len(items)} things about you" if items else "Nothing yet. Say \"remember that ...\"",
@@ -2477,10 +2945,15 @@ def run(a: dict, emit, confirm=None) -> str:
             r = brief.build()
         else:
             r = brief.configure("set_time" if act == "set_time" else act, a.get("at", ""))
-    elif do in ("agenda", "next_event", "mail"):
+    elif do == "meeting_ask":
+        import meeting_archive
+        r = meeting_archive.ask(a["q"])
+    elif do in ("agenda", "next_event", "mail", "meeting_brief"):
         try:
+            if do == "meeting_brief":
+                import meeting_archive
             r = (integrations.agenda(a["day"]) if do == "agenda" else integrations.next_event() if do == "next_event"
-                 else mailcal.mail_from(a.get("from", "")) if mailcal.connected() else integrations.unread(a.get("from", "")))
+                 else meeting_archive.brief_next() if do == "meeting_brief" else mailcal.mail_from(a.get("from", "")) if mailcal.connected() else integrations.unread(a.get("from", "")))
         except mailcal.NotConnected as e:
             r = {"say": str(e), "card": {"type": "info", "icon": "settings", "title": "Account needs setup", "text": str(e)}}
         except integrations.NotSetUp as e:
@@ -2509,6 +2982,15 @@ def run(a: dict, emit, confirm=None) -> str:
             raise NeedInfo("Which project folder? Say its name or its path.", "dev_project", a)
         except integrations.NotSetUp:
             title, text = devtools.SETUP["github"]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "unsub":
+        import unsub
+        try:
+            step = a["step"]
+            r = (unsub.scan() if step == "scan" else unsub.dry_run(a["text"]) if step == "pick"
+                 else unsub.confirm(open_path) if step == "confirm" else unsub.cancel())
+        except integrations.NotSetUp as e:
+            title, text = integrations.SETUP[e.args[0]]
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
     elif do == "add_event":
         start = None
@@ -2550,6 +3032,34 @@ def run(a: dict, emit, confirm=None) -> str:
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
         except tasks_notes.TaskError as e:
             r = {"say": str(e), "card": {"type": "info", "icon": "error", "title": "Tasks", "text": str(e)}}
+    elif do == "followup":
+        import mail_followup
+        try:
+            r = mail_followup.run_command(a)
+        except (mail_followup.NotSetUp, integrations.NotSetUp):
+            title, text = integrations.SETUP["mail"]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "invoice":
+        import invoices
+        res = invoices.create_invoice(a["req"])
+        copy_text(res["path"])
+        r = {"say": f"Invoice {res['number']} for rupees {invoices.inr(res['total_paise'])} saved, path copied",
+             "card": {"type": "info", "icon": "receipt_long", "title": f"{res['number']} · Rs. {invoices.inr(res['total_paise'])}",
+                      "text": f"{res['customer']} · PDF with UPI QR saved: {res['path']}"}}
+        open_path(res["path"])
+    elif do == "image_prep":
+        r = imageprep.run(a, emit)
+    elif do == "inbox":
+        try:
+            r = inbox.handle(a["text"], {"add_note": add_note, "open_url": open_path})
+        except integrations.NotSetUp as e:
+            title, text = integrations.SETUP[e.args[0]]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+        except Exception as e:  # noqa: BLE001 - network or server trouble must not break the bar
+            r = {"say": f"Mail trouble: {e}"[:160], "card": {"type": "info", "icon": "mail", "title": "Mail trouble", "text": str(e)[:200]}}
+    elif do == "meeting_notes":
+        import meeting_notes
+        r = meeting_notes.run_action(a, emit)
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     elif do.startswith("clip_"):
@@ -2570,6 +3080,32 @@ def run(a: dict, emit, confirm=None) -> str:
     elif do == "translate":
         import translate
         return translate.run(a, emit)  # emits its own card and answer
+    elif do == "undo":
+        r = undo_cmd(a.get("scope", "last"))
+    elif do == "journal":
+        c = journal.card()
+        r = {"say": "Nothing changed lately" if not c["items"] else "Here's what I changed", "card": c}
+    elif do == "custom":  # your sentences and quicklinks (sentences.py)
+        import sentences
+        r = sentences.perform(a, emit)
+    elif do == "meeting":
+        import meeting_capture
+        r = meeting_capture.run(a, emit)
+    elif do == "orders":
+        import orders
+        try:
+            r = orders.run(a, emit)
+        except integrations.NotSetUp:
+            title, text = integrations.SETUP["mail"]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "scam_check":
+        r = scamcheck.run_check(a.get("source", "auto"))
+
+    elif do == "schedule_prompt":
+        r = schedule_prompts.run(a, emit)
+    elif do == "timeline":
+        import timeline
+        r = timeline.command(a["what"], a)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -2641,13 +3177,31 @@ def ha_run(a: dict) -> dict | str:
         raise ValueError(ha.redact(str(e))) from None
 
 
+def copy_text(text: str) -> None:
+    """Put text on the clipboard (Windows, Wayland or X11); silently does nothing when no tool exists."""
+    if WIN:
+        import winsys
+        winsys.clipboard_set(text)
+    elif have("wl-copy"):
+        subprocess.run(["wl-copy", text], timeout=3)
+    elif have("xclip"):
+        subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+
+
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
     if what.startswith("audio_"):
         import audio_devices
         audio_devices.card_action(what, arg, emit)
         return
-    if what == "cancel_timer" and FOCUS.s and FOCUS.s["id"] == arg:
+    if what.startswith("meeting_"):
+        import meeting_capture
+        meeting_capture.card_action(what, arg, emit)
+    elif what.startswith("scam_"):  # the remote-access warning: End session / Not now / Tell my contact (draft only)
+        scamcheck.card_action(what, arg, emit,
+                              copy=lambda t: card_action("copy", t, lambda *_a: None),
+                              compose=lambda to, su, body: open_path(integrations.compose_url(to, su, body)))
+    elif what == "cancel_timer" and FOCUS.s and FOCUS.s["id"] == arg:
         FOCUS.stop()
         emit("say", "Focus ended")
     elif what.startswith("pc_"):
@@ -2681,15 +3235,11 @@ def card_action(what: str, arg, emit) -> None:
         if cancel_power():
             emit("card", {"type": "cancelled", "id": ""})
             emit("say", "Cancelled")
+    elif journal.card_action(what, arg, emit):
+        pass
     elif what == "copy":
-        text = str(arg)
-        if WIN:
-            import winsys
-            winsys.clipboard_set(text)
-        elif have("wl-copy"):
-            subprocess.run(["wl-copy", text], timeout=3)
-        elif have("xclip"):
-            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+        journal.note_clipboard_change(desc="Copied a note to the clipboard")
+        copy_text(str(arg))
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
@@ -2704,13 +3254,18 @@ def card_action(what: str, arg, emit) -> None:
             emit("say", "Saved and copied")
         except (screenshots.ShotError, ValueError, KeyError, TypeError, OSError, ImportError) as e:
             emit("say", f"Couldn't annotate: {e}")
+    elif what in ("clip_delete", "clip_premiere"):
+        import clipthat
+        clipthat.card_action(what, arg, emit)
+    elif what.startswith("timeline_"):
+        import timeline
+        timeline.card_action(what, arg, emit)
     elif what == "media_poll":
         try:
-            c = now_playing()["card"]
-            c["quiet"] = True
-            emit("card", c)
+            emit_media(emit, now_playing()["card"])
         except RuntimeError:
-            emit("card", {"type": "cancelled", "id": "media"})
+            if _MEDIA_LAST.pop("card", None) is not None:  # said once, not on every poll
+                emit("card", {"type": "cancelled", "id": "media"})
     elif what == "media" and arg == "like":  # the heart on the now-playing card
         try:
             emit("say", media_cmd.run({"op": "like"})["say"])
@@ -2732,9 +3287,7 @@ def card_action(what: str, arg, emit) -> None:
             winsys.media_command(p["sid"], {"previous": "previous", "next": "next", "toggle": "toggle"}[arg])
             time.sleep(0.6)
             try:
-                c = now_playing()["card"]
-                c["quiet"] = True
-                emit("card", c)
+                emit_media(emit, now_playing()["card"], force=True)
             except RuntimeError:
                 pass
     elif what == "media":
@@ -2745,8 +3298,6 @@ def card_action(what: str, arg, emit) -> None:
                f"org.mpris.MediaPlayer2.Player.{method}")
             time.sleep(0.6)
             try:
-                c = now_playing()["card"]
-                c["quiet"] = True
-                emit("card", c)
+                emit_media(emit, now_playing()["card"], force=True)
             except RuntimeError:
                 pass

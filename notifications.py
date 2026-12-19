@@ -572,6 +572,15 @@ def _hhmm(text: str) -> str | None:
     return f"{h:02d}:{mi:02d}"
 
 
+def _meeting_live() -> bool:
+    """While a meeting is being recorded "what did I miss" means the meeting (meeting_notes), not the notification log."""
+    try:
+        import meeting_capture
+        return bool(meeting_capture.active())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def install(quick_module) -> None:
     """Add the notification phrases to quick's rule list (ahead of the generic do-not-disturb rule)."""
     import re as _re
@@ -582,7 +591,7 @@ def install(quick_module) -> None:
          r"|^what happened while i was (?:away|out|gone|busy)$"
          r"|^(?:any|show|read|check|list)(?: me)?(?: my| the)?(?: new| unread| missed)?\s*notifications?(?:\s+(?:from|in)\s+the\s+(?:last|past)\s+(.+?))?$"
          r"|^(?:do i have|have i got)\s+(?:any\s+)?(?:new\s+)?notifications?$",
-         lambda m: {"do": "notif_missed", "window": next((x for x in m.groups() if x), "")}),
+         lambda m: None if _meeting_live() else {"do": "notif_missed", "window": next((x for x in m.groups() if x), "")}),
         (r"^(?:do not disturb|dnd|silence (?:my )?notifications|quiet mode)\s+for\s+(.+)$",
          lambda m: {"do": "notif_dnd", "secs": _dur(m.group(1))} if _dur(m.group(1)) else None),
         (r"^(?:quiet hours|do not disturb|dnd)\s+(?:from\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:to|until|till|-)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)$",

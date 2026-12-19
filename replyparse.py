@@ -17,6 +17,7 @@ close_window workspace quiet volume media spotify quick remember note debug_repo
 edit_video premiere premiere_find premiere_cmd premiere_skill premiere_quick
 web_go web_click web_click_selector web_type web_scroll web_back web_tab web_media video
 files layout routine screen_text confirm_step ui_click ui_type mcp mcp_find messages scroll_shot widget
+clipper devops errhelp flashcards grants learn loop receivables run_code schedule
 """.split())
 _NEEDS_XY = {"click", "double_click", "right_click", "move", "hover", "scroll", "drag"}
 

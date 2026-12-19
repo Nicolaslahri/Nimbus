@@ -15,6 +15,7 @@ def make_task(text="", url="https://www.youtube.com/"):
     d.bridge.call.side_effect = lambda op, **kw: {"url": url} if op == "state" else {}
     d.pending = None
     d.overlay_until = 0
+    d.region_engine.return_value.handle_text.return_value = False  # circle-ask: not a region request
     t = nimbusd.Task(d, text, False)
     return t, d
 

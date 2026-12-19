@@ -54,6 +54,9 @@ class ProviderForm(unittest.TestCase):
             for f in (ROOT / "shell").glob("*.qml"):  # every shared control, as windows/bar.py build_qml copies them
                 if f.name != "shell.qml":
                     (d / f.name).write_bytes(f.read_bytes())
+            for f in (ROOT / "shell").glob("*.js"):  # the helpers the shared files import (BgFormat.js ...)
+                (d / f.name).write_bytes(f.read_bytes())
+            (d / "LiveStrip.qml").write_bytes((ROOT / "windows" / "LiveStrip.qml").read_bytes())  # the island's pills, a Windows-side file
             view = QQuickView()
             bridge = Bridge()
             view.rootContext().setContextProperty("bridge", bridge)

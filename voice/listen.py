@@ -2,9 +2,14 @@
 # stdin commands, one per line: start | stop | cancel | auto on | auto off | ptt down | ptt up | mic <...> (setup card, see below) | quit
 #   (ptt down/up: the push-to-talk hotkey is held; the wake-word listener ignores the mic until a moment after up)
 # stdout JSON lines: {"ready":true} {"level":0..1} {"partial":"..."} {"final":"..."} {"error":"..."}
+#   feedback lines (the bar shows what the listener is doing): {"ev":"status","kind":"model_download|mic|ready","text":..}
+#   {"ev":"transcribing"} when speech ended and the words are being worked out, and
+#   {"ev":"ignored","reason":"too_short|noise","text":..,"reason_text":..} when an utterance was thrown away.
 #   always-on mode ("auto on"): the mic stays open, speech is cut into utterances by loudness, and each one is
 #   transcribed and sent as {"heard":"...","secs":1.8}; {"speaking":true|false} marks an utterance in progress.
 #   Push-to-talk still works and pauses always-on while it runs.
+#   stdin "tts on" / "tts off": Nimbus is speaking aloud. While on, the mic only watches for the user talking over it
+#   (barge-in, see converse.BargeInDetector, echo-aware) and says {"bargein":true}; the words then go on as usual.
 # Audio: parec from the default PipeWire source on Linux, the sounddevice package on Windows; 16 kHz mono s16le.
 import ctypes, glob, json, os, queue, subprocess, sys, threading, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get slower when BLAS spreads over all cores
@@ -44,6 +49,12 @@ else:
                 ctypes.CDLL(f, mode=ctypes.RTLD_GLOBAL)
             except OSError:
                 pass
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+try:
+    from converse import BargeInDetector
+except ImportError:  # an old install without converse.py: no barge-in, everything else works
+    BargeInDetector = None
 
 out_lock = threading.Lock()
 VLOG = os.path.join(os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "nimbus") if WIN
@@ -92,7 +103,8 @@ def _load(name: str, device: str, compute: str):
     if not use:
         raise RuntimeError(note)
     if note == "download":  # the first start downloads it: say so, instead of looking deaf for minutes
-        say(status=f"Downloading the speech model ({use}, once)…")
+        msg = f"Downloading the speech model ({use}, once)…"
+        say(status=msg, ev="status", kind="model_download", text=msg)
     elif note:
         say(status=note)
     cached = use in offline.cached_whisper_models(hub)
@@ -121,7 +133,8 @@ try:
     else:
         model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", "float16")
 except Exception as e:  # noqa: BLE001
-    say(error=f"speech model failed to load: {e}")
+    say(error=f"speech model failed to load: {e}", ev="status", kind="model_download",
+        text="The speech model could not start.")
     sys.exit(1)
 
 RATE = 16000
@@ -329,7 +342,7 @@ def start():
     try:
         proc = open_mic(50)
     except Exception as e:  # noqa: BLE001
-        say(error=f"microphone failed: {e}")
+        say(error=f"microphone failed: {e}", ev="status", kind="mic", text="Nimbus can't reach the microphone.")
         return
     state["rec"] = proc
     threading.Thread(target=reader, args=(proc, gen), daemon=True).start()
@@ -357,8 +370,10 @@ def stop(final=True):
         return
     a = samples()
     if a.size < RATE * 0.3:
+        say(ev="ignored", reason="too_short", reason_text="Too short", text="")
         say(final="")
         return
+    say(ev="transcribing")
     with model_lock:
         known = state["lang"]
         t, _ = transcribe(a, final=True, lang=known[0] if known and known[1] >= a.size * 0.7 and a.size <= RATE * 25 else None)
@@ -368,6 +383,7 @@ def stop(final=True):
 # ---------------------------------------------------------------- always-on
 auto = {"on": False, "proc": None, "gen": 0}
 wiz = {"on": False, "gen": 0}  # the microphone setup card is measuring: always-on must not hear it as commands
+tts = {"on": False, "resume": 0.0, "det": BargeInDetector() if BargeInDetector else None}  # Nimbus is speaking aloud
 JUNK = {"", "you", "thank you.", "thanks for watching!", "thank you for watching.", "bye.", ".", "uh", "um", "hmm"}
 
 
@@ -405,7 +421,7 @@ def auto_loop(gen):
     try:
         proc = open_mic(40)
     except Exception as e:  # noqa: BLE001
-        say(error=f"microphone failed: {e}")
+        say(error=f"microphone failed: {e}", ev="status", kind="mic", text="Nimbus can't reach the microphone.")
         return
     auto["proc"] = proc
     ep = endpoint.Endpointer()
@@ -415,6 +431,17 @@ def auto_loop(gen):
         if not data:
             break
         if state["rec"] is not None or wiz["on"] or gate.blocked():  # push-to-talk (hotkey or setup card) owns the mic for now
+            ep.reset()
+            continue
+        if tts["on"] and tts["det"] and not ep.talking:
+            # Nimbus's own voice reaches the mic: not speech to transcribe. Only a clear voice over it counts.
+            a = np.frombuffer(data, np.int16).astype(np.float32) / 32768
+            if not tts["det"].feed(float(np.sqrt(np.mean(a * a))) if a.size else 0.0):
+                continue
+            tts["on"] = False
+            say(bargein=True)
+            vlog("barge-in")
+        if time.time() < tts["resume"]:  # the tail of Nimbus's speech is still in the room
             ep.reset()
             continue
         for kind, val in ep.feed(data):
@@ -429,6 +456,7 @@ def auto_loop(gen):
                 secs = val["secs"]
                 if secs < 0.5:
                     vlog(f"dropped: too short ({secs:.2f} s)")
+                    say(ev="ignored", reason="too_short", reason_text="Too short", text="")
                     continue
                 threading.Thread(target=hear, args=(val,), daemon=True).start()
     proc.terminate()
@@ -440,6 +468,7 @@ def hear(info):
     if gate.blocked():  # the hotkey went down while this was queued: it belongs to push-to-talk
         vlog("dropped: push-to-talk held")
         return
+    say(ev="transcribing")
     t0 = time.time()
     secs, audio = info["secs"], info["audio"]
     t, via = None, "decode"
@@ -451,6 +480,7 @@ def hear(info):
             t = transcribe(audio, final=True)[0]
     if t.strip().lower() in JUNK:
         vlog(f"dropped: {t!r} ({secs:.1f} s) looks like noise")
+        say(ev="ignored", reason="noise", reason_text="Background noise", text=t.strip())
         return
     vlog(f"heard {secs:.1f} s ({info['reason']}, {via}, {(time.time() - t0) * 1000:.0f} ms after the end): {t!r}")
     say(heard=t, secs=round(secs, 1), early=info["reason"] == "early")
@@ -668,7 +698,7 @@ def mic_command(arg):
 
 mic_tick()  # the first look: sets mic_mon.target before any stream opens
 threading.Thread(target=mic_watch, daemon=True).start()
-say(ready=True)
+say(ready=True, ev="status", kind="ready", text="Listening is ready")
 for line in sys.stdin:
     cmd = line.strip()
     if cmd == "auto on":
@@ -679,6 +709,14 @@ for line in sys.stdin:
         gate.press()
     elif cmd == "ptt up":
         gate.release()
+    elif cmd in ("tts on", "tts off"):
+        if cmd == "tts on" and tts["det"]:
+            tts["det"].reset()
+            tts["on"] = True
+        else:
+            if tts["on"]:
+                tts["resume"] = time.time() + 0.3
+            tts["on"] = False
     elif cmd == "start":
         start()
     elif cmd == "stop":

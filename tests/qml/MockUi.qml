@@ -63,6 +63,11 @@ QtObject {
     property int page: 0
     property bool voiceReady: true
     property var log: []
+    property var mentionItems: []        // @-mentions the command bar offers
+    property string mentionQuery: ""
+    property int schedCount: 0           // scheduled jobs
+    property bool showJobs: false
+    function applyMention(m) { log.push("mention:" + m) }
     function modelLabel() { return "Sonnet 5.5" }
     function send(t) { log.push("send:" + t) }
     function stop() { log.push("stop") }

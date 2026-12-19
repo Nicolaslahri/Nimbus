@@ -212,6 +212,7 @@ class Hooks(unittest.TestCase):
         self.d.cfg = {"max_turns": 30, "fast_model": "small"}
         self.d.overlay_until, self.d.last_app, self.d.last_task_end, self.d.pending = 0.0, "", 0.0, None
         self.d.offline_gate = mock.Mock(return_value=False)  # online: the offline gate lets the request through
+        self.d.region_engine.return_value.handle_text.return_value = False  # no circle-and-ask selection is waiting
         self.d.screen = mock.Mock()
         self.d.screen.shot_ex = mock.Mock(return_value=("IMG", {}))
 
@@ -311,7 +312,8 @@ class Escalation(unittest.TestCase):
         d.take_brain.assert_called_once_with("big")
         sent = d.take_brain.return_value.ask.call_args[0][0][1]["text"]
         self.assertIn("A faster model already tried", sent)
-        self.assertEqual(ev[-1], ("exit", {"ok": True, "ms": mock.ANY}))
+        self.assertEqual(ev[-1][0], "exit")
+        self.assertTrue(ev[-1][1]["ok"])  # the one exit now carries the outcome too
 
     def test_fast_model_that_finishes_never_wakes_the_full_one(self):
         nimbusd, d, task = self.make()

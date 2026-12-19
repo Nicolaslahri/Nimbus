@@ -115,7 +115,7 @@ def _score(f: dict, want: set[str] | None = None) -> float:
 def _prune(d: dict) -> bool:
     """Drop expired facts and keep at most MAX_FACTS (lowest score goes first). True when something changed."""
     before = len(d["facts"])
-    d["facts"] = [f for f in d["facts"] if not _expired(f)]
+    d["facts"] = [f for f in d["facts"] if not _expired(f) and _ok(f)]
     if len(d["facts"]) > MAX_FACTS:
         keep = sorted(d["facts"], key=_score, reverse=True)[:MAX_FACTS]
         d["facts"] = [f for f in d["facts"] if any(f is k for k in keep)]
@@ -127,14 +127,26 @@ def _same(a: set[str], b: set[str]) -> bool:
     return bool(a and b) and len(a & b) / min(len(a), len(b)) >= 0.7
 
 
+REVIEW_LEARNED = True  # facts the model learned wait for the user's yes (memory_review); tests of the store itself turn this off
+
+
+def _ok(f: dict) -> bool:
+    return f.get("approved") is not False  # older facts have no flag and count as approved
+
+
 def facts() -> list[str]:
-    return [f["text"] for f in _load()["facts"] if not _expired(f)]
+    return [f["text"] for f in _load()["facts"] if not _expired(f) and _ok(f)]
 
 
-def remember(text: str, source: str = "user", importance: int = 0, days: int = 0) -> str:
+def remember(text: str, source: str = "user", importance: int = 0, days: int = 0, task_id: str = "") -> str:
     """Save a fact; a fact that mostly repeats an old one replaces it (newer wins, but it keeps the old importance).
-    Returns the saved text, or "" when it was empty or looked like a secret (those are never stored)."""
+    Returns the saved text, or "" when it was empty or looked like a secret (those are never stored).
+    Facts the model learned on its own (source "learned") wait in memory_review until the user approves them."""
     text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    if source == "learned" and REVIEW_LEARNED:
+        import memory_review  # late: memory_review imports this module
+        res = memory_review.submit(text, task_id)
+        return res["item"]["text"] if res["item"] else ""
     text = re.sub(r"\s+", " ", text).strip().rstrip(".")
     if not text or _SECRET.search(text):
         return ""
@@ -257,7 +269,7 @@ def summary() -> list[str]:
     d = _load()
     out = [f"{SLOT_NAMES.get(k, k.replace('_', ' ').capitalize())}: " + ("connected" if str(v).startswith(("http", "webcal")) else str(v))
            for k, v in d["slots"].items()]
-    live = [f for f in d["facts"] if not _expired(f)]
+    live = [f for f in d["facts"] if not _expired(f) and _ok(f)]
     return out + [f["text"] for f in sorted(live, key=_score, reverse=True)]
 
 
@@ -266,7 +278,7 @@ def for_model(query: str = "", budget: int = PROMPT_CHARS) -> dict:
     Facts that share words with `query` (the current request) rank higher."""
     d = _load()
     out: dict = {}
-    live = [f for f in d["facts"] if not _expired(f)]
+    live = [f for f in d["facts"] if not _expired(f) and _ok(f)]
     if live:
         want = _words(query) if query else None
         lines, used = [], 0

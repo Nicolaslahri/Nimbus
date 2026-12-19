@@ -31,6 +31,9 @@ ShellRoot {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
     property bool askDeletes: false
+    property var grants: null          // folder access state from nimbusd ("grants" event)
+    property bool showGrants: false
+    property var prompts: []           // saved prompt shortcuts ("prompts" event), for the "/" picker
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
     property var profile: null        // the current mode (Work, Gaming...) from nimbusd's "profile" event
     readonly property bool profilePtt: profile !== null && profile.voice === "ptt"
@@ -58,6 +61,9 @@ ShellRoot {
     property var apis: []            // connected REST APIs for settings: [{name, base_url, auth, has_secret, ops, writes}]
     property string apiMsg: ""
     property string providerMsg: ""  // result of Add / Test / Find local models in settings
+    property var learnedItems: []    // what Nimbus learned, for the Learned page: [{id, kind, text, status, trust, conf, ...}]
+    property var learnedStats: ({})  // {mode, incognito, items, pending_review}
+    property string learnedMsg: ""
     property string connectMsg: ""   // result of "Connect a server" in settings
     property var mcp: []             // MCP servers for settings: [{name, type, enabled, what, state, error, tools}]
     property string mcpMsg: ""
@@ -89,15 +95,20 @@ ShellRoot {
     property real islandGH: 0
     property string dockPos: "top"     // where running things sit: top | top-right | bottom-right
     property bool hearing: false              // always-on: someone is speaking right now
+    property bool followUp: false             // the follow-up window is open: listening for a reply, no wake word needed
+    property string converseState: "idle"     // idle | speaking | listening (converse.py)
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
     property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
     property bool expanded: false
+    property string feedbackLevel: "normal"    // quiet | normal | detailed: how much Nimbus narrates (settings page)
 
     WidgetLayer { id: widgetLayer; ui: root }
 
     // ---- live state
     property bool busy: false
     property bool listening: false
+    property bool dictating: false   // dictation mode: speech is typed into the focused field, not sent as a task
+    property bool dictOnce: false     // push-to-talk dictation: the next transcript is typed once
     property bool voiceReady: false
     property bool showMic: false        // the microphone setup card (MicCard.qml)
     signal micMessage(var m)            // a {"mic": ...} line from voice/listen.py
@@ -135,11 +146,65 @@ ShellRoot {
 
     property var c: ({})
     // Nimbus has its own palette; these names are kept for the older parts (pointer, small components).
-    readonly property var palette: ({ primary: "#5fe3ff", onPrimary: "#06212b", tertiary: "#a78bfa", onSurface: "#eef3ff",
+    readonly property var legacyPalette: ({ primary: "#5fe3ff", onPrimary: "#06212b", tertiary: "#a78bfa", onSurface: "#eef3ff",
                                        onSurfaceVariant: "#93a0bd", error: "#ff6b81", surfaceContainer: "#0e1220" })
-    function col(name, fallback) { return root.palette[name] || fallback }
+    function col(name, fallback) { return root.legacyPalette[name] || fallback }
 
-    ListModel { id: steps }   // {cid, label, icon, st: queued|running|ok|fail, detail}
+    // {cid, label, icon, st: queued|running|ok|fail|skip|not_run, detail, plain, progress (0 = none), waiting, waitStarted}
+    ListModel { id: steps }
+
+    // ---- BEGIN feedback wiring: what Nimbus heard, thinks, targets, waits for and changed (nimbus-feedback-design.md)
+    // One reducer for the whole shell. Every daemon line goes through onClient, every voice line through onVoice;
+    // the surfaces below only read it. Raw copies of the events the cards take as the daemon sent them are kept here.
+    FeedbackState {
+        id: feedback
+        dryMode: root.mode === "dry-run"
+        onCommand: cmd => client.write(JSON.stringify(cmd) + "\n")
+    }
+    readonly property var fb: feedback
+    FeedbackView { id: fbView; src: feedback; failData: root.failData }
+    readonly property var failData: feedback.failure ? Object.assign({ run: feedback.runId }, feedback.failure) : null
+    property var rawChange: null        // last `change` event
+    property var rawExit: null          // last `exit` event
+    property var undoRes: null          // last `undo_result` event
+    property var voiceNote: null        // {kind: "download"|"restart"|"mic"|"crash", text} from the voice process
+    property string busyNote: ""        // speech heard while Nimbus was working
+    Timer { id: busyNoteClear; interval: 2500; onTriggered: if (!root.queued) root.busyNote = "" }
+    function setBusyNote(t, ms) { root.busyNote = t; if (ms > 0) { busyNoteClear.interval = ms; busyNoteClear.restart() } else busyNoteClear.stop() }
+    // A reason Nimbus ignored speech while it was busy shows once (the reducer gates it by the Feedback level).
+    Connections {
+        target: feedback
+        function onIgnoredTextChanged() {
+            if (root.busy && feedback.ignoredText !== "" && !root.queued) root.setBusyNote("Ignored  ·  " + feedback.ignoredText, 2500)
+        }
+        // a failure ends the run: the card carries the steps that did run, so the tray folds away
+        // The run ended in failure (the daemon's `fail`, or the reducer's own: no ack, agent died): the bar is free again.
+        function onFailureChanged() {
+            if (!feedback.failure) return
+            root.trayShown = false
+            if (root.busy) root.finishRun("", "failed", false)
+        }
+    }
+    function setFeedback(level) {
+        if (["quiet", "normal", "detailed"].indexOf(level) < 0) return
+        root.feedbackLevel = level
+        saveSettings()
+        feedback.setFeedbackLevel(level)
+    }
+    function clip(t, n) { t = String(t || "").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t }
+    // Fix buttons: a retry is run here (the reducer knows what was asked); settings open here; the rest go to the daemon.
+    function runFix(id) {
+        if (id === "open_settings") { root.page = 0; root.expanded = true; root.showSettings = true; return true }
+        if (id === "retry" && feedback.lastText !== "" && !root.busy) { const t = feedback.lastText; Qt.callLater(() => root.send(t)); return true }
+        return false
+    }
+    // The confirm card ran out of time: say so calmly (never "you said no").
+    function confirmTimedOut(note) { feedback.confirmNote = note }
+    function noticeFix(id) { if (!runFix(id)) toClient({ cmd: "fix", id: id, run: "" }) }
+    // hovering the tray or the receipt holds their fade
+    Binding { target: feedback; property: "hoverHold"; value: bubble.hovered || receiptCard.hovered }
+    function takeOver() { feedback.takeover(); root.answer(false) }
+    // ---- END feedback wiring
 
     // ---- arc animation (shell/arc, ported from jarvis-arc): the orb shows what Nimbus is doing
     property alias stepsModel: steps
@@ -179,6 +244,7 @@ ShellRoot {
                 if (typeof s.islandX === "number") { root.islandX = s.islandX; root.islandY = s.islandY }
                 if (typeof s.orbCX === "number") root.orbCX = s.orbCX
                 if (typeof s.orbCY === "number") root.orbCY = s.orbCY
+                if (["quiet", "normal", "detailed"].indexOf(s.feedbackLevel) >= 0) { root.feedbackLevel = s.feedbackLevel; feedback.feedbackLevel = s.feedbackLevel }
             } catch (e) {}
             root.settingsLoaded = true; root.fitModel()
         }
@@ -186,7 +252,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, feedbackLevel: root.feedbackLevel, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
     }
     Process { id: mkdir }
 
@@ -196,6 +262,17 @@ ShellRoot {
         description: "Nimbus: tap to talk, tap again to send (or hold while speaking)"
         onPressed: root.talkDown()
         onReleased: root.talkUp()
+    }
+    GlobalShortcut {
+        appid: "nimbus"; name: "dictate"
+        description: "Nimbus: start or stop dictation (speech typed into the focused field)"
+        onPressed: root.dictateToggle()
+    }
+    GlobalShortcut {
+        appid: "nimbus"; name: "dictate-talk"
+        description: "Nimbus: push to dictate (hold, speak, release: the words are typed into the focused field)"
+        onPressed: root.dictDown()
+        onReleased: root.dictUp()
     }
     GlobalShortcut {
         appid: "nimbus"; name: "esc"
@@ -211,6 +288,11 @@ ShellRoot {
     GlobalShortcut { appid: "nimbus"; name: "repeat"; description: "Nimbus: repeat the last request"; onPressed: root.hotkeyAction("repeat") }
     GlobalShortcut { appid: "nimbus"; name: "askscreen"; description: "Nimbus: what is this on the screen?"; onPressed: root.hotkeyAction("askscreen") }
     GlobalShortcut { appid: "nimbus"; name: "note"; description: "Nimbus: quick note"; onPressed: root.hotkeyAction("note") }
+    GlobalShortcut {
+        appid: "nimbus"; name: "region"
+        description: "Nimbus: circle part of the screen, then ask about it"
+        onPressed: root.startRegion("")
+    }
     IpcHandler {
         target: "nimbus"
         function hotkey(action: string): void { root.hotkeyAction(action) }
@@ -219,13 +301,54 @@ ShellRoot {
         function pttDown(): void { root.pttDown() }
         function pttUp(): void { root.pttUp() }
         function stop(): void { if (root.hotkeyOn("stop")) root.stop() }
+        function region(): void { root.startRegion("") }
+        function dictate(): void { root.dictateToggle() }
+        function dictateTalk(): void { root.dictDown(); root.dictUp() }
         function esc(): void { root.pressEsc() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
+        function prompt(name: string): void { root.expanded = true; root.send("/" + name) }
         function setMode(m: string): void { root.setMode(m) }
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
+        function meeting(): void { client.write(JSON.stringify({ cmd: "meeting", what: "toggle" }) + "\n") }
+        function meetingMark(): void { client.write(JSON.stringify({ cmd: "meeting", what: "mark" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
+        function jobs(): void { root.toggleJobs() }
+    }
+
+    // ---- circle-ask: the dimmed drag overlay (shell/RegionSelect.qml), one per monitor
+    property bool regionOpen: false
+    property string regionHint: ""
+    function startRegion(text) { client.write(JSON.stringify({ cmd: "region_start", text: text }) + "\n") }
+    function regionDone(scr, x, y, w, h) {
+        root.regionOpen = false
+        client.write(JSON.stringify({ cmd: "region", x: Math.round(scr.x + x), y: Math.round(scr.y + y), w: Math.round(w), h: Math.round(h) }) + "\n")
+    }
+    function regionCancel() {
+        root.regionOpen = false
+        client.write(JSON.stringify({ cmd: "region_cancel" }) + "\n")
+    }
+    Variants {
+        model: root.regionOpen ? Quickshell.screens : []
+        PanelWindow {
+            id: regionWin
+            required property var modelData
+            screen: modelData
+            anchors { top: true; bottom: true; left: true; right: true }
+            color: "transparent"
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.namespace: "nimbus-region"
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+            RegionSelect {
+                anchors.fill: parent
+                ui: root; hint: root.regionHint
+                Component.onCompleted: forceActiveFocus()
+                onPicked: (x, y, w, h) => root.regionDone(regionWin.modelData, x, y, w, h)
+                onCancelled: root.regionCancel()
+            }
+        }
     }
 
 
@@ -298,27 +421,49 @@ ShellRoot {
         command: ["sh", "-c", 'for p in "$NIMBUS_VENV" "$HOME/.local/share/nimbus/venv" "$HOME/AI/caller/.venv"; do [ -n "$p" ] && [ -x "$p/bin/python" ] && exec "$p/bin/python" "$0"; done; exec python3 "$0"', root.shellDir + "/../voice/listen.py"]
         stdout: SplitParser { onRead: data => root.onVoice(data) }
         stderr: SplitParser { onRead: data => {} }
-        onExited: (code, status) => { root.voiceReady = false; root.listening = false; voiceRestart.start() }
+        onExited: (code, status) => { root.voiceReady = false; root.listening = false; root.transcribing = false; root.voiceExited(code, status); voiceRestart.start() }
     }
-    Timer { id: voiceRestart; interval: 3000; onTriggered: voice.running = true }
+    // The speech process is started again 3 s after it stops, and the notice appears with that restart, so a quick
+    // flap is silent. Three stops within two minutes are called out as a real problem.
+    Timer { id: voiceRestart; interval: 3000; onTriggered: { voice.running = true; if (!root.voiceReady && !root.voiceNote) root.voiceNote = root.voiceCrashes.length >= 3 ? { kind: "crash", text: "Speech recognition keeps stopping" } : { kind: "restart", text: "Speech recognition stopped  ·  restarting…" } } }
+    property var voiceCrashes: []
+    function voiceExited(code, status) {
+        const t = Date.now()
+        root.voiceCrashes = root.voiceCrashes.filter(x => t - x < 120000).concat([t])
+        feedback.voiceReady = false
+    }
 
     function onVoice(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
-        if (o.ready) { root.voiceReady = true; if (root.alwaysOn && !root.profilePtt) voice.write("auto on\n") }
+        feedback.onVoice(line)
+        if (o.ev === "status") {   // the speech side talking about itself: a model download, a microphone problem, ready
+            if (o.kind === "model_download") root.voiceNote = { kind: "download", text: o.text || "Downloading the speech model…" }
+            else if (o.kind === "mic") root.voiceNote = { kind: "mic", text: "Nimbus can't reach the microphone" }
+            else if (o.kind === "ready") root.voiceNote = null
+            return
+        }
+        if (o.ev === "transcribing" || o.ev === "ignored") return
+        if (o.ready) { root.voiceReady = true; root.voiceNote = null; root.voiceCrashes = []; if (root.alwaysOn && !root.profilePtt) voice.write("auto on\n") }
         if (o.mic !== undefined) { root.micMessage(o.mic); return }
-        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
+        if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0; client.write(JSON.stringify({ cmd: "voice", speaking: o.speaking }) + "\n") }
+        if (o.bargein) { client.write(JSON.stringify({ cmd: "bargein" }) + "\n"); return }
         if (o.heard !== undefined) { client.write(JSON.stringify({ cmd: "heard", text: o.heard }) + "\n"); return }
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
         if (o.mic_notice) root.status = o.mic_notice
-        if (o.error) { root.transcribing = false; root.listening = false; root.errorText = o.error }
+        if (o.error) { root.transcribing = false; root.listening = false }   // the reducer shows it in plain words; the raw text stays in the log
         if (o.final !== undefined) {
             root.transcribing = false
             const t = o.final.trim()
             root.partial = t
-            if (t === "") { root.status = "Didn't catch that"; return }
+            if (t === "") { root.dictOnce = false; root.status = "Didn't catch that"; heardClear.interval = 3500; heardClear.restart(); return }
+            if (root.dictOnce || root.dictating) {   // dictation: type it where the cursor is, do not run it as a task
+                client.write(JSON.stringify({ cmd: "dictation", action: "text", text: t, once: root.dictOnce }) + "\n")
+                root.dictOnce = false
+                return
+            }
             root.send(t)
         }
     }
@@ -328,7 +473,7 @@ ShellRoot {
         if (root.transcribing) return
         if (root.listening) { finishTalk(); return }
         if (root.busy) return
-        if (!root.voiceReady) { root.status = "Loading speech model…"; return }
+        if (!root.voiceReady) { root.status = root.voiceNote && root.voiceNote.kind === "download" ? root.voiceNote.text : "Loading speech model…"; return }
         root.errorText = ""; root.sayText = ""; root.partial = ""
         root.talkDownAt = Date.now()
         voice.write("start\n")
@@ -357,6 +502,23 @@ ShellRoot {
         root.pttActive = false
         if (mine && root.ptt.enabled && root.ptt.mode === "hold" && root.listening) finishTalk()
     }
+    function dictateToggle() {
+        client.write(JSON.stringify({ cmd: "dictation", action: "toggle" }) + "\n")
+    }
+    function dictDown() {   // like talkDown, but the bar stays closed so the field you dictate into keeps focus
+        if (root.transcribing || root.busy) return
+        if (root.listening) { finishTalk(); return }
+        if (!root.voiceReady) { root.status = "Loading speech model…"; return }
+        root.errorText = ""; root.partial = ""
+        root.dictOnce = true
+        root.talkDownAt = Date.now()
+        voice.write("start\n")
+        root.listening = true
+        root.status = "Dictating…"
+    }
+    function dictUp() {
+        if (root.listening && root.dictOnce && Date.now() - root.talkDownAt > 600) finishTalk()
+    }
     function finishTalk() {
         voice.write("ptt up\n")
         voice.write("stop\n")
@@ -373,8 +535,8 @@ ShellRoot {
         command: ["python3", root.shellDir + "/../nimbusd_boot.py"]
         running: true
         onExited: (code, status) => {
-            root.finishRun("")
-            if (root.busy) root.errorText = "The agent stopped; restarting it"
+            if (root.busy) feedback.clientExited()   // a plain "agent stopped" failure card with Try again, never a raw error
+            root.finishRun("", "failed", false)
             restartClient.restart()
         }
     }
@@ -384,22 +546,41 @@ ShellRoot {
     property int offlineQueued: 0           // requests waiting for the internet
     property string offlineHint: ""     // what the offline chip says on hover
     property string queued: ""   // said while a task ran: runs as soon as that task has stopped
-    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status === "Listening…") root.status = "" }
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status === "Listening…" || root.status === "Didn't catch that") root.status = "" }
 
-    function finishRun(st) {
-        {
-            root.busy = false
-            root.confirm = null
-            root.paused = false; root.stepWait = null; root.review = null
-            pointerHide.restart()
-            root.status = st
-            if (root.queued !== "") { const q = root.queued; root.queued = ""; Qt.callLater(() => root.send(q)) }
-            for (let i = 0; i < steps.count; i++)
-                if (steps.get(i).st === "running" || steps.get(i).st === "queued") steps.setProperty(i, "st", d_ok(i))
-        }
+    // A run ended. A step still open is closed by how the run ended, never by guesswork: only a verified finish
+    // ticks it; a stop marks it "not run"; a failure marks it failed; anything else stays unticked.
+    function finishRun(st, outcome, verified) {
+        root.busy = false
+        root.confirm = null
+        root.paused = false; root.stepWait = null
+        root.review = null
+        pointerHide.restart()
+        targetRing.clear()
+        root.status = st
+        root.busyNote = ""
+        const closing = outcome === "stopped" ? "not_run" : (outcome === "failed" || outcome === "timeout") ? "fail"
+                      : outcome === "done" && verified === true ? "ok" : "skip"
+        for (let i = 0; i < steps.count; i++)
+            if (steps.get(i).st === "running" || steps.get(i).st === "queued") steps.setProperty(i, "st", closing)
+        if (root.queued !== "") { const q = root.queued; root.queued = ""; Qt.callLater(() => root.send(q)) }
     }
-    function d_ok(i) { return root.status.startsWith("Done") ? "ok" : "skip" }
 
+    // @mentions: the daemon completes what is being typed (@tab, @tabs, @clipboard, @selection, @file:path)
+    property var mentionItems: []
+    function mentionQuery(t) {
+        if (/(^|\s)@[^\s@]*$/.test(t || "")) client.write(JSON.stringify({ cmd: "mention", text: t }) + "\n")
+        else if (mentionItems.length) mentionItems = []
+    }
+    function applyMention(ins) {
+        const t = input.text.replace(/@[^\s@]*$/, ins)
+        const open = /[:\/]$/.test(ins)
+        input.text = open ? t : t + " "
+        input.cursorPosition = input.text.length
+        mentionItems = []
+        input.forceActiveFocus()
+        if (open) mentionQuery(input.text)
+    }
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
@@ -407,11 +588,14 @@ ShellRoot {
         steps.clear()
         root.card = null
         root.lastText = t
+        root.rawChange = null; root.rawExit = null; root.undoRes = null; root.busyNote = ""
         root.sayText = ""; root.errorText = ""; root.partial = t
         root.status = "Thinking…"
         root.busy = true
+        feedback.startRun(t)   // "Thinking…" is on screen at once; the daemon's ack confirms it
         input.text = ""
-        if (!client.running) { root.busy = false; root.errorText = "The agent is starting, try again"; client.running = true; return }
+        mentionItems = []
+        if (!client.running) { root.busy = false; feedback.clientExited(); client.running = true; return }
         client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes, step_mode: root.stepMode }) + "\n")
     }
 
@@ -442,15 +626,25 @@ ShellRoot {
     function onClient(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
+        feedback.onClient(line)   // the reducer sees every line first (heard, thinking, waits, failures, conn, bg...)
         const d = o.data
         if (o.ev === "status") {
             root.status = d
+        } else if (o.ev === "region_select") {
+            if (d.cancel) { root.regionOpen = false } else {
+                root.regionHint = d.hint || ""; root.regionOpen = true
+                client.write(JSON.stringify({ cmd: "region_shown" }) + "\n")
+            }
+        } else if (o.ev === "region_waiting") {
+            root.expanded = true; Qt.callLater(() => input.forceActiveFocus())
         } else if (o.ev === "think") {
-            root.status = "Working…"
+            // shown by the reducer as the model and the time on the bar's sub-line; no generic "Working…" any more
         } else if (o.ev === "a11y") {
             root.setA11y(d)
         } else if (o.ev === "say") {
             root.sayText = d
+        } else if (o.ev === "bg") {   // [bg-ui] background jobs, loops, schedules: the island pills and list
+            root.bgJobs = (d && d.jobs) || []
         } else if (o.ev === "job") {
             const fresh = !liveHas(d.id)
             if (d.state === "removed") liveRemove(d.id)
@@ -469,6 +663,7 @@ ShellRoot {
                 liveRemove(d.id || ""); return
             }
             d.t0 = Date.now() / 1000
+            if (d.type === "job_countdown") { root.showJobs = false; root.showSettings = false }
             if (d.type === "media") d.id = "media"
             if (d.type === "ring") liveRemove(d.id)
             const lives = d.type === "timer" || d.type === "reminder" || d.type === "media"
@@ -478,12 +673,18 @@ ShellRoot {
             dockTimer.stop()
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "widget" || d.annotate) ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
+            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
+        } else if (o.ev === "jobs") {
+            // scheduler snapshot (scheduler/ui.py): rows for the Scheduled panel, optional open flag
+            root.schedJobs = d.jobs || []; root.schedCount = d.count || 0
+            if (d.open) { root.expanded = true; root.showSettings = false; root.showJobs = true }
         } else if (o.ev === "step") {
             root.stepWait = null
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
-            steps.append({ cid: d.id, label: d.label, icon: d.icon, st: "running", detail: "" })
+            steps.append({ cid: d.id, label: d.label, icon: d.icon, st: "running", detail: d.detail || "", plain: "",
+                           progress: typeof d.progress === "number" ? d.progress : 0, waiting: d.waiting || "", waitStarted: d.waiting ? Date.now() : 0 })
+            targetRing.settle()
             while (steps.count > 12) steps.remove(0)   // the tray shows the last four; a long run must not pile up rows
             const pts = d.points || []
             if (pts.length > 0) {
@@ -505,20 +706,73 @@ ShellRoot {
             if (pts.length > 0) { root.pointerLabel = d.label; root.pointerShown = true; pointerHide.stop(); root.px = pts[0][0]; root.py = pts[0][1] }
         } else if (o.ev === "screenshot") {
             arc.noteScreenshot()
+        } else if (o.ev === "step_u") {
+            const i = findStep(d.id)
+            if (i >= 0) {
+                if (d.detail !== undefined) steps.setProperty(i, "detail", d.detail)
+                if (typeof d.progress === "number" && d.progress > steps.get(i).progress) steps.setProperty(i, "progress", d.progress)   // never goes back
+                if (d.waiting !== undefined) { steps.setProperty(i, "waiting", d.waiting || ""); steps.setProperty(i, "waitStarted", d.waiting ? Date.now() : 0) }
+            }
+        } else if (o.ev === "wait") {
+            // a step's own wait ("Waiting for the page to load") is drawn on its row; a run-level wait shows on the bar
+            const i = findStep(d.step)
+            if (i >= 0) {
+                const on = d.on !== false
+                steps.setProperty(i, "waiting", on ? (d.label || "") : "")
+                steps.setProperty(i, "waitStarted", on && d.started ? Number(d.started) : (on ? Date.now() : 0))
+            }
         } else if (o.ev === "result") {
             const i = findStep(d.id)
             if (i >= 0) {
-                steps.setProperty(i, "st", d.ok ? "ok" : "fail")
-                if (!d.ok) steps.setProperty(i, "detail", d.error || "")
+                // the daemon's own state wins (ok, fail, skip, not_run); a plain sentence replaces any raw error text
+                const st = d.state === "ok" || d.state === "fail" || d.state === "skip" || d.state === "not_run" ? d.state : d.ok ? "ok" : "fail"
+                steps.setProperty(i, "st", st)
+                steps.setProperty(i, "waiting", ""); steps.setProperty(i, "waitStarted", 0)
+                if (st === "ok" && steps.get(i).progress > 0) steps.setProperty(i, "progress", 1)
+                if (st === "fail") steps.setProperty(i, "plain", d.plain || "That step did not work")
+                else if (d.plain) steps.setProperty(i, "detail", d.plain)
             }
+            targetRing.settle()
             pointerHide.restart()
         } else if (o.ev === "palette") {
             paletteModel.onResults(d)
+        } else if (o.ev === "target") {
+            // what Nimbus is about to act on: a ring around it 350 ms before the action; the step's icon says click, type or other
+            if (d.clear) targetRing.clear()
+            else {
+                const si = findStep(d.step)
+                const ic = si >= 0 ? steps.get(si).icon : ""
+                d.action = ic === "ads_click" ? "click" : ic === "keyboard" || ic === "keyboard_command_key" ? "type" : "other"
+                targetRing.show(d)
+            }
+        } else if (o.ev === "fail") {
+            targetRing.clear()
+        } else if (o.ev === "change") {
+            root.rawChange = d
+        } else if (o.ev === "undo_result") {
+            root.undoRes = d
+        } else if (o.ev === "converse") {
+            root.followUp = d.state === "listening"
+            if (d.state !== root.converseState) {
+                root.converseState = d.state
+                voice.write((d.state === "speaking" && d.barge_in ? "tts on" : "tts off") + "\n")   // the mic watches for talking-over only while Nimbus speaks
+            }
+        } else if (o.ev === "dictation") {
+            if (root.dictating !== (d.active === true)) {   // only on a change: every typed phrase reports too
+                root.dictating = d.active === true
+                root.status = root.dictating ? "Dictation on: speak, say “stop dictation” to end" : ""
+                if (root.voiceReady) voice.write(root.dictating || root.alwaysOn ? "auto on\n" : "auto off\n")
+            }
         } else if (o.ev === "heard") {
+            // what the user sees (live words, "Didn't catch that", "Ignored · reason") comes from the reducer; here only the actions
+            if (d.consumed) { root.status = ""; return }   // a skill took the answer ("yes", "the second one")
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
-            if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
+            if (d.addressed && d.request && root.busy) {   // a new request replaces the running one: say so while it stops
+                root.queued = d.request
+                root.setBusyNote("Stopping, then running “" + root.clip(d.request, 48) + "”", 0)
+                root.stop()
+            }
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
-            else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
         } else if (o.ev === "subtitle") {
             subtitles.show(d)
         } else if (o.ev === "draw2") {   // drawing v2 (shell/draw/DrawOverlay.qml): upsert / remove / clear / pen
@@ -545,6 +799,12 @@ ShellRoot {
             if (d.open) { root.page = 7; root.expanded = true; root.showSettings = true }
         } else if (o.ev === "hotkeys") {
             root.hotkeys = d || root.hotkeys
+        } else if (o.ev === "learned") {
+            const r = d || {}
+            if (r.error) root.learnedMsg = r.error
+            else if (r.op === "list") { root.learnedItems = r.data || []; root.learnedMsg = r.data && r.data.length ? "" : "Nothing learned yet. Teach me with \u201cwhen I say \u2026\u201d or \u201cremember that \u2026\u201d." }
+            else if (r.op === "stats") root.learnedStats = r.data || ({})
+            else { root.learnedMsg = r.op === "undo" ? "Undone." : ""; root.toClient({cmd: "learn", op: "list", limit: 80}); root.toClient({cmd: "learn", op: "stats"}) }
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apis") {
@@ -569,6 +829,11 @@ ShellRoot {
             root.applyProfile(d)
         } else if (o.ev === "appearance") {
             root.onAppearance(d)
+        } else if (o.ev === "grants") {
+            root.grants = d
+            if (d.show === true) root.showGrants = true
+        } else if (o.ev === "prompts") {
+            root.prompts = d
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "diagnose") {
@@ -580,7 +845,7 @@ ShellRoot {
         } else if (o.ev === "usage") {
             root.usage = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
-            if (o.ev === "ready") { client.write(JSON.stringify({ cmd: "ptt" }) + "\n"); barReport.restart(); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
+            if (o.ev === "ready") { client.write(JSON.stringify({ cmd: "ptt" }) + "\n"); barReport.restart(); root.toClient({ cmd: "feedback", level: root.feedbackLevel }); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
                                     if (d.setup) root.setup = d.setup
                                     if (d.keys) root.keys = d.keys
                                     if (d.apis) root.apis = d.apis
@@ -590,8 +855,19 @@ ShellRoot {
             if (o.ev === "ready") root.toClient({ cmd: "widget_list" })
         } else if (o.ev && o.ev.indexOf("widget") === 0) {
             widgetLayer.onEvent(o.ev, d)
+        } else if (o.ev === "loops") {   // continuous loops: the pill's feed
+            root.loopList = o.loops || []
+            if (o.note) root.loopNote = o.note
+            if (o.event) root.loopEvent = o.event
+        } else if (o.ev === "goal" || o.ev === "goal_ask" || o.ev === "goal_end") {
+            goalPill.feed(o.ev, d)
+        } else if (o.ev === "mentions") {
+            root.mentionItems = (d && d.items && /(^|\s)@[^\s@]*$/.test(input.text) && input.text.endsWith(d.token)) ? d.items : []
         } else if (o.ev === "confirm") {
-            root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
+            // intent: the plain sentence the `intent` event gave (the reducer has it already); summary stays the technical line
+            root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.timeout_s || d.countdown_s || 60)), t0: Date.now(),
+                             intent: feedback.intent, irreversible: !!(feedback.needs && feedback.needs.irreversible),
+                             tone: feedback.needs ? feedback.needs.tone : "", takeover: d.takeover === true, kind: d.kind || "", always: d.always || "" }
             root.expanded = true
         } else if (o.ev === "review") {
             root.startReview(d)
@@ -601,15 +877,21 @@ ShellRoot {
             root.reviewSettings = root.cleanReviewSettings(d)
         } else if (o.ev === "review_suggest") {
             if (d && d.id && d.text) { root.reviewSuggest = d; root.expanded = true; suggestFade.restart() }
+        } else if (o.ev === "confirm_result") {
+            if (root.confirm && (!d.id || d.id === root.confirm.id)) root.confirm = null
         } else if (o.ev === "exit") {
-            if (!d.ok && d.error) root.errorText = d.error
-            root.finishRun(d.ok ? "Done" + (d.ms ? " · " + (d.ms / 1000).toFixed(1) + " s" : "") : "")
+            // The outcome decides the words, never ok alone. A stop is not an error; an exit with no reason still gets a
+            // card from the reducer; raw error text stays in the log and never reaches the screen.
+            root.rawExit = d
+            const oc = d.outcome || (d.ok ? (d.verified === true ? "done" : "unverified") : "failed")
+            root.finishRun(oc === "done" && d.verified === true ? "Done" + (d.ms ? "  ·  " + (d.ms / 1000).toFixed(1) + " s" : "") : "", oc, d.verified)
         }
     }
 
-    function answer(ok) {
+    function answer(ok, always) {
         if (!root.confirm) return
-        client.write(JSON.stringify({ cmd: "confirm", id: root.confirm.id, ok: ok }) + "\n")
+        client.write(JSON.stringify({ cmd: "confirm", id: root.confirm.id, ok: ok, always: always === true }) + "\n")
+        feedback.answerLocal()
         root.confirm = null
     }
 
@@ -728,6 +1010,14 @@ ShellRoot {
 
         Subtitles { id: subtitles; family: root.sans }
 
+        // what Nimbus is about to act on: a ring 350 ms before the action (Quiet never shows it; Normal for clicks and typing)
+        TargetRing {
+            id: targetRing
+            family: root.sans
+            level: root.feedbackLevel
+            origin: Qt.point(pointerWin.screen ? pointerWin.screen.x : 0, pointerWin.screen ? pointerWin.screen.y : 0)
+        }
+
         CursorGuide {
             ui: root
             family: root.sans
@@ -741,13 +1031,20 @@ ShellRoot {
     FontLoader { id: sansFont; source: "file:///etc/xdg/quickshell/caelestia/assets/google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf" }
     readonly property string sans: sansFont.status === FontLoader.Ready ? sansFont.font.family : "Rubik"
     property bool showSettings: false
+    property var schedJobs: []       // scheduler rows for JobsPanel
+    property int schedCount: 0
+    property bool showJobs: false    // the Scheduled panel
+    onShowJobsChanged: if (showJobs) showSettings = false; else foldTimer.restart()
+    function toggleJobs() { root.expanded = true; root.showJobs = !root.showJobs }
+    function jobCmd(op, id, when) { toClient({ cmd: "job", op: op, id: id, when: when || undefined }) }
     property int page: 0
     readonly property var palette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
     PaletteModel { id: paletteModel; ui: root }
     function toClient(o) { client.write(JSON.stringify(o) + "\n") }
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !askConsent && !confirm && !reviewLive
-    onShowSettingsChanged: if (!showSettings) foldTimer.restart()
+    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !jobsPanel.visible && !askConsent && !confirm && !reviewLive
+    readonly property bool goalShown: goalPill.shown
+    onShowSettingsChanged: if (showSettings) showJobs = false; else foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
     }
@@ -766,7 +1063,10 @@ ShellRoot {
         toClient({ cmd: "model", model: id })
     }
     function setStepMode(on) { root.stepMode = on; toClient({ cmd: "step_mode", on: on }) }
-    function toClient(message) { client.write(JSON.stringify(message) + "\n") }
+    function toClient(message) {
+        if (message && message.cmd === "fix" && root.runFix(message.id)) return   // handled here, nothing to tell the daemon
+        client.write(JSON.stringify(message) + "\n")
+    }
     // Nimbus palette: deep navy glass, cyan to violet accent.
     // The look comes from the daemon (themes.py): accent colours, light/dark, size. These are the dark defaults.
     property var look: ({})
@@ -828,9 +1128,14 @@ ShellRoot {
 
     // Steps and replies fade away a few seconds after a task ends; the bar folds back to the orb when idle.
     property bool trayShown: true
+    property var loopList: []    // running continuous loops (LoopPill.qml / LoopPanel.qml)
+    property var loopNote: null
+    property var loopEvent: null
+    function loopCmd(op, id) { toClient({ cmd: "loop", op: op, id: id || "" }) }
     property var card: null      // result card from an instant command (ResultCard.qml)
     // Running things (timers, reminders, now playing) move from the centre into the island after a moment.
     ListModel { id: live }
+    property var bgJobs: []      // [bg-ui] the jobs of the latest `bg` event
     property int liveRev: 0
     function liveHas(key) { for (let i = 0; i < live.count; i++) if (live.get(i).key === key) return true; return false }
     function liveUpsert(d) {
@@ -862,7 +1167,7 @@ ShellRoot {
             liveRev++
         }
     }
-    Island { ui: root; items: live }
+    Island { ui: root; items: live; bg: root.bgJobs }
     // The big round arc view, opened with a middle-click on the orb; click it to close.
     PanelWindow {
         id: arcWin
@@ -889,6 +1194,8 @@ ShellRoot {
     }
     function cardAction(what, arg) {
         if (what === "dismiss") { root.card = null; return }
+        if (what === "job_dismiss") { root.card = null; return }
+        if (what === "job_edit") { root.card = null; root.expanded = true; root.showJobs = true; return }
         client.write(JSON.stringify({ cmd: "card", what: what, arg: arg }) + "\n")
         cardFade.restart()
     }
@@ -896,11 +1203,14 @@ ShellRoot {
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.showJobs && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "" && !root.feedbackBusy) { root.expanded = false; root.showSettings = false } }
+    // something from the feedback layer is still on screen: a failure, a receipt, a notice, a run state: the bar stays
+    readonly property bool feedbackBusy: feedback.failure !== null || notice.visible || (receiptSlot.visible && receiptCard.relevant && !receiptCard.parked)
+                                         || ["stopped", "finished-verified", "finished-unverified", "queued", "heard-miss", "heard-ignored"].indexOf(feedback.runState) >= 0
     onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
-    onExpandedChanged: { if (!expanded) showSettings = false; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
+    onExpandedChanged: { if (!expanded) { showSettings = false; showJobs = false }; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
 
     PanelWindow {
         id: barWin
@@ -928,7 +1238,7 @@ ShellRoot {
         WlrLayershell.namespace: "nimbus"
         WlrLayershell.keyboardFocus: (root.confirm || root.askConsent) ? WlrKeyboardFocus.Exclusive
                                    : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-        mask: Region { item: root.expanded ? panel : capsule }
+        mask: Region { item: root.expanded ? panel : capsule; regions: [ Region { item: loopSlot } ] }
 
         // A one-column grid rather than a column, so the order can flip: bar last when it sits low (things stack
         // above it), bar first when it hangs from the top (things stack below it).
@@ -943,11 +1253,19 @@ ShellRoot {
             width: root.barWidth
             columns: 1
             rowSpacing: 10
+            function slot(i) { return down ? 57 - i : i }
 
+            // Column order from the bar outward (mirrored when the bar hangs from the top): permission, setup, failure,
+            // result card, receipt, run controls, tray, notice. Rows are numbered by slot so the mirror is one rule.
             PermissionPrompt {
                 id: permission
                 ui: root
-                Layout.row: panel.down ? 53 : 0
+                Layout.row: panel.slot(0)
+            }
+
+            GrantsCard {
+                ui: root
+                Layout.row: panel.down ? 45 : 11
             }
 
             ColumnLayout {  // first-run checklist and the "test my setup" result share one slot
@@ -960,7 +1278,30 @@ ShellRoot {
 
             MicCard {
                 ui: root
-                Layout.row: panel.down ? 52 : 1
+                Layout.row: panel.slot(1)
+            }
+
+            // ---- what went wrong, in plain words, with one fix (replaces the raw error line)
+            Item {
+                id: failSlot
+                Layout.row: panel.slot(2)
+                visible: root.expanded && root.showResults && root.failData !== null && !root.busy
+                Layout.fillWidth: true
+                implicitHeight: failCard.implicitHeight
+                FailureCard {
+                    id: failCard
+                    width: parent.width
+                    ui: root
+                    fail: root.failData
+                    onDismissed: feedback.dismiss()
+                    onFixed: id => feedback.dismiss()
+                }
+            }
+
+            GoalPill {
+                id: goalPill
+                ui: root
+                Layout.row: panel.down ? 46 : 10
             }
 
             UsageCard {
@@ -977,7 +1318,7 @@ ShellRoot {
 
             // ---- result card (weather, timer, now playing, system, maths...)
             Item {
-                Layout.row: panel.down ? 51 : 2
+                Layout.row: panel.slot(3)
                 id: cardSlot
                 visible: root.expanded && root.showResults && root.card !== null
                 Layout.fillWidth: true
@@ -1030,11 +1371,84 @@ ShellRoot {
                 }
             }
 
+            Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
+                id: loopSlot
+                Layout.row: panel.down ? 48 : 8
+                Layout.alignment: Qt.AlignHCenter
+                visible: root.loopList.length > 0
+                implicitWidth: loopPill.implicitWidth
+                implicitHeight: loopPill.implicitHeight
+                LoopPill {
+                    id: loopPill
+                    loops: root.loopList
+                    theme: ({ glassHi: root.glassHi, hairline: root.hairline, cyan: root.cyan, violet: root.violet,
+                              ink: root.ink, dim: root.dim, danger: root.danger })
+                    anchorsEdge: panel.down ? "top" : "bottom"
+                    onStopRequested: id => root.loopCmd("stop", id)
+                    onPauseRequested: id => root.loopCmd("pause", id)
+                    onResumeRequested: id => root.loopCmd("resume", id)
+                    onStopAllRequested: root.loopCmd("stop_all")
+                }
+            }
+
+            LoopFeedback {
+                id: loopFeedback
+                note: root.loopNote
+                event: root.loopEvent
+                running: root.loopList.length > 0
+                theme: ({ cyan: root.cyan, violet: root.violet, ink: root.ink, dim: root.dim, danger: root.danger })
+                Layout.row: panel.down ? 47 : 9
+                Layout.alignment: Qt.AlignHCenter
+            }
+
+            // ---- what changed and whether it was confirmed (Undo while it can be), or a dry run's "nothing was changed"
+            Item {
+                id: receiptSlot
+                Layout.row: panel.slot(4)
+                visible: root.expanded && root.showResults && !root.busy && root.card === null && root.failData === null
+                         && receiptCard.relevant && (root.rawChange !== null || (root.rawExit !== null && root.rawExit.dry === true))
+                Layout.fillWidth: true
+                implicitHeight: receiptCard.implicitHeight
+                ChangeReceipt {
+                    id: receiptCard
+                    width: parent.width
+                    ui: root
+                    change: root.rawChange
+                    exit: root.rawExit
+                    undoResult: root.undoRes
+                    detail: root.feedbackLevel
+                    onExpired: { root.rawChange = null; root.rawExit = null }
+                }
+            }
+
+            RunControls {
+                id: controls
+                Layout.row: panel.slot(5)
+                Layout.fillWidth: true
+                ui: root
+                live: root.busy && root.expanded && !root.confirm
+                runState: feedback.controlState
+            }
+
             TaskTray {
                 id: bubble
                 ui: root
+                fb: fbView
                 entries: steps
-                Layout.row: panel.down ? 50 : 3
+                Layout.row: panel.slot(6)
+            }
+
+            ConnectionNotice {
+                id: notice
+                Layout.row: panel.slot(7)
+                ui: root
+                conn: feedback.conn
+                lost: feedback.restartLost
+                backOnline: feedback.connBackOnline
+                daemonNote: feedback.daemonNote
+                voiceNote: root.voiceNote
+                busyNote: root.busyNote
+                onFixRequested: id => root.noticeFix(id)
             }
 
             QuickPalette {
@@ -1050,6 +1464,16 @@ ShellRoot {
                 transformOrigin: panel.down ? Item.Top : Item.Bottom
                 ui: root
                 field: composer.field
+            }
+
+            JobsPanel {
+                id: jobsPanel
+                Layout.row: panel.down ? 3 : 96
+                ui: root
+                open: root.showJobs && root.expanded
+                jobs: root.schedJobs
+                onJob: (op, id, when) => root.jobCmd(op, id, when)
+                onCloseRequested: root.showJobs = false
             }
 
             Item {
@@ -1076,6 +1500,7 @@ ShellRoot {
                     CommandBar {
                         id: composer
                         ui: root
+                        feedback: fbView
                         visible: root.expanded
                         anchors.centerIn: parent
                         width: root.barWidth
@@ -1197,6 +1622,19 @@ ShellRoot {
         }
         // the arc animation takes over the disc while Nimbus is doing something; the face returns when idle
         readonly property bool arcOn: arc.scene !== "ready" && arc.scene !== "paired" && arc.scene !== "dormant"
+        // Follow-up window: Nimbus is listening for a reply without the wake word. A calm pulsing ring until it runs out.
+        Rectangle {
+            anchors.centerIn: parent
+            width: co.size + 14; height: width; radius: width / 2
+            color: "transparent"; border.color: root.cyan; border.width: 2
+            visible: opacity > 0
+            opacity: root.followUp && !root.listening && !root.hearing ? ringPulse.v : 0
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            QtObject { id: ringPulse; property real v: 0.35
+                SequentialAnimation on v { loops: Animation.Infinite; running: root.followUp
+                    NumberAnimation { from: 0.35; to: 0.95; duration: 700; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 0.95; to: 0.35; duration: 700; easing.type: Easing.InOutSine } } }
+        }
         ClippingRectangle {
             id: face
             anchors.centerIn: parent

@@ -68,7 +68,7 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
     "_agenda": ("Calendar and mail (one-time setup, see the README)", ["what's on my calendar", "do I have any meetings tomorrow"]),
     "_next_event": ("Calendar and mail (one-time setup, see the README)", ["when is my next meeting"]),
     "_add_event": ("Calendar and mail (one-time setup, see the README)", ["add dentist to my calendar tomorrow"]),
-    "_mail": ("Calendar and mail (one-time setup, see the README)", ["any new email from Sam", "check my inbox"]),
+    "_mail": ("Calendar and mail (one-time setup, see the README)", ["any new email from Sam", "check my email"]),
     "_compose": ("Calendar and mail (one-time setup, see the README)", ["email Sam about lunch saying see you at one"]),
     "_note": ("Notes, files and clipboard", ["note that the wifi password is on the fridge"]),
     "_notes": ("Notes, files and clipboard", ["read my notes"]),
@@ -106,7 +106,16 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
 # follow-ups, cloud files, sending to a phone, modes, the phone and widget catch-alls. Rules defined in other modules
 # (notifications.py, tasks_notes.py, messaging.py) are not listed here at all.
 EXEMPT = {"_sticky", "_add_meeting", "_mail_reply", "_confirm_pending", "_cancel_pending", "_cloud_find", "_cloud_find2",
-          "_to_phone", "_to_telegram", "_profile_set", "_profile_off", "_profile_status", "_profile_auto", "_phone", "_widget"}
+          "_to_phone", "_to_telegram", "_profile_set", "_profile_off", "_profile_status", "_profile_auto", "_phone", "_widget",
+          # documented in their own README sections (inbox triage, meetings and recordings, memory review, triggers, invoices,
+          # scam checks, game mode, the colour picker, mail follow-ups and unsubscribe, the gameplay clipper, undo)
+          "_", "_inbox_rule", "_invoice", "_scam", "_game_mode", "_palette", "_followup", "_trigger_voice",
+          "_clip_buffer", "_clip_last", "_clip_mark", "_clip_premiere", "_clip_that",
+          "_meeting_archive", "_meeting_call", "_meeting_draft", "_meeting_mark", "_meeting_missed", "_meeting_notes",
+          "_meeting_recipe", "_meeting_recipes", "_meeting_start", "_meeting_status", "_meeting_stop",
+          "_mem_auto", "_mem_delete", "_mem_edit", "_mem_export", "_mem_pending", "_mem_resolve", "_mem_wipe", "_mem_wipe_ok",
+          "_tl_exclude", "_tl_off", "_tl_on", "_tl_pause", "_tl_purge", "_tl_resume", "_tl_retention", "_tl_search", "_tl_status",
+          "_unsub_go", "_unsub_no", "_unsub_pick", "_unsub_scan"}
 
 
 def rule_names() -> list[str]:

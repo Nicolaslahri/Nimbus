@@ -12,9 +12,12 @@ Item {
     property real py: 0
     property bool pointerOn: false        // the pointer is on this monitor
     property bool pointerShown: false
-    property string pointerLabel: ""
+    property string stepLabel: ""
+    property bool ringCaption: false      // the target ring is naming the element, so the pointer stays quiet (no two pills on top of each other)
+    readonly property string pointerLabel: ringCaption ? "" : stepLabel
     property int ripple: 0
     property bool busy: false
+    property string feedbackLevel: bridge.feedback     // quiet | normal | detailed: the bar's `Feedback` setting
 
     // Review pause badge: the draining ring beside the parked pointer (ReviewBadge.qml, shared with Linux).
     // `review` is the pause in THIS window's coordinates: rect [x,y,w,h] in device-independent pixels (null when the
@@ -29,13 +32,14 @@ Item {
     readonly property color violet: "#bdaaff"
     readonly property bool badgeOn: review !== null && review.rect !== null
 
-    readonly property bool active: (busy && pointerOn) || (pointerShown && pointerOn) || drawings.count > 0 || badgeOn || subtitles.visible
+    readonly property bool active: (busy && pointerOn) || (pointerShown && pointerOn) || drawings.count > 0 || badgeOn || subtitles.visible || targetRing.shown
     onActiveChanged: ov.setActive(active)
 
     ListModel { id: drawings }   // {did, json} for drawings whose anchor is on this monitor
     function removeDrawing(id) {
         for (let i = 0; i < drawings.count; i++) if (drawings.get(i).did === id) { drawings.remove(i); return }
     }
+    property var stepIcons: ({})          // step id -> icon, so a target knows whether its step clicks or types
     // Nimbus's coordinates -> this window's; sizes scale with the monitor's DPI.
     function loc(p) { return p ? ov.local(p[0], p[1]) : { x: 0, y: 0, on: false } }
     function sz(v) { return v / ov.dpr }
@@ -49,17 +53,34 @@ Item {
             if (o.ev === "status") {
                 root.busy = true
             } else if (o.ev === "step") {
+                stepIcons[d.id] = d.icon || ""
+                targetRing.settle()
+                root.ringCaption = false
                 const pts = d.points || []
                 if (pts.length > 0) {
                     const p = loc(pts[0])
                     root.pointerOn = p.on
-                    root.pointerLabel = d.label
+                    root.stepLabel = d.label
                     root.pointerShown = true
                     pointerHide.stop()
                     root.px = p.x; root.py = p.y
                     if (d.icon === "ads_click") rippleTimer.restart()
                 }
+            } else if (o.ev === "target") {
+                // rect: [x, y, w, h] in Nimbus's physical desktop pixels; only the monitor it is on shows the ring
+                if (d.clear || !d.rect || d.rect.length < 4) { targetRing.show({ clear: true }); return }
+                const a = loc([d.rect[0], d.rect[1]])
+                if (!a.on) { targetRing.show({ clear: true }); return }
+                const t = Object.assign({}, d)
+                t.rect = [a.x, a.y, sz(d.rect[2]), sz(d.rect[3])]
+                const ic = stepIcons[d.step] || ""      // same mapping as shell.qml: the step's icon says click, type or other
+                t.action = ic === "ads_click" ? "click" : ic === "keyboard" || ic === "keyboard_command_key" ? "type" : "other"
+                targetRing.show(t)
+                root.ringCaption = targetRing.shown && targetRing.label !== ""
+            } else if (o.ev === "fail") {
+                targetRing.show({ clear: true })
             } else if (o.ev === "result") {
+                targetRing.settle()
                 pointerHide.restart()
             } else if (o.ev === "draw") {
                 if (d.clear) { drawings.clear(); return }
@@ -82,6 +103,8 @@ Item {
             } else if (o.ev === "exit") {
                 root.busy = false
                 root.review = null
+                root.stepIcons = ({})
+                targetRing.show({ clear: true })
                 pointerHide.restart()
             }
         }
@@ -125,6 +148,16 @@ Item {
         ui: root
     }
     Nimbus.Subtitles { id: subtitles; family: "Segoe UI" }
+
+    // What Nimbus is about to act on: the same TargetRing as the Linux pointer layer (shell/TargetRing.qml).
+    // Coordinates are converted to this window above, so the layer's origin is its own corner.
+    Nimbus.TargetRing {
+        id: targetRing
+        objectName: "targetRing"
+        family: "Segoe UI"
+        level: root.feedbackLevel
+        origin: Qt.point(0, 0)
+    }
 
     Nimbus.CursorGuide {
         ui: root

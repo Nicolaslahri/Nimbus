@@ -224,7 +224,8 @@ class TaskCrash(unittest.TestCase):
             raise OSError("the screen is gone")
         d, t, cap = self.run_start(go)
         self.assertFalse(t._running)
-        self.assertEqual(cap.of("exit"), [{"ok": False, "error": "the screen is gone"}])
+        (ex,) = cap.of("exit")
+        self.assertEqual((ex["ok"], ex["error"], ex["outcome"]), (False, "the screen is gone", "failed"))
 
     def test_missing_model_program_is_explained(self):
         def go(self, model):

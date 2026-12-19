@@ -401,12 +401,12 @@ class DaemonGate(unittest.TestCase):
 
     def test_say_hook_is_safe(self):
         calls = []
-        with patch.object(self.nd, "SAY_HOOK", lambda t: calls.append(t)), patch.object(self.nd, "log_line", lambda l: None), \
+        with patch.object(self.nd, "SAY_HOOK_OFFLINE", lambda t: calls.append(t)), patch.object(self.nd, "log_line", lambda l: None), \
                 patch.object(sys, "stdout", types.SimpleNamespace(write=lambda s: None, flush=lambda: None)):
             self.nd.emit("say", "hello")
             self.nd.emit("status", "x")
         self.assertEqual(calls, ["hello"])
-        with patch.object(self.nd, "SAY_HOOK", lambda t: 1 / 0), patch.object(self.nd, "log_line", lambda l: None), \
+        with patch.object(self.nd, "SAY_HOOK_OFFLINE", lambda t: 1 / 0), patch.object(self.nd, "log_line", lambda l: None), \
                 patch.object(sys, "stdout", types.SimpleNamespace(write=lambda s: None, flush=lambda: None)):
             self.nd.emit("say", "still fine")
 
