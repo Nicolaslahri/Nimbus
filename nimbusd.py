@@ -810,11 +810,94 @@ def bare_site(url: str) -> bool:
     return u.path in ("", "/") and not u.query and not u.fragment
 
 
+# Words that point at what is on the screen instead of naming something: they are never a search term.
+_ORD = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+        "ninth": 9, "tenth": 10, "1st": 1, "2nd": 2, "3rd": 3, "4th": 4, "5th": 5, "6th": 6, "7th": 7, "8th": 8,
+        "9th": 9, "10th": 10}
+DEICTIC = (r"(?:this|that|these|those|here|it|them|ones?|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|"
+           r"tenth|last|next|previous|another|same|again|back|number\s+\d+|\d+(?:st|nd|rd|th))")
+_DEICTIC_RE = re.compile(rf"^(?:the\s+)?{DEICTIC}(?:\s+{DEICTIC})*(?:\s+(?:video|videos|result|results|clip|song|track|short|thing|link))?$")
+_MEDIA_VERBS = r"(?:play|watch|put on|start|open|click(?: on)?|select|choose)"
+_DEICTIC_CMD = re.compile(rf"^(?:please\s+)?({_MEDIA_VERBS}|google|search(?:\s+google)?(?:\s+for)?|look up|find|youtube)\s+(.+)$")
+
+
+def is_deictic(group: str) -> bool:
+    """Does this phrase point at something on the screen ("this video", "the second one") instead of naming it?"""
+    g = re.sub(r"\s+(?:on|in)\s+(?:the\s+)?(?:youtube|screen|page|tab|here)$", "", group.strip().lower())
+    return bool(_DEICTIC_RE.match(g))
+
+
+def ordinal_of(group: str) -> int:
+    """The 1-based position a phrase points at ("second one", "number 3", "3rd video"); 0 when it names none."""
+    g = group.lower()
+    m = re.search(r"\bnumber\s+(\d+)\b", g) or re.search(r"\b(\d+)(?:st|nd|rd|th)\b", g)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\b", g)
+    return _ORD[m.group(1)] if m else 0
+
+
+def screen_page(bridge, screen: dict | None) -> dict:
+    """What the user is looking at in the browser: {host, url}; empty when there is no browser or it cannot say."""
+    if screen is not None:
+        return screen
+    if getattr(bridge, "up", False):
+        try:
+            url = str((bridge.call("state", timeout=2, max=0) or {}).get("url") or "")
+            return {"url": url, "host": urllib.parse.urlparse(url).netloc.lower()}
+        except Exception:  # noqa: BLE001
+            pass
+    return {}
+
+
+YT_RESULT_LINKS = "ytd-video-renderer a#video-title, ytd-rich-item-renderer a#video-title-link"
+
+
+def deictic_media(low: str, bridge, screen: dict | None):
+    """"play this video on youtube", "play the second one", "play next", "google this": the words point at the screen,
+    so never build a search URL from them. False: not a deictic request. None: the model plans from a screenshot.
+    Otherwise (say, actions) for what the open page can do by itself."""
+    m = _DEICTIC_CMD.match(low)
+    if not m or not is_deictic(m.group(2)):
+        return False
+    verb, arg = m.group(1), m.group(2)
+    if not re.match(_MEDIA_VERBS + "$", verb):
+        return None  # "google this": what "this" is, only the screen knows
+    page = screen_page(bridge, screen)
+    url, host = str(page.get("url", "")), str(page.get("host", ""))
+    on_yt = "youtube.com" in host or "youtu.be" in host
+    n = ordinal_of(arg)
+    nxt = re.match(r"^(?:the\s+)?(?:next|another)\b", arg)
+    if on_yt and ("/watch" in url or "youtu.be" in host or "/shorts" in url):
+        if nxt:
+            return "Next video", [{"do": "video", "action": "next"}]
+        if re.match(r"^(?:the\s+)?(?:again|same|back)\b", arg):
+            return "Playing again", [{"do": "video", "action": "seek_to", "value": 0}, {"do": "video", "action": "play"}]
+        if not n and verb in ("play", "watch", "start", "put on") and re.match(r"^(?:this|that|it)\b", arg):
+            return "Play", [{"do": "video", "action": "play"}]
+        return None  # an item in the sidebar: the model sees which one
+    if on_yt and n:
+        return f"Playing result {n}", [{"do": "quiet"}, {"do": "web_click_selector", "selector": YT_RESULT_LINKS, "nth": n,
+                                        "label": f"Video {n}"}]
+    if not page and verb in ("play", "start", "put on"):  # no page to look at: whatever player is going
+        if nxt:
+            return "Next", [{"do": "media", "action": "next", "hint": ""}]
+        if re.match(r"^(?:the\s+)?(?:this|that|it|again)(?:\s+video)?$", arg):
+            return "Play", [{"do": "media", "action": "play", "hint": ""}]
+    return None
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
-              whole: bool = True) -> tuple[str, list[dict]] | None:
+              whole: bool = True, screen: dict | None = None) -> tuple[str, list[dict]] | None:
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
     t = text.rstrip(".!?").strip()
     low = t.lower()
+    dm = deictic_media(low, bridge, screen)
+    if dm is not False:
+        return dm
+    m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube\s*,?\s+and\s+(?:play|watch|start)", low)
+    if m and is_deictic(m.group(1)):
+        return None  # "find this on youtube and play it": the screen says what "this" is
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube"
                  r"\s*,?\s+and\s+(?:play|watch|start)\s+(?:it|that|the first (?:one|video|result))$", low)
     if m and bridge.up:  # straight to the video page: the model would click around the home feed's previews
@@ -832,7 +915,7 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         if len(parts) == 1 and parts[0] != t:
             return fast_path(parts[0], bridge, overlay, last_app, whole=False)
         if len(parts) > 1:
-            got = [fast_path(p, bridge, overlay, last_app, whole=False) for p in parts]
+            got = [fast_path(p, bridge, overlay, last_app, whole=False, screen=screen) for p in parts]
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
     pq = premiere.match_quick(t)
@@ -3046,7 +3129,7 @@ class Task:
             r = br.call("click", n=a["n"])
             return f"clicked {r.get('clicked', '')!r}"
         if do == "web_click_selector":
-            r = br.call("click_selector", selector=a["selector"])
+            r = br.call("click_selector", selector=a["selector"], nth=int(a.get("nth") or 1))
             if not r:
                 raise RuntimeError(f"nothing on the page matches {a['selector']}")
             return f"clicked {r.get('clicked', '')!r}"

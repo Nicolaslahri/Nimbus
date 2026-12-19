@@ -93,7 +93,7 @@ async function handle(req) {
     case "click": { const r = await inPage(tab.id, pageClick, [req.n]); await waitLoaded(tab.id, 3000); return r; }
     case "type": { const r = await inPage(tab.id, pageType, [req.n, req.text || "", !!req.enter]); if (req.enter) await waitLoaded(tab.id, 5000); return r; }
     case "scroll": return await inPage(tab.id, (dy) => { window.scrollBy(0, dy); return { y: window.scrollY }; }, [req.dy || 600]);
-    case "click_selector": { const r = await inPage(tab.id, pageClickSelector, [req.selector]); await waitLoaded(tab.id, 3000); return r; }
+    case "click_selector": { const r = await inPage(tab.id, pageClickSelector, [req.selector, req.nth || 1]); await waitLoaded(tab.id, 3000); return r; }
     case "media": return await inPage(tab.id, pageMedia, [req.action || "toggle"]);
     case "video": return await inPage(tab.id, pageVideo, [req.action || "", req.value === undefined ? null : req.value]);
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
@@ -162,10 +162,10 @@ function pageClick(n) {
   return { clicked: (el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 60) };
 }
 
-async function pageClickSelector(selector) {
+async function pageClickSelector(selector, nth) {
   let el = null;
   for (let i = 0; i < 40 && !el; i++) {   // the page may still be filling in (search results): wait up to 4 s
-    el = [...document.querySelectorAll(selector)].find(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; });
+    el = [...document.querySelectorAll(selector)].filter(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; })[Math.max(0, (nth || 1) - 1)];
     if (!el) await new Promise(r => setTimeout(r, 100));
   }
   if (!el) throw new Error("nothing matches " + selector);
