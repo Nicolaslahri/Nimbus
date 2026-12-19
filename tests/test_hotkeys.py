@@ -10,6 +10,11 @@ import hotkeys as hk
 
 
 class Chords(unittest.TestCase):
+    def test_shift_alone_is_refused(self):
+        self.assertIn("Shift alone", hk.check_chord("Shift+A", "linux"))
+        self.assertEqual(hk.check_chord("Shift+F5", "linux"), "")
+        self.assertEqual(hk.check_chord("Ctrl+Shift+A", "linux"), "")
+
     def test_normalize(self):
         self.assertEqual(hk.normalize("ctrl + alt+space"), "Ctrl+Alt+Space")
         self.assertEqual(hk.normalize("alt+win+x"), "Super+Alt+X")

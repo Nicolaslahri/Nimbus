@@ -141,6 +141,8 @@ def check_chord(chord: str, plat: str | None = None) -> str:
     mods, key = r
     if not mods and not re.fullmatch(r"F\d+", key):
         return "Add a modifier key (Ctrl, Alt, Shift or Super), or use an F-key"
+    if mods == ["Shift"] and not re.fullmatch(r"F\d+", key):
+        return "Shift alone types capitals and symbols: add Ctrl, Alt or Super"
     if not mods and key in ("F1",):
         return "F1 opens help in most apps"
     canon = "+".join(mods + [key])
