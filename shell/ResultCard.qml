@@ -21,7 +21,7 @@ Item {
     readonly property color tone: (d && d.tone === "violet") ? ui.violet : (d && d.tone) ? d.tone : ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet, camcheck: ui.cyan,
+        shot: "#91e7c0", answer: ui.violet, camcheck: ui.cyan, sketch: "#c1a6ff",
         break: "#9debd0", posture: "#9debd0"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
@@ -70,8 +70,8 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-        shot: "#91e7c0", answer: ui.violet, camcheck: ui.cyan,
-        break: "#9debd0", posture: "#9debd0"
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, translate: translateC, answer: answerC, break: breakC, posture: infoC,
+                            job: jobC, ring: ringC, camcheck: camcheckC, sketch: sketchC })[card.kind === "info" && card.d && card.d.original !== undefined ? "translate" : card.kind] || infoC
     }
 
     Component {
@@ -726,6 +726,73 @@ Item {
                     onClicked: card.ui.send(cam.previewing ? "stop the preview" : "check my camera")
                 }
             }
+        }
+    }
+
+    Component {
+        id: sketchC
+        ColumnLayout {
+            id: sketch
+            readonly property var regions: card.d.regions || []
+            readonly property bool asking: !!card.d.confirm
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                Heading { icon: card.d.icon || "web"; caption: card.d.title || "Sketch to page" }
+                Label { text: card.d.style_label || ""; color: card.ui.dim; size: 13 }
+            }
+            // what Nimbus understood: the regions it found, top to bottom
+            Rectangle {
+                Layout.fillWidth: true; implicitHeight: found.implicitHeight + 20; radius: 12
+                color: card.tile; border.color: card.tileLine
+                Flow {
+                    id: found
+                    x: 10; y: 10; width: parent.width - 20; spacing: 6
+                    Repeater {
+                        model: sketch.regions
+                        delegate: Rectangle {
+                            required property string modelData
+                            implicitWidth: chip.implicitWidth + 18; implicitHeight: 26; radius: 13
+                            color: Qt.alpha(card.tone, 0.14); border.color: Qt.alpha(card.tone, 0.3)
+                            Label { id: chip; anchors.centerIn: parent; text: parent.modelData; size: 13; color: card.tone }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true; implicitHeight: 128; radius: 12; color: "#101220"; border.color: card.tileLine
+                visible: !sketch.asking
+                Flickable {
+                    id: codeView
+                    anchors.fill: parent; anchors.margins: 10
+                    contentWidth: codeText.implicitWidth; contentHeight: codeText.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds; clip: true
+                    Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                    Text {
+                        id: codeText
+                        text: card.d.code || ""; textFormat: Text.PlainText
+                        font.family: "monospace"; font.pixelSize: 12; color: card.ui.dim
+                    }
+                }
+            }
+            Label {
+                visible: sketch.asking; Layout.fillWidth: true; wrapMode: Text.Wrap; size: 15
+                text: sketch.asking ? "Save this page to " + card.d.confirm.path + "?" : ""
+            }
+            RowLayout {
+                spacing: 8
+                visible: !sketch.asking
+                Copy { value: card.d.code || "" }
+                Action { symbol: "save"; text: "Save as\u2026"; onClicked: card.action("sketch_save", card.d.id) }
+                Action { symbol: "open_in_new"; text: "Open preview"; onClicked: card.action("sketch_preview", card.d.id) }
+            }
+            RowLayout {
+                spacing: 8
+                visible: sketch.asking
+                Action { symbol: "check"; text: "Save"; primary: true; onClicked: card.action("sketch_save_ok", card.d.id) }
+                Action { symbol: "close"; text: "Cancel"; onClicked: card.action("sketch_save_cancel", card.d.id) }
+            }
+            Label { text: card.d.footnote || ""; color: card.ui.dim; size: 12; Layout.fillWidth: true }
         }
     }
 }
