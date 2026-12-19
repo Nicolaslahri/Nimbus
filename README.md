@@ -279,6 +279,10 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 - `extension/`: the browser extension
 - Logs: `~/.cache/nimbus.log`
 
+## Command line
+
+`nimbus do "close chrome"`, `nimbus ask "summarize" < file`, `nimbus status`: see [docs/cli.md](docs/cli.md).
+
 ## Something not working?
 
 Open the bar's settings and press **Save debug report** (or say "save a debug report"). It writes

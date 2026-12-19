@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import nimbus_cli  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -72,6 +73,18 @@ FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
 _out = threading.Lock()
+_TAPS: list = []  # listeners of every emitted event (the nimbus CLI collects a task's answer this way)
+
+
+def add_tap(fn) -> None:
+    _TAPS.append(fn)
+
+
+def remove_tap(fn) -> None:
+    try:
+        _TAPS.remove(fn)
+    except ValueError:
+        pass
 
 
 def load_config() -> dict:
@@ -89,6 +102,11 @@ def emit(ev: str, data) -> None:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    for tap in list(_TAPS):
+        try:
+            tap(ev, data)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _key_path(path: str) -> str:
@@ -4279,6 +4297,7 @@ class Daemon:
                     emit("models", {"models": now, "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
         threading.Thread(target=models_watch, daemon=True).start()
+        self.cli = nimbus_cli.start_for_daemon(self, sys.modules[__name__])  # `nimbus do ...` from a terminal
         for line in sys.stdin:
             try:
                 o = json.loads(line)
@@ -4362,6 +4381,8 @@ class Daemon:
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
             elif cmd == "quit":
                 break
+        if getattr(self, "cli", None):
+            self.cli.stop()
         if self.task:
             self.task.stop("the bar closed")
         if self.spare:
