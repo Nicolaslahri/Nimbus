@@ -165,6 +165,36 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Modes (profiles)
+
+A mode changes how Nimbus behaves for what you are doing. Say "gaming mode", "focus mode", "streaming mode" or "work mode" (also "turn off gaming mode", "what mode am I in", "automatic modes off"), or click one in the bar.
+
+| Mode | Does |
+|---|---|
+| **Work** | Your own settings, nothing restricted. |
+| **Gaming** | Do not disturb on. Push-to-talk only (the open mic is ignored). Light on resources. Ctrl+Space is freed for the game. No screen driving and no video editing. |
+| **Streaming** | Do not disturb on. Push-to-talk only. Weather, notes, mail and calendar cards never show on screen, and mail, messages, notes, clipboard, lock and power commands are off. |
+| **Focus** | Do not disturb on, media and weather widgets hidden, messaging off. |
+
+**Automatic.** Nimbus looks at the running programs every few seconds. A game (a known title, an anti-cheat helper, a Steam or Proton launch, gamescope) moves it to Gaming, OBS or Streamlabs to Streaming, and it returns to your own mode a few seconds after they close. Choosing a mode yourself pins it until you say "automatic modes on". On Windows it reads the process list with `tasklist`; on Linux and macOS it reads `/proc` or `ps`. Nothing is sent anywhere.
+
+Do not disturb is only turned off again if a mode turned it on. A mode's model is put back to your own pick when it ends.
+
+Change or add modes in `config.json`:
+
+```json
+{"profiles": {
+  "auto": true,
+  "overrides": {"gaming": {"model": "claude-haiku-5-5"}},
+  "custom": {"editing": {"name": "Editing", "icon": "movie", "dnd": true, "voice": "always",
+                         "widgets": {"hide": ["media"]}, "hotkeys": {"toggle_bar": false},
+                         "actions": {"deny": ["@messaging"]}, "resources": "low"}},
+  "rules": [{"profile": "editing", "apps": ["premiere pro", "resolve"]}]
+}}
+```
+
+`voice` is `"ptt"` or `"always"`; `widgets.hide` keeps proactive widgets of those card types off, `widgets.block` blocks them even when asked for; `hotkeys` can free `toggle_bar`, `push_to_talk` or `stop`; `actions` take names of actions, `quick:<name>` for instant commands, `*` wildcards, and the groups `@private`, `@messaging`, `@power`, `@heavy` and `@screen`. Set `"builtin_rules": false` to use only your own app rules. The current mode is remembered in `profile-state.json` next to `config.json`.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.

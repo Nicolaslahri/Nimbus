@@ -28,6 +28,8 @@ ShellRoot {
     property bool alwaysOn: false
     property bool askDeletes: false
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
+    property var profile: null        // the current mode (Work, Gaming...) from nimbusd's "profile" event
+    readonly property bool profilePtt: profile !== null && profile.voice === "ptt"
     property bool setupHidden: false
     // The monitor the bar lives on, bound to the live screen list: when a display sleeps or is unplugged, Quickshell
     // moves windows to a placeholder screen and, without this binding, never brings them back (the orb vanished).
@@ -148,9 +150,9 @@ ShellRoot {
     }
     IpcHandler {
         target: "nimbus"
-        function toggle(): void { root.toggle() }
-        function talk(): void { root.talkDown(); root.talkUp() }
-        function stop(): void { root.stop() }
+        function toggle(): void { if (root.hotkeyOn("toggle_bar")) root.toggle() }
+        function talk(): void { if (root.hotkeyOn("push_to_talk")) { root.talkDown(); root.talkUp() } }
+        function stop(): void { if (root.hotkeyOn("stop")) root.stop() }
         function esc(): void { root.pressEsc() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
         function setMode(m: string): void { root.setMode(m) }
@@ -158,6 +160,16 @@ ShellRoot {
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
+    }
+
+    // Modes (Work, Gaming, ...) can free a hotkey for other programs, and keep the mic to push-to-talk.
+    function hotkeyOn(key) { return !(root.profile && root.profile.hotkeys_off && root.profile.hotkeys_off.includes(key)) }
+    function setProfile(id) { toClient({ cmd: "profile", what: "set", name: id }) }
+    function setAutoProfiles(on) { toClient({ cmd: "profile", what: "auto", on: on }) }
+    function applyProfile(d) {
+        root.profile = d
+        if (d.model) root.model = d.model
+        if (root.voiceReady) voice.write(root.alwaysOn && !root.profilePtt ? "auto on\n" : "auto off\n")
     }
 
     function toggle() {
@@ -205,7 +217,7 @@ ShellRoot {
     function onVoice(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
-        if (o.ready) { root.voiceReady = true; if (root.alwaysOn) voice.write("auto on\n") }
+        if (o.ready) { root.voiceReady = true; if (root.alwaysOn && !root.profilePtt) voice.write("auto on\n") }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
         if (o.heard !== undefined) { client.write(JSON.stringify({ cmd: "heard", text: o.heard }) + "\n"); return }
         if (o.level !== undefined) root.level = o.level
@@ -392,6 +404,8 @@ ShellRoot {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "profile") {
+            root.applyProfile(d)
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
@@ -680,6 +694,11 @@ ShellRoot {
                 Layout.row: panel.down ? 52 : 1
             }
 
+            ProfileChip {
+                ui: root
+                Layout.row: panel.down ? 48 : 98
+            }
+
             // ---- result card (weather, timer, now playing, system, maths...)
             Item {
                 Layout.row: panel.down ? 51 : 2
@@ -807,7 +826,7 @@ ShellRoot {
     function setAlwaysOn(on) {
         root.alwaysOn = on
         saveSettings()
-        voice.write(on ? "auto on\n" : "auto off\n")
+        voice.write(on && !root.profilePtt ? "auto on\n" : "auto off\n")
     }
 
     function modelLabel() {

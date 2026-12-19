@@ -16,6 +16,8 @@ Item {
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
     property bool askDeletes: false
     property var setup: null
+    property var profile: null        // the current mode (Work, Gaming...) from nimbusd's "profile" event
+    readonly property bool profilePtt: profile !== null && profile.voice === "ptt"
     property bool setupHidden: false
     property bool bridgeUp: false
     // [id, icon, name]; the daemon sends the full list when it starts
@@ -48,8 +50,16 @@ Item {
     }
     function setAlwaysOn(on) {
         alwaysOn = on
-        toVoice(on ? "auto on" : "auto off")
+        toVoice(on && !profilePtt ? "auto on" : "auto off")
         saveSettings()
+    }
+    // Modes (Work, Gaming, ...): the daemon also frees hotkeys in bar.py; here the mic goes push-to-talk only.
+    function setProfile(id) { toClient({ cmd: "profile", what: "set", name: id }) }
+    function setAutoProfiles(on) { toClient({ cmd: "profile", what: "auto", on: on }) }
+    function applyProfile(d) {
+        profile = d
+        if (d.model) model = d.model
+        if (voiceReady) toVoice(alwaysOn && !profilePtt ? "auto on" : "auto off")
     }
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
@@ -240,6 +250,8 @@ Item {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "profile") {
+            root.applyProfile(d)
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "bridge") {
@@ -276,8 +288,8 @@ Item {
         try { o = JSON.parse(line) } catch (e) { return }
         if (o.ready) {
             root.voiceReady = true
-            if (root.alwaysOn) toVoice("auto on")
-            root.status = root.alwaysOn ? "Ready: just say “Nimbus, …”" : "Ready: Ctrl+Alt+Space to talk"
+            if (root.alwaysOn && !root.profilePtt) toVoice("auto on")
+            root.status = root.alwaysOn && !root.profilePtt ? "Ready: just say “Nimbus, …”" : "Ready: Ctrl+Alt+Space to talk"
             heardClear.interval = 6000; heardClear.restart()
         }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
@@ -432,6 +444,7 @@ Item {
         }
 
         SetupCard { ui: root }
+        ProfileChip { ui: root }
         ListView {
             id: jobStrip
             visible: root.expanded && root.showResults && count > 0

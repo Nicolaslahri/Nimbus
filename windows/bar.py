@@ -23,6 +23,8 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 WIN = sys.platform == "win32"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))  # profiles.py (pure Python, shared with the daemon)
+import profiles  # noqa: E402
 DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
 
@@ -227,7 +229,8 @@ def build_qml(dest: Path) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "bar.qml").write_bytes((HERE / "bar.qml").read_bytes())
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml"):
+                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
+                 "ProfileChip.qml"):
         (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
     return dest / "bar.qml"
 
@@ -253,17 +256,36 @@ class HotkeyFilter(QAbstractNativeEventFilter):
         return False, 0
 
 
-def register_hotkeys() -> list[str]:
-    """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns."""
+# id -> (profile hotkey name, label, modifiers); virtual key is always Space. Modes (profiles) can free them.
+_MOD_ALT, _MOD_CONTROL, _MOD_NOREPEAT, _VK_SPACE = 0x1, 0x2, 0x4000, 0x20
+HOTKEYS = {1: ("toggle_bar", "Ctrl+Space", _MOD_CONTROL | _MOD_NOREPEAT),
+           2: ("push_to_talk", "Ctrl+Alt+Space", _MOD_CONTROL | _MOD_ALT | _MOD_NOREPEAT)}
+_held: set[int] = set()  # hotkey ids registered right now
+
+
+def sync_hotkeys(off: list[str]) -> list[str]:
+    """Register the hotkeys the current mode allows and release the rest, so a game gets Ctrl+Space back.
+    Must run on the GUI thread (RegisterHotKey belongs to the thread that calls it). Returns the labels another
+    program already owns."""
     import ctypes
     u = ctypes.windll.user32
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE = 0x1, 0x2, 0x4000, 0x20
     failed = []
-    if not u.RegisterHotKey(None, 1, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE):
-        failed.append("Ctrl+Space")
-    if not u.RegisterHotKey(None, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE):
-        failed.append("Ctrl+Alt+Space")
+    for hid, (name, label, mods) in HOTKEYS.items():
+        if name in off:
+            if hid in _held:
+                u.UnregisterHotKey(None, hid)
+                _held.discard(hid)
+        elif hid not in _held:
+            if u.RegisterHotKey(None, hid, mods, _VK_SPACE):
+                _held.add(hid)
+            else:
+                failed.append(label)
     return failed
+
+
+def register_hotkeys() -> list[str]:
+    """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns."""
+    return sync_hotkeys([])
 
 
 def exclude_from_capture(view: QQuickView) -> None:
@@ -465,6 +487,12 @@ def main() -> int:
         failed = register_hotkeys()
         filt = HotkeyFilter({1: hotkey_toggle, 2: talk})
         app.installNativeEventFilter(filt)
+
+        def on_client_line(line: str) -> None:  # a mode that frees a hotkey (Gaming frees Ctrl+Space)
+            off = profiles.hotkeys_off_from_line(line)
+            if off is not None:
+                sync_hotkeys(off)
+        bridge.client.connect(on_client_line)
         if failed:
             QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
                 {"ev": "status", "data": "Hotkey taken by another program: " + ", ".join(failed) + " (use the tray icon)"})))

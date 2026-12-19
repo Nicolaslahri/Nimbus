@@ -1639,6 +1639,39 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+# ---- profiles (modes): "gaming mode", "switch to focus mode", "turn off gaming mode", "what mode am I in"
+PROFILE_HOOK = None   # set by the daemon: runs a profile command and returns {"say", "card"}
+GATE = None           # set by the daemon: raises PermissionError when the current profile forbids an instant command
+
+
+@rule(r"^(?:(?:switch|change|go|move|put me)\s+(?:in)?to\s+|turn on\s+|enter\s+|start\s+|activate\s+|use\s+)?(?:the\s+|my\s+)?([a-z][a-z0-9 _-]{1,24}?)\s+(?:mode|profile)(?:\s+on)?$")
+def _profile_set(m):
+    import profiles
+    name = profiles.known_names().get(m.group(1).lower().strip())
+    return {"do": "profile", "what": "set", "name": name} if name else None
+
+
+@rule(r"^(?:turn off|exit|leave|stop|end|disable|cancel)\s+(?:the\s+|my\s+)?([a-z][a-z0-9 _-]{1,24}?)\s+(?:mode|profile)$"
+      r"|^(?:back to normal|normal mode)$")
+def _profile_off(m):
+    import profiles
+    if m.group(1) and not profiles.known_names().get(m.group(1).lower().strip()):
+        return None
+    return {"do": "profile", "what": "off"}
+
+
+@rule(r"^(?:what|which)\s+(?:mode|profile)\s+(?:am i in|is (?:this|it|on)|are we in)$|^(?:what(?:'s| is) )?(?:the )?(?:current |my )?(?:mode|profile)$")
+def _profile_status(m):
+    return {"do": "profile", "what": "status"}
+
+
+@rule(r"^(?:turn\s+|switch\s+)?(on|off|enable|disable)\s+(?:the\s+)?(?:auto(?:matic)?)\s+(?:modes?|profiles?)$"
+      r"|^auto(?:matic)?\s+(?:modes?|profiles?)(?:\s+(on|off))?$")
+def _profile_auto(m):
+    g = next((x for x in m.groups() if x), "on").lower()
+    return {"do": "profile", "what": "auto", "on": g in ("on", "enable")}
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1661,7 +1694,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "profile": "Mode"}
 
 
 # ================================================================ doing it
@@ -1669,7 +1702,13 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
 def run(a: dict, emit) -> str:
     do = a["do"]
     r: dict | str
-    if do == "say_time":
+    if GATE and do != "profile":
+        GATE("quick:" + do)  # the current profile may forbid it (raises PermissionError)
+    if do == "profile":
+        if not PROFILE_HOOK:
+            raise ValueError("modes are not running")
+        r = PROFILE_HOOK(a)
+    elif do == "say_time":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
                                                             "title": now.strftime(tf("%-I:%M %p")),
