@@ -157,9 +157,18 @@ class Bridge:
 
     def _serve(self) -> None:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # On Windows SO_REUSEADDR lets a second process share the port and steal connections: bind exclusively.
+        srv.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR) if WIN
+                       else socket.SO_REUSEADDR, 1)
         try:
-            srv.bind(("127.0.0.1", self.port))
+            for i in range(10):  # a restarted daemon can race the old one's socket closing
+                try:
+                    srv.bind(("127.0.0.1", self.port))
+                    break
+                except OSError:
+                    if i == 9:
+                        raise
+                    time.sleep(0.5)
         except OSError as e:
             emit("bridge", {"connected": False, "error": f"port {self.port}: {e}"})
             return
@@ -1594,14 +1603,9 @@ def browser_exe() -> str | None:
     """Chrome, then Edge, then Chromium (the extension works in any of them)."""
     import shutil
     if WIN:
-        bases = [os.environ.get(k, "") for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
-        for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe",
-                    r"Chromium\Application\chrome.exe", r"BraveSoftware\Brave-Browser\Application\brave.exe"):
-            for b in bases:
-                f = os.path.join(b, rel)
-                if b and os.path.isfile(f):
-                    return f
-        return shutil.which("chrome") or shutil.which("msedge")
+        import win_browser_ext
+        b = win_browser_ext.pick()
+        return b["exe"] if b else (shutil.which("chrome") or shutil.which("msedge"))
     for name in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "microsoft-edge-stable",
                  "brave-browser", "brave"):
         if shutil.which(name):
@@ -4047,6 +4051,12 @@ class Daemon:
             emit("exit", {"ok": False, "error": "No Chrome, Edge or Chromium found. Install Chrome, then ask again."})
             return None
         page = "edge://extensions" if "edge" in os.path.basename(exe).lower() else "chrome://extensions"
+        dev_hint = "If the 'Developer mode' switch (top right) is off, turn it on."
+        if WIN:
+            import win_browser_ext
+            b = win_browser_ext.pick()
+            if b:
+                page, dev_hint = b["page"], win_browser_ext.picker_hint(b)
         try:
             subprocess.Popen([exe, "--new-window", page], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=0x08000000 if WIN else 0)
@@ -4067,7 +4077,7 @@ class Daemon:
                   "In the folder dialog press Ctrl+L, type the folder path, press Enter, then confirm the folder "
                   "(the Select / Open button).")
         text = (f"Install your own browser extension. The {page} page has just been opened in a new browser window. "
-                "1) If the 'Developer mode' switch (top right) is off, turn it on. "
+                f"1) {dev_hint} "
                 "2) Click 'Load unpacked'. "
                 f"3) {picker} The folder path is: {folder} "
                 "4) If the browser asks to confirm, accept. You are done when a 'Nimbus' card shows on the page. "
