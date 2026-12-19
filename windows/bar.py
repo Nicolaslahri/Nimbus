@@ -122,34 +122,86 @@ class Bridge(QObject):
     talkPressed = Signal()     # Ctrl+Alt+Space
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
+    feedbackChanged = Signal() # the Feedback setting (quiet | normal | detailed): the overlays follow the bar
 
     def __init__(self, view: QQuickView, avatar: str, voice_on: bool) -> None:
         super().__init__()
         self.view, self._avatar = view, avatar
+        self._feedback = "normal"
+        self.last_run = ""     # id of the run in progress (from nimbusd's events; "" when none), so a crash can name it
         self.settings_path = DATA / "settings.json"
         self.nimbusd = Child("nimbusd", [find_python(), str(ROOT / "nimbusd.py")], self._client_line, self._client_died,
                              quit_msg='{"cmd":"quit"}')
+        # When the speech process stops, bar.qml is told (like the Linux bar's onExited), so it can say that it is
+        # restarting, or that it keeps stopping, instead of going quiet.
         self.voice_proc = Child("voice", [find_python(), str(ROOT / "voice" / "listen.py")], self.voice.emit,
-                                retries=3) if voice_on else None
+                                lambda: self.voice.emit(json.dumps({"ev": "exited"})), retries=3) if voice_on else None
 
     # lines arrive on reader threads; emitting a Signal from there is queued to the GUI thread by Qt
     def _client_line(self, line: str) -> None:
         if '"ev": "updated"' in line or '"ev":"updated"' in line:
             self.updated = True
+        if '"run"' in line or '"exit"' in line:  # every event of a run carries its id (feedback design, section 2)
+            try:
+                o = json.loads(line)
+                d = o.get("data") or {}
+                if o.get("ev") == "exit":
+                    self.last_run = ""
+                elif isinstance(d.get("run"), str) and d["run"]:
+                    self.last_run = d["run"]
+            except (ValueError, AttributeError):
+                pass
         self.client.emit(line)
+
+    def _crash_raw(self) -> str:
+        """The last line of nimbusd's error log: goes to the `raw` field (log only, never on screen)."""
+        try:
+            lines = [x for x in self.nimbusd.errlog.read_text("utf-8", "replace").splitlines() if x.strip()]
+            return lines[-1][:300] if lines else ""
+        except (OSError, AttributeError):
+            return ""
 
     def _client_died(self) -> None:
         if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
             self.relaunch.emit()
             return
-        # Same as the Linux bar: the run that was going is over, and the daemon comes back on its own.
-        self.client.emit(json.dumps({"ev": "exit", "data": {"ok": False, "error": "The agent stopped; restarting it"}}))
+        # Same as the Linux bar: the run that was going is over, and the daemon comes back on its own. The reason is
+        # said in plain words with a way forward (never the exception text; that goes to `raw` and the error log).
+        run, now = self.last_run, int(time.time() * 1000)
+        self.client.emit(json.dumps({"ev": "conn", "data": {
+            "state": "restarted", "since": now, "detail": "Nimbus", "fix": None}}))
+        if run:  # a run was going: say so in plain words, with a way forward
+            self.client.emit(json.dumps({"ev": "fail", "data": {
+                "run": run, "step": "", "source": "app", "partial": [], "raw": self._crash_raw(),
+                "reason": "Nimbus's agent stopped unexpectedly and is starting again.",
+                "fix": {"id": "retry", "label": "Try again"}}}))
+            self.client.emit(json.dumps({"ev": "exit", "data": {
+                "run": run, "ok": False, "outcome": "failed", "verified": False, "dry": False,
+                "error": "The agent stopped; restarting it", "stop_reason": ""}}))
+        self.last_run = ""
 
     avatarUrl = Property(str, lambda self: self._avatar, constant=True)
 
     @Slot(str)
     def send(self, line: str) -> None:
+        """Every command from bar.qml goes to nimbusd as it is (run, esc, stop, confirm, card, fix, undo, pause,
+        resume, takeover, feedback ...). `feedback` is also remembered here so the overlay windows follow it."""
+        if '"feedback"' in line:
+            try:
+                o = json.loads(line)
+                if o.get("cmd") == "feedback" and o.get("level") in ("quiet", "normal", "detailed"):
+                    self.setFeedback(o["level"])
+            except ValueError:
+                pass
         self.nimbusd.write(line)
+
+    @Slot(str)
+    def setFeedback(self, level: str) -> None:
+        if level in ("quiet", "normal", "detailed") and level != self._feedback:
+            self._feedback = level
+            self.feedbackChanged.emit()
+
+    feedback = Property(str, lambda self: self._feedback, notify=feedbackChanged)
 
     @Slot(str)
     def voiceSend(self, line: str) -> None:
@@ -222,13 +274,28 @@ class Bridge(QObject):
 
 # ---------------------------------------------------------------- ResultCard
 
+def shared_components() -> list[Path]:
+    """Every shell/*.qml (and the *.js helpers they import) the Windows bar can load: all of them except the Quickshell hosts (shell.qml, Island.qml and
+    anything else that imports Quickshell). One design, two hosts: new shared cards (FeedbackState, StatusLine,
+    TaskTray, FailureCard, ChangeReceipt, PermissionPrompt, RunControls, BackgroundList, ConnectionNotice ...)
+    arrive here without a list to keep in step."""
+    out = []
+    for f in sorted(p for pat in ("*.qml", "*.js") for p in (ROOT / "shell").glob(pat)):
+        if f.name in ("shell.qml", "Island.qml"):
+            continue
+        if "import Quickshell" in f.read_text(encoding="utf-8", errors="replace"):
+            continue
+        out.append(f)
+    return out
+
+
 def build_qml(dest: Path) -> Path:
     """Place the Windows host and shared Qt Quick controls in one component directory."""
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "bar.qml").write_bytes((HERE / "bar.qml").read_bytes())
-    for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml"):
-        (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
+    for f in shared_components():
+        (dest / f.name).write_bytes(f.read_bytes())
+    (dest / "LiveStrip.qml").write_bytes((HERE / "LiveStrip.qml").read_bytes())   # the island's pills, in the column
     return dest / "bar.qml"
 
 

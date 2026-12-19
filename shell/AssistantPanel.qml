@@ -142,6 +142,20 @@ Rectangle {
                     }
                 }
             }
+            // Feedback: how much Nimbus narrates while it works. Failures, confirms and stops always show.
+            RowLayout {
+                Caption { text: "Feedback"; Layout.fillWidth: true }
+                Repeater {
+                    model: [["quiet", "Quiet"], ["normal", "Normal"], ["detailed", "Detailed"]]
+                    Action {
+                        required property var modelData
+                        text: modelData[1]
+                        hint: "Feedback  ·  " + modelData[1]
+                        selected: (panel.ui.feedbackLevel || "normal") === modelData[0]
+                        onClicked: panel.ui.setFeedback(modelData[0])
+                    }
+                }
+            }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
             RowLayout {
                 Action { symbol: "download"; text: "Save debug report"; onClicked: ui.toClient({cmd: "debug"}) }

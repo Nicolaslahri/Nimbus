@@ -27,6 +27,7 @@ import json
 import os
 import queue
 import re
+import contextlib
 import socket
 import shutil
 import struct
@@ -44,6 +45,7 @@ import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
+import feedback  # noqa: E402  (run ids, plain-words failures, heartbeat: what the bar shows)
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
@@ -83,12 +85,30 @@ def load_config() -> dict:
     return cfg
 
 
+FB = feedback.Feedback()  # the run id and sequence number every event carries; beat() while a request is live
+
+
 def emit(ev: str, data) -> None:
-    line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
+    """One event to the bar (stdout) and the log. Every line carries `run` and `seq`. The bar never gets `raw`
+    (the exception text of a failure): it goes to the log only."""
     with _out:
-        sys.stdout.write(line + "\n")
+        obj = FB.stamp(ev, data)
+        shown = obj
+        if isinstance(obj["data"], dict) and "raw" in obj["data"]:
+            shown = {**obj, "data": {k: v for k, v in obj["data"].items() if k != "raw"}}
+        sys.stdout.write(json.dumps(shown, ensure_ascii=False) + "\n")
         sys.stdout.flush()
-    log_line(line)
+        if ev == "exit":
+            FB.end(obj["run"])
+    log_line(json.dumps(obj, ensure_ascii=False))
+
+
+FB.sink = emit
+
+
+def thinking(model: str, phase: str = "ask", why: str = "", name: str = "") -> None:
+    """The model is working on the request (the bar shows its name and how long)."""
+    emit("thinking", {"model": feedback.model_label(model, name), "phase": phase, "started": feedback.ms(), "why": why})
 
 
 def _key_path(path: str) -> str:
@@ -111,10 +131,19 @@ def log_line(line: str) -> None:
         pass
 
 
+SCHEDULE_FAILED = None  # set by Daemon: called with (where, error text) when a scheduled job crashed
+
+
 def log_error(where: str) -> None:
     """The full traceback of the exception being handled, for debug reports (the user only sees one line)."""
     import traceback
-    log_line(json.dumps({"ev": "traceback", "data": {"where": where, "trace": traceback.format_exc()[-3000:]}}))
+    trace = traceback.format_exc()
+    log_line(json.dumps({"ev": "traceback", "data": {"where": where, "trace": trace[-3000:]}}))
+    if SCHEDULE_FAILED and where.lower().startswith("schedul"):  # a scheduled job crashed: tell the user, not just the log
+        try:
+            SCHEDULE_FAILED(where, trace.strip().splitlines()[-1] if trace.strip() else "")
+        except Exception:  # noqa: BLE001
+            pass
 
 
 # ================================================================ browser bridge (Nimbus Hands)
@@ -133,6 +162,7 @@ class Bridge:
         self.send_lock = threading.Lock()
         self.waiting: dict[int, tuple[threading.Event, list]] = {}
         self.n = 0
+        self.port_error = ""  # why the port could not be bound (another program has it), "" when it is ours
         threading.Thread(target=self._serve, daemon=True).start()
 
     @property
@@ -161,7 +191,8 @@ class Bridge:
         try:
             srv.bind(("127.0.0.1", self.port))
         except OSError as e:
-            emit("bridge", {"connected": False, "error": f"port {self.port}: {e}"})
+            self.port_error = f"port {self.port}: {e}"
+            emit("bridge", {"connected": False, "error": self.port_error})
             return
         srv.listen(4)
         while True:
@@ -1304,6 +1335,7 @@ class Brain:
         """One turn; if the reply is not the JSON object (it sometimes writes a stray tool call), ask once more."""
         r = self._ask(content, on_action)
         if r is None:
+            thinking(self.model, "retry", "retrying: reply was not valid")
             r = self._ask([{"type": "text", "text": "That was not valid. Reply with the JSON object only, as the "
                                                     "system prompt says; you have no tools."}], on_action)
         if r is None:
@@ -1423,6 +1455,7 @@ class ApiBrain:
     def ask(self, content: list, on_action=None) -> dict:
         r = self._ask(content, on_action)
         if r is None:
+            thinking(self.model, "retry", "retrying: reply was not valid", self.prov.get("name", ""))
             r = self._ask([{"type": "text", "text": "That was not valid. Reply with the JSON object only."}], on_action)
         if r is None:
             raise ValueError(f"{self.prov.get('name', self.model)} did not answer with an action plan, try again")
@@ -2449,6 +2482,15 @@ def model_list(cfg: dict) -> list:
     return out
 
 
+def model_name_for(cfg: dict, model: str) -> str:
+    """The model as the bar shows it: a provider's own name, or Sonnet 5.5 for claude-sonnet-5-5."""
+    try:
+        prov = next((p for p in providers(cfg) if p["id"] == model), None)
+    except Exception:  # noqa: BLE001
+        prov = None
+    return feedback.model_label(model, (prov or {}).get("name", ""))
+
+
 def make_brain(cfg: dict, model: str, screen: Screen | None, system: str | None = None):
     if model.startswith("cli:mcode"):
         return AcpBrain(model[4:], screen, system)
@@ -2481,6 +2523,9 @@ Reply with ONE JSON object: {"answer": "...", "needs_screen": false}"""
 # ================================================================ one task
 
 DESTRUCTIVE = re.compile(r"\b(delet|remov|trash|uninstall|erase|wipe|empty|discard|rm -)", re.I)
+# Actions whose own result is the proof (an API answered, a readback matched): finishing them earns the tick.
+DETERMINISTIC = {"quick", "premiere_quick", "premiere_cmd", "premiere_skill", "premiere", "edit_video", "volume", "media",
+                 "workspace", "spotify", "video", "web_media", "note", "remember", "draw", "clear_drawing", "quiet"}
 ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
          "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
@@ -2510,12 +2555,28 @@ class Task:
         self.video_seen = False         # the video tools' guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
+        # ---- what the bar is told (see feedback.py)
+        self.run = FB.run               # this request's id (Daemon.start began it)
+        self.t_start = time.time()
+        self.model_name = ""            # "Sonnet 5.5"
+        self.steps: list[dict] = []     # {"id", "label", "state"}: what happened, for the failure card
+        self.open_steps: dict[str, dict] = {}  # started, no result yet
+        self.cur_step = ""
+        self.total: int | None = None   # how many steps there will be, when the daemon really knows
+        self.did: list[str] = []        # the kinds of action taken (what can be called verified)
+        self.last_confirm = ""          # allowed | denied | timeout | "" (the last question asked)
+        self.phase = ("ask", "")        # how the next model turn is described (ask | retry | fallback, why)
+        self.target_shown = False
+        self.last_progress = 0.0
+        self.paused, self.pause_req, self.control = False, "", "running"
+        self.finished = False
 
     # ---- control from the bar
     def stop(self, why: str) -> None:
         with self.cv:
             if not self.stopped:
                 self.stopped, self.why = True, why
+            self.paused = False
             self.cv.notify_all()
         b = getattr(self, "brain", None)
         if b is not None:  # a Claude turn in progress: end it now instead of waiting it out
@@ -2532,17 +2593,184 @@ class Task:
         if len(self.escs) >= 2:
             self.stop("Esc pressed twice")
 
-    def answer(self, cid: str, ok: bool) -> None:
+    def reply_confirm(self, cid: str, ok: bool) -> None:
+        """The user's answer to a question (this used to be called `answer`, which the later answer(model, t0)
+        below silently replaced: every Allow and Deny click went nowhere and the question timed out)."""
         with self.cv:
             self.answers[cid] = ok
             self.cv.notify_all()
 
     def confirm(self, summary: str) -> bool:
+        """Ask the user. The bar is told what Nimbus is about to do (intent), shows the question (confirm) and then
+        how it ended: allowed, denied, or timeout (no answer is not a no)."""
         cid = f"c{time.time_ns()}"
-        emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
+        irreversible, tone = feedback.intent_tone(summary)
+        emit("intent", {"id": cid, "summary": summary.split("\n", 1)[0], "irreversible": irreversible, "tone": tone,
+                        "timeout_s": feedback.CONFIRM_S, "step": self.cur_step})
+        emit("confirm", {"id": cid, "summary": summary, "countdown_s": feedback.CONFIRM_S,
+                         "timeout_s": feedback.CONFIRM_S})
+        with self.waiting("confirm", "Waiting for your answer", feedback.CONFIRM_S):
+            with self.cv:
+                self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=feedback.CONFIRM_S)
+                answered = cid in self.answers
+                ok = self.answers.get(cid, False) and not self.stopped
+        if self.stopped and not answered:
+            self.last_confirm = ""  # a stop is not an answer; exit says so
+            return False
+        self.last_confirm = "allowed" if ok else "denied" if answered else "timeout"
+        emit("confirm_result", {"id": cid, "outcome": self.last_confirm})
+        return ok
+
+    # ---- what the bar is told: waits, steps, pause
+    def waiting(self, kind: str, label: str, timeout_s: float | None = None):
+        """`with self.waiting("page", "Waiting for the page to load", 15):` the bar shows what Nimbus waits for."""
+        @contextlib.contextmanager
+        def ctx():
+            sid, started = self.cur_step, feedback.ms()
+            emit("wait", {"step": sid, "kind": kind, "label": label, "started": started,
+                          "timeout_s": timeout_s, "on": True})
+            if sid in self.open_steps:
+                emit("step_u", {"id": sid, "waiting": label})
+            try:
+                yield
+            finally:
+                emit("wait", {"step": sid, "kind": kind, "label": label, "started": started,
+                              "timeout_s": timeout_s, "on": False})
+                if sid in self.open_steps:
+                    emit("step_u", {"id": sid, "waiting": ""})
+        return ctx()
+
+    def progress(self, text: str) -> None:
+        """A progress line from a slow tool: shown as the step's detail, and as a bar only when it carries a real
+        percentage (never a made-up one, never going backwards)."""
+        emit("status", text)
+        kw: dict = {"detail": str(text)[:80]}
+        m = re.search(r"(\d{1,3})\s*%", str(text))
+        if m:
+            frac = min(1.0, int(m.group(1)) / 100)
+            if frac >= self.last_progress:
+                kw["progress"], self.last_progress = frac, frac
+        self.step_update(**kw)
+
+    def step_update(self, **kw) -> None:
+        """In-place update of the running step: detail, progress (0..1, only a real one), waiting."""
+        if self.cur_step in self.open_steps:
+            emit("step_u", {"id": self.cur_step, **kw})
+
+    def close_step(self, sid: str, state: str, plain: str = "", raw: str = "") -> None:
+        """The step's result. state: ok | fail | skip | not_run (a stop closed it). `plain` is the only words shown."""
+        step = self.open_steps.pop(sid, None)
+        if step is not None:
+            step["state"] = state
+        if raw:
+            log_line(json.dumps({"ev": "result_raw", "data": {"id": sid, "raw": raw[:600]}}, ensure_ascii=False))
+        data = {"id": sid, "ok": state == "ok", "plain": plain, "state": state}
+        if state in ("fail", "skip") and plain:
+            data["error"] = plain
+        emit("result", data)
+
+    def set_control(self, state: str) -> None:
+        self.control = state
+        emit("control", {"state": state})
+
+    def pause(self, mode: str = "step") -> None:
+        """Pause after this step (mode step) or as soon as possible (now: also before the next model turn)."""
         with self.cv:
-            self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=60)
-            return self.answers.get(cid, False) and not self.stopped
+            if self.stopped or self.paused:
+                return
+            if self.open_steps:
+                self.pause_req = mode
+            else:
+                self.paused = True
+        self.set_control("paused" if self.paused else "pausing")
+
+    def resume(self) -> None:
+        with self.cv:
+            self.paused, self.pause_req = False, ""
+            self.cv.notify_all()
+        self.set_control("running")
+
+    def takeover(self) -> None:
+        """The user takes the mouse and keyboard: Nimbus lets go and waits until it is handed back."""
+        with self.cv:
+            if self.stopped:
+                return
+            self.paused, self.pause_req = True, ""
+        self.hands.release()
+        self.set_control("takeover")
+
+    def gate(self) -> None:
+        """Between steps and turns: hold here while paused."""
+        if self.pause_req and not self.open_steps:
+            self.paused, self.pause_req = True, ""
+            self.set_control("paused")
+        if not self.paused:
+            return
+        with self.waiting("user", "Paused", None):
+            with self.cv:
+                self.cv.wait_for(lambda: not self.paused or self.stopped)
+
+    # ---- how a request ends
+    def finish(self, outcome: str, t0: float | None = None, error: str = "", verified=None, raw=None,
+               plain: str = "", source: str = "") -> None:
+        """The one exit. outcome: done | unverified | queued | stopped | failed | timeout. Closes what is still open,
+        takes down the highlight, reports a failure in plain words (raw text goes to the log), then exit."""
+        if self.finished:
+            return
+        self.finished = True
+        for sid in list(self.open_steps):
+            self.close_step(sid, "not_run")
+        if self.target_shown:
+            emit("target", {"step": self.cur_step, "clear": True})
+            self.target_shown = False
+        stop_reason = ""
+        if outcome == "stopped":
+            stop_reason = "you said no" if self.last_confirm == "denied" and not self.stopped else feedback.stop_reason(self.why)
+        if outcome in ("failed", "timeout"):
+            if self.last_confirm == "timeout":
+                info = {"source": "app", "reason": feedback.CONFIRM_TIMEOUT, "fix": feedback._fix("retry")}
+            elif plain:
+                info = {"source": source or "app", "reason": plain, "fix": feedback._fix("retry")}
+            else:
+                info = feedback.explain(raw if raw is not None else error, source=source, model=self.model_name,
+                                        port=self.d.cfg.get("port"))
+            emit("fail", {"step": self.cur_step, "source": info["source"], "reason": info["reason"], "fix": info["fix"],
+                          "partial": [{"id": x["id"], "label": x["label"], "state": x.get("state", "not_run")}
+                                      for x in self.steps], "raw": str(raw if raw is not None else error)[:1500]})
+            error = info["reason"]
+        elif outcome == "stopped":
+            error = error or self.why or "stopped"
+        if outcome in ("done", "unverified") and not self.dry:
+            self.report_changes()
+        if self.dry:
+            verified = None
+        payload = {"ok": outcome in ("done", "unverified", "queued"), "ms": round((time.time() - (t0 or self.t_start)) * 1000),
+                   "outcome": outcome, "verified": verified, "dry": self.dry, "stop_reason": stop_reason}
+        if error:
+            payload["error"] = error
+        emit("exit", payload)
+
+    def finish_ok(self, t0: float | None = None) -> None:
+        """The work ended without a problem. Tick (verified) only when the daemon could check it: nothing was done
+        (a plain answer), or everything done reports its own result; clicks and typing stay `unverified`."""
+        if not self.did or all(d in DETERMINISTIC for d in self.did):
+            self.finish("done", t0, verified=True)
+        else:
+            self.finish("unverified", t0, verified=False)
+
+    def report_changes(self) -> None:
+        """What this request changed in Premiere, with the undo that takes it back (editing/undo.py)."""
+        try:
+            from editing.core import HISTORY
+            mine = [i for i in HISTORY.items if i[2] >= self.t_start]
+        except Exception:  # noqa: BLE001
+            return
+        if not mine:
+            return
+        n = sum(i[1] for i in mine)
+        emit("change", {"id": f"ch{time.time_ns()}", "summary": mine[-1][0] if len(mine) == 1 else f"{len(mine)} changes in Premiere",
+                        "items": [{"label": i[0]} for i in mine[-8:]], "undo_id": f"edit:{len(mine)}",
+                        "undo_until": feedback.ms() + feedback.UNDO_MIN * 60000, "dry": False, "steps": n})
 
     # ---- labels and pointer targets
     def element(self, n) -> dict | None:
@@ -2723,8 +2951,9 @@ class Task:
             if fn in ("nimbusGradeCopy", "nimbusGradeFrames"):
                 return "FAILED: Use edit_video sequence_grade and wait for the user to approve the preview."
             try:
-                r = premiere.call(fn, args if isinstance(args, (dict, list)) else {},
-                                  timeout=900 if re.search(r"(?i)export|render|encode", fn) else 60)
+                slow = bool(re.search(r"(?i)export|render|encode", fn))
+                with self.waiting("export", "Waiting for Premiere to export", 900) if slow else contextlib.nullcontext():
+                    r = premiere.call(fn, args if isinstance(args, (dict, list)) else {}, timeout=900 if slow else 60)
             except premiere.PremiereError as e:
                 return f"FAILED: {e}"
             return "ok: " + json.dumps(r, ensure_ascii=False, default=str)[:3000]
@@ -2748,7 +2977,7 @@ class Task:
                 return "queued in background"
             try:
                 r = video.run(str(a.get("op", "")), {k: v for k, v in a.items() if k not in ("do", "op")},
-                              progress=lambda t: emit("status", t), stopped=lambda: self.stopped,
+                              progress=self.progress, stopped=lambda: self.stopped,
                               window_title=str(focus.get("title", "")), text=self.text)
             except video.VideoError as e:
                 said = f"Couldn't edit the video: {e}"
@@ -2773,7 +3002,7 @@ class Task:
             return "ok: " + json.dumps({k: v for k, v in r.items() if k != "ok"}, ensure_ascii=False)[:6000]
         if do in ("premiere_cmd", "premiere_skill"):
             def go(approved=False):
-                ctx = editing.Context(progress=lambda t: emit("status", t), stopped=lambda: self.stopped,
+                ctx = editing.Context(progress=self.progress, stopped=lambda: self.stopped,
                                       approved=approved, text=self.text)
                 if do == "premiere_cmd":
                     cmd = next((c for c in editing.COMMANDS if c.name == a.get("name")), None)
@@ -2958,7 +3187,8 @@ class Task:
                 if near:
                     dispatch(f'hl.dsp.focus({{window="address:{near}"}})')
                     time.sleep(0.3)  # the extension hears the focus, so its active tab is this window's
-                br.call("navigate", url=a["url"], newTab=False, timeout=15)
+                with self.waiting("page", "Waiting for the page to load", 15):
+                    br.call("navigate", url=a["url"], newTab=False, timeout=15)
                 if not near:
                     self.raise_browser(windows)
                 return "ok"
@@ -2978,7 +3208,8 @@ class Task:
                     if self.browser_window_here():
                         break
                 time.sleep(0.3)  # the extension hears the new window's focus
-                br.call("navigate", url=a["url"], newTab=False, timeout=15)
+                with self.waiting("page", "Waiting for the page to load", 15):
+                    br.call("navigate", url=a["url"], newTab=False, timeout=15)
                 return "ok"
         if do == "web_go" and a.get("new_tab") and not br.has_window:
             # The extension's Chrome profile has no window: a tab there would open a new window in a profile the user
@@ -2987,7 +3218,8 @@ class Task:
             time.sleep(0.8)
             return "ok"
         if do == "web_go":
-            br.call("navigate", url=a["url"], newTab=bool(a.get("new_tab")), timeout=15)
+            with self.waiting("page", "Waiting for the page to load", 15):
+                br.call("navigate", url=a["url"], newTab=bool(a.get("new_tab")), timeout=15)
             if not here:  # (that window is already up)
                 self.raise_browser(windows)
             return "ok"
@@ -3282,8 +3514,9 @@ class Task:
             if tab:
                 br.call("switch_tab", tab=int(tab["id"]))
             else:
-                br.call("navigate", url="https://web.whatsapp.com", newTab=True, timeout=20)
-                time.sleep(5)  # WhatsApp Web loads its chats after the page itself
+                with self.waiting("page", "Waiting for WhatsApp to load", 25):
+                    br.call("navigate", url="https://web.whatsapp.com", newTab=True, timeout=20)
+                    time.sleep(5)  # WhatsApp Web loads its chats after the page itself
             self.raise_browser(self.windows())
             time.sleep(0.3)
         h.keys("ctrl+alt+slash")
@@ -3371,6 +3604,10 @@ class Task:
             time.sleep(0.06)
 
     def settle(self, cap: float = 2.5) -> None:
+        with self.waiting("settle", "Waiting for the screen to settle", cap):
+            self._settle(cap)
+
+    def _settle(self, cap: float = 2.5) -> None:
         """Wait until the active window stops changing (a page loading, a menu opening), at most cap seconds.
         Only the window is watched: the bar's own animations would otherwise never let it settle."""
         try:
@@ -3398,31 +3635,108 @@ class Task:
                 still = 0
             prev = cur
 
+    def item_of(self, a: dict) -> str:
+        """What the step is about, in a word or two: the app or site it works in."""
+        for k in ("app", "target", "to", "name"):
+            if a.get(k):
+                return str(a[k])[:40]
+        if a.get("url"):
+            host = re.sub(r"^https?://(www\.)?", "", str(a["url"])).split("/")[0]
+            return host[:40]
+        return ""
+
+    def web_rect(self, a: dict) -> list | None:
+        """The page element a web action works on, as a box in layout points (the same mapping point() uses)."""
+        try:
+            if a.get("do") not in ("web_click", "web_type") or not (self.win and self.page):
+                return None
+            e = self.element(a.get("n"))
+            if not e:
+                return None
+            w, (vw, vh) = self.win, self.page["viewport"]
+            side = max(0, (self.page.get("chrome") or [0, 0])[0])
+            f = w["lsize"][0] / max(1, vw + side)
+            top = w["lat"][1] + w["lsize"][1] - vh * f
+            b = e["box"]
+            return [round(w["lat"][0] + b[0] * f), round(top + b[1] * f), round(b[2] * f), round(b[3] * f)]
+        except (KeyError, ValueError, TypeError):
+            return None
+
+    def target_for(self, a: dict, pts: list | None, windows: list[dict], sid: str) -> dict | None:
+        """What the action is about to touch: an element (a box, or a point) or a whole window, with a caption."""
+        do = a.get("do")
+        app = self.item_of(a)
+        if not app and self.win:
+            app = re.sub(r"^https?://(www\.)?", "", str((self.page or {}).get("url", ""))).split("/")[0][:40]
+        if do in ("focus", "close_window", "open_chat", "type_in"):
+            want = str(a.get("label") or a.get("app") or a.get("target") or "").lower()
+            w = next((w for w in windows if want and (want in w["app"].lower() or want in w["title"].lower())),
+                     None) or (next((w for w in windows if w["focused"]), None) if do == "close_window" else None)
+            if not w:
+                return None
+            return {"step": sid, "label": f"{w['app']}  ·  {w['title'][:40]}".strip(" ·"), "app": w["app"],
+                    "rect": [w["lat"][0], w["lat"][1], w["lsize"][0], w["lsize"][1]], "kind": "window"}
+        if not pts:
+            return None
+        rect = self.web_rect(a) or [pts[0] - 12, pts[1] - 12, 24, 24]
+        name = (self.element(a.get("n")) or {}).get("name", "") if do in ("web_click", "web_type") else str(a.get("label", ""))
+        label = "  ·  ".join(x for x in (name[:40], app) if x) or app or "Here"
+        return {"step": sid, "label": label, "app": app, "rect": rect, "kind": "element"}
+
     def run_actions(self, actions: list[dict], windows: list[dict]) -> list[str]:
         results = []
         for a in actions:
             if self.stopped:
                 break
+            self.gate()
+            if self.stopped:
+                break
             self.n += 1
             sid = f"s{self.n}"
+            self.cur_step = sid
+            self.last_progress = 0.0
             pts = self.point(a)
-            emit("step", {"id": sid, "label": self.label(a), "icon": ICONS.get(a.get("do"), "bolt"),
-                          "points": [pts] if pts else []})
-            if pts:
-                time.sleep(FLY)
+            label = self.label(a)
+            self.steps.append({"id": sid, "label": label, "state": "running"})
+            self.open_steps[sid] = self.steps[-1]
+            self.did.append(a.get("do", "?"))
+            emit("step", {"id": sid, "label": label, "icon": ICONS.get(a.get("do"), "bolt"),
+                          "points": [pts] if pts else [], "item": self.item_of(a), "state": "running", "detail": "",
+                          "progress": None, "waiting": "", "total": self.total})
+            tgt = None
+            if pts or a.get("do") in ("focus", "close_window", "open_chat", "type_in"):
+                if FB.level != "quiet":
+                    tgt = self.target_for(a, pts, windows, sid)
+            if tgt:
+                emit("target", {**tgt, "lead_ms": feedback.LEAD_MS, "clear": False})
+                self.target_shown = True
+            if pts or tgt:
+                time.sleep(max(FLY, feedback.LEAD_MS / 1000) if tgt else FLY)
             try:
                 r = self.act(a, windows)
-                emit("result", {"id": sid, "ok": True})
-                results.append(f"{self.label(a)}: {r}")
+                self.close_step(sid, "ok")
+                results.append(f"{label}: {r}")
             except PermissionError as e:
-                emit("result", {"id": sid, "ok": False, "error": str(e)})
-                results.append(f"{self.label(a)}: the user said no")
+                timed_out = self.last_confirm == "timeout"
+                self.close_step(sid, "fail" if timed_out else "skip",
+                                feedback.CONFIRM_TIMEOUT if timed_out else feedback.CONFIRM_DENIED, raw=str(e))
+                results.append(f"{label}: the user said no")
                 break
             except Exception as e:  # noqa: BLE001
                 log_error(f"action {a.get('do')}")
-                emit("result", {"id": sid, "ok": False, "error": str(e)})
-                results.append(f"{self.label(a)}: FAILED {e}")
+                if self.stopped:  # a stop interrupted it: it did not fail, it did not finish
+                    self.close_step(sid, "not_run", raw=str(e))
+                else:
+                    self.close_step(sid, "fail", feedback.explain(e, model=self.model_name,
+                                                                  port=self.d.cfg.get("port"))["reason"], raw=str(e))
+                results.append(f"{label}: FAILED {e}")
                 break
+            finally:
+                if self.target_shown:
+                    emit("target", {"step": sid, "clear": True})
+                    self.target_shown = False
+            if self.pause_req:
+                self.gate()
         return results
 
     def page_note(self, windows: list[dict]) -> dict | None:
@@ -3448,6 +3762,8 @@ class Task:
 
     def go(self, model: str) -> None:
         t0 = time.time()
+        self.t_start = t0
+        self.model_name = model_name_for(self.d.cfg, model)
         if self.answer_pending(t0):
             return
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
@@ -3457,22 +3773,27 @@ class Task:
             self.d.overlay_until, self.d.overlay = 0.0, []
         if fp:
             say, actions = fp
+            self.total = len([x for x in actions if x.get("do") != "clear_drawing"])  # known: the quick route is fixed
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
             if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
+            self.total = None
             if self.stopped:
-                emit("exit", {"ok": False, "error": self.why})
+                self.finish("stopped", t0)
             elif any(r.startswith(("PREMIERE: ", "VIDEO: ")) for r in res):  # its own answer; clicking around would not help
-                emit("exit", {"ok": False, "error": next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: "))).split(": ", 1)[1]})
+                self.finish("failed", t0, plain=next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: "))).split(": ", 1)[1])
+            elif any("said no" in r for r in res):  # the user answered no (or not at all): nothing more to try
+                self.finish("timeout" if self.last_confirm == "timeout" else "stopped", t0, error="you said no")
             elif any("FAILED" in r for r in res):
                 emit("status", "Asking Claude…")
                 self.n = 0
+                self.phase = ("fallback", "quick route failed")
                 return self.claude(model, f"{self.text}\n(A quick attempt failed: {'; '.join(res)})")
             else:
-                emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                self.finish_ok(t0)
             return
         if QUESTION.match(self.text) and not SCREENISH.search(self.text):
             if self.answer(model, t0):
@@ -3495,7 +3816,7 @@ class Task:
                 self.d.pending = None
                 return False
             emit("say", f"{e}. {p['question']}")
-            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            self.finish("done", t0, verified=True)
             return True
         self.d.pending = None
         shown = "connected" if value.startswith(("http", "webcal")) else f"is {value}"   # never show secret addresses
@@ -3505,14 +3826,18 @@ class Task:
         try:
             self.said = quick.run(p["then"], emit)
         except Exception as e:  # noqa: BLE001
-            emit("say", f"Saved {value}, but that failed: {e}")
-        emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            # never a "Done" tick for a request that raised, and never the raw exception on screen (it goes to the log)
+            self.finish("failed", t0, raw=repr(e), source="app",
+                        plain="Nimbus saved your answer, but could not finish the request.")
+            return True
+        self.finish("done", t0, verified=True)
         return True
 
     def answer(self, model: str, t0: float) -> bool:
         """A general question (facts, maths in words, translation, writing): answered with text only, no screenshot.
         Returns False when the model says it needs to see the screen or act, and the normal route takes over."""
         emit("status", "Thinking…")
+        thinking(model, "ask", "", self.model_name)
         note = {"question": self.text, "time": time.strftime("%A %d %B %Y, %H:%M")}
         mem = memory.for_model()
         if mem:
@@ -3524,20 +3849,23 @@ class Task:
             note["recent_conversation"] = [{"user": h["request"], "you": h["said"]} for h in recent]
         brain = self.d.take_answerer(model)
         try:
-            r = brain.ask([{"type": "text", "text": json.dumps(note, ensure_ascii=False)}])
+            with self.waiting("model", f"Waiting for {self.model_name}", TURN_TIMEOUT):
+                r = brain.ask([{"type": "text", "text": json.dumps(note, ensure_ascii=False)}])
         except Exception:  # noqa: BLE001
             log_error("answer")
+            self.phase = ("fallback", "quick route failed")
             return False
         finally:
             brain.close()
         if r.get("remember"):
             memory.remember(str(r["remember"]), "learned")
         if r.get("needs_screen") or not r.get("answer"):
+            self.phase = ("fallback", "quick route failed")
             return False
         self.said = r["answer"]
         emit("card", {"type": "answer", "q": self.text, "text": r["answer"]})
         emit("say", r["answer"])
-        emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+        self.finish("done", t0, verified=True)
         return True
 
     def claude(self, model: str, text: str) -> None:
@@ -3603,6 +3931,11 @@ class Task:
                 ts = time.time()
                 look_ms = round((ts - t_look) * 1000)
                 emit("status", "Thinking…")
+                self.gate()
+                if self.stopped:
+                    break
+                phase, why = self.phase if turn == 0 else ("ask", "")
+                thinking(model, phase, why, self.model_name)
                 results = []
                 self.probes = []
                 first: list[float] = []
@@ -3615,16 +3948,18 @@ class Task:
                         emit("status", "Working…")
                     results.extend(self.run_actions([a], windows))
 
-                reply = brain.ask([
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                                 "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}},
-                    {"type": "text", "text": json.dumps(note, ensure_ascii=False)}], on_action)
+                with self.waiting("model", f"Waiting for {self.model_name}", TURN_TIMEOUT):
+                    reply = brain.ask([
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                     "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}},
+                        {"type": "text", "text": json.dumps(note, ensure_ascii=False)}], on_action)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
-                               "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", "")})
+                               "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", ""),
+                               "model": self.model_name})
                 if self.stopped:
                     break
                 if self.queued_media:
-                    emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                    self.finish("queued", t0)
                     return
                 if reply.get("say"):
                     emit("say", reply["say"])
@@ -3634,23 +3969,36 @@ class Task:
                 unsure = any(r.split(": ", 1)[0].startswith(("Click", "Double-click", "Right-click", "Type", "Drag", "Press"))
                              for r in results)
                 if reply.get("done") and unsure and not failed and not verified:
-                    self.settle()
-                    if self.probes_all_changed():  # the screen visibly reacted to every step: trust "done"
-                        emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                    with self.waiting("verify", "Checking it worked…", None):
+                        self.settle()
+                        changed = self.probes_all_changed()
+                    if changed:  # the screen visibly reacted to every step: trust "done"
+                        self.finish("done", t0, verified=True)
                         return
                     verified = True
                     results = results + ["(Check the screenshot: did that really work? If yes, reply done with no "
                                          "actions; if not, try another way.)"]
                     continue
                 if reply.get("done") and not failed:
-                    emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                    if verified:  # only the model's word after a second look: not confirmed by anything Nimbus measured
+                        self.finish("unverified", t0, verified=False)
+                    else:
+                        self.finish_ok(t0)
                     return
                 if results:
                     self.settle()
-            emit("exit", {"ok": False, "error": self.why or f"gave up after {self.d.cfg['max_turns']} turns"})
+            if self.stopped:
+                self.finish("stopped", t0)
+            elif self.last_confirm in ("timeout", "denied") and any("said no" in r for r in results):
+                self.finish("timeout" if self.last_confirm == "timeout" else "stopped", t0, error="you said no")
+            else:
+                self.finish("failed", t0, raw=f"gave up after {self.d.cfg['max_turns']} turns")
         except Exception as e:  # noqa: BLE001
             log_error("task")
-            emit("exit", {"ok": False, "error": self.why or str(e)})
+            if self.stopped:
+                self.finish("stopped", t0)
+            else:
+                self.finish("timeout" if isinstance(e, TimeoutError) else "failed", t0, raw=str(e))
         finally:
             brain.close()
 
@@ -3799,6 +4147,8 @@ class Intent:
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg.get("intent") or {}
         self.recent: list[str] = []
+        self.reason = ""   # why the last sentence was not for Nimbus: tv_audio | not_for_me | ""
+        self.how = ""
         self.gate: Brain | None = None
         self.lock = threading.Lock()
 
@@ -3827,7 +4177,9 @@ class Intent:
             return json.dumps(self.gate.ask([{"type": "text", "text": msg}]))
 
     def check(self, text: str, windows: list[dict], since_task: float) -> tuple[bool, str, str]:
-        """(addressed, the request without the wake word, why)"""
+        """(addressed, the request without the wake word, why). When it is not addressed, self.reason says why:
+        tv_audio (media was playing) or not_for_me."""
+        self.reason = ""
         t = fix_names(text.strip())
         self.recent = (self.recent + [t])[-4:]
         m = WAKE.match(t)
@@ -3855,6 +4207,8 @@ class Intent:
                                           "note": "song lyrics and video dialogue are picked up too; only say "
                                                   "assistant when it sounds like the user giving an instruction or a "
                                                   "question to a computer assistant"}))
+                if not ok:
+                    self.reason = "tv_audio"
                 return ok, t, "media playing, " + self.how
             return False, t, "media playing"
         if COMMAND.match(t):
@@ -3862,9 +4216,12 @@ class Intent:
         if since_task < 25:  # a follow-up right after Nimbus did something
             return True, t, "follow-up"
         calls = [w["title"] for w in windows if CALL_APPS.search(w["app"] + " " + w["title"])]
-        return self.ask(json.dumps({"sentence": t, "said_before": self.recent[:-1],
-                                    "seconds_since_nimbus_last_acted": round(since_task) if since_task < 1e8 else None,
-                                    "call_or_chat_apps_open": calls[:3]}, ensure_ascii=False)), t, self.how
+        ok = self.ask(json.dumps({"sentence": t, "said_before": self.recent[:-1],
+                                  "seconds_since_nimbus_last_acted": round(since_task) if since_task < 1e8 else None,
+                                  "call_or_chat_apps_open": calls[:3]}, ensure_ascii=False))
+        if not ok:
+            self.reason = "not_for_me"
+        return ok, t, self.how
 
     def ask(self, msg: str) -> bool:
         """The model's verdict on one sentence (JSON in msg): is it for the assistant?"""
@@ -3952,10 +4309,22 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
 
 # ================================================================ the daemon
 
+LOGGED_CMDS = {"run", "heard", "confirm", "stop", "esc", "fix", "undo", "pause", "resume", "takeover", "feedback"}
+
+
 class Daemon:
     def __init__(self) -> None:
         self.cfg = load_config()
-        self.jobs = media_jobs.Jobs(emit, self.review_grade)
+        self.state_path = os.path.join(os.path.dirname(LOG), "nimbus-daemon.json")
+        self.restarted, self.lost = feedback.startup_info(self.state_path)  # did the last process die mid-work?
+        feedback.mark_state(self.state_path, False)
+        self.changes_seen: set[str] = set()   # jobs whose change receipt was sent
+        self.sched_last: dict[str, dict] = {}  # scheduled job label -> {ok, at, reason}
+        self.retry: dict[str, object] = {}     # run id -> what "Try again" does for it
+        self.last_request: dict = {}           # the last run command, for Try again
+        self.jobs = media_jobs.Jobs(self.job_event, self.review_grade)
+        global SCHEDULE_FAILED
+        SCHEDULE_FAILED = self.schedule_failed
         self.screen = Screen()
         self.bridge = Bridge(int(self.cfg["port"]))
         self.task: Task | None = None
@@ -3972,6 +4341,7 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.last_bg: list | None = None   # the last background list sent (only changes are sent)
         self.warm(self.model)
 
     def premiere_setup(self) -> None:
@@ -4049,24 +4419,25 @@ class Daemon:
         self.warm(model)  # the next task's
         return b
 
-    def setup_browser(self, o: dict) -> dict | None:
+    def setup_browser(self, o: dict, run: str = "") -> dict | None:
         """'Install your browser extension': open the browser's extensions page and let Nimbus do the clicks itself
         (Developer mode, Load unpacked, its own folder). Returns the task to run, or None when nothing is left to do."""
         if self.bridge.up:
             emit("say", "The browser extension is already connected.")
-            emit("exit", {"ok": True, "ms": 0})
+            self.end_run(run, "done", verified=True)
             return None
         folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extension")
         exe = browser_exe()
         if not exe:
-            emit("exit", {"ok": False, "error": "No Chrome, Edge or Chromium found. Install Chrome, then ask again."})
+            self.end_run(run, "failed", plain="Nimbus could not find Chrome, Edge or Chromium. Install one, then ask again.",
+                         raw="no browser found")
             return None
         page = "edge://extensions" if "edge" in os.path.basename(exe).lower() else "chrome://extensions"
         try:
             subprocess.Popen([exe, "--new-window", page], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=0x08000000 if WIN else 0)
         except OSError as e:
-            emit("exit", {"ok": False, "error": f"Could not open the browser: {e}"})
+            self.end_run(run, "failed", plain="Nimbus could not open the browser.", raw=f"Could not open the browser: {e}")
             return None
         try:  # the path on the clipboard too, in case the user finishes by hand
             if WIN:
@@ -4095,6 +4466,8 @@ class Daemon:
                     emit("say", "Browser extension connected. Web pages are now faster and more exact.")
                     return
                 time.sleep(0.5)
+            emit("notice", {"kind": "extension", "text": "The browser extension did not connect after 2 minutes.",
+                            "fix": feedback._fix("retry")})  # it gave up waiting: say so
         threading.Thread(target=watch, daemon=True).start()
         return {**o, "text": text}
 
@@ -4109,22 +4482,41 @@ class Daemon:
         finally:
             brain.close()
 
+    def end_run(self, run: str, outcome: str, error: str = "", plain: str = "", verified=None, raw: str = "") -> None:
+        """A request that ended before a Task existed (or was turned away): the same fail + exit the Task sends."""
+        if outcome == "failed":
+            info = {"source": "app", "reason": plain, "fix": feedback._fix("retry")} if plain else \
+                feedback.explain(raw or error, port=self.cfg.get("port"))
+            emit("fail", {"run": run, "step": "", "source": info["source"], "reason": info["reason"], "fix": info["fix"],
+                          "partial": [], "raw": raw or error})
+            error = info["reason"]
+        payload = {"run": run, "ok": outcome != "failed", "ms": 0, "outcome": outcome, "verified": verified,
+                   "dry": False, "stop_reason": ""}
+        if error:
+            payload["error"] = error
+        emit("exit", payload)
+
     def start(self, o: dict) -> None:
+        busy = bool(self.task and not self.task.stopped and getattr(self.task, "_running", False))
+        run = FB.new_id() if busy else FB.begin()   # a turned-away request gets its own id: the live run is not touched
+        emit("ack", {"run": run})                    # the bar knows Nimbus has it, within milliseconds
+        if o.get("text"):
+            self.last_request = dict(o)
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
             if self.jobs.approve_only("export" if export else "render"):
-                emit("exit", {"ok": True, "ms": 0})
+                self.end_run(run, "queued")
                 return
             if self.jobs.waiting():
                 emit("say", "Choose an action on the preview you want.")
-                emit("exit", {"ok": True, "ms": 0})
+                self.end_run(run, "done")
                 return
-        if self.task and not self.task.stopped and getattr(self.task, "_running", False):
-            emit("exit", {"ok": False, "error": "already busy"})
+        if busy:
+            self.end_run(run, "failed", raw="already busy")
             return
         if SETUP_BROWSER.search(str(o.get("text", ""))) and o.get("mode") != "dry-run":
-            o = self.setup_browser(o)
+            o = self.setup_browser(o, run)
             if o is None:
                 return
         try:
@@ -4141,7 +4533,12 @@ class Daemon:
         def go():
             try:
                 t.go(model)
+            except Exception as e:  # noqa: BLE001  (the bar must always get an ending, never a silent thread)
+                log_error("task go")
+                t.finish("stopped" if t.stopped else "failed", raw=str(e))
             finally:
+                if not t.finished:
+                    t.finish("stopped" if t.stopped else "failed", raw="the task ended without a result")
                 self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
@@ -4160,9 +4557,16 @@ class Daemon:
         text = str(o.get("text", "")).strip()
         t = self.task
         running = bool(t and getattr(t, "_running", False))
+        log_line(json.dumps({"ev": "heard_in", "data": {"text": text, "running": running}}, ensure_ascii=False))
+
+        def said(addressed: bool, request: str, how: str, ms_: int, kind: str = "final", reason: str = "") -> None:
+            emit("heard", {"text": text, "addressed": addressed, "running": running, "request": request, "how": how,
+                           "ms": ms_, "kind": kind, "reason": reason, "reason_text": feedback.IGNORE_TEXT.get(reason, "")})
+        if not text:
+            said(False, "", "nothing heard", 0, "miss")
+            return
         if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):
-            emit("heard", {"text": text, "addressed": True, "running": running, "request": text,
-                           "how": "grade approval", "ms": 0})
+            said(True, text, "grade approval", 0)
             return
         if STOP_WORDS.match(text) and quick.cancel_power():
             emit("say", "Cancelled")
@@ -4173,6 +4577,7 @@ class Daemon:
         # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
         words = re.findall(r"[a-z]+", text.lower())
         if words and len(words) >= 2 and all(w in HINT_WORDS for w in words):
+            said(False, "", "hint words", 0, "ignored", "hint_word")
             return
         t0 = time.time()
         PRESENCE.start(self)
@@ -4189,8 +4594,150 @@ class Daemon:
         if how == "wake word" and not request:  # "Nimbus" alone: listen for what comes next
             self.armed_until = time.time() + 10
             how = "wake"
-        emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
-                       "how": how, "ms": round((time.time() - t0) * 1000)})
+        waiting_for_more = how == "wake"   # a bare "Nimbus": heard, the request comes next
+        reason = "" if yes or waiting_for_more else (self.intent.reason or "not_for_me")
+        said(yes, request, how, round((time.time() - t0) * 1000), "final" if yes or waiting_for_more else "ignored", reason)
+
+    # ---- what changed, background work, failures nobody asked for
+    def job_event(self, ev: str, data) -> None:
+        """Media jobs report here: pass it on, and when one finishes with a file, say what it changed and how to undo."""
+        emit(ev, data)
+        try:
+            if ev == "job" and isinstance(data, dict) and data.get("state") == "done" and data.get("id") not in self.changes_seen:
+                job = self.jobs.items.get(data["id"])
+                if job is not None and getattr(job, "out", None) and not data.get("dry"):
+                    self.changes_seen.add(data["id"])
+                    name = os.path.basename(str(job.out))
+                    emit("change", {"id": f"ch{data['id'][:8]}", "summary": f"{data.get('label', 'Saved')}: saved {name}",
+                                    "items": [{"label": name}], "undo_id": f"job:{data['id']}",
+                                    "undo_until": feedback.ms() + feedback.UNDO_MIN * 60000, "dry": False})
+        except Exception:  # noqa: BLE001
+            log_error("change receipt")
+
+    def schedule_failed(self, where: str, raw: str, label: str = "", retry=None) -> None:
+        """A scheduled job crashed: a failure the user never asked for in the moment, so say it in plain words."""
+        label = label or time.strftime("%H:%M")
+        info = feedback.explain(raw, source="schedule", label=label)
+        run = FB.new_id()
+        if retry:
+            self.retry[run] = retry
+        self.sched_last[label] = {"ok": False, "at": feedback.ms(), "reason": info["reason"]}
+        emit("fail", {"run": run, "step": "", "source": "schedule", "reason": info["reason"], "fix": info["fix"],
+                      "partial": [], "raw": f"{where}: {raw}"})
+        self.send_bg()
+
+    def bg_list(self) -> list[dict]:
+        """Jobs, timers and schedules that run without a request: what the island pills and the list show."""
+        out = []
+        st = {"queued": "waiting", "preview": "waiting", "running": "running", "done": "done", "failed": "failed"}
+        for j in list(self.jobs.items.values()):
+            d = j.data
+            if d.get("state") not in st:
+                continue
+            last = None
+            if d["state"] in ("done", "failed"):
+                last = {"ok": d["state"] == "done", "at": feedback.ms(),
+                        "reason": "" if d["state"] == "done" else feedback.explain(d.get("detail", ""))["reason"]}
+            out.append({"id": j.id, "kind": "job", "label": d.get("label", "Job"), "state": st[d["state"]],
+                        "percent": d.get("percent") if d["state"] == "running" else None, "next_at": None,
+                        "every_s": None, "last": last})
+        for t in list(quick.TIMERS.items):
+            out.append({"id": str(t["id"]), "kind": "schedule", "label": t["label"], "state": "waiting", "percent": None,
+                        "next_at": int(t["at"] * 1000), "every_s": None, "last": None})
+        for label, last in list(self.sched_last.items()):
+            out.append({"id": "sched-" + label, "kind": "schedule", "label": label, "state": "failed" if not last["ok"] else "done",
+                        "percent": None, "next_at": None, "every_s": None, "last": last})
+        return out
+
+    def send_bg(self, force: bool = False) -> None:
+        cur = self.bg_list()
+        if force or cur != self.last_bg:
+            self.last_bg = cur
+            emit("bg", {"jobs": cur})
+
+    def _bg_watch(self) -> None:
+        while True:
+            time.sleep(2)
+            try:
+                self.send_bg()
+                lost = [x for x in ("a running job" if self.jobs.active() else "",
+                                    "the open reminder" if quick.TIMERS.items else "") if x]
+                feedback.mark_state(self.state_path, False, lost)
+            except Exception:  # noqa: BLE001
+                log_error("bg watch")
+
+    def _conn_watch(self) -> None:
+        """The browser bridge as one word, reported only after it held for 3 s (a flap inside that is silent)."""
+        deb = feedback.Debounce("ok")
+        ever_up, down_at, since = False, time.time(), feedback.ms()
+        while True:
+            time.sleep(0.5)
+            up = self.bridge.up
+            if up:
+                ever_up, down_at = True, time.time()
+            state = feedback.conn_state(up, ever_up, self.bridge.port_error, time.time() - down_at,
+                                        restarted=self.restarted and not ever_up)
+            new = deb.feed(state)
+            if new:
+                emit("conn", feedback.conn_event(new, feedback.ms(), str(self.cfg.get("port", ""))))
+
+    def ready_payload(self) -> dict:
+        return {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
+                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg),
+                "restarted": self.restarted, "lost": self.lost}
+
+    def fix(self, o: dict) -> None:
+        """A fix button on a failure card: Try again, Reconnect browser, Take over, Show log, Open settings."""
+        fid, run = str(o.get("id", "")), str(o.get("run", ""))
+        ok, plain = True, ""
+        if fid == "retry":
+            if run in self.retry:
+                threading.Thread(target=self.retry.pop(run), daemon=True).start()
+            elif self.last_request:
+                self.start(dict(self.last_request))
+            else:
+                ok, plain = False, "There is nothing to try again."
+        elif fid == "reconnect_browser":
+            for c in list(self.bridge.clients):  # the extension reloads and connects again
+                try:
+                    self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
+                except Exception:  # noqa: BLE001
+                    pass
+            plain = "Reconnecting the browser."
+        elif fid == "take_over" and self.task and getattr(self.task, "_running", False):
+            self.task.takeover()
+        elif fid == "show_log":
+            try:
+                quick.open_path(LOG)
+            except Exception:  # noqa: BLE001
+                ok, plain = False, "Nimbus could not open the log."
+        emit("fix_result", {"id": fid, "run": run, "ok": ok, "plain": plain})
+
+    def undo(self, o: dict) -> None:
+        """Take a change back: a finished media job's file, or Premiere edits (editing/undo.py). Answers undo_result."""
+        uid = str(o.get("undo_id", ""))
+        ok, plain = False, "Nimbus can't undo that any more."
+        try:
+            kind, _, ref = uid.partition(":")
+            if kind == "job":
+                job = self.jobs.items.get(ref)
+                if job is not None and job.data.get("state") == "done" and job.out:
+                    job.action("undo")
+                    ok = job.out is None and job.data.get("stage") == "Undone"
+                    plain = "Undone. The original file was not touched." if ok else job.data.get("detail", "") or plain
+            elif kind == "edit":
+                ctx = editing.Context(progress=lambda t: emit("status", t), stopped=lambda: False, approved=False)
+                r = editing.run_tool("undo_revert", {"scope": "count", "count": int(ref or 1)}, ctx)
+                ok, plain = True, str(r.get("say") if isinstance(r, dict) and r.get("say") else r)[:200]
+        except Exception as e:  # noqa: BLE001
+            log_error("undo")
+            plain = feedback.explain(e)["reason"] if not isinstance(e, (editing.SkillError, video.VideoError)) else str(e)[:200]
+            ok = False
+        emit("undo_result", {"undo_id": uid, "ok": ok, "plain": plain})
+        try:
+            self.send_bg()
+        except Exception:  # noqa: BLE001
+            log_error("bg after undo")
 
     def _card_action(self, o: dict) -> None:
         try:
@@ -4242,6 +4789,9 @@ class Daemon:
                 while self.jobs.active() or (self.task and not self.task.stopped and getattr(self.task, "_running", False)):
                     time.sleep(5)
                 time.sleep(2)
+                emit("notice", {"kind": "updater", "text": "Nimbus is restarting to finish an update.", "fix": None})
+                feedback.mark_state(self.state_path, True, reason="update")
+                time.sleep(0.3)
                 os._exit(0)
             time.sleep(3600)
 
@@ -4264,6 +4814,8 @@ class Daemon:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
         threading.Thread(target=self._overlay_watch, daemon=True).start()
+        threading.Thread(target=self._bg_watch, daemon=True).start()
+        threading.Thread(target=self._conn_watch, daemon=True).start()
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
         threading.Thread(target=spotify_token_keeper, daemon=True).start()
@@ -4275,8 +4827,7 @@ class Daemon:
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
         threading.Thread(target=self.premiere_setup, daemon=True).start()
-        emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
-                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+        emit("ready", self.ready_payload())
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
@@ -4300,16 +4851,33 @@ class Daemon:
             except ValueError:
                 continue
             cmd, t = o.get("cmd"), self.task
+            if cmd in LOGGED_CMDS:  # what the bar asked, next to what Nimbus answered
+                log_line(json.dumps({"ev": "cmd", "data": {k: (v[:200] if isinstance(v, str) else v) for k, v in o.items()}},
+                                    ensure_ascii=False))
+            live = bool(t and getattr(t, "_running", False))
             if cmd == "run":
                 self.start(o)
             elif cmd == "stop" and t:
                 t.stop("stopped")
+            elif cmd == "fix":
+                threading.Thread(target=self.fix, args=(o,), daemon=True).start()
+            elif cmd == "undo":
+                threading.Thread(target=self.undo, args=(o,), daemon=True).start()
+            elif cmd == "pause" and live:
+                t.pause("now" if o.get("mode") == "now" else "step")
+            elif cmd == "resume" and live:
+                t.resume()
+            elif cmd == "takeover" and live:
+                t.takeover()
+            elif cmd == "feedback":
+                if o.get("level") in ("quiet", "normal", "detailed"):
+                    FB.level = o["level"]
             elif cmd == "esc" and quick.cancel_power():
                 emit("say", "Cancelled")
             elif cmd == "esc" and t and getattr(t, "_running", False):
                 t.esc()
             elif cmd == "confirm" and t:
-                t.answer(str(o.get("id", "")), o.get("ok") is True)
+                t.reply_confirm(str(o.get("id", "")), o.get("ok") is True)
             elif cmd == "ext_reload":  # after the extension's files changed on disk
                 for c in list(self.bridge.clients):  # every Chrome profile that runs it
                     try:
@@ -4373,12 +4941,12 @@ class Daemon:
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go, daemon=True).start()
             elif cmd == "status":
-                emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
-                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                emit("ready", self.ready_payload())
             elif cmd == "quit":
                 break
         if self.task:
             self.task.stop("the bar closed")
+        feedback.mark_state(self.state_path, True)
         if self.spare:
             self.spare.close()
 

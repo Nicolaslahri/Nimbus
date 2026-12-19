@@ -1072,6 +1072,32 @@ def now_playing() -> dict:
                                  "len": length, "playing": playing, "player": p.split(".")[3]}}
 
 
+_MEDIA_LAST: dict = {}
+
+
+def media_card_changed(card: dict, force: bool = False) -> bool:
+    """Is this media card news? The bar polls the player; a card is sent only when the track or the playing state
+    changed, or the position jumped (a seek, not just time passing). `force` for a button the user just pressed."""
+    now = time.time()
+    last = _MEDIA_LAST.get("card")
+    _MEDIA_LAST["card"] = (dict(card), now)
+    if force or last is None:
+        return True
+    old, then = last
+    if (old.get("title"), old.get("artist"), old.get("player")) != (card.get("title"), card.get("artist"), card.get("player")):
+        return True
+    if bool(old.get("playing")) != bool(card.get("playing")):
+        return True
+    expected = float(old.get("pos") or 0) + ((now - then) if old.get("playing") else 0)
+    return abs(float(card.get("pos") or 0) - expected) > 3.0
+
+
+def emit_media(emit, card: dict, force: bool = False) -> None:
+    card["quiet"] = True
+    if media_card_changed(card, force):
+        emit("card", card)
+
+
 def media_extra(what: str, arg: float = 0) -> str:
     if WIN:
         return _win_media_extra(what, arg)
@@ -1859,11 +1885,10 @@ def card_action(what: str, arg, emit) -> None:
         open_path(str(arg))
     elif what == "media_poll":
         try:
-            c = now_playing()["card"]
-            c["quiet"] = True
-            emit("card", c)
+            emit_media(emit, now_playing()["card"])
         except RuntimeError:
-            emit("card", {"type": "cancelled", "id": "media"})
+            if _MEDIA_LAST.pop("card", None) is not None:  # said once, not on every poll
+                emit("card", {"type": "cancelled", "id": "media"})
     elif what == "media" and WIN:
         import winsys
         p = _win_active(_win_players())
@@ -1871,9 +1896,7 @@ def card_action(what: str, arg, emit) -> None:
             winsys.media_command(p["sid"], {"previous": "previous", "next": "next", "toggle": "toggle"}[arg])
             time.sleep(0.6)
             try:
-                c = now_playing()["card"]
-                c["quiet"] = True
-                emit("card", c)
+                emit_media(emit, now_playing()["card"], force=True)
             except RuntimeError:
                 pass
     elif what == "media":
@@ -1884,8 +1907,6 @@ def card_action(what: str, arg, emit) -> None:
                f"org.mpris.MediaPlayer2.Player.{method}")
             time.sleep(0.6)
             try:
-                c = now_playing()["card"]
-                c["quiet"] = True
-                emit("card", c)
+                emit_media(emit, now_playing()["card"], force=True)
             except RuntimeError:
                 pass
