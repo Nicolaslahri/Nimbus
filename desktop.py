@@ -57,6 +57,9 @@ class Screen:
         if WIN:
             # DPI-aware, so these are physical pixels: the same units SendInput and ImageGrab use (scale is 1).
             self.name, self.x, self.y, self.w, self.h = _win_focused_monitor()
+        elif sys.platform == "darwin":
+            import macsys
+            self.name, self.x, self.y, self.w, self.h = macsys.main_display()
         else:
             mons = hypr("monitors")
             m = next((m for m in mons if m.get("focused")), mons[0])
@@ -166,6 +169,12 @@ class Screen:
 
 def grab_region(geo: str) -> Image.Image:
     """A screen region as an RGB image; `geo` is grim's "x,y WxH" in layout points. Same call on every platform."""
+    if sys.platform == "darwin":
+        import macsys
+        m = re.match(r"\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)", geo)
+        if not m:
+            raise ValueError(f"bad region {geo!r}")
+        return macsys.grab_region(*map(int, m.groups()))
     if WIN:
         import win_capture
         m = re.match(r"\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)", geo)
@@ -347,6 +356,9 @@ FOLDERS = {"downloads": "DOWNLOAD", "download": "DOWNLOAD", "documents": "DOCUME
 def open_command(target: str) -> str:
     if WIN:
         return _win_open_command(target)
+    if sys.platform == "darwin":
+        import macsys
+        return macsys.open_command(target)
     t = target.strip().strip('"')
     low = t.lower().removesuffix(" folder").removeprefix("my ").strip()
     if "://" in t or re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t):
@@ -371,6 +383,9 @@ def open_command(target: str) -> str:
 def hypr_exec(cmd: str) -> None:
     if WIN:
         return _win_exec(cmd)
+    if sys.platform == "darwin":
+        subprocess.Popen(cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return
     q = cmd.replace("\\", "\\\\").replace('"', '\\"')
     dispatch(f'hl.dsp.exec_cmd("{q}")')
 
@@ -407,6 +422,8 @@ def switch_workspace(n: int) -> str:
 def _session() -> str:
     if sys.platform.startswith("win"):
         return "windows"
+    if sys.platform == "darwin":
+        return "macos"
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return "hyprland"
     if os.environ.get("SWAYSOCK"):
@@ -420,6 +437,9 @@ SESSION = _session()
 
 
 def list_windows() -> list[dict]:
+    if SESSION == "macos":
+        import macsys
+        return macsys.list_windows()
     if SESSION == "hyprland":
         return [{"address": c["address"], "class": c.get("class", ""), "title": c.get("title", ""), "at": c["at"],
                  "size": c["size"], "workspace": c["workspace"]["name"], "recent": c.get("focusHistoryID", 99)}
@@ -459,6 +479,9 @@ def list_windows() -> list[dict]:
 
 
 def focus_window(address: str) -> None:
+    if SESSION == "macos":
+        import macsys
+        return macsys.focus_window(address)
     if SESSION == "hyprland":
         dispatch(f'hl.dsp.focus({{window="address:{address}"}})')
     elif SESSION == "sway":
