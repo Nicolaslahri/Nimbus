@@ -152,7 +152,18 @@ CATALOG: list[tuple[str, str, str, str, str]] = [
 ]
 
 # Things that must never run without the user's say-so stay out of routines (they run from the bar instead).
-ROUTINE_REFUSES = {"power", "forget", "compose", "cancel_timer"}
+ROUTINE_REFUSES = {"power", "forget", "compose", "cancel_timer", "add_event"}
+
+# Programs and scripts are never opened from the file list: a file in Downloads must not run just because you picked it.
+RUNNABLE = {".exe", ".com", ".scr", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi",
+            ".msp", ".jar", ".hta", ".reg", ".cpl", ".sh", ".bash", ".run", ".desktop", ".appimage", ".command", ".pif"}
+
+
+def is_runnable(path: str) -> bool:
+    name = os.path.basename(path).lower()
+    if name.endswith(".lnk"):      # a Recent shortcut: it points at a document you already opened
+        return False
+    return os.path.splitext(name)[1] in RUNNABLE
 
 
 def _item(id_: str, kind: str, title: str, sub: str = "", icon: str = "bolt", text: str = "", **extra) -> dict:
@@ -477,6 +488,8 @@ class Palette:
         if query.strip():  # files only when searching: an empty box would list a random folder
             for f in self.files():
                 p = f["path"]
+                if is_runnable(p):
+                    continue
                 name = os.path.basename(p)
                 if f["recent"] and name.lower().endswith(".lnk"):
                     name = name[:-4]
@@ -554,6 +567,9 @@ class Palette:
             launch_app(it["target"])
             emit("say", f"Opening {it['title']}")
         elif kind == "file":
+            if is_runnable(it["path"]):
+                emit("say", "Nimbus does not run programs from the file list")
+                return False
             if not os.path.exists(it["path"]):
                 emit("say", "That file is gone")
                 return False

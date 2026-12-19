@@ -272,3 +272,29 @@ class Adapters(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunnableFiles(unittest.TestCase):
+    def test_programs_are_not_listed_or_opened(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        files = [os.path.join(tmp.name, n) for n in ("setup.exe", "run.sh", "notes.txt", "deploy.ps1")]
+        for f in files:
+            open(f, "w").close()
+        p = make(tmp.name, files=lambda: files)
+        self.assertEqual([i["title"] for i in p.search("notes") if i["kind"] == "file"], ["notes.txt"])
+        for q in ("setup", "run.sh", "deploy"):
+            self.assertEqual([i for i in p.search(q) if i["kind"] == "file"], [], q)
+        p.last["file:" + files[0]] = {"id": "file:" + files[0], "kind": "file", "title": "setup.exe", "path": files[0], "text": ""}
+        said = []
+        with mock.patch.object(palette, "open_file") as of:
+            self.assertFalse(p.run_item("file:" + files[0], lambda ev, d: said.append(d)))
+            of.assert_not_called()
+        self.assertTrue(palette.is_runnable("a.EXE") and not palette.is_runnable("a.pdf.lnk"))
+
+    def test_routine_will_not_add_calendar_events(self):
+        said = []
+        p = make(tempfile.gettempdir())
+        with mock.patch.object(quick, "run") as run:
+            p.run_routine({"name": "R", "steps": ["add dentist to my calendar tomorrow at 3pm"]}, lambda ev, d: said.append(d))
+            run.assert_not_called()

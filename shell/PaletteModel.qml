@@ -18,6 +18,7 @@ QtObject {
         if (ui.listening || ui.transcribing) return
         ui.showSettings = false
         note = ""
+        items = []
         open = true
         ui.input.forceActiveFocus()
         search(ui.input.text)
