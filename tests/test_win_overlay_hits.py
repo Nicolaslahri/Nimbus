@@ -31,7 +31,7 @@ class PlanHits(unittest.TestCase):
 
 class HitWindowQt(unittest.TestCase):
     def test_click_dismisses(self):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
         try:
             from PySide6.QtCore import QEvent, QPointF, Qt
             from PySide6.QtGui import QGuiApplication, QMouseEvent, QPointingDevice
