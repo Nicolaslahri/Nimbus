@@ -1110,6 +1110,17 @@ def in_page_search(site: tuple, query: str, click_first: bool = False) -> list[d
 
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
               whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
+    """The fast path, retried without a trailing "please" ("skip please", "new tab, please.") that STT adds."""
+    got = _fast_path(text, bridge, overlay, last_app, whole, ctx)
+    if got is None:
+        bare = re.sub(r"\s*,?\s*\bplease\s*[.!?]*\s*$", "", text.strip(), flags=re.I)
+        if bare and bare != text.strip():
+            got = _fast_path(bare, bridge, overlay, last_app, whole, ctx)
+    return got
+
+
+def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
+              whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
     t = text.rstrip(".!?").strip()
     low = t.lower()
@@ -1287,6 +1298,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     m = re.match(r"^(?:search|look up|find)\s+(?:on\s+)?youtube\s+(?:for\s+)?(.+)$", low) or \
         re.match(r"^(?:search|look up|find)\s+(?:for\s+)?(.+?)\s+on\s+youtube$", low) or \
         re.match(r"^youtube\s+(?:search\s+)?(.+)$", low)
+    # Hinglish "youtube kholo" / "youtube pe lofi chalao" is not a search for "kholo" / "pe lofi chalao".
+    if m and re.match(r"^youtube\s+(?:(?:pe|par|mein|me|ko)\b|(?:open|launch|start|please|kholo|khol|chalu|shuru)\s*(?:do|karo|kar|dena|dijiye|please)?$)", low):
+        m = None
     if m:
         return f"Searching YouTube for {m.group(1)}", [
             {"do": "open", "target": f"https://www.youtube.com/results?search_query={q(m.group(1))}",
