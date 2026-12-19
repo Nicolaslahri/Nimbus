@@ -21,7 +21,7 @@ Item {
     readonly property color tone: (d && d.tone === "violet") ? ui.violet : (d && d.tone) ? d.tone : ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet,
+        shot: "#91e7c0", answer: ui.violet, camcheck: ui.cyan,
         break: "#9debd0", posture: "#9debd0"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
@@ -70,8 +70,8 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, translate: translateC, answer: answerC, break: breakC, posture: infoC,
-                            job: jobC, ring: ringC })[card.kind === "info" && card.d && card.d.original !== undefined ? "translate" : card.kind] || infoC
+        shot: "#91e7c0", answer: ui.violet, camcheck: ui.cyan,
+        break: "#9debd0", posture: "#9debd0"
     }
 
     Component {
@@ -647,6 +647,85 @@ Item {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
             ScrollText { value: card.d.text; limit: 255 }
+        }
+    }
+    // The pre-call camera check (camera/features/call_check.py): tips, one tile per measurement, an optional self-view.
+    Component {
+        id: camcheckC
+        ColumnLayout {
+            id: cam
+            readonly property var rows: card.d && card.d.rows ? card.d.rows : []
+            readonly property var tips: card.d && card.d.tips ? card.d.tips : []
+            readonly property bool previewing: !!(card.d && card.d.previewing)
+            spacing: 12
+            Heading { icon: card.d.icon || "videocam"; caption: card.d.title || "Camera check" }
+            Label {
+                text: card.d.headline || ""; size: 23; bold: true; Layout.fillWidth: true
+                wrapMode: Text.Wrap; maximumLineCount: 2
+            }
+            Repeater {
+                model: cam.tips
+                delegate: Label {
+                    required property var modelData
+                    text: modelData.text; size: 15; Layout.fillWidth: true
+                    wrapMode: Text.Wrap; maximumLineCount: 2
+                }
+            }
+            Rectangle {
+                visible: cam.previewing || (!!card.d && !!card.d.preview)
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 240; implicitHeight: 180; radius: 14; clip: true
+                color: card.tile; border.color: card.tileLine
+                Image {
+                    anchors.fill: parent; anchors.margins: 1
+                    source: card.d && card.d.preview ? card.d.preview : ""
+                    fillMode: Image.PreserveAspectCrop; cache: false; asynchronous: false
+                }
+                Rectangle {   // the red dot says the camera is live while this tile is showing
+                    x: 10; y: 10; width: 10; height: 10; radius: 5; color: card.ui.danger
+                }
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2; rowSpacing: 8; columnSpacing: 8
+                Repeater {
+                    model: cam.rows
+                    delegate: Rectangle {
+                        required property var modelData
+                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                        implicitHeight: 44; radius: 14
+                        color: card.tile; border.color: card.tileLine
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 9
+                            Sym {
+                                text: modelData.ok ? "check_circle" : "warning"; size: 20
+                                color: modelData.ok ? "#80e3bc" : card.ui.danger
+                            }
+                            ColumnLayout {
+                                spacing: 0; Layout.fillWidth: true
+                                Label { text: modelData.label; size: 13; bold: true; Layout.fillWidth: true }
+                                Label { text: modelData.value; size: 12; color: card.ui.dim; Layout.fillWidth: true }
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Item { Layout.fillWidth: true }
+                NimbusButton {
+                    ui: card.ui; text: "Show me"; symbol: "visibility"; fallback: "o"
+                    visible: !cam.previewing
+                    hint: "Show a live self-view for up to 15 seconds"
+                    onClicked: card.ui.send("show me")
+                }
+                NimbusButton {
+                    ui: card.ui; text: cam.previewing ? "Stop" : "Check again"
+                    symbol: cam.previewing ? "stop" : "refresh"; fallback: "x"
+                    hint: cam.previewing ? "Stop the self-view and turn the camera off" : "Look at the camera again"
+                    onClicked: card.ui.send(cam.previewing ? "stop the preview" : "check my camera")
+                }
+            }
         }
     }
 }

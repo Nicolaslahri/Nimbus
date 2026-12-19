@@ -34,3 +34,9 @@ Air draw (`camera/features/air_draw.py`, maths in `camera/airdraw_map.py`): inde
 `pip install mediapipe`, never installed for you). Strokes are `draw` events with `shape: "path"`; the live fingertip is the
 `airpointer` event; the Island pill is a quiet `airdraw` card. `FeatureSpec.live_phrases` + `is_live` let a running feature
 claim follow-up phrases ("stop drawing", "blue pen") without hijacking them when it is off.
+
+Features built on the core:
+
+- `call-check` (`camera/features/call_check.py`, numbers in `camera/framing_metrics.py`): "check my camera" leases 3 s at
+  5 fps, measures the median frame and gives up to 3 tips. "show me" adds a self-view for at most 15 s. Needs a face
+  detector: OpenCV (`pip install opencv-python-headless`) unless a test or user sets `call_check.DETECTOR`.
