@@ -1,13 +1,15 @@
 """Fast screen capture for Windows: the Windows side of grim.
 
-grab(bbox)          any rectangle of the virtual desktop (physical pixels, may be negative on a left/top monitor)
-grab_scaled(...)    the same, shrunk by an integer factor (the cheap "did the screen change" probe)
-grab_window(hwnd)   one window through PrintWindow, so a covered or off-screen window still captures
-cursor drawing      optional; grim leaves the pointer out unless asked, so it is off by default
+grab(bbox)          any rectangle of the virtual desktop (physical pixels, may be negative on a left/top monitor);
+                    a rectangle with no pixel on the desktop raises instead of coming back black
+grab_window(hwnd)   one window through PrintWindow, so a window that is partly or wholly off the desktop still
+                    captures (winsys.capture uses it for exactly that case)
+virtual_screen()    the desktop rectangle (left, top, right, bottom), or None when it cannot be read
 
 Backends, tried in order and remembered after the first success:
-  dxcam   DXGI desktop duplication (NIMBUS_CAPTURE=dxcam only: fastest, but it needs a GPU output and returns no
-          frame when nothing changed, so it is opt-in)
+  dxcam   DXGI desktop duplication (NIMBUS_CAPTURE=dxcam only: fastest, but it needs a GPU output, returns no
+          frame when nothing changed, and only sees the primary output, so rectangles outside the primary monitor
+          are left to mss; it is opt-in)
   mss     GDI BitBlt through ctypes, no Pillow round trip; roughly 2-4x faster than ImageGrab on a 4K desktop
   pillow  ImageGrab.grab, always present (Pillow is a hard dependency)
 A backend that raises is dropped for the rest of the run and the next one is used, so a missing optional package or
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 import threading
 
 from PIL import Image
@@ -46,13 +49,31 @@ def _norm(bbox) -> tuple[int, int, int, int]:
     return l, t, r, b
 
 
+class _MssHandle:
+    """One mss instance owned by a thread. threading.local drops it when the thread ends, and __del__ then releases
+    its GDI handles, so short-lived worker threads do not leak them."""
+
+    def __init__(self):
+        import mss  # optional
+        self.sct = mss.mss()
+
+    def close(self):
+        sct, self.sct = self.sct, None
+        if sct is not None:
+            try:
+                sct.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    __del__ = close
+
+
 def _grab_mss(bbox) -> Image.Image:
-    import mss  # optional
-    sct = getattr(_tls, "mss", None)
-    if sct is None:
-        sct = _tls.mss = mss.mss()  # one per thread: its GDI handles are thread-bound
+    h = getattr(_tls, "mss", None)
+    if h is None:
+        h = _tls.mss = _MssHandle()  # one per thread: its GDI handles are thread-bound
     l, t, r, b = bbox
-    shot = sct.grab({"left": l, "top": t, "width": r - l, "height": b - t})
+    shot = h.sct.grab({"left": l, "top": t, "width": r - l, "height": b - t})
     return Image.frombytes("RGB", shot.size, bytes(shot.bgra), "raw", "BGRX")
 
 
@@ -62,14 +83,33 @@ def _grab_pillow(bbox) -> Image.Image:
     return ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
 
 
+class _Unsupported(Exception):
+    """A backend cannot answer this particular request; try the next one, and do not count it as a failure."""
+
+
+def _primary_size() -> tuple[int, int] | None:
+    try:
+        u = ctypes.WinDLL("user32")
+        w, h = u.GetSystemMetrics(0), u.GetSystemMetrics(1)  # SM_CXSCREEN / SM_CYSCREEN: the primary monitor
+        return (w, h) if w > 0 and h > 0 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _grab_dxcam(bbox) -> Image.Image:
     import dxcam  # optional
+    # dxcam.create() with no output index duplicates the primary output only, and region= is relative to that
+    # output. The primary monitor's origin is (0, 0) by definition, so a rectangle inside it maps 1:1; anything
+    # else (another monitor, or spanning several) is mss's job.
+    size = _primary_size()
+    if size is None or bbox[0] < 0 or bbox[1] < 0 or bbox[2] > size[0] or bbox[3] > size[1]:
+        raise _Unsupported("region is not inside the primary monitor")
     cam = getattr(_tls, "dxcam", None)
     if cam is None:
         cam = _tls.dxcam = dxcam.create(output_color="RGB")
     frame = cam.grab(region=bbox)
     if frame is None:  # nothing changed since the last frame: not an error, but this backend cannot answer now
-        raise RuntimeError("dxcam returned no frame")
+        raise _Unsupported("dxcam returned no frame")
     return Image.fromarray(frame)
 
 
@@ -93,15 +133,35 @@ class _Null:
         return False
 
 
-def grab(bbox, cursor: bool = False) -> Image.Image:
-    """RGB image of `bbox` = (left, top, right, bottom) in virtual-desktop pixels."""
+def virtual_screen() -> tuple[int, int, int, int] | None:
+    """The whole desktop (every monitor) as (left, top, right, bottom); None off Windows or when it cannot be read."""
+    if sys.platform != "win32":
+        return None
+    try:
+        u = ctypes.WinDLL("user32")
+        l, t = u.GetSystemMetrics(76), u.GetSystemMetrics(77)  # SM_X/YVIRTUALSCREEN
+        w, h = u.GetSystemMetrics(78), u.GetSystemMetrics(79)
+        return (l, t, l + w, t + h) if w > 0 and h > 0 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def grab(bbox) -> Image.Image:
+    """RGB image of `bbox` = (left, top, right, bottom) in virtual-desktop pixels. A rectangle that does not touch
+    the desktop at all raises ValueError (GDI would hand back a black image and hide the mistake)."""
     global last_backend
     bbox = _norm(bbox)
+    vs = virtual_screen()
+    if vs and (bbox[2] <= vs[0] or bbox[0] >= vs[2] or bbox[3] <= vs[1] or bbox[1] >= vs[3]):
+        raise ValueError(f"capture region {bbox!r} is outside the desktop {vs!r}")
     err: Exception | None = None
     with _dpi_aware():
         for name in _order():
             try:
                 img = _BACKENDS[name](bbox)
+            except _Unsupported as e:
+                err = e
+                continue
             except Exception as e:  # noqa: BLE001
                 err = e
                 # A missing package is final; anything else (secure desktop, display change) may be a one-off, so a
@@ -113,59 +173,8 @@ def grab(bbox, cursor: bool = False) -> Image.Image:
                 continue
             _fails[name] = 0
             last_backend = name
-            if cursor:
-                draw_cursor(img, bbox[0], bbox[1])
             return img
     raise RuntimeError(f"screen capture failed: {err}")
-
-
-def grab_scaled(bbox, factor: int = 4) -> Image.Image:
-    """`grab`, then shrunk by a whole factor with Image.reduce (box filter: fast and alias-free for probes)."""
-    img = grab(bbox)
-    return img.reduce(factor) if factor > 1 else img
-
-
-def grab_size(bbox, size: tuple[int, int]) -> Image.Image:
-    """`grab`, resized to exactly `size`; the resample is the one Screen.shot uses."""
-    img = grab(bbox)
-    if img.size != tuple(size):
-        img = img.resize(tuple(size), Image.BILINEAR, reducing_gap=2.0)
-    return img
-
-
-# ------------------------------------------------------------------ pointer
-
-_ARROW = [(0, 0), (0, 16), (4, 12), (7, 19), (9, 18), (6, 11), (11, 11)]
-
-
-def cursor_pos() -> tuple[int, int] | None:
-    """The pointer position if it is visible, else None."""
-    try:
-        from ctypes import wintypes as w
-
-        class CI(ctypes.Structure):
-            _fields_ = [("cbSize", w.DWORD), ("flags", w.DWORD), ("hCursor", ctypes.c_void_p), ("pt", w.POINT)]
-        ci = CI()
-        ci.cbSize = ctypes.sizeof(CI)
-        u = ctypes.WinDLL("user32", use_last_error=True)
-        if not u.GetCursorInfo(ctypes.byref(ci)) or not ci.flags & 1:
-            return None
-        return ci.pt.x, ci.pt.y
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def draw_cursor(img: Image.Image, left: int, top: int, pos: tuple[int, int] | None = None) -> None:
-    """Paint an arrow at the pointer (grim -c). Outside the image it draws nothing."""
-    from PIL import ImageDraw
-    p = pos or cursor_pos()
-    if not p:
-        return
-    x, y = p[0] - left, p[1] - top
-    if not (0 <= x < img.width and 0 <= y < img.height):
-        return
-    d = ImageDraw.Draw(img)
-    d.polygon([(x + a, y + b) for a, b in _ARROW], fill=(255, 255, 255), outline=(0, 0, 0))
 
 
 # ------------------------------------------------------------------ one window
@@ -175,7 +184,8 @@ def grab_window(hwnd: int, fallback_bbox=None) -> Image.Image:
     by others and for GPU-drawn apps (Chrome, Electron). If that gives nothing (a black or failed result), the
     screen rectangle `fallback_bbox` is grabbed instead."""
     try:
-        img = _print_window(hwnd)
+        with _dpi_aware():
+            img = _print_window(hwnd)
         if img is not None and img.getbbox() is not None:  # an all-black image means the window refused
             return img
     except Exception:  # noqa: BLE001
@@ -234,6 +244,9 @@ def reset() -> None:
     with _lock:
         _dead.clear()
         _fails.clear()
+    h = getattr(_tls, "mss", None)
+    if h is not None:
+        h.close()
     for k in ("mss", "dxcam"):
         if hasattr(_tls, k):
             delattr(_tls, k)

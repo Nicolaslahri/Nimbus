@@ -1,6 +1,6 @@
 """Capture speed benchmark for Windows: python bench_capture.py [runs]
 
-Times every available backend on the full virtual desktop, a 1280x720 region and a 4x-reduced probe, plus
+Times every available backend on the full virtual desktop, a 1280x720 region, plus
 PrintWindow of the front window. Prints milliseconds per grab (median of N). Run it on the real PC and send the
 numbers if a screenshot feels slow."""
 import statistics
@@ -37,11 +37,6 @@ def main() -> None:
                 print(f"{name:7s} {label:13s} {ms:7.1f} ms  (used {wc.last_backend})")
             except Exception as e:  # noqa: BLE001
                 print(f"{name:7s} {label:13s} unavailable: {e}")
-        try:
-            ms = timed(lambda: wc.grab_scaled(cases["full desktop"], 4), n)
-            print(f"{name:7s} {'probe /4':13s} {ms:7.1f} ms")
-        except Exception:  # noqa: BLE001
-            pass
     hwnd = u.GetForegroundWindow()
     print(f"PrintWindow front window {timed(lambda: wc.grab_window(hwnd), n):7.1f} ms")
 
