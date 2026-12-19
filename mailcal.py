@@ -283,6 +283,12 @@ def _from_graph(s: str) -> dt.datetime:
 # ================================================================ calendar
 
 def _caldav_req(a: dict, name: str, method: str, url: str, body: str = "", depth: str = "0", ctype: str = "application/xml"):
+    # The app password goes out as Basic auth: only over https, and only to the host the account was set up with
+    # (a server-supplied href must not be able to point it at someone else).
+    u = urllib.parse.urlsplit(url)
+    base = urllib.parse.urlsplit(a.get("caldav") or a.get("calendar_url") or url)
+    if u.scheme != "https" or (u.hostname or "").lower() != (base.hostname or "").lower():
+        raise RuntimeError("I will only send calendar credentials over https to the server you set up")
     auth = base64.b64encode(f"{a['user']}:{_password(name, a)}".encode()).decode()
     h = {"Authorization": "Basic " + auth, "Content-Type": ctype + "; charset=utf-8", "Depth": depth}
     return http(method, url, h, body.encode())
@@ -440,6 +446,15 @@ def _snippet(raw: bytes) -> str:
     return re.sub(r"\s+", " ", body).strip()[:140]
 
 
+def _seen(msg) -> bool:
+    """True if the \\Seen flag shows up anywhere in the FETCH reply (servers put FLAGS before or after the body)."""
+    for part in msg:
+        for x in (part if isinstance(part, tuple) else (part,)):
+            if isinstance(x, bytes) and b"\\Seen" in x[:200]:
+                return True
+    return False
+
+
 def search_mail(sender: str = "", limit: int = 6) -> list[dict]:
     """Newest first: {id, name, addr, subject, date, preview, unread, account}. Read-only on every provider."""
     sender = _safe(sender)
@@ -472,7 +487,7 @@ def search_mail(sender: str = "", limit: int = 6) -> list[dict]:
             except Exception:  # noqa: BLE001
                 prev = ""
             rows.append({"id": i.decode(), "name": nm, "addr": ad, "subject": _dec(h.get("Subject", "(no subject)")),
-                         "date": h.get("Date", ""), "preview": prev, "unread": b"\\Seen" not in (msg[0][0] or b""),
+                         "date": h.get("Date", ""), "preview": prev, "unread": not _seen(msg),
                          "message_id": h.get("Message-ID", ""), "account": name})
     finally:
         try:
@@ -530,9 +545,9 @@ def draft_reply(sender: str, text: str) -> dict:
     body = text.strip().rstrip(".") + "."
     body = body[0].upper() + body[1:]
     _set_pending("reply", {"to": r["addr"], "subject": subj, "body": body, "orig": r}, f"Reply to {r['name'] or r['addr']}")
-    return {"say": f"Draft to {r['name'] or r['addr']}: {body}. Say send it, or cancel",
+    return {"say": f"Draft to {r['name'] or r['addr']} ({r['addr']}): {body}. Say send it, or cancel",
             "card": {"type": "notes", "icon": "edit_note", "title": f"Reply to {r['name'] or r['addr']}",
-                     "items": [subj, body, "Say \"send it\" to send, or \"cancel\""]}}
+                     "items": [f"To: {r['addr']}", subj, body, "Say \"send it\" to send, or \"cancel\""]}}
 
 
 def draft_event(title: str, start: dt.datetime, minutes: int = 60) -> dict:
@@ -545,7 +560,7 @@ def draft_event(title: str, start: dt.datetime, minutes: int = 60) -> dict:
 def _send_mail(to: str, subject: str, body: str, orig: dict) -> None:
     name, a = pick()
     if a["kind"] == "graph":
-        _graph(name, a, "POST", f"/me/messages/{orig['id']}/reply", {"comment": body})
+        _graph(name, a, "POST", f"/me/messages/{urllib.parse.quote(orig['id'], safe='')}/reply", {"comment": body})
         return
     if not a.get("smtp"):
         raise NotConnected("No outgoing mail server known for this account; add smtp=... when adding it")
@@ -555,7 +570,7 @@ def _send_mail(to: str, subject: str, body: str, orig: dict) -> None:
     if orig.get("message_id"):
         m["In-Reply-To"] = m["References"] = orig["message_id"]
     m.set_content(body)
-    s = smtp_connect(a["smtp"], int(a.get("smtp_port", 465 if a["smtp"].endswith(("gmail.com", "me.com")) else 587)))
+    s = smtp_connect(a["smtp"], int(a.get("smtp_port", 587)))
     try:
         s.login(a["user"], _password(name, a))
         s.send_message(m)

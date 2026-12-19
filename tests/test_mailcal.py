@@ -184,6 +184,36 @@ class Mail(Base):
         with mock.patch("mailcal.time.time", return_value=time_far()):
             self.assertIsNone(mailcal.pending())
 
+    def test_unread_flag_found_anywhere(self):
+        self.assertTrue(mailcal._seen([(b"1 (BODY[HEADER] {5}", b"x"), b" FLAGS (\\Seen))"]))
+        self.assertFalse(mailcal._seen([(b"1 (FLAGS ())", b"x")]))
+
+    def test_smtp_default_port_is_starttls(self):
+        ports = []
+
+        class S:
+            def login(self, u, p): pass
+            def send_message(self, m): pass
+            def quit(self): pass
+        with mock.patch.object(mailcal, "smtp_connect", lambda h, p: ports.append(p) or S()):
+            mailcal.draft_reply("priya", "ok")
+            mailcal.confirm()
+        self.assertEqual(ports, [587])
+
+    def test_draft_shows_recipient_address(self):
+        r = mailcal.draft_reply("priya", "ok")
+        self.assertIn("priya@x.com", r["say"])
+
+
+class CalDavSafety(Base):
+    def test_credentials_never_leave_the_configured_host_or_https(self):
+        a = {"user": "u", "caldav": "https://caldav.example.com/"}
+        with mock.patch.object(mailcal, "http") as h, mock.patch.object(mailcal, "_password", return_value="pw"):
+            for bad in ("https://evil.example.org/x", "http://caldav.example.com/x"):
+                with self.assertRaises(RuntimeError):
+                    mailcal._caldav_req(a, "n", "PROPFIND", bad)
+            h.assert_not_called()
+
 
 def time_far():
     import time
