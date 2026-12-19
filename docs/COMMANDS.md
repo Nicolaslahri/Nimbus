@@ -112,6 +112,12 @@ of failing quietly; window commands on Linux need Hyprland.
 | "note that the wifi password is on the fridge" | Note (`note`) |
 | "read my notes" | Notes (`read_notes`) |
 | "what's in my clipboard" | Clipboard (`clipboard`) |
+| "add milk to my todo list" | Todo (`todo_add`) |
+| "todo: call the bank" | Todo (`todo_add`) |
+| "what's on my todo list" | Todos (`todo_list`) |
+| "what did I note about the gate" | Search notes (`note_search`) |
+| "use ~/Documents/Notes as my notes folder" | Notes folder (`notes_dir`) |
+| "done with the milk" | Todo done (`todo_done`) |
 | "show my clipboard history" | Clipboard history (`clip_history`) |
 | "paste the second thing I copied" | Paste earlier copy (`clip_paste`) |
 | "clean my clipboard" | Clean clipboard (`clip_clean`) |
@@ -127,6 +133,32 @@ of failing quietly; window commands on Linux need Hyprland.
 | "undo forget everything" | Forget (`unforget`) |
 | "what do you know about me" | Memory (`memory`) |
 | "I live in Mumbai" | Home city (`set_place`) |
+
+## Daily brief
+
+| Say | Result |
+|---|---|
+| "what's on my day" | Daily brief (`brief`) |
+| "daily brief" | Daily brief (`brief`) |
+| "set my daily brief for 8 am" | Daily brief (`brief`) |
+| "turn off my daily brief" | Daily brief (`brief`) |
+| "read out my daily brief" | Daily brief (`brief`) |
+| "stop reading my daily brief" | Daily brief (`brief`) |
+| "when is my daily brief set" | Daily brief (`brief`) |
+
+## Focus sessions
+
+| Say | Result |
+|---|---|
+| "start a 25 minute focus session" | Focus (`focus`) |
+| "focus for 45 minutes on the report" | Focus (`focus`) |
+| "pause the focus session" | Focus (`focus`) |
+| "resume the focus session" | Focus (`focus`) |
+| "stop the focus session" | Focus (`focus`) |
+| "add 10 minutes to the focus session" | Focus (`focus`) |
+| "how is my focus going" | Focus (`focus`) |
+| "how much have I focused today" | Focus (`focus`) |
+| "how much did I focus this week" | Focus (`focus`) |
 
 ## Calendar and mail (one-time setup, see the README)
 

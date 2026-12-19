@@ -83,6 +83,12 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
     "_focus_status": ("Focus sessions", ["how is my focus going"]),
     "_focus_stats": ("Focus sessions", ["how much have I focused today"]),
     "_focus_week": ("Focus sessions", ["how much did I focus this week"]),
+    "_todo_add1": ("Notes, files and clipboard", ["add milk to my todo list"]),
+    "_todo_add2": ("Notes, files and clipboard", ["todo: call the bank"]),
+    "_todo_list": ("Notes, files and clipboard", ["what's on my todo list"]),
+    "_note_search": ("Notes, files and clipboard", ["what did I note about the gate"]),
+    "_notes_dir": ("Notes, files and clipboard", ["use ~/Documents/Notes as my notes folder"]),
+    "_todo_done": ("Notes, files and clipboard", ["done with the milk"]),
     "_clipboard_assistant": ("Notes, files and clipboard", ["show my clipboard history", "paste the second thing I copied", "clean my clipboard"]),
     "_lastdl": ("Notes, files and clipboard", ["open my last download"]),
     "_find": ("Notes, files and clipboard", ["find the file called invoice"]),
@@ -93,7 +99,7 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
 }
 
 SECTION_ORDER = ["Time, timers and reminders", "Weather, maths and conversions", "Screen and system", "Devices", "Media",
-                 "Windows", "Notes, files and clipboard", "Memory", "Calendar and mail (one-time setup, see the README)"]
+                 "Windows", "Notes, files and clipboard", "Memory", "Daily brief", "Focus sessions", "Calendar and mail (one-time setup, see the README)"]
 
 
 def quick_rows() -> tuple[dict[str, list[tuple[str, str, str]]], list[str]]:
@@ -102,6 +108,15 @@ def quick_rows() -> tuple[dict[str, list[tuple[str, str, str]]], list[str]]:
     problems = [f"quick.py rule {n} has no entry in QUICK_DOCS" for n in names if n not in QUICK_DOCS]
     problems += [f"QUICK_DOCS lists {n}, which is not a quick.py rule" for n in QUICK_DOCS if n not in names]
     sections: dict[str, list[tuple[str, str, str]]] = {}
+    real_find = quick.notes.find_open_todo
+    quick.notes.find_open_todo = lambda q: [(0, q)]  # "done with the milk" only answers when such a todo exists
+    try:
+        return _quick_rows(sections, problems)
+    finally:
+        quick.notes.find_open_todo = real_find
+
+
+def _quick_rows(sections, problems):
     for fn_name, (section, phrases) in QUICK_DOCS.items():
         for phrase in phrases:
             hit = quick.match(phrase)

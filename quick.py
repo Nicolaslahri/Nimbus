@@ -29,6 +29,7 @@ import hinglish
 import focus as focus_mod
 import integrations
 import memory
+import notes
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -1176,18 +1177,11 @@ if WIN:  # Documents may live in OneDrive
 
 
 def add_note(text: str) -> dict:
-    os.makedirs(os.path.dirname(NOTES), exist_ok=True)
-    with open(NOTES, "a", encoding="utf-8") as f:
-        f.write(f"- {time.strftime('%Y-%m-%d %H:%M')}  {text}\n")
-    return {"say": "Noted", "card": {"type": "notes", "items": read_notes(5), "added": text}}
+    return notes.add_note(text)  # dated Markdown in the notes folder (see notes.py)
 
 
 def read_notes(n: int = 5) -> list[str]:
-    try:
-        lines = [l[2:].strip() for l in open(NOTES, encoding="utf-8").read().splitlines() if l.startswith("- ")]
-    except OSError:
-        return []
-    return [re.sub(r"^\d{4}-\d\d-\d\d \d\d:\d\d\s+", "", l) for l in lines[-n:]][::-1]
+    return notes.recent(n)
 
 
 def clipboard() -> str:
@@ -1737,7 +1731,7 @@ def _compose(m):
         return None
     return {"do": "compose", "to": m.group(1).strip(), "subject": (m.group(2) or "").strip(), "body": (m.group(3) or "").strip()}
 
-@rule(r"^(?:take a note|make a note|note|write down|jot down)\s*(?:that\s+|:\s*)?(.+)$")
+@rule(r"^(?:take a note|make a note|add a note|save a note|note to self|note|write down|jot down)\s*(?:that\s+|:\s*)?(.+)$")
 def _note(m):
     if re.match(r"^(?:this|it|that)$", m.group(1).strip(), re.I):
         return None
@@ -1747,6 +1741,50 @@ def _note(m):
 @rule(r"^(?:read|show|what are|open)\s+(?:me\s+)?my\s+notes$|^my notes$")
 def _notes(m):
     return {"do": "read_notes"}
+
+
+_TD = r"(?:to-?do|todo|task)s?"
+
+
+@rule(r"^(?:add|put)\s+(.+?)\s+(?:to|on|onto)\s+(?:my\s+|the\s+)?" + _TD + r"(?:\s+list)?$")
+def _todo_add1(m):
+    return {"do": "todo_add", "text": m.group(1).strip()}
+
+
+@rule(r"^(?:add\s+(?:to\s+)?(?:my\s+)?(?:a\s+)?" + _TD + r"(?:\s+list)?|" + _TD + r"|new " + _TD + r")\s*[:,-]?\s+(.+)$")
+def _todo_add2(m):
+    t = m.group(1).strip()
+    return None if re.match(r"^(?:list|please)$", t, re.I) else {"do": "todo_add", "text": t}
+
+
+@rule(r"^(?:(?:show|read|list|open|what(?:'s| is| are))\s+(?:me\s+)?(?:on\s+)?(?:all\s+)?)?(?:my\s+|the\s+)?" + _TD
+      + r"(?:\s+list)?$|^what(?:'s| is)? (?:on )?my " + _TD + r"(?:\s+list)?\??$|^what do i (?:still )?(?:have|need) to do\??$")
+def _todo_list(m):
+    return {"do": "todo_list"}
+
+
+@rule(r"^(?:what|anything)\s+(?:did|have)\s+i\s+(?:note|noted|write|wrote|jot|jotted|save|saved|put)(?:\s+down)?"
+      r"\s+(?:about|on|regarding|re)\s+(.+?)\??$|^(?:search|find|look)(?:\s+up)?\s+(?:in\s+)?(?:my\s+)?notes?\s+(?:for|about|on)\s+(.+?)$"
+      r"|^(?:search|find|look up|look for)\s+(.+?)\s+in\s+my\s+notes$|^what do my notes say about\s+(.+?)\??$")
+def _note_search(m):
+    q = next(g for g in m.groups() if g)
+    return {"do": "note_search", "text": q.strip()}
+
+
+@rule(r"^(?:i(?:'m| am|'ve| have)\s+)?(?:done with|finished with|finished|completed|complete|tick off|check off|cross off|mark)\s+(.+?)"
+      r"(?:\s+(?:as\s+)?(?:done|complete|completed|finished|off))?$")
+def _todo_done(m):
+    q = m.group(1).strip()
+    q = re.sub(r"^(?:my\s+|the\s+)?(?:todo|to-do|task)\s+", "", q, flags=re.I)
+    if re.match(r"^(?:it|this|that|here)$", q, re.I) or not notes.find_open_todo(q):
+        return None  # not one of the user's todos: let the model decide
+    return {"do": "todo_done", "text": q}
+
+
+@rule(r"^(?:use|set)\s+(?:(.+?)\s+(?:as|for)\s+my\s+notes(?:\s+folder)?|my\s+notes\s+(?:folder|vault|directory)\s+(?:to|as)\s+(.+))$")
+def _notes_dir(m):
+    p = (m.group(1) or m.group(2)).strip()
+    return {"do": "notes_dir", "path": p} if re.match(r"^[~/.\w\\: -]+$", p) and ("/" in p or "~" in p or "\\" in p) else None
 
 
 @rule(r"^(?:what(?:'s| is)\s+(?:in\s+|on\s+)?)?(?:my\s+|the\s+)?clipboard(?:\s+say)?\??$|^what did i (?:just\s+)?copy\??$")
@@ -1796,6 +1834,11 @@ def _clipboard_assistant(m):
     return clipboard_hist.parse(m.group(1))
 
 
+# the note/todo phrases go first: "add milk to my todo list" would otherwise read as a unit conversion
+_FIRST = ("_todo_add1", "_todo_add2", "_todo_list", "_note_search", "_todo_done", "_notes_dir", "_note", "_notes")
+RULES.sort(key=lambda r: r[1].__name__ not in _FIRST)  # stable: the rest keep their order
+
+
 def match(text: str) -> tuple[str, dict] | None:
     if not isinstance(text, hinglish.Translated):
         text = hinglish.normalize(text) or text
@@ -1817,7 +1860,8 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
-          "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
+          "read_notes": "Notes", "todo_add": "Todo", "todo_list": "Todos", "todo_done": "Todo done",
+          "note_search": "Search notes", "notes_dir": "Notes folder", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "brief": "Daily brief", "focus": "Focus", **clipboard_hist.LABELS}
@@ -1921,12 +1965,8 @@ def run(a: dict, emit) -> str:
         r = now_playing()
     elif do == "media_extra":
         r = media_extra(a["what"], a.get("arg", 0))
-    elif do == "note":
-        r = add_note(a["text"])
-    elif do == "read_notes":
-        items = read_notes(8)
-        r = {"say": "; ".join(items[:3]) if items else "No notes yet",
-             "card": {"type": "notes", "items": items}}
+    elif do in notes.DOS:
+        r = notes.run(a)
     elif do == "clipboard":
         c = clipboard()
         r = {"say": c[:200] or "The clipboard is empty",
