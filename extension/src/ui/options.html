@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nimbus settings</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main class="wrap">
+  <h1 class="title">Nimbus settings</h1>
+  <div class="fine">Nimbus talks only to this computer (127.0.0.1). Nothing here leaves your browser.</div>
+
+  <section class="card stack" aria-labelledby="h-conn">
+    <div id="h-conn" class="heading">Connection</div>
+    <div class="row"><span id="dot" class="dot"></span><div id="status-label" class="grow"></div><button id="btn-reconnect" class="btn selected" type="button">Reconnect</button></div>
+    <label class="fine" for="port">Port</label>
+    <div class="row">
+      <input id="port" class="input tnum" type="text" inputmode="numeric" value="8777" style="max-width:120px">
+      <button id="btn-save-port" class="btn primary" type="button">Save</button>
+      <button id="btn-unpair" class="btn danger selected" type="button">Forget pairing</button>
+    </div>
+    <div id="conn-msg" class="banner" hidden></div>
+  </section>
+
+  <section class="card stack" aria-labelledby="h-block">
+    <div id="h-block" class="heading">Sites</div>
+    <div class="fine">Banks, password managers and payment pages are read only by default. One site per line; use *.example.com for subdomains.</div>
+    <label class="fine" for="blocklist">Blocked (Nimbus cannot see or touch these)</label>
+    <textarea id="blocklist" class="input" spellcheck="false" placeholder="example.com"></textarea>
+    <label class="fine" for="readonly">Read only (Nimbus can look, not click or type)</label>
+    <textarea id="readonly" class="input" spellcheck="false" placeholder="mybank.com"></textarea>
+    <div class="row"><button id="btn-save-sites" class="btn primary" type="button">Save lists</button></div>
+    <div id="sites-msg" class="banner" hidden></div>
+  </section>
+
+  <section class="card stack" aria-labelledby="h-profile">
+    <div id="h-profile" class="heading">Form profile</div>
+    <div class="fine">Used only when you ask Nimbus to fill a form, and you confirm each fill. Passwords, card numbers and ID numbers are never stored here.</div>
+    <div id="profile-fields" class="grid"></div>
+    <div class="row"><button id="btn-save-profile" class="btn primary" type="button">Save profile</button><button id="btn-clear-profile" class="btn danger selected" type="button">Clear</button></div>
+    <div id="profile-msg" class="banner" hidden></div>
+  </section>
+
+  <section class="card stack" aria-labelledby="h-files">
+    <div id="h-files" class="heading">File store</div>
+    <div class="fine">Files you choose here can be uploaded to pages when you ask. They stay in this browser profile. Up to 20 files, 10 MB each.</div>
+    <div id="files-list"></div>
+    <div class="row"><label class="btn selected" for="file-input">Add file</label><input id="file-input" type="file" class="sr-only"></div>
+    <div id="files-msg" class="banner" hidden></div>
+  </section>
+</main>
+<script type="module" src="options.js"></script>
+</body>
+</html>

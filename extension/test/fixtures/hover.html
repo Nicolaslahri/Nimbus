@@ -1,0 +1,13 @@
+<!doctype html><html><head><title>Hover menu</title>
+<style>#menu{display:none}#trigger:hover + #menu{display:block}</style></head><body>
+<button id="trigger" data-rect="20,20,100,30">Products</button>
+<div id="menu" data-rect="20,50,200,100"><a href="/p/1" id="menu-link">Widgets</a></div>
+<div id="tip-target" data-rect="300,20,100,30" title="More info">Hover for tip</div>
+<div id="tip" hidden>Tooltip text</div>
+<script>
+  const t = document.getElementById('tip-target');
+  t.addEventListener('mouseenter', () => { document.getElementById('tip').hidden = false; window.__hovered = 'tip-target'; });
+  t.addEventListener('mouseleave', () => { document.getElementById('tip').hidden = true; });
+  document.getElementById('trigger').addEventListener('mouseover', () => { document.getElementById('menu').style.display = 'block'; window.__hovered = 'trigger'; });
+</script>
+</body></html>

@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><title>Forms fixture</title></head><body>
+<h1>Contact us</h1>
+<form id="main" action="/submit" method="post">
+  <label for="name">Full name</label><input id="name" name="name" type="text" required>
+  <label>Email address <input name="email" type="email" placeholder="you@example.com"></label>
+  <input name="phone" type="tel" aria-label="Phone number">
+  <span id="lbl-company">Company</span><input name="company" aria-labelledby="lbl-company">
+  <input name="nolabel" type="text" placeholder="Search the docs">
+  <fieldset><legend>Contact preference</legend>
+    <label><input type="radio" name="pref" value="email" checked> Email</label>
+    <label><input type="radio" name="pref" value="phone"> Phone</label>
+  </fieldset>
+  <label><input type="checkbox" name="news" value="1"> Subscribe to the newsletter</label>
+  <label for="msg">Message</label><textarea id="msg" name="msg" rows="3"></textarea>
+  <label for="pw">Password</label><input id="pw" name="pw" type="password" autocomplete="current-password" value="">
+  <input type="hidden" name="csrf" value="abc123">
+  <input name="hp" type="text" style="display:none" aria-hidden="true" tabindex="-1">
+  <button type="submit" id="send">Send message</button>
+  <button type="button" id="cancel" disabled>Cancel</button>
+  <input type="submit" value="Save draft">
+  <input type="image" alt="Go" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+</form>
+<a href="/privacy" id="privacy">Privacy policy</a>
+<div role="button" tabindex="0" id="fake-button">Custom button</div>
+<button id="icon-only" aria-label="Close" title="Close dialog"><svg width="10" height="10"><path d="M0 0L10 10"/></svg></button>
+<script>
+  window.__submitted = [];
+  document.getElementById('main').addEventListener('submit', e => { e.preventDefault(); window.__submitted.push(Object.fromEntries(new FormData(e.target))); });
+</script>
+</body></html>

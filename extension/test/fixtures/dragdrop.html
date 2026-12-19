@@ -1,0 +1,10 @@
+<!doctype html><html><head><title>Drag and drop</title></head><body>
+<ul id="list"><li draggable="true" id="a" data-rect="20,20,200,40">Item A</li><li draggable="true" id="b" data-rect="20,70,200,40">Item B</li><li draggable="true" id="c" data-rect="20,120,200,40">Item C</li></ul>
+<div id="bin" data-rect="400,20,200,160" aria-label="Trash">Drop here</div>
+<div id="slider" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="10" tabindex="0" data-rect="20,300,300,20"><div id="thumb" data-rect="40,296,24,28"></div></div>
+<script>
+  window.__dnd = []; window.__mouse = [];
+  for (const t of ['dragstart','dragenter','dragover','drop','dragend']) document.addEventListener(t, e => { if (t === 'dragover') e.preventDefault(); window.__dnd.push([t, e.target.id]); });
+  for (const t of ['mousedown','mousemove','mouseup']) document.addEventListener(t, e => window.__mouse.push([t, e.clientX, e.clientY]));
+</script>
+</body></html>

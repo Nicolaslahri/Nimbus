@@ -1,0 +1,19 @@
+{
+  "_comment": "Source of truth for Chrome Web Store permission justifications. scripts/lint-manifest.mjs fails if the manifest declares a permission or host pattern that is not justified here, or if an entry here is no longer declared (stale). Keep each text under 1000 characters, the Web Store field limit.",
+  "permissions": {
+    "scripting": "Nimbus Hands reads and operates the page the user asked the desktop assistant to work on. It injects its own bundled page reader and action scripts (files shipped in the package, never remote code) into the tab the user is controlling. Without scripting the extension cannot list clickable elements, click, type or scroll.",
+    "alarms": "Chrome stops an idle Manifest V3 service worker after about 30 seconds. A periodic alarm wakes the worker so the extension can reconnect to the desktop app on 127.0.0.1 and not lose the link. It does nothing else.",
+    "storage": "Stores the user's own settings on this device only: the pairing code for the desktop app, the local port, the per-site allow and block list, and the optional form-fill profile the user typed in. Nothing in storage is synced or sent to a server.",
+    "downloads": "Optional, requested only when the user asks the assistant to save a file. Lets the extension start a download the user asked for and report when it finished. It does not read the user's download history.",
+    "activeTab": "Lets the user grant access to just the current tab from the toolbar button when broader site access has been turned off.",
+    "debugger": "Optional, never requested at install. Requested only when the user asks the assistant to use trusted input, for pages that ignore ordinary scripted clicks and key presses (some editors and custom widgets). It is attached to the one tab being controlled for the length of a single action, then detached. It is not used for reading pages, network traffic or cookies, and it is refused on banking and password-manager sites, which are read-only."
+  },
+  "host_permissions": {
+    "<all_urls>": "The user can ask the assistant to work on any website, and the sites are not known in advance, so the extension needs to run its page reader on whichever page the user is on. Access is gated: nothing runs unless the desktop app sends a request, the user can turn Nimbus off per site in the popup, banking and password-manager sites are read-only by default, and a visible 'Nimbus is controlling this tab' banner with a Stop button is shown while the assistant acts. Page text is sent only to the desktop app on 127.0.0.1."
+  },
+  "optional_host_permissions": {
+    "<all_urls>": "Same as the required host permission: offered as an opt-in so users can start with no site access and grant it when they first ask the assistant to use a page."
+  },
+  "externally_connectable": "Not used. No web page can message this extension.",
+  "remote_code": "No. All JavaScript is bundled in the package. The extension does not use eval, new Function, remotely hosted scripts or WebAssembly."
+}

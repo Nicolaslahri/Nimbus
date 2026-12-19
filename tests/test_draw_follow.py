@@ -256,10 +256,10 @@ class Dom(Base):
 
 
 class BridgeFile(unittest.TestCase):
-    """extension/draw_bridge.js keeps its contract (no browser here, so check the source)."""
+    """the extension's drawing-follow page actions keep their contract (no browser here, so check the source)."""
 
     def test_contract(self):
-        with open(os.path.join(os.path.dirname(__file__), "..", "extension", "draw_bridge.js")) as f:
+        with open(os.path.join(os.path.dirname(__file__), "..", "extension", "src", "content", "actions", "review.js")) as f:
             src = f.read()
         for needle in ("draw_anchor", "draw_rects", "draw_watch", "data-nd", "requestAnimationFrame", "t - last < 33",
                        "viewport", "chrome", "draw_ev"):
