@@ -49,6 +49,7 @@ import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
+import ptt  # noqa: E402  (push-to-talk hotkey setting and its Hyprland/Windows adapters)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -4926,6 +4927,21 @@ class Daemon:
         """Drawings follow their window / page and hide with it (drawing/follow.py)."""
         drawing_host.start_follow(self, hypr, active_window_address)
 
+    def _ptt(self, o: dict) -> None:
+        """Settings: read or change the push-to-talk hotkey; the bar learns the result from the "ptt" event."""
+        cur = ptt.load()
+        try:
+            if isinstance(o.get("set"), dict):
+                new = ptt.save({**cur, **o["set"]})
+                ptt.apply_settings(new, cur)
+                cur = new
+        except ValueError as e:
+            emit("ptt", dict(ptt.state(cur), error=str(e)))
+            return
+        except Exception:  # noqa: BLE001
+            log_error("ptt")
+        emit("ptt", ptt.state(cur))
+
     def loop(self) -> None:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
@@ -4961,6 +4977,8 @@ class Daemon:
                     emit("models", {"models": now, "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
         threading.Thread(target=models_watch, daemon=True).start()
+        if os.path.exists(ptt.config_path()):  # the user chose a key once: bring its Hyprland binds back after a restart
+            threading.Thread(target=lambda: ptt.apply_settings(ptt.load()), daemon=True).start()
         for line in sys.stdin:
             try:
                 o = json.loads(line)
@@ -5006,6 +5024,8 @@ class Daemon:
                 img = base64.b64decode(self.screen.shot())
                 open(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), "wb").write(img)
                 emit("snap", {"rects": desktop.OWN_RECTS})
+            elif cmd == "ptt":
+                threading.Thread(target=self._ptt, args=(o,), daemon=True).start()
             elif cmd == "heard":
                 threading.Thread(target=self.heard, args=(o,), daemon=True).start()
             elif cmd == "model":

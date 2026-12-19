@@ -7,6 +7,7 @@ Written for Windows 10/11 and not yet run on a real Windows machine; the Qt side
 """
 from __future__ import annotations
 
+import collections
 import json
 import os
 import subprocess
@@ -120,6 +121,8 @@ class Bridge(QObject):
     voice = Signal(str)        # a JSON line from voice/listen.py
     toggled = Signal()         # Ctrl+Space
     talkPressed = Signal()     # Ctrl+Alt+Space
+    pttPressed = Signal()      # push-to-talk hotkey went down (keyboard hook)
+    pttReleased = Signal()     # ... and came up
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
 
@@ -483,6 +486,54 @@ def main() -> int:
         if failed:
             QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
                 {"ev": "status", "data": "Hotkey taken by another program: " + ", ".join(failed) + " (use the tray icon)"})))
+
+    ptt_hook = None
+    if WIN:
+        sys.path.insert(0, str(ROOT))
+        import ptt
+
+        def ptt_event(ev: str) -> None:  # runs inside the keyboard hook: only emit a signal
+            (bridge.pttPressed if ev == "down" else bridge.pttReleased).emit()
+
+        def ptt_bind(cfg: dict) -> None:
+            nonlocal ptt_hook
+            if ptt_hook:
+                ptt_hook.stop()
+                ptt_hook = None
+            if not cfg.get("enabled"):
+                return
+            try:
+                hook = ptt.WinHook(cfg["key"], ptt_event)
+                if hook.start():
+                    ptt_hook = hook
+                    return
+            except (OSError, ValueError, AttributeError):
+                pass
+            bridge.client.emit(json.dumps({"ev": "status", "data": "Push-to-talk key could not be installed"}))
+
+        ptt_pending: collections.deque = collections.deque()
+
+        def ptt_follow(line: str) -> None:  # the daemon reports every change of the setting (any thread)
+            try:
+                o = json.loads(line)
+            except ValueError:
+                return
+            if o.get("ev") == "ptt" and isinstance(o.get("data"), dict) and not o["data"].get("error"):
+                ptt_pending.append(o["data"])
+
+        def ptt_drain() -> None:  # the hook must be installed on the GUI thread: it needs that thread's message loop
+            cfg = None
+            while ptt_pending:
+                cfg = ptt_pending.popleft()
+            if cfg is not None:
+                ptt_bind(cfg)
+
+        ptt_timer = QTimer(app)
+        ptt_timer.timeout.connect(ptt_drain)
+        ptt_timer.start(250)
+        bridge.client.connect(ptt_follow)
+        ptt_bind(ptt.load())
+        app.aboutToQuit.connect(lambda: ptt_hook and ptt_hook.stop())
 
     tray = QSystemTrayIcon(QIcon(str(avatar)), app)
     menu = QMenu()

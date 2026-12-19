@@ -148,6 +148,77 @@ Rectangle {
                 onToggle: { panel.ui.showSettings = false; panel.ui.showMic = !active }
             }
             Preference {
+                visible: panel.ui.ptt.supported
+                label: "Push-to-talk hotkey"
+                description: panel.ui.ptt.mode === "hold" ? "Hold the key to talk, let go to send" : "Press once to talk, again to send"
+                active: panel.ui.ptt.enabled
+                onToggle: panel.ui.setPtt({enabled: !active})
+            }
+            RowLayout {
+                visible: panel.ui.ptt.supported && panel.ui.ptt.enabled
+                spacing: 10
+                FocusScope {
+                    id: pttKey
+                    property bool capturing: false
+                    Layout.fillWidth: true; implicitHeight: 38
+                    activeFocusOnTab: true
+                    onActiveFocusChanged: if (!activeFocus) capturing = false
+                    // Qt key event -> "Ctrl+Alt+K"; null while only modifiers are down. The daemon validates it.
+                    function combo(e) {
+                        const k = e.key
+                        if ([Qt.Key_Control, Qt.Key_Alt, Qt.Key_Shift, Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R, Qt.Key_AltGr].indexOf(k) >= 0) return null
+                        let name = ""
+                        if (k >= Qt.Key_A && k <= Qt.Key_Z) name = String.fromCharCode(k)
+                        else if (k >= Qt.Key_0 && k <= Qt.Key_9) name = String.fromCharCode(k)
+                        else if (k >= Qt.Key_F1 && k <= Qt.Key_F24) name = "F" + (k - Qt.Key_F1 + 1)
+                        else if (k === Qt.Key_Space) name = "Space"
+                        else if (k === Qt.Key_Return || k === Qt.Key_Enter) name = "Enter"
+                        else if (k === Qt.Key_Tab) name = "Tab"
+                        else if (k === Qt.Key_QuoteLeft) name = "grave"
+                        else if (k === Qt.Key_Minus) name = "minus"
+                        else if (k === Qt.Key_Equal) name = "equal"
+                        else return null
+                        const m = e.modifiers
+                        return [(m & Qt.ControlModifier) ? "Ctrl" : "", (m & Qt.AltModifier) ? "Alt" : "",
+                                (m & Qt.ShiftModifier) ? "Shift" : "", (m & Qt.MetaModifier) ? "Super" : "", name]
+                            .filter(x => x !== "").join("+")
+                    }
+                    Keys.onPressed: e => {
+                        if (!capturing) { if (e.key === Qt.Key_Return || e.key === Qt.Key_Space) { capturing = true; e.accepted = true } return }
+                        e.accepted = true
+                        if (e.key === Qt.Key_Escape) { capturing = false; return }
+                        const c = combo(e)
+                        if (c) { capturing = false; panel.ui.setPtt({key: c}) }
+                    }
+                    Rectangle {
+                        anchors.fill: parent; radius: 11; color: "#101220"
+                        border.color: pttKey.capturing || pttKey.activeFocus ? panel.ui.cyan : panel.ui.hairline
+                        Text {
+                            anchors.centerIn: parent
+                            text: pttKey.capturing ? "Press the new key combination…" : panel.ui.ptt.key
+                            color: pttKey.capturing ? panel.ui.dim : panel.ui.ink
+                            font.family: panel.ui.sans; font.pixelSize: 13
+                        }
+                        MouseArea { anchors.fill: parent; onClicked: { pttKey.forceActiveFocus(); pttKey.capturing = true } }
+                    }
+                }
+                Repeater {
+                    model: [["hold", "Hold"], ["toggle", "Toggle"]]
+                    Action {
+                        required property var modelData
+                        implicitWidth: 76; implicitHeight: 36
+                        text: modelData[1]; selected: panel.ui.ptt.mode === modelData[0]
+                        onClicked: panel.ui.setPtt({mode: modelData[0]})
+                    }
+                }
+            }
+            Caption {
+                visible: panel.ui.ptt.supported && panel.ui.ptt.enabled && text !== ""
+                text: panel.ui.ptt.error || (panel.ui.ptt.platform === "hyprland" ? "Also add to hyprland.conf to keep it after a restart:\n" + (panel.ui.ptt.hypr || []).join("\n") : "")
+                Layout.fillWidth: true; font.pixelSize: 11; color: panel.ui.ptt.error ? panel.ui.danger : panel.ui.dim
+                wrapMode: Text.Wrap; font.family: panel.ui.ptt.error ? panel.ui.sans : "monospace"
+            }
+            Preference {
                 label: "Ask before deleting"
                 description: "Require confirmation for delete actions"
                 active: panel.ui.askDeletes
