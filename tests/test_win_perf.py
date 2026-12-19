@@ -161,7 +161,7 @@ class LoopTests(unittest.TestCase):
 
 
 class WinsysTests(unittest.TestCase):
-    def test_window_exe_is_remembered_per_window_and_process(self):
+    def test_window_exe_is_remembered_per_process(self):
         calls = []
 
         class K:
@@ -181,11 +181,11 @@ class WinsysTests(unittest.TestCase):
             winsys.window_exe(5)
             winsys.window_exe(5)
             self.assertEqual(len(calls), 1)
-            winsys.window_exe(6)
-            self.assertEqual(len(calls), 2)
+            winsys.window_exe(6)  # another window of the same process: still cached
+            self.assertEqual(len(calls), 1)
         with mock.patch.object(winsys, "api", lambda: api), mock.patch.object(winsys, "window_pid", lambda h: 101):
             winsys.window_exe(5)  # same handle, a new process behind it
-            self.assertEqual(len(calls), 3)
+            self.assertEqual(len(calls), 2)
 
     def test_a_desktop_pc_is_asked_about_its_laptop_panel_once(self):
         spawned = []

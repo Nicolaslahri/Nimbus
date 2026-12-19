@@ -674,8 +674,21 @@ def radios(kinds: tuple, on: bool | None = None) -> list[tuple[str, bool]]:
     return res
 
 
+_BT_CACHE: tuple[float, list[str]] = (0.0, [])
+
+
 def bt_devices() -> list[str]:
-    """Names of paired Bluetooth devices (what Windows lists under Bluetooth in the device manager)."""
+    """Names of paired Bluetooth devices (what Windows lists under Bluetooth in the device manager). Cached 10 s:
+    the query is a PowerShell spawn."""
+    global _BT_CACHE
+    if time.monotonic() - _BT_CACHE[0] < 10 and _BT_CACHE[0]:
+        return list(_BT_CACHE[1])
+    names = _bt_devices_ps()
+    _BT_CACHE = (time.monotonic(), names)
+    return list(names)
+
+
+def _bt_devices_ps() -> list[str]:
     r = ps("Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName } | "
            "Select-Object -ExpandProperty FriendlyName", timeout=15)
     skip = re.compile(r"enumerator|radio|adapter|transport|^microsoft|generic|avrcp|rfcomm|service|gatt|wireless bluetooth|intel", re.I)
@@ -807,30 +820,36 @@ def window_pid(hwnd: int) -> int:
     return pid.value
 
 
-_EXE_CACHE: dict = {}  # (hwnd, pid) -> (time, exe name): find_app_window asks about every window on every call
+_EXE_CACHE: dict[int, tuple[float, str]] = {}
+
+
+def pid_exe(pid: int) -> str:
+    """'spotify.exe' for a process id ('' when unknown). Cached 30 s per pid, successes and misses alike: finding a
+    window by app name asks this for every window, and each ask is OpenProcess + QueryFullProcessImageName."""
+    now = time.monotonic()
+    hit = _EXE_CACHE.get(pid)
+    if hit and now - hit[0] < 30:
+        return hit[1]
+    a = api()
+    name = ""
+    h = a.k.OpenProcess(0x1000, False, pid) if pid else None  # PROCESS_QUERY_LIMITED_INFORMATION
+    if h:
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = a.w.DWORD(1024)
+            name = os.path.basename(buf.value) if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
+        finally:
+            a.k.CloseHandle(h)
+    if len(_EXE_CACHE) > 512:
+        _EXE_CACHE.clear()
+    _EXE_CACHE[pid] = (now, name)
+    return name
 
 
 def window_exe(hwnd: int) -> str:
     """'spotify.exe' for the program that owns this window ('' when unknown)."""
-    a = api()
-    pid = window_pid(hwnd)
-    key, now = (hwnd, pid), time.monotonic()
-    hit = _EXE_CACHE.get(key)
-    if hit and now - hit[0] < 20:
-        return hit[1]
-    h = a.k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
-        return ""
-    try:
-        buf = ctypes.create_unicode_buffer(1024)
-        size = a.w.DWORD(1024)
-        name = os.path.basename(buf.value) if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
-    finally:
-        a.k.CloseHandle(h)
-    if len(_EXE_CACHE) > 400:
-        _EXE_CACHE.clear()
-    _EXE_CACHE[key] = (now, name)
-    return name
+    return pid_exe(window_pid(hwnd))
+
 
 
 _SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
