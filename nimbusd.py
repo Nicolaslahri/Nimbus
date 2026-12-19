@@ -4259,6 +4259,11 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        try:
+            import orders
+            orders.start_if_enabled(emit)  # only does anything when config.json has orders.enabled
+        except Exception as e:  # noqa: BLE001
+            log_line(f"orders tracker not started: {e}")
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
