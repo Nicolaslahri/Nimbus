@@ -1776,6 +1776,16 @@ except ImportError:  # pragma: no cover
     voice_click = None
 
 
+@rule(r"^(?:make |give me |generate )?(?:(?:the )?youtube )?(chapters|(?:\d+ )?title(?: and thumbnail)? (?:ideas|concepts))(?: and description)? (?:for|from) (?:the )?(?:video |file )?[\"']?(.+?)[\"']?$")
+def _yt_meta(m):
+    return {"do": "yt_meta", "what": "chapters" if m.group(1).lower() == "chapters" else "titles", "path": m.group(2)}
+
+
+@rule(r"^i (?:picked|went with|chose|used) (?:the )?title (.+?)(?: (?:with|got) (\d+(?:\.\d+)?)\s*%(?: ctr)?)?$")
+def _yt_pick(m):
+    return {"do": "yt_pick", "title": m.group(1).strip("\"' "), "ctr": float(m.group(2)) if m.group(2) else None}
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1806,7 +1816,8 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "skill_install": "Skill pack", "skill_confirm": "Skill pack", "breaks": "Breaks", "finance": "Money",
           "subs_list": "Subscriptions", "subs_remind": "Renewal reminders",
           "budget_set": "Budget", "budget_status": "Budgets", "budget_remove": "Budget", "category_rule": "Category",
-          "subs_dismiss": "Subscriptions", "voice_click": "Voice click", "webwatch": "Web watch"}
+          "subs_dismiss": "Subscriptions", "voice_click": "Voice click", "webwatch": "Web watch",
+          "yt_meta": "YouTube", "yt_pick": "Title log"}
 
 
 # ================================================================ doing it
@@ -1984,6 +1995,25 @@ def run(a: dict, emit) -> str:
     elif do == "finance":
         import finance
         r = finance.run_quick(a, emit, lambda: screenshot("screen")["card"]["path"])
+    elif do == "yt_pick":
+        import yt_meta
+        yt_meta.log_pick(a["title"], a.get("ctr"))
+        r = {"say": "Noted. Future title ideas will lean that way"}
+    elif do == "yt_meta":
+        import yt_meta
+        path = os.path.expanduser(a["path"])
+        if not os.path.isfile(path):
+            raise ValueError(f"I can't find {a['path']}")
+
+        def job():
+            try:
+                res = yt_meta.run(path, a["what"], llm=yt_meta.default_llm)
+                emit("card", {"type": "notes", "title": "YouTube " + a["what"], "items": res["text"].split("\n\n")[:6]})
+                emit("say", ("Done and copied. " if res["copied"] else "Done. ") + "Saved next to the video, nothing was uploaded")
+            except Exception as e:  # noqa: BLE001
+                emit("say", f"Couldn't do that: {e}")
+        threading.Thread(target=job, daemon=True).start()
+        r = {"say": "Listening to the video, this takes a minute"}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     elif do == "rewrite":
