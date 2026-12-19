@@ -53,9 +53,10 @@ def proc_basename(name: str) -> str:
     return re.sub(r"\.exe$", "", base, flags=re.I) or name
 
 
-def parse_compute_apps(out: str, namer=None) -> dict[str, int]:
+def parse_compute_apps(out: str, namer=None, keep_na: bool = False) -> dict[str, int]:
     """Rows of `--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits` -> {name: MiB}.
-    Under Windows WDDM the memory is often [N/A]; such rows still count (as 0) so the process is listed."""
+    Under Windows WDDM the memory is often [N/A]; with keep_na=True such rows still count (as 0) so the process is
+    listed. Without it (Linux) they are skipped, as before."""
     seen: dict[str, int] = {}
     for line in out.splitlines():
         parts = [x.strip() for x in line.rsplit(",", 1)[0].split(",", 1)] if line.count(",") >= 2 else []
@@ -66,6 +67,8 @@ def parse_compute_apps(out: str, namer=None) -> dict[str, int]:
         except ValueError:
             continue
         mem_s = line.rsplit(",", 1)[1].strip()
+        if not mem_s.isdigit() and not keep_na:
+            continue
         mem = int(mem_s) if mem_s.isdigit() else 0
         k = namer(int(parts[0]), parts[1]) if namer else proc_basename(parts[1])  # namer: /proc/<pid>/comm on Linux
         seen[k] = seen.get(k, 0) + mem
@@ -81,18 +84,53 @@ def parse_gpu_line(out: str) -> dict | None:
         return None
 
 
-def local_servers(env: dict | None = None) -> list[tuple[str, str]]:
-    """Servers worth probing on this PC: Ollama (honouring OLLAMA_HOST), LM Studio, llama.cpp's llama-server."""
+def ollama_url(host: str) -> str:
+    """OLLAMA_HOST ('host', 'host:port', '[::1]:port', 'http://host:port/') -> the Ollama OpenAI-compatible base URL.
+    A bind address (0.0.0.0, ::, empty host) is not somewhere to connect to, so it becomes loopback."""
+    default = "http://127.0.0.1:11434/v1"
+    host = (host or "").strip()
+    if not host:
+        return default
+    scheme = "http://"
+    m = re.match(r"^(https?)://", host, re.I)
+    if m:
+        scheme, host = m.group(0).lower(), host[m.end():]
+    host = re.split(r"[/?#]", host, maxsplit=1)[0]
+    if host.startswith("["):  # bracketed IPv6, optional :port after the ]
+        m = re.match(r"^\[([^\]]*)\](?::(\d+))?$", host)
+        if not m:
+            return default
+        h, port = m.group(1), m.group(2)
+    elif host.count(":") > 1:  # bare IPv6 such as '::' or '::1' (no port possible)
+        h, port = host, None
+    else:
+        h, _, port = host.partition(":")
+        if port and not port.isdigit():
+            return default
+    if h in ("", "0.0.0.0", "::", "0:0:0:0:0:0:0:0"):
+        h = "127.0.0.1"
+    elif ":" in h:
+        h = f"[{h}]"
+    return f"{scheme}{h}:{port or 11434}/v1"
+
+
+def local_servers(env: dict | None = None, win: bool | None = None) -> list[tuple[str, str]]:
+    """Servers worth probing. Linux: Ollama and LM Studio on their default ports, exactly as before. Windows adds
+    OLLAMA_HOST (Ollama's installer sets it) and llama.cpp's llama-server."""
     env = os.environ if env is None else env
-    ollama = "http://127.0.0.1:11434/v1"
-    host = (env.get("OLLAMA_HOST") or "").strip()
-    if host:
-        if not re.match(r"^https?://", host):
-            host = "http://" + host
-        m = re.match(r"^(https?://)([^/:]*)(:\d+)?", host)
-        if m:
-            h = m.group(2)
-            if h in ("", "0.0.0.0", "::", "[::]"):  # a bind address, not somewhere to connect to
-                h = "127.0.0.1"
-            ollama = f"{m.group(1)}{h}{m.group(3) or ':11434'}/v1"
-    return [("Ollama", ollama), ("LM Studio", "http://127.0.0.1:1234/v1"), ("llama.cpp", "http://127.0.0.1:8080/v1")]
+    win = _win() if win is None else win
+    servers = [("Ollama", "http://127.0.0.1:11434/v1"), ("LM Studio", "http://127.0.0.1:1234/v1")]
+    if win:
+        servers[0] = ("Ollama", ollama_url(env.get("OLLAMA_HOST") or ""))
+        servers.append(("llama.cpp", "http://127.0.0.1:8080/v1"))
+    return servers
+
+
+def format_gpu_users(seen: dict[str, int], n: int = 3) -> list[tuple[str, str]]:
+    """Windows top GPU users from parse_compute_apps(keep_na=True). WDDM often hides per-process memory (0 here), so
+    those are listed by name as 'in use' after the ones with a known size, never as '0 MB'."""
+    known = sorted(((k, v) for k, v in seen.items() if v > 0), key=lambda kv: -kv[1])
+    hidden = sorted(k for k, v in seen.items() if v <= 0)
+    rows = [(k, f"{v / 1024:.1f} GB" if v >= 1024 else f"{v} MB") for k, v in known]
+    rows += [(k, "in use") for k in hidden]
+    return rows[:n]
