@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import imageprep
 import integrations
 import memory
 
@@ -1695,6 +1696,9 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    ip = imageprep.parse(t)
+    if ip:
+        return "Image", ip
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1891,6 +1895,8 @@ def run(a: dict, emit) -> str:
              "card": {"type": "info", "icon": "receipt_long", "title": f"{res['number']} · Rs. {invoices.inr(res['total_paise'])}",
                       "text": f"{res['customer']} · PDF with UPI QR saved: {res['path']}"}}
         open_path(res["path"])
+    elif do == "image_prep":
+        r = imageprep.run(a, emit)
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:
