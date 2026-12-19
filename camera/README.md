@@ -20,3 +20,12 @@ Writing a feature: copy `camera/features/_example.py` to `camera/features/<id>.p
 Optional heavy libraries (opencv, mediapipe, onnxruntime, pytesseract) are imported lazily with an install hint.
 
 Config: `~/.config/nimbus/camera.json` (device, width, height, max_fps, ttl_s, hotkey). It cannot enable a feature.
+
+## Presence (`camera/features/presence_pause.py`)
+
+"pause when I leave" / "watch for me leaving" starts it, "lock when I leave" adds the lock option, "stop watching" ends it.
+One look per second, faces counted (MediaPipe, else OpenCV Haar; neither installed gives an install hint and nothing is
+installed for you). Away 20 s (setting `away_s`, 10 to 120) pauses media and mutes speech through `tts_mute` events; lock
+after 120 s only if asked. Resumes only what it paused, after 3 s of you staying. It never unlocks, stores nothing and has
+no network code. The Island pill and toast are `shell/PresencePill.qml` and `shell/PresenceCard.qml` (Linux Island only so far;
+`windows/bar.py` copies the files but `windows/bar.qml` does not host them yet).

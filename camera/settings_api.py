@@ -46,6 +46,9 @@ def handle(o: dict) -> dict:
                     err = "Confirm the notice first."
                 else:
                     consent.set_cloud(fid, True, ack=tgt)
+        elif op in ("presence_resume", "presence_stop"):   # the Presence card's own buttons
+            from .features import presence_pause  # noqa: PLC0415
+            presence_pause.resume_now() if op == "presence_resume" else presence_pause.stop_watching()
         elif op == "kill":
             kill.trip("settings")
         elif op == "clear":

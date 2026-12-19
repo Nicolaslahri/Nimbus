@@ -40,6 +40,9 @@ ShellRoot {
     // itself after 3 s of silence), and the settings page's feature list.
     property var camera: ({ active: false, level: "off", features: [], purposes: [], fps: 0, killed: false })
     property real cameraSeen: 0
+    // Presence feature (nimbusd "presence" event, repeated once a second while it watches): the pill and its toast card.
+    property var presence: ({ active: false, state: "off", toast: false })
+    property real presenceSeen: 0
     property var cameraSettings: ({ features: [], killed: false, cloud_target: null, error: "" })
     function cameraTitle(id) {
         const f = (cameraSettings.features || []).find(x => x.id === id)
@@ -405,6 +408,8 @@ ShellRoot {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "camera") {
             root.camera = d; root.cameraSeen = Date.now()
+        } else if (o.ev === "presence") {
+            root.presence = d; root.presenceSeen = Date.now()
         } else if (o.ev === "camera_settings") {
             root.cameraSettings = d
         } else if (o.ev === "setup") {
