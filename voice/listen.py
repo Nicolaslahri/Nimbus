@@ -86,27 +86,14 @@ try:
     from faster_whisper import WhisperModel
     if WIN:
         # Use the GPU when ctranslate2 sees one and its CUDA libraries load; otherwise a smaller model on the CPU.
-        import ctranslate2
-        model = None
-        if ctranslate2.get_cuda_device_count() > 0:
-            try:
-                types = ctranslate2.get_supported_compute_types("cuda")
-                model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda",
-                              "float16" if "float16" in types else "int8_float16" if "int8_float16" in types else "int8")
-                # Missing cuBLAS/cuDNN DLLs often only fail at the first real transcription, not at load: try one now.
-                list(model.transcribe(np.zeros(RATE, np.float32), language="en", beam_size=1)[0])
-            except Exception as e:  # noqa: BLE001  (no cuBLAS/cuDNN: fall back rather than stay deaf)
-                model = None
-                print(f"GPU speech model failed, using the CPU: {e}", file=sys.stderr)
-        if model is None:
-            model = _load(os.environ.get("NIMBUS_WHISPER", "small"), "cpu", "int8")
+        import ctranslate2, win_mic
+        model = win_mic.pick_whisper(ctranslate2, _load, np, os.environ, lambda m: print(m, file=sys.stderr))
     else:
         model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", "float16")
 except Exception as e:  # noqa: BLE001
     say(error=f"speech model failed to load: {e}")
     sys.exit(1)
 
-RATE = 16000
 model_lock = threading.Lock()
 state = {"rec": None, "buf": bytearray(), "gen": 0, "last_partial": ""}
 buf_lock = threading.Lock()
