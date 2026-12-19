@@ -769,7 +769,7 @@ def premiere_front(w: dict | None) -> bool:
 # Words that ask for a new tab or window; without them, web pages open in the tab the user is looking at.
 NEW_TAB_ASKED = re.compile(
     r"\b(?:new|another|separate|second|other|fresh|different|extra|additional|background)\s+(?:browser\s+)?(?:tab|window)\b"
-    r"|\bin a tab\b|\bin the background\b|\bside[- ]by[- ]side\b|\b(?:open|put|play|watch)\s+(?:it\s+)?(?:in\s+)?another one\b"
+    r"|\bin a tab\b|\bin the background\b|\bside[- ]by[- ]side\b"
     r"|\b(?:na(?:ya|ye|yi)|alag)\s+(?:tab|window)\b", re.I)
 # "open the home page" means go there in the tab; a plain "open youtube" keeps the YouTube tab (and its video) as it is.
 HOME_PAGE_ASKED = re.compile(r"\bhome\s?page\b", re.I)
@@ -2898,7 +2898,8 @@ class Task:
             h.type(str(a.get("text", "")))
             return "ok"
         if do == "key":
-            if {k.strip() for k in str(a.get("keys", "")).lower().split("+")} in NEW_TAB_KEYS and not NEW_TAB_ASKED.search(self.text):
+            in_browser = any(w["focused"] and BROWSERS.search(w["app"]) for w in windows)  # ctrl+n is "new file" elsewhere
+            if in_browser and {k.strip() for k in str(a.get("keys", "")).lower().split("+")} in NEW_TAB_KEYS and not NEW_TAB_ASKED.search(self.text):
                 return "skipped: that opens a new tab or window and none was asked for"
             self.probe_window()
             h.keys(str(a.get("keys", "")))
@@ -2976,6 +2977,8 @@ class Task:
         # ---- browser, by element
         if not do.startswith("web_") and do != "video":
             raise ValueError(f"unknown action {do!r}")
+        if do == "web_go" and a.get("new_tab") and not NEW_TAB_ASKED.search(self.text):
+            a = {**a, "new_tab": False}  # a model plan asked for a tab the user did not
         if do == "web_go" and br.up and not a.get("new_tab") and not HOME_PAGE_ASKED.search(self.text):
             done = self.reuse_site_tab(str(a.get("url", "")), windows)
             if done:
@@ -3191,7 +3194,8 @@ class Task:
         if not tab:
             return None
         br.call("switch_tab", tab=int(tab["id"]))
-        self.raise_browser(windows)
+        if self.browser_window_here():  # only bring it up if it is on this workspace; never move the user
+            self.raise_browser(windows)
         return f"switched to the open {key} tab"
 
     def raise_browser(self, windows: list[dict]) -> None:

@@ -28,12 +28,15 @@ def task(text, br):
     return t
 
 
+CHROME = {"app": "google-chrome", "focused": True}
+
+
 class Asked(unittest.TestCase):
     def test_regex(self):
         for s in ("in a new tab", "open another tab", "in another window", "side by side", "in the background",
-                  "in a different tab", "naya tab kholo", "open it in another one"):
+                  "in a different tab", "naya tab kholo"):
             self.assertTrue(nimbusd.NEW_TAB_ASKED.search(s), s)
-        for s in ("play lofi", "open youtube", "play another song", "next one"):
+        for s in ("play lofi", "open youtube", "play another song", "next one", "play another one"):
             self.assertFalse(nimbusd.NEW_TAB_ASKED.search(s), s)
 
 
@@ -43,6 +46,14 @@ class FastPath(unittest.TestCase):
 
     def test_open_in_new_tab(self):
         self.assertIs(webgos(fp("open youtube in a new tab"))[0]["new_tab"], True)
+
+    def test_model_new_tab_not_asked_stays_in_tab(self):
+        br = bridge("https://example.com/")
+        t = task("go to github", br)
+        t.browser_window_here = staticmethod(lambda: None)
+        t.act({"do": "web_go", "url": "https://github.com/x", "new_tab": True}, [])
+        navs = [c for c in br.call.call_args_list if c.args[0] == "navigate"]
+        self.assertIs(navs[0].kwargs["newTab"], False)
 
     def test_new_tab_then_open(self):
         w = webgos(fp("open a new tab and open youtube"))
@@ -106,8 +117,11 @@ class Act(unittest.TestCase):
     def test_new_tab_keys_blocked_unless_asked(self):
         for keys in ("ctrl+shift+n", "ctrl+t", "ctrl+n"):
             t = task("clear the drawing", bridge())
-            self.assertIn("skipped", t.act({"do": "key", "keys": keys}, []))
+            self.assertIn("skipped", t.act({"do": "key", "keys": keys}, [CHROME]))
             t.hands.keys.assert_not_called()
+        t = task("start a new file", bridge())  # ctrl+n in an editor is "new file", not a browser tab
+        t.act({"do": "key", "keys": "ctrl+n"}, [{"app": "kate", "focused": True}])
+        t.hands.keys.assert_called_once_with("ctrl+n")
         t = task("open a new tab", bridge())
         t.act({"do": "key", "keys": "ctrl+t"}, [])
         t.hands.keys.assert_called_once_with("ctrl+t")
