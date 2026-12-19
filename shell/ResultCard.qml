@@ -14,6 +14,34 @@ Item {
 
     readonly property bool hovered: hover.hovered
     HoverHandler { id: hover }
+    // Keyboard: Tab lands on the card (then its buttons), Esc dismisses it. Power countdowns and jobs keep their own
+    // controls, so Esc does nothing there.
+    activeFocusOnTab: true
+    readonly property bool ringed: activeFocus && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason)
+    Accessible.role: Accessible.Pane
+    Accessible.name: summary
+    Keys.onEscapePressed: event => {
+        if (!power && kind !== "job") action("dismiss", null)
+        else event.accepted = false
+    }
+    readonly property string summary: {
+        const x = d || ({})
+        switch (kind) {
+        case "weather": return "Weather" + (x.place ? " in " + x.place : "") + ": " + x.temp + " degrees, " + (x.cond || "")
+        case "timer": return (x.label || "Timer") + ", " + clock(x.ends - now) + " left"
+        case "reminder": return "Reminder: " + (x.label || "")
+        case "ring": return x.kind === "timer" ? "Time is up: " + (x.label || "") : "Reminder: " + (x.label || "")
+        case "media": return (x.playing ? "Now playing: " : "Paused: ") + (x.title || "Unknown track") + (x.artist ? ", " + x.artist : "")
+        case "system": return x.title || "System usage"
+        case "calc": return x.expr + " equals " + x.result
+        case "convert": return x.from + " is " + x.to
+        case "shot": return "Screenshot saved"
+        case "notes": return x.title || "Notes"
+        case "answer": return (x.q ? x.q + ": " : "") + (x.text || "")
+        case "job": return (x.label || "Video") + ", " + (x.stage || "")
+        default: return (x.title || "Nimbus") + (x.text ? ": " + x.text : "")
+        }
+    }
     onVisibleChanged: if (visible && d) appear.restart()
     onKindChanged: if (visible && kind) appear.restart()
     onDChanged: now = Date.now() / 1000
@@ -52,15 +80,10 @@ Item {
 
     Rectangle {
         anchors.fill: parent; radius: 22
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop {
-                position: 0
-                color: Qt.tint("#181a2b", Qt.alpha(card.tone, 0.13))
-            }
-            GradientStop { position: 1; color: card.solid ? "#141623" : "#fa181a2b" }
-        }
-        border.color: card.ui.hairline
+        // One flat surface with a faint wash of the card's colour: a gradient across it bands on dark panels.
+        color: Qt.tint(card.solid ? "#151724" : "#f6181a2b", Qt.alpha(card.tone, 0.07))
+        border.width: card.ringed ? 2 : 1
+        border.color: card.ringed ? card.ui.ink : card.ui.hairline
     }
     // Keep power cancellation separate from an ordinary card dismissal.
     MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job"; onClicked: card.action("dismiss", null) }
@@ -76,6 +99,7 @@ Item {
     Component {
         id: jobC
         JobCard {
+            objectName: "jobcard"
             ui: card.ui
             payload: card.d
             onAction: (what, arg) => card.ui.toClient({cmd: "job", what: what, id: arg})
@@ -85,6 +109,7 @@ Item {
     // ---------------------------------------------------------------- pieces
     component Sym: Text {
         property real size: 22
+        Accessible.ignored: true  // icon glyphs are decoration; the card's own name says what it is
         font.family: "Material Symbols Rounded"; font.pixelSize: size; color: card.ui.ink
     }
     component Label: Text {
@@ -131,11 +156,7 @@ Item {
         Rectangle {
             width: parent.width * Math.max(0, Math.min(1, meter.value))
             height: parent.height; radius: height / 2
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: Qt.darker(meter.tint, 1.3) }
-                GradientStop { position: 1; color: meter.tint }
-            }
+            color: meter.tint
             Behavior on width { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
         }
     }
@@ -187,7 +208,7 @@ Item {
                 }
                 ColumnLayout {
                     spacing: 7; Layout.preferredWidth: 205
-                    Label { text: card.d.cond; size: 18; bold: true; Layout.fillWidth: true }
+                    Label { text: card.d.cond; size: 18; bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2 }
                     Label { text: "↑ " + card.d.high + "°    ↓ " + card.d.low + "°"; color: card.tone; bold: true }
                     Label {
                         visible: !card.d.title; size: 13; color: card.ui.dim
@@ -342,10 +363,7 @@ Item {
                     }
                     Rectangle {
                         anchors.centerIn: parent; width: 52; height: 52; radius: 26
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: card.tone }
-                            GradientStop { position: 1; color: card.ui.violet }
-                        }
+                        color: card.tone
                         Rectangle { anchors.centerIn: parent; width: 9; height: 9; radius: 5; color: "#171625" }
                     }
                     Rectangle { x: 63; y: 8; width: 6; height: 6; radius: 3; color: card.tone }
@@ -361,7 +379,7 @@ Item {
             ColumnLayout {
                 spacing: 5; Layout.fillWidth: true
                 Heading { icon: "graphic_eq"; caption: card.d.playing ? "Now playing" : "Paused" }
-                Label { text: card.d.title || "Unknown track"; size: 21; bold: true; Layout.fillWidth: true }
+                Label { text: card.d.title || "Unknown track"; size: 21; bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
                 Label { text: card.d.artist || card.d.player || ""; color: card.ui.dim; Layout.fillWidth: true }
                 RowLayout {
                     Layout.fillWidth: true; spacing: 10; visible: card.d.len > 0

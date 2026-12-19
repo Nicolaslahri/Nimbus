@@ -132,6 +132,13 @@ PanelWindow {
                                                : remain < 60 ? "#ffca89" : island.ui.cyan
                     height: 44; radius: 18
                     width: content.implicitWidth + 28
+                    // Screen readers get the pill as a button. (The island never takes keyboard focus, so it can't
+                    // sit in the Tab order; it must not steal focus from whatever the user is typing in.)
+                    Accessible.role: Accessible.Button
+                    Accessible.name: (kind === "media" ? (d.title || "Now playing") : (d.label || (kind === "timer" ? "Timer" : kind === "job" ? "Job" : "Reminder")))
+                                     + (kind === "media" ? "" : ", " + (kind === "job" ? (d.state === "running" && d.percent ? d.percent + " percent" : d.stage || "") : island.clock(remain)))
+                    Accessible.description: isOpen ? "Press to close" : "Press to open"
+                    Accessible.onPressAction: island.open = isOpen ? "" : key
                     color: Qt.tint("#161827", Qt.alpha(tint, isOpen ? 0.18 : pillHover.hovered ? 0.13 : 0.06))
                     HoverHandler { id: pillHover }
                     Behavior on color { ColorAnimation { duration: 160 } }

@@ -17,6 +17,8 @@ ColumnLayout {
     property string key: j.id || ""
     onKeyChanged: { confirming = false; sharing = false; split = 0.5 }
     spacing: 10
+    Accessible.role: Accessible.Pane
+    Accessible.name: (j.label || "Video") + ", " + (j.stage || "") + (j.percent && !finished && !preview ? ", " + j.percent + " percent" : "")
 
     component Caption: Text {
         color: job.ui.dim
@@ -38,6 +40,7 @@ ColumnLayout {
             color: "#10121e"; radius: 9
             Image {
                 anchors.fill: parent
+                Accessible.ignored: true
                 source: job.j.thumb || ""
                 fillMode: Image.PreserveAspectFit
                 cache: false; asynchronous: true
@@ -47,6 +50,7 @@ ColumnLayout {
             Layout.fillWidth: true; spacing: 3
             Caption {
                 Layout.fillWidth: true; color: job.ui.ink
+                elide: Text.ElideMiddle  // keep the extension of a long file name visible
                 text: job.j.label || "Video"
                 font.pixelSize: 17; font.weight: Font.DemiBold
             }
@@ -59,7 +63,8 @@ ColumnLayout {
         }
         Caption {
             text: job.finished || job.preview || !job.j.percent ? job.j.stage || "" : job.j.percent + "%"
-            color: job.tint; font.pixelSize: 16; font.weight: Font.DemiBold
+            Layout.maximumWidth: 120; Layout.alignment: Qt.AlignTop
+            color: job.tint; font.pixelSize: 16; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
         }
         Action {
             visible: job.finished
@@ -84,9 +89,22 @@ ColumnLayout {
     }
     Rectangle {
         id: compare
+        objectName: "compare"
         visible: job.preview && !!job.j.before
         Layout.fillWidth: true; implicitHeight: 176
         color: "#0a0b13"; clip: true
+        // Keyboard: Tab to the comparison, Left/Right move the divider, Home/End jump to either side.
+        activeFocusOnTab: true
+        border.width: activeFocus ? 2 : 0; border.color: job.ui.ink
+        Accessible.role: Accessible.Slider
+        Accessible.name: "Before and after comparison"
+        Accessible.description: Math.round(job.split * 100) + " percent before"
+        Keys.onLeftPressed: job.split = Math.max(0, job.split - 0.05)
+        Keys.onRightPressed: job.split = Math.min(1, job.split + 0.05)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Home) { job.split = 0; event.accepted = true }
+            else if (event.key === Qt.Key_End) { job.split = 1; event.accepted = true }
+        }
         Image {
             anchors.fill: parent
             source: compare.visible ? job.j.thumb : ""
@@ -119,7 +137,7 @@ ColumnLayout {
         }
         MouseArea {
             anchors.fill: parent; cursorShape: Qt.SplitHCursor
-            onPressed: m => job.split = m.x / width
+            onPressed: m => { compare.forceActiveFocus(Qt.MouseFocusReason); job.split = m.x / width }
             onPositionChanged: m => { if (pressed) job.split = Math.max(0, Math.min(1, m.x / width)) }
         }
     }
