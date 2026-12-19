@@ -377,6 +377,7 @@ ShellRoot {
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
         } else if (o.ev === "draw") {
             if (d.clear) drawings.clear()
+            else if (d.monitor && root.homeScreen && root.homeScreen.name !== d.monitor) { /* another monitor's badge: this bar's overlay only covers its own screen */ }
             else drawings.append({ did: d.id, json: JSON.stringify(d) })
         } else if (o.ev === "debug") {
             root.showSettings = false

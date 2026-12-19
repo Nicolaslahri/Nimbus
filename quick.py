@@ -1639,6 +1639,13 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+try:  # voice click ("show numbers", "click 12", "show grid"): its phrases go first, and answer None unless an overlay is up
+    import voice_click
+    RULES[0:0] = [(re.compile(p, re.I), f) for p, f in voice_click.RULES]
+except ImportError:  # pragma: no cover
+    voice_click = None
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1661,7 +1668,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "voice_click": "Voice click"}
 
 
 # ================================================================ doing it
@@ -1823,6 +1830,8 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "voice_click":
+        r = voice_click.run(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
