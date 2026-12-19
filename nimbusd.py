@@ -53,6 +53,10 @@ import review_pause  # noqa: E402  (the short hold before a send / post / submit
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
+try:  # continuous loops ("keep scrolling slowly until I say stop"); a broken part must never stop the daemon
+    import loops as loops_pkg  # noqa: E402
+except Exception:  # noqa: BLE001
+    loops_pkg = None
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -218,6 +222,14 @@ class Bridge:
                     except ValueError:
                         continue
                     buf = b""
+                    if "loop" in msg and "id" not in msg:   # a page loop's event (ended, takeover, tick...)
+                        cb = getattr(self, "on_loop", None)
+                        if cb:
+                            try:
+                                cb(msg)
+                            except Exception:  # noqa: BLE001
+                                pass
+                        continue
                     info = self.clients.get(c)
                     if "draw_ev" in msg and "id" not in msg:   # the page scrolled / resized: drawings follow (drawing/follow.py)
                         if self.on_draw_event:
@@ -1114,6 +1126,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube\s*,?\s+and\s+(?:play|watch|start)", low)
     if m and is_deictic(m.group(1)):
         return None  # "find this on youtube and play it": the screen says what "this" is
+    la = loops_pkg.part("phrases").match(t) if loops_pkg and loops_pkg.part("phrases") else None
+    if la:  # "keep scrolling slowly": a loop that runs on its own until the user says stop
+        return la.pop("say", "") or "Starting a loop", [la]
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube"
                  r"\s*,?\s+and\s+(?:play|watch|start)\s+(?:it|that|the first (?:one|video|result))$", low)
     if m and bridge.up:  # straight to the video page: the model would click around the home feed's previews
@@ -1522,6 +1537,9 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"whatsapp","to":"mom","text":"on my way"}}   send a WhatsApp message (desktop app or WhatsApp Web) directly
   {{"do":"type_in","app":"claude","text":"...","send":true}}   type into an app's message box (chat apps, terminals)
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
+  {{"do":"loop","kind":"scroll","params":{{"speed":"slow"}}}}   KEEP doing something until the user says stop (no more model turns): \
+kind scroll|skip_ads|refresh|click|watch|keep_awake; params e.g. {{"every_s":30}}, {{"text":"next"}}, {{"until":{{"text":"in stock"}}}}; \
+control with {{"do":"loop","op":"stop|pause|resume|faster|slower|reverse|list"}}. Use it for "keep ...", never repeat actions yourself
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "desktop_notes")
   {{"do":"open","target":"downloads"}}  an app or folder that is not already open (pages go through web_go; never for "this"/"it"/"that"/"the selected one": those are on the screen, so select, press Enter or click it in place)   {{"do":"focus","window":"0x56..."}}  only when the user asks to go to that window
@@ -2939,7 +2957,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause", "loop": "autorenew",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
          "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
 
@@ -3064,6 +3082,8 @@ class Task:
             return "Play / pause"
         if do == "draw":
             return "Draw " + (f"“{a.get('text', '')}”" if a.get("shape", "text") == "text" else a.get("shape", ""))
+        if do == "loop":
+            return "Loop: " + str(a.get("kind") or a.get("op") or "")
         if do == "quiet":
             return "Pause what's playing"
         if do == "clear_drawing":
@@ -3169,6 +3189,10 @@ class Task:
             return rp.note  # dry run: say what it would do
         if do in ("draw", "draw_edit", "draw_step", "clear_drawing"):   # drawing v2 (drawing/engine.py)
             return drawing_host.act(self, a)
+        if do == "loop":
+            if self.dry:
+                return "would start or control a loop"
+            return loops_pkg.part("action").run(a, self.d) if loops_pkg and loops_pkg.part("action") else "loops are not available"
         if self.dry and do not in ("wait",):
             if do in ("open",):
                 return f"would run {open_command(str(a.get('target', '')))}"
@@ -4687,6 +4711,7 @@ class Daemon:
         self.jobs = media_jobs.Jobs(emit, self.review_grade)
         self.screen = Screen()
         self.bridge = Bridge(int(self.cfg["port"]))
+        self.loops = self._make_loops()
         self.task: Task | None = None
         self.spare: Brain | None = None
         self.spare_lock = threading.Lock()
@@ -4703,6 +4728,43 @@ class Daemon:
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
+
+    def _make_loops(self):
+        """The registry for continuous loops. Its snapshots go to the bar as {"ev":"loops","loops":[...],"note":...}."""
+        if loops_pkg is None:
+            return None
+
+        def send(d: dict) -> None:
+            with _out:
+                sys.stdout.write(json.dumps(d, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+
+        try:
+            reg = loops_pkg.install(emit=send, bridge=self.bridge, active_window=active_window_address,
+                                    pointer=lambda: (lambda c: (c["x"], c["y"]))(hypr("cursorpos")),
+                                    notify=lambda t: emit("say", t))
+            wd = loops_pkg.part("webdrv")
+            self.bridge.on_loop = lambda msg: wd.on_event(reg, msg)
+            reg.on_event(lambda e: emit("say", e["say"]) if e.get("type") == "warn" else None)
+            return reg
+        except Exception:  # noqa: BLE001
+            log_error("loops install")
+            return None
+
+    def loop_control(self, text: str) -> bool:
+        """A spoken or typed 'stop', 'faster', 'a bit more'... for a running loop. True = it was one (nothing else to do)."""
+        ctl = loops_pkg.part("controller") if loops_pkg else None
+        if not (ctl and self.loops):
+            return False
+        r = ctl.handle(text, self.loops)
+        if not r:
+            return False
+        t = self.task
+        if r.get("also_stop_task") and t and getattr(t, "_running", False):
+            t.stop("you said stop")
+        if r.get("say"):
+            emit("say", r["say"])
+        return True
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -4864,6 +4926,9 @@ class Daemon:
         return r.stdout.strip()
 
     def start(self, o: dict) -> None:
+        if o.get("mode") != "dry-run" and self.loop_control(str(o.get("text", ""))):
+            emit("exit", {"ok": True, "ms": 0})
+            return
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
@@ -4926,6 +4991,8 @@ class Daemon:
         if running and t.hear(text):  # a review pause is up: "wait" cancels it, "send now" / "haan" skips the rest
             emit("heard", {"text": text, "addressed": True, "running": running, "request": text,
                            "how": "review pause", "ms": 0})
+            return
+        if self.loop_control(text):   # before anything else: instant, never waits on the model
             return
         if STOP_WORDS.match(text) and quick.cancel_power():
             emit("say", "Cancelled")
@@ -5056,12 +5123,20 @@ class Daemon:
             except ValueError:
                 continue
             cmd, t = o.get("cmd"), self.task
+            if cmd == "stop" and self.loops is not None and self.loops.active():  # the stop button ends loops too
+                self.loops.stop_all("you pressed stop")
             if cmd == "run":
                 self.start(o)
             elif cmd == "learn":  # what Nimbus learned: list, edit, forget, undo, review
                 emit("learned", lh.command(o))
             elif cmd == "stop" and t:
                 t.stop("stopped")
+            elif cmd == "loop" and self.loops is not None:  # the pill's buttons
+                r = loops_pkg.part("controller").handle_cmd(o, self.loops)
+                if r.get("also_stop_task") and t and getattr(t, "_running", False):
+                    t.stop("stopped")
+            elif cmd == "esc" and self.loops is not None and self.loops.active():
+                self.loops.stop_all("you pressed Esc")
             elif cmd == "esc" and quick.cancel_power():
                 emit("say", "Cancelled")
             elif cmd == "esc" and t and getattr(t, "_running", False):
@@ -5142,6 +5217,8 @@ class Daemon:
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
             elif cmd == "quit":
                 break
+        if self.loops is not None:
+            self.loops.stop_all("the bar closed")
         if self.task:
             self.task.stop("the bar closed")
         if self.spare:

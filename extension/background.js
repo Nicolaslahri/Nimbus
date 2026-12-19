@@ -3,6 +3,7 @@
 if (typeof importScripts === "function") importScripts("draw_bridge.js");   // drawing v2: stable element ids and live boxes so drawings follow the page
 const URL_ = "ws://127.0.0.1:8777/hands";
 let ws = null;
+importScripts("loops/router.js");   // continuous loops (scroll, skip ads, refresh...): in-page engine + router
 
 function connect() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
@@ -12,6 +13,13 @@ function connect() {
     let req;
     try { req = JSON.parse(m.data); } catch (e) { return; }
     if (req.ping) { ws.send(JSON.stringify({ pong: true })); return; }
+    if (typeof req.op === "string" && req.op.startsWith("loop_")) {   // loops are pinned to their own tab, not "the active tab"
+      let r;
+      try { r = { id: req.id, ok: true, data: await NimbusLoops.handle(req, tell) }; }
+      catch (e) { r = { id: req.id, ok: false, error: String(e && e.message || e) }; }
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(r));
+      return;
+    }
     let reply;
     try { reply = { id: req.id, ok: true, data: await handle(req) }; }
     catch (e) { reply = { id: req.id, ok: false, error: String(e && e.message || e) }; }
@@ -61,6 +69,16 @@ async function inPage(tabId, func, args = []) {
   return r && r.result;
 }
 
+function pageParagraphs() {
+  const root = document.querySelector("article, main, [role=main]") || document.body;
+  const els = [...root.querySelectorAll("h1,h2,h3,p,li,blockquote")].filter(e => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && (e.innerText || "").trim().length > 1;
+  });
+  window.__nimbusParas = els;
+  return { paragraphs: els.map(e => e.innerText.replace(/\s+/g, " ").trim()).slice(0, 400) };
+}
+
 async function handle(req) {
   const tab = await activeTab(req.windowId);
   switch (req.op) {
@@ -97,6 +115,12 @@ async function handle(req) {
     case "click": { const r = await inPage(tab.id, pageClick, [req.n]); await waitLoaded(tab.id, 3000); return r; }
     case "type": { const r = await inPage(tab.id, pageType, [req.n, req.text || "", !!req.enter, req.selector || ""]); if (req.enter) await waitLoaded(tab.id, 5000); return r; }
     case "scroll": return await inPage(tab.id, (dy) => { window.scrollBy(0, dy); return { y: window.scrollY }; }, [req.dy || 600]);
+    case "page_paragraphs": return await inPage(tab.id, pageParagraphs, []);   // read-along: the readable blocks, in order
+    case "scroll_paragraph": return await inPage(tab.id, (i) => {
+      const el = (window.__nimbusParas || [])[i];
+      if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+      return { ok: !!el };
+    }, [req.index | 0]);
     case "click_selector": { const r = await inPage(tab.id, pageClickSelector, [req.selector, req.nth || 1]); await waitLoaded(tab.id, 3000); return r; }
     case "media": return await inPage(tab.id, pageMedia, [req.action || "toggle"]);
     case "video": return await inPage(tab.id, pageVideo, [req.action || "", req.value === undefined ? null : req.value]);

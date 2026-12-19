@@ -436,6 +436,10 @@ ShellRoot {
                                     if (d.keys) root.keys = d.keys }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
+        } else if (o.ev === "loops") {   // continuous loops: the pill's feed
+            root.loopList = o.loops || []
+            if (o.note) root.loopNote = o.note
+            if (o.event) root.loopEvent = o.event
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
@@ -619,6 +623,10 @@ ShellRoot {
 
     // Steps and replies fade away a few seconds after a task ends; the bar folds back to the orb when idle.
     property bool trayShown: true
+    property var loopList: []    // running continuous loops (LoopPill.qml / LoopPanel.qml)
+    property var loopNote: null
+    property var loopEvent: null
+    function loopCmd(op, id) { toClient({ cmd: "loop", op: op, id: id || "" }) }
     property var card: null      // result card from an instant command (ResultCard.qml)
     // Running things (timers, reminders, now playing) move from the centre into the island after a moment.
     ListModel { id: live }
@@ -719,7 +727,7 @@ ShellRoot {
         WlrLayershell.namespace: "nimbus"
         WlrLayershell.keyboardFocus: (root.confirm || root.askConsent) ? WlrKeyboardFocus.Exclusive
                                    : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-        mask: Region { item: root.expanded ? panel : capsule }
+        mask: Region { item: root.expanded ? panel : capsule; regions: [ Region { item: loopSlot } ] }
 
         // A one-column grid rather than a column, so the order can flip: bar last when it sits low (things stack
         // above it), bar first when it hangs from the top (things stack below it).
@@ -799,6 +807,36 @@ ShellRoot {
                         onClicked: root.answerReviewSuggest(true)
                     }
                 }
+            }
+
+            Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
+                id: loopSlot
+                Layout.row: panel.down ? 48 : 4
+                Layout.alignment: Qt.AlignHCenter
+                visible: root.loopList.length > 0
+                implicitWidth: loopPill.implicitWidth
+                implicitHeight: loopPill.implicitHeight
+                LoopPill {
+                    id: loopPill
+                    loops: root.loopList
+                    theme: ({ glassHi: root.glassHi, hairline: root.hairline, cyan: root.cyan, violet: root.violet,
+                              ink: root.ink, dim: root.dim, danger: root.danger })
+                    anchorsEdge: panel.down ? "top" : "bottom"
+                    onStopRequested: id => root.loopCmd("stop", id)
+                    onPauseRequested: id => root.loopCmd("pause", id)
+                    onResumeRequested: id => root.loopCmd("resume", id)
+                    onStopAllRequested: root.loopCmd("stop_all")
+                }
+            }
+
+            LoopFeedback {
+                id: loopFeedback
+                note: root.loopNote
+                event: root.loopEvent
+                running: root.loopList.length > 0
+                theme: ({ cyan: root.cyan, violet: root.violet, ink: root.ink, dim: root.dim, danger: root.danger })
+                Layout.row: panel.down ? 47 : 5
+                Layout.alignment: Qt.AlignHCenter
             }
 
             TaskTray {
