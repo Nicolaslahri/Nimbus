@@ -227,7 +227,7 @@ class Updater(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(updater, "ROOT", Path(d) / "app"), \
                 mock.patch.object(updater, "MANIFEST", Path(d) / "app" / ".files"), \
                 mock.patch.object(updater, "VERSION_FILE", Path(d) / "app" / ".version"), \
-                mock.patch("urllib.request.urlopen", return_value=R(buf.getvalue())):
+                mock.patch.object(updater, "_get", return_value=buf.getvalue()):
             (Path(d) / "app").mkdir()
             with self.assertRaises(updater.UpdateError):
                 updater._apply_copy(SHA, "Nicolaslahri/Nimbus")

@@ -5373,12 +5373,15 @@ class Daemon:
                 new = updater.check_and_apply(self.cfg)
             except Exception as e:  # noqa: BLE001  (offline, GitHub rate limit...: try again next time)
                 new = ""
-                if e.__class__.__name__ == "UpdateError":  # a download that failed the safety checks: say so in the log
-                    log_line(json.dumps({"ev": "update_refused", "data": str(e)[:200]}))
+            problem = updater.card() if not new else None
+            if problem and updater.LAST.get("message") != getattr(self, "_update_told", None):
+                self._update_told = updater.LAST.get("message")  # say each failure once, not every hour
+                log_line(json.dumps({"ev": "update_refused", "data": str(self._update_told)[:200]}))
+                emit("card", problem)
             if new:
                 emit("updated", {"version": new})
-                emit("card", {"type": "info", "icon": "system_update", "title": "Update downloaded",
-                              "text": f"Version {new[:7]}. Nimbus restarts by itself when it is idle."})
+                emit("card", updater.card() or {"type": "info", "icon": "system_update", "title": "Update downloaded",
+                                                "text": f"Version {new[:7]}. Nimbus restarts by itself when it is idle."})
                 while self.jobs.active() or (self.task and not self.task.stopped and getattr(self.task, "_running", False)):
                     time.sleep(5)
                 time.sleep(2)
