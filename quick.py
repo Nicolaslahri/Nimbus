@@ -1037,6 +1037,9 @@ def _prop(bus: str, name: str) -> str:
               "org.freedesktop.DBus.Properties.Get", "string:org.mpris.MediaPlayer2.Player", f"string:{name}")
 
 
+VISIBLE_PLAYER = None  # set by nimbusd: returns the bus of the media app in front, if any
+
+
 def _active_player() -> str | None:
     if WIN:
         try:
@@ -1045,6 +1048,12 @@ def _active_player() -> str | None:
             return None
         return "winmedia." + p["id"] if p else None
     ps = _players()
+    try:  # the player on screen (Spotify / mpv / VLC in front) beats whichever one happens to be playing
+        seen = VISIBLE_PLAYER() if VISIBLE_PLAYER else None
+    except Exception:  # noqa: BLE001
+        seen = None
+    if seen in ps:
+        return seen
     playing = [p for p in ps if '"Playing"' in _prop(p, "PlaybackStatus")]
     return (playing or [p for p in ps if '"Paused"' in _prop(p, "PlaybackStatus")] or ps or [None])[0]
 

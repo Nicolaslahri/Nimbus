@@ -516,16 +516,78 @@ def find_app_window(app: str, strict: bool = False) -> dict | None:
     return best[1] if best else None
 
 
-def media_control(action: str, hint: str = "") -> str:
-    """Pause / play / toggle / next / previous on the player the user means.
-    hint: words from the request ("video", "youtube", "music", "spotify"...)."""
+def visible_player(players: list[dict], bridge=None) -> dict | None:
+    """The media the user is looking at: the front window decides, not whatever happens to be playing.
+    {"kind": "browser", "paused": bool} when the front browser tab has a video/audio (asked through the bridge),
+    {"kind": "mpris", "player": p} when the front window is Spotify / mpv / VLC...; None when nothing visible plays media."""
+    try:
+        w = media_window()
+    except Exception:  # noqa: BLE001
+        return None
+    if not w:
+        return None
+    app = f"{w.get('app') or ''} {w.get('class') or ''}"
+    if BROWSERS.search(app) or BROWSER_BUS.search(app):
+        if bridge is not None and getattr(bridge, "up", False):
+            try:
+                st = bridge.call("media", action="status")
+            except Exception:  # noqa: BLE001
+                return None
+            if isinstance(st, dict) and "paused" in st:
+                return {"kind": "browser", "paused": bool(st["paused"])}
+        return None
+    front = re.sub(r"[^a-z0-9]", "", app.lower())
+    for p in players:
+        if BROWSER_BUS.search(p["bus"]):
+            continue
+        keys = {re.sub(r"[^a-z0-9]", "", (p["bus"].split(".")[3] if p["bus"].startswith("org.mpris") else "").lower()),
+                re.sub(r"[^a-z0-9]", "", (p["name"].split() or [""])[0].lower())}
+        if any(k and k in front for k in keys):
+            return {"kind": "mpris", "player": p}
+    return None
+
+
+def media_control(action: str, hint: str = "", bridge=None) -> str:
+    """Pause / play / toggle / next / previous on the player the user means: the one on screen unless they name another.
+    hint: words from the request ("video", "youtube", "music", "spotify"...). bridge: the browser extension, if up."""
     players = mpris_players()
+    h = hint.lower()
+    everything = bool(re.search(r"everything|\ball\b|\bonly\b", h))
+    vis = None if everything or "spotify" in h else visible_player(players, bridge)
+    if vis and vis["kind"] == "mpris" and re.search(r"video|youtube|tab|browser|chrome|movie|stream", h):
+        vis = None  # "pause the video" with Spotify in front still means the video
+
+    def call(p: dict, method: str) -> None:
+        if WIN:
+            winsys.media_command(p["sid"], method.lower())
+            return
+        run("dbus-send", "--session", "--type=method_call", f"--dest={p['bus']}", "/org/mpris/MediaPlayer2",
+            f"org.mpris.MediaPlayer2.Player.{method}")
+
+    if vis and vis["kind"] == "browser":  # the tab on screen: its own video, nothing else touched
+        if action in ("pause", "play", "toggle"):
+            r = bridge.call("media", action=action) or {}
+            return "paused the video" if r.get("paused") else "playing the video"
+        if action == "next":
+            r = bridge.call("video", action="next", value=None) or {}
+            if not r.get("error"):
+                return "next video"
+        else:
+            bridge.call("video", action="seek_to", value=0)
+            return "back to the start of the video"
+    elif vis:  # Spotify, mpv, VLC in front: that player alone
+        p = vis["player"]
+        if action == "toggle":
+            action = "pause" if p["status"] == "Playing" else "play"
+        call(p, {"pause": "Pause", "play": "Play", "next": "Next", "previous": "Previous"}[action])
+        if action == "pause":
+            _media["last_paused"] = [p["bus"]]
+        return f"{action} on {p['name']}" if action in ("next", "previous") else f"{'paused' if action == 'pause' else 'playing'} {p['name']}"
     if not players and WIN and not winsys.media_available():  # no winrt: the keyboard's own media keys
         winsys.media_key({"play": "play", "pause": "pause", "toggle": "toggle", "next": "next", "previous": "previous"}[action])
         return f"sent the {action} media key"
     if not players:
         raise RuntimeError("no media player is running")
-    h = hint.lower()
     if re.search(r"video|youtube|tab|browser|chrome|movie|stream", h):
         want = [p for p in players if BROWSER_BUS.search(p["bus"])]
     elif re.search(r"music|song|spotify|track|album|playlist|podcast", h):
@@ -535,13 +597,6 @@ def media_control(action: str, hint: str = "") -> str:
     playing = [p for p in players if p["status"] == "Playing"]
     if action == "toggle":
         action = "pause" if (want and any(p["status"] == "Playing" for p in want)) or (not want and playing) else "play"
-
-    def call(p: dict, method: str) -> None:
-        if WIN:
-            winsys.media_command(p["sid"], method.lower())
-            return
-        run("dbus-send", "--session", "--type=method_call", f"--dest={p['bus']}", "/org/mpris/MediaPlayer2",
-            f"org.mpris.MediaPlayer2.Player.{method}")
 
     if action == "pause":
         targets = [p for p in want if p["status"] == "Playing"] or (want if hint and want else playing)
@@ -564,6 +619,12 @@ def media_control(action: str, hint: str = "") -> str:
         return "playing " + target["name"]
     if action in ("next", "previous"):
         target = (want or playing or players)[0]
+        if (action == "next" and bridge is not None and getattr(bridge, "up", False) and BROWSER_BUS.search(target["bus"])
+                and not re.search(r"music|song|spotify|track|podcast", h)):
+            # A browser's media "next" does nothing on a lone YouTube video: press the player's own Next button.
+            r = bridge.call("video", action="next", value=None) or {}
+            if not r.get("error"):
+                return "next video"
         call(target, "Next" if action == "next" else "Previous")
         return f"{action} on {target['name']}"
     raise ValueError(f"unknown media action {action!r}")
@@ -758,6 +819,9 @@ def media_window():
     return desktop.active_window()
 
 
+quick.VISIBLE_PLAYER = lambda: (lambda vp: vp["player"]["bus"] if vp and vp["kind"] == "mpris" else None)(visible_player(mpris_players()))
+
+
 def premiere_front(w: dict | None) -> bool:
     """Is this window Premiere Pro itself (not a browser tab about it)?"""
     if not w:
@@ -812,7 +876,8 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
     if qm and qm[1]["do"] == "media_extra" and qm[1]["what"] in ("seek", "restart") and bridge.up:
-        player = quick._active_player() or ""
+        vp = visible_player(mpris_players(), bridge)
+        player = "chrome" if vp and vp["kind"] == "browser" else quick._active_player() or ""
         if re.search(r"chrom|firefox|brave|edge|vivaldi", player, re.I):  # browsers seek only 5 s over MPRIS
             if qm[1]["what"] == "seek":
                 return qm[0], [{"do": "video", "action": "seek", "value": qm[1]["arg"]}]
@@ -901,7 +966,7 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             {"do": "open", "target": f"https://www.youtube.com/results?search_query={q(m.group(1))}"}]
 
     m = re.match(r"^(pause|resume|unpause|play|stop|continue)(?:\s+(?:the|this|my|it|that))?"
-                 r"(?:\s+(video|music|song|spotify|youtube|track|podcast|movie|it))?(?:\s+(?:again|now|please))?$", low)
+                 r"(?:\s+(video|music|song|spotify|youtube|track|podcast|movie|it|everything|all(?: media)?))?(?:\s+(?:again|now|please))?$", low)
     if m:
         act = {"pause": "pause", "stop": "pause", "resume": "play", "unpause": "play", "continue": "play", "play": "play"}[m.group(1)]
         return None if False else (f"{act.capitalize()} {m.group(2) or ''}".strip(), [{"do": "media", "action": act, "hint": m.group(2) or ""}])
@@ -2937,16 +3002,7 @@ class Task:
             return "ok"
         if do == "media":
             act, hint = str(a.get("action", "toggle")), str(a.get("hint", "") or a.get("player", ""))
-            if act == "next" and br.up and not re.search(r"music|song|spotify|track|podcast", hint, re.I):
-                # A browser's media "next" does nothing on a lone YouTube video: press the player's own
-                # Next button (the next song of a playlist, else Up next).
-                players = mpris_players()
-                playing = [p for p in players if p["status"] == "Playing"]
-                if (playing and BROWSER_BUS.search(playing[0]["bus"])) or (not playing and re.search(r"video|youtube", hint, re.I)):
-                    r = br.call("video", action="next", value=None) or {}
-                    if not r.get("error"):
-                        return "next video"
-            return media_control(act, hint)
+            return media_control(act, hint, br if br.up else None)
 
         # ---- browser, by element
         if not do.startswith("web_") and do != "video":
