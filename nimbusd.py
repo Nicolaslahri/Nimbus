@@ -499,17 +499,28 @@ def find_app_window(app: str, strict: bool = False) -> dict | None:
     aliases = {"terminal": ("kitty", "foot", "alacritty", "wezterm", "konsole", "gnometerminal", "ghostty", "xterm"),
                "browser": ("chrome", "chromium", "firefox", "brave", "zen"), "chrome": ("googlechrome", "chromium"),
                "files": ("nautilus", "thunar", "dolphin", "nemo"), "code": ("code", "vscodium", "cursor")}
-    wants = (want,) + aliases.get(want, ())
+    if WIN:  # Windows' own names: Windows Terminal is "wt", File Explorer is "explorer"
+        import win_windows
+        wants = win_windows.aliases_for(want)
+    else:
+        wants = (want,) + aliases.get(want, ())
     best = None
     for c in desktop.list_windows():
         cls = re.sub(r"[^a-z0-9]", "", c.get("class", "").lower())
         title = re.sub(r"[^a-z0-9]", "", c.get("title", "").lower())
         if WIN:  # a Win32 class is "Chrome_WidgetWin_1" for half the apps: the program's own name tells them apart
-            try:
-                cls += " " + re.sub(r"[^a-z0-9]", "", winsys.window_exe(int(c["address"])).lower().removesuffix(".exe"))
-            except Exception:  # noqa: BLE001
-                pass
-        if any(w in cls for w in wants):
+            exe = c.get("exe")  # cached by the window list: no process opened per window per call
+            if exe is None:
+                try:
+                    exe = winsys.window_exe(int(c["address"]))
+                except Exception:  # noqa: BLE001
+                    exe = ""
+            exe_n = re.sub(r"[^a-z0-9]", "", exe.lower().removesuffix(".exe"))
+            cls += " " + exe_n
+        else:
+            exe_n = ""
+        # on Windows the alternatives are whole program names ("wt"): substring matching them would hit anything
+        if want in cls or (exe_n and exe_n in wants[1:]) or (not WIN and any(w in cls for w in wants)):
             score = 2
         elif want in title and not strict:
             score = 1

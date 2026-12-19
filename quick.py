@@ -1211,27 +1211,28 @@ def find_file(name: str) -> dict:
 
 def _win_window_cmd(what: str, target: str, ws: str) -> str:
     import desktop
+    import win_windows
     import winsys
     if target:
-        want = re.sub(r"[^a-z0-9]", "", target.lower())
-        best = None
-        own = {os.getpid(), os.getppid()}
-        for w in desktop.list_windows():
-            h = int(w["address"])
-            if winsys.window_pid(h) in own or w.get("class") in winsys._SHELL_CLASSES:
-                continue
-            exe = re.sub(r"[^a-z0-9]", "", winsys.window_exe(h).lower().removesuffix(".exe"))
-            cls, title = (re.sub(r"[^a-z0-9]", "", w.get(k, "").lower()) for k in ("class", "title"))
-            score = 3 if want and want == exe else 2 if want and (want in exe or want in cls) else 1 if want and want in title else 0
-            if score and (best is None or (score, -w.get("recent", 99)) > best[0]):
-                best = ((score, -w.get("recent", 99)), h)
-        if not best:
+        w = win_windows.find_window(target, skip_pids={os.getpid(), os.getppid()})
+        if not w:
             raise RuntimeError(f"no window like {target}")
-        hwnd = best[1]
+        hwnd = int(w["address"])
     else:
         hwnd = winsys.top_window()  # not Nimbus' own bar, which has the focus while a command is typed
         if not hwnd:
             raise RuntimeError("no window to do that to")
+    if what == "snap":
+        region = win_windows.snap_name(ws)
+        if not region:
+            raise RuntimeError(f"I do not know the screen part '{ws}'")
+        return win_windows.snap(hwnd, region)
+    if what == "monitor":
+        return win_windows.to_monitor(hwnd, -1 if ws == "prev" else 1)
+    if what == "restore":
+        return win_windows.restore(hwnd)
+    if what in ("pin", "unpin"):
+        return win_windows.always_on_top(hwnd, what == "pin")
     if what in ("minimize", "maximize", "close", "kill"):
         return winsys.window_op(hwnd, what)
     if what == "fullscreen":  # F11 is what nearly every program (browsers, players) means by it
@@ -1627,6 +1628,43 @@ def _movews(m):
     ws = str(NUM_WORDS.get(ws.lower(), ws))
     tgt = (m.group(1) or "").strip()
     return {"do": "window", "what": "move", "target": tgt, "ws": ws}
+
+
+_SNAP_PARTS = (r"(top[\s-]*left|top[\s-]*right|bottom[\s-]*left|bottom[\s-]*right|upper[\s-]*left|upper[\s-]*right|"
+               r"lower[\s-]*left|lower[\s-]*right|left|right|top|bottom|center|centre|middle|"
+               r"(?:left|right)\s+(?:third|two[\s-]*thirds)|center\s+third)")
+
+
+@rule(r"^(?:snap|tile|dock)\s+(?:this\s+|the\s+)?(?:window\s+|it\s+)?(?:to\s+)?(?:the\s+)?" + _SNAP_PARTS +
+      r"(?:\s+(?:half|side|corner|of the screen))?$")
+def _snap(m):
+    if not WIN:  # window snapping is built for Windows only so far; elsewhere let the model deal with it
+        return None
+    return {"do": "window", "what": "snap", "target": "", "ws": m.group(1)}
+
+
+@rule(r"^(?:move|put|send|snap)\s+(?:this|the)\s+window\s+to\s+the\s+" + _SNAP_PARTS + r"(?:\s+(?:half|side|corner))?(?:\s+of the screen)?$")
+def _snap2(m):
+    return {"do": "window", "what": "snap", "target": "", "ws": m.group(1)} if WIN else None
+
+
+@rule(r"^(?:move|send|put|throw)\s+(?:this|the)\s+window\s+to\s+(?:the\s+)?(next|other|previous|prev|second|another)\s+(?:monitor|screen|display)$")
+def _tomonitor(m):
+    return {"do": "window", "what": "monitor", "target": "", "ws": "prev" if m.group(1).lower().startswith("prev") else "next"} \
+        if WIN else None
+
+
+@rule(r"^(?:restore|unmaximi[sz]e|un-maximi[sz]e)\s+(?:this|the|it)(?:\s+window)?$")
+def _restorewin(m):
+    return {"do": "window", "what": "restore", "target": "", "ws": ""} if WIN else None
+
+
+@rule(r"^(?:pin|unpin|keep)\s+(?:this|the)\s+window(?:\s+on top)?$|^(always on top|unpin this window)$")
+def _pinwin(m):
+    if not WIN:
+        return None
+    t = m.group(0).lower()
+    return {"do": "window", "what": "unpin" if "unpin" in t else "pin", "target": "", "ws": ""}
 
 
 @rule(r"^(?:force (?:quit|close)|kill)\s+(?:the\s+)?(.+?)(?:\s+app)?$")
