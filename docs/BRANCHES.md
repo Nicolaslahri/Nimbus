@@ -219,3 +219,4 @@ Each line gives the branch and its latest commit.
 - `agents/scheduler`: f50bd7a Add scheduled tasks: run what you ask later or on a repeat
 - `agents/smart-loops`: 07ac5e0 Add smart loops: chess, Lichess and template-driven goals
 - `agents/windows`: 20af73f Force offscreen Qt in UI tests so no real windows open
+- `agents/extension`: 4fafb54 Rewrite the browser extension (Nimbus Hands 0.4.0) and move the bridge into its own module
