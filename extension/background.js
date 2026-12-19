@@ -35,8 +35,9 @@ chrome.alarms.create("nimbus-reconnect", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(connect);
 connect();
 
-async function activeTab() {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+// The window to act in: the one nimbusd names (the one on screen), else the one the user was in last.
+async function activeTab(windowId) {
+  const [tab] = await chrome.tabs.query(windowId ? { active: true, windowId } : { active: true, lastFocusedWindow: true });
   if (!tab) throw new Error("no active tab");
   return tab;
 }
@@ -57,10 +58,10 @@ async function inPage(tabId, func, args = []) {
 }
 
 async function handle(req) {
-  const tab = await activeTab();
+  const tab = await activeTab(req.windowId);
   switch (req.op) {
     case "state": {
-      const tabs = (await chrome.tabs.query({ lastFocusedWindow: true }))
+      const tabs = (await chrome.tabs.query(req.windowId ? { windowId: req.windowId } : { lastFocusedWindow: true }))
         .map(t => ({ id: t.id, title: (t.title || "").slice(0, 60), url: (t.url || "").slice(0, 120), active: t.active }));
       let page = null;
       try { page = await inPage(tab.id, pageState, [req.max || 120]); } catch (e) { page = { error: String(e.message || e) }; }
@@ -69,17 +70,25 @@ async function handle(req) {
     case "navigate": {
       const url = /^[a-z]+:/.test(req.url) ? req.url : "https://" + req.url;
       if (req.newTab) {
-        const [win] = await chrome.windows.getAll({ windowTypes: ["normal"] }).then(ws => ws.sort((a, b) => b.focused - a.focused));
-        if (!win) throw new Error("no browser window open");
-        const t = await chrome.tabs.create({ url, active: true, windowId: win.id });
-        chrome.windows.update(win.id, { focused: true }).catch(() => {});
+        let winId = req.windowId;
+        if (!winId) {
+          const [win] = await chrome.windows.getAll({ windowTypes: ["normal"] }).then(ws => ws.sort((a, b) => b.focused - a.focused));
+          if (!win) throw new Error("no browser window open");
+          winId = win.id;
+        }
+        const t = await chrome.tabs.create({ url, active: true, windowId: winId });
+        if (req.focus) chrome.windows.update(winId, { focused: true }).catch(() => {});   // only when the user asked to go there
         await waitLoaded(t.id);
       }
       else { await chrome.tabs.update(tab.id, { url }); await waitLoaded(tab.id); }
       return { url };
     }
+    case "windows": {   // so nimbusd can tell which browser window is the one on screen
+      const wins = await chrome.windows.getAll({ windowTypes: ["normal"], populate: true });
+      return wins.map(w => ({ id: w.id, focused: w.focused, title: ((w.tabs || []).find(t => t.active) || {}).title || "" }));
+    }
     case "back": await chrome.tabs.goBack(tab.id); await waitLoaded(tab.id); return {};
-    case "switch_tab": await chrome.tabs.update(req.tab, { active: true }); return {};
+    case "switch_tab": await chrome.tabs.update(req.tab, { active: true }); return {};   // does not raise the window
     case "close_tab": await chrome.tabs.remove(req.tab || tab.id); return {};
     case "click": { const r = await inPage(tab.id, pageClick, [req.n]); await waitLoaded(tab.id, 3000); return r; }
     case "type": { const r = await inPage(tab.id, pageType, [req.n, req.text || "", !!req.enter]); if (req.enter) await waitLoaded(tab.id, 5000); return r; }
