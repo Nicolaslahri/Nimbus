@@ -64,6 +64,7 @@ import diagnose  # noqa: E402  (the 'test my setup' checks)
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import vision  # noqa: E402  (the screenshot pipeline: encoding, frame reuse, what to leave out)
+import verify  # noqa: E402
 import media_jobs
 import discovery_cache  # noqa: E402
 import hinglish  # noqa: E402  (Hindi/Hinglish phrasings -> the English commands below)
@@ -106,7 +107,8 @@ if WIN:
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
     LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
-DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30, "step_mode": False}
+DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30, "step_mode": False,
+            "max_actions": 40, "max_repeats": 3}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 TURN_MAX = 180     # seconds a streaming API turn may last in all, however steadily it drips tokens
@@ -3288,6 +3290,43 @@ class Task:
         self.instant = review_pause.parse_instant(text).instant  # "just send it": no review pause this request
         self.pause = None               # the live review pause (review_pause.Pause), if any
         self.url = ""                   # the page's address, for the review detector
+        self.budget = verify.Budget(d.cfg.get("max_actions", 40), d.cfg.get("max_repeats", 3))
+        self.observer = verify.Observer(hypr, self.grab, self.page_state)
+
+    def page_state(self) -> dict:
+        if not self.d.bridge.up:
+            raise RuntimeError("no browser bridge")
+        return self.d.bridge.call("state", timeout=1.5, max=150)
+
+    def action_geo(self, a: dict) -> str | None:
+        """The screen area an action should change: around the click, else the active window."""
+        if a.get("do") == "click" and "x" in a and "y" in a:
+            try:
+                lx, ly = self.screen.to_layout(a["x"], a["y"])
+                return f"{max(self.screen.x, lx - 160)},{max(self.screen.y, ly - 100)} 320x200"
+            except Exception:  # noqa: BLE001
+                return None
+        return None
+
+    def is_web(self, a: dict) -> bool:
+        """Does this action act inside the browser page (so the page's URL, title and fields are worth reading)?"""
+        if str(a.get("do", "")).startswith("web_"):
+            return True
+        return bool(self.win and self.d.bridge.up and active_window_address() == self.win.get("id"))
+
+    def goal_check_due(self) -> bool:
+        return not self.dry and bool(self.d.cfg.get("goal_check", True)) and self.budget.want_goal_check()
+
+    def verified(self, a: dict, before: dict | None, exp) -> "verify.Result | None":
+        """The after-check for one action (None when it is not judged). Never raises."""
+        if exp is None:
+            return None
+        try:
+            geo = before.get("geo") if before else None
+            web = self.is_web(a)
+            return verify.wait_check(exp, lambda: self.observer.snap(geo, web), stopped=lambda: self.stopped)
+        except Exception:  # noqa: BLE001
+            return None
 
     # ---- control from the bar
     def stop(self, why: str) -> None:
@@ -4516,11 +4555,36 @@ class Task:
                           "points": [pts] if pts else []})
             if pts:
                 time.sleep(FLY)
+            verdict, why = self.budget.admit(a)
+            if verdict != "ok":
+                log_line(f"scope guard: {why}")
+                if verdict == "stop":
+                    emit("result", {"id": sid, "ok": False, "error": why})
+                    results.append(f"{self.label(a)}: NOT RUN. {why}")
+                    break
+                emit("result", {"id": sid, "ok": False, "error": why})
+                continue
+            exp, geo = None, None
+            if not self.dry and verify.kind_of(a) != "exempt":
+                try:
+                    geo = self.action_geo(a) or self.observer.window_geo()
+                    web = self.is_web(a)
+                    before = self.observer.snap(geo, web)
+                    before["geo"] = geo
+                    exp = verify.expect(a, before)
+                except Exception:  # noqa: BLE001
+                    exp = None
             try:
                 r = self.act(a, windows)
-                emit("result", {"id": sid, "ok": True})
-                results.append(f"{self.label(a)}: {r}" + (" (the user took the mouse during this; check the screen)"
-                                                          if self.gate.pauses != pauses else ""))
+                res = self.verified(a, exp.before if exp else None, exp)
+                self.budget.record(a, bool(res and res.ok and not res.why))
+                took = " (the user took the mouse during this; check the screen)" if self.gate.pauses != pauses else ""
+                if res is not None and not res.ok:
+                    emit("result", {"id": sid, "ok": False, "error": "NO EFFECT: " + res.why})
+                    results.append(f"{self.label(a)}: {r}. NO EFFECT: {res.why}{took}")
+                else:
+                    emit("result", {"id": sid, "ok": True})
+                    results.append(f"{self.label(a)}: {r}{took}")
             except review_pause.ReviewCancelled as e:  # stopped in the review pause: the batch ends, the model is told
                 emit("result", {"id": sid, "ok": False, "error": e.user_text})
                 results.append(f"{self.label(a)}: {e.model_note()}")
@@ -4851,6 +4915,10 @@ class Task:
                     history=recent, memory=memory.for_model(self.text) if turn == 0 else None, dry=self.dry,
                     last_results=results, primary_selection=sel, prior=prior,
                     app_elements=app_els, fence=note_fence, private_focus=private_focus)
+                if turn == 0:
+                    pf = verify.preflight(text, windows)
+                    if pf:
+                        note["preflight"] = pf
                 ts = time.time()
                 look_ms = round((ts - t_look) * 1000)
                 emit("status", "Thinking…")
@@ -4859,7 +4927,7 @@ class Task:
                 first: list[float] = []
 
                 def on_action(a: dict, windows=windows, results=results, first=first) -> None:
-                    if self.queued_media or self.stopped or any("FAILED" in r or "said no" in r for r in results):
+                    if self.queued_media or self.stopped or self.budget.tripped or any("FAILED" in r or "said no" in r for r in results):
                         return  # a step failed: skip the rest of this reply
                     if not first:
                         first.append(time.time())
@@ -4889,6 +4957,16 @@ class Task:
                 if self.queued_media:
                     emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                     return
+                if self.budget.tripped:
+                    emit("say", self.budget.tripped)
+                    emit("exit", {"ok": False, "error": self.budget.tripped})
+                    return
+                if self.budget.goal_asked and not self.budget.done:  # the answer to the goal check
+                    verdict = self.budget.parse_goal(reply.get("see"))
+                    if verdict or (verdict is None and reply.get("done")):
+                        self.budget.finish()  # any further actions this task are dropped
+                        emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                        return
                 if reply.get("say"):
                     emit("say", reply["say"])
                     self.said = reply["say"]
@@ -4899,6 +4977,9 @@ class Task:
                 if reply.get("done") and unsure and not failed and not verified:
                     self.settle()
                     if self.probes_all_changed():  # the screen visibly reacted to every step: trust "done"
+                        if self.goal_check_due():
+                            results = results + [self.budget.GOAL_PROMPT]
+                            continue
                         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                         return
                     verified = True
@@ -4906,6 +4987,9 @@ class Task:
                                          "actions; if not, try another way.)"]
                     continue
                 if reply.get("done") and not failed:
+                    if self.goal_check_due():
+                        results = results + [self.budget.GOAL_PROMPT]
+                        continue
                     emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                     return
                 if results:
