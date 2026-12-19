@@ -94,6 +94,7 @@ ShellRoot {
     property real px: 0
     property real py: 0
     property bool pointerShown: false
+    property bool airLive: false   // Air draw is steering the pointer: follow it without easing
     property string pointerLabel: ""
     property int ripple: 0
 
@@ -347,6 +348,10 @@ ShellRoot {
                 if (fresh || d.state === "preview") root.expanded = true
             }
         } else if (o.ev === "card") {
+            if (d.type === "airdraw") {   // the Air draw pill on the island; no card
+                if (d.state === "removed") liveRemove("airdraw"); else liveUpsert(d)
+                return
+            }
             if (d.type === "cancelled") {
                 if (root.card && (!d.id || root.card.id === d.id)) root.card = null
                 liveRemove(d.id || ""); return
@@ -388,7 +393,18 @@ ShellRoot {
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
         } else if (o.ev === "draw") {
             if (d.clear) drawings.clear()
-            else drawings.append({ did: d.id, json: JSON.stringify(d) })
+            else {
+                let at = -1   // a stroke that is still growing is sent again under the same id: update it in place
+                if (d.shape === "path") for (let i = 0; i < drawings.count; i++) if (drawings.get(i).did === d.id) { at = i; break }
+                if (at >= 0) drawings.setProperty(at, "json", JSON.stringify(d))
+                else drawings.append({ did: d.id, json: JSON.stringify(d) })
+            }
+        } else if (o.ev === "airpointer") {   // Air draw: the live fingertip, shown with the pointer ring
+            if (d.on) {
+                root.airLive = true; root.pointerLabel = d.down ? "Drawing" : ""
+                root.pointerShown = true; pointerHide.restart()
+                root.px = d.x + (pointerWin.screen ? pointerWin.screen.x : 0); root.py = d.y + (pointerWin.screen ? pointerWin.screen.y : 0)
+            } else { root.airLive = false; root.pointerShown = false; root.pointerLabel = "" }
         } else if (o.ev === "debug") {
             root.showSettings = false
             root.expanded = true
@@ -431,7 +447,7 @@ ShellRoot {
     }
 
     Timer { id: rippleTimer; interval: 480; onTriggered: root.ripple++ }
-    Timer { id: pointerHide; interval: 1600; onTriggered: root.pointerShown = false }
+    Timer { id: pointerHide; interval: 1600; onTriggered: { root.pointerShown = false; root.airLive = false } }
 
     ListModel { id: drawings }
     property int drawRev: 0
@@ -545,6 +561,7 @@ ShellRoot {
             ui: root
             family: root.sans
             shown: root.pointerShown
+            live: root.airLive
             x: root.px - (pointerWin.screen ? pointerWin.screen.x : 0)
             y: root.py - (pointerWin.screen ? pointerWin.screen.y : 0)
         }

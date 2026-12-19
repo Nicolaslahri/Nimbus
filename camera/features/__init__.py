@@ -48,12 +48,16 @@ class FeatureSpec:
     run: Callable[[FeatureContext, str], Result]
     description: str = ""
     start_loop: Callable | None = None    # optional: called once at daemon boot, only if the user has granted this feature
+    live_phrases: list = field(default_factory=list)   # extra phrases that only match while is_live() says the feature is running
+    is_live: Callable | None = None
     _compiled: list = field(default_factory=list, repr=False)
+    _compiled_live: list = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z][a-z0-9_-]*", self.id or ""):
             raise CameraError(f"bad feature id {self.id!r}")
         self._compiled = [re.compile(p, re.I) for p in self.phrases]
+        self._compiled_live = [re.compile(p, re.I) for p in self.live_phrases]
 
 
 registry: dict = {}
@@ -74,6 +78,13 @@ def match_phrase(text: str):
     for spec in registry.values():
         if any(rx.search(t) for rx in spec._compiled):
             return spec, t
+        if spec._compiled_live and spec.is_live is not None and any(rx.search(t) for rx in spec._compiled_live):
+            try:
+                live = bool(spec.is_live())
+            except Exception:  # noqa: BLE001
+                live = False
+            if live:
+                return spec, t
     return None
 
 

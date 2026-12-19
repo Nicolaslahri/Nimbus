@@ -20,3 +20,8 @@ Writing a feature: copy `camera/features/_example.py` to `camera/features/<id>.p
 Optional heavy libraries (opencv, mediapipe, onnxruntime, pytesseract) are imported lazily with an install hint.
 
 Config: `~/.config/nimbus/camera.json` (device, width, height, max_fps, ttl_s, hotkey). It cannot enable a feature.
+
+Air draw (`camera/features/air_draw.py`, maths in `camera/airdraw_map.py`): index-finger drawing from hand landmarks only (needs
+`pip install mediapipe`, never installed for you). Strokes are `draw` events with `shape: "path"`; the live fingertip is the
+`airpointer` event; the Island pill is a quiet `airdraw` card. `FeatureSpec.live_phrases` + `is_live` let a running feature
+claim follow-up phrases ("stop drawing", "blue pen") without hijacking them when it is off.
