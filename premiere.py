@@ -207,7 +207,7 @@ def _retry(fn, tries: int = 5, delay: float = 0.3):
 
 
 def _write_port_config(root: str) -> None:  # winfix-r3:isolation
-    """panel.js reads <ext>\config.json {"port"}: written when NIMBUS_PREMIERE_PORT overrides the default (removed otherwise)."""
+    r"""panel.js reads <ext>\config.json {"port"}: written when NIMBUS_PREMIERE_PORT overrides the default (removed otherwise)."""
     p = os.path.join(root, "config.json")
     try:
         if PORT != 9811:

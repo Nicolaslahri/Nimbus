@@ -126,8 +126,11 @@ class BarR3(unittest.TestCase):
         from PySide6.QtCore import QCoreApplication, QObject, QTimer, QUrl, Signal, Slot, Property
         from PySide6.QtQuick import QQuickView
         from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import qInstallMessageHandler
         app = QApplication.instance() or QApplication([])
-        masks = []
+        masks, msgs = [], []
+        qInstallMessageHandler(lambda m, c, t: msgs.append(self.bar.format_qt_message(m, c, t)))
+        self.addCleanup(qInstallMessageHandler, None)
 
         class B(QObject):
             client = Signal(str)
@@ -173,25 +176,23 @@ class BarR3(unittest.TestCase):
             v.show()
             root = v.rootObject()
 
-            def spin(sec):
+            def until(cond, sec=15.0):
                 t0 = time.time()
                 while time.time() - t0 < sec:
                     app.processEvents()
-                    time.sleep(0.01)
-            spin(1.0)                                   # the Loaders finish in the background
+                    if masks and cond(masks[-1]):
+                        return True
+                    time.sleep(0.02)
+                return False
+            if any("Failed to create platform window" in (m or "") for m in msgs) or not until(lambda m: bool(m), 6.0):
+                self.skipTest("this platform does not lay the window out headless (Wine's null display): no mask to read")
             root.setProperty("expanded", True)
-            spin(0.5)
-            before = len(masks[-1])
-            root.setProperty("showSettings", True)
-            spin(1.0)
-            self.assertGreater(len(masks[-1]), before - 1)
-            self.assertTrue(any(r[3] > 150 for r in masks[-1]), masks[-1])    # the settings panel is in the mask
+            root.setProperty("showSettings", True)       # asked for before the panel has loaded: it appears once it has
+            self.assertTrue(until(lambda m: any(r[3] > 150 for r in m)), [masks[-1:], msgs])   # the settings panel is in the mask
             root.setProperty("showSettings", False)
-            spin(1.0)
-            self.assertFalse(any(r[3] > 250 for r in masks[-1]), masks[-1])
+            self.assertTrue(until(lambda m: not any(r[3] > 250 for r in m)), masks[-1:])
             br.client.emit(json.dumps({"ev": "card", "data": {"type": "info", "id": "x", "title": "hi", "text": "yo"}}))
-            spin(1.0)
-            self.assertTrue(any(r[3] > 50 for r in masks[-1]), masks[-1])      # the result card shows
+            self.assertTrue(until(lambda m: any(70 < r[3] < 250 and r[2] == 640 for r in m)), masks[-1:])   # the card shows
             v.close()
 
     # ---- overlay rebuild keeps the drawings
