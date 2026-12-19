@@ -565,14 +565,19 @@ def cpu_percent() -> int:
     return round(100 * (1 - (i2 - i1) / max(1, t2 - t1)))
 
 
+def _smi(exe: str, args: list[str]) -> str:
+    """nvidia-smi output; on Windows without a console window (the bar is a GUI process, so a bare run flashes one)."""
+    kw = {"creationflags": 0x08000000, "stdin": subprocess.DEVNULL} if WIN else {}  # CREATE_NO_WINDOW
+    return subprocess.run([exe, *args], capture_output=True, text=True, timeout=3, **kw).stdout
+
+
 def gpu_info() -> dict | None:
     """NVIDIA load and memory from nvidia-smi (~50 ms), or None without one."""
     exe = shutil.which("nvidia-smi")
     if not exe:
         return None
     try:
-        out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total",
-                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3).stdout
+        out = _smi(exe, ["--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"])
         name, util, used, total = [x.strip() for x in out.splitlines()[0].split(",")]
         return {"name": name.replace("NVIDIA GeForce ", ""), "util": int(util), "used": int(used), "total": int(total)}
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
@@ -623,6 +628,35 @@ def _win_top_users(what: str, n: int) -> list[tuple[str, str]]:
     return [(k, f"{v / 2**30:.1f} GB" if v >= 2**30 else f"{v / 2**20:.0f} MB") for k, v in best]
 
 
+def _parse_gpu_counters(text: str, names: dict[int, str]) -> dict[str, int]:
+    """Per-process dedicated GPU memory (MB) from `pid_<pid>_luid_...|<bytes>` lines of the Windows GPU counters."""
+    seen: dict[str, int] = {}
+    for line in text.splitlines():
+        m = re.match(r"\s*pid_(\d+)_\S*\|\s*([\d.]+)", line)
+        if not m:
+            continue
+        mb = int(float(m.group(2)) / 2**20)
+        name = re.sub(r"(?i)\.exe$", "", names.get(int(m.group(1)), ""))
+        if mb > 0 and name:
+            seen[name] = seen.get(name, 0) + mb
+    return seen
+
+
+def _win_gpu_counters() -> dict[str, int]:
+    """GPU memory per process from the performance counters: nvidia-smi shows [N/A] for it under WDDM."""
+    try:
+        import psutil
+        import winsys
+        r = winsys.ps("Get-Counter '\\GPU Process Memory(*)\\Dedicated Usage' | % CounterSamples | "
+                      "% { $_.InstanceName + '|' + $_.CookedValue }", timeout=10)
+        names = {}
+        for p in psutil.process_iter(["name"]):
+            names[p.pid] = p.info.get("name") or ""
+        return _parse_gpu_counters(r.stdout, names)
+    except Exception:
+        return {}
+
+
 def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
     """The processes using the most GPU memory, CPU or RAM: [(name, amount)]."""
     if what == "gpu":
@@ -630,18 +664,18 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
         if not exe:
             return []
         seen: dict[str, int] = {}
-        for q in ("--query-compute-apps=pid,process_name,used_memory",):
-            out = subprocess.run([exe, q, "--format=csv,noheader,nounits"], capture_output=True, text=True,
-                                 timeout=3).stdout
-            for line in out.splitlines():
-                try:
-                    pid, name, mem = [x.strip() for x in line.split(",")]
-                    k = _proc_name(int(pid), name)
-                    seen[k] = seen.get(k, 0) + int(mem)
-                except ValueError:
-                    continue
+        out = _smi(exe, ["--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader,nounits"])
+        for line in out.splitlines():
+            try:
+                pid, name, mem = [x.strip() for x in line.split(",")]
+                k = _proc_name(int(pid), name)
+                seen[k] = seen.get(k, 0) + int(mem)
+            except ValueError:  # includes "[N/A]" memory, which is what WDDM reports on Windows
+                continue
+        if not seen and WIN:
+            seen = _win_gpu_counters()
         if not seen and not WIN:  # graphics-only processes: the full table lists them with their memory
-            out = subprocess.run([exe], capture_output=True, text=True, timeout=3).stdout
+            out = _smi(exe, [])
             for m in re.finditer(r"^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[CG+]+\s+(\S+)\s+(\d+)MiB", out, re.M):
                 k = _proc_name(int(m.group(1)), m.group(2))
                 seen[k] = seen.get(k, 0) + int(m.group(3))
@@ -929,11 +963,18 @@ _pending_power: dict = {}
 
 def _win_sleep() -> None:
     """Sleep, not hibernate: `rundll32 powrprof.dll,SetSuspendState 0,1,0` hibernates when hibernation is enabled
-    (the Windows default), so call the API directly with bHibernate=FALSE."""
+    (the Windows default), so call the API directly with bHibernate=FALSE. If that fails, ask .NET for a Suspend."""
     try:
-        ctypes.WinDLL("powrprof").SetSuspendState(0, 1, 0)  # hibernate=False, forceCritical=True, disableWakeEvent=False
+        fn = ctypes.WinDLL("powrprof").SetSuspendState
+        fn.argtypes = [ctypes.c_ubyte] * 3
+        fn.restype = ctypes.c_ubyte
+        if fn(0, 1, 0):  # hibernate=False, forceCritical=True, disableWakeEvent=False
+            return
     except (OSError, AttributeError):
-        subprocess.Popen(POWER["sleep"], creationflags=0x08000000, stdin=subprocess.DEVNULL)
+        pass
+    import winsys
+    winsys.ps("Add-Type -AssemblyName System.Windows.Forms; "
+              "[System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)", timeout=30)
 
 
 def power(what: str, emit) -> str:
