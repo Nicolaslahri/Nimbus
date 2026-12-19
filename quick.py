@@ -33,6 +33,7 @@ import mediactl
 import media_cmd
 import tasks_notes
 import memory
+import phone
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -1934,6 +1935,11 @@ _messaging.rules(rule)
 RULES[:0] = tasks_notes.RULES
 
 
+@rule(r"^(.+)$")
+def _phone(m):  # last: phone commands (find my phone, battery, texts...), see phone.py
+    return phone.parse(m.group(1))
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1964,7 +1970,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "mail_reply": "Drafting reply",
           "confirm_pending": "Confirming", "cancel_pending": "Cancelling", "ha": "Home", "msg_send": "Message",
-          "msg_read": "Reading chat", "msg_unread": "Unread messages", **devtools.LABELS, **tasks_notes.LABELS}
+          "msg_read": "Reading chat", "msg_unread": "Unread messages", **devtools.LABELS, **tasks_notes.LABELS, **phone.LABELS}
 
 
 # ================================================================ doing it
@@ -2171,6 +2177,8 @@ def run(a: dict, emit) -> str:
             r = {"say": str(e), "card": {"type": "info", "icon": "error", "title": "Tasks", "text": str(e)}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do.startswith("phone_"):
+        r = phone.run_args(a, clipboard)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
