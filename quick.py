@@ -1441,6 +1441,37 @@ def _mic(m):
     return {"do": "mic", "state": {"mute": "on", "unmute": "off", "off": "on", "on": "off"}[g]}
 
 
+def _win_app(name: str):
+    """The cleaned app name when it is an app that is making sound right now (Windows only), else None."""
+    if not WIN:
+        return None
+    try:
+        import win_audio
+        return name if win_audio.find(name) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@rule(r"^(mute|unmute)\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:volume|sound|audio))?$")
+def _app_mute(m):
+    app = _win_app(m.group(2))
+    return {"do": "app_volume", "app": app, "mute": m.group(1).lower() == "mute"} if app else None
+
+
+@rule(r"^(?:(?:set|turn|put)\s+)?(?:the\s+)?(.+?)\s+(?:volume\s+)?(?:to|at)\s+(\d{1,3})\s*%?$|^(.+?)\s+volume\s+(\d{1,3})\s*%?$")
+def _app_set(m):
+    app = _win_app(m.group(1) or m.group(3))
+    return {"do": "app_volume", "app": app, "set": int(m.group(2) or m.group(4))} if app else None
+
+
+@rule(r"^turn\s+(?:the\s+)?(.+?)\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3}))?$|^(?:turn\s+)?(?:the\s+)?(.+?)\s+(louder|quieter)$")
+def _app_nudge(m):
+    app = _win_app(m.group(1) or m.group(4))
+    up = (m.group(2) or m.group(5)) in ("up", "louder")
+    step = int(m.group(3) or 10)
+    return {"do": "app_volume", "app": app, "change": step if up else -step} if app else None
+
+
 @rule(r"^(?:turn\s+|switch\s+)?(on|off|enable|disable|toggle)\s+(?:do not disturb|dnd|notifications)$"
       r"|^(?:turn|switch)\s+(?:do not disturb|dnd)\s+(on|off)$|^(?:do not disturb|dnd)(?:\s+(on|off))?$"
       r"|^(silence|mute|unmute|unsilence) (?:my |the )?notifications$")
@@ -1655,7 +1686,7 @@ def match(text: str) -> tuple[str, dict] | None:
 LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
           "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
-          "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
+          "bluetooth": "Bluetooth", "audio_out": "Audio output", "app_volume": "App volume", "mic": "Microphone", "dnd": "Do not disturb",
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
@@ -1734,6 +1765,9 @@ def run(a: dict, emit) -> str:
         r = bt_connect(a["name"], a["on"])
     elif do == "audio_out":
         r = audio_output(a["name"])
+    elif do == "app_volume":
+        import win_audio
+        r = win_audio.app_volume(a["app"], a.get("set"), a.get("change"), a.get("mute"))
     elif do == "mic":
         r = mic_mute(a["state"])
     elif do == "dnd":
