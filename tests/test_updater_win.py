@@ -68,7 +68,7 @@ class UpdaterTest(unittest.TestCase):
             if dst.name == "b.py" and dst.parent == self.root:
                 raise PermissionError("locked")
             return real(src, dst, tries)
-        with mock.patch.object(updater, "_replace", flaky):
+        with mock.patch.object(updater, "_replace", flaky), mock.patch.object(updater, "WIN", False):
             with self.assertRaises(PermissionError):
                 self.apply({"a.py": "x = 2\n", "b.py": "b = 2\n", "c.py": "c = 1\n"})
         self.assertEqual((self.root / "a.py").read_text(), "x = 1\n")
@@ -120,6 +120,188 @@ class UpdaterTest(unittest.TestCase):
         with mock.patch.object(updater, "WIN", False), mock.patch("os.replace", side_effect=PermissionError):
             with self.assertRaises(PermissionError):
                 updater._replace(self.root / "x", self.root / "y")
+
+    # ---- rollback that cannot finish keeps the backup
+    def test_restore_failure_keeps_backup_and_reports(self):
+        bk = self.root / updater.BACKUP
+        bk.mkdir()
+        (bk / "a.py").write_text("x = 1\n")
+        (bk / "b.py").write_text("b = 1\n")
+        (self.root / "a.py").write_text("half new\n")
+        (self.root / "b.py").write_text("half new\n")
+        real = updater._replace
+        locked = {"on": True}
+        def flaky(src, dst, tries=6):
+            if locked["on"] and dst.name == "b.py":
+                raise PermissionError("locked")
+            return real(src, dst, tries)
+        with mock.patch.object(updater, "_replace", flaky):
+            failed = updater._restore(bk)
+        self.assertEqual(failed, ["b.py"])
+        self.assertTrue((bk / "b.py").exists())          # backup kept
+        self.assertEqual((self.root / "a.py").read_text(), "x = 1\n")
+        locked["on"] = False
+        self.assertEqual(updater._cleanup(), [])         # next run retries and succeeds
+        self.assertEqual((self.root / "b.py").read_text(), "b = 1\n")
+        self.assertFalse(bk.exists())
+
+    def test_failed_rollback_raises_and_blocks_next_update(self):
+        (self.root / "b.py").write_text("b = 1\n")
+        real, orig = updater._replace, updater._replace_or_defer
+        locked = {"on": False}
+        def flaky(src, dst, tries=6):
+            if locked["on"] and dst.name == "b.py":
+                raise PermissionError("locked")
+            return real(src, dst, tries)
+        def apply_then_fail(src, dst):
+            orig(src, dst)
+            locked["on"] = True            # b.py is now new and gets locked, as the update then fails
+            raise OSError("disk full")
+        with mock.patch.object(updater, "_replace", flaky), mock.patch.object(updater, "_replace_or_defer", apply_then_fail):
+            with self.assertRaises(OSError) as cm:
+                self.apply({"b.py": "b = 2\n"})
+            self.assertEqual(updater.version(), "old")
+            self.assertIn("backup is kept", str(cm.exception))
+            self.assertTrue((self.root / updater.BACKUP / "b.py").exists())
+            with self.assertRaises(OSError) as cm2:      # next update refuses to build on a half-restored tree
+                self.apply({"b.py": "b = 3\n"})
+            self.assertIn("could not be undone", str(cm2.exception))
+        locked["on"] = False
+        self.apply({"b.py": "b = 3\n"})                  # unlocked: backup restored, update goes through
+        self.assertEqual((self.root / "b.py").read_text(), "b = 3\n")
+
+    # ---- locked file: stage and swap at next start
+    def test_locked_file_is_deferred_on_windows(self):
+        (self.root / "b.py").write_text("b = 1\n")
+        real = updater._replace
+        locked = {"on": True}
+        def flaky(src, dst, tries=6):
+            if locked["on"] and dst.name == "b.py" and dst.parent == self.root:
+                raise PermissionError(32, "WinError 32")
+            return real(src, dst, tries)
+        with mock.patch.object(updater, "_replace", flaky), mock.patch.object(updater, "WIN", True):
+            self.apply({"a.py": "x = 2\n", "b.py": "b = 2\n"})
+            self.assertEqual((self.root / "a.py").read_text(), "x = 2\n")
+            self.assertEqual((self.root / "b.py").read_text(), "b = 1\n")   # still the old one, not broken
+            self.assertEqual(updater.version(), "newsha")
+            self.assertEqual(updater._pending_list(), ["b.py"])
+            self.assertEqual(updater.apply_pending_files(), 0)             # still locked
+            self.assertEqual(updater._pending_list(), ["b.py"])
+            locked["on"] = False
+            self.assertEqual(updater.apply_pending_files(), 1)
+        self.assertEqual((self.root / "b.py").read_text(), "b = 2\n")
+        self.assertEqual(updater._pending_list(), [])
+        self.assertFalse((self.root / updater.PENDING).exists())
+
+    def test_rollback_drops_deferred_files(self):
+        (self.root / "b.py").write_text("b = 1\n")
+        real = updater._replace
+        def flaky(src, dst, tries=6):
+            if dst.name == "b.py" and dst.parent == self.root:
+                raise PermissionError(32, "locked")
+            return real(src, dst, tries)
+        with mock.patch.object(updater, "_replace", flaky), mock.patch.object(updater, "WIN", True):
+            (self.root / "windows").mkdir()
+            (self.root / "windows" / "requirements.txt").write_text("a\n")
+            with mock.patch.object(updater, "_sync_packages", return_value=True):
+                orig = updater._replace_or_defer
+                def boom(src, dst):
+                    if dst.name == "c.py":
+                        raise OSError("disk full")
+                    return orig(src, dst)
+                with mock.patch.object(updater, "_replace_or_defer", boom):
+                    with self.assertRaises(OSError):
+                        self.apply({"b.py": "b = 2\n", "c.py": "c = 1\n", "d.py": "d = 1\n"})
+        self.assertEqual(updater._pending_list(), [])
+        self.assertEqual((self.root / "b.py").read_text(), "b = 1\n")
+        self.assertEqual(updater.version(), "old")
+
+
+class VenvTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = Path(self.tmp.name) / "data"
+        self.src = Path(self.tmp.name) / "src"
+        (self.src / "windows").mkdir(parents=True)
+        (self.src / "windows" / "requirements.txt").write_text("a\n")
+        env = mock.patch.dict(os.environ, {"NIMBUS_DATA": str(self.data), "NIMBUS_VENV": "", "LOCALAPPDATA": str(self.data)})
+        env.start(); self.addCleanup(env.stop)
+        w = mock.patch.object(updater, "WIN", True)
+        w.start(); self.addCleanup(w.stop)
+        (self.data / "uv").mkdir(parents=True)
+        (self.data / "uv" / "uv.exe").write_text("")
+        self.venv = self.data / "venv"
+        (self.venv / "Scripts").mkdir(parents=True)
+        (self.venv / "Scripts" / "python.exe").write_text("live")
+        self.calls = []
+
+    def run_fake(self, argv, **kw):
+        self.calls.append([str(a) for a in argv])
+        if "venv" in argv:  # uv venv ... <side>
+            side = Path(argv[-1])
+            (side / "Scripts").mkdir(parents=True)
+            (side / "Scripts" / "python.exe").write_text("side")
+        return mock.Mock(returncode=self.rc if "pip" in argv else 1 if "faster_whisper" in " ".join(map(str, argv)) else 0)
+
+    rc = 0
+
+    def test_installs_into_side_venv_not_live(self):
+        with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "apply_pending_venv"):
+            self.assertTrue(updater._sync_packages(self.src))
+        pip = [c for c in self.calls if "pip" in c][0]
+        side_py = str(self.data / "venv.new" / "Scripts" / "python.exe")
+        self.assertEqual(pip[pip.index("--python") + 1], side_py)
+        self.assertNotIn(str(self.venv / "Scripts" / "python.exe"), pip)
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+
+    def test_honours_nimbus_venv(self):
+        other = Path(self.tmp.name) / "elsewhere" / "myvenv"
+        (other / "Scripts").mkdir(parents=True)
+        (other / "Scripts" / "python.exe").write_text("live")
+        with mock.patch.dict(os.environ, {"NIMBUS_VENV": str(other)}), mock.patch("subprocess.run", self.run_fake), \
+                mock.patch.object(updater, "apply_pending_venv"):
+            self.assertTrue(updater._sync_packages(self.src))
+        self.assertTrue(other.with_name("myvenv.new").exists() or other.with_name("myvenv.pending").exists())
+        self.assertFalse((self.data / "venv.new").exists())
+
+    def test_pip_failure_leaves_live_venv_and_no_side(self):
+        self.rc = 1
+        with mock.patch("subprocess.run", self.run_fake):
+            self.assertFalse(updater._sync_packages(self.src))
+        self.assertFalse((self.data / "venv.new").exists())
+        self.assertFalse((self.data / "venv.pending").exists())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+
+    def test_swap_pending_on_next_start(self):
+        real = os.replace
+        busy = {"on": True}
+        def fake(a, b):
+            if busy["on"] and Path(a) == self.venv:
+                raise PermissionError(32, "in use")  # python.exe / PySide6 DLLs loaded
+            return real(a, b)
+        with mock.patch("subprocess.run", self.run_fake), mock.patch("os.replace", fake):
+            self.assertTrue(updater._sync_packages(self.src))
+            self.assertTrue((self.data / "venv.pending").exists())       # could not swap yet
+            self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+            busy["on"] = False
+            self.assertTrue(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "side")
+        self.assertFalse((self.data / "venv.pending").exists())
+        self.assertFalse((self.data / "venv.new").exists())
+        self.assertFalse((self.data / "venv.old").exists())
+
+    def test_failed_swap_restores_live_venv(self):
+        real = os.replace
+        def fake(a, b):
+            if Path(a) == self.data / "venv.new":
+                raise PermissionError("denied")
+            return real(a, b)
+        with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "apply_pending_venv"):
+            updater._sync_packages(self.src)
+        with mock.patch("os.replace", fake):
+            self.assertFalse(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
 
 
 if __name__ == "__main__":

@@ -105,7 +105,7 @@ Bar and input
 
 Voice
 10. [ ] Ctrl+Alt+Space, say "what time is it", tap again: transcript and answer appear. First use triggers the mic permission.
-11. [ ] On an NVIDIA PC the log says GPU; on others CPU. `NIMBUS_MIC` picks another device.
+11. [ ] At startup the voice log has one line `Speech-to-text on GPU (<card name>, CUDA): model large-v3-turbo, compute type float16` on an NVIDIA PC, or `Speech-to-text on CPU: model small, compute type int8` on others (a `GPU speech model failed, using the CPU` line before it means the CUDA libraries did not load). `NIMBUS_MIC` picks another device.
 
 System
 12. [ ] Volume up/down/mute; "mute Chrome" mutes only Chrome; play music and "pause", "next track", "what's playing".

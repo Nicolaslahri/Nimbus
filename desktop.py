@@ -44,6 +44,28 @@ def dispatch(lua: str) -> None:
 
 # ---------------------------------------------------------------- screen
 
+_MOD_NAMES = {"ctrl", "control", "shift", "alt", "super", "win", "meta", "cmd", "command", "lctrl", "rctrl",
+              "lshift", "rshift", "lalt", "ralt", "leftctrl", "leftshift", "leftalt", "lwin", "rwin"}
+
+
+def split_combo(combo) -> list[str]:
+    """Key names from what the model wrote: 'ctrl+shift+t', 'shift down', 'down shift', 'ctrl, c', ['ctrl','c'].
+    Modifiers go first so 'down shift' presses like 'shift+down'. A lone '+' stays a key."""
+    if isinstance(combo, (list, tuple)):
+        parts = [str(k) for k in combo]
+    else:
+        combo = str(combo).strip()
+        if "+" in combo:
+            parts = re.split(r"\+(?!$)", combo)
+        else:
+            whole = re.sub(r"[\s_-]+", "", combo.lower())
+            parts = [whole] if whole in ("pagedown", "pageup", "capslock", "numlock", "scrolllock", "printscreen") \
+                else re.split(r"[\s,]+", combo)
+    names = [k.strip().lower() for k in parts if k.strip()]
+    mods = [k for k in names if k in _MOD_NAMES]
+    return mods + [k for k in names if k not in _MOD_NAMES] if len(names) > 1 else names
+
+
 class Screen:
     """The focused monitor in layout points, and the image Claude sees of it.
 
@@ -90,6 +112,10 @@ class Screen:
 
     def to_layout(self, x: float, y: float) -> tuple[int, int]:
         """Screenshot pixel -> absolute layout point."""
+        try:
+            x, y = float(x), float(y)
+        except (TypeError, ValueError):
+            raise ValueError(f"point {x!r},{y!r} is not a pair of numbers") from None
         if not (0 <= x < self.iw and 0 <= y < self.ih):
             raise ValueError(f"point {x},{y} is outside the {self.iw}x{self.ih} screenshot")
         dx = 0.0
@@ -261,7 +287,7 @@ class Hands:
             run("ydotool", "click", "0x40" if down else "0x80")
 
     def keys(self, combo: str) -> None:
-        names = [k.strip().lower() for k in re.split(r"\+(?!$)", combo) if k.strip()]
+        names = split_combo(combo)
         codes = []
         for k in names:
             if k not in KEYCODES:
@@ -844,7 +870,7 @@ class _WinHands(Hands):
             self._btn(0, down)
 
     def keys(self, combo: str) -> None:
-        names = [k.strip() for k in re.split(r"\+(?!$)", combo) if k.strip()]
+        names = split_combo(combo)
         vks = []
         for k in names:
             vk, mods = _win_vk_mods(k)

@@ -69,6 +69,12 @@ Type: filesandordirs; Name: "{app}"
 Type: files; Name: "{localappdata}\nimbus\install.log"
 Type: files; Name: "{localappdata}\nimbus\elevated-task-error.txt"
 Type: files; Name: "{localappdata}\nimbus\nimbus.log*"
+Type: files; Name: "{localappdata}\nimbus\*-errors.log*"
+Type: files; Name: "{localappdata}\nimbus\install-dry.log"
+Type: filesandordirs; Name: "{localappdata}\nimbus\qml"
+Type: filesandordirs; Name: "{localappdata}\nimbus\qmlcache"
+Type: filesandordirs; Name: "{localappdata}\nimbus\state"
+Type: files; Name: "{localappdata}\nimbus\position.json"
 Type: dirifempty; Name: "{localappdata}\nimbus"
 
 [Code]
@@ -82,13 +88,27 @@ begin
       Result := True;
 end;
 
-// Stops Nimbus's Python processes (those running from under ...\nimbus\ or from the app folder). The PowerShell
-// doing it is left out of the match, because its own command line contains the same path.
+// Stops this install's own Python processes: the venv's python.exe / pythonw.exe and the uv-managed base Python it
+// starts, matched by exact path prefix (never any python that merely has "nimbus" somewhere in its path). The
+// PowerShell doing it is left out through $PID.
+function PsQuote(S: String): String;
+begin
+  StringChangeEx(S, '''', '''''', True);
+  Result := '''' + S + '''';
+end;
+
 procedure StopNimbus;
 var
   Code: Integer;
+  Venv, Base: String;
 begin
-  Exec('powershell.exe', '-NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -like ''python*'' -and ($_.ExecutablePath -like ''*\nimbus\*'' -or $_.CommandLine -like ''*\Nimbus\app\*'') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Venv := PsQuote(ExpandConstant('{localappdata}\nimbus\venv\Scripts\'));
+  Base := PsQuote(ExpandConstant('{localappdata}\nimbus\python\'));
+  Exec('powershell.exe', '-NoProfile -Command "$v = ' + Venv + '; $b = ' + Base + '; ' +
+       'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ExecutablePath -and ' +
+       '(($_.Name -in @(''python.exe'', ''pythonw.exe'') -and ($_.ExecutablePath.StartsWith($v, [StringComparison]::OrdinalIgnoreCase) -or ' +
+       '$_.ExecutablePath.StartsWith($b, [StringComparison]::OrdinalIgnoreCase)))) } | ' +
+       'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 // Before any file is replaced: stop a running Nimbus (its Python keeps the packages' files open).
@@ -144,10 +164,15 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  // Settings, memory and saved connections are the user's: keep them unless the user says otherwise (never when silent).
+  // The user's own data stays unless they say otherwise (never when silent): settings in %LOCALAPPDATA%\nimbus
+  // (settings.json, next to the logs the uninstaller already removed) and memory/connections in %APPDATA%\nimbus.
   if CurUninstallStep = usPostUninstall then
     if not UninstallSilent then  // nested, not "and": Pascal Script may evaluate both sides, and a silent run must never show the box
-      if MsgBox('Also delete your Nimbus settings and memory (the %APPDATA%\nimbus folder)?' + #13#10#13#10 +
+      if MsgBox('Also delete your Nimbus settings (%LOCALAPPDATA%\nimbus\settings.json) and memory (the %APPDATA%\nimbus folder)?' + #13#10#13#10 +
                 'Choose No to keep them, for example to reinstall later.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      begin
+        DeleteFile(ExpandConstant('{localappdata}\nimbus\settings.json'));
         DelTree(ExpandConstant('{userappdata}\nimbus'), True, True, True);
+        RemoveDir(ExpandConstant('{localappdata}\nimbus'));  // only succeeds when empty
+      end;
 end;

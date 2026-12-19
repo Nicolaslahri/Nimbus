@@ -91,6 +91,14 @@ def load_config() -> dict:
     return cfg
 
 
+NOT_SIGNED_IN = re.compile(r"not logged in|please run /login|not signed in", re.I)
+NOT_SIGNED_IN_MSG = "Claude is not signed in: run claude login"
+
+
+class NotSignedIn(RuntimeError):
+    """The claude CLI has no login: retrying cannot help until the user signs in."""
+
+
 def emit(ev: str, data) -> None:
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     with _out:
@@ -992,9 +1000,10 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         up = (m.group(1) or m.group(3)) in ("up", "louder")
         step = int(m.group(2) or 10)
         return f"Volume {'up' if up else 'down'}", [{"do": "volume", "change": step if up else -step}]
-    m = re.match(r"^(?:set\s+(?:the\s+)?)?volume\s+(?:to\s+)?(\d+)\s*%?$", low)
-    if m:
-        return f"Volume {m.group(1)}%", [{"do": "volume", "set": int(m.group(1))}]
+    m = re.match(r"^(?:please\s+)?(?:(?:set|put|make|turn|change|keep)\s+)?(?:the\s+|my\s+)?(?:volume|sound)\s+(?:(?:to|at)\s+)?(\d{1,3})\s*(?:%|percent|per cent)?(?:\s+please)?$", low)
+    if m:  # absolute level straight to the endpoint, no model ("set volume to 40 percent" took 3.8 s through it)
+        pct = min(100, int(m.group(1)))
+        return f"Volume {pct}%", [{"do": "volume", "set": pct}]
     if re.match(r"^(?:mute|unmute)(?:\s+(?:the\s+)?(?:sound|audio|volume))?$", low):
         return low.capitalize(), [{"do": "volume", "mute": "off" if low.startswith("unmute") else "on"}]
 
@@ -1412,6 +1421,8 @@ class Brain:
                 continue
             if o.get("type") == "result":
                 if o.get("is_error"):
+                    if NOT_SIGNED_IN.search(str(o.get("result") or "")):
+                        raise NotSignedIn(NOT_SIGNED_IN_MSG)
                     raise RuntimeError(o.get("result") or "Claude error")
                 text = o.get("result") or ""
                 m = re.search(r"\{.*\}", text, re.S)
@@ -1421,7 +1432,7 @@ class Brain:
                     return None
         err = self.err_tail[-400:]
         if "login" in err.lower() or "auth" in err.lower():
-            raise RuntimeError("Claude is not signed in: run `claude` once in a terminal and log in")
+            raise NotSignedIn(NOT_SIGNED_IN_MSG)
         raise RuntimeError(f"Claude stopped: {err.strip() or 'no answer'}")
 
     def close(self) -> None:
@@ -2819,7 +2830,7 @@ class Task:
                 h.scroll(int(a.get("notches", 3)))
             else:
                 h.button(True)
-                x2, y2 = self.screen.to_layout(a["x2"], a["y2"])
+                x2, y2 = self.screen.to_layout(a.get("x2", a["x"]), a.get("y2", a["y"]))  # no end point: a press, no move
                 time.sleep(0.06)
                 h.move(x2, y2)
                 time.sleep(0.06)
@@ -3167,7 +3178,8 @@ class Task:
                      size=round(float(a.get("size", 90)) * k), align=a.get("align", "center"),
                      box=bool(a.get("box")), font=a.get("font", ""))
         elif shape in ("arrow", "line"):
-            d.update(at=pt(a["x"], a["y"]), to=pt(a["x2"], a["y2"]), text=str(a.get("text", "")))
+            d.update(at=pt(a["x"], a["y"]), to=pt(a.get("x2", a["x"]), a.get("y2", a["y"])),
+                     text=str(a.get("text", "")))
         elif shape == "circle":
             d.update(at=pt(a["x"], a["y"]), r=round(float(a.get("r", 60)) * k))
         elif shape == "box":
@@ -3910,6 +3922,17 @@ class Intent:
         self.recent: list[str] = []
         self.gate: Brain | None = None
         self.lock = threading.Lock()
+        self.signed_out_until = 0.0  # no point asking Claude again before this time
+        self.signed_out_shown = False
+
+    def _signed_out(self) -> bool:
+        """Claude has no login: show one card, then stop asking for a while."""
+        self.signed_out_until = time.time() + 300
+        if not self.signed_out_shown:
+            self.signed_out_shown = True
+            emit("card", {"type": "info", "icon": "error", "title": NOT_SIGNED_IN_MSG,
+                          "text": "Run `claude login` in a terminal, then try again."})
+        return False
 
     def _ask_http(self, msg: str) -> str:
         import urllib.request
@@ -3930,6 +3953,8 @@ class Intent:
             return json.load(r)["choices"][0]["message"]["content"]
 
     def _ask_claude(self, msg: str) -> str:
+        if time.time() < self.signed_out_until:
+            raise NotSignedIn(NOT_SIGNED_IN_MSG)
         with self.lock:
             if not self.gate or not self.gate.alive():
                 self.gate = Brain("claude-haiku-5-5", None, system=INTENT_PROMPT + "\nReply as JSON {\"to_nimbus\": true|false}.")
@@ -3978,10 +4003,21 @@ class Intent:
     def ask(self, msg: str) -> bool:
         """The model's verdict on one sentence (JSON in msg): is it for the assistant?"""
         try:
-            ans = self._ask_http(msg) if self.cfg.get("url") else self._ask_claude(msg)
-            self.how = "local model" if self.cfg.get("url") else "claude"
+            try:
+                ans = self._ask_http(msg) if self.cfg.get("url") else self._ask_claude(msg)
+                self.how = "local model" if self.cfg.get("url") else "claude"
+            except NotSignedIn:
+                raise
+            except Exception:  # noqa: BLE001
+                ans, self.how = self._ask_claude(msg), "claude"
+        except NotSignedIn:
+            self.how = "claude (not signed in)"
+            return self._signed_out()
         except Exception:  # noqa: BLE001
-            ans, self.how = self._ask_claude(msg), "claude"
+            log_error("intent check")
+            self.how = "claude (failed)"
+            return False
+        self.signed_out_shown = False
         return not re.search(r"\bother\b|false", ans, re.I)
 
 
@@ -4306,7 +4342,11 @@ class Daemon:
                 and not looks_like_command(text, self.bridge):
             yes, request, how = True, re.sub(r"^\W*nimbus\W*", "", text, flags=re.I), "answer"
         else:
-            yes, request, how = self.intent.check(text, windows, since)
+            try:
+                yes, request, how = self.intent.check(text, windows, since)
+            except Exception:  # noqa: BLE001
+                log_error("intent check")
+                yes, request, how = False, text, "check failed"
         self.armed_until = 0.0
         if how == "wake word" and not request:  # "Nimbus" alone: listen for what comes next
             self.armed_until = time.time() + 10

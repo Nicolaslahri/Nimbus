@@ -16,11 +16,11 @@
                       can also click and type into apps that run as administrator. Windows blocks that otherwise.
 .PARAMETER NoClaude   Do not install Claude Code (use another model, or install it yourself).
 .PARAMETER Launch     Start Nimbus when done (the one-click installers pass this).
-.PARAMETER DryRun     Print what would be done and change nothing.
+.PARAMETER DryRun     Print what would be done and change nothing (the transcript goes to install-dry.log, so install.log is kept).
 .PARAMETER NoPause    On failure, exit at once instead of waiting for Enter (the setup shows its own message).
 .PARAMETER NoSignIn   Do not open the Claude Code sign-in window (unattended installs).
 .PARAMETER Uninstall  Remove what this script made: shortcuts, the sign-in task, the Python environment, uv and its Python.
-                      Your settings and memory in %APPDATA%\nimbus stay unless you also pass -Purge.
+                      Your settings (%LOCALAPPDATA%\nimbus\settings.json) and memory (%APPDATA%\nimbus) stay unless you also pass -Purge.
 .PARAMETER Purge      With -Uninstall: also delete your settings, memory and logs.
 #>
 [CmdletBinding()]
@@ -47,8 +47,9 @@ $Venv = if ($env:NIMBUS_VENV) { $env:NIMBUS_VENV } else { Join-Path $Data 'venv'
 # Everything this run prints also goes to install.log, and a failure says what went wrong instead of the window
 # just closing.
 New-Item -ItemType Directory -Force -Path $Data | Out-Null
-$Log = Join-Path $Data 'install.log'
-try { Start-Transcript -Path $Log -Force | Out-Null } catch { }
+# A dry run must not overwrite the log of the real install; a real run appends, so an earlier failure stays readable.
+$Log = Join-Path $Data $(if ($DryRun) { 'install-dry.log' } else { 'install.log' })
+try { Start-Transcript -Path $Log -Append | Out-Null } catch { }
 trap {
     Write-Host ''
     Write-Host "!!  Setting up Nimbus failed: $($_.Exception.Message)" -ForegroundColor Red
@@ -101,6 +102,14 @@ if ($Uninstall) {
     foreach ($d in @($Venv, (Join-Path $Data 'uv'), (Join-Path $Data 'python'))) {
         Do-It "delete $d" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $d }
     }
+    # Files Nimbus itself generates (not the user's): the QML build, its cache, state, window position, error logs.
+    foreach ($d in @('qml', 'qmlcache', 'state', 'position.json', 'elevated-task-error.txt')) {
+        Do-It "delete $d" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Data $d) }
+    }
+    # install.log / install-dry.log are the open transcript: they go with -Purge below.
+    Do-It 'delete the logs' {
+        foreach ($pat in @('*-errors.log*', 'nimbus.log*')) { Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Data $pat) }
+    }
     if ($Purge) {
         Do-It 'delete settings, memory and logs' {
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $(if ($env:NIMBUS_CONFIG) { $env:NIMBUS_CONFIG } elseif ($env:NIMBUS_DATA) { Join-Path $env:NIMBUS_DATA 'config' } else { Join-Path $env:APPDATA 'nimbus' })
@@ -112,7 +121,7 @@ if ($Uninstall) {
     if (-not $DryRun -and ($Repo -like "$Data\*")) {
         Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/c', "ping -n 4 127.0.0.1 >nul & rmdir /s /q `"$Repo`""
     }
-    Say ('Nimbus removed.' + $(if ($Purge) { '' } else { ' Your settings and memory in %APPDATA%\nimbus were kept; pass -Purge to delete them too.' }))
+    Say ('Nimbus removed.' + $(if ($Purge) { '' } else { ' Your settings (%LOCALAPPDATA%\nimbus\settings.json) and memory (%APPDATA%\nimbus) were kept; pass -Purge to delete them too.' }))
     exit 0
 }
 
@@ -280,7 +289,16 @@ try {
         }
     }
 }
-if (-not $NoStartup -and -not $Elevated) { Shortcut $StartupLnk }
+if (-not $NoStartup -and -not $Elevated) {
+    # One autostart only: a sign-in task left by an earlier -Elevated install would start a second Nimbus beside the shortcut.
+    if (Get-ScheduledTask -TaskName 'Nimbus' -ErrorAction SilentlyContinue) {
+        Do-It 'unregister the old Nimbus sign-in task (the shortcut replaces it)' {
+            try { Unregister-ScheduledTask -TaskName 'Nimbus' -Confirm:$false -ErrorAction Stop }
+            catch { Warn 'An old administrator sign-in task is still there and would start Nimbus twice: run  schtasks /Delete /TN Nimbus /F  in an elevated terminal.' }
+        }
+    }
+    Shortcut $StartupLnk
+}
 
 # ---------------------------------------------------------------- Claude Code (the default brain)
 $ClaudeNew = $false

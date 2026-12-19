@@ -27,6 +27,7 @@ import win_bar_support as support  # noqa: E402  (Qt-free helpers: autostart, si
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 import win_dpi  # noqa: E402  (pure DPI/monitor arithmetic shared with desktop.py)
+import win_proc  # noqa: E402  (kill_tree: end a child and everything it started)
 
 if WIN:
     # Per-monitor v2 is Qt 6's default; stating it keeps the overlay maths right even if that default moves.
@@ -64,15 +65,42 @@ def user32():
     return _u32
 
 
-def find_python() -> str:
-    """The venv python.exe the installer made; else the interpreter we run in (pythonw has no console streams)."""
-    for v in (os.environ.get("NIMBUS_VENV", ""), str(DATA / "venv")):
-        p = Path(v) / "Scripts" / "python.exe" if WIN else Path(v) / "bin" / "python"
-        if v and p.exists():
-            return str(p)
-    exe = Path(sys.executable)
+def in_venv() -> bool:
+    """True when this bar runs inside a virtual environment (a clone's venv or the installer's)."""
+    return sys.prefix != getattr(sys, "base_prefix", sys.prefix)
+
+
+def _console_python(exe: Path) -> str:
+    """pythonw has no console streams, so the children get its python.exe sibling."""
     if WIN and exe.name.lower() == "pythonw.exe" and (exe.parent / "python.exe").exists():
         return str(exe.parent / "python.exe")
+    return str(exe)
+
+
+def find_python() -> str:
+    """The interpreter for nimbusd.py and listen.py. An explicit NIMBUS_VENV wins; a bar running inside a venv keeps
+    its own (so a clone's bar never starts the installed venv's daemon); else the installer's venv under NIMBUS_DATA
+    (or %LOCALAPPDATA%\\nimbus); else the interpreter we run in."""
+    def venv_python(v: str) -> Path:
+        return Path(v) / "Scripts" / "python.exe" if WIN else Path(v) / "bin" / "python"
+    explicit = os.environ.get("NIMBUS_VENV", "")
+    if explicit and venv_python(explicit).exists():
+        return str(venv_python(explicit))
+    if in_venv():
+        return _console_python(Path(sys.executable))
+    if (DATA / "venv").exists() and venv_python(str(DATA / "venv")).exists():
+        return str(venv_python(str(DATA / "venv")))
+    return _console_python(Path(sys.executable))
+
+
+def relaunch_python() -> str:
+    """The interpreter that restarts the bar itself: the one running it when that is a venv, else the one the
+    children use, as pythonw when there is one (no console window)."""
+    if in_venv() or not WIN:
+        return sys.executable
+    exe = Path(find_python())
+    if exe.name.lower() == "python.exe" and (exe.parent / "pythonw.exe").exists():
+        return str(exe.parent / "pythonw.exe")
     return str(exe)
 
 
@@ -146,19 +174,67 @@ class Child:
                 except OSError:
                     pass
 
-    def stop(self) -> None:
+    def stop(self, deadline: float | None = None) -> None:
+        """Ask the child to quit, wait until `deadline` (time.monotonic, default 2 s from now), then kill its whole
+        process tree: on Windows the venv python.exe is a launcher, and killing only it orphans the real child."""
         self.stopping = True
         p = self.proc
         if p and p.poll() is None:
+            if deadline is None:
+                deadline = time.monotonic() + 2
             try:
                 p.stdin.write((self.quit_msg + "\n").encode())
                 p.stdin.flush()
-            except OSError:
+            except (OSError, ValueError, AttributeError):
                 pass
             try:
-                p.wait(2)
+                p.wait(max(0.0, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
-                p.kill()
+                win_proc.kill_tree(p, win=WIN)
+                try:
+                    p.wait(1)
+                except subprocess.TimeoutExpired:
+                    pass
+
+
+AUTOSTART_TASK = "Nimbus"  # the elevated sign-in task windows\\install.ps1 -Elevated registers
+
+
+def _run_cmd(argv: list[str], timeout: float = 15) -> bool:
+    try:
+        r = subprocess.run(argv, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                           creationflags=0x08000000 if WIN else 0)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def autostart_task_exists(run=None) -> bool:
+    if run is None and not WIN:
+        return False
+    return bool((run or _run_cmd)(["schtasks", "/Query", "/TN", AUTOSTART_TASK]))
+
+
+def autostart_enabled(env=None, run=None) -> bool:
+    """On when either mechanism is registered (the Start-up shortcut or the installer's scheduled task)."""
+    return support.autostart_enabled(env) or autostart_task_exists(run)
+
+
+def set_autostart(on: bool, bar_py: Path, argv_extra: list[str], python: str, run_ps, env=None, run=None) -> bool:
+    """One mechanism only, or Nimbus starts twice at sign-in. On: the non-elevated Start-up shortcut, and the
+    elevated task is removed; if that removal is refused (it needs admin) the task stays as the single mechanism and
+    no shortcut is written. Off: both are removed. Returns the state afterwards."""
+    run = run or _run_cmd
+    if on:
+        if autostart_task_exists(run):
+            run(["schtasks", "/Delete", "/TN", AUTOSTART_TASK, "/F"])
+        if autostart_task_exists(run):
+            return True   # the task still starts Nimbus; a shortcut as well would double it
+        return support.set_autostart(True, bar_py, argv_extra, python, run_ps, env)
+    support.set_autostart(False, bar_py, argv_extra, python, run_ps, env)
+    if autostart_task_exists(run):
+        run(["schtasks", "/Delete", "/TN", AUTOSTART_TASK, "/F"])
+    return autostart_enabled(env, run)
 
 
 class Bridge(QObject):
@@ -274,10 +350,15 @@ class Bridge(QObject):
     def quit(self) -> None:
         QApplication.quit()
 
-    def shutdown(self) -> None:
-        for c in (self.nimbusd, self.voice_proc):
-            if c:
-                c.stop()
+    def shutdown(self, budget: float = 4.0) -> None:
+        """Stop both children at once: they share one deadline instead of taking their turns."""
+        deadline = time.monotonic() + budget
+        threads = [threading.Thread(target=c.stop, args=(deadline,), daemon=True)
+                   for c in (self.nimbusd, self.voice_proc) if c]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(max(0.0, deadline - time.monotonic()) + 1.5)  # a little over: kill_tree itself needs a moment
 
 
 # ---------------------------------------------------------------- ResultCard
@@ -579,7 +660,7 @@ def main() -> int:
     def relaunch() -> None:
         bridge.shutdown()
         flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--relaunched"], cwd=str(ROOT),
+        subprocess.Popen([relaunch_python(), str(Path(__file__).resolve()), *sys.argv[1:], "--relaunched"], cwd=str(ROOT),
                          creationflags=flags, close_fds=True)
         app.quit()
     bridge.relaunch.connect(relaunch)
@@ -659,7 +740,7 @@ def main() -> int:
             return False
 
     def toggle_autostart(on: bool) -> None:
-        now = support.set_autostart(on, Path(__file__).resolve(), sys.argv[1:], find_python(), run_ps)
+        now = set_autostart(on, Path(__file__).resolve(), sys.argv[1:], find_python(), run_ps)
         act_auto.setChecked(now)
         if now != on:
             bridge.client.emit(json.dumps({"ev": "status", "data": "Could not change Start with Windows"}))
@@ -669,7 +750,7 @@ def main() -> int:
     for a_ in (act_show, act_talk, act_settings, act_debug):
         menu.addAction(a_)
     if WIN:
-        menu.aboutToShow.connect(lambda: act_auto.setChecked(support.autostart_enabled()))
+        menu.aboutToShow.connect(lambda: act_auto.setChecked(autostart_enabled()))
         menu.addAction(act_auto)
     menu.addSeparator()
     menu.addAction(act_quit)

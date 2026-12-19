@@ -98,8 +98,8 @@ try:
         if ctranslate2.get_cuda_device_count() > 0:
             try:
                 types = ctranslate2.get_supported_compute_types("cuda")
-                model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda",
-                              "float16" if "float16" in types else "int8_float16" if "int8_float16" in types else "int8")
+                gpu_compute = "float16" if "float16" in types else "int8_float16" if "int8_float16" in types else "int8"
+                model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", gpu_compute)
                 # Missing cuBLAS/cuDNN DLLs often only fail at the first real transcription, not at load: try one now.
                 list(model.transcribe(np.zeros(RATE, np.float32), language="en", beam_size=1)[0])
             except Exception as e:  # noqa: BLE001  (no cuBLAS/cuDNN: fall back rather than stay deaf)
@@ -107,8 +107,14 @@ try:
                 print(f"GPU speech model failed, using the CPU: {e}", file=sys.stderr)
         if model is None:
             model = _load(os.environ.get("NIMBUS_WHISPER", "small"), "cpu", "int8")
+            print(win_mic.stt_banner("cpu", os.environ.get("NIMBUS_WHISPER", "small"), "int8"), file=sys.stderr, flush=True)
+        else:
+            print(win_mic.stt_banner("cuda", os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), gpu_compute, win_mic.gpu_name()),
+                  file=sys.stderr, flush=True)
     else:
         model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", "float16")
+        print(f"Speech-to-text on GPU (CUDA): model {os.environ.get('NIMBUS_WHISPER', 'large-v3-turbo')}, compute type float16",
+              file=sys.stderr, flush=True)
 except Exception as e:  # noqa: BLE001
     say(error=f"speech model failed to load: {e}")
     sys.exit(1)
