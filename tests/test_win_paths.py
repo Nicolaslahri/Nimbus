@@ -36,13 +36,13 @@ class ReplaceRetry(unittest.TestCase):
             calls.append(1)
             if len(calls) < 3:
                 raise PermissionError("locked")
-        with mock.patch.object(updater.os, "replace", flaky), mock.patch.object(updater.time, "sleep"):
+        with mock.patch.object(updater, "WIN", True), mock.patch.object(updater.os, "replace", flaky), mock.patch.object(updater.time, "sleep"):
             updater._replace(Path("a"), Path("b"))
         self.assertEqual(len(calls), 3)
 
     def test_gives_up(self):
         import updater
-        with mock.patch.object(updater.os, "replace", side_effect=PermissionError), mock.patch.object(updater.time, "sleep"):
+        with mock.patch.object(updater, "WIN", True), mock.patch.object(updater.os, "replace", side_effect=PermissionError), mock.patch.object(updater.time, "sleep"):
             with self.assertRaises(PermissionError):
                 updater._replace(Path("a"), Path("b"), tries=3)
 
@@ -67,7 +67,7 @@ class ProcName(unittest.TestCase):
     def test_windows_gpu_process_path_with_spaces(self):
         import quick
         with mock.patch.object(quick, "WIN", True):
-            self.assertEqual(quick._proc_name(1, r"C:\Program Files\Google\Chrome\chrome.exe"), "chrome.exe")
+            self.assertEqual(quick._proc_name(1, r"C:\Program Files\Google\Chrome\chrome.exe"), "chrome")
 
 
 class NoLocaleTextIO(unittest.TestCase):

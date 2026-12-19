@@ -184,6 +184,13 @@ def _check_python(path: Path) -> None:
         compile(path.read_bytes(), str(path), "exec")
 
 
+def _config_path() -> Path:
+    """Where the daemon keeps config.json: %APPDATA%\\nimbus on Windows, $XDG_CONFIG_HOME/nimbus elsewhere."""
+    if sys.platform.startswith("win"):
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "nimbus" / "config.json"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nimbus" / "config.json"
+
+
 def _apply_copy(sha: str, repo: str) -> None:
     """Download the commit and swap it in. Two phases so a failure never leaves a mix of old and new:
     1. everything is downloaded, unpacked and checked in a temp folder (nothing live is touched);
@@ -271,10 +278,8 @@ def check_and_apply(cfg: dict) -> str:
 
 if __name__ == "__main__":  # python updater.py [--check]
     cfg = {}
-    cdir = (Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "nimbus" if WIN else
-            Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nimbus")
     try:
-        cfg = json.loads((cdir / "config.json").read_text(encoding="utf-8-sig"))
+        cfg = json.loads(_config_path().read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         pass
     if "--check" in sys.argv:
