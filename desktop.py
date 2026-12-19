@@ -525,7 +525,7 @@ def is_own_window(w: dict) -> bool:
     if WIN:
         try:
             import winsys
-            return winsys.window_pid(int(w["address"])) in {os.getpid(), os.getppid()}
+            return winsys.window_pid(int(w["address"])) in own_pids()
         except Exception:  # noqa: BLE001
             return False
     return False
