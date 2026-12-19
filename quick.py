@@ -1845,6 +1845,10 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!?").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    import pchelper  # "why is my PC slow", "free up space", "is my internet down"...: checked before the generic rules
+    pc = pchelper.match(t)
+    if pc:
+        return pchelper.LABEL[pc["what"]], pc
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1864,7 +1868,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "note_search": "Search notes", "notes_dir": "Notes folder", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", "brief": "Daily brief", "focus": "Focus", **clipboard_hist.LABELS}
+          "mail": "Mail", "compose": "New email", "brief": "Daily brief", "focus": "Focus", "pc": "PC check", **clipboard_hist.LABELS}
 
 
 # ================================================================ doing it
@@ -1959,6 +1963,9 @@ def run(a: dict, emit) -> str:
         r = open_settings(a["page"])
     elif do == "system":
         r = system_card(a.get("focus", ""), a.get("top", False))
+    elif do == "pc":
+        import pchelper
+        r = pchelper.run(a)
     elif do == "ip":
         r = ip_card()
     elif do == "now_playing":
@@ -2063,6 +2070,9 @@ def card_action(what: str, arg, emit) -> None:
     if what == "cancel_timer" and FOCUS.s and FOCUS.s["id"] == arg:
         FOCUS.stop()
         emit("say", "Focus ended")
+    elif what.startswith("pc_"):
+        import pchelper
+        pchelper.card_action(what, arg, emit)
     elif what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]

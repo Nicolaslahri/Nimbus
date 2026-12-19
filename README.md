@@ -200,6 +200,7 @@ Commands need the tools they use (a command on a machine without them says so); 
 - **Screenshots** of the screen, a window or an area, saved to ~/Pictures/Screenshots and copied.
 - **Devices**: brightness, Wi-Fi, Bluetooth on/off, "connect my headphones", "switch audio to headphones", mute the mic, do not disturb, night light, lock; sleep, restart and shut down wait 5 s (say "stop" or press Esc twice to cancel).
 - **Status**: battery (including wireless mice, keyboards and headsets), CPU, RAM, disk, IP address.
+- **PC helper** (Linux and Windows, `pchelper.py`): "why is my PC slow" (CPU, memory, disk, GPU, temperatures, the program to blame), "free up space" (biggest folders, caches, trash; it only proposes, and a card asks before anything is deleted or closed), "is my internet down" (router, internet, DNS, speed estimate), "battery health", "any updates" (counts only, never installs), "pc checkup" for all of it.
 - **Media**: "what song is this", skip forward/back N seconds, restart the song, shuffle, repeat.
 - **Notes** ("note that ...", "read my notes", kept in ~/Documents/Nimbus notes.md), clipboard, "open my last download", "find the file called ...", settings pages.
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app. On Linux these need Hyprland (workspace switching also works on sway and niri).
