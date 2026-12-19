@@ -59,6 +59,7 @@ import desktop  # noqa: E402
 import guard  # noqa: E402
 import action_guard as aguard  # noqa: E402  (untrusted-text fencing, confirmation rules, app blackout)
 import memory  # noqa: E402
+import macros  # noqa: E402
 import premiere  # noqa: E402
 import diagnose  # noqa: E402  (the 'test my setup' checks)
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
@@ -125,9 +126,14 @@ def load_config() -> dict:
     return cfg
 
 
+_exit = threading.local()   # how the current task's thread last ended (macros remember only ok runs)
+
+
 def emit(ev: str, data) -> None:
     if reliability.is_abandoned():  # a task the watchdog wrote off must not talk over the next one
         return
+    if ev == "exit" and isinstance(data, dict):
+        _exit.ok = bool(data.get("ok"))
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     reliability.touch()
     if ev == "exit":
@@ -1266,6 +1272,15 @@ def in_page_search(site: tuple, query: str, click_first: bool = False) -> list[d
     return acts
 
 
+def _last_task_was_instant(bridge, overlay: bool, last_app: str) -> bool:
+    """Was the last finished task one of the instant commands (so "save that as X" is a routine, not a macro)?"""
+    try:
+        req = str(macros.last().get("request") or "")
+        return bool(req) and fast_path(req, bridge, overlay, last_app, whole=False) is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
               whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
     if not isinstance(text, hinglish.Translated):  # "gaana chalao", "5 minute ka timer lagao", Devanagari too
@@ -1283,6 +1298,14 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube\s*,?\s+and\s+(?:play|watch|start)", low)
     if m and is_deictic(m.group(1)):
         return None  # "find this on youtube and play it": the screen says what "this" is
+    if whole:  # "run invoice" / "do that again" / "list my macros": recorded tasks replay with no model (macros.py)
+        mc = None
+        if not (macros.SAVE.match(t) and _last_task_was_instant(bridge, overlay, last_app)):
+            # "save that as X" after an instant command is a routine (routines.py keeps it as text); after a model task it
+            # is a macro, which keeps the recorded actions and finds their elements again on replay.
+            mc = macros.handle(t)
+        if mc:
+            return mc
     rm = routines.parse_manage(t)  # "when I say X do Y", "list my routines", "save that as X"
     if rm:
         return f"Routine: {rm['op'].replace('_', ' ')}", [rm]
@@ -3283,6 +3306,8 @@ class Task:
         self.guard_allowed: set[str] = set()  # confirmations the user already said yes to this session
         self.last_windows: list[dict] = []
         self.n = 0
+        self.recorded: list[dict] = []  # what worked, for "save that as <name>" (macros.py)
+        self.rec_secret = False
         self.paused: list[str] = []     # players the quiet step paused (resumed if the request was about them)
         self.focus_dirty = False        # an action since the window list was read may have moved the focus
         self.spec = None                # a screenshot started before the route was known (routing.Speculative)
@@ -3595,6 +3620,8 @@ class Task:
             emit("say", msg)
             self.said = msg
             return msg
+        if do == "macro_say":
+            return "ok"
         rp = review_pause.before(self, a, windows)  # the short hold before a send / post / submit
         if rp is not None and getattr(rp, "note", ""):
             return rp.note  # dry run: say what it would do
@@ -4542,6 +4569,13 @@ class Task:
                 self.focus_dirty = True
             self.n += 1
             sid = f"s{self.n}"
+            try:
+                a = macros.prepare(self, a, windows)   # a replayed step: re-ground it on the live page
+            except macros.MacroError as e:
+                emit("result", {"id": sid, "ok": False, "error": str(e)})
+                results.append(f"{self.label(a)}: FAILED macro step {a.get('step', '?')} of {a.get('of', '?')} failed: {e}")
+                break
+            el = self.element(a.get("n")) if a.get("do") in ("web_click", "web_type") else None
             pts = self.point(a)
             verdict = self.gate.before_action(sid, self.label(a), [pts] if pts else [])  # blocks while paused
             if verdict == "stop":
@@ -4586,6 +4620,8 @@ class Task:
                 else:
                     emit("result", {"id": sid, "ok": True})
                     results.append(f"{self.label(a)}: {r}{took}")
+                    if not self.dry:
+                        macros.record(self, a, windows, el)
             except review_pause.ReviewCancelled as e:  # stopped in the review pause: the batch ends, the model is told
                 emit("result", {"id": sid, "ok": False, "error": e.user_text})
                 results.append(f"{self.label(a)}: {e.model_note()}")
@@ -5629,6 +5665,7 @@ class Daemon:
             t._thread = threading.get_ident()
             reliability.clear_exit()
             reliability.touch()
+            _exit.ok = False
             try:
                 try:
                     t.go(model)
@@ -5641,6 +5678,8 @@ class Daemon:
                         log_line("task ended without an exit event; sending one")
                         emit("exit", {"ok": not t.stopped, "ms": 0} if not t.stopped else {"ok": False, "error": t.why or "stopped"})
             finally:
+                if _exit.ok and not t.stopped and (t.recorded or t.rec_secret):   # "save that as ..." keeps this
+                    macros.set_last(t.text, t.recorded, t.rec_secret)
                 t.watch.close()
                 self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
