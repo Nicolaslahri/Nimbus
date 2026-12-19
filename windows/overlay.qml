@@ -23,27 +23,33 @@ Item {
     function removeDrawing(id) {
         for (let i = 0; i < drawings.count; i++) if (drawings.get(i).did === id) { drawings.remove(i); return }
     }
-    // A click on a drawing dismisses it (bar.py watches the mouse over the rectangles sent here), and the last
+    // A click on a drawing dismisses it (a small hit window per drawing, windows/overlay_hits.py), and the last
     // one clicked away tells the daemon, like the Linux bar.
     function dismissDrawing(id) {
         removeDrawing(id)
         bridge.drawingGone(id, true)
     }
-    Connections { target: ov; function onHitClicked(id) { root.dismissDrawing(id) } }
-    Timer {
-        id: hitTimer
-        interval: 150; repeat: true; running: drawings.count > 0
-        property string last: ""
-        onTriggered: {
-            const rects = []
-            for (let i = 0; i < annos.count; i++) {
-                const a = annos.itemAt(i)
-                if (a && a.hit.width > 0) rects.push([a.d.id, a.hit.x, a.hit.y, a.hit.width, a.hit.height])
-            }
-            const s = JSON.stringify(rects)
-            if (s !== last) { last = s; ov.setHits(s) }
+    Connections { target: ov; function onDismissed(id) { root.dismissDrawing(id) } }
+    // Where each drawing can be clicked, pushed to the window layer only when it changes (text boxes settle after layout).
+    property string lastHits: ""
+    function pushHits() {
+        const rs = []
+        for (let i = 0; i < annos.count; i++) {
+            const a = annos.itemAt(i)
+            if (!a) continue
+            const h = a.hit
+            if (h.width > 0 && h.height > 0 && isFinite(h.x) && isFinite(h.y)) rs.push({ id: a.d.id, x: h.x, y: h.y, w: h.width, h: h.height })
         }
-        onRunningChanged: if (!running) { last = ""; ov.setHits("[]") }
+        const key = JSON.stringify(rs)
+        if (key === lastHits) return
+        lastHits = key
+        ov.setHits(rs)
+    }
+    Connections { target: drawings; function onCountChanged() { Qt.callLater(root.pushHits) } }
+    Timer {
+        interval: 200; repeat: true; running: drawings.count > 0; triggeredOnStart: true
+        onTriggered: root.pushHits()
+        onRunningChanged: if (!running) { root.lastHits = ""; ov.setHits([]) }
     }
     // Nimbus's coordinates -> this window's; sizes scale with the monitor's DPI.
     function loc(p) { return p ? ov.local(p[0], p[1]) : { x: 0, y: 0, on: false } }

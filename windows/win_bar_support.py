@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -48,6 +50,29 @@ def shortcut_script(lnk: Path, target: str, args: str, workdir: str, icon: str |
     return "; ".join(lines)
 
 
+def powershell_exe(env=None) -> str:
+    """Windows PowerShell by full path (System32), so a lookalike earlier in PATH is never run; bare name as a fallback."""
+    env = os.environ if env is None else env
+    root = env.get("SystemRoot") or env.get("windir")
+    if root:
+        p = Path(root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        if p.exists():
+            return str(p)
+    return "powershell"
+
+
+def run_powershell(script: str, env=None, runner=subprocess.run, flags: int | None = None) -> bool:
+    """Run a PowerShell script hidden; True only when it exits 0."""
+    if flags is None:
+        flags = 0x08000000 if sys.platform == "win32" else 0   # CREATE_NO_WINDOW; other platforms reject the argument
+    try:
+        r = runner([powershell_exe(env), "-NoProfile", "-NonInteractive", "-Command", script],
+                   capture_output=True, timeout=30, creationflags=flags)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def set_autostart(on: bool, bar_py: Path, argv_extra: list[str], python: str, run: Callable[[str], bool],
                   env=None) -> bool:
     """Turn the Start-up shortcut on or off. `run(script)` executes PowerShell and says whether it worked.
@@ -70,8 +95,8 @@ def set_autostart(on: bool, bar_py: Path, argv_extra: list[str], python: str, ru
         lnk.parent.mkdir(parents=True, exist_ok=True)
     except OSError:
         return False
-    run(shortcut_script(lnk, str(pyw), args, str(bar_py.parent.parent), str(ico) if ico.exists() else None))
-    return lnk.exists()
+    ok = run(shortcut_script(lnk, str(pyw), args, str(bar_py.parent.parent), str(ico) if ico.exists() else None))
+    return bool(ok) and lnk.exists()   # a script that failed must not pass for success because an old shortcut is there
 
 
 # ---------------------------------------------------------------- one bar at a time

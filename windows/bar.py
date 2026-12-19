@@ -318,15 +318,10 @@ class OverlayScreen(QObject):
     """One monitor's overlay window. Nimbus speaks in physical desktop pixels; Qt draws in this window's own
     device-independent pixels, so local() converts (and says whether the point is on this monitor at all)."""
 
-    hitClicked = Signal(str)   # the user clicked on a drawing (its id): the QML removes it
-
     def __init__(self, screen, rect) -> None:
         super().__init__()
-        self.hits: list = []   # [(drawing id, x, y, w, h)] in this window's coordinates
-        self._down = False
-        self._poll = QTimer(self)
-        self._poll.setInterval(30)
-        self._poll.timeout.connect(self._check_click)
+        self._hit_cls = None
+        self._hits: list = []  # pooled HitWindows: clicking a drawing dismisses it
         self.screen = screen
         self.rect = rect  # physical (l, t, r, b)
         self._dpr = screen.devicePixelRatio() or 1.0
@@ -346,35 +341,36 @@ class OverlayScreen(QObject):
         l, t, r, b = self.rect
         return {"x": (x - l) / self._dpr, "y": (y - t) / self._dpr, "on": l <= x < r and t <= y < b}
 
-    @Slot(str)
-    def setHits(self, hits_json: str) -> None:
-        """Where the drawings are. The overlay is click-through (so the pointer and drawings never steal a click),
-        so a click on a drawing is seen by watching the left button instead; it still reaches the app below."""
-        try:
-            self.hits = [(str(i), float(x), float(y), float(w), float(h)) for i, x, y, w, h in json.loads(hits_json)]
-        except (ValueError, TypeError):
-            self.hits = []
-        if self.hits and WIN:
-            self._poll.start()
-        else:
-            self._poll.stop()
-            self._down = False
+    dismissed = Signal(str)  # the user clicked drawing <id> away
 
-    def _check_click(self) -> None:
-        import ctypes
-        from PySide6.QtGui import QCursor
-        gas = ctypes.windll.user32.GetAsyncKeyState
-        gas.argtypes, gas.restype = [ctypes.c_int], ctypes.c_short  # a SHORT: the high bit is the sign, not part of a wider int
-        down = bool(gas(0x01) & 0x8000)
-        was, self._down = self._down, down
-        if not down or was:
-            return
-        g, p = self.screen.geometry(), QCursor.pos()
-        x, y = p.x() - g.x(), p.y() - g.y()
-        for did, hx, hy, hw, hh in reversed(self.hits):
-            if hx <= x <= hx + hw and hy <= y <= hy + hh:
-                self.hitClicked.emit(did)
-                return
+    @Slot("QVariantList")
+    def setHits(self, rects) -> None:
+        """QML says where each drawing can be clicked (window coordinates); lay one small hit window over each.
+        Real windows (windows/overlay_hits.py), not a poll of the mouse: Windows gives the click to the window that is
+        actually under the cursor, tells a click from a drag, and applies swapped mouse buttons itself."""
+        from overlay_hits import make_hit_window_class, plan_hits
+        if self._hit_cls is None:
+            self._hit_cls = make_hit_window_class()
+        g = self.screen.geometry()
+        plan = plan_hits(rects, g.width(), g.height())
+        while len(self._hits) < len(plan):
+            self._hits.append(self._hit_cls(self.dismissed.emit))
+        for i, w in enumerate(self._hits):
+            if i >= len(plan):
+                w.did = ""
+                w.hide()
+                continue
+            did, x, y, ww, hh = plan[i]
+            w.did = did
+            w.setScreen(self.screen)
+            w.setGeometry(g.x() + x, g.y() + y, ww, hh)
+            if not w.isVisible():
+                w.show()
+                if WIN and not getattr(w, "_excluded", False):
+                    exclude_from_capture(w)
+                    w._excluded = True
+            else:
+                w.update()
 
     @Slot(bool)
     def setActive(self, on: bool) -> None:
@@ -386,7 +382,7 @@ class OverlayScreen(QObject):
             self._shown_once = True
         else:
             self.view.hide()
-            self.setHits("[]")
+            self.setHits([])
 
 
 class Overlay:
@@ -548,13 +544,7 @@ def main() -> int:
     act_auto = QAction("Start with Windows", menu)
     act_auto.setCheckable(True)
 
-    def run_ps(script: str) -> bool:
-        try:
-            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                               capture_output=True, timeout=30, creationflags=0x08000000 if WIN else 0)
-            return r.returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            return False
+    run_ps = support.run_powershell
 
     def toggle_autostart(on: bool) -> None:
         now = support.set_autostart(on, Path(__file__).resolve(), sys.argv[1:], find_python(), run_ps)
