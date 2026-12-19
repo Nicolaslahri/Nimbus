@@ -121,7 +121,7 @@ Say it or press it, on Windows and Linux:
 |---|---|---|---|
 | Larger or smaller text (100 to 200 percent) | "larger text", "text size to 150 percent", "normal text size" | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Larger text, Smaller text |
 | High-contrast theme (pure black, white outlines, 7:1 or better) | "high contrast", "turn off high contrast" | `Ctrl+Shift+H` | Toggle high contrast |
-| Read the screen aloud (the answer and the card showing now) | "read that", "read the screen" | `Ctrl+Shift+R` | Read the screen aloud |
+| Read the last answer aloud (the answer and the card showing now) | "read that", "repeat that" | `Ctrl+Shift+R` | Read the last answer aloud |
 | Read every answer aloud | "read aloud on" / "off" | `Ctrl+Shift+A` | Read answers aloud |
 | Slower or faster voice (50 to 150 percent) | "speak slower", "speak faster", "speech speed to 70 percent" | | |
 | Stop talking | "stop reading" | `Esc` or `Ctrl+Shift+S` | Stop reading |

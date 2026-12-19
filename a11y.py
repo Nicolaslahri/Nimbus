@@ -277,7 +277,7 @@ _RULES: list[tuple[re.Pattern, dict | callable]] = [
      {"op": "rate_set", "value": 1.0}),
     (re.compile(r"^(?:set )?(?:the )?(?:speech|voice|speaking|reading)(?: speed| rate)?\s*(?:to|at)\s*" + _PCT + r"$", re.I),
      lambda m: {"op": "rate_set", "value": int(m.group(1)) / 100}),
-    (re.compile(r"^read (?:that|this|it|the screen|the answer|the card|the reply|the result|the bar)(?: (?:out )?(?:aloud|loud|to me|out loud))?$|^read (?:aloud|out loud)$|^read (?:me )?(?:what(?:'s| is) on (?:the )?(?:screen|bar))$|^say (?:that|it) again$|^repeat (?:that|the answer)$", re.I),
+    (re.compile(r"^read (?:that|the answer|the card|the reply|the result|the bar)(?: (?:out )?(?:aloud|loud|to me|out loud))?$|^read (?:me )?(?:what(?:'s| is) on (?:the )?bar)$|^say (?:that|it) again$|^repeat (?:that|the answer)$", re.I),
      {"op": "read"}),
     (re.compile(r"^(?:stop|quiet|cancel)\s+(?:reading|speaking|talking|the (?:voice|speech|reading))$|^be quiet$|^stop reading$", re.I),
      {"op": "stop"}),

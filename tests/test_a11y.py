@@ -82,7 +82,9 @@ class Commands(unittest.TestCase):
         self.assertEqual(P("speak faster"), {"op": "rate_step", "dir": 1})
         self.assertEqual(P("set speech speed to 70%"), {"op": "rate_set", "value": 0.7})
         self.assertEqual(P("read that aloud"), {"op": "read"})
-        self.assertEqual(P("read the screen"), {"op": "read"})
+        self.assertEqual(P("read the bar"), {"op": "read"})
+        for t in ("read this", "read it", "read the screen", "read this page to me"):  # about the page or file, not Nimbus' answer
+            self.assertIsNone(P(t), t)
         self.assertEqual(P("stop reading"), {"op": "stop"})
         self.assertEqual(P("read aloud on"), {"op": "autoread", "on": True})
         self.assertEqual(P("turn off read aloud"), {"op": "autoread", "on": False})

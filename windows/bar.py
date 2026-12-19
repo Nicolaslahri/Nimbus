@@ -479,7 +479,7 @@ def main() -> int:
     menu.addSeparator()
     # Accessibility, also by keyboard in the bar: Ctrl+= / Ctrl+- text size, Ctrl+Shift+H contrast, Ctrl+Shift+R read aloud
     for label, msg in (("Larger text", {"op": "text_step", "dir": 1}), ("Smaller text", {"op": "text_step", "dir": -1}),
-                       ("Toggle high contrast", {"op": "contrast_toggle"}), ("Read the screen aloud", {"op": "read"}),
+                       ("Toggle high contrast", {"op": "contrast_toggle"}), ("Read the last answer aloud", {"op": "read"}),
                        ("Read answers aloud: on or off", {"op": "autoread_toggle"}),
                        ("Stop reading", {"op": "stop"})):
         act = QAction(label, menu)
