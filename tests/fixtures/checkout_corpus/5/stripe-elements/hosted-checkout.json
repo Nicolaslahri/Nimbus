@@ -1,0 +1,39 @@
+{
+  "pattern": "hosted_checkout_page",
+  "origin": "checkout.stripe.com",
+  "fields": [
+    {
+      "selector": "#email",
+      "semantic": "checkout.email"
+    },
+    {
+      "selector": "#cardNumber",
+      "semantic": "payment.card_number",
+      "secret": true
+    },
+    {
+      "selector": "#cardExpiry",
+      "semantic": "payment.card_expiry_combined",
+      "secret": true
+    },
+    {
+      "selector": "#cardCvc",
+      "semantic": "payment.card_cvv",
+      "secret": true,
+      "user_supplied": true
+    },
+    {
+      "selector": "#billingName",
+      "semantic": "payment.card_name"
+    },
+    {
+      "selector": "#billingPostalCode",
+      "semantic": "address.postal_code"
+    }
+  ],
+  "next": ".SubmitButton (FINAL PAY)",
+  "avoid": [
+    "#enableStripePass"
+  ],
+  "note": "best-case: full autocomplete tokens, no iframe"
+}

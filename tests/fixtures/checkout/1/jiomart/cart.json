@@ -1,0 +1,45 @@
+{
+  "site": "jiomart",
+  "step": "cart",
+  "stepType": "cart.review",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input[aria-label='Coupon code']",
+      "semantic": "coupon.code",
+      "action": "skip-unless-user-asks",
+      "sensitivity": "low",
+      "signals": [
+        "placeholder~coupon",
+        "aria-label~coupon"
+      ],
+      "note": "Never auto-invent coupons"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.proceed",
+      "label": "Proceed to pay · ₹229",
+      "kind": "advance",
+      "note": "Label embeds total; use for cart-verification"
+    }
+  ],
+  "patterns": [
+    "quantity stepper buttons with aria-label, qty in span",
+    "bill breakdown as dl (fees separate from item total)"
+  ],
+  "hardCases": [
+    "quantity changes are buttons not inputs; unit (1 L vs 500 ml) must be verified, not just the name",
+    "hidden fees (handling/surge) appear only here"
+  ],
+  "cartVerification": {
+    "readItems": ".item .name / .qty / .unit",
+    "readTotal": "dd.grand",
+    "checks": [
+      "name+unit match request",
+      "qty match",
+      "total <= user limit"
+    ]
+  }
+}

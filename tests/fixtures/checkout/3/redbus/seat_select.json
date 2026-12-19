@@ -1,0 +1,39 @@
+{
+  "site": "redbus",
+  "step": "seat_select",
+  "url_pattern": "www.redbus.in/bus-tickets/...",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": ".seat.available",
+      "semantic": "travel.seat",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "no input elements, divs with aria-label parse 'Seat L1, Rs 899'"
+    },
+    {
+      "selector": "input[name=bp]",
+      "semantic": "travel.boarding_point",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "time + name in label"
+    },
+    {
+      "selector": "input[name=dp]",
+      "semantic": "travel.dropping_point",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": "button.continue",
+    "text": "Continue",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Seat map as divs/canvas, status in class/aria-label",
+    "Ladies-only seats restricted by gender",
+    "Continue disabled until seat+points"
+  ]
+}

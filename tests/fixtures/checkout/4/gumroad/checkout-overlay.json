@@ -1,0 +1,40 @@
+{
+  "site": "gumroad",
+  "step": "checkout-overlay",
+  "fixture": "checkout-overlay.html",
+  "page_type": "checkout.payment_overlay",
+  "fields": [
+    {
+      "selector": "template #email",
+      "semantic": "contact.email",
+      "sens": "pii",
+      "frame": "cross-origin gumroad.com iframe"
+    },
+    {
+      "selector": "template #stripe-card iframe",
+      "semantic": "payment.card_combined",
+      "sens": "secret",
+      "frame": "nested iframe (gumroad -> stripe)"
+    },
+    {
+      "selector": "template #cardname",
+      "semantic": "payment.card_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "template #zip",
+      "semantic": "address.postal_code",
+      "sens": "pii"
+    }
+  ],
+  "next": {
+    "selector": "template button.accent",
+    "label": "Pay",
+    "kind": "final_pay"
+  },
+  "hard_cases": [
+    "iframe nested in iframe (overlay -> Stripe element)",
+    "digital goods: no address, no shipping step",
+    "country/VAT field appears dynamically"
+  ]
+}

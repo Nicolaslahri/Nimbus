@@ -1,0 +1,38 @@
+{
+  "site": "shopify-checkout",
+  "step": "cart-drawer",
+  "fixture": "cart-drawer.html",
+  "page_type": "cart",
+  "cart_items": {
+    "selector": ".cart-item",
+    "title": "a",
+    "price": ".price",
+    "qty": "input[name='updates[]']"
+  },
+  "fields": [
+    {
+      "selector": "#CartDrawer-Note",
+      "semantic": "order.note",
+      "sens": "none",
+      "fill": "leave empty"
+    }
+  ],
+  "next": {
+    "selector": "#CartDrawer-Checkout",
+    "label": "Check out",
+    "kind": "advance",
+    "notes": "button outside form tag, linked via form= attribute"
+  },
+  "avoid": [
+    {
+      "selector": "cart-remove-button a",
+      "label": "Remove",
+      "kind": "destructive"
+    }
+  ],
+  "hard_cases": [
+    "custom elements (web components, light DOM)",
+    "drawer is overlay: page behind still has other buttons",
+    "checkout button associated via form attribute"
+  ]
+}

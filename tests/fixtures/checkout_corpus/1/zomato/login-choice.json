@@ -1,0 +1,62 @@
+{
+  "site": "zomato",
+  "step": "login-choice",
+  "stepType": "login.choice",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#ph",
+      "semantic": "phone.national",
+      "action": "fill",
+      "sensitivity": "medium",
+      "signals": [
+        "type=tel",
+        "aria-label~phone"
+      ]
+    },
+    {
+      "selector": "button.google",
+      "semantic": "login.social.google",
+      "action": "handoff-user",
+      "sensitivity": "high",
+      "signals": [
+        "button text~Continue with Google",
+        "opens accounts.google.com popup"
+      ],
+      "note": "Social login opens a popup on another origin: user completes; engine only waits for popup close and return"
+    },
+    {
+      "selector": "input#em",
+      "semantic": "email",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "type=email",
+        "autocomplete=email"
+      ],
+      "note": "Alternative path: email -> emailed OTP/link"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.sendotp",
+      "label": "Send One Time Password",
+      "kind": "submit-step"
+    },
+    {
+      "selector": "button.email-continue",
+      "label": "Continue with Email",
+      "kind": "submit-step"
+    }
+  ],
+  "patterns": [
+    "login chooser: phone OTP | Google | Apple | email",
+    "social login popup handoff"
+  ],
+  "hardCases": [
+    "must choose one branch; prefer phone OTP because it is user handoff only",
+    "popup window on accounts.google.com is outside the page origin"
+  ],
+  "authFlow": "phone-otp | email-otp | google popup"
+}

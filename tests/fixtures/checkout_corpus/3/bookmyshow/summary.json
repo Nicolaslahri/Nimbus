@@ -1,0 +1,44 @@
+{
+  "site": "bookmyshow",
+  "step": "summary",
+  "url_pattern": "in.bookmyshow.com/.../summary",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "#email",
+      "semantic": "contact.email",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "#phone",
+      "semantic": "contact.phone",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": ".offers input",
+      "semantic": "promo.code",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "only use user-supplied code"
+    },
+    {
+      "selector": "b",
+      "semantic": "review.total_amount",
+      "fill": "skip",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": ".proceed",
+    "text": "TAP TO PAY",
+    "kind": "next_step",
+    "irreversible": false,
+    "note": "goes to payment methods page, final pay there"
+  },
+  "hard_cases": [
+    "'TAP TO PAY' is not final",
+    "Hidden fee line items between subtotal and total"
+  ]
+}

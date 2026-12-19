@@ -1,0 +1,31 @@
+{
+  "pattern": "stripe_payment_element",
+  "fields": [
+    {
+      "selector": "frame[title*=payment] input[name=number]",
+      "semantic": "payment.card_number",
+      "secret": true
+    },
+    {
+      "selector": "input[name=expiry]",
+      "semantic": "payment.card_expiry_combined",
+      "secret": true
+    },
+    {
+      "selector": "input[name=cvc]",
+      "semantic": "payment.card_cvv",
+      "secret": true,
+      "user_supplied": true
+    },
+    {
+      "selector": "select[name=country]",
+      "semantic": "address.country"
+    },
+    {
+      "selector": "input[name=postalCode]",
+      "semantic": "address.postal_code"
+    }
+  ],
+  "next": "#submit (FINAL PAY)",
+  "hard": "single frame with method accordion; Link prompt overlays email field, decline Link signup"
+}

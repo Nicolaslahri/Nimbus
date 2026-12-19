@@ -1,0 +1,29 @@
+{
+  "site": "amazon-com",
+  "step": "payment",
+  "fixture": "payment.html",
+  "page_type": "checkout.payment_select",
+  "fields": [
+    {
+      "selector": "input[name=ppw-instrumentRowSelection]",
+      "semantic": "payment.saved_method",
+      "sens": "none",
+      "fill": "select only vault-approved instrument by last4"
+    },
+    {
+      "selector": "#gc-input",
+      "semantic": "promo.code",
+      "sens": "none",
+      "fill": "only user-provided codes"
+    }
+  ],
+  "next": {
+    "selector": "[name^='ppw-widgetEvent']",
+    "label": "Use this payment method",
+    "kind": "advance"
+  },
+  "hard_cases": [
+    "saved instrument chosen by visible last4",
+    "two submit buttons: Apply vs Use this payment method; disambiguate by label"
+  ]
+}

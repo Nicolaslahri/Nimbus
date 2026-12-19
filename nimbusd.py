@@ -5711,6 +5711,94 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    def _checkout_tab(self, o: dict):
+        """The tab the run drives: the one the command names, else the browser's active tab (the wallet nonce is bound to it)."""
+        t = o.get("tab_id", o.get("tab"))
+        if isinstance(t, (int, str)) and str(t).isdigit():
+            return int(t)
+        try:
+            st = self.bridge.call("state", timeout=10)
+            return next((x.get("id") for x in (st.get("tabs") or []) if x.get("active")), None)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _checkout_wallet(self, o: dict):
+        """The wallet side of one checkout run: fill nonces from the wallet service, pay tokens from the connected browser. The handles
+        the user named in their own command are approved for this run (local sources only); the page and the model cannot add any."""
+        from checkout.wallet_service_adapter import build_real_bridge
+        local = str(o.get("source") or "local") in LOCAL_SOURCES
+        handles = [h for h in (o.get("handles") or []) if isinstance(h, str)][:20] if local else []
+        return build_real_bridge(self.wallet, self.bridge, f"checkout-{time.time_ns()}", tab=o.get("tab_id"), handles=handles)
+
+    def _checkout(self, o: dict) -> None:
+        """checkout.* ops. Nothing here returns a secret or can click a pay button on its own: the only road to Pay is
+        `checkout.confirm`, which needs the yes of the person at this computer on the card the run showed."""
+        try:
+            if o.get("cmd") == "checkout.confirm":
+                return self._checkout_confirm(o)
+            if getattr(self, "_checkout_sink", None) is None:
+                from checkout.metrics import JsonlMetricsSink
+                self._checkout_sink = JsonlMetricsSink(os.path.join(os.path.dirname(LOG), "checkout-metrics.jsonl"))
+            from checkout.engine import CheckoutOps
+            if o.get("cmd") == "checkout.start":
+                tab = self._checkout_tab(o)
+                o = {**o, "tab_id": tab, "tab": "" if tab is None else str(tab)}
+            CheckoutOps(self.bridge, self._checkout_emit, wallet_factory=lambda: self._checkout_wallet(o), metrics=self._checkout_sink,
+                        log=log_line).handle(o)
+        except Exception:  # noqa: BLE001
+            log_error("checkout")
+            emit("checkout", {"ok": False, "error": "checkout_unavailable"})
+
+    def _checkout_emit(self, ev: str, data) -> None:
+        """Events of the checkout engine. A confirmation card also goes out as the shop's `confirm_card` event, so the one card UI shows
+        both, and the answer comes back as {"cmd":"confirm","id":<card id>} (see the dispatcher) and ends in _checkout_confirm."""
+        emit(ev, data)
+        try:
+            c = data.get("card") if ev == "checkout" and isinstance(data, dict) and data.get("kind") == "stop_confirm" else None
+            if not isinstance(c, dict) or not c.get("card_id") or c.get("blocked"):
+                return
+            cid = str(c["card_id"])
+            cards = self.__dict__.setdefault("_checkout_cards", {})
+            cards[cid] = str(data.get("run_id", ""))
+            while len(cards) > 20:
+                cards.pop(next(iter(cards)))
+            texts = [f"{x}" for x in list(c.get("lines") or [])[:12]] + [f"Fee: {x}" for x in list(c.get("fees") or [])[:6]]
+            warn = [f"{x}" for x in list(c.get("warnings") or [])[:6]] + [f"Needs your OK: {x}" for x in list(c.get("extra_confirms") or [])[:4]]
+            try:
+                total = float(c.get("total") or 0)
+            except (TypeError, ValueError):
+                total = 0
+            emit("confirm_card", {"id": cid, "task": str(data.get("run_id", ""))[:64], "merchant": str(c.get("host", ""))[:80],
+                                  "origin": str(c.get("origin", ""))[:120], "lines": [], "fees": [], "discounts": [], "total": total,
+                                  "currency": str(c.get("currency", ""))[:8], "address_display": "", "payment_hint": "",
+                                  "slot_or_eta": "", "cart_hash": cid, "needs_extra_confirm": bool(c.get("extra_confirms")),
+                                  "reasons": [t[:200] for t in texts + warn][:12], "findings": [], "expires_at": round(time.time() + 300, 1),
+                                  "first_time_merchant": False})
+        except Exception:  # noqa: BLE001  (a card that cannot be shown is never answered, so nothing is paid)
+            log_error("checkout card")
+
+    def _checkout_confirm(self, o: dict) -> None:
+        """The user's answer on a checkout confirmation card: {"cmd":"checkout.confirm","run_id","card_id","ok":bool,"source"}.
+        A yes counts only from this computer (or the phone when the user turned that on) and builds the UI-sourced Confirmation the
+        wallet bridge needs to mint a pay token; anything else is a no and nothing is paid."""
+        from checkout.engine import get_run
+        from checkout.wallet_bridge import Confirmation
+        rid, cid = str(o.get("run_id", "")), str(o.get("card_id", ""))
+        run = get_run(rid)
+        terms = run.card_terms(cid) if run else None
+        if run is None or terms is None:
+            return emit("checkout", {"op": "confirm", "ok": False, "error": "no_such_card", "run_id": rid})
+        yes = o.get("ok") is True
+        source = str(o.get("source") or "local")
+        if yes and not answer_allowed("pay", source, bool(getattr(wallet_settings(), "remote_pay_yes", False))):
+            log_line(f"checkout: a yes from source {source[:20]!r} refused")
+            yes = False
+        total, origin = terms
+        conf = Confirmation.from_ui(cid, total, origin) if yes else None
+        res = run.confirm_pay(cid, user_confirmed=yes, acknowledged=[str(x)[:80] for x in (o.get("acknowledged") or [])][:20],
+                              terms_accepted=o.get("terms_accepted") is True, confirmation=conf)
+        emit("checkout", {"op": "confirm", "ok": True, **res.to_public()})
+
     def _card_action(self, o: dict) -> None:
         try:
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
@@ -5817,6 +5905,12 @@ class Daemon:
                 emit("say", "Cancelled")
             elif cmd == "esc" and t and getattr(t, "_running", False):
                 t.esc()
+            elif cmd == "confirm" and str(o.get("id", "")) in self.__dict__.get("_checkout_cards", {}):   # a checkout run's Pay card
+                cards = self.__dict__["_checkout_cards"]
+                cid = str(o.get("id", ""))
+                threading.Thread(target=self._checkout, daemon=True, args=({"cmd": "checkout.confirm", "card_id": cid, "run_id": cards.pop(cid),
+                                 "ok": o.get("ok") is True, "source": str(o.get("source") or "local"),
+                                 "acknowledged": o.get("acknowledged") or [], "terms_accepted": o.get("terms_accepted") is True},)).start()
             elif cmd == "confirm" and t:
                 t.answer_confirm(str(o.get("id", "")), o.get("ok") is True, str(o.get("source") or "local"))
             elif cmd == "review" and t:  # the review pill's Cancel / Send now
@@ -5900,6 +5994,8 @@ class Daemon:
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+            elif isinstance(cmd, str) and cmd.startswith("checkout."):  # universal checkout: start/status/resume/answer/cancel (no pay op)
+                threading.Thread(target=self._checkout, args=(o,), daemon=True).start()
             elif cmd == "quit":
                 break
         if self.task:

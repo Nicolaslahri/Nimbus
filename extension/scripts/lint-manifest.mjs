@@ -26,7 +26,7 @@ export function pngSize(buf) {
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
-    if (name === 'node_modules' || name === 'test' || name === 'scripts' || name === 'store' || name.startsWith('.')) continue;
+    if (name === 'node_modules' || name === 'test' || name === 'tests' || name === 'scripts' || name === 'store' || name.startsWith('.')) continue;
     const p = join(dir, name);
     const st = statSync(p);
     if (st.isDirectory()) walk(p, out); else out.push(p);

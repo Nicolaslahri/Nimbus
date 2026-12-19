@@ -1,0 +1,24 @@
+{
+  "site": "ebay",
+  "step": "checkout-guest-or-login",
+  "fixture": "checkout-guest-or-login.html",
+  "page_type": "checkout.auth_gate",
+  "fields": [],
+  "next": {
+    "selector": "#signin-btn",
+    "label": "Sign in",
+    "kind": "advance",
+    "notes": "use vault login if available; guest path requires entering PII, ask user"
+  },
+  "avoid": [
+    {
+      "selector": "[data-wallet]",
+      "label": "<wallet>",
+      "kind": "wallet_handoff"
+    }
+  ],
+  "hard_cases": [
+    "gate page with no form: decision node, not a fill step",
+    "wallet buttons jump to third-party origin"
+  ]
+}

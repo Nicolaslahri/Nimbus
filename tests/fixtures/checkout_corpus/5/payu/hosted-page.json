@@ -1,0 +1,33 @@
+{
+  "pattern": "hosted_payment_page_redirect",
+  "origin": "secure.payu.in",
+  "fields": [
+    {
+      "selector": "#ccnum",
+      "semantic": "payment.card_number",
+      "secret": true
+    },
+    {
+      "selector": "#ccname",
+      "semantic": "payment.card_name"
+    },
+    {
+      "selector": "[name=ccexpmon]",
+      "semantic": "payment.card_exp_month",
+      "kind": "select"
+    },
+    {
+      "selector": "[name=ccexpyr]",
+      "semantic": "payment.card_exp_year",
+      "kind": "select"
+    },
+    {
+      "selector": "#ccvv",
+      "semantic": "payment.card_cvv",
+      "secret": true,
+      "user_supplied": true
+    }
+  ],
+  "next": "#pay (FINAL PAY)",
+  "hard": "autocomplete=off everywhere; split month/year selects with placeholder first option; tab-gated panels; hidden inputs must never be touched"
+}

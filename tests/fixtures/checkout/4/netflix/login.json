@@ -1,0 +1,42 @@
+{
+  "site": "netflix",
+  "step": "login",
+  "fixture": "login.html",
+  "page_type": "login.single_step",
+  "fields": [
+    {
+      "selector": "[data-uia=login-field]",
+      "semantic": "login.identifier",
+      "sens": "pii",
+      "notes": "stable data-uia hooks"
+    },
+    {
+      "selector": "[data-uia=password-field]",
+      "semantic": "login.password",
+      "sens": "secret"
+    },
+    {
+      "selector": "[name=rememberMe]",
+      "semantic": "login.remember_me",
+      "sens": "none",
+      "notes": "pre-checked"
+    }
+  ],
+  "next": {
+    "selector": "[data-uia=login-submit-button]",
+    "label": "Sign In",
+    "kind": "advance"
+  },
+  "alternatives": [
+    {
+      "selector": "[data-uia=login-use-code-button]",
+      "label": "Use a Sign-In Code",
+      "kind": "magic_code_handoff"
+    }
+  ],
+  "hard_cases": [
+    "pre-checked remember me",
+    "'Use a Sign-In Code' = OTP sent by mail/SMS: user handoff",
+    "reCAPTCHA v3 invisible"
+  ]
+}

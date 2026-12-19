@@ -1,0 +1,48 @@
+{
+  "site": "amazon.in",
+  "step": "delivery",
+  "page_kind": "delivery_slot_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#ship_std",
+      "semantic": "shipping_option",
+      "label": "FREE Delivery by tomorrow",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#ship_sd",
+      "semantic": "shipping_option",
+      "label": "Same-Day delivery (Rs 40)",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "extra cost: check spend limit"
+    },
+    {
+      "selector": "#gift",
+      "semantic": "gift_option",
+      "label": "This order contains a gift",
+      "input_type": "checkbox",
+      "autocomplete": null,
+      "fill_policy": "leave_default",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#continue-delivery",
+    "text": "Continue",
+    "element": "submit",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "prices inline in labels: parse into confirmation card"
+  ],
+  "decoys": []
+}

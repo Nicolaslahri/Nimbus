@@ -1,0 +1,123 @@
+{
+  "site": "woocommerce",
+  "step": "checkout-classic",
+  "fixture": "checkout-classic.html",
+  "page_type": "checkout.single_page",
+  "fields": [
+    {
+      "selector": "#billing_first_name",
+      "semantic": "address.first_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "#billing_last_name",
+      "semantic": "address.last_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "#billing_company",
+      "semantic": "address.company",
+      "sens": "pii",
+      "fill": "skip"
+    },
+    {
+      "selector": "#billing_country",
+      "semantic": "address.country",
+      "sens": "pii",
+      "notes": "class update_totals_on_change: AJAX refresh of totals/state list"
+    },
+    {
+      "selector": "#billing_address_1",
+      "semantic": "address.line1",
+      "sens": "pii"
+    },
+    {
+      "selector": "#billing_address_2",
+      "semantic": "address.line2",
+      "sens": "pii",
+      "notes": "label is screen-reader-text"
+    },
+    {
+      "selector": "#billing_city",
+      "semantic": "address.city",
+      "sens": "pii"
+    },
+    {
+      "selector": "#billing_state",
+      "semantic": "address.region",
+      "sens": "pii"
+    },
+    {
+      "selector": "#billing_postcode",
+      "semantic": "address.postal_code",
+      "sens": "pii",
+      "notes": "label 'PIN Code' / 'ZIP' / 'Postcode' by country"
+    },
+    {
+      "selector": "#billing_phone",
+      "semantic": "address.phone",
+      "sens": "pii"
+    },
+    {
+      "selector": "#billing_email",
+      "semantic": "contact.email",
+      "sens": "pii",
+      "notes": "autocomplete 'email username' compound"
+    },
+    {
+      "selector": "#createaccount",
+      "semantic": "consent.create_account",
+      "sens": "none",
+      "fill": "do not tick unless asked"
+    },
+    {
+      "selector": "#ship-to-different-address-checkbox",
+      "semantic": "address.ship_different",
+      "sens": "none"
+    },
+    {
+      "selector": "#order_comments",
+      "semantic": "order.note",
+      "sens": "none",
+      "fill": "empty"
+    },
+    {
+      "selector": "input[name='shipping_method[0]']",
+      "semantic": "shipping.option",
+      "sens": "none"
+    },
+    {
+      "selector": "input[name=payment_method]",
+      "semantic": "payment.method_choice",
+      "sens": "none"
+    },
+    {
+      "selector": "iframe[name^=__privateStripeFrame]",
+      "semantic": "payment.card_combined",
+      "sens": "secret",
+      "frame": "cross-origin js.stripe.com",
+      "notes": "single combined Element: number+expiry+cvc+zip in ONE iframe"
+    },
+    {
+      "selector": "#terms",
+      "semantic": "consent.terms",
+      "sens": "none",
+      "fill": "tick only with explicit user approval of terms, shown on confirmation card"
+    }
+  ],
+  "totals": {
+    "total": ".order-total .amount"
+  },
+  "next": {
+    "selector": "#place_order",
+    "label": "Place order",
+    "kind": "final_pay"
+  },
+  "hard_cases": [
+    "labels contain '*' and &nbsp;, required via abbr",
+    "terms checkbox required before pay: needs user consent step",
+    "COD selected by default: pay step has no payment handoff",
+    "totals refresh by AJAX after country/shipping change: wait for stable DOM before reading",
+    "checkout block (React) variant has different IDs: same semantics"
+  ]
+}

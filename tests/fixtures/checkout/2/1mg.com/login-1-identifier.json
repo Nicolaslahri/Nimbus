@@ -1,0 +1,31 @@
+{
+  "site": "1mg.com",
+  "step": "login-1-identifier",
+  "page_kind": "login_identifier_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#phone",
+      "semantic": "phone_national_10",
+      "label": "Enter Mobile Number",
+      "input_type": "tel",
+      "autocomplete": "tel",
+      "fill_policy": "wallet",
+      "notes": "+91 is static text outside field"
+    }
+  ],
+  "next_button": {
+    "selector": "#cont",
+    "text": "Continue",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "OTP-only",
+    "location modal first visit"
+  ],
+  "decoys": []
+}

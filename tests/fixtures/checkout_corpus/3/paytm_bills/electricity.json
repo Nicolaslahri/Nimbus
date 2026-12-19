@@ -1,0 +1,45 @@
+{
+  "site": "paytm_bills",
+  "step": "electricity",
+  "url_pattern": "paytm.com/electricity-bill-payment",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "select[name=state]",
+      "semantic": "bill.region",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "[aria-label='Select Operator']",
+      "semantic": "bill.biller",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "custom dropdown, search-in-list"
+    },
+    {
+      "selector": "input[name=cn]",
+      "semantic": "bill.account_id",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "identifier user-supplied; never guess; label varies by biller"
+    },
+    {
+      "selector": "input[name=mob]",
+      "semantic": "contact.phone",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": "button.proceed",
+    "text": "Proceed",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Field label changes per biller (Consumer Number / K Number / CA No / RR No)",
+    "Dynamic extra fields (e.g. billing unit) appear after biller selection",
+    "Custom dropdown biller list with 100+ entries"
+  ]
+}

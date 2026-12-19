@@ -1,0 +1,34 @@
+{
+  "site": "steam",
+  "step": "age-gate",
+  "fixture": "age-gate.html",
+  "page_type": "gate.age",
+  "fields": [
+    {
+      "selector": "#ageDay",
+      "semantic": "gate.birth_day",
+      "sens": "pii",
+      "fill": "ONLY if user has stored birth date in vault; otherwise handoff"
+    },
+    {
+      "selector": "#ageMonth",
+      "semantic": "gate.birth_month",
+      "sens": "pii"
+    },
+    {
+      "selector": "#ageYear",
+      "semantic": "gate.birth_year",
+      "sens": "pii"
+    }
+  ],
+  "next": {
+    "selector": "a.btnv6_blue_hoverfade",
+    "label": "View Page",
+    "kind": "advance",
+    "notes": "href=javascript: URL"
+  },
+  "hard_cases": [
+    "age gate is a legal attestation: do not auto-claim an age",
+    "javascript: href anchor as button"
+  ]
+}

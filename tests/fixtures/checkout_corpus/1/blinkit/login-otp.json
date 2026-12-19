@@ -1,0 +1,71 @@
+{
+  "site": "blinkit",
+  "step": "login-otp",
+  "stepType": "login.otp",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": ".otp-box:nth-child(1)",
+      "semantic": "otp.digit",
+      "action": "handoff-user",
+      "sensitivity": "high",
+      "signals": [
+        "maxlength=1",
+        "aria-label~digit",
+        "grouped siblings x4"
+      ],
+      "note": "Group of N single-char inputs = one OTP of N digits; paste into first box often distributes"
+    },
+    {
+      "selector": ".otp-box:nth-child(2)",
+      "semantic": "otp.digit",
+      "action": "handoff-user",
+      "sensitivity": "high",
+      "signals": [
+        "maxlength=1",
+        "aria-label~digit",
+        "grouped siblings x4"
+      ],
+      "note": "Group of N single-char inputs = one OTP of N digits; paste into first box often distributes"
+    },
+    {
+      "selector": ".otp-box:nth-child(3)",
+      "semantic": "otp.digit",
+      "action": "handoff-user",
+      "sensitivity": "high",
+      "signals": [
+        "maxlength=1",
+        "aria-label~digit",
+        "grouped siblings x4"
+      ],
+      "note": "Group of N single-char inputs = one OTP of N digits; paste into first box often distributes"
+    },
+    {
+      "selector": ".otp-box:nth-child(4)",
+      "semantic": "otp.digit",
+      "action": "handoff-user",
+      "sensitivity": "high",
+      "signals": [
+        "maxlength=1",
+        "aria-label~digit",
+        "grouped siblings x4"
+      ],
+      "note": "Group of N single-char inputs = one OTP of N digits; paste into first box often distributes"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.verify",
+      "label": "Verify",
+      "kind": "submit-step"
+    }
+  ],
+  "patterns": [
+    "OTP split across N single-char inputs"
+  ],
+  "hardCases": [
+    "per-box focus advance on keyup; paste handler differs"
+  ],
+  "authFlow": "otp is always user-handoff"
+}

@@ -1,0 +1,31 @@
+{
+  "pattern": "card_form_iframe",
+  "fields": [
+    {
+      "selector": "#card_number",
+      "semantic": "payment.card_number",
+      "secret": true,
+      "wallet_only": true
+    },
+    {
+      "selector": "#card_expiry",
+      "semantic": "payment.card_expiry_combined",
+      "secret": true
+    },
+    {
+      "selector": "#card_cvv",
+      "semantic": "payment.card_cvv",
+      "secret": true,
+      "user_supplied": true
+    },
+    {
+      "selector": "[name='card[name]']",
+      "semantic": "payment.card_name"
+    }
+  ],
+  "next": "#footer-cta (FINAL PAY: stop)",
+  "avoid": [
+    "input[name=save] (pre-checked; Nimbus unticks by default)"
+  ],
+  "hard": "combined MM / YY with auto-spacing; pre-checked save-card"
+}

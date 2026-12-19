@@ -1,0 +1,51 @@
+{
+  "site": "licious",
+  "step": "payment",
+  "stepType": "payment.select",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "iframe#rzp",
+      "semantic": "payment.provider_frame",
+      "action": "handoff-user",
+      "sensitivity": "critical",
+      "path": [
+        "iframe:api.razorpay.com"
+      ],
+      "signals": [
+        "iframe src host razorpay.com",
+        "title~Razorpay"
+      ],
+      "note": "Origin-bound: wallet may fill card only if frame origin is in the verified-PSP allowlist and top page origin matches the merchant; default is user types card/UPI"
+    },
+    {
+      "selector": "input[name=pm][value=cod]",
+      "semantic": "payment.method.cod",
+      "action": "choose-if-user-allows",
+      "sensitivity": "low",
+      "signals": [
+        "radio~cash on delivery"
+      ],
+      "note": "COD has no pay step; confirmation card still required"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.pay-now",
+      "label": "Pay ₹229",
+      "kind": "FINAL-PAY",
+      "note": "FINAL: engine stops before this and shows confirmation card; never clicks. 3-DS/OTP/UPI approval by user"
+    }
+  ],
+  "patterns": [
+    "method tabs + provider iframe/redirect",
+    "final button label embeds amount"
+  ],
+  "hardCases": [
+    "final pay button is sometimes inside the provider iframe (unreachable): stop at method-select and hand over",
+    "OTP/3-DS/UPI approval is user-only",
+    "amount in button must equal reviewed total"
+  ],
+  "finalPayStop": true
+}

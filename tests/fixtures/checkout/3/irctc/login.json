@@ -1,0 +1,48 @@
+{
+  "site": "irctc",
+  "step": "login",
+  "url_pattern": "*.irctc.co.in/nget/train-search (modal)",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[formcontrolname=userid]",
+      "semantic": "auth.username",
+      "fill": "auto",
+      "has_autocomplete_attr": false,
+      "note": "no name/id/autocomplete; only placeholder + aria-label"
+    },
+    {
+      "selector": "input[formcontrolname=pwd]",
+      "semantic": "auth.password",
+      "fill": "auto",
+      "has_autocomplete_attr": false,
+      "note": "type=password is the signal; no autocomplete attr"
+    },
+    {
+      "selector": "#captcha-img",
+      "semantic": "auth.captcha_image",
+      "fill": "user",
+      "has_autocomplete_attr": false,
+      "note": "image captcha, never solve"
+    },
+    {
+      "selector": "#nlpAnswer",
+      "semantic": "auth.captcha_answer",
+      "fill": "user",
+      "has_autocomplete_attr": false,
+      "note": "text field with id unrelated to label"
+    }
+  ],
+  "next_button": {
+    "selector": "button.search_btn",
+    "text": "SIGN IN",
+    "kind": "submit",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Angular formcontrolname instead of name",
+    "Captcha image: must hand to user",
+    "Button class 'search_btn' is reused for search, so text beats class",
+    "Submit may trigger 2FA OTP page (see login_otp)"
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "site": "ajio.com",
+  "step": "search",
+  "page_kind": "search_and_product",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#searchVal",
+      "semantic": "search_query",
+      "label": "Search",
+      "input_type": "search",
+      "autocomplete": null,
+      "fill_policy": "agent_text",
+      "notes": null
+    },
+    {
+      "selector": "#ajsize",
+      "semantic": "variant_size",
+      "label": "Size",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    },
+    {
+      "selector": "#ajqty",
+      "semantic": "variant_quantity",
+      "label": "Qty",
+      "input_type": "number",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#addToBagButton",
+    "text": "ADD TO BAG",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "size boxes are div data-size",
+    "pincode 'Check' inline",
+    "Add To Bag is div, not button"
+  ],
+  "decoys": [
+    "Sponsored result",
+    "Buy Now (skips cart)"
+  ]
+}

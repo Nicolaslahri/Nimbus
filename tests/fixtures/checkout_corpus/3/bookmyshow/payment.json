@@ -1,0 +1,40 @@
+{
+  "site": "bookmyshow",
+  "step": "payment",
+  "url_pattern": "in.bookmyshow.com/payment",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[placeholder='Enter your UPI ID']",
+      "semantic": "payment.upi_vpa",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "paytm-checkout >>> [name=cardNumber]",
+      "semantic": "payment.card_number",
+      "fill": "user",
+      "has_autocomplete_attr": true,
+      "note": "shadow DOM; autocomplete cc-number present inside",
+      "shadow_dom": true
+    },
+    {
+      "selector": "paytm-checkout >>> [name=cvv]",
+      "semantic": "payment.card_cvv",
+      "fill": "user",
+      "has_autocomplete_attr": true,
+      "shadow_dom": true
+    }
+  ],
+  "next_button": {
+    "selector": "paytm-checkout >>> button",
+    "text": "Pay Rs. 1,144.50",
+    "kind": "FINAL_PAY",
+    "irreversible": true,
+    "note": "inside shadow root"
+  },
+  "hard_cases": [
+    "Closed/open shadow DOM for payment widget",
+    "Two Make Payment/Pay buttons on page"
+  ]
+}

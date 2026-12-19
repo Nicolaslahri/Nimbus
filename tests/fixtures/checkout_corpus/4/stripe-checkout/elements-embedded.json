@@ -1,0 +1,32 @@
+{
+  "site": "stripe-checkout",
+  "step": "elements-embedded",
+  "fixture": "elements-embedded.html",
+  "page_type": "checkout.payment_embedded",
+  "fields": [
+    {
+      "selector": "#payment-element iframe",
+      "semantic": "payment.composite",
+      "sens": "secret",
+      "frame": "cross-origin js.stripe.com",
+      "notes": "whole payment form inside ONE iframe; field set varies by tab and country"
+    },
+    {
+      "selector": "#address-element iframe",
+      "semantic": "address.composite",
+      "sens": "pii",
+      "frame": "cross-origin",
+      "notes": "address fields in iframe; autofill must act inside frame"
+    }
+  ],
+  "next": {
+    "selector": "#submit",
+    "label": "Pay now",
+    "kind": "final_pay"
+  },
+  "hard_cases": [
+    "merchant page has just a div+iframe per element; real fields invisible to main-frame DOM scanners",
+    "needs frame-level accessibility tree/CDP frame targeting",
+    "iframe allow=payment: wallets inside"
+  ]
+}

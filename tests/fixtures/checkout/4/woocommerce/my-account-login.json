@@ -1,0 +1,39 @@
+{
+  "site": "woocommerce",
+  "step": "my-account-login",
+  "fixture": "my-account-login.html",
+  "page_type": "login.single_step",
+  "fields": [
+    {
+      "selector": "#username",
+      "semantic": "login.identifier",
+      "sens": "pii"
+    },
+    {
+      "selector": "#password",
+      "semantic": "login.password",
+      "sens": "secret"
+    },
+    {
+      "selector": "#rememberme",
+      "semantic": "login.remember_me",
+      "sens": "none"
+    }
+  ],
+  "next": {
+    "selector": "[name=login]",
+    "label": "Log in",
+    "kind": "advance"
+  },
+  "avoid": [
+    {
+      "selector": "[name=register]",
+      "label": "Register",
+      "kind": "account_creation"
+    }
+  ],
+  "hard_cases": [
+    "login and register forms side by side: pick the form holding the password field",
+    "register button must never be clicked (account creation requires user ok)"
+  ]
+}

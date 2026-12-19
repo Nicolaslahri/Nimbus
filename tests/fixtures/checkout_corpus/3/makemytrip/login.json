@@ -1,0 +1,42 @@
+{
+  "site": "makemytrip",
+  "step": "login",
+  "url_pattern": "www.makemytrip.com (modal)",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "#username",
+      "semantic": "auth.identifier",
+      "fill": "auto",
+      "has_autocomplete_attr": false,
+      "note": "single field accepts phone OR email; pick by profile"
+    },
+    {
+      "selector": "#otpStep .otp input",
+      "semantic": "auth.otp",
+      "fill": "user",
+      "has_autocomplete_attr": false,
+      "note": "six 1-char inputs, auto-advance; user types"
+    },
+    {
+      "selector": "[aria-label='Continue with Google']",
+      "semantic": "auth.social_handoff",
+      "fill": "user",
+      "has_autocomplete_attr": false,
+      "note": "handoff to accounts.google.com, wallet stops"
+    }
+  ],
+  "next_button": {
+    "selector": "[data-cy=continueBtn]",
+    "text": "Continue",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "autocomplete=off on identifier",
+    "Identifier-first two-step then OTP",
+    "Social login handoff to other origin",
+    "OTP as 6 separate inputs",
+    "Alternate 'Login via Password' mode"
+  ]
+}

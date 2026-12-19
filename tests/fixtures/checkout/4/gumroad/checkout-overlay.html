@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Gumroad Checkout</title></head>
+<body>
+
+<div class="checkout-overlay"><iframe class="gumroad-overlay-iframe" src="https://gumroad.com/checkout?embed=1" title="Gumroad checkout"></iframe></div>
+<template id="inside"><form class="checkout"><h4>Pay with</h4><label for="email">Email address</label><input id="email" type="email" autocomplete="email" name="email">
+<div role="tablist"><button role="tab">Card</button><button role="tab">PayPal</button></div><fieldset><legend>Card information</legend><div id="stripe-card"><!-- Stripe Elements iframe nested here --><iframe title="Secure card payment input frame" src="https://js.stripe.com/v3/x"></iframe></div></fieldset>
+<label for="cardname">Name on card</label><input id="cardname" autocomplete="cc-name"><label for="zip">Zip code</label><input id="zip" autocomplete="postal-code">
+<label><input type="checkbox" name="tos"> I agree to the Terms</label><div class="vat">VAT $0.00</div><button type="submit" class="button accent">Pay</button></form></template>
+</body></html>

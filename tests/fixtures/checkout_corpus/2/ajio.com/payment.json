@@ -1,0 +1,67 @@
+{
+  "site": "ajio.com",
+  "step": "payment",
+  "page_kind": "payment_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": true,
+  "fields": [
+    {
+      "selector": "#pm_0",
+      "semantic": "payment_method_choice",
+      "label": "Cash On Delivery",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "extra fee; OTP maybe"
+    },
+    {
+      "selector": "#pm_1",
+      "semantic": "payment_method_choice",
+      "label": "UPI",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "intent or VPA"
+    },
+    {
+      "selector": "#pm_2",
+      "semantic": "payment_method_choice",
+      "label": "Credit/Debit Cards",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "PSP iframe"
+    },
+    {
+      "selector": "#pm_3",
+      "semantic": "payment_method_choice",
+      "label": "Net Banking",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#pm_4",
+      "semantic": "payment_method_choice",
+      "label": "Wallets",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#pay",
+    "text": "Pay Rs 999",
+    "element": "button",
+    "action": "STOP_show_confirmation_card"
+  },
+  "hard_cases": [
+    "coupon field lives on payment page: do not mix with card",
+    "card form in PSP iframe"
+  ],
+  "decoys": []
+}

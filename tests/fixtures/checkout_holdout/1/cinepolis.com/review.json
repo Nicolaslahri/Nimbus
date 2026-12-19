@@ -1,0 +1,17 @@
+{
+ "site": "cinepolis.com",
+ "step": "review",
+ "holdout": true,
+ "page_kind": "review",
+ "final_pay_step": true,
+ "fields": [
+  {
+   "selector": "input[type=checkbox]",
+   "semantic": "consent.terms"
+  }
+ ],
+ "next_button": {
+  "text": "Pay ₹640",
+  "kind": "final_pay"
+ }
+}

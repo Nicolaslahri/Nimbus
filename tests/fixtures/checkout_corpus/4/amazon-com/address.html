@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Select a delivery address</title></head>
+<body>
+
+<h1>Add a new address</h1><form id="address-ui-widgets-form" action="/a/addresses/add">
+<label for="address-ui-widgets-countryCode">Country/Region</label><select id="address-ui-widgets-countryCode" name="address-ui-widgets-countryCode"><option value="US">United States</option><option value="IN">India</option></select>
+<label for="address-ui-widgets-enterAddressFullName">Full name (First and Last name)</label><input id="address-ui-widgets-enterAddressFullName" name="address-ui-widgets-enterAddressFullName" autocomplete="name">
+<label for="address-ui-widgets-enterAddressPhoneNumber">Phone number</label><input id="address-ui-widgets-enterAddressPhoneNumber" type="tel" name="address-ui-widgets-enterAddressPhoneNumber">
+<label for="address-ui-widgets-enterAddressLine1">Address</label><input id="address-ui-widgets-enterAddressLine1" name="address-ui-widgets-enterAddressLine1" placeholder="Street address or P.O. Box">
+<input id="address-ui-widgets-enterAddressLine2" name="address-ui-widgets-enterAddressLine2" placeholder="Apt, suite, unit, building, floor, etc." aria-label="Address line 2">
+<label for="address-ui-widgets-enterAddressCity">City</label><input id="address-ui-widgets-enterAddressCity" name="address-ui-widgets-enterAddressCity">
+<label for="address-ui-widgets-enterAddressStateOrRegion">State</label><select id="address-ui-widgets-enterAddressStateOrRegion" name="address-ui-widgets-enterAddressStateOrRegion"><option value="">Select</option><option value="CA">California</option></select>
+<label for="address-ui-widgets-enterAddressPostalCode">ZIP Code</label><input id="address-ui-widgets-enterAddressPostalCode" name="address-ui-widgets-enterAddressPostalCode">
+<label><input type="checkbox" name="address-ui-widgets-use-as-my-default"> Make this my default address</label>
+<input type="submit" value="Use this address"></form>
+</body></html>

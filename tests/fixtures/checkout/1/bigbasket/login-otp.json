@@ -1,0 +1,35 @@
+{
+  "site": "bigbasket",
+  "step": "login-otp",
+  "stepType": "login.otp",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#otp",
+      "semantic": "otp.code",
+      "action": "handoff-user",
+      "sensitivity": "high",
+      "signals": [
+        "autocomplete=one-time-code",
+        "inputmode=numeric",
+        "maxlength=6"
+      ],
+      "note": "User supplies OTP; engine never reads SMS, never asks model. Auto-submits at 6 digits"
+    }
+  ],
+  "next": [
+    {
+      "selector": "none",
+      "label": "(auto-submit)",
+      "kind": "auto",
+      "note": "No button; submits on 6th digit"
+    }
+  ],
+  "patterns": [
+    "single OTP input with one-time-code",
+    "auto-submit on length"
+  ],
+  "hardCases": [],
+  "authFlow": "otp is always user-handoff"
+}

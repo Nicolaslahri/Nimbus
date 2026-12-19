@@ -1,0 +1,76 @@
+{
+  "site": "amazon.in",
+  "step": "payment",
+  "page_kind": "payment_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#pm_0",
+      "semantic": "payment_method_choice",
+      "label": "Amazon Pay balance",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "only if user permits"
+    },
+    {
+      "selector": "#pm_1",
+      "semantic": "payment_method_choice",
+      "label": "Credit or debit card",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "opens PSP-hosted card iframe"
+    },
+    {
+      "selector": "#pm_2",
+      "semantic": "payment_method_choice",
+      "label": "Net Banking",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "redirect to bank"
+    },
+    {
+      "selector": "#pm_3",
+      "semantic": "payment_method_choice",
+      "label": "Other UPI Apps",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "VPA field + Verify"
+    },
+    {
+      "selector": "#pm_4",
+      "semantic": "payment_method_choice",
+      "label": "EMI",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "bank + tenure sub-flow"
+    },
+    {
+      "selector": "#pm_5",
+      "semantic": "payment_method_choice",
+      "label": "Pay on Delivery",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": "fee; CAPTCHA/OTP possible"
+    }
+  ],
+  "next_button": {
+    "selector": "#ppw-continue",
+    "text": "Use this payment method",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "accordion: radio inside label inside widget; fields render only after expand",
+    "new-card form in iframe on payments origin: origin-bound fill must target the frame origin"
+  ],
+  "decoys": []
+}

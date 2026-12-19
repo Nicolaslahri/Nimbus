@@ -1,0 +1,17 @@
+{
+ "site": "yatra.com",
+ "step": "payment_upi_hi",
+ "holdout": true,
+ "page_kind": "payment_upi",
+ "final_pay_step": true,
+ "fields": [
+  {
+   "selector": "#v",
+   "semantic": "upi_vpa"
+  }
+ ],
+ "next_button": {
+  "text": "भुगतान करें ₹4,250",
+  "kind": "final_pay"
+ }
+}

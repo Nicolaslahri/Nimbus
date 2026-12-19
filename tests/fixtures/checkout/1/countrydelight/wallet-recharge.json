@@ -1,0 +1,36 @@
+{
+  "site": "countrydelight",
+  "step": "wallet-recharge",
+  "stepType": "payment.wallet_topup",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#amt",
+      "semantic": "wallet.amount",
+      "action": "user-decides",
+      "sensitivity": "low",
+      "signals": [
+        "type=number",
+        "label~recharge amount",
+        "preset chips"
+      ],
+      "note": "Prepaid wallet top-up = money moved; amount must be supplied by user, never inferred"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.recharge",
+      "label": "Add money",
+      "kind": "FINAL-PAY",
+      "note": "Starts payment; stop for confirmation card"
+    }
+  ],
+  "patterns": [
+    "prepaid wallet top-up instead of per-order payment"
+  ],
+  "hardCases": [
+    "wallet balance is a stored-value payment: treated as spend, counts toward limits"
+  ],
+  "finalPayStop": true
+}

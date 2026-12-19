@@ -33,7 +33,10 @@ from .audit import AuditLog
 from .backends.base import BackendUnavailable, Locked, NotFound, OriginRefused, SecretBuf
 from .config import Settings, load_settings, runtime_dir, save_settings, wallet_dir
 from .lock import LockManager
-from .models import FillRole, Handle, InvalidHandle, WalletError
+from .models import FillRole, Handle, InvalidHandle, ItemKind, WalletError
+
+_DEFAULT_ROLE = {ItemKind.LOGIN: FillRole.USERNAME, ItemKind.CARD: FillRole.CC_NUMBER, ItemKind.UPI: FillRole.UPI_ID,
+                 ItemKind.ADDR: FillRole.ADDRESS_LINE1}
 
 NONCE_TTL_S = 30.0
 MAX_LINE = 1 << 20
@@ -49,9 +52,9 @@ class BadRequest(WalletError):
 
 ROLE_METHODS = {
     "host": {"release_fill"},
-    "daemon": {"status", "lock", "list_hints", "authorize_fill", "approve_items", "revoke_task", "audit_tail",
+    "daemon": {"status", "lock", "list_hints", "check_origin", "authorize_fill", "approve_items", "revoke_task", "audit_tail",
                "audit_append", "events"},
-    "ui": {"status", "lock", "list_hints", "authorize_fill", "approve_items", "revoke_task", "audit_tail", "events",
+    "ui": {"status", "lock", "list_hints", "check_origin", "authorize_fill", "approve_items", "revoke_task", "audit_tail", "events",
            "unlock", "create_vault", "forget_all", "put_item", "delete_item", "set_settings", "set_binding"},
 }
 DAEMON_AUDIT_ACTIONS = {"order_started", "confirm_shown", "confirm_yes", "pay_clicked", "order_placed"}
@@ -203,6 +206,23 @@ class WalletService:
     def m_list_hints(self) -> list[dict]:
         self._need_unlocked()
         return [self.backend.hint(h).to_dict() for h in self.backend.list_handles()]
+
+    def m_check_origin(self, handle: str, origin: str, frame_origin: str = "", role: str = "") -> dict:
+        """Would this item be filled on this page (and, when given, in this frame)? Answers yes or no and a short reason from the
+        item's own origin binding; never a value. The release at fill time checks again, this lets the checkout engine stop early."""
+        from .backends.base import check_origin as _check
+        self._need_unlocked()
+        h = Handle.parse(handle)
+        binding = self.backend.binding(h)
+        probe = FillRole(role) if role else _DEFAULT_ROLE[h.kind]
+        for o in (origin, frame_origin):
+            if not o:
+                continue
+            try:
+                _check(o, probe, binding)
+            except OriginRefused as e:
+                return {"ok": False, "reason": e.reason}
+        return {"ok": True, "reason": ""}
 
     def m_approve_items(self, task: str, handles: list) -> dict:
         self._need_unlocked()

@@ -1,0 +1,34 @@
+{
+  "site": "swiggy",
+  "step": "menu-customise",
+  "stepType": "product.variant",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input[name=size]",
+      "semantic": "product.variant",
+      "action": "choose",
+      "sensitivity": "low",
+      "signals": [
+        "radio group legend~Quantity/size",
+        "price in label"
+      ]
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.add-item",
+      "label": "Add item to cart ₹320",
+      "kind": "add-to-cart",
+      "note": "Price in button reflects variant+addons; verify"
+    }
+  ],
+  "patterns": [
+    "variant radio + addon checkbox modal; price recomputed in button"
+  ],
+  "hardCases": [
+    "required vs optional groups; button disabled until required group chosen",
+    "restaurant switch warning: 'Replace cart items?' modal when cart has other restaurant"
+  ]
+}

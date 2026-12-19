@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>makemytrip flight_search</title></head>
+<body>
+<!-- fixture: makemytrip/flight_search; modelled on public descriptions, not a copy of the site -->
+<div class="fsw">
+<div class="fromCity" role="button" tabindex="0" data-cy="fromCity"><label>From</label><input readonly value="Delhi" aria-label="From"><p class="code">DEL, Delhi Airport India</p></div>
+<div class="toCity" role="button" tabindex="0"><label>To</label><input readonly value="" aria-label="To"></div>
+<div data-cy="departure" role="button"><label>Departure</label><span>19 Dec'26</span><p>Saturday</p></div>
+<div data-cy="return" role="button"><label>Return</label><span>Tap to add a return date</span></div>
+<div data-cy="travellers" role="button"><label>Travellers &amp; Class</label><span>1 Traveller</span><p>Economy/Premium Economy</p></div>
+<div class="fares"><label><input type="radio" name="fare" checked>Regular</label><label><input type="radio" name="fare">Student</label></div>
+<a class="primaryBtn font24 latoBold widgetSearchBtn" data-cy="submit">SEARCH</a>
+</div>
+<div class="autoSuggest" role="listbox" hidden><input placeholder="From" class="react-autosuggest__input" role="combobox"><ul><li role="option">Mumbai, India - Chhatrapati Shivaji Airport (BOM)</li></ul></div>
+</body></html>

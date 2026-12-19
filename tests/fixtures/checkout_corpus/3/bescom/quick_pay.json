@@ -1,0 +1,40 @@
+{
+  "site": "bescom",
+  "step": "quick_pay",
+  "url_pattern": "bescom.karnataka.gov.in",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "#acc",
+      "semantic": "bill.account_id",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "#amt2",
+      "semantic": "payment.amount",
+      "fill": "skip",
+      "has_autocomplete_attr": false,
+      "note": "readonly, filled by Fetch Bill"
+    },
+    {
+      "selector": "input[name=captchaText]",
+      "semantic": "auth.captcha_answer",
+      "fill": "user",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": "#fetch",
+    "text": "Fetch Bill",
+    "kind": "next_step",
+    "irreversible": false,
+    "note": "input type=button, not <button>"
+  },
+  "hard_cases": [
+    "Buttons are <input type=button value=...>",
+    "Readonly amount populated after fetch",
+    "Captcha with empty alt",
+    "Pay Now submits to BillDesk (origin change)"
+  ]
+}

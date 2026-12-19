@@ -1,0 +1,30 @@
+{
+  "site": "jio",
+  "step": "recharge",
+  "url_pattern": "www.jio.com/selfcare/recharge/mobility/",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "#jioNumber",
+      "semantic": "bill.account_id",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": ".card",
+      "semantic": "order.plan_choice",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": ".card .buy",
+    "text": "Recharge",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Anonymous recharge possible; OTP login optional upsell",
+    "No custom amounts allowed for Jio"
+  ]
+}

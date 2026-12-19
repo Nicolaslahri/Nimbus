@@ -1,0 +1,44 @@
+{
+  "site": "croma.com",
+  "step": "search",
+  "page_kind": "search_and_product",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#search",
+      "semantic": "search_query",
+      "label": "Search",
+      "input_type": "search",
+      "autocomplete": null,
+      "fill_policy": "agent_text",
+      "notes": null
+    },
+    {
+      "selector": "#pdpPin",
+      "semantic": "pincode_check",
+      "label": "Enter Pincode",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "must be set; blocks add to cart"
+    }
+  ],
+  "next_button": {
+    "selector": "#addToCart",
+    "text": "ADD TO CART",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "pincode modal gates add to cart on many electronics",
+    "storage/colour chips, disabled when out of stock",
+    "warranty/protection upsell checkboxes in cart: leave unticked"
+  ],
+  "decoys": [
+    "Sponsored result",
+    "Buy Now (skips cart)"
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "site": "redbus",
+  "step": "passenger_info",
+  "url_pattern": "www.redbus.in/.../passenger",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[name=name]",
+      "semantic": "person.full_name",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[name=gender]",
+      "semantic": "person.gender",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[name=age]",
+      "semantic": "person.age",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[name=mobile]",
+      "semantic": "contact.phone",
+      "fill": "auto",
+      "has_autocomplete_attr": false,
+      "note": "country code select is separate"
+    },
+    {
+      "selector": "input[name=email]",
+      "semantic": "contact.email",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "select[name=state]",
+      "semantic": "address.state",
+      "fill": "auto",
+      "has_autocomplete_attr": false,
+      "note": "state needed for GST, not full address"
+    },
+    {
+      "selector": "input[name=free_cancel]",
+      "semantic": "upsell.addon",
+      "fill": "skip",
+      "has_autocomplete_attr": false,
+      "note": "pre-checked paid add-on"
+    }
+  ],
+  "next_button": {
+    "selector": "button[type=submit]",
+    "text": "Proceed to pay",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Pre-checked paid add-on",
+    "Phone with separate country code",
+    "Per-seat repeating passenger blocks"
+  ]
+}

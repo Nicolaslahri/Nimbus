@@ -1,0 +1,40 @@
+{
+  "site": "bookmyshow",
+  "step": "seat_layout",
+  "url_pattern": "in.bookmyshow.com/.../seat-layout",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": ".count li",
+      "semantic": "travel.ticket_quantity",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": ".seat._available",
+      "semantic": "travel.seat",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "anchor tags w/o href; title carries price"
+    },
+    {
+      "selector": ".pay-bar",
+      "semantic": "review.total_amount",
+      "fill": "skip",
+      "has_autocomplete_attr": false,
+      "note": "amount only in button label"
+    }
+  ],
+  "next_button": {
+    "selector": ".pay-bar",
+    "text": "Pay Rs. 1,050",
+    "kind": "next_step",
+    "irreversible": false,
+    "note": "not final pay: leads to F&B then summary; text contains Pay but is not FINAL"
+  },
+  "hard_cases": [
+    "Button labelled Pay is not the final pay step (trap for naive detection)",
+    "Seat map of anchor tags",
+    "Count selector as list items"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "site": "ebay",
+  "step": "product-bin",
+  "fixture": "product-bin.html",
+  "page_type": "product",
+  "fields": [
+    {
+      "selector": "#msku-sel-1",
+      "semantic": "product.variant.mount",
+      "sens": "none",
+      "notes": "placeholder option value -1; must pick before BIN"
+    }
+  ],
+  "next": {
+    "selector": "#atcBtn_btn_1",
+    "label": "Add to cart",
+    "kind": "advance",
+    "notes": "buttons are <a role=button>, not <button>"
+  },
+  "avoid": [
+    {
+      "selector": "#offerBtn",
+      "label": "Make offer",
+      "kind": "commitment"
+    },
+    {
+      "selector": "#binBtn_btn_1",
+      "label": "Buy It Now",
+      "kind": "skip_cart"
+    }
+  ],
+  "extra_cost_signals": [
+    "Shipping: US $12.50 separate from item price"
+  ],
+  "hard_cases": [
+    "action buttons are anchors with role=button",
+    "shipping cost outside price node: cart total must be verified",
+    "auction listings (Place bid) are a different state machine: bail out and ask user"
+  ]
+}

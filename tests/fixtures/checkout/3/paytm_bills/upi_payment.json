@@ -1,0 +1,29 @@
+{
+  "site": "paytm_bills",
+  "step": "upi_payment",
+  "url_pattern": "securegw.paytm.in",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[name=vpa]",
+      "semantic": "payment.upi_vpa",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[name=m]",
+      "semantic": "payment.method_choice",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": ".payc",
+    "text": "Pay Rs. 1,842",
+    "kind": "FINAL_PAY",
+    "irreversible": true
+  },
+  "hard_cases": [
+    "App-intent buttons (PhonePe/GPay) deep link out; user handoff"
+  ]
+}

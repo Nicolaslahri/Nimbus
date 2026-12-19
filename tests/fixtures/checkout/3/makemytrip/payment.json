@@ -1,0 +1,48 @@
+{
+  "site": "makemytrip",
+  "step": "payment",
+  "url_pattern": "*.makemytrip.com/payment",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "[data-cy=vpa]",
+      "semantic": "payment.upi_vpa",
+      "fill": "auto",
+      "has_autocomplete_attr": false,
+      "note": "wallet may fill saved VPA, then user approves in UPI app"
+    },
+    {
+      "selector": "iframe[name=razorpay-checkout-frame] [name='card[number]']",
+      "semantic": "payment.card_number",
+      "fill": "user",
+      "has_autocomplete_attr": false,
+      "note": "cross-origin iframe; fill only if origin==razorpay and card vault enabled, never via model",
+      "frame": "razorpay"
+    },
+    {
+      "selector": "iframe[name=razorpay-checkout-frame] [name='card[cvv]']",
+      "semantic": "payment.card_cvv",
+      "fill": "user",
+      "has_autocomplete_attr": false,
+      "note": "CVV never stored, always user"
+    },
+    {
+      "selector": ".total b",
+      "semantic": "review.total_amount",
+      "fill": "skip",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": ".paynow",
+    "text": "PAY NOW",
+    "kind": "FINAL_PAY",
+    "irreversible": true
+  },
+  "hard_cases": [
+    "Tabbed methods",
+    "Cross-origin payment iframe",
+    "Verify VPA is a mini-submit",
+    "Total amount must equal reviewed fare"
+  ]
+}

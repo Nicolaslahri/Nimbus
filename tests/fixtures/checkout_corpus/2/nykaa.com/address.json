@@ -1,0 +1,93 @@
+{
+  "site": "nykaa.com",
+  "step": "address",
+  "page_kind": "address_form",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#name",
+      "semantic": "full_name",
+      "label": "Name",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#phone",
+      "semantic": "phone_national_10",
+      "label": "Mobile Number",
+      "input_type": "tel",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#pincode",
+      "semantic": "postal_code_in",
+      "label": "Pincode",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "blur triggers city/state XHR autofill; wait before filling city/state"
+    },
+    {
+      "selector": "#line1",
+      "semantic": "address_line1",
+      "label": "House No., Building Name",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#line2",
+      "semantic": "address_line2",
+      "label": "Road Name, Area, Colony",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#landmark",
+      "semantic": "landmark",
+      "label": "Landmark",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "no autocomplete token for landmark; label match"
+    },
+    {
+      "selector": "#city",
+      "semantic": "city",
+      "label": "City",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#state",
+      "semantic": "state_region",
+      "label": "State",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#save",
+    "text": "Save Address",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "modal save then separate Proceed button"
+  ],
+  "decoys": []
+}

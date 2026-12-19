@@ -1,0 +1,10 @@
+{
+  "pattern": "two_step_login_step1",
+  "fields": [
+    {
+      "selector": "input[name=loginId]",
+      "semantic": "login.username_or_email"
+    }
+  ],
+  "next": "button[type=submit]"
+}

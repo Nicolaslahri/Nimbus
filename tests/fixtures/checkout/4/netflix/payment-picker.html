@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Set up your payment</title></head>
+<body>
+
+<div class="paymentPicker" data-uia="payment-picker"><h1>Choose how to pay</h1><ul><li data-uia="payment-choice+creditOrDebitCard"><button data-uia="payment-choice-button+creditOrDebitCard"><span>Credit or Debit Card</span></button></li><li data-uia="payment-choice+upi"><button>UPI AutoPay</button></li><li data-uia="payment-choice+giftCode"><button>Gift Code</button></li></ul></div>
+<form data-uia="cc-form" class="hidden"><label for="id_creditCardNumber">Card number</label><input id="id_creditCardNumber" name="creditCardNumber" data-uia="field-creditCardNumber" autocomplete="cc-number" inputmode="numeric"><label for="id_creditExpirationMonth">Expiration date</label><input id="id_creditExpirationMonth" name="creditExpirationMonth" placeholder="MM/YY" autocomplete="cc-exp">
+<label for="id_creditCardSecurityCode">CVV</label><input id="id_creditCardSecurityCode" name="creditCardSecurityCode" autocomplete="cc-csc"><label for="id_firstName">First name on card</label><input id="id_firstName" name="firstName" autocomplete="cc-given-name"><label for="id_lastName">Last name on card</label><input id="id_lastName" name="lastName" autocomplete="cc-family-name">
+<label><input type="checkbox" data-uia="field-consents+checkbox" name="consent"> I agree to the Terms of Use and Privacy Statement, and that my payment will be automatically charged each month until I cancel.</label><button type="submit" data-uia="action-submit-payment">Start Membership</button></form>
+</body></html>

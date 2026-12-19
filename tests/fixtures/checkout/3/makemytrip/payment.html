@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>makemytrip payment</title></head>
+<body>
+<!-- fixture: makemytrip/payment; modelled on public descriptions, not a copy of the site -->
+<div class="payment">
+<ul class="tabs" role="tablist"><li role="tab">UPI</li><li role="tab">Credit/Debit Card</li><li role="tab">Net Banking</li><li role="tab">Wallets</li></ul>
+<div role="tabpanel"><input placeholder="Enter UPI ID" aria-label="UPI ID" data-cy="vpa"><button>Verify</button></div>
+<div class="total">Total Amount <b>Rs 6,842</b></div>
+<iframe name="razorpay-checkout-frame" src="about:blank" title="Razorpay Checkout" srcdoc="&lt;form&gt;&lt;input name='card[number]' placeholder='Card Number' autocomplete='cc-number'&gt;&lt;input name='card[expiry]' placeholder='MM / YY' autocomplete='cc-exp'&gt;&lt;input name='card[cvv]' type='password' placeholder='CVV' autocomplete='cc-csc'&gt;&lt;button&gt;Pay Rs 6842&lt;/button&gt;&lt;/form&gt;"></iframe>
+<button class="paynow">PAY NOW</button>
+</div>
+</body></html>

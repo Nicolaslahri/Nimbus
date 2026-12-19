@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Amazon Sign-In</title></head>
+<body>
+
+<div id="a-page"><h1>Sign in or create account</h1>
+<form name="signIn" method="post" action="/ap/signin" novalidate>
+ <input type="hidden" name="appActionToken" value="x">
+ <label for="ap_email">Enter mobile number or email</label>
+ <input type="email" maxlength="128" id="ap_email" name="email" autocomplete="username" class="a-input-text">
+ <span id="continue" class="a-button"><input id="continue-btn" type="submit" class="a-button-input" aria-labelledby="continue-announce"><span id="continue-announce" class="a-button-text">Continue</span></span>
+</form>
+<p>By continuing, you agree to Amazon's <a href="/conditions">Conditions of Use</a> and <a href="/privacy">Privacy Notice</a>.</p>
+<a href="/ap/register">Create your Amazon account</a></div>
+</body></html>

@@ -1,0 +1,18 @@
+{
+  "pattern": "shadow_dom",
+  "fields": [
+    {
+      "selector": "pay-card >>> input[name=num]",
+      "semantic": "payment.card_number",
+      "secret": true
+    },
+    {
+      "selector": "pay-card >>> input[name=cvv]",
+      "semantic": "payment.card_cvv",
+      "secret": true,
+      "user_supplied": true
+    }
+  ],
+  "next": "pay-card >>> button (FINAL PAY)",
+  "hard": "open root pierceable via CDP DOM.getDocument pierce=true; closed root needs a11y tree or CDP DOM.describeNode pierce; querySelector fails; label wraps input inside shadow only"
+}

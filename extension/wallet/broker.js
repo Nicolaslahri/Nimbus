@@ -16,6 +16,11 @@
   const OPS = new Set(["wallet.status", "wallet.ticket", "wallet.revoke", "wallet.frames", "wallet.probe", "wallet.fill", "wallet.cancel",
     "shop.read_cart", "shop.find_pay_control", "shop.click_classified", "shop.run_routine"]);
   const ROUTINE_FILES = ["wallet/routines.js"];
+  // The universal checkout engine names fill roles its own way; the wallet knows fewer. A role with no entry is refused
+  // (the user types it), and the card security code is never delivered to a content script.
+  const CHECKOUT_ROLES = { username: "username", email: "username", password: "password", totp: "totp", "cc-number": "cc-number",
+    "cc-exp": "cc-exp", "cc-name": "cc-name", "address-line1": "address-line1", "address-line2": "address-line2", "address-city": "address-city",
+    "address-state": "address-state", "address-postal-code": "address-postal", "address-phone": "phone", "upi-id": "upi-id" };
 
   // deps: {chrome, native (NativeClient), getKey () -> session key bytes of the authenticated bridge or null, tickets (NavTickets), now}
   function createBroker(deps) {
@@ -207,8 +212,67 @@
       },
     };
 
+    // ---- the universal checkout's content scripts (extension/checkout/) ask for a value or for a pay token check. Who is
+    // asking (tab, frame, origin) comes from the browser (the message sender and a fresh frame probe), never from the
+    // message. The value goes back only in the reply to that content script; nothing here logs or keeps it.
+    async function deliver(req, sender) {
+      req = req || {};
+      const tabId = sender && sender.tab && sender.tab.id;
+      const frameId = Number.isInteger(sender && sender.frameId) ? sender.frameId : 0;
+      if (!Number.isInteger(tabId)) return refuse("no_sender_tab");
+      const role = Object.prototype.hasOwnProperty.call(CHECKOUT_ROLES, req.role) ? CHECKOUT_ROLES[req.role] : null;
+      if (!role) return refuse(req.role === "cc-csc" ? "cvv_secure_input_only" : "role_not_supported");
+      if (typeof req.nonce !== "string" || req.nonce.length < 16) return refuse("bad_nonce");
+      if (!(await walletEnabled())) return refuse("wallet_disabled");
+      const g = await gateTab(tabId); if (g.err) return g.err;
+      const before = topOrigin(g.tab);
+      const { top, frame } = await frameOf(tabId, frameId);
+      const verdict = NW().frames.frameVerdict(frame, top, role);
+      if (!verdict.ok) return refuse(verdict.reason, { origin: frame && frame.origin });
+      if (req.frame_origin && req.frame_origin !== frame.origin) return refuse("frame_origin_mismatch");
+      fillActive++;
+      let value = null;
+      try {
+        let rel;
+        try { rel = await native.releaseFill({ nonce: req.nonce, origin: frame.origin, frame_url: frame.url, role, tab: tabId }); }
+        catch (e) { return refuse(e.reason || e.message || "native_error", { origin: frame.origin }); }
+        value = rel && rel.value; rel = null;
+        if (typeof value !== "string") return refuse("no_value");
+        const g2 = await gateTab(tabId);
+        if (g2.err || topOrigin(g2.tab) !== before) { value = null; return refuse("tab_navigated", { origin: frame.origin }); }
+        const out = { ok: true, value }; value = null;
+        return out;
+      } finally { value = null; fillActive--; }
+    }
+
+    // A pay click inside the page or one of its payment frames. The token was made for the page (frame 0) by the daemon
+    // after the user's yes; it names the tab, the top origin and the total. Single use, burnt even if the click is refused.
+    async function verifyPay(req, sender) {
+      req = req || {};
+      const tabId = sender && sender.tab && sender.tab.id;
+      const frameId = Number.isInteger(sender && sender.frameId) ? sender.frameId : 0;
+      if (!Number.isInteger(tabId)) return { ok: false, reason: "no_sender_tab" };
+      const g = await gateTab(tabId); if (g.err) return { ok: false, reason: g.err.reason };
+      const origin = topOrigin(g.tab);
+      if (req.origin && req.origin !== origin) return { ok: false, reason: "origin_mismatch" };
+      const { top, frame } = await frameOf(tabId, frameId);
+      const fv = NW().frames.frameVerdict(frame, top, "cc-number");
+      if (!fv.ok) return { ok: false, reason: fv.reason };
+      let paise;
+      if (req.total !== undefined && req.total !== null) {
+        paise = Math.round(Number(req.total) * 100);
+        if (!Number.isFinite(paise) || paise < 0) return { ok: false, reason: "bad_total" };
+      }
+      let v = await redeem(req.token, tabId, frameId, origin, paise);
+      if (!v.ok && v.reason === "token_tab_frame_mismatch" && frameId !== 0) v = await redeem(req.token, tabId, 0, origin, paise);
+      if (!v.ok) return { ok: false, reason: v.reason };
+      if (req.cart_hash && v.payload.cart_hash !== req.cart_hash) return { ok: false, reason: "token_cart_mismatch" };
+      return { ok: true };
+    }
+
     return {
       handles: (op) => OPS.has(op),
+      deliver, verifyPay,
       run: (req) => ops[req.op](req),
       fillActive: () => fillActive > 0,
       helpers: (tabId) => inject(tabId, 0, HELPER_FILES),

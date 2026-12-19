@@ -1,0 +1,37 @@
+{
+  "site": "aliexpress",
+  "step": "login-intl",
+  "fixture": "login-intl.html",
+  "page_type": "login.single_step",
+  "fields": [
+    {
+      "selector": "#fm-login-id",
+      "semantic": "login.identifier",
+      "sens": "pii",
+      "notes": "no <label>: only placeholder; div-based tabs"
+    },
+    {
+      "selector": "#fm-login-password",
+      "semantic": "login.password",
+      "sens": "secret"
+    },
+    {
+      "selector": "#nc_1_wrapper",
+      "semantic": "captcha.slider",
+      "sens": "none",
+      "handoff": "user",
+      "fill": "NEVER solve"
+    }
+  ],
+  "next": {
+    "selector": ".login-submit",
+    "label": "Sign in",
+    "kind": "advance",
+    "notes": "<button type=button>, JS click"
+  },
+  "hard_cases": [
+    "slider captcha: must stop and hand to user",
+    "icon-only social links (no text, only data-sns)",
+    "placeholder-only labels"
+  ]
+}

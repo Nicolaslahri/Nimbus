@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>makemytrip login</title></head>
+<body>
+<!-- fixture: makemytrip/login; modelled on public descriptions, not a copy of the site -->
+<div class="loginModal" role="dialog">
+<div class="tabs"><span class="active">Login</span><span>Signup</span></div>
+<p>Login or Create Account</p>
+<label for="username">Mobile Number / Email</label>
+<input id="username" data-cy="userName" type="text" autocomplete="off" placeholder="Enter Mobile Number or Email">
+<button data-cy="continueBtn" class="capText">Continue</button>
+<div class="social"><button aria-label="Continue with Google">G</button><button aria-label="Continue with Facebook">f</button></div>
+<small>By proceeding, you agree to MMT's <a href="#">Privacy Policy</a>, <a href="#">User Agreement</a> and <a href="#">T&amp;Cs</a></small>
+</div>
+<div id="otpStep" hidden><p>Enter 6-digit OTP</p>
+<div class="otp"><input maxlength="1" inputmode="numeric"><input maxlength="1" inputmode="numeric"><input maxlength="1" inputmode="numeric"><input maxlength="1" inputmode="numeric"><input maxlength="1" inputmode="numeric"><input maxlength="1" inputmode="numeric"></div>
+<button>Login</button><a>Login via Password</a></div>
+</body></html>

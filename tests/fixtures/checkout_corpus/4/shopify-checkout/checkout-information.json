@@ -1,0 +1,103 @@
+{
+  "site": "shopify-checkout",
+  "step": "checkout-information",
+  "fixture": "checkout-information.html",
+  "page_type": "checkout.address",
+  "fields": [
+    {
+      "selector": "#email",
+      "semantic": "contact.email_or_phone",
+      "sens": "pii",
+      "notes": "autocomplete has section token 'shipping email'"
+    },
+    {
+      "selector": "#marketing",
+      "semantic": "consent.marketing",
+      "sens": "none",
+      "fill": "NEVER tick; if pre-ticked untick"
+    },
+    {
+      "selector": "#country",
+      "semantic": "address.country",
+      "sens": "pii"
+    },
+    {
+      "selector": "#fn",
+      "semantic": "address.first_name",
+      "sens": "pii",
+      "notes": "placeholder says optional but is required for some countries"
+    },
+    {
+      "selector": "#ln",
+      "semantic": "address.last_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "#company",
+      "semantic": "address.company",
+      "sens": "pii",
+      "fill": "skip unless user asks"
+    },
+    {
+      "selector": "#a1",
+      "semantic": "address.line1",
+      "sens": "pii",
+      "notes": "combobox with autocomplete popup: type then dismiss suggestions, never accept suggestion silently"
+    },
+    {
+      "selector": "#a2",
+      "semantic": "address.line2",
+      "sens": "pii"
+    },
+    {
+      "selector": "#city",
+      "semantic": "address.city",
+      "sens": "pii"
+    },
+    {
+      "selector": "#state",
+      "semantic": "address.region",
+      "sens": "pii"
+    },
+    {
+      "selector": "#zip",
+      "semantic": "address.postal_code",
+      "sens": "pii"
+    },
+    {
+      "selector": "#phone",
+      "semantic": "address.phone",
+      "sens": "pii"
+    },
+    {
+      "selector": "#save-info",
+      "semantic": "consent.save_info",
+      "sens": "none",
+      "fill": "do not tick without user opt-in"
+    },
+    {
+      "selector": "[name=reduction_code]",
+      "semantic": "promo.code",
+      "sens": "none"
+    }
+  ],
+  "next": {
+    "selector": "#continue_button",
+    "label": "Continue to shipping",
+    "kind": "advance"
+  },
+  "avoid": [
+    {
+      "selector": "[aria-label='Apply Discount Code']",
+      "label": "Apply",
+      "kind": "side_effect"
+    }
+  ],
+  "hard_cases": [
+    "autocomplete tokens carry section prefix 'shipping ' (WHATWG section tokens)",
+    "labels exist only as aria-label+placeholder (floating)",
+    "name attrs bracketed checkout[shipping_address][x]",
+    "marketing checkbox defaults vary by locale",
+    "PIN code vs ZIP label; India vs US layout"
+  ]
+}

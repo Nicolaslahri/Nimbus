@@ -1,0 +1,30 @@
+{
+  "site": "amazon-com",
+  "step": "cart",
+  "fixture": "cart.html",
+  "page_type": "cart",
+  "cart_items": {
+    "selector": ".sc-list-item",
+    "title": ".a-truncate",
+    "price": ".sc-price",
+    "qty": "select[name=quantity]"
+  },
+  "totals": {
+    "subtotal": "#sc-subtotal span"
+  },
+  "next": {
+    "selector": "input[name=proceedToRetailCheckout]",
+    "label": "Proceed to checkout",
+    "kind": "advance"
+  },
+  "avoid": [
+    {
+      "selector": "[data-action=delete]",
+      "label": "Delete",
+      "kind": "destructive"
+    }
+  ],
+  "hard_cases": [
+    "Delete input adjacent to qty: never click during verify"
+  ]
+}

@@ -23,6 +23,9 @@ import "../../wallet/broker.js";
 import { getClient } from "../bridge/index.js";
 
 const NW = () => globalThis.NimbusWallet;
+let parts = null;
+/** The broker, tickets and native client of the registered wallet (the checkout module relays its content scripts through them). */
+export const getParts = () => parts;
 
 function refuse(api, code, message, hint) {
   const E = api && api.errors && api.errors.NimbusError;
@@ -79,5 +82,6 @@ export function register(api) {
   });
 
   try { c.tabs.onRemoved.addListener((id) => tickets.revoke(id)); } catch (_) { /* no tabs api in tests */ }
-  return { broker, tickets, native };
+  parts = { broker, tickets, native };
+  return parts;
 }
