@@ -24,6 +24,7 @@ import hashlib
 import glob
 import io
 import json
+from dataclasses import dataclass
 import os
 import queue
 import re
@@ -408,13 +409,23 @@ def spotify_find(query: str) -> str | None:
     return None
 
 
-def spotify_play_win(query: str) -> str:
+def spotify_running() -> bool:
+    """Is the Spotify app already open (its window, or its media player)?"""
+    try:
+        return bool(find_app_window("spotify", strict=True) or any(p["bus"].endswith(".spotify") for p in mpris_players()))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def spotify_play_win(query: str, launch: bool = True) -> str:
     """Windows: start Spotify if needed, open the spotify: link with ':play' on the end (the desktop app starts it),
     and press play through the media session when that was not enough."""
     box: dict = {}
     look = threading.Thread(target=lambda: box.update(uri=spotify_find(query)))
     look.start()  # search while Spotify starts
     if not find_app_window("spotify", strict=True):
+        if not launch:
+            raise RuntimeError("Spotify is not open and was not asked for")
         hypr_exec(open_command("spotify"))
         for _ in range(80):
             time.sleep(0.25)
@@ -444,9 +455,10 @@ def spotify_play_win(query: str) -> str:
     return f"playing {uri}"
 
 
-def spotify_play(query: str) -> str:
+def spotify_play(query: str, launch: bool = True) -> str:
+    """Play on Spotify. launch=False: only if the app is already open (never start it unasked)."""
     if WIN:
-        return spotify_play_win(query)
+        return spotify_play_win(query, launch)
     bus = next((p["bus"] for p in mpris_players() if p["bus"].endswith(".spotify")), None)
     box: dict = {}
 
@@ -455,6 +467,8 @@ def spotify_play(query: str) -> str:
     found = threading.Thread(target=look)
     found.start()  # search while Spotify starts
     if not bus:
+        if not launch:
+            raise RuntimeError("Spotify is not open and was not asked for")
         hypr_exec("spotify")
         for _ in range(60):
             time.sleep(0.25)
@@ -770,23 +784,102 @@ def premiere_front(w: dict | None) -> bool:
 NEW_TAB_ASKED = re.compile(r"\b(?:new|another|separate|second|other|fresh)\s+(?:browser\s+)?(?:tab|window)\b|\bin a tab\b|\bna(?:ya|ye|yi)\s+tab\b", re.I)
 
 
+@dataclass
+class ScreenCtx:
+    """What the user is looking at, read once per request: the focused window and, in a browser, its active tab."""
+    focused_class: str = ""
+    tab_url: str = ""
+    tab_host: str = ""
+    tab_title: str = ""
+    has_video: bool = False
+
+    @property
+    def browser(self) -> bool:
+        return bool(BROWSERS.search(self.focused_class))
+
+    def on(self, host_re: str) -> bool:
+        return self.browser and bool(re.search(host_re, self.tab_host))
+
+
+def screen_ctx(bridge) -> ScreenCtx:
+    ctx = ScreenCtx()
+    try:
+        w = media_window() or {}
+        ctx.focused_class = str(w.get("app") or w.get("class") or "")
+        if bridge.up and ctx.browser:
+            st = bridge.call("state", timeout=2, max=0) or {}
+            ctx.tab_url, ctx.tab_title = str(st.get("url") or ""), str(st.get("title") or "")
+            ctx.tab_host = (urllib.parse.urlparse(ctx.tab_url).hostname or "").lower()
+            ctx.has_video = ctx.on(r"(?:^|\.)youtube\.com$") and bool(re.search(r"/(?:watch|shorts)\b", ctx.tab_url))
+    except Exception:  # noqa: BLE001
+        pass
+    return ctx
+
+
+# Sites whose own search box the page already has: type into it instead of loading a results URL. "first" is the
+# click that starts the first result (None: search only).
+def _ytm_first(query: str = "") -> dict:
+    return {"do": "web_click_selector", "label": "First result",
+            "selector": "ytmusic-card-shelf-renderer ytmusic-play-button-renderer, ytmusic-responsive-list-item-renderer ytmusic-play-button-renderer"}
+
+
+SCREEN_SITES = [
+    ("youtube", r"^(?:www\.|m\.)?youtube\.com$", 'input[name="search_query"]', yt_first),
+    ("youtube music", r"^music\.youtube\.com$", "ytmusic-search-box input", _ytm_first),
+    ("spotify", r"^open\.spotify\.com$", 'input[data-testid="search-input"]',
+     lambda q: {"do": "web_click_selector", "label": "First result",
+                "selector": '[data-testid="top-result-card"] [data-testid="play-button"], [data-testid="top-result-card"]'}),
+    ("github", r"(?:^|\.)github\.com$", 'input[name="query"], input[name="q"], #query-builder-test, qbsearch-input input', None),
+    ("amazon", r"(?:^|\.)amazon\.[a-z.]+$", "input#twotabsearchtextbox", None),
+    ("google", r"^(?:www\.)?google\.[a-z.]+$", 'textarea[name="q"], input[name="q"]', None),
+    ("wikipedia", r"(?:^|\.)wikipedia\.org$", 'input[name="search"], input#searchInput', None),
+    ("reddit", r"(?:^|\.)reddit\.com$", 'input[name="q"], input[type="search"]', None),
+]
+SEARCH_SITE_WORDS = {"youtube": "youtube", "yt": "youtube", "github": "github", "amazon": "amazon", "google": "google",
+                     "wikipedia": "wikipedia", "reddit": "reddit", "spotify": "spotify", "youtube music": "youtube music"}
+
+
+def screen_site(ctx: "ScreenCtx | None") -> tuple | None:
+    """The SCREEN_SITES row for the page the user has in front of them (browser focused), else None."""
+    if not ctx or not ctx.browser:
+        return None
+    return next((r for r in SCREEN_SITES if re.search(r[1], ctx.tab_host)), None)
+
+
+def in_page_search(site: tuple, query: str, click_first: bool = False) -> list[dict]:
+    """Type the query into the page's own search box (same tab) and press Enter; optionally start the first result."""
+    acts = [{"do": "web_type", "selector": site[2], "text": query.strip().strip('"“”'), "enter": True}]
+    if click_first and site[3]:
+        acts.append(site[3](query))
+    return acts
+
+
+def tab_flag(text: str, ctx: "ScreenCtx | None") -> bool:
+    """new_tab for a web_go: True where the executor picks the tab itself (same tab unless a new one was asked
+    for); False when the browser is already in front, so the page there is simply changed."""
+    return bool(NEW_TAB_ASKED.search(text)) or not (ctx and ctx.browser)
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
-              whole: bool = True) -> tuple[str, list[dict]] | None:
+              whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
     t = text.rstrip(".!?").strip()
     low = t.lower()
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube"
                  r"\s*,?\s+and\s+(?:play|watch|start)\s+(?:it|that|the first (?:one|video|result))$", low)
     if m and bridge.up:  # straight to the video page: the model would click around the home feed's previews
+        yt = screen_site(ctx)
+        if yt and yt[0] == "youtube":  # already on YouTube: use its own search box
+            return f"Playing {m.group(1)}", [{"do": "quiet"}, *in_page_search(yt, m.group(1), True)]
         return f"Playing {m.group(1)}", [{"do": "quiet"},
             {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(m.group(1))}",
-             "new_tab": True},
+             "new_tab": tab_flag(text, ctx)},
             yt_first(m.group(1))]
     if whole:  # "Pause. What's eating my GPU?" / "DND on and put X on Spotify": every part known, so no model
         parts = [p.strip() for p in re.split(CLAUSE_SPLIT, re.sub(r"^(?:hey\s+)?nimbus[, ]+", "", t, flags=re.I),
                                               flags=re.I) if p and p.strip()]
         if len(parts) > 1:
-            got = [fast_path(p, bridge, overlay, last_app, whole=False) for p in parts]
+            got = [fast_path(p, bridge, overlay, last_app, whole=False, ctx=ctx) for p in parts]
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
     pq = premiere.match_quick(t)
@@ -803,8 +896,14 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         return video.LABELS.get(va["op"], "Edit video"), [{"do": "edit_video", **va}]
     url = site_url(re.sub(r"\s+", " ", low))
     if url:
-        action = {"do": "web_go", "url": url, "new_tab": True} if bridge.up else {"do": "open", "target": url}
-        return f"Opening {url.removeprefix('https://').removeprefix('www.')}", [action]
+        shown = url.removeprefix('https://').removeprefix('www.')
+        here = urllib.parse.urlparse(url).hostname or ""
+        if ctx and ctx.browser and ctx.tab_host and not NEW_TAB_ASKED.search(text) and (
+                ctx.tab_host == here or ctx.tab_host.endswith("." + here.removeprefix("www."))):
+            return f"Already on {shown}", []  # the page in front is that site: nothing to open
+        action = ({"do": "web_go", "url": url, "new_tab": tab_flag(text, ctx)} if bridge.up
+                  else {"do": "open", "target": url, "new_tab": tab_flag(text, ctx)})
+        return f"Opening {shown}", [action]
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
@@ -893,12 +992,30 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         return "Cleared", [{"do": "clear_drawing"}]
     q = lambda s: urllib.parse.quote_plus(s.strip().strip('"“”'))  # noqa: E731
 
+    # "search for X" / "search youtube for X" / "find X on github": a site the page in front is on has its own
+    # search box, so type there (same tab) rather than load Google or a results URL over it.
+    site = screen_site(ctx)
+    m = re.match(r"^(?:search|look up|look for|find)\s+(.+)$", t, re.I)
+    if m and site and bridge.up:
+        rest, named = m.group(1), None
+        m2 = (re.match(r"^(?:on\s+|in\s+)?(youtube music|youtube|yt|github|amazon|google|wikipedia|reddit|spotify)\s+(?:for\s+)?(.+)$", rest, re.I)
+              or re.match(r"^(?:for\s+)?(.+?)\s+(?:on|in)\s+(youtube music|youtube|yt|github|amazon|google|wikipedia|reddit|spotify)$", rest, re.I))
+        if m2:
+            a_, b_ = m2.group(1), m2.group(2)
+            named, query = (a_, b_) if a_.lower() in SEARCH_SITE_WORDS else (b_, a_)
+            named = SEARCH_SITE_WORDS[named.lower()]
+        else:
+            query = re.sub(r"^for\s+", "", rest, flags=re.I)
+        if (named is None or named == site[0]) and query.strip():
+            return f"Searching {site[0]} for {query.strip()}", in_page_search(site, query)
+
     m = re.match(r"^(?:search|look up|find)\s+(?:on\s+)?youtube\s+(?:for\s+)?(.+)$", low) or \
         re.match(r"^(?:search|look up|find)\s+(?:for\s+)?(.+?)\s+on\s+youtube$", low) or \
         re.match(r"^youtube\s+(?:search\s+)?(.+)$", low)
     if m:
         return f"Searching YouTube for {m.group(1)}", [
-            {"do": "open", "target": f"https://www.youtube.com/results?search_query={q(m.group(1))}"}]
+            {"do": "open", "target": f"https://www.youtube.com/results?search_query={q(m.group(1))}",
+             "new_tab": tab_flag(text, ctx)}]
 
     m = re.match(r"^(pause|resume|unpause|play|stop|continue)(?:\s+(?:the|this|my|it|that))?"
                  r"(?:\s+(video|music|song|spotify|youtube|track|podcast|movie|it))?(?:\s+(?:again|now|please))?$", low)
@@ -914,24 +1031,35 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
          or re.match(r"^spotify\s+play\s+(.+)$", low)
          or re.match(r"^(?:play|put on)\s+(?:the\s+)?(?:song|track|album|playlist|artist)\s+(.+)$", low)
          or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|music\b|video\b|my\b)(.+?\s+by\s+.+)$", low))
-    if m and spotify_installed():
-        return f"Playing {m.group(1)} on Spotify", [{"do": "spotify", "query": m.group(1)}]
+    said_spotify = bool(re.search(r"\bspotify\b", low))
+    # Music on screen (YouTube, YouTube Music, Spotify web) plays right there: search in the page, start the
+    # first result, same tab. Spotify itself is for when it was named, is open, or is the window in front.
+    site = screen_site(ctx)
+    if bridge.up and site and site[0] in ("youtube", "youtube music", "spotify") and not said_spotify:
+        pm = (re.match(r"^(?:play|put on)\s+(?:the\s+)?(?:song|track|album|playlist|artist)\s+(.+?)(?:\s+on\s+youtube(?:\s+music)?)?$", low)
+              or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|this\b|that\b|music\b|video\b|my\b|from\b)(.+?)(?:\s+on\s+youtube(?:\s+music)?)?$", low))
+        if pm:
+            acts = in_page_search(site, pm.group(1), True)
+            return f"Playing {pm.group(1)}", ([{"do": "quiet"}] if site[0] != "spotify" else []) + acts
+    spotify_front = bool(ctx and re.search(r"spotify", ctx.focused_class, re.I))
+    if m and spotify_installed() and (said_spotify or spotify_front or spotify_running()):
+        return f"Playing {m.group(1)} on Spotify", [{"do": "spotify", "query": m.group(1), "launch": said_spotify}]
 
     m = re.match(r"^play\s+(.+?)\s+(?:from|off)\s+(?:the\s+)?(.+?\s+album)(?:\s+on\s+youtube)?$", low)
     if m and bridge.up:  # a song inside its album, so "next" goes on through the album
         return f"Playing {m.group(1)} from {m.group(2)}", [{"do": "quiet"},
-            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(2))}", "new_tab": True},
+            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(2))}", "new_tab": tab_flag(text, ctx)},
             yt_first(m.group(2)), {"do": "video", "action": "track", "value": m.group(1)}]
     m = re.match(r"^play\s+(.+?)\s+on\s+youtube$", low) or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|music\b|video\b|spotify\b|my\b)(.+)$", low)
     if m and bridge.up:
         return f"Playing {m.group(1)}", [{"do": "quiet"},
-            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(1))}", "new_tab": True},
+            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(1))}", "new_tab": tab_flag(text, ctx)},
             yt_first(m.group(1))]
 
     m = re.match(r"^(?:google|search(?:\s+google)?(?:\s+for)?)\s+(.+)$", low)
     if m and "youtube" not in low:
         return f"Searching for {m.group(1)}", [
-            {"do": "open", "target": f"https://www.google.com/search?q={q(m.group(1))}"}]
+            {"do": "open", "target": f"https://www.google.com/search?q={q(m.group(1))}", "new_tab": tab_flag(text, ctx)}]
 
     m = re.match(r"^(?:go to|open|visit)\s+((?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?)$", low)
     if m:
@@ -2816,7 +2944,7 @@ class Task:
             self.said = said
             return said
         if do == "spotify":
-            return spotify_play(str(a.get("query", "")))
+            return spotify_play(str(a.get("query", "")), bool(a.get("launch", True)))
         if do == "quick":
             try:
                 return quick.run(a["args"], emit)
@@ -2883,7 +3011,7 @@ class Task:
             cmd = open_command(target)
             if cmd.startswith("xdg-open 'http") and br.up and br.has_window:
                 url = re.search(r"'(.+)'", cmd).group(1)
-                return self.act({"do": "web_go", "url": url, "new_tab": True}, windows)
+                return self.act({"do": "web_go", "url": url, "new_tab": a.get("new_tab", True)}, windows)
             if cmd.startswith("gtk-launch"):
                 # Already running? Bring its window up (even from a hidden scratchpad) instead of launching again.
                 w = self.app_window(target, cmd)
@@ -3000,7 +3128,9 @@ class Task:
                 raise RuntimeError(f"nothing on the page matches {a['selector']}")
             return f"clicked {r.get('clicked', '')!r}"
         if do == "web_type":
-            br.call("type", n=a.get("n"), text=str(a.get("text", "")), enter=bool(a.get("enter")))
+            br.call("type", n=a.get("n"), selector=a.get("selector"), text=str(a.get("text", "")), enter=bool(a.get("enter")))
+            if a.get("selector") and a.get("enter"):
+                time.sleep(1.0)  # a single-page site swaps its results in after Enter: let the old ones go
             return "ok"
         if do == "web_scroll":
             br.call("scroll", dy=int(a.get("dy", 700)))
@@ -3451,12 +3581,18 @@ class Task:
         if self.answer_pending(t0):
             return
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
-                       self.d.last_app if time.time() - self.d.last_task_end < 600 else "")
+                       self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
+                       ctx=screen_ctx(self.d.bridge))
         if not fp and self.d.overlay_until and not re.search(r"\b(?:it|that|there|this|here|them|those)\b", self.text, re.I):
             emit("draw", {"clear": True})  # a new request that does not point at the highlight: it is done with
             self.d.overlay_until, self.d.overlay = 0.0, []
         if fp:
             say, actions = fp
+            if not actions:  # nothing to do: what is on screen already is the answer ("open YouTube" on YouTube)
+                emit("say", say)
+                self.said = say
+                emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                return
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
             if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
