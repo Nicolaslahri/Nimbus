@@ -620,12 +620,22 @@ def capture(kind: str = "screen"):
     import win_capture
     with _Dpi():
         if kind == "window":
-            hwnd = top_window()
+            hwnd = top_window() or api().u.GetForegroundWindow()
             l, t, r, b = window_rect(hwnd)
             if r - l > 8 and b - t > 8:
-                # The screen rectangle (no invisible resize border) is what the user sees; PrintWindow is not used
-                # here because it includes the border and drops the window shadow differently per app.
-                return win_capture.grab((l, t, r, b))
+                vs = win_capture.virtual_screen()
+                if vs and (l < vs[0] or t < vs[1] or r > vs[2] or b > vs[3]):
+                    # Partly or wholly off the desktop (dragged past an edge, or on a monitor that was unplugged):
+                    # a screen grab would come back black there, so ask the window for its own pixels. PrintWindow
+                    # includes the invisible resize border, which is why it is only used for this case.
+                    clip = (max(l, vs[0]), max(t, vs[1]), min(r, vs[2]), min(b, vs[3]))
+                    try:
+                        return win_capture.grab_window(hwnd, clip if clip[2] > clip[0] and clip[3] > clip[1] else None)
+                    except RuntimeError:
+                        pass  # nothing to show of it: fall through to the whole screen
+                else:
+                    # The screen rectangle (no invisible resize border) is what the user sees.
+                    return win_capture.grab((l, t, r, b))
         a = api()
         l, t = a.u.GetSystemMetrics(76), a.u.GetSystemMetrics(77)  # SM_X/YVIRTUALSCREEN
         w, h = a.u.GetSystemMetrics(78), a.u.GetSystemMetrics(79)
