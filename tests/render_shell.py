@@ -6,7 +6,7 @@
 Scenes: cards, cards2, preview, tray, bar. Exits non-zero if the QML reports errors. Needs PySide6.
 """
 import os, sys
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
 from pathlib import Path
 from PySide6.QtCore import QUrl, QTimer, QEventLoop
 from PySide6.QtGui import QGuiApplication

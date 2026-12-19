@@ -3,7 +3,7 @@ accessible names are set. Skipped when PySide6 is missing. The Quickshell-only f
 import os, unittest
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
 try:
     from PySide6.QtCore import QObject, QUrl, Qt, QTimer, QEventLoop
     from PySide6.QtGui import QGuiApplication
