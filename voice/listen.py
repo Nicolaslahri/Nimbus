@@ -1,5 +1,5 @@
 # Push-to-talk daemon for the Nimbus bar (Quickshell). Keeps faster-whisper loaded on the GPU.
-# stdin commands, one per line: start | stop | cancel | auto on | auto off | quit
+# stdin commands, one per line: start | stop | cancel | auto on | auto off | mic <...> (setup card, see below) | quit
 # stdout JSON lines: {"ready":true} {"level":0..1} {"partial":"..."} {"final":"..."} {"error":"..."}
 #   always-on mode ("auto on"): the mic stays open, speech is cut into utterances by loudness, and each one is
 #   transcribed and sent as {"heard":"...","secs":1.8}; {"speaking":true|false} marks an utterance in progress.
@@ -8,6 +8,7 @@
 import ctypes, glob, json, os, queue, subprocess, sys, threading, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get slower when BLAS spreads over all cores
 import numpy as np
+import micsetup  # voice/micsetup.py: the saved microphone, gain and noise floor
 
 WIN = sys.platform == "win32"
 if WIN:  # the bar reads our output as UTF-8; the Windows default code page would break Hindi
@@ -131,13 +132,13 @@ def text_of(audio, final):
 class SDProc:
     """The bits of a parec Popen the code below uses (stdout.read, terminate, wait), fed by sounddevice on Windows."""
 
-    def __init__(self, latency_ms):
+    def __init__(self, latency_ms, device=None):
         import sounddevice as sd
         self.q = queue.Queue()
         self.buf = bytearray()
         self.closed = False
         self.stdout = self
-        dev = os.environ.get("NIMBUS_MIC") or None  # a device index or name from sounddevice.query_devices()
+        dev = device or micsetup.configured_device() or None  # a device index or name from sounddevice.query_devices()
         self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", device=int(dev) if dev and dev.isdigit() else dev,
                                         blocksize=RATE * latency_ms // 1000, callback=self._cb)
         self.stream.start()
@@ -175,12 +176,16 @@ class SDProc:
         pass
 
 
-def open_mic(latency_ms):
+def open_mic(latency_ms, device=None, gain=None):
+    """The chosen microphone (setup card, NIMBUS_MIC, else the system default), scaled by the saved gain."""
+    cfg = micsetup.load()
+    g = cfg["gain"] if gain is None else gain
     if WIN:
-        return SDProc(latency_ms)
-    return subprocess.Popen(
-        ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", f"--latency-msec={latency_ms}"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        proc = SDProc(latency_ms, device)
+    else:
+        proc = subprocess.Popen(micsetup.parec_cmd(device or micsetup.configured_device(), latency_ms),
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return micsetup.GainProc(proc, g) if abs(g - 1.0) >= 0.01 else proc
 
 
 def samples():
@@ -267,6 +272,7 @@ def stop(final=True):
 
 # ---------------------------------------------------------------- always-on
 auto = {"on": False, "proc": None, "gen": 0}
+wiz = {"on": False, "gen": 0}  # the microphone setup card is measuring: always-on must not hear it as commands
 JUNK = {"", "you", "thank you.", "thanks for watching!", "thank you for watching.", "bye.", ".", "uh", "um", "hmm"}
 
 
@@ -278,7 +284,7 @@ def auto_loop(gen):
         say(error=f"microphone failed: {e}")
         return
     auto["proc"] = proc
-    floor = 0.004          # running noise floor (rms)
+    floor = max(0.004, micsetup.load()["floor"])  # running noise floor (rms); starts at what the setup card measured
     pre = []               # 300 ms kept before speech starts
     seg = bytearray()
     voiced = 0
@@ -288,7 +294,7 @@ def auto_loop(gen):
         data = proc.stdout.read(frame * 2)
         if not data:
             break
-        if state["rec"] is not None:  # push-to-talk owns the mic for now
+        if state["rec"] is not None or wiz["on"]:  # push-to-talk or the mic setup card owns the mic for now
             pre, seg, talking, voiced, quiet = [], bytearray(), False, 0, 0
             continue
         a = np.frombuffer(data, np.int16).astype(np.float32) / 32768
@@ -350,6 +356,123 @@ def set_auto(on):
         say(auto=False)
 
 
+# ---------------------------------------------------------------- microphone setup card
+# stdin: mic list | mic use <id> | mic gain <x> | mic meter on|off | mic floor | mic speech | mic test
+# stdout: {"mic": {"kind": "devices"|"level"|"floor"|"speech"|"test"|"saved"|"error", ...}}
+def mic(**kw):
+    say(mic=kw)
+
+
+def mic_list():
+    cfg = micsetup.load()
+    devs = micsetup.list_devices()
+    sel = micsetup.configured_device() or next((d["id"] for d in devs if d["default"]), "")
+    mic(**micsetup.device_info(devs, sel, cfg))
+
+
+def mic_capture(secs, gen, live=True):
+    """Record `secs` from the chosen mic (no gain, so levels are honest), calling out the level as it goes."""
+    proc = open_mic(50, gain=1.0)
+    chunk = RATE // 20 * 2
+    pcm = bytearray()
+    try:
+        while len(pcm) < RATE * 2 * secs and wiz["gen"] == gen:
+            data = proc.stdout.read(chunk)
+            if not data:
+                break
+            pcm.extend(data)
+            if live:
+                lv = micsetup.frame_levels(data)
+                if lv:
+                    mic(kind="level", level=round(min(1.0, lv[-1] * 6), 3), db=micsetup.to_db(lv[-1]))
+    finally:
+        proc.terminate()
+        try:
+            proc.wait()
+        except Exception:  # noqa: BLE001
+            pass
+    return bytes(pcm)
+
+
+def mic_job(fn):
+    """Run a setup-card measurement on its own thread, with always-on kept from hearing it."""
+    wiz["gen"] += 1
+    gen = wiz["gen"]
+    wiz["on"] = True
+
+    def run():
+        try:
+            fn(gen)
+        except Exception as e:  # noqa: BLE001
+            mic(kind="error", error=f"microphone test failed: {e}")
+        finally:
+            if wiz["gen"] == gen:
+                wiz["on"] = False
+    threading.Thread(target=run, daemon=True).start()
+
+
+def mic_meter(on):
+    if not on:
+        wiz["gen"] += 1
+        wiz["on"] = False
+        mic(kind="level", level=0, db=-100.0)
+        return
+    mic_job(lambda gen: mic_capture(300, gen))
+
+
+def mic_floor():
+    def go(gen):
+        mic(kind="measuring", what="floor", secs=2)
+        rep = micsetup.floor_report(micsetup.frame_levels(mic_capture(2, gen)))
+        micsetup.update(floor=rep["floor"])
+        mic(kind="floor", **rep)
+    mic_job(go)
+
+
+def mic_speech():
+    def go(gen):
+        mic(kind="measuring", what="speech", secs=3)
+        floor = micsetup.load()["floor"]
+        rep = micsetup.speech_report(micsetup.frame_levels(mic_capture(3, gen)), floor)
+        gain, advice = micsetup.suggest_gain(rep, floor)
+        mic(kind="speech", gain=gain, advice=advice, **rep)
+    mic_job(go)
+
+
+def mic_test():
+    def go(gen):
+        mic(kind="measuring", what="test", secs=4)
+        pcm = micsetup.apply_gain(mic_capture(4, gen), micsetup.load()["gain"])
+        a = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+        with model_lock:
+            t = text_of(a, final=True) if a.size > RATE * 0.3 else ""
+        mic(kind="test", text=t)
+    mic_job(go)
+
+
+def mic_command(arg):
+    word, _, rest = arg.partition(" ")
+    if word == "list":
+        mic_list()
+    elif word == "use":
+        micsetup.update(device=rest.strip(), floor=0.0)  # a different mic has a different noise floor
+        mic_list()
+    elif word == "gain":
+        try:
+            micsetup.update(gain=float(rest))
+        except ValueError:
+            return
+        mic_list()
+    elif word == "meter":
+        mic_meter(rest.strip() == "on")
+    elif word == "floor":
+        mic_floor()
+    elif word == "speech":
+        mic_speech()
+    elif word == "test":
+        mic_test()
+
+
 say(ready=True)
 for line in sys.stdin:
     cmd = line.strip()
@@ -363,6 +486,8 @@ for line in sys.stdin:
         threading.Thread(target=stop, daemon=True).start()
     elif cmd == "cancel":
         stop(final=False)
+    elif cmd.startswith("mic "):
+        threading.Thread(target=mic_command, args=(cmd[4:],), daemon=True).start()
     elif cmd == "quit":
         break
 stop(final=False)

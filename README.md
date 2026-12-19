@@ -328,7 +328,8 @@ links, window listing and focusing.
 - Do not disturb turns off all notification banners (Windows has no public Focus switch), Night light opens its
   settings page, and Bluetooth connect opens the Bluetooth page with the device ready to click.
 - Voice runs on the GPU with an NVIDIA card and on the CPU otherwise (`NIMBUS_WHISPER` picks another model,
-  `NIMBUS_MIC` a microphone).
+  `NIMBUS_MIC` a microphone). Settings, Microphone opens a setup card: pick the input, watch the live level, measure room
+  noise, get a gain suggestion and try a test transcription. The choice is saved in `mic.json` in the Nimbus config folder.
 - Error output of each part is kept in `%LOCALAPPDATA%\nimbus\*-errors.log`; **Save debug report** in settings bundles it.
 
 ## License
