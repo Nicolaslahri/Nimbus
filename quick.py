@@ -1647,6 +1647,8 @@ GATE = None           # set by the daemon: raises PermissionError when the curre
 @rule(r"^(?:(?:switch|change|go|move|put me)\s+(?:in)?to\s+|turn on\s+|enter\s+|start\s+|activate\s+|use\s+)?(?:the\s+|my\s+)?([a-z][a-z0-9 _-]{1,24}?)\s+(?:mode|profile)(?:\s+on)?$")
 def _profile_set(m):
     import profiles
+    if m.group(1).lower().strip() == "normal":  # "normal mode" means leave the current one (handled by _profile_off)
+        return None
     name = profiles.known_names().get(m.group(1).lower().strip())
     return {"do": "profile", "what": "set", "name": name} if name else None
 

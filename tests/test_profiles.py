@@ -108,6 +108,14 @@ class OsAdapters(unittest.TestCase):
         self.assertIn("obs64", s.names)
         self.assertEqual(run.call_args[0][0][0], "tasklist")
 
+    def test_windows_toolhelp_unavailable_falls_back_to_tasklist(self):
+        if os.name == "nt":
+            self.skipTest("this checks the non-Windows failure path")
+        self.assertIsNone(profiles._toolhelp_names())  # no kernel32 here: must not raise
+        with mock.patch.object(profiles, "WIN", True), mock.patch.object(profiles, "_windows_snapshot",
+                                                                          return_value=profiles.Snapshot(["obs64.exe"])):
+            self.assertIn("obs64", profiles.snapshot().names)
+
     def test_windows_tasklist_missing_is_empty(self):
         s = profiles._windows_snapshot(mock.Mock(side_effect=FileNotFoundError()))
         self.assertEqual(s.names, set())
@@ -339,6 +347,10 @@ class Spoken(unittest.TestCase):
         self.assertEqual(self.match("what mode am I in")[1]["what"], "status")
         self.assertEqual(self.match("automatic modes off")[1], {"do": "profile", "what": "auto", "on": False})
         self.assertEqual(self.match("turn on automatic profiles")[1]["on"], True)
+
+    def test_normal_mode_means_off_not_pin(self):
+        for t in ("normal mode", "back to normal"):
+            self.assertEqual(self.match(t)[1]["what"], "off", t)
 
     def test_other_commands_are_not_stolen(self):
         self.assertEqual(self.match("turn on night mode")[1]["do"], "night")

@@ -140,6 +140,16 @@ class Bridge(QObject):
             self.updated = True
         self.client.emit(line)
 
+    @Slot(str)
+    def _on_client_line(self, line: str) -> None:
+        """GUI thread (a bound QObject slot is queued there): a mode that frees a hotkey (Gaming frees Ctrl+Space).
+        RegisterHotKey belongs to the thread that calls it, so this must not run on the reader thread."""
+        if not WIN:
+            return
+        off = profiles.hotkeys_off_from_line(line)
+        if off is not None:
+            sync_hotkeys(off)
+
     def _client_died(self) -> None:
         if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
             self.relaunch.emit()
@@ -488,11 +498,7 @@ def main() -> int:
         filt = HotkeyFilter({1: hotkey_toggle, 2: talk})
         app.installNativeEventFilter(filt)
 
-        def on_client_line(line: str) -> None:  # a mode that frees a hotkey (Gaming frees Ctrl+Space)
-            off = profiles.hotkeys_off_from_line(line)
-            if off is not None:
-                sync_hotkeys(off)
-        bridge.client.connect(on_client_line)
+        bridge.client.connect(bridge._on_client_line)
         if failed:
             QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
                 {"ev": "status", "data": "Hotkey taken by another program: " + ", ".join(failed) + " (use the tray icon)"})))

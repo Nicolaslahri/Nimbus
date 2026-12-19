@@ -318,9 +318,46 @@ def _posix_ps_snapshot(run=subprocess.run) -> Snapshot:
     return Snapshot(names, cmds)
 
 
+def _toolhelp_names() -> list[str] | None:
+    """Running program names through the Win32 process snapshot: no child process to start, so it is cheap enough to
+    run every few seconds in the middle of a game. None when it is not available (the caller falls back to tasklist)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class ENTRY(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                        ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ENTRY)]
+        k.Process32FirstW.restype = k.Process32NextW.restype = wintypes.BOOL
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        snap = k.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+        if not snap or snap == ctypes.c_void_p(-1).value:
+            return None
+        names: list[str] = []
+        try:
+            e = ENTRY()
+            e.dwSize = ctypes.sizeof(ENTRY)
+            ok = k.Process32FirstW(snap, ctypes.byref(e))
+            while ok:
+                names.append(e.szExeFile)
+                ok = k.Process32NextW(snap, ctypes.byref(e))
+        finally:
+            k.CloseHandle(snap)
+        return names or None
+    except Exception:  # noqa: BLE001  (no ctypes.WinDLL off Windows, odd sandboxes)
+        return None
+
+
 def snapshot() -> Snapshot:
     if WIN:
-        return _windows_snapshot()
+        names = _toolhelp_names()
+        return Snapshot(names) if names else _windows_snapshot()
     if os.path.isdir("/proc/self"):
         return _linux_snapshot()
     return _posix_ps_snapshot()
