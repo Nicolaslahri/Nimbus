@@ -75,6 +75,9 @@ FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
 _out = threading.Lock()
+# PHONE-HOOK begin
+EMIT_HOOKS: list = []  # callables (ev, data) that see every event the daemon emits (the phone gateway)
+# PHONE-HOOK end
 
 
 def load_config() -> dict:
@@ -92,6 +95,13 @@ def emit(ev: str, data) -> None:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    # PHONE-HOOK begin
+    for hook in ([] if isinstance(data, dict) and data.get("pc_only") else EMIT_HOOKS):  # pc_only cards never reach a phone
+        try:  # hooks must not block or raise: they run on the emitting (task) thread
+            hook(ev, data)
+        except Exception:  # noqa: BLE001
+            pass
+    # PHONE-HOOK end
 
 
 def _key_path(path: str) -> str:
@@ -2966,6 +2976,10 @@ class Task:
         self.n = 0
         self.paused: list[str] = []     # players the quiet step paused (resumed if the request was about them)
         self.focus_dirty = False        # an action since the window list was read may have moved the focus
+        # PHONE-HOOK begin
+        self.source = "pc"              # where the request came from: "pc" (bar, voice) or "phone"
+        self.open_confirms: set[str] = set()   # confirms asked and not yet answered, so a late answer is told apart
+        # PHONE-HOOK end
 
     # ---- control from the bar
     def stop(self, why: str) -> None:
@@ -2988,17 +3002,35 @@ class Task:
         if len(self.escs) >= 2:
             self.stop("Esc pressed twice")
 
-    def answer_confirm(self, cid: str, ok: bool) -> None:
+    # PHONE-HOOK begin: first answer wins across the PC bar and every phone; confirm_done tells the others to clear the card
+    def answer_confirm(self, cid: str, ok: bool, by: str = "pc") -> bool:
+        """Record an answer. False when the confirm was already answered, timed out or stopped (the answer is ignored)."""
         with self.cv:
+            if cid in self.answers:
+                return False
             self.answers[cid] = ok
+            asked = cid in self.open_confirms
+            self.open_confirms.discard(cid)
             self.cv.notify_all()
+        if asked:
+            emit("confirm_done", {"id": cid, "by": by})
+        return True
 
     def confirm(self, summary: str) -> bool:
         cid = f"c{time.time_ns()}"
-        emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
+        self.open_confirms.add(cid)
+        emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60, "extreme": True})  # every card here asks for a delete, a send or a pay: a phone must sign its yes
         with self.cv:
             self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=60)
-            return self.answers.get(cid, False) and not self.stopped
+            unanswered = cid not in self.answers
+            if unanswered:
+                self.answers[cid] = False   # nobody answered: a late answer must lose
+            self.open_confirms.discard(cid)
+            ok = self.answers.get(cid, False) and not self.stopped
+        if unanswered:
+            emit("confirm_done", {"id": cid, "by": "stop" if self.stopped else "timeout"})
+        return ok
+    # PHONE-HOOK end
 
     # ---- labels and pointer targets
     def element(self, n) -> dict | None:
@@ -4616,6 +4648,7 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.phone = None       # PHONE-HOOK: the phone bridge and gateway (phone/bridge.py), set up in loop()
         self.warm(self.model)
 
     def premiere_setup(self) -> None:
@@ -4753,7 +4786,26 @@ class Daemon:
         finally:
             brain.close()
 
+    # PHONE-HOOK begin
+    def start_task(self, text: str, source: str = "pc", ask_before: str | None = None, mode: str = "drive") -> bool:
+        """Start a task the way the bar's run command does. True when it began, False when another task is running.
+        ask_before is the 'ask before acting' level (passed through as the bar's selector sends it; ask_deletes is not
+        used here)."""
+        o = {"cmd": "run", "text": text, "mode": mode, "source": source}
+        if ask_before:
+            o["ask_before"] = ask_before
+        before = self.task
+        if before is not None and not before.stopped and getattr(before, "_running", False):
+            return False
+        self.start(o)
+        return self.task is not before and self.task is not None and self.task.text == text
+    # PHONE-HOOK end
+
     def start(self, o: dict) -> None:
+        # PHONE-HOOK begin: "stop screen view" is the kill switch for the phone screen view, not a task
+        if self.phone is not None and o.get("source") != "phone" and self.phone.kill_phrase(str(o.get("text", ""))):
+            return
+        # PHONE-HOOK end
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
@@ -4780,7 +4832,14 @@ class Daemon:
             self.model = model
         t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
         t._running = True
+        # PHONE-HOOK begin
+        t.source = "phone" if o.get("source") == "phone" else "pc"
+        # PHONE-HOOK end
         self.task = t
+        # PHONE-HOOK begin
+        if self.phone is not None:
+            self.phone.task_started(t.text, t.source)
+        # PHONE-HOOK end
 
         def go():
             try:
@@ -4910,6 +4969,13 @@ class Daemon:
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+        # PHONE-HOOK begin: off unless phone.enabled is true in the config
+        try:
+            from phone import bridge as phone_bridge
+            self.phone = phone_bridge.attach(self, emit, EMIT_HOOKS, self.cfg)
+        except Exception:  # noqa: BLE001
+            log_error("phone gateway")
+        # PHONE-HOOK end
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
@@ -4941,8 +5007,14 @@ class Daemon:
                 emit("say", "Cancelled")
             elif cmd == "esc" and t and getattr(t, "_running", False):
                 t.esc()
+            elif cmd == "confirm" and self.phone is not None and self.phone.answer_pc_confirm(str(o.get("id", "")), o.get("ok") is True):
+                pass  # PHONE-HOOK: the screen-view card answers the phone service, not a task
             elif cmd == "confirm" and t:
                 t.answer_confirm(str(o.get("id", "")), o.get("ok") is True)
+            # PHONE-HOOK begin
+            elif cmd == "phone" and self.phone is not None:  # settings: enable / disable / status of phone access
+                self.phone.command(o)
+            # PHONE-HOOK end
             elif cmd == "ext_reload":  # after the extension's files changed on disk
                 for c in list(self.bridge.clients):  # every Chrome profile that runs it
                     try:

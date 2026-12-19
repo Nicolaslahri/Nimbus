@@ -145,6 +145,7 @@ Rectangle {
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
             RowLayout {
                 Action { symbol: "download"; text: "Save debug report"; onClicked: ui.toClient({cmd: "debug"}) }
+                Action { visible: !panel.windows; symbol: "smartphone"; text: "Phone access"; onClicked: ui.openPhone() }
                 Item { Layout.fillWidth: true }
                 Action { visible: panel.windows; text: "Quit Nimbus"; onClicked: panel.quitRequested() }
             }

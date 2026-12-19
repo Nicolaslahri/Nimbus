@@ -77,6 +77,17 @@ ShellRoot {
     property string pendingText: ""          // waits for the drive consent card
     property bool askConsent: false
     property var confirm: null                // {id, summary, countdown_s, t0}
+    // ---- phone access (PhonePairCard / PhoneDevices / PhoneIndicator), driven by phone_* events from nimbusd
+    property var phonePair: null              // phone_pair_card payload + recv (ms), null = no pairing going on
+    property var phoneDevices: null           // phone_devices payload
+    property var phoneIndicator: null         // phone_indicator payload; shown while active is true
+    property bool showPhone: false            // the Phone access card is open
+    function phoneCmd(what, extra) { toClient(Object.assign({ cmd: "phone", what: what }, extra || {})) }
+    function phoneDismissPair() { root.phonePair = null }
+    function openPhone() { root.page = 0; root.showSettings = false; root.showPhone = true; root.expanded = true }
+    function closePhone() { root.showPhone = false; if (root.input) root.input.forceActiveFocus() }
+    // The daemon went away: nothing it was showing is true any more. The screen banner goes first (fail closed).
+    function phoneReset() { root.phoneIndicator = null; root.phonePair = null; root.phoneDevices = null }
     property real talkDownAt: 0
     property real lastEsc: 0
 
@@ -159,6 +170,8 @@ ShellRoot {
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
+        function phone(): void { root.openPhone() }
+        function pairPhone(): void { root.openPhone(); root.phoneCmd("pair_start", {}) }
     }
 
     function toggle() {
@@ -167,6 +180,8 @@ ShellRoot {
     }
 
     function pressEsc() {
+        if (root.phonePair) { phonePairCard.close(); return }   // declines or cancels the pairing
+        if (root.showPhone) { root.closePhone(); return }
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
             if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
@@ -254,6 +269,7 @@ ShellRoot {
         running: true
         onExited: (code, status) => {
             root.finishRun("")
+            root.phoneReset()
             if (root.busy) root.errorText = "The agent stopped; restarting it"
             restartClient.restart()
         }
@@ -403,6 +419,17 @@ ShellRoot {
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
+        } else if (o.ev === "confirm_done") {
+            // someone else (a phone, a timeout, the stop button) answered: the card goes away here too
+            if (root.confirm && d && root.confirm.id === d.id) root.confirm = null
+        } else if (o.ev === "phone_pair_card") {
+            // state "closed" (or no payload) removes the card; anything else shows it
+            if (!d || d.state === "closed") root.phonePair = null
+            else { root.phonePair = Object.assign({ recv: Date.now() }, d); root.showPhone = false; root.expanded = true }
+        } else if (o.ev === "phone_devices") {
+            root.phoneDevices = d || null
+        } else if (o.ev === "phone_indicator") {
+            root.phoneIndicator = d && d.active === true ? d : null
         } else if (o.ev === "exit") {
             if (!d.ok && d.error) root.errorText = d.error
             root.finishRun(d.ok ? "Done" + (d.ms ? " · " + (d.ms / 1000).toFixed(1) + " s" : "") : "")
@@ -423,6 +450,25 @@ ShellRoot {
         id: drawOverlay
         family: root.sans
         onToDaemon: (msg) => client.write(JSON.stringify(msg) + "\n")
+    }
+
+    // ================================================================ phone is watching the screen
+    // Its own always-on-top window, so it shows even when the bar is folded; it only goes away with the stream
+    // (or Stop). Top left, because the island docks top centre / right.
+    PanelWindow {
+        id: phoneBanner
+        screen: root.homeScreen
+        visible: root.phoneIndicator !== null && root.phoneIndicator.active === true
+        anchors { top: true; left: true }
+        margins { top: 14; left: 16 }
+        implicitWidth: phoneIndicatorPill.implicitWidth
+        implicitHeight: phoneIndicatorPill.implicitHeight
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "nimbus-phone-indicator"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        PhoneIndicator { id: phoneIndicatorPill; ui: root }
     }
 
     // ================================================================ pointer companion
@@ -465,7 +511,7 @@ ShellRoot {
     property int page: 0
     readonly property var input: composer.field
     readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
-    onShowSettingsChanged: if (!showSettings) foldTimer.restart()
+    onShowSettingsChanged: { if (showSettings) showPhone = false; else foldTimer.restart() }
     onAskConsentChanged: if (askConsent) {
         showSettings = false
     }
@@ -544,11 +590,11 @@ ShellRoot {
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.showPhone && !root.phonePair && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
-    onExpandedChanged: { if (!expanded) showSettings = false; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
+    onExpandedChanged: { if (!expanded) { showSettings = false; showPhone = false }; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
 
     PanelWindow {
         id: barWin
@@ -617,6 +663,20 @@ ShellRoot {
                     d: root.card
                     onAction: (what, arg) => root.cardAction(what, arg)
                 }
+            }
+
+            PhonePairCard {
+                id: phonePairCard
+                ui: root
+                visible: root.expanded && root.phonePair !== null
+                Layout.row: panel.down ? 48 : 4
+            }
+
+            PhoneDevices {
+                id: phoneDevicesCard
+                ui: root
+                visible: root.expanded && root.showPhone && root.phonePair === null
+                Layout.row: panel.down ? 47 : 5
             }
 
             TaskTray {

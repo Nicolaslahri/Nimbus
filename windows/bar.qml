@@ -251,6 +251,9 @@ Item {
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
+        } else if (o.ev === "confirm_done") {
+            // someone else (a phone, a timeout, the stop button) answered: the card goes away here too
+            if (root.confirm && d && root.confirm.id === d.id) root.confirm = null
         } else if (o.ev === "exit") {
             if (!d.ok && d.error) root.errorText = d.error
             root.finishRun(d.ok ? "Done" + (d.ms ? " · " + (d.ms / 1000).toFixed(1) + " s" : "") : "")

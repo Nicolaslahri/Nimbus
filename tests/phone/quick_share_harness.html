@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="../../phone/web/tokens.css">
+<link rel="stylesheet" href="../../phone/web/base.css">
+<title>quick actions and share harness</title></head>
+<body>
+<div id="app"><div id="island-host"></div><main id="view"></main><nav id="tabbar" role="tablist" hidden></nav></div>
+<div id="sheets"></div><div id="toasts" aria-live="polite"></div>
+<script type="module">
+// The real shell (app.js) with the real quick.js and share.js, a signed identity made on the spot, and a fake PC:
+// every /api call is answered here and recorded in window.__calls. Scenes (?scene=): quick edit paste android waiting
+globalThis.__NIMBUS_NO_BOOT = true;
+const C = await import("../../phone/web/crypto.js");
+const { app } = await import("../../phone/web/app.js");
+const share = await import("../../phone/web/share.js");
+C.setStore(C.memoryStore());
+const idn = await C.generateIdentity("Test phone");
+idn.origin = location.origin; idn.server_pub = "";
+await C.saveIdentity(idn);
+
+const scene = new URLSearchParams(location.search).get("scene") || "quick";
+const calls = (window.__calls = []);
+let quick = [
+  { id: "weather", label: "Weather", icon: "weather", hue: "#ffd293", prompt: "What's the weather today?" },
+  { id: "timer", label: "Focus timer", icon: "timer", hue: "#89e5ff", prompt: "Set a 25 minute timer" },
+  { id: "reminder", label: "Reminder", icon: "bell", hue: "#c9b5ff", prompt: "Remind me in 30 minutes to stretch" },
+  { id: "screenshot", label: "Screenshot", icon: "screenshot", hue: "#8fefcd", prompt: "Take a screenshot" },
+  { id: "playing", label: "Now playing", icon: "audio", hue: "#ffb4ca", prompt: "What's playing?" },
+  { id: "system", label: "System stats", icon: "cpu", hue: "#a2bdff", prompt: "System stats" },
+];
+const waiting = scene === "waiting" ? [{ id: "a1b2c3d4e5f60718", title: "", text: "", url: "https://example.com/recipes/pasta?ref=ios", state: "waiting",
+  kinds: ["link"], from_shortcut: true, created: 0, items: [] }] : [];
+const real = globalThis.fetch.bind(globalThis);
+globalThis.fetch = async (url, init = {}) => {
+  const u = new URL(url, location.href);
+  if (!u.pathname.startsWith("/api/")) return real(url, init);
+  const method = (init.method || "GET").toUpperCase();
+  const body = init.body;
+  const rec = { method, path: u.pathname, headers: init.headers || {} };
+  if (typeof body === "string") rec.json = JSON.parse(body);
+  else if (body && body.size !== undefined) { rec.bytes = body.size; rec.text = await body.text(); }
+  calls.push(rec);
+  const ok = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
+  if (u.pathname === "/api/quick" && method === "GET") return ok({ ok: true, actions: quick, max: 12 });
+  if (u.pathname === "/api/quick" && method === "PUT") { quick = JSON.parse(body).actions.map((a, i) => ({ ...a, id: a.id || "q-" + i + "abcdef" })); return ok({ ok: true, actions: quick, max: 12 }); }
+  if (u.pathname === "/api/quick/reset") return ok({ ok: true, actions: quick, max: 12 });
+  if (/^\/api\/quick\/[a-z0-9-]+\/run$/.test(u.pathname)) return window.__busy ? ok({ ok: false, error: "Nimbus is busy with something else. Try again in a moment." }, 409) : ok({ ok: true, task_id: "t1" });
+  if (u.pathname === "/api/share" && method === "GET") return ok({ ok: true, waiting });
+  if (u.pathname === "/api/share" && method === "POST") return ok({ ok: true, task_id: "t2", share_id: "x" });
+  if (/^\/api\/share\/[0-9a-f]{16}\/do$/.test(u.pathname)) return ok({ ok: true, task_id: "t3" });
+  return ok({ ok: false, error: "Not found." }, 404);
+};
+
+// no socket: show the shell as connected
+app.startSession = async function () { this.conn = "open"; this.socket = { nudge() {}, send: () => true, submit: () => null, on() {} }; };
+const px = (w, h, c1, c2) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d");
+  const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, c1); gr.addColorStop(1, c2); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = "rgba(255,255,255,.35)"; g.beginPath(); g.arc(w * .7, h * .35, h * .18, 0, 7); g.fill();
+  return new Promise((r) => c.toBlob(r, "image/jpeg", 0.8)); };
+
+if (scene === "android") {
+  const blob = await px(640, 480, "#2b6f88", "#6f4fb8");
+  await share.stashPut({ id: "demo", created: Date.now(), title: "Pasta in 15 minutes", text: "Look at this https://example.com/recipes/pasta?ref=share and tell me what to buy",
+    url: "https://example.com/recipes/pasta?ref=share", files: [{ blob, name: "IMG_20261220_184233.jpg", type: "image/jpeg", size: blob.size }], rejected: [{ name: "clip.mp4", reason: "type" }] });
+  location.hash = "#/home?share=demo";
+} else if (scene === "quick" || scene === "edit" || scene === "paste" || scene === "waiting") {
+  location.hash = "#/quick";
+}
+await app.boot();
+app.emit("status", { state: "open" });
+window.app = app; window.share = share;
+if (scene === "edit") { await new Promise((r) => setTimeout(r, 600)); app.openSheet("quick-edit", { id: "timer" }); }
+if (scene === "paste") { await new Promise((r) => setTimeout(r, 600)); app.openSheet("share", {}); }
+if (scene === "waiting") { await new Promise((r) => setTimeout(r, 600)); }
+document.documentElement.dataset.harness = "ready";
+</script>
+</body></html>

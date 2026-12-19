@@ -20,6 +20,8 @@ from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication, QIcon, QRegio
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+import phone_ui
+
 WIN = sys.platform == "win32"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -122,6 +124,7 @@ class Bridge(QObject):
     talkPressed = Signal()     # Ctrl+Alt+Space
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
+    died = Signal()            # nimbusd exited (the phone banner and cards must not outlive it)
 
     def __init__(self, view: QQuickView, avatar: str, voice_on: bool) -> None:
         super().__init__()
@@ -139,6 +142,7 @@ class Bridge(QObject):
         self.client.emit(line)
 
     def _client_died(self) -> None:
+        self.died.emit()
         if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
             self.relaunch.emit()
             return
@@ -451,6 +455,10 @@ def main() -> int:
         return 1
 
     overlay = Overlay(app, bridge)  # noqa: F841  (kept alive for the app's lifetime)
+    phone = phone_ui.PhoneUI()  # pairing card, Phone access card and the screen-view banner (windows/phone_ui.py)
+    phone.command.connect(bridge.send)
+    bridge.client.connect(phone.on_line)
+    bridge.died.connect(phone.reset)
     view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
     view.show()
     if WIN:
@@ -481,9 +489,12 @@ def main() -> int:
     menu = QMenu()
     act_show = QAction("Open / fold the bar", menu)
     act_show.triggered.connect(hotkey_toggle)
+    act_phone = QAction("Phone access...", menu)
+    act_phone.triggered.connect(phone.open)
     act_quit = QAction("Quit Nimbus", menu)
     act_quit.triggered.connect(app.quit)
     menu.addAction(act_show)
+    menu.addAction(act_phone)
     menu.addAction(act_quit)
     tray.setContextMenu(menu)
     tray.activated.connect(lambda r: hotkey_toggle() if r == QSystemTrayIcon.Trigger else None)
@@ -491,6 +502,7 @@ def main() -> int:
     tray.show()
 
     app.aboutToQuit.connect(bridge.shutdown)
+    app.aboutToQuit.connect(phone.shutdown)
     return app.exec()
 
 
