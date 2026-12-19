@@ -45,6 +45,7 @@ import memory  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
+import win_proc  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
@@ -1173,7 +1174,10 @@ _CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
 def _end_children(*_a) -> None:
     for c in _CHILDREN:
         try:
-            c.terminate()
+            if WIN:
+                win_proc.kill_tree(c)  # the node process behind a .cmd shim too, not just the wrapper
+            else:
+                c.terminate()
         except Exception:  # noqa: BLE001
             pass
     if _a:  # called as a signal handler
@@ -1252,6 +1256,7 @@ def claude_command() -> list[str]:
             f = os.path.join(base, *rel.split("/"))
             if os.path.exists(f):
                 return [f] if f.endswith(".exe") else [shutil.which("node") or "node", f]
+        return win_proc.launcher(exe)  # pnpm/scoop/other layouts: read the shim itself
     return [exe]
 
 
@@ -1260,18 +1265,30 @@ class Brain:
 
     def __init__(self, model: str, screen: Screen | None, system: str | None = None) -> None:
         self.model = model
+        cmdline = claude_command()
+        sysprompt = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+        # Through cmd.exe a command line holds 8191 characters: a long system prompt goes in a file instead.
+        self._sysfile = None
+        sysarg = ["--system-prompt", sysprompt]
+        if WIN and len(sysprompt) > win_proc.arg_limit(cmdline) - 2500:
+            fd, self._sysfile = tempfile.mkstemp(prefix="nimbus-sys-", suffix=".txt")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(sysprompt)
+            sysarg = ["--system-prompt-file", self._sysfile]
         self.p = subprocess.Popen(
-            [*claude_command(), "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json",
+            [*cmdline, "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json",
              "--verbose", "--include-partial-messages", "--no-session-persistence",
              # Nothing but the model: no tools, no MCP servers, no skills, no extended thinking.
              # (Each of these cost seconds per turn: Claude would think or call a tool before answering.)
              "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
              "--setting-sources", "", "--settings", '{"alwaysThinkingEnabled":false}',
-             "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())],
+             *sysarg],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
-            cwd=tempfile.gettempdir() if WIN else os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
-            **({"creationflags": 0x08000000} if WIN else {}),  # CREATE_NO_WINDOW: no console flashing up
-            env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
+            errors="replace", cwd=tempfile.gettempdir() if WIN else os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
+            **win_proc.popen_flags(),  # CREATE_NO_WINDOW: no console flashing up
+            env=win_proc.child_env({"MAX_THINKING_TOKENS": "0"}))  # answer straight away, no extended thinking
+        if WIN:
+            win_proc.adopt(self.p)
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
         self.lines: queue.Queue = queue.Queue()
         self.ready = threading.Event()  # set once the warm-up turn is done (or there is none)
@@ -1363,9 +1380,18 @@ class Brain:
     def close(self) -> None:
         # End the process first: closing stdin while another thread is stuck writing to it could block too.
         try:
-            self.p.terminate()
+            if WIN:
+                win_proc.kill_tree(self.p)
+            else:
+                self.p.terminate()
         except Exception:  # noqa: BLE001
             pass
+        if getattr(self, "_sysfile", None):
+            try:
+                os.remove(self._sysfile)
+            except OSError:
+                pass
+            self._sysfile = None
         try:
             self.p.stdin.close()
         except Exception:  # noqa: BLE001
@@ -1637,11 +1663,12 @@ class AcpAgent:
     def __init__(self, tool: str) -> None:
         self.tool = tool
         exe = find_cli(tool) or tool
-        pre = ["cmd.exe", "/c"] if WIN and exe.lower().endswith((".cmd", ".bat")) else []
-        self.p = subprocess.Popen(pre + [exe, "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.p = subprocess.Popen([*win_proc.launcher(exe), "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                  cwd=acp_workdir(), creationflags=0x08000000 if WIN else 0,
-                                  env={**os.environ, "MCODE_DISABLE_TELEMETRY": "1"})
+                                  cwd=acp_workdir(), **win_proc.popen_flags(),
+                                  env=win_proc.child_env({"MCODE_DISABLE_TELEMETRY": "1"}))
+        if WIN:
+            win_proc.adopt(self.p)
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
         self.n = 0
         self.waiting: dict = {}
@@ -1907,7 +1934,8 @@ class CliBrain:
         tool, _, self.choice = tool.partition("#")  # "codex#gpt-6.1-sol": a model picked in the bar
         self.tool, self.model = tool, f"cli:{tool}" + (f"#{self.choice}" if self.choice else "")
         self.exe = find_cli(tool) or tool
-        self.pre = ["cmd.exe", "/c"] if WIN and self.exe.lower().endswith((".cmd", ".bat")) else []
+        launch = win_proc.launcher(self.exe) if WIN else [self.exe]  # a shim becomes node + its script (no cmd.exe)
+        self.pre, self.exe = launch[:-1], launch[-1]
         self.system = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
         self.history: list[tuple[str, str]] = []  # (user text, assistant reply) per earlier turn
         self.ready = threading.Event()
@@ -1922,7 +1950,7 @@ class CliBrain:
         self.closed = True
         p = self.proc
         if p and p.poll() is None:
-            p.kill()
+            win_proc.kill_tree(p)
 
     _variant: dict = {}  # tool -> index of the call shape that worked
     _session: dict = {}  # tool -> the chat (session id) Nimbus keeps using, instead of a new chat per message
@@ -1949,9 +1977,13 @@ class CliBrain:
               "--input-format", "json", *att], json.dumps({"prompt": prompt})),
             ([self.exe, "exec", "--output-format", "json", "--input", "-", *att], prompt),
             ([self.exe, "exec", "--input", "-", *att], prompt),
-            ([self.exe, "exec", *att, prompt[-30000:]], ""),  # prompt as an argument (Windows caps it near 32k)
+            ([self.exe, "exec", *att, prompt[-self._argcap():]], ""),  # prompt as an argument (Windows caps it near 32k)
         ] + ([([self.exe, "exec", "--input", "-", *[x for f in files for x in ("--file", f)]], prompt)]
              if self.choice else [])  # this version has no --model: the plan's default model
+
+    def _argcap(self) -> int:
+        """Characters of prompt that fit in the command line (cmd.exe allows far less than a direct start)."""
+        return max(1000, min(30000, win_proc.arg_limit(self.pre) - 1500)) if WIN else 30000
 
     def _argv(self, files: list[str]) -> list[str]:
         # Low reasoning effort: the default thinks for seconds before every step.
@@ -2019,11 +2051,13 @@ class CliBrain:
                 argv, stdin = shapes[i]
                 self.proc = subprocess.Popen(self.pre + argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                              text=True, encoding="utf-8", errors="replace", cwd=tmp,
-                                             creationflags=0x08000000 if WIN else 0)
+                                             env=win_proc.child_env(), **win_proc.popen_flags())
+                if WIN:
+                    win_proc.adopt(self.proc)
                 try:
                     out, err = self.proc.communicate(stdin, timeout=TURN_TIMEOUT * 2)
                 except subprocess.TimeoutExpired:
-                    self.proc.kill()
+                    win_proc.kill_tree(self.proc)
                     raise TimeoutError(f"{self.TOOLS[self.tool]['name']} did not answer in {TURN_TIMEOUT * 2} s")
                 bad_call = self.proc.returncode == 2 or re.search(
                     r"unknown (option|argument|flag)|unrecognized|unexpected argument|invalid (option|value)", err or "", re.I)
@@ -2397,12 +2431,13 @@ def _cli_models(tool: str) -> list[tuple[str, str]]:
                    if m.get("visibility", "list") == "list" and m.get("slug")][:8]
         elif tool == "mcode":
             exe = find_cli(tool)
-            pre = ["cmd.exe", "/c"] if WIN and exe and exe.lower().endswith((".cmd", ".bat")) else []
+            pre = win_proc.launcher(exe)[:-1] if WIN and exe else []
+            exe = win_proc.launcher(exe)[-1] if WIN and exe else exe
             text = ""
             for args in (["provider", "list", "--json"], ["exec", "--help"]):
                 try:
                     r = subprocess.run(pre + [exe, *args], capture_output=True, text=True, timeout=6, encoding="utf-8",
-                                       errors="replace", **({"creationflags": 0x08000000} if WIN else {}))
+                                       errors="replace", env=win_proc.child_env(), **win_proc.popen_flags())
                     text += r.stdout + r.stderr
                 except (OSError, subprocess.SubprocessError):
                     pass
@@ -3880,7 +3915,13 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
 
     def cmd(*a: str) -> str:
         try:
-            return subprocess.run(a, capture_output=True, text=True, timeout=5).stdout.strip()[:300]
+            argv = list(a)
+            if WIN and argv:  # claude/node may be .cmd shims, which CreateProcess cannot start by bare name
+                exe = shutil.which(argv[0]) or argv[0]
+                argv = win_proc.launcher(exe) + argv[1:]
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=5, encoding="utf-8", errors="replace",
+                               **win_proc.popen_flags())
+            return r.stdout.strip()[:300]
         except Exception as e:  # noqa: BLE001
             return f"({e.__class__.__name__})"
     here = os.path.dirname(os.path.abspath(__file__))
