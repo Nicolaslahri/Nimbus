@@ -36,7 +36,8 @@ Item {
     function removeDrawing(id) {
         for (let i = 0; i < drawings.count; i++) if (drawings.get(i).did === id) { drawings.remove(i); return }
     }
-    // A click on a drawing (a small hit window per drawing, windows/overlay_hits.py) dismisses it, like on Linux.
+    // A click on a drawing dismisses it (a small hit window per drawing, windows/overlay_hits.py), and the last
+    // one clicked away tells the daemon, like the Linux bar.
     function dismissDrawing(id) {
         removeDrawing(id)
         bridge.drawingGone(id, true)  // the bar tells the daemon when the last one is clicked away
@@ -58,7 +59,11 @@ Item {
         ov.setHits(rs)
     }
     Connections { target: drawings; function onCountChanged() { Qt.callLater(root.pushHits) } }
-    Timer { interval: 200; repeat: true; running: drawings.count > 0; triggeredOnStart: true; onTriggered: root.pushHits() }
+    Timer {
+        interval: 200; repeat: true; running: drawings.count > 0; triggeredOnStart: true
+        onTriggered: root.pushHits()
+        onRunningChanged: if (!running) { root.lastHits = ""; ov.setHits([]) }
+    }
     // Nimbus's coordinates -> this window's; sizes scale with the monitor's DPI.
     function loc(p) { return p ? ov.local(p[0], p[1]) : { x: 0, y: 0, on: false } }
     function sz(v) { return v / ov.dpr }

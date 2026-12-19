@@ -475,7 +475,7 @@ class OverlayScreen(QObject):
             self._shown_once = True
         else:
             self.view.hide()
-            self.setHits("[]")
+            self.setHits([])
 
 
 class Overlay:
@@ -677,13 +677,7 @@ def main() -> int:
     act_auto = QAction("Start with Windows", menu)
     act_auto.setCheckable(True)
 
-    def run_ps(script: str) -> bool:
-        try:
-            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                               capture_output=True, timeout=30, creationflags=0x08000000 if WIN else 0)
-            return r.returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            return False
+    run_ps = support.run_powershell
 
     def toggle_autostart(on: bool) -> None:
         now = support.set_autostart(on, Path(__file__).resolve(), sys.argv[1:], find_python(), run_ps)

@@ -105,7 +105,6 @@ def cuda_dll_dirs(venvs, prefix=None):
     roots = [v for v in venvs if v]
     if prefix:
         roots.append(prefix)
-<<<<<<<< HEAD:voice/win_mic.py
     found = []
     seen = set()
     for v in roots:
@@ -114,15 +113,6 @@ def cuda_dll_dirs(venvs, prefix=None):
                 key = os.path.normcase(os.path.normpath(d))  # NTFS: 'Lib' and 'lib' are the same folder
                 if key not in seen:
                     seen.add(key)
-========
-    found, seen = [], set()
-    for v in roots:
-        for pat in (("Lib", "site-packages", "nvidia", "*", "bin"), ("lib", "site-packages", "nvidia", "*", "bin")):
-            for d in sorted(glob.glob(os.path.join(v, *pat))):
-                # Windows paths are case-insensitive: Lib and lib are one folder, spelled as the glob pattern gave it
-                if os.path.normcase(os.path.normpath(d)) not in seen:
-                    seen.add(os.path.normcase(os.path.normpath(d)))
->>>>>>>> agents/win-voice-win:voice/mic_win.py
                     found.append(d)
     return found
 

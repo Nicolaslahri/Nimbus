@@ -50,6 +50,61 @@ class Autostart(unittest.TestCase):
             self.assertFalse(sup.set_autostart(True, Path(d) / "windows" / "bar.py", [], "python.exe", lambda s: False, {"APPDATA": d}))
 
 
+class PowerShell(unittest.TestCase):
+    def test_full_path_used_when_present(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_text("")
+            self.assertEqual(sup.powershell_exe({"SystemRoot": d}), str(exe))
+            self.assertEqual(sup.powershell_exe({}), "powershell")   # no SystemRoot: bare name fallback
+
+    def test_exit_code_decides(self):
+        class R:
+            def __init__(self, rc): self.returncode = rc
+        seen = []
+
+        def runner(argv, **kw):
+            seen.append((argv, kw))
+            return R(seen_rc[0])
+        seen_rc = [0]
+        self.assertTrue(sup.run_powershell("x", {}, runner, flags=0))
+        seen_rc[0] = 1
+        self.assertFalse(sup.run_powershell("x", {}, runner, flags=0))
+        self.assertEqual(seen[0][0][-1], "x")
+        self.assertIn("-NonInteractive", seen[0][0])
+
+    def test_missing_or_hung_powershell_is_a_failure(self):
+        import subprocess
+
+        def gone(argv, **kw): raise FileNotFoundError()
+
+        def hung(argv, **kw): raise subprocess.TimeoutExpired(argv, 30)
+        self.assertFalse(sup.run_powershell("x", {}, gone, flags=0))
+        self.assertFalse(sup.run_powershell("x", {}, hung, flags=0))
+
+    def test_real_subprocess_call_works_on_this_platform(self):
+        # no PowerShell here (Linux) or maybe none (Wine): must come back False, not raise on creationflags
+        self.assertIn(sup.run_powershell("exit 0", {}), (True, False))
+
+    def test_failed_script_does_not_pass_for_success_when_old_shortcut_exists(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = {"APPDATA": d}
+            bar = Path(d) / "windows" / "bar.py"
+            bar.parent.mkdir()
+            lnk = sup.startup_lnk(env)
+            lnk.parent.mkdir(parents=True)
+            lnk.write_text("old")
+            self.assertFalse(sup.set_autostart(True, bar, [], "python.exe", lambda s: False, env))
+            self.assertTrue(sup.set_autostart(True, bar, [], "python.exe", lambda s: True, env))
+
+    def test_script_has_the_shortcut_fields(self):
+        sc = sup.shortcut_script(Path("C:/a/Nimbus.lnk"), "C:/py/pythonw.exe", '"C:/n/bar.py"', "C:/n", None)
+        for part in ("WScript.Shell", "CreateShortcut", "TargetPath", "Arguments", "WorkingDirectory", "Save()"):
+            self.assertIn(part, sc)
+        self.assertNotIn("IconLocation", sc)
+
+
 class SingleInstance(unittest.TestCase):
     def test_first_bar_gets_it(self):
         self.assertTrue(sup.acquire_single_instance(lambda: 1, lambda: 0))
