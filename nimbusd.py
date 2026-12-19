@@ -53,6 +53,7 @@ import review_pause  # noqa: E402  (the short hold before a send / post / submit
 import journal  # noqa: E402
 import region_ask  # noqa: E402  (circle-ask: drag a rectangle, then ask about it)
 import clipthat  # noqa: E402
+import sandbox  # noqa: E402  (sandboxed code runs)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -1535,6 +1536,10 @@ fastest way for files, system settings and anything with a command line (see "de
 controls media players directly (YouTube in the browser, Spotify...) without clicking
 Drawing on the screen (an overlay over everything; it never touches the apps; v1 x,y,x2,y2,r,w,h in screenshot px still work):
 {DRAW}
+Data, conversion or calculation work (CSV/JSON/text crunching, file format conversion, maths) is best done by a script: \
+{{"do":"run_code","lang":"python"|"bash","code":"...","files":["/abs/input.csv"],"network":false,"timeout":20}}. It runs in an isolated \
+sandbox (read-only system, scratch folder, no network unless "network":true, time and memory limits) after the user approves \
+the code. Inputs in "files" are copied next to the script; files the script writes there come back as outputs. Print results to stdout.
 Drawings stay until cleared or 30 s. Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. For "where is X?" when X is on screen: one turn, a box on it plus an arrow and a short label, no clicks and no navigating. Follow the user's wishes on size, colour, position and wording exactly.
 Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
 "destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
@@ -2944,7 +2949,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
-         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "flashcards": "style"}
+         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "flashcards": "style", "run_code": "terminal"}
 
 
 def page_element_line(e: dict) -> str:
@@ -3076,6 +3081,8 @@ class Task:
             return "Learned: " + str(a.get("fact", ""))[:70]
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
+        if do == "run_code":
+            return f"Run a {a.get('lang', 'python')} script" + (" (network on)" if a.get("network") else "")
         if do == "workspace":
             return f"Workspace {a.get('n') or a.get('rel')}"
         if do == "spotify":
@@ -3194,6 +3201,21 @@ class Task:
         if do == "quiet":
             self.paused += quiet_others()
             return "ok"
+        if do == "run_code":
+            cfg = load_config()
+            try:
+                files = [str(f) for f in (a.get("files") or [])][:8]
+                net = bool(a.get("network"))
+                tmo = a.get("timeout")
+                if not self.confirm(sandbox.guard_summary(str(a.get("code", "")), str(a.get("lang", "python")), net, cfg, files, tmo)):
+                    raise PermissionError("you said no")
+                emit("status", "Running the script")
+                res = sandbox.run(str(a.get("code", "")), str(a.get("lang", "python")), network=net, timeout=tmo, files=files,
+                                  cfg=cfg, out_root=os.path.join(os.path.dirname(CONFIG), "sandbox-out"))
+            except sandbox.SandboxError as e:
+                return f"FAILED: {e}"
+            emit("card", sandbox.card(res))
+            return res.as_text()
         if do == "premiere":
             fn, args = str(a.get("fn", "")), a.get("args")
             if fn == "nimbusSyncCopy":
