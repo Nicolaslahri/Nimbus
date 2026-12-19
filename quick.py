@@ -1262,17 +1262,31 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
             sh("xdotool", "getactivewindow", "windowminimize")
             return "Minimized"
         raise RuntimeError(f"window control '{what}' is only built for Hyprland so far")
+    import desktop
     sel = ""
+    pid = 0
+    clients = json.loads(sh("hyprctl", "clients", "-j") or "[]")
     if target:
         want = re.sub(r"[^a-z0-9]", "", target.lower())
-        for c in json.loads(sh("hyprctl", "clients", "-j") or "[]"):
-            if want and (want in re.sub(r"[^a-z0-9]", "", c["class"].lower())
-                         or want in re.sub(r"[^a-z0-9]", "", c["title"].lower())):
-                sel = c["address"]
-                pid = c["pid"]
-                break
-        else:
+        try:
+            on_screen = str(json.loads(sh("hyprctl", "activeworkspace", "-j") or "{}").get("name", ""))
+        except ValueError:
+            on_screen = ""
+        # The one on the workspace in front first, then the most recently used: never the list's order.
+        hits = [c for c in clients if want and not desktop.is_own_window(c)
+                and (want in re.sub(r"[^a-z0-9]", "", c["class"].lower())
+                     or want in re.sub(r"[^a-z0-9]", "", c["title"].lower()))]
+        if not hits:
             raise RuntimeError(f"no window like {target}")
+        best = min(hits, key=lambda c: (c.get("workspace", {}).get("name") != on_screen, c.get("focusHistoryID", 99)))
+        sel, pid = best["address"], best["pid"]
+    else:  # "this", "it", "here": the window the user is on, never Nimbus's own bar
+        w = desktop.target_window([{"address": c["address"], "class": c["class"],
+                                    "workspace": c.get("workspace", {}).get("name", ""),
+                                    "recent": c.get("focusHistoryID", 99)} for c in clients])
+        if w:
+            sel = w["address"]
+            pid = next((c["pid"] for c in clients if c["address"] == sel), 0)
     win = f'window="address:{sel}"' if sel else ""
 
     def d(lua):
@@ -1387,7 +1401,7 @@ def _calc(m):
     return {"do": "calc", "expr": expr}
 
 
-@rule(r"^(?:convert\s+|what(?:'s| is)\s+|how (?:many|much) (?:is\s+)?)?([\d.,]+|a|an|one)\s*([a-z°$€£₹/ ]+?)\s+(?:in|to|into|as|in to)\s+([a-z°$€£₹/ ]+?)\??$")
+@rule(r"^(?:convert\s+|what(?:'s| is)\s+|how (?:many|much) (?:is\s+)?)?([\d.,]+|a|an|one)(?:(?<=[\d.,])\s*|\s+)([a-z°$€£₹/ ]+?)\s+(?:in|to|into|as|in to)\s+([a-z°$€£₹/ ]+?)\??$")
 def _convert(m):
     return {"do": "convert", "amount": m.group(1), "a": m.group(2).replace("°", "").strip(), "b": m.group(3).replace("°", "").strip()}
 
@@ -1616,12 +1630,12 @@ def _find(m):
 def _win(m):
     w = m.group(1).lower().replace(" ", "").replace("ise", "ize")
     tgt = (m.group(2) or "").strip()
-    if tgt.lower() in ("window", "this", "it", "app"):
+    if tgt.lower() in ("window", "this", "it", "app", "that", "here", "this one", "that one", "this app", "this window"):
         tgt = ""
     return {"do": "window", "what": w if w != "fullscreen" else "fullscreen", "target": tgt}
 
 
-@rule(r"^(?:move|shift|send|put)\s+(?:this|it|the window|this window|(.+?))\s+to\s+(?:workspace|desktop)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$")
+@rule(r"^(?:move|shift|send|put)\s+(?:this|that|it|here|the window|this window|that window|this app|(.+?))\s+to\s+(?:workspace|desktop)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$")
 def _movews(m):
     ws = m.group(2)
     ws = str(NUM_WORDS.get(ws.lower(), ws))
@@ -1634,7 +1648,7 @@ def _kill(m):
     return {"do": "window", "what": "kill", "target": m.group(1)}
 
 
-@rule(r"^(?:quit|close[ds]?|exit)\s+(?!this\b|the window\b|tab\b|the tab\b|it\b|window\b)(?:the\s+)?(.+?)(?:\s+app)?$")
+@rule(r"^(?:quit|close[ds]?|exit)\s+(?!this\b|that\b|the window\b|tab\b|the tab\b|it\b|window\b)(?:the\s+)?(.+?)(?:\s+app)?$")
 def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
