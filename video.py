@@ -9,6 +9,7 @@ Run as a script for the transcription worker (it needs the voice venv's faster-w
 """
 from __future__ import annotations
 
+import contextlib
 import difflib
 import glob
 import hashlib
@@ -37,6 +38,10 @@ class VideoError(Exception):
 # ================================================================ tools
 
 def ffmpeg_path() -> str:
+    from media_tools import installed
+    local = installed("ffmpeg")
+    if local:
+        return str(local)
     p = shutil.which("ffmpeg")
     if p:
         return p
@@ -52,9 +57,37 @@ def ffmpeg_path() -> str:
     raise VideoError("ffmpeg is not installed" + (" (winget install Gyan.FFmpeg)" if WIN else ""))
 
 
-def _run(args: list[str], timeout: float | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          timeout=timeout, creationflags=NO_WINDOW)
+@contextlib.contextmanager
+def _child(cmd, stopped, binary=False):
+    """Drain stderr separately so an encoder or transcriber cannot block on a full pipe."""
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err:
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=not binary,
+                              encoding=None if binary else "utf-8", errors=None if binary else "replace",
+                              creationflags=NO_WINDOW) as p:
+            done = threading.Event()
+            def watch():
+                while not done.wait(.15):
+                    if stopped() and p.poll() is None:
+                        p.kill()
+                        return
+            if stopped:
+                threading.Thread(target=watch, daemon=True).start()
+            try:
+                yield p, err
+            finally:
+                done.set()
+                if p.poll() is None:
+                    p.kill()
+                p.wait()
+
+
+def _run(args: list[str], timeout: float | None = None, stopped=None) -> subprocess.CompletedProcess:
+    with _child(args, stopped) as (p, err):
+        stdout, _ = p.communicate(timeout=timeout)
+        if stopped and stopped():
+            raise VideoError("stopped")
+        err.seek(0)
+        return subprocess.CompletedProcess(args, p.returncode, stdout, err.read())
 
 
 _enc: dict = {}
@@ -106,6 +139,41 @@ def probe(path: str) -> dict:
     if a:
         info["audio_codec"] = a.group(1)
     return info
+
+
+PHOTO_EXT = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def is_photo(path):
+    return str(path or "").lower().endswith(PHOTO_EXT)
+
+
+def photo_source(file, title):
+    """Require an explicit photo or a unique match to the active viewer."""
+    from pathlib import Path
+    if file:
+        path = Path(file).expanduser()
+        if path.is_file() and is_photo(path):
+            return str(path.absolute())
+        if path.parent != Path("."):
+            raise VideoError("Cannot open photo: " + str(path))
+    for m in PATH_IN_TEXT.finditer(title):
+        path = Path(next(g for g in m.groups() if g)).expanduser()
+        if not file and is_photo(path) and path.is_file():
+            return str(path.absolute())
+    matches = set()
+    for folder in ("Pictures","Pictures/Screenshots","Downloads","Desktop"):
+        try:
+            for path in (Path.home()/folder).iterdir():
+                if not is_photo(path):
+                    continue
+                if (path.name == file if file else path.name.casefold() in title.casefold()) and path.is_file():
+                    matches.add(str(path))
+        except OSError:
+            continue
+    if len(matches) != 1:
+        raise VideoError("Which photo? Say color correct followed by the full image path.")
+    return matches.pop()
 
 
 def is_media(path: str) -> bool:
@@ -190,6 +258,8 @@ def resolve(text: str = "", window_title: str = "") -> str:
 
 def out_path(src: str, tag: str, ext: str | None = None) -> str:
     """'talk.mp4' + 'trimmed' -> 'talk (trimmed).mp4' beside it (or in Videos/Nimbus if that folder is read-only)."""
+    if not re.fullmatch(r"[\w -]+",tag):
+        raise VideoError("Invalid output name")
     stem, e = os.path.splitext(os.path.basename(src))
     m = re.match(r"^(.*) \(((?:trimmed|cut|no silences|captioned|vertical|square|4x5|4x3|wide|loud|whatsapp|youtube|shorts|reels|"
                  r"tiktok|edited|short|no retakes)(?:, [\w ]+)*)(?: \d+)?\)$", stem)
@@ -202,7 +272,7 @@ def out_path(src: str, tag: str, ext: str | None = None) -> str:
         os.makedirs(folder, exist_ok=True)
     p = os.path.join(folder, f"{stem} ({tag}){ext}")
     n = 2
-    while os.path.exists(p):
+    while os.path.lexists(p) or (tag.endswith("captioned") and os.path.lexists(os.path.splitext(p)[0]+".srt")):
         p = os.path.join(folder, f"{stem} ({tag} {n}){ext}")
         n += 1
     return p
@@ -210,38 +280,112 @@ def out_path(src: str, tag: str, ext: str | None = None) -> str:
 
 # ================================================================ running ffmpeg with progress and Esc
 
+def _publish(part, out):
+    """Publish a completed file without replacing anything created since the job started."""
+    try:
+        os.link(part, out)
+    except FileExistsError as e:
+        raise VideoError("Output already exists") from e
+    except OSError:  # e.g. removable drives without hard link support
+        with open(part, "rb") as source, open(out, "xb") as dest:
+            shutil.copyfileobj(source, dest)
+
+
 def ffmpeg(args: list[str], duration: float, progress=None, stopped=None, what: str = "Working") -> None:
     """Run one ffmpeg job; progress(text) gets 'Working… 40%'; stopped() true kills it."""
-    cmd = [ffmpeg_path(), "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats", *args]
-    err = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=True, creationflags=NO_WINDOW)
-    killed = {"v": False}
+    out = os.path.abspath(args[-1])
+    # Keep half-encoded files out of recent media, and never overwrite another job.
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(out), prefix=".nimbus-") as tmp:
+        part = os.path.join(tmp, "render" + os.path.splitext(out)[1])
+        _encode([*args[:-1], part], duration, progress, stopped, what)
+        if stopped and stopped():
+            raise VideoError("stopped")
+        _publish(part, out)
 
-    def watch():
-        while p.poll() is None:
-            if stopped and stopped():
-                killed["v"] = True
-                p.kill()
-                return
-            time.sleep(0.2)
-    threading.Thread(target=watch, daemon=True).start()
-    last = 0.0
-    for line in p.stdout:
-        if line.startswith("out_time_us=") and duration > 0 and progress:
-            try:
-                pct = min(99, int(int(line.split("=")[1]) / 1e6 / duration * 100))
-            except ValueError:
-                continue
-            if time.time() - last > 0.7:
-                last = time.time()
-                progress(f"{what}… {pct}%")
-    p.wait()
-    if killed["v"]:
-        raise VideoError("stopped")
-    if p.returncode != 0:
-        err.seek(0)
-        tail = [l for l in err.read().splitlines() if l.strip() and not l.startswith(("  ", "frame=", "size="))][-3:]
-        raise VideoError("ffmpeg failed: " + " / ".join(tail)[-400:])
+
+def still(src, path, at, vf="", width=640):
+    filters = ",".join(x for x in [vf, f"scale={width}:-2" if width else ""] if x)
+    device = ["-init_hw_device","opencl=ocl:0.0","-filter_hw_device","ocl"] if "tonemap_opencl=" in vf else []
+    r = _run([ffmpeg_path(), *device, "-loglevel", "error", "-nostdin", "-y", "-ss", str(max(0, at)),
+              "-i", str(src), "-vf", filters, "-frames:v", "1", "-update", "1", "-atomic_writing", "1", str(path)], 20)
+    if r.returncode or not os.path.isfile(path):
+        raise VideoError("Preview failed: " + r.stderr[-200:])
+
+
+def _live_output(args, folder):
+    """Tap the final video filter output, sampling by wall time even on very fast encodes."""
+    if "-c:v" not in args or args[args.index("-c:v")+1] == "copy":
+        return args
+    args = list(args)
+    if "-filter_complex" in args or "-filter_complex_script" in args:
+        mapped = args.index("-map")+1
+        video_label = args[mapped]
+        args[mapped] = "[main]"
+        idx = args.index("-filter_complex" if "-filter_complex" in args else "-filter_complex_script")+1
+        script = args[idx-1] == "-filter_complex_script"
+        if script:
+            with open(args[idx],encoding="utf-8") as f:
+                graph = f.read()
+        else:
+            graph = args[idx]
+        graph += ";" + video_label
+    else:
+        script = False
+        graph = "[0:v:0]"
+        if "-vf" in args:
+            idx = args.index("-vf")
+            graph += args[idx+1]+","
+            del args[idx:idx+2]
+        if "-map" in args:
+            args[args.index("-map")+1] = "[main]"
+        else:
+            args[-1:-1] = ["-map","[main]","-map","0:a:0?"]
+        idx = args.index("-i")+3
+        args[idx-1:idx-1] = ["-filter_complex",""]
+    graph += "split[main][sample];[sample]select='if(gt(time(0)-ld(0),2),st(0,time(0)),0)',scale=384:-2[thumb]"
+    if script:
+        with open(args[idx],"w",encoding="utf-8") as f:
+            f.write(graph)
+    else:
+        args[idx] = graph
+    return args + ["-map","[thumb]","-fps_mode","vfr","-threads","1","-update","1",
+                   "-atomic_writing","1",str(folder/"frame.jpg")]
+
+
+def _encode(args, duration, progress, stopped, what):
+    if hasattr(progress, "folder"):
+        args = _live_output(args, progress.folder)
+    if "-filter_complex_script" in args:
+        version = _run([ffmpeg_path(), "-version"], 10).stdout
+        major = re.search(r"ffmpeg version n?(\d+)\.", version)
+        if not major or int(major[1]) >= 7:
+            args[args.index("-filter_complex_script")] = "-/filter_complex"
+    cmd = [ffmpeg_path(), "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats", *args]
+    with _child(cmd, stopped) as (p, err):
+        last = 0.0
+        seconds_done = 0.0
+        for line in p.stdout:
+            if line.startswith("speed=") and duration and hasattr(progress, "frame"):
+                m = re.search(r"([0-9.]+)x", line)
+                if not stopped or not stopped():
+                    progress.frame(seconds_done, duration, float(m[1]) if m else 0)
+            if line.startswith("out_time_us=") and duration > 0 and progress:
+                try:
+                    seconds_done = max(0, int(line.split("=")[1]) / 1e6)
+                    pct = min(99, int(seconds_done / duration * 100))
+                except ValueError:
+                    continue
+                if not hasattr(progress, "frame") and time.time() - last > 0.7:
+                    last = time.time()
+                    progress(f"{what}… {pct}%")
+        p.wait()
+        if stopped and stopped():
+            raise VideoError("stopped")
+        if p.returncode != 0:
+            err.seek(0)
+            tail = [l for l in err.read().splitlines() if l.strip() and not l.startswith(("  ", "frame=", "size="))][-3:]
+            raise VideoError("ffmpeg failed: " + " / ".join(tail)[-400:])
+
 
 
 def _finish(out: str, src: str, what: str, **extra) -> dict:
@@ -382,7 +526,7 @@ def silences(src: str, noise_db: float = -35, min_len: float = 0.6, stopped=None
     if not info["has_audio"]:
         raise VideoError("this file has no sound to find silences in")
     r = _run([ffmpeg_path(), "-hide_banner", "-nostdin", "-i", src, "-vn", "-af",
-              f"silencedetect=n={noise_db}dB:d={min_len}", "-f", "null", "-"], timeout=3600)
+              f"silencedetect=n={noise_db}dB:d={min_len}", "-f", "null", "-"], timeout=3600, stopped=stopped)
     out, start = [], None
     for line in r.stderr.splitlines():
         m = re.search(r"silence_start: (-?[\d.]+)", line)
@@ -404,7 +548,7 @@ def remove_silence(src: str, sensitivity: str = "normal", pad: float = 0.15, dry
     info = probe(src)
     if progress:
         progress("Finding the pauses…")
-    gaps = [(a + pad, b - pad) for a, b in silences(src, db, mn) if b - a > 2 * pad + 0.1]
+    gaps = [(a + pad, b - pad) for a, b in silences(src, db, mn, stopped) if b - a > 2 * pad + 0.1]
     if not gaps:
         return {"ok": True, "out": "", "what": "No pauses long enough to cut", "removed": 0, "cuts": 0}
     keep, t = [], 0.0
@@ -457,20 +601,26 @@ def transcribe(src: str, progress=None, stopped=None, language: str = "") -> lis
         raise VideoError("this file has no sound to transcribe")
     if progress:
         progress("Listening to the recording…")
-    tmp = cache + ".part"
-    p = subprocess.Popen([venv_python(), os.path.abspath(__file__), "_transcribe", src, tmp, language],
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=NO_WINDOW)
-    while p.poll() is None:
-        if stopped and stopped():
-            p.kill()
-            raise VideoError("stopped")
-        line = p.stdout.readline()
-        if line.startswith("progress ") and progress:
-            progress("Listening to the recording… " + line.split()[1] + "%")
-    if p.returncode != 0 or not os.path.isfile(tmp):
-        err = (p.stderr.read() or "").strip().splitlines()
-        raise VideoError("transcription failed: " + (err[-1] if err else f"exit {p.returncode}"))
-    os.replace(tmp, cache)
+    with tempfile.TemporaryDirectory(dir=_cache_dir()) as folder:
+        tmp = os.path.join(folder, "words.json")
+        cmd = [venv_python(), os.path.abspath(__file__), "_transcribe", src, tmp, language]
+        with _child(cmd, stopped) as (p, err):
+            for line in p.stdout:
+                if line.startswith("progress ") and progress:
+                    progress("Listening to the recording… " + line.split()[1] + "%")
+            p.wait()
+            if stopped and stopped():
+                raise VideoError("stopped")
+            if p.returncode == 42:
+                if not hasattr(progress,"install_model"):
+                    raise VideoError("Install whisper-small in Nimbus before transcribing")
+                progress.install_model()
+                return transcribe(src,progress,stopped,language)
+            if p.returncode != 0 or not os.path.isfile(tmp):
+                err.seek(0)
+                lines = err.read().strip().splitlines()
+                raise VideoError("transcription failed: " + (lines[-1] if lines else f"exit {p.returncode}"))
+        os.replace(tmp, cache)
     with open(cache, encoding="utf-8") as f:
         return json.load(f)["words"]
 
@@ -500,13 +650,22 @@ def _transcribe_worker(src: str, out: str, language: str = "") -> None:
     _cuda_libs()
     from faster_whisper import WhisperModel  # type: ignore
 
+    from media_tools import installed
+    small = installed("whisper-small")
+
     def cpu_model():
-        return WhisperModel(os.environ.get("NIMBUS_WHISPER_CPU", "small"), device="cpu", compute_type="int8")
+        path = os.environ.get("NIMBUS_WHISPER_CPU", str(small.parent) if small else "small")
+        try:
+            return WhisperModel(path, device="cpu", compute_type="int8", local_files_only=True)
+        except Exception:
+            if not small and path == "small":
+                raise SystemExit(42)
+            raise
     model = None
     try:
         import ctranslate2  # type: ignore
         if ctranslate2.get_cuda_device_count() > 0:
-            model = WhisperModel(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), device="cuda", compute_type="float16")
+            model = WhisperModel(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), device="cuda", compute_type="float16", local_files_only=True)
     except Exception as e:  # noqa: BLE001
         print(f"GPU failed, using the CPU: {e}", file=sys.stderr)
     if model is None:
@@ -748,14 +907,21 @@ def captions(src: str, style: str = "yellow", mode: str = "phrase", caps: bool =
     if not words:
         raise VideoError("no speech found to caption")
     out = out_path(src, "captioned")
-    ass = os.path.join(_cache_dir(), hashlib.sha1(out.encode()).hexdigest()[:12] + ".ass")
+    ass = os.path.join(progress.folder if hasattr(progress, "folder") else _cache_dir(), hashlib.sha1(out.encode()).hexdigest()[:12] + ".ass")
     with open(ass, "w", encoding="utf-8") as f:
         f.write(build_ass(words, info["width"], info["height"], style, mode, caps, font))
-    with open(os.path.splitext(out)[0] + ".srt", "w", encoding="utf-8") as f:
-        f.write(build_srt(words))
-    ffmpeg(["-i", src, "-vf", f"ass={_filter_path(ass)}", *video_codec(), *COMMON_OUT,
+    vf = f"ass={_filter_path(ass)}"
+    if font.lower() == "anton":
+        from media_tools import installed
+        face = installed("anton")
+        if face:
+            vf += ":fontsdir=" + _filter_path(str(face.parent))
+    ffmpeg(["-i", src, "-vf", vf, *video_codec(), *COMMON_OUT,
             *(["-c:a", "copy"] if info["has_audio"] else []), out], info["duration"], progress, stopped, "Adding captions")
-    return _finish(out, src, f"Added captions ({style})", srt=os.path.splitext(out)[0] + ".srt", words=len(words))
+    srt = os.path.splitext(out)[0] + ".srt"
+    with open(srt, "x", encoding="utf-8") as f:
+        f.write(build_srt(words))
+    return _finish(out, src, f"Added captions ({style})", srt=srt, words=len(words))
 
 
 # ================================================================ shape (reframe)
@@ -805,10 +971,10 @@ def reframe(src: str, aspect: str = "9:16", fit: str = "auto", x: float = 0.0, z
 
 # ================================================================ sound
 
-def measure_loudness(src: str, target: float = -14, start: float | None = None, end: float | None = None) -> dict:
+def measure_loudness(src: str, target: float = -14, start: float | None = None, end: float | None = None, stopped=None) -> dict:
     rng = (["-ss", f"{start:.3f}"] if start is not None else []) + (["-to", f"{end:.3f}"] if end is not None else [])
     r = _run([ffmpeg_path(), "-hide_banner", "-nostdin", *rng, "-i", src, "-vn", "-af",
-              f"loudnorm=I={target}:TP=-1.0:LRA=11:print_format=json", "-f", "null", "-"], timeout=3600)
+              f"loudnorm=I={target}:TP=-1.0:LRA=11:print_format=json", "-f", "null", "-"], timeout=3600, stopped=stopped)
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
     if not m:
         raise VideoError("could not measure the loudness")
@@ -834,7 +1000,7 @@ def loudness(src: str, target: float = -14, progress=None, stopped=None) -> dict
         raise VideoError("this file has no sound")
     if progress:
         progress("Measuring the loudness…")
-    m = measure_loudness(src, target)
+    m = measure_loudness(src, target, stopped=stopped)
     out = out_path(src, "loud", None if info["has_video"] else ".m4a")
     ffmpeg(["-i", src, "-af", loudnorm_filter(m, target), *(["-c:v", "copy"] if info["has_video"] else ["-vn"]),
             *AUDIO_OUT, out], info["duration"], progress, stopped, "Evening out the sound")
@@ -883,14 +1049,18 @@ def compress(src: str, max_mb: float = 15.5, max_side: int = 1280, progress=None
     scale = f"scale='min({side},iw)':-2" if info["width"] >= info["height"] else f"scale=-2:'min({side},ih)'"
     fps = ["-r", "30"] if info["fps"] > 31 else []
     out = out_path(src, tag)
-    for attempt in range(3):
-        ffmpeg(["-i", src, "-vf", f"{scale},setsar=1", *fps, "-c:v", "libx264", "-preset", "medium", "-profile:v", "high",
-                "-b:v", str(vbr), "-maxrate", str(int(vbr * 1.4)), "-bufsize", str(int(vbr * 2)),
-                *COMMON_OUT, "-c:a", "aac", "-b:a", str(abr), "-ac", "2", out], dur, progress, stopped, "Compressing")
-        mb = os.path.getsize(out) / 1024 / 1024
-        if mb <= max_mb or attempt == 2:
-            break
-        vbr = int(vbr * max_mb / mb * 0.92)
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(out),prefix=".nimbus-") as folder:
+        for attempt in range(3):
+            attempt_path = os.path.join(folder, str(attempt)+'.mp4')
+            ffmpeg(["-i", src, "-vf", f"{scale},setsar=1", *fps, "-c:v", "libx264", "-preset", "medium", "-profile:v", "high",
+                    "-b:v", str(vbr), "-maxrate", str(int(vbr * 1.4)), "-bufsize", str(int(vbr * 2)),
+                    *COMMON_OUT, "-c:a", "aac", "-b:a", str(abr), "-ac", "2", attempt_path], dur, progress, stopped, "Compressing")
+            mb = os.path.getsize(attempt_path) / 1024 / 1024
+            if mb <= max_mb or attempt == 2:
+                _publish(attempt_path,out)
+                break
+            os.unlink(attempt_path)
+            vbr = int(vbr * max_mb / mb * 0.92)
     return _finish(out, src, f"Compressed to {os.path.getsize(out) / 1e6:.1f} MB" + (" for WhatsApp" if tag == "whatsapp" else ""))
 
 
@@ -920,7 +1090,7 @@ def target(src: str, platform: str = "youtube", fit: str = "auto", progress=None
     if info["has_audio"]:
         if progress:
             progress("Measuring the loudness…")
-        af = ["-af", loudnorm_filter(measure_loudness(src, pl["lufs"]), pl["lufs"])]
+        af = ["-af", loudnorm_filter(measure_loudness(src, pl["lufs"], stopped=stopped), pl["lufs"])]
     out = out_path(src, platform.lower() if platform.lower() in ("youtube", "shorts", "reels", "tiktok") else "edited")
     quality = ["-c:v", "libx264", "-preset", "medium", "-crf", "18"] if "libx264" in video_codec() else \
         ["-c:v", "h264_nvenc", "-preset", "p6", "-rc", "vbr", "-cq", "19", "-b:v", "0"]
@@ -963,7 +1133,7 @@ def short(src: str, start=None, end=None, words: str = "", fit: str = "auto", st
         ws = ws or transcribe(src, progress, stopped)
         inside = [w for w in ws if w["s"] >= a - 0.05 and w["e"] <= b + 0.05]
         if inside:
-            ass = os.path.join(_cache_dir(), hashlib.sha1(f"{src}{a}{b}{style}".encode()).hexdigest()[:12] + ".ass")
+            ass = os.path.join(progress.folder if hasattr(progress, "folder") else _cache_dir(), hashlib.sha1(f"{src}{a}{b}{style}".encode()).hexdigest()[:12] + ".ass")
             with open(ass, "w", encoding="utf-8") as f:
                 f.write(build_ass(inside, 1080, 1920, style, "phrase", caps, offset=a))
             vf += f",ass={_filter_path(ass)}"
@@ -971,7 +1141,7 @@ def short(src: str, start=None, end=None, words: str = "", fit: str = "auto", st
     if info["has_audio"]:
         if progress:
             progress("Measuring the loudness…")
-        af = ["-af", loudnorm_filter(measure_loudness(src, -14, a, b), -14)]
+        af = ["-af", loudnorm_filter(measure_loudness(src, -14, a, b, stopped), -14)]
     out = out_path(src, "short")
     ffmpeg(["-ss", f"{a:.3f}", "-to", f"{b:.3f}", "-i", src, "-filter_complex", f"[0:v]{vf}[v]", "-map", "[v]",
             *(["-map", "0:a:0"] if info["has_audio"] else []), *af, *video_codec(), *COMMON_OUT,
@@ -992,24 +1162,36 @@ OPS = {
     "captions": captions, "reframe": reframe, "loudness": loudness, "extract_audio": extract_audio,
     "compress": compress, "target": target, "short": short, "info": info_text,
 }
-LABELS = {"trim": "Trim", "cut": "Cut out a part", "remove_silence": "Cut the silences", "cut_words": "Cut words",
+LABELS = {"sequence_grade": "Premiere sequence", "scene_grade": "Scene by scene", "grade": "Color grade", "recipe": "Video recipe", "install_tool": "Install tool", "trim": "Trim", "cut": "Cut out a part", "remove_silence": "Cut the silences", "cut_words": "Cut words",
           "remove_retakes": "Remove repeated takes", "captions": "Add captions", "reframe": "Change the shape",
           "loudness": "Even out the sound", "extract_audio": "Take out the sound", "compress": "Compress",
           "target": "Render", "short": "Make a short", "info": "Look at the video", "transcript": "Transcript"}
 
 
+def source(file, text="", window_title=""):
+    src = file or ""
+    src = os.path.expanduser(src) if src else resolve(text, window_title)
+    if not os.path.isfile(src):
+        if os.path.dirname(src):
+            raise VideoError("Source file unavailable: " + src)
+        found = resolve(src + " " + text, window_title)  # a bare name ("interview.mp4") in the usual folders
+        src = found
+    return os.path.abspath(src)
+
+
 def run(op: str, args: dict, progress=None, stopped=None, window_title: str = "", text: str = "") -> dict:
     """Do one edit. args may name the file ("file"); else it is worked out from the request."""
     args = dict(args or {})
-    src = args.pop("file", "") or ""
-    src = os.path.expanduser(src) if src else resolve(text, window_title)
-    if not os.path.isfile(src):
-        found = resolve(src + " " + text, window_title)  # a bare name ("interview.mp4") in the usual folders
-        src = found
+    src = source(args.pop("file", ""), text, window_title)
     if op == "transcript":
         ws = transcribe(src, progress, stopped)
         remember(src)
         lines = [f"[{fmt_time(p[0]['s'])}] " + " ".join(w["w"] for w in p) for p in phrases(ws)]
+        if args.get("save"):
+            out = out_path(src,"transcript",".txt")
+            with open(out,"x",encoding="utf-8") as f:
+                f.write("\n".join(lines))
+            return {"ok":True,"out":out}
         return {"ok": True, "out": "", "what": f"Transcript of {os.path.basename(src)}", "text": "\n".join(lines)[:6000]}
     fn = OPS.get(op)
     if not fn:
@@ -1024,9 +1206,20 @@ GUIDE = """Video and audio files are edited directly on this computer (ffmpeg + 
   {"do":"edit_video","op":"<op>","file":"<path, optional>", ...args}
 The file: give a path from recent_videos, or leave it out for the one the user means (what Nimbus last edited, else the newest recording).
 Each edit writes a new file beside the original ("name (trimmed).mp4") and the next edit continues from it.
-ops and args:
+Long edits queue in the background. Request one job per turn. Wait for completion before editing its output.
+  sequence_grade   preview the full active Premiere sequence shot by shot. The user must click Grade copy.
+  scene_grade   detect cuts and grade an SDR file by scene. Both support built-in look, strength 0..100.
+          Use sequence_grade for whole Premiere timelines. Never call the internal nimbusGradeCopy directly.
+  grade   For a single photo give file (PNG, JPEG or WebP). Output is PNG. auto (default true), exposure (stops), temperature/tint (-1..1), contrast/saturation (1 neutral), curve (evenly spaced levels 0..1)
+          look (teal-orange, warm, cool, film fade, bleach bypass, b&w, matte), strength (0..100), lut (.cube/.3dl file or library name)
+          input (auto/sdr/pq/hlg/s-log3/apple log/d-log/v-log/f-log/blackmagic), input_lut (user-supplied camera conversion file)
+          match (local reference image or video), export_lut (boolean). Wait for user approval on preview. Premiere uses selected clip.
+  recipe  optional zoom (push-in/pull-out/punch-in), hook (opening title), name (lower third), end_card (closing text).
+          Optionally remove start to end with cut_type J, L or straight and offset in seconds. cut_check true reports clipped words only.
+          project true exports cuts-only FCP 7 XML for Premiere/Resolve. No titles/zoom in XML.
+  install_tool   name (only ffmpeg, yt-dlp, anton, whisper-small, opencv). Never provide URLs or install other tools.
   info                                       length, size, frame rate
-  transcript                                 the words with times (read it before cutting by words or picking a short)
+  transcript  save true for a standalone text file, omit for the words with times (read it before cutting by words or picking a short)
   trim  start, end                           keep only that part ("1:30", 90, "2m5s")
   cut  start, end                            remove that part
   remove_silence  sensitivity low|normal|high, dry_run true|false
@@ -1039,7 +1232,7 @@ ops and args:
   compress  max_mb 15.5 (WhatsApp)
   target  platform youtube|shorts|reels|tiktok|instagram, fit           render ready to upload
   short  start, end or words "first words to last words", style, caps, fit    a captioned vertical short from part of a long video
-Long jobs show progress; Esc stops them. Say what was saved and where."""
+Long jobs have a Cancel button. Never claim an output has been saved until the job finishes."""
 
 
 if __name__ == "__main__":

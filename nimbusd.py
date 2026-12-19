@@ -44,6 +44,7 @@ import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
 import video  # noqa: E402
+import media_jobs
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
@@ -679,7 +680,7 @@ CLAUSE_SPLIT = r"(?:[.;!?]\s+|\s*,?\s+and then\s+|\s*,?\s+then\s+|\s*,\s+and\s+|
 
 
 VIDEO_WORDS = re.compile(r"\b(video|clip|recording|footage|mp4|mov|caption|subtitle|silence|pauses|vertical|short|reel|"
-                         r"tiktok|whatsapp|audio|sound|loudness|trim|render|export|reframe|9:16|retake|transcri)", re.I)
+                         r"hook title|name tag|end card|cut check|grade|grading|color|colour|lut|hdr|recipe|zoom|j-cut|l-cut|tiktok|whatsapp|audio|sound|loudness|trim|render|export|reframe|9:16|retake|transcri)", re.I)
 _T = r"(\d[\d:.]*\s*(?:(?:h|hours?|m|mins?|minutes?|s|secs?|seconds?)\b\s*)*)"
 _IT = r"(?:\s+(?:this|it|the|my|that)(?:\s+(?:video|clip|recording|one))?)?"
 VIDEO_QUICK = [
@@ -699,10 +700,36 @@ VIDEO_QUICK = [
 ]
 
 
-def video_quick(text: str) -> dict | None:
+def video_quick(text: str, in_premiere: bool = False) -> dict | None:
     """An edit said plainly ("trim this from 0:10 to 0:45", "cut the silences", "add captions"): no model needed."""
-    t = re.sub(r"\s+", " ", text.strip().rstrip(".!?").lower())
-    t = re.sub(r"^(?:please|can you|could you|nimbus,?)\s+", "", t)
+    request = re.sub(r"^(?:please|can you|could you|nimbus,?)\s+", "", text.strip().rstrip(".!?"), flags=re.I)
+    t = re.sub(r"\s+", " ", request.lower())
+    scoped = premiere.clip_grade_request(t, in_premiere)
+    if scoped:
+        return scoped
+    scenes = re.fullmatch(
+        r"(?:auto[- ]?grade|(?:colou?r )?(?:grade|correct)) (?:this |the |my )?(?:entire |whole |full )?"
+        r"(?:premiere(?: pro)? )?(sequence|timeline|video|clip)( scene by scene| shot by shot)?"
+        r"(?: in premiere(?: pro)?)?(?: (?:with |using )?(teal[- ]orange|warm|cool|film fade|bleach bypass|b&w|matte))?"
+        r"(?: at (\d+)%?)?", t)
+    if scenes and (scenes[1] in ("sequence","timeline") or scenes[2]):
+        return {"op":"scene_grade" if scenes[1] in ("video","clip") else "sequence_grade",
+                "look":(scenes[3] or "").replace("teal orange","teal-orange"),"strength":int(scenes[4] or 100)}
+    photo = re.fullmatch(r"""(?:auto[- ]?correct|colou?r correct|grade) (?:((?:this |my |the )?(?:image|photo|picture))|["']?(.+\.(?:png|jpe?g|webp))["']?)""",
+                         request, re.I)
+    if photo:
+        return {"op":"grade", "photo":True, "file":photo[2] or ""}
+    m = re.fullmatch(r"(?:auto[- ]?(?:correct|grade)|(?:colou?r )?grade|colou?r correct)" + _IT +
+                     r"(?: (?:with |using )?(teal[- ]orange|warm|cool|film fade|bleach bypass|b&w|matte))?(?: at (\d+)%?)?", t)
+    if m:
+        return {"op":"grade", "look":(m[1] or "").replace("teal orange","teal-orange"), "strength":int(m[2] or 100)}
+    m = re.fullmatch(r"install (?:media tool )?(ffmpeg|yt-dlp|whisper-small|anton|opencv)", t)
+    if m:
+        return {"op":"install_tool","name":m[1]}
+    if t in ("transcribe this", "transcribe this clip", "transcribe this video", "transcribe this recording"):
+        return {"op":"transcript", "save":True}
+    if t in ("export grade as lut","export grade as a cube","export grade as cube"):
+        return {"op":"grade","export_lut":True}
     for rx, make in VIDEO_QUICK:
         m = rx.match(t)
         if m:
@@ -741,7 +768,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     front = desktop.active_window() if (pq or VIDEO_WORDS.search(low)) else None
     if pq and premiere_front(front):
         return pq[0], [{"do": "premiere_quick", "what": pq[0], "arg": pq[1]}]
-    va = video_quick(t) if not premiere_front(front) else None
+    va = video_quick(t, premiere_front(front))
+    if va and premiere_front(front) and va["op"] not in ("grade", "sequence_grade", "install_tool"):
+        va = None
     if va:
         return video.LABELS.get(va["op"], "Edit video"), [{"do": "edit_video", **va}]
     url = site_url(re.sub(r"\s+", " ", low))
@@ -2448,6 +2477,7 @@ class Task:
         self.cv = threading.Condition()
         self.page: dict | None = None   # last page state from the extension
         self.premiere_seen = False      # Premiere's guide was sent this task
+        self.queued_media = False
         self.video_seen = False         # the video tools' guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
@@ -2654,6 +2684,8 @@ class Task:
             return "ok"
         if do == "premiere":
             fn, args = str(a.get("fn", "")), a.get("args")
+            if fn == "nimbusGradeCopy":
+                return "FAILED: Use edit_video sequence_grade and wait for the user to approve the preview."
             try:
                 r = premiere.call(fn, args if isinstance(args, (dict, list)) else {},
                                   timeout=900 if re.search(r"(?i)export|render|encode", fn) else 60)
@@ -2665,6 +2697,17 @@ class Task:
             return "\n".join(hits) if hits else "no Premiere function matches those words; try other words"
         if do == "edit_video":
             focus = desktop.active_window() or {}
+            op = str(a.get("op", ""))
+            needs_result = (op == "info" or (op == "transcript" and not a.get("save")) or
+                            (a.get("dry_run") and op in ("remove_silence", "remove_retakes")))
+            if not needs_result:
+                args = {k:v for k,v in a.items() if k not in ("do", "op", "premiere", "ai_review")}
+                if op == "grade" and not (args.get("photo") or video.is_photo(args.get("file"))) and premiere_front(focus):
+                    args["premiere"] = True
+                job = self.d.jobs.submit(op, args, self.text, str(focus.get("title", "")))
+                self.queued_media = True
+                self.said = job.data["label"] + " queued"
+                return "queued in background"
             try:
                 r = video.run(str(a.get("op", "")), {k: v for k, v in a.items() if k not in ("do", "op")},
                               progress=lambda t: emit("status", t), stopped=lambda: self.stopped,
@@ -3482,7 +3525,7 @@ class Task:
                 first: list[float] = []
 
                 def on_action(a: dict, windows=windows, results=results, first=first) -> None:
-                    if self.stopped or any("FAILED" in r or "said no" in r for r in results):
+                    if self.queued_media or self.stopped or any("FAILED" in r or "said no" in r for r in results):
                         return  # a step failed: skip the rest of this reply
                     if not first:
                         first.append(time.time())
@@ -3497,6 +3540,9 @@ class Task:
                                "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", "")})
                 if self.stopped:
                     break
+                if self.queued_media:
+                    emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                    return
                 if reply.get("say"):
                     emit("say", reply["say"])
                     self.said = reply["say"]
@@ -3826,6 +3872,7 @@ def debug_report(d: "Daemon", screenshot: bool = False) -> str:
 class Daemon:
     def __init__(self) -> None:
         self.cfg = load_config()
+        self.jobs = media_jobs.Jobs(emit, self.review_grade)
         self.screen = Screen()
         self.bridge = Bridge(int(self.cfg["port"]))
         self.task: Task | None = None
@@ -3968,7 +4015,28 @@ class Daemon:
         threading.Thread(target=watch, daemon=True).start()
         return {**o, "text": text}
 
+    def review_grade(self, before, after, stats, output, request):
+        import color_grade
+        brain = make_brain(self.cfg, self.model, None, color_grade.GUIDE)
+        try:
+            content = [{"type":"image","source":{"type":"base64","media_type":"image/png",
+                        "data":base64.b64encode(p.read_bytes()).decode()}} for p in (before, after)]
+            content.append({"type":"text","text":json.dumps(dict(request=request, before=stats, after=output))})
+            return brain.ask(content) or {}
+        finally:
+            brain.close()
+
     def start(self, o: dict) -> None:
+        phrase = str(o.get("text","")).lower().strip(" .!")
+        export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
+        if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
+            if self.jobs.approve_only("export" if export else "render"):
+                emit("exit", {"ok": True, "ms": 0})
+                return
+            if self.jobs.waiting():
+                emit("say", "Choose an action on the preview you want.")
+                emit("exit", {"ok": True, "ms": 0})
+                return
         if self.task and not self.task.stopped and getattr(self.task, "_running", False):
             emit("exit", {"ok": False, "error": "already busy"})
             return
@@ -4009,6 +4077,10 @@ class Daemon:
         text = str(o.get("text", "")).strip()
         t = self.task
         running = bool(t and getattr(t, "_running", False))
+        if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):
+            emit("heard", {"text": text, "addressed": True, "running": running, "request": text,
+                           "how": "grade approval", "ms": 0})
+            return
         if STOP_WORDS.match(text) and quick.cancel_power():
             emit("say", "Cancelled")
             return
@@ -4084,7 +4156,7 @@ class Daemon:
                 emit("updated", {"version": new})
                 emit("card", {"type": "info", "icon": "system_update", "title": "Update downloaded",
                               "text": f"Version {new[:7]}. Nimbus restarts by itself when it is idle."})
-                while self.task and not self.task.stopped and getattr(self.task, "_running", False):
+                while self.jobs.active() or (self.task and not self.task.stopped and getattr(self.task, "_running", False)):
                     time.sleep(5)
                 time.sleep(2)
                 os._exit(0)
@@ -4122,6 +4194,7 @@ class Daemon:
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+        threading.Thread(target=self.jobs.maintenance, daemon=True).start()
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
@@ -4160,6 +4233,8 @@ class Daemon:
                         self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
                     except Exception:  # noqa: BLE001
                         pass
+            elif cmd == "job":
+                self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":

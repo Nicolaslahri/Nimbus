@@ -55,6 +55,7 @@ Item {
     property string keyMsg: ""
     property string connectMsg: ""
 
+    property var jobs: ({})
     // ---- live state
     property bool busy: false
     property bool listening: false
@@ -189,6 +190,20 @@ Item {
             root.status = "Working…"
         } else if (o.ev === "say") {
             root.sayText = d
+        } else if (o.ev === "job") {
+            const fresh = !root.jobs[d.id]
+            const rows = Object.assign({}, root.jobs)
+            if (d.state === "removed") delete rows[d.id]
+            else rows[d.id] = d
+            root.jobs = rows
+            const current = root.card && root.card.id === d.id
+            if (d.state === "removed") { if (current) root.card = null; return }
+            const approving = !root.card && d.state === "queued" && d.index === 3
+            if (current || fresh || approving || (!root.card && !root.busy && ["preview","failed","done"].includes(d.state))) {
+                root.card = d
+                cardFade.stop()
+                if (fresh || d.state === "preview") root.expanded = true
+            }
         } else if (o.ev === "card") {
             if (d.type === "cancelled") { if (root.card && (!d.id || root.card.id === d.id)) root.card = null; return }
             if (d.quiet) return                       // updates for the Linux island only
@@ -319,7 +334,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, cardSlot, bubble, settingsCard, composer]) {
+            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -417,6 +432,26 @@ Item {
         }
 
         SetupCard { ui: root }
+        ListView {
+            id: jobStrip
+            visible: root.expanded && root.showResults && count > 0
+            Layout.fillWidth: true; implicitHeight: 34; orientation: ListView.Horizontal
+            clip: true; spacing: 6
+            Rectangle {
+                anchors.fill: parent
+                z: -1; radius: 12; color: root.glass
+                border.color: root.hairline
+            }
+            model: Object.keys(root.jobs)
+            delegate: NimbusButton {
+                required property string modelData
+                readonly property var entry: root.jobs[modelData] || ({})
+                ui: root
+                text: (entry.label || "") + " · " + (entry.stage || "")
+                selected: !!root.card && root.card.id === modelData
+                onClicked: { root.card = selected ? null : entry; cardFade.stop() }
+            }
+        }
 
         // ---- result card (weather, timer, now playing, maths ...), the same ResultCard.qml as the Linux bar
         Item {

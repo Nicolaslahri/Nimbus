@@ -120,15 +120,7 @@ if (-not $NoVoice) {
 } else { Say 'Skipping voice packages (-NoVoice). The bar then runs with typing only.' }
 
 # ---------------------------------------------------------------- ffmpeg (video editing)
-# Nimbus edits video with ffmpeg. requirements.txt brings a bundled copy (imageio-ffmpeg); a full install from winget
-# is preferred when there is none on the PATH yet.
-if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -and (Get-Command winget -ErrorAction SilentlyContinue)) {
-    Say 'Installing ffmpeg for video editing (winget, Gyan.FFmpeg)'
-    Do-It 'winget install Gyan.FFmpeg' {
-        winget install --id Gyan.FFmpeg -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
-        if ($LASTEXITCODE -ne 0) { Warn 'ffmpeg did not install from winget; Nimbus uses its bundled copy instead.' }
-    }
-}
+# Nimbus uses an existing FFmpeg or the bundled copy and fetches missing filters per user.
 
 # ---------------------------------------------------------------- icon font (optional)
 $FontDir = Join-Path $Here 'fonts'

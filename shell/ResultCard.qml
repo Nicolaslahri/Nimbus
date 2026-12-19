@@ -63,14 +63,23 @@ Item {
         border.color: card.ui.hairline
     }
     // Keep power cancellation separate from an ordinary card dismissal.
-    MouseArea { anchors.fill: parent; enabled: !card.power; onClicked: card.action("dismiss", null) }
+    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job"; onClicked: card.action("dismiss", null) }
 
     Loader {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
-                            ring: ringC })[card.kind] || infoC
+                            job: jobC, ring: ringC })[card.kind] || infoC
+    }
+
+    Component {
+        id: jobC
+        JobCard {
+            ui: card.ui
+            payload: card.d
+            onAction: (what, arg) => card.ui.toClient({cmd: "job", what: what, id: arg})
+        }
     }
 
     // ---------------------------------------------------------------- pieces

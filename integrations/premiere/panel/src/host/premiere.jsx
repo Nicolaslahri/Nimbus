@@ -29628,3 +29628,162 @@ function createProjectReport() {
         });
     } catch (e) { return _err("createProjectReport failed: " + e.message); }
 }
+
+// Nimbus sequence grading. Snapshot reads never create effects.
+function _nimbusLumetri(clip) {
+    for (var i = 0; clip.components && i < clip.components.numItems; i++) {
+        var c = clip.components[i];
+        if (c.displayName === "Lumetri Color" || c.matchName === "AE.ADBE Lumetri") return c;
+    }
+    return null;
+}
+
+function _nimbusVideoEdits(seq) {
+    var rows = [];
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+        var track = seq.videoTracks[t];
+        for (var i = 0; i < track.clips.numItems; i++) {
+            var clip = track.clips[i];
+            var row = _buildClipInfo(clip, i, "video", t);
+            row.item = String(clip.projectItem && clip.projectItem.nodeId || "");
+            row.skip = "";
+            if (track.isLocked && track.isLocked()) row.skip = "locked track";
+            else if (track.isMuted && track.isMuted()) row.skip = "hidden track";
+            else if (!row.enabled) row.skip = "disabled";
+            else if (clip.isAdjustmentLayer && clip.isAdjustmentLayer()) row.skip = "adjustment layer";
+            else if (clip.projectItem && clip.projectItem.isSequence && clip.projectItem.isSequence()) row.skip = "nested sequence";
+            else if (!row.mediaPath) row.skip = "no source";
+            else if (_nimbusLumetri(clip)) row.skip = "existing Lumetri";
+            else if ((clip.getSpeed && Math.abs(clip.getSpeed()-1) > 0.0001) ||
+                     (clip.isSpeedReversed && clip.isSpeedReversed()) ||
+                     Math.abs(row.end-row.start-row.outPoint+row.inPoint) > 0.06) row.skip = "retimed";
+            rows.push(row);
+        }
+    }
+    return rows;
+}
+
+function nimbusGradeTimeline() {
+    try {
+        var seq = app.project && app.project.activeSequence;
+        if (!seq || !seq.sequenceID) return _err("Open a sequence in Premiere first");
+        var clips = _nimbusVideoEdits(seq), selected = [], playhead = null;
+        for (var i = 0; i < clips.length; i++) {
+            var row = clips[i], item = seq.videoTracks[row.trackIndex].clips[row.index];
+            if (item.isSelected && item.isSelected()) selected.push(row.trackIndex + ":" + row.index);
+        }
+        if (seq.getPlayerPosition) playhead = _timeToSeconds(seq.getPlayerPosition());
+        return _ok({id:String(seq.sequenceID), project:String(app.project.path || ""),
+                    name:String(seq.name), clips:clips, selected:selected, playhead:playhead});
+    } catch (e) { return _err("Cannot read sequence: " + e.message); }
+}
+
+function _nimbusGradeShot(copy, action, source, tolerance) {
+    var clips = copy.videoTracks[action.track].clips;
+    var clip = null;
+    for (var i = 0; i < clips.numItems; i++) {
+        if (Math.abs(_timeToSeconds(clips[i].start)-action.offset) <= tolerance) {
+            if (clip) throw new Error("Ambiguous shot at " + action.offset);
+            clip = clips[i];
+        }
+    }
+    if (!clip || !clip.projectItem || clip.projectItem.getMediaPath() !== source.mediaPath ||
+        Math.abs(_timeToSeconds(clip.inPoint)-source.inPoint-action.offset+source.start) > tolerance*2 ||
+        _nimbusLumetri(clip)) throw new Error("Shot changed at " + action.offset);
+    // QE counts gaps and transitions as items. Match by start time, never by DOM index.
+    var track = qe.project.getActiveSequence().getVideoTrackAt(action.track);
+    var target = null;
+    for (var q = 0; q < track.numItems; q++) {
+        var item = track.getItemAt(q);
+        if (item && item.type === "Clip" && item.start &&
+            Math.abs(_timeToSeconds(item.start)-_timeToSeconds(clip.start)) < .0001) {
+            if (target) throw new Error("Ambiguous QE clip");
+            target = item;
+        }
+    }
+    if (!target) throw new Error("Cannot locate QE clip at " + action.offset);
+    target.addVideoEffect(qe.project.getVideoEffectByName("Lumetri Color"));
+    var effect = _nimbusLumetri(clip);
+    if (!effect) throw new Error("Lumetri was not added to the intended clip");
+    var input = _findProperty(effect,"Input LUT");
+    if (input && typeof input.getValue() === "string") {
+        input.setValue(action.lut,true);
+        if (String(input.getValue()).replace(/\\/g,"/") !== action.lut.replace(/\\/g,"/"))
+            throw new Error("Cannot verify the LUT on shot " + action.offset);
+        return 0;
+    }
+    if (!action.allowBasic) throw new Error("This version of Lumetri has no writable LUT path for the requested look");
+    var keys = ["Exposure","Temperature","Tint"];
+    for (var k = 0; k < keys.length; k++) {
+        var prop = _findProperty(effect,keys[k]);
+        var value = action.controls[keys[k]];
+        if (!prop || !isFinite(value)) throw new Error("Missing Lumetri control " + keys[k]);
+        prop.setValue(value,true);
+        var actual = parseFloat(prop.getValue());
+        if (!isFinite(actual) || Math.abs(actual-value) > .051) throw new Error("Cannot verify Lumetri " + keys[k]);
+    }
+    return 1;
+}
+
+function nimbusGradeCopy(argsJson) {
+    var original = app.project && app.project.activeSequence;
+    var copy = null;
+    try {
+        var request = JSON.parse(argsJson);
+        var live = JSON.parse(nimbusGradeTimeline());
+        var expected = request.snapshot;
+        if (!live.success || live.data.id !== expected.id || live.data.project !== expected.project ||
+            JSON.stringify(live.data.clips) !== JSON.stringify(expected.clips))
+            return _err("Timeline changed. Make a new preview.");
+        if ((request.scope === "selected" || request.scope === "selected_one" || request.scope === "one") &&
+            JSON.stringify(live.data.selected) !== JSON.stringify(expected.selected))
+            return _err("Selection changed. Make a new preview.");
+        if ((request.scope === "playhead" || (request.scope === "one" && !expected.selected.length)) &&
+            live.data.playhead !== expected.playhead)
+            return _err("Playhead moved. Make a new preview.");
+        var actions = request.actions;
+        if (!actions || !actions.length) return _err("Empty grade");
+        var ids = _mcpCaptureSequenceIds();
+        original.clone();
+        if (app.project.sequences.numSequences !== ids.__mcpCount+1) throw new Error("Could not identify a unique new sequence");
+        var candidate = _mcpFindNewSequence(ids);
+        if (!candidate || !candidate.sequenceID || ids[String(candidate.sequenceID)]) throw new Error("Cannot verify duplicate");
+        copy = candidate;
+        copy.name = original.name + " - Nimbus grade";
+        if (JSON.stringify(_nimbusVideoEdits(copy)) !== JSON.stringify(live.data.clips))
+            throw new Error("Duplicate is incomplete");
+        var activation = _mcpActivateSequenceAndVerify(copy);
+        if (activation.error) throw new Error(activation.error);
+        app.enableQE();
+        var tolerance = .55/_mcpSequenceFPS(copy);
+        var source = {}, basic = 0;
+        for (var i = 0; i < live.data.clips.length; i++) {
+            var clip = live.data.clips[i];
+            if (!clip.skip) source[clip.trackIndex+":"+clip.index] = clip;
+        }
+        // Work backwards so splits cannot invalidate earlier edit points.
+        for (var j = actions.length-1; j >= 0; j--) {
+            var a = actions[j];
+            var row = source[a.track+":"+a.index];
+            if (!row || a.offset < row.start-tolerance || a.offset >= row.end ||
+                String(app.project.activeSequence.sequenceID) !== String(copy.sequenceID))
+                throw new Error("Cannot verify grade destination");
+            if (a.split) {
+                var track = copy.videoTracks[a.track];
+                var count = track.clips.numItems;
+                qe.project.getActiveSequence().getVideoTrackAt(a.track).razor(_secondsToTime(a.offset).ticks);
+                if (track.clips.numItems !== count+1) throw new Error("Could not split at " + a.offset);
+            }
+            a.allowBasic = request.basicOnlyAllowed === true;
+            basic += _nimbusGradeShot(copy,a,row,tolerance);
+        }
+        return _ok({name:String(copy.name), id:String(copy.sequenceID), applied:actions.length, basic:basic});
+    } catch (e) {
+        var cleanup = "";
+        if (copy) {
+            _mcpActivateSequenceAndVerify(original);
+            cleanup = _mcpDeleteSequenceQuietly(copy) ? " Partial copy removed." : " Inspect the partial copy.";
+        }
+        return _err("Sequence grade failed: " + e.message + cleanup);
+    }
+}

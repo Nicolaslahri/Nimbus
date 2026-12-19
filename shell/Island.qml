@@ -128,7 +128,7 @@ PanelWindow {
                     readonly property var d: JSON.parse(json)
                     readonly property real remain: (d.ends || d.at || 0) - island.now
                     readonly property bool isOpen: island.open === key
-                    readonly property color tint: kind === "media" ? "#f5add9" : kind === "reminder" ? island.ui.violet
+                    readonly property color tint: kind === "job" ? island.ui.cyan : kind === "media" ? "#f5add9" : kind === "reminder" ? island.ui.violet
                                                : remain < 60 ? "#ffca89" : island.ui.cyan
                     height: 44; radius: 18
                     width: content.implicitWidth + 28
@@ -151,8 +151,8 @@ PanelWindow {
 
                         // timer: a small ring
                         Canvas {
-                            visible: pill.kind === "timer"; width: 22; height: 22; anchors.verticalCenter: parent.verticalCenter
-                            property real frac: Math.max(0, Math.min(1, pill.remain / Math.max(1, pill.d.total || 1)))
+                            visible: pill.kind === "timer" || pill.kind === "job"; width: 22; height: 22; anchors.verticalCenter: parent.verticalCenter
+                            property real frac: pill.kind === "job" ? (pill.d.percent || 0)/100 : Math.max(0, Math.min(1, pill.remain / Math.max(1, pill.d.total || 1)))
                             onFracChanged: requestPaint()
                             onPaint: {
                                 const c = getContext("2d"); c.reset(); c.lineWidth = 3; c.lineCap = "round"
@@ -180,7 +180,7 @@ PanelWindow {
                         }
                         Text {
                             visible: pill.kind !== "media"; anchors.verticalCenter: parent.verticalCenter
-                            text: island.clock(pill.remain)
+                            text: pill.kind === "job" ? (pill.d.state === "running" && pill.d.percent ? pill.d.percent + "%" : pill.d.stage) : island.clock(pill.remain)
                             font.family: island.ui.sans; font.pixelSize: 15; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
                             color: pill.remain < 60 && pill.kind === "timer" ? "#ffb86b" : island.ui.ink
                         }

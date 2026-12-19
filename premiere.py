@@ -280,6 +280,8 @@ def _request(action: str, params: dict, timeout: float) -> object:
             if _conn["ws"] is not None:
                 _conn["ws"].close()
             _conn["ws"] = None
+            if params.get("function_name") == "nimbusGradeCopy":
+                raise PremiereError("Premiere disconnected. Check for a graded copy before retrying.") from e
             if attempt or isinstance(e, socket.timeout):
                 raise PremiereError(_why_down(e)) from e
             continue
@@ -349,6 +351,10 @@ def find(query: str, limit: int = 14) -> list[str]:
 
 
 GUIDE = """Adobe Premiere Pro is controlled directly through the Nimbus panel inside it (exact, no clicking):
+  For color correction of the whole timeline use {"do":"edit_video","op":"sequence_grade"}.
+  Set scope to all, selected, selected_one, one, playhead or number. For number, pass number (1-based).
+  Optional track is 1-based. Set detect_cuts false for one grade per clip, true for internal cuts.
+  Never widen an ambiguous single or selected request to all. This previews the requested shots. The user chooses Grade copy. Never apply the batch via direct Premiere calls.
   {"do":"premiere","fn":"<function>","args":{...}}   run a Premiere function; its result comes back next turn
   {"do":"premiere_find","query":"speed reverse clip"}   look up more functions (about 1,000) by words; names and arguments come back next turn
 Indexes start at 0 (track 0 = V1 / A1, clip 0 = the first clip on that track). Times are seconds. trackType is "video" or "audio".
@@ -460,3 +466,102 @@ def match_quick(text: str) -> tuple[str, str] | None:
         if m:
             return what, (t[m.start(1):m.end(1)].strip() if m.groups() and m.group(1) else "")
     return None
+
+
+_CLIP_GRADE = re.compile(
+    r"(?:auto[- ]?(?:grade|correct)|(?:colou?r[- ])?(?:grade|correct)) (?:just |only )?"
+    r"(?P<target>(?:all (?:of )?(?:(?:the|these|my) )?(?:video )?clips|every (?:video )?clip|"
+    r"(?:all )?(?:(?:the|my) )?selected (?:video )?clips?|these clips|"
+    r"(?:this|the current|current|a single|one|the) (?:video )?clip|"
+    r"(?:the )?clip (?:under|at) (?:the )?playhead|clip (?:number )?\d+|"
+    r"(?:the )?(?:first|second|third|last) clip))"
+    r"(?: on (?:video track |track |v)(?P<track>\d+))?"
+    r"(?: (?:in|on|of) (?:(?:this|the|my) )?(?:sequence|timeline|premiere(?: pro)?))?"
+    r"(?P<scan> scene by scene| shot by shot| individually| separately)?"
+    r"(?: (?:with |using )?(?P<look>teal[- ]orange|warm|cool|film fade|bleach bypass|b&w|matte))?"
+    r"(?: at (?P<strength>\d+)%?)?"
+)
+
+
+def clip_grade_request(text, in_premiere=False):
+    """Recognize explicit timeline scopes before the generic local file commands."""
+    text = re.sub(r"^(?:do |apply )?colou?r (?:correction|grading) (?:on |to |for )?", "color correct ", text)
+    if in_premiere:
+        text = re.sub(r"^(colou?r correct|(?:colou?r )?grade|auto[- ]?correct)(?: this(?: one)?| it)?$", r"\1 this clip", text)
+        text = re.sub(r"^(colou?r correct|(?:colou?r )?grade) all (?:of )?them$", r"\1 all clips", text)
+    match = _CLIP_GRADE.fullmatch(text)
+    if not match:
+        return None
+    target = match["target"]
+    number = None
+    if "selected" in target or target == "these clips":
+        scope = "selected" if target.endswith("clips") else "selected_one"
+    elif "playhead" in target:
+        scope = "playhead"
+    elif target.startswith(("all ", "every ")):
+        scope = "all"
+    elif target.startswith("clip ") or target.endswith(("first clip","second clip","third clip","last clip")):
+        scope = "number"
+        number = (int(target.split()[-1]) if target.startswith("clip ") else
+                  {"first":1,"second":2,"third":3,"last":-1}[target.split()[-2]])
+    else:
+        if not in_premiere and not match["track"] and not re.search(r"\b(premiere|timeline|sequence)\b",text):
+            return None  # retain standalone file grading outside Premiere
+        scope = "one"
+    args = dict(op="sequence_grade", scope=scope, detect_cuts=match["scan"] in (" scene by scene"," shot by shot"),
+                look=(match["look"] or "").replace("teal orange","teal-orange"),
+                strength=int(match["strength"] or 100))
+    if number is not None:
+        args["number"] = number
+    if match["track"]:
+        args["track"] = int(match["track"])
+    return args
+
+
+def grade_targets(snapshot, args):
+    """Resolve against one read of the timeline. Never broaden an empty selection."""
+    clips = sorted(snapshot["clips"], key=lambda c:(c["start"],c["trackIndex"],c.get("index",0)))
+    scope = args.get("scope","all")
+    if "track" in args:
+        track = int(args["track"])
+        clips = [c for c in clips if c["trackIndex"] == track-1]
+        if not clips:
+            raise PremiereError(f"No clips on video track V{track}.")
+    selected = set(snapshot.get("selected",[]))
+    chosen = [c for c in clips if f"{c['trackIndex']}:{c.get('index')}" in selected]
+    if scope == "all":
+        return clips
+    if scope == "number":
+        n = int(args["number"])
+        if not (1 <= n <= len(clips) or (n == -1 and clips)):
+            raise PremiereError("That clip number is outside the timeline.")
+        return [clips[n-1 if n > 0 else -1]]
+    if scope == "selected":
+        if not chosen:
+            raise PremiereError("Select the video clips to grade in Premiere.")
+        return chosen
+    if scope not in ("selected_one","one","playhead"):
+        raise PremiereError("Choose all clips, selected clips or one clip.")
+    if scope == "playhead" or (scope == "one" and not chosen):
+        if scope == "one" and len(clips) == 1:
+            return clips
+        head = snapshot.get("playhead")
+        chosen = [c for c in clips if head is not None and c["start"] <= head < c["end"]]
+    if len(chosen) != 1:
+        raise PremiereError("Select exactly one video clip in Premiere, or say ‘grade all clips’.")
+    return chosen
+
+
+def selected_video():
+    """Capture the selection so a later approval cannot silently target a different clip."""
+    clips = [c for c in call("getSelectedClips").get("clips", []) if c.get("trackType") == "video"]
+    if len(clips) != 1 or not os.path.isfile(clips[0].get("mediaPath") or ""):
+        raise PremiereError("Select one video clip with online source media in Premiere.")
+    return clips[0]
+
+
+def apply_grade(clip, lut):
+    if selected_video() != clip:
+        raise PremiereError("Selection changed. Preview the selected clip again.")
+    return call("lumetriApplyLUT", {"trackIndex": clip["trackIndex"], "clipIndex": clip["index"],
+                                    "lutPath": str(lut)})

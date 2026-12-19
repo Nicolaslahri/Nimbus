@@ -167,9 +167,11 @@ Everyday requests skip the model and finish in well under a second, with a card 
 
 ## Video editing
 
-Nimbus edits video and audio files itself, with ffmpeg and the same local speech model it uses for your voice. No editor app, nothing uploaded. Every edit writes a new file next to the original (`talk (no silences).mp4`), and the next edit continues from it (`talk (no silences, captioned).mp4`).
+Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.
 
-Instant, no AI:
+Open a job in the island on Linux or the job strip on Windows. **Cancel** stops the job. **Undo** asks before deleting the generated output, including its subtitle file for a caption job. The card disappears when dismissed and jobs do not survive a restart.
+
+These requests work without an AI round trip.
 
 | Say | Does |
 |---|---|
@@ -184,16 +186,57 @@ Instant, no AI:
 | "render for YouTube / Shorts / Reels / TikTok / Instagram" | the platform's shape, frame rate and -14 LUFS loudness, with a warning when it runs too long |
 | "normalize the loudness" | two-pass loudness to -14 LUFS |
 | "remove the retakes" | cuts the earlier take of each phrase said twice in a row |
+| "transcribe this video" | saves a timestamped text file |
+| "grade this clip teal-orange at 40%" | prepares a comparison and waits for approval |
 
-Through the AI: anything else, for example "cut where I say 'um so basically'", "make a 40 second short from where I say 'here's the trick' to 'and that's it'", "crop it vertical and keep the left side", "transcribe this", or several steps in one request.
+Name the file, or say “this” for the video in the active player, the last edit, or a recent recording. More complex requests use your selected AI. These can include desktop screenshots and transcripts.
 
-"This" is the file you name, else the file Nimbus last edited, else a player window's file, else the newest video in Videos, Downloads or the Desktop. It runs on the GPU when it can (NVENC, CUDA speech recognition). Esc stops a long render.
+### Color previews
 
-On Windows the installer adds ffmpeg (winget), with a bundled copy (`imageio-ffmpeg`) as the fallback.
+For a still, type `color correct "/path/to/photo.jpg"` or use a Windows path. “Color correct this image” also works when the active window title identifies a single file in Pictures, Pictures/Screenshots, Downloads or Desktop. JPEG, PNG and single-frame WebP inputs get a preview and **Save PNG** writes a separate full-resolution file.
+
+Drag the divider to compare. **Stats** opens measurements for the sample frame. **Scopes** shows the graded waveform and vectorscope. Skin-like colors are an estimate. A flat image prompts you to check the profile. Nimbus uses metadata or your explicit profile for conversion.
+
+**Render** or “go” starts the full encode. With multiple previews, choose one on its card. **Save LUT** saves the current preview as a 33-point .cube instead of rendering. With one clip selected in Premiere, **Apply Lumetri** sends that LUT to Premiere. Preview uses the source media and excludes existing timeline effects. Use Premiere’s Undo for this change.
+
+**AI review** is optional. Confirm **Send stills** to share the request, two stills and measurements with the selected model for up to two rounds. The revised preview still needs approval.
+
+- Try warm, cool, film fade, bleach bypass, B&W, matte or teal-orange. Ask for exposure, contrast, white balance, saturation, a curve, or a match to a local screenshot or clip.
+- Put .cube or .3dl files in `~/Videos/Nimbus/LUTs` or specify an absolute path. For Sony S-Log3, Apple Log, DJI D-Log, Panasonic V-Log, Fuji F-Log or Blackmagic, supply the manufacturer’s conversion LUT. Nimbus does not redistribute or download camera LUTs.
+- For PQ or HLG, Nimbus tries OpenCL and falls back to CPU tone mapping. Render to SDR before exporting a creative LUT or working in Lumetri.
+
+### Grade a sequence or detect cuts
+
+In Premiere on Windows, choose the clips by voice or text. Each targeted clip gets an independent correction based on its own source trim. Approve the batch once with **Grade copy**.
+
+| Request | Target |
+|---|---|
+| “Color correct all the clips” | Every eligible video clip, regardless of selection. Existing edit points stay intact. |
+| “Grade the selected clips” | Only selected video clips. An empty selection stops the job. |
+| “Color correct this clip” | One selected video clip, the only clip in a sequence, or one unambiguous clip under the playhead. |
+| “Grade the clip under the playhead” | One clip at the current position. Overlapping clips require a selection or a track. |
+| “Grade every clip on V2” | Only video track 2. |
+| “Grade clip 3” | Third clip by start time, then track number. Add “on V2” to count within one track. |
+
+Say **“Color correct this entire sequence”** to look for additional cuts inside each clip. Nimbus reads the active timeline over the existing MCP bridge. It samples each source trim and scans for additional hard cuts at least 350 ms apart. Review each shot with the arrows and the before/after slider. Stats lists skipped clips, including hidden, disabled, locked, nested, offline, retimed and previously Lumetri-graded clips. Source previews exclude timeline effects and transitions.
+
+Click **Grade copy** to apply the batch. Voice approval is disabled for sequence changes. The panel checks the timeline again, duplicates it, and adds cuts and Lumetri effects on the copy. It verifies the LUT path when supported. For basic correction it can approximate the preview using exposure, temperature and tint. Creative looks require a writable Input LUT. The panel attempts to remove an incomplete duplicate if a step fails. Inspect the copy before saving. Keep the sequence LUT folder under Videos/Nimbus/LUTs.
+
+For an SDR file outside Premiere, say **“Color correct this video scene by scene”**. Use Render or “go” to write a new MP4. Both paths share the same local analysis and built-in looks. Fast motion can trigger false cuts and dissolves can be missed. Normalize HDR and log sources first. Neither path can recover detail missing from clipped pixels.
+
+### Recipes and interchange
+
+Try “Add a push-in zoom, a hook title saying First light, a name tag saying Alex and an end card saying Thanks.” Pull-out and punch-in are available too. To remove a section of one recording, try “Remove 5 to 9 seconds with a J-cut and a 0.3 second audio lead.” An L-cut delays the audio change. Ask for a cut check to flag words crossing the proposed audio boundaries. Ask for a Final Cut Pro 7 XML timeline for Premiere or Resolve to export the cuts. Keep the source file in place. The XML excludes titles, zooms and grades.
+
+### Media tools
+
+Nimbus uses an available FFmpeg build, including the Windows bundled fallback. If filters are missing on Windows or Linux, it can fetch a full BtbN build. “Install media tool” accepts only ffmpeg, yt-dlp, anton, whisper-small and opencv. For example, “install media tool anton” installs the Anton caption font. The OpenCV package is staged for future tools.
+
+Downloads use publisher checksums or Git blob IDs. Nimbus stores verified versions under `$XDG_DATA_HOME/nimbus/media-tools` (normally `~/.local/share/nimbus/media-tools`) or `%LOCALAPPDATA%\nimbus\media-tools`. It checks installed tools for updates every 30 days while running. A failed check leaves the previous version in place.
 
 ## Premiere Pro
 
-If Adobe Premiere Pro is installed (Windows or macOS), Nimbus sets itself up in it on its own, the way it installs its browser extension: it copies a small background panel into Premiere's extensions folder and allows unsigned panels (Adobe's `PlayerDebugMode` setting). Restart Premiere once and the setup checklist shows it as connected.
+If Adobe Premiere Pro is installed on Windows, Nimbus sets itself up in it on its own, the way it installs its browser extension: it copies a small background panel into Premiere's extensions folder and allows unsigned panels (Adobe's `PlayerDebugMode` setting). Restart Premiere once and the setup checklist shows it as connected.
 
 Then, with Premiere in front:
 

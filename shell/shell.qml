@@ -323,6 +323,18 @@ ShellRoot {
             root.status = "Working…"
         } else if (o.ev === "say") {
             root.sayText = d
+        } else if (o.ev === "job") {
+            const fresh = !liveHas(d.id)
+            if (d.state === "removed") liveRemove(d.id)
+            else liveUpsert(d)
+            const current = root.card && root.card.id === d.id
+            if (d.state === "removed") { if (current) root.card = null; return }
+            const approving = !root.card && d.state === "queued" && d.index === 3
+            if (current || fresh || approving || (!root.card && !root.busy && ["preview","failed","done"].includes(d.state))) {
+                root.card = d
+                cardFade.stop()
+                if (fresh || d.state === "preview") root.expanded = true
+            }
         } else if (o.ev === "card") {
             if (d.type === "cancelled") {
                 if (root.card && (!d.id || root.card.id === d.id)) root.card = null
@@ -431,17 +443,62 @@ ShellRoot {
             Region { item: hit0 } Region { item: hit1 } Region { item: hit2 } Region { item: hit3 }
             Region { item: hit4 } Region { item: hit5 } Region { item: hit6 } Region { item: hit7 }
         }
-        component HitBox: MouseArea {
-            required property int slot
-            readonly property var a: { root.drawRev; return slot < drawings.count ? annos.itemAt(slot) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0
-            width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null
-            cursorShape: Qt.PointingHandCursor
+        MouseArea {  // a click on drawing 0 dismisses it
+            id: hit0
+            readonly property var a: { root.drawRev; return 0 < drawings.count ? annos.itemAt(0) : null }
+            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
+            enabled: a !== null; cursorShape: Qt.PointingHandCursor
             onClicked: if (a) root.dismissDrawing(a.d.id)
         }
-        HitBox { id: hit0; slot: 0 } HitBox { id: hit1; slot: 1 } HitBox { id: hit2; slot: 2 } HitBox { id: hit3; slot: 3 }
-        HitBox { id: hit4; slot: 4 } HitBox { id: hit5; slot: 5 } HitBox { id: hit6; slot: 6 } HitBox { id: hit7; slot: 7 }
+        MouseArea {  // a click on drawing 1 dismisses it
+            id: hit1
+            readonly property var a: { root.drawRev; return 1 < drawings.count ? annos.itemAt(1) : null }
+            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
+            enabled: a !== null; cursorShape: Qt.PointingHandCursor
+            onClicked: if (a) root.dismissDrawing(a.d.id)
+        }
+        MouseArea {  // a click on drawing 2 dismisses it
+            id: hit2
+            readonly property var a: { root.drawRev; return 2 < drawings.count ? annos.itemAt(2) : null }
+            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
+            enabled: a !== null; cursorShape: Qt.PointingHandCursor
+            onClicked: if (a) root.dismissDrawing(a.d.id)
+        }
+        MouseArea {  // a click on drawing 3 dismisses it
+            id: hit3
+            readonly property var a: { root.drawRev; return 3 < drawings.count ? annos.itemAt(3) : null }
+            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
+            enabled: a !== null; cursorShape: Qt.PointingHandCursor
+            onClicked: if (a) root.dismissDrawing(a.d.id)
+        }
+        MouseArea {  // a click on drawing 4 dismisses it
+            id: hit4
+            readonly property var a: { root.drawRev; return 4 < drawings.count ? annos.itemAt(4) : null }
+            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
+            enabled: a !== null; cursorShape: Qt.PointingHandCursor
+            onClicked: if (a) root.dismissDrawing(a.d.id)
+        }
+        MouseArea {  // a click on drawing 5 dismisses it
+            id: hit5
+            readonly property var a: { root.drawRev; return 5 < drawings.count ? annos.itemAt(5) : null }
+            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
+            enabled: a !== null; cursorShape: Qt.PointingHandCursor
+            onClicked: if (a) root.dismissDrawing(a.d.id)
+        }
+        MouseArea {  // a click on drawing 6 dismisses it
+            id: hit6
+            readonly property var a: { root.drawRev; return 6 < drawings.count ? annos.itemAt(6) : null }
+            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
+            enabled: a !== null; cursorShape: Qt.PointingHandCursor
+            onClicked: if (a) root.dismissDrawing(a.d.id)
+        }
+        MouseArea {  // a click on drawing 7 dismisses it
+            id: hit7
+            readonly property var a: { root.drawRev; return 7 < drawings.count ? annos.itemAt(7) : null }
+            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
+            enabled: a !== null; cursorShape: Qt.PointingHandCursor
+            onClicked: if (a) root.dismissDrawing(a.d.id)
+        }
         Rectangle {
             visible: root.islandGhost
             x: root.islandGX; y: root.islandGY
@@ -527,7 +584,7 @@ ShellRoot {
         live.append({ key: d.id, kind: d.type, json: j }); liveRev++
     }
     function liveRemove(key) {
-        for (let i = live.count - 1; i >= 0; i--) if (!key || live.get(i).key === key) live.remove(i)
+        for (let i = live.count - 1; i >= 0; i--) if (key ? live.get(i).key === key : live.get(i).kind !== "job") live.remove(i)
         liveRev++
     }
     Timer {
