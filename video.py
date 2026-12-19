@@ -209,8 +209,21 @@ def media_folders() -> list[str]:
     return [d for d in dict.fromkeys(out) if os.path.isdir(d)]
 
 
+_recent: dict = {}
+
+
 def recent_media(limit: int = 8, days: float = 14) -> list[dict]:
-    """The newest videos (and audio) in the usual folders, newest first."""
+    """The newest videos (and audio) in the usual folders, newest first. Remembered for 20 s: a task asks on every
+    turn it needs it, and scanning the folders is the slow part."""
+    hit = _recent.get((limit, days))
+    if hit and time.time() - hit[0] < 20:
+        return hit[1]
+    out = _recent_media(limit, days)
+    _recent[(limit, days)] = (time.time(), out)
+    return out
+
+
+def _recent_media(limit: int, days: float) -> list[dict]:
     now, seen = time.time(), []
     for d in media_folders():
         try:
