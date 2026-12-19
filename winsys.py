@@ -489,30 +489,11 @@ def set_brightness(arg: str) -> str:
 
 # ================================================================ notifications and sound
 
-_PS_AUMID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
-_TOAST = ("[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null;"
-          "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] | Out-Null;"
-          "$e = { param($s) [Security.SecurityElement]::Escape($s) };"
-          "$x = New-Object Windows.Data.Xml.Dom.XmlDocument;"
-          "$x.LoadXml('<toast duration=\"long\"><visual><binding template=\"ToastGeneric\"><text>' + (& $e $env:NIMBUS_TITLE)"
-          " + '</text><text>' + (& $e $env:NIMBUS_BODY) + '</text></binding></visual><audio silent=\"true\"/></toast>');"
-          "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('" + _PS_AUMID + "').Show("
-          "[Windows.UI.Notifications.ToastNotification]::new($x))")
-
-
 def toast(title: str, body: str = "", wait: bool = False) -> int:
-    """Show a Windows toast (as 'Windows PowerShell', the one app id every PC has). Returns PowerShell's exit code
-    when wait=True, else 0 straight away."""
-    env = {**os.environ, "NIMBUS_TITLE": title, "NIMBUS_BODY": body}
-    enc = base64.b64encode(("$ErrorActionPreference='Stop';" + _TOAST).encode("utf-16-le")).decode()
-    cmd = [shutil.which("powershell") or "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-           "-EncodedCommand", enc]
-    if wait:
-        return subprocess.run(cmd, env=env, capture_output=True, timeout=20, creationflags=NO_WINDOW,
-                              stdin=subprocess.DEVNULL).returncode
-    subprocess.Popen(cmd, env=env, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL)
-    return 0
+    """Show a Windows toast (as 'Windows PowerShell', the one app id every PC has). In-process WinRT first, PowerShell
+    as the fallback; see win_notifications. Returns PowerShell's exit code when wait=True, else 0."""
+    import win_notifications
+    return win_notifications.toast(title, body, wait)
 
 
 def sound(name: str = "alarm") -> None:

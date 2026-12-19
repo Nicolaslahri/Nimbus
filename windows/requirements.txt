@@ -16,3 +16,6 @@ winrt-Windows.Media.Control
 winrt-Windows.Storage.Streams
 winrt-Windows.Devices.Radios
 imageio-ffmpeg     # a bundled ffmpeg for video editing, when ffmpeg itself is not installed
+winrt-Windows.UI.Notifications
+winrt-Windows.UI.Notifications.Management
+winrt-Windows.Data.Xml.Dom
