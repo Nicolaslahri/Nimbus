@@ -67,6 +67,10 @@ How:
   Say next, back, repeat, do it for me (it does just that step) or stop. It never clicks unless you ask.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Rewrites your selection in place:** select text, say "make this shorter", "proofread this" or "translate this to French"; the result is pasted over it and "undo the rewrite" puts it back. Presets (and their hotkeys and models) are editable in `~/.config/nimbus/rewrite.json` (`python3 rewrite.py --init`, `--binds`).
+
+- **Looks after you:** eye (20-20-20), stretch and water nudges, only while you are at the PC and never during calls,
+  fullscreen video, do-not-disturb or quiet hours. Say "later" or "skip", or "I drank a glass" to log water toward a
+  daily goal and streak.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 

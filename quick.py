@@ -1685,6 +1685,12 @@ def _rewrite(m):  # "make this shorter", "proofread this", "undo the rewrite": t
     return {"do": "rewrite", **q} if q else None
 
 
+@rule(r"^(.{3,80})$")
+def _breaks(m):  # eye/stretch/water nudges: "I drank a glass", "later", "turn off water reminders" (see breaks.py)
+    import breaks
+    return breaks.match(m.group(1))
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1708,7 +1714,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "rewrite": "Rewriting",
-          "skill_install": "Skill pack", "skill_confirm": "Skill pack"}
+          "skill_install": "Skill pack", "skill_confirm": "Skill pack", "breaks": "Breaks"}
 
 
 # ================================================================ doing it
@@ -1783,6 +1789,9 @@ def run(a: dict, emit) -> str:
         r = audio_output(a["name"])
     elif do == "mic":
         r = mic_mute(a["state"])
+    elif do == "breaks":
+        import breaks
+        r = breaks.handle(a, emit)
     elif do == "dnd":
         r = dnd(a["on"])
     elif do == "night":
