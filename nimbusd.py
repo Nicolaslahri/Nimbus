@@ -40,6 +40,7 @@ import urllib.parse
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bridge_auth  # noqa: E402
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
@@ -50,6 +51,7 @@ import win_uia  # noqa: E402  (UI Automation controls list; inert off Windows)
 import media_jobs
 import quick  # noqa: E402
 import win_proc  # noqa: E402
+import run_guard  # noqa: E402  winfix-r2:run-safety
 import win_models  # noqa: E402
 import win_store  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
@@ -92,6 +94,9 @@ def load_config() -> dict:
 
 
 NOT_SIGNED_IN = re.compile(r"not logged in|please run /login|not signed in", re.I)
+# winfix-r2:models  what the real CLI prints on stderr when there is no valid login (not any word containing "auth")
+NOT_SIGNED_IN_ERR = re.compile(r"not logged in|not signed in|please run /login|run /login|claude login|invalid api key|"
+                               r"authentication[_ ]error|oauth token (has )?(expired|revoked)|failed to authenticate", re.I)
 NOT_SIGNED_IN_MSG = "Claude is not signed in: run claude login"
 
 
@@ -142,8 +147,10 @@ class Bridge:
 
     GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, secret: str | None = None) -> None:
         self.port = port
+        self.secret = secret or bridge_auth.load_secret()  # winfix-r2:bridge-auth (per install, never logged)
+        bridge_auth.provision(secret=self.secret)
         self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
         self.send_lock = threading.Lock()
         self.waiting: dict[int, tuple[threading.Event, list]] = {}
@@ -202,15 +209,22 @@ class Bridge:
                 head += chunk
             lines = head.decode(errors="replace").split("\r\n")
             hdr = {k.strip().lower(): v.strip() for k, v in (l.split(":", 1) for l in lines[1:] if ":" in l)}
-            # Only a browser extension may connect: a web page could reach 127.0.0.1 too, but its Origin is http(s).
-            if not lines[0].startswith("GET /hands ") or not hdr.get("origin", "").startswith(
-                    ("chrome-extension://", "moz-extension://")):
+            # Only our own extension may connect: a web page could reach 127.0.0.1 too, but its Origin is http(s).
+            # winfix-r2:bridge-auth: the Origin must be the pinned extension ID, and the first message the secret.
+            if not lines[0].startswith("GET /hands ") or not bridge_auth.origin_ok(hdr.get("origin", "")) \
+                    or "sec-websocket-key" not in hdr:
                 c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
                 c.close()
                 return
             acc = base64.b64encode(hashlib.sha1((hdr["sec-websocket-key"] + self.GUID).encode()).digest()).decode()
             c.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                        f"Sec-WebSocket-Accept: {acc}\r\n\r\n").encode())
+            # winfix-r2:bridge-auth: handshake. Nothing is registered or served until the secret is proven.
+            c.settimeout(5.0)
+            op, payload = self._frame(c)
+            if op != 1 or not bridge_auth.token_ok(json.loads(payload), self.secret):
+                raise ConnectionError("bad bridge secret")
+            c.settimeout(None)
         except Exception:  # noqa: BLE001
             c.close()
             return
@@ -1088,10 +1102,17 @@ def desktop_notes() -> list[str]:
             os.path.exists(os.path.join(HOME, ".config/hypr/hyprland.lua")) or glob.glob(os.path.join(HOME, ".config/*/hypr*.lua"))):
         notes.append("Hyprland here uses Lua dispatch: `hyprctl dispatch 'hl.dsp.focus({workspace=\"2\"})'`; the old "
                      "`hyprctl dispatch workspace 2` form fails.")
-    pics = [] if sys.platform.startswith("win") else [d for d in ("Pictures/Wallpapers", "Pictures/wallpapers", "Wallpapers", "Pictures")
-            if os.path.isdir(os.path.join(HOME, d))]
-    if pics:
-        notes.append(f"Wallpapers probably in ~/{pics[0]}.")
+    import known_folders  # winfix-r2:onedrive
+    if sys.platform.startswith("win"):
+        real = {n: p for n, p in known_folders.listing().items() if os.path.normpath(p) != os.path.normpath(os.path.join(HOME, n.capitalize()))}
+        if real:  # OneDrive etc. moved them: ~/Pictures would be wrong
+            notes.append("Known folders are not under your home here: " + "; ".join(f"{n.capitalize()} = {p}" for n, p in real.items()) + ".")
+    else:
+        pdir = known_folders.get("pictures")
+        pics = [d for d in (os.path.join(pdir, "Wallpapers"), os.path.join(pdir, "wallpapers"), os.path.join(HOME, "Wallpapers"), pdir)
+                if os.path.isdir(d)]
+        if pics:
+            notes.append(f"Wallpapers probably in {pics[0].replace(HOME, '~', 1)}.")
     notes.append("Check with a command (--help, ls, which) before relying on something you are unsure of.")
     return notes
 
@@ -1431,7 +1452,7 @@ class Brain:
                 except ValueError:
                     return None
         err = self.err_tail[-400:]
-        if "login" in err.lower() or "auth" in err.lower():
+        if NOT_SIGNED_IN_ERR.search(err):  # winfix-r2:models
             raise NotSignedIn(NOT_SIGNED_IN_MSG)
         raise RuntimeError(f"Claude stopped: {err.strip() or 'no answer'}")
 
@@ -1587,6 +1608,10 @@ def find_cli(tool: str) -> str | None:
     remembered for five minutes. A hit is kept for as long as the file is there."""
     import shutil
     found = shutil.which(tool)
+    if found and WIN and found.lower().endswith((".cmd", ".bat")):  # winfix-r2:models  prefer a real .exe next to a shim
+        exe = os.path.join(os.path.dirname(found), tool + ".exe")
+        if os.path.isfile(exe):
+            found = exe
     if found:
         return found
     hit = _FIND_CACHE.get(tool)
@@ -1601,7 +1626,7 @@ def find_cli(tool: str) -> str | None:
              os.path.join(env("APPDATA", ""), "npm"), os.path.join(home, ".bun", "bin"),
              os.path.join(env("LOCALAPPDATA", ""), "pnpm"), os.path.join(home, "scoop", "shims")]
     for d in exact:
-        for n in sorted(names):
+        for n in sorted(names, key=lambda n: (not n.lower().endswith(".exe"), n)):  # winfix-r2:models  .exe first
             if d and os.path.isfile(os.path.join(d, n)):
                 _FIND_CACHE[tool] = (time.time(), os.path.join(d, n))
                 return _FIND_CACHE[tool][1]
@@ -2187,23 +2212,43 @@ def normalize_server(url: str) -> list[str]:
     return [url] if re.search(r"/v\d+$", url) else [url + "/v1", url]
 
 
+def _probe_timeout(base: str) -> float:  # winfix-r2:models
+    """Local servers answer at once or are not there: a refused/idle probe must not cost seconds."""
+    host = re.sub(r"^https?://", "", base).split("/")[0].rsplit(":", 1)[0].strip("[]").lower()
+    return 0.15 if host in ("127.0.0.1", "localhost", "::1") else 2.5
+
+
 def found_providers(cfg: dict, fresh: bool = False) -> list:
-    """Models on local servers and the user's added servers, checked at most once a minute."""
-    if not fresh and time.time() - _found["t"] < 60:
+    """Models on local servers and the user's added servers, checked at most once a minute (per server list)."""
+    sig = json.dumps(cfg.get("servers", []), sort_keys=True, default=str)  # winfix-r2:models
+    if not fresh and _found.get("sig") == sig and time.time() - _found["t"] < 60:
         return _found["list"]
-    out = []
-    for label, base, key in ([(n, u, "") for n, u in LOCAL_SERVERS]
-                             + [(s.get("name") or re.sub(r"^https?://", "", s["url"]).split("/")[0], s["url"], s.get("key", ""))
-                                for s in cfg.get("servers", [])]):
+    targets = ([(n, u, "") for n, u in LOCAL_SERVERS]
+               + [(s.get("name") or re.sub(r"^https?://", "", s["url"]).split("/")[0], s["url"], s.get("key", ""))
+                  for s in cfg.get("servers", [])])
+    results: list = [None] * len(targets)
+
+    def probe(i: int) -> None:  # winfix-r2:models  (all servers at once: the slowest one sets the time)
+        _l, base, key = targets[i]
         try:
-            models = _server_models(base, key, 0.6 if "127.0.0.1" in base else 2.5)
+            results[i] = _server_models(base, key, _probe_timeout(base))
         except Exception:  # noqa: BLE001  (not running / unreachable)
+            results[i] = None
+
+    threads = [threading.Thread(target=probe, args=(i,), daemon=True) for i in range(len(targets))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(4)
+    out = []
+    for (label, base, key), models in zip(targets, results):
+        if not models:
             continue
         models.sort(key=lambda m: not VISION.search(m))  # likely vision models first
         for m in models[:20]:
             out.append({"id": f"srv:{base}#{m}", "name": f"{m} · {label}", "icon": "dns", "url": base, "model": m,
                         "vision": True, "key": key})  # turned off by itself if the server refuses images
-    _found.update(t=time.time(), list=out)
+    _found.update(t=time.time(), list=out, sig=sig)
     return out
 
 
@@ -2973,6 +3018,10 @@ class Task:
             return self.type_in(str(a.get("app", "")), str(a.get("text", "")), a.get("send", True))
         if do == "run":
             cmd = str(a.get("cmd", "")).strip()
+            # winfix-r2:run-safety: plain deletes go to the Recycle Bin/trash; permanent or system-wide damage asks first
+            handled = run_guard.gate(cmd, WIN, HOME, self.confirm, asked=bool(self.ask_deletes and a.get("destructive")))
+            if handled is not None:
+                return handled
             shell = win_proc.powershell_argv(cmd) if WIN else ["bash", "-lc", cmd]
             p = subprocess.run(shell, capture_output=True, text=True, timeout=20, encoding="utf-8", errors="replace",
                                cwd=HOME, stdin=subprocess.DEVNULL, **win_proc.popen_flags())
@@ -3167,13 +3216,15 @@ class Task:
 
         def pt(x, y):  # screenshot pixel -> point relative to the monitor (the halves are mapped back)
             lx, ly = sc.to_layout(min(max(float(x), 0), sc.iw - 1), min(max(float(y), 0), sc.ih - 1))
+            if WIN:  # winfix-r2:draw the Windows overlay wants absolute desktop pixels (a second monitor is not at 0,0)
+                return [lx, ly]
             return [lx - sc.x, ly - sc.y]
         shape = a.get("shape", "text")
         d = {"shape": shape, "color": a.get("color") or {"text": "#ffffff", "arrow": "#ffd84d"}.get(shape, "#ff4d4d"),
              "width": round(float(a.get("width", 6)) * k * 1.6, 1), "seconds": float(a.get("seconds", 30)),
              "id": f"d{time.time_ns()}"}
         if shape == "text":
-            d.update(text=str(a.get("text", "")), at=([round(sc.w / 2), round(sc.h / 2)] if "x" not in a and "y" not in a
+            d.update(text=str(a.get("text", "")), at=(([round(sc.x + sc.w / 2), round(sc.y + sc.h / 2)] if WIN else [round(sc.w / 2), round(sc.h / 2)]) if "x" not in a and "y" not in a
                              else pt(a.get("x", sc.iw / 2), a.get("y", sc.hh / 2))),
                      size=round(float(a.get("size", 90)) * k), align=a.get("align", "center"),
                      box=bool(a.get("box")), font=a.get("font", ""))
@@ -3925,6 +3976,11 @@ class Intent:
         self.signed_out_until = 0.0  # no point asking Claude again before this time
         self.signed_out_shown = False
 
+    def signed_in(self) -> None:  # winfix-r2:models
+        """Claude answered, or the user just signed in: lift the lockout."""
+        self.signed_out_until = 0.0
+        self.signed_out_shown = False
+
     def _signed_out(self) -> bool:
         """Claude has no login: show one card, then stop asking for a while."""
         self.signed_out_until = time.time() + 300
@@ -3958,7 +4014,9 @@ class Intent:
         with self.lock:
             if not self.gate or not self.gate.alive():
                 self.gate = Brain("claude-haiku-5-5", None, system=INTENT_PROMPT + "\nReply as JSON {\"to_nimbus\": true|false}.")
-            return json.dumps(self.gate.ask([{"type": "text", "text": msg}]))
+            r = json.dumps(self.gate.ask([{"type": "text", "text": msg}]))
+            self.signed_in()  # winfix-r2:models
+            return r
 
     def check(self, text: str, windows: list[dict], since_task: float) -> tuple[bool, str, str]:
         """(addressed, the request without the wake word, why)"""
@@ -4519,6 +4577,7 @@ class Daemon:
                         time.sleep(1)
                         if claude_signed_in():
                             _FIND_CACHE.clear()
+                            self.intent.signed_in()  # winfix-r2:models
                             emit("models", {"models": model_list(self.cfg), "model": self.model})
                             emit("setup", setup_state(self.cfg, self.bridge.up))
                             return

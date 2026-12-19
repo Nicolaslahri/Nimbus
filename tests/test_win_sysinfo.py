@@ -5,6 +5,10 @@ import win_sysinfo as w
 
 
 class T(unittest.TestCase):
+    def setUp(self):  # winfix-r2:sys-com: results are cached and nvidia-smi [N/A] is remembered
+        w._cache.clear()
+        w._SMI_NA_UNTIL = 0.0
+
     def test_proc_name_path_with_spaces(self):
         with mock.patch.dict(sys.modules, {"psutil": None}):
             self.assertEqual(w.proc_name(1, r"C:\Program Files\Google\Chrome\chrome.exe"), "chrome")

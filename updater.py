@@ -90,18 +90,63 @@ def _venv_marker(v: Path) -> Path:
     return v.with_name(v.name + ".pending")
 
 
+def _under(p: str | os.PathLike, root: Path) -> bool:
+    try:
+        a, b = os.path.normcase(os.path.abspath(str(p))), os.path.normcase(os.path.abspath(str(root)))
+    except (OSError, ValueError):
+        return False
+    return a == b or a.startswith(b.rstrip("\\/") + os.sep)
+
+
+def _venv_in_use(v: Path) -> bool:  # winfix-r2:updater
+    """True when this process, or any other one, runs from venv `v` (its python.exe / pythonw.exe, or an argv[0] in
+    it). Windows lets os.replace rename a venv whose DLLs are loaded, which breaks the running Python's lazy imports,
+    so the swap must only happen when nothing is using it."""
+    if _under(sys.prefix, v) or _under(sys.executable, v):
+        return True
+    try:
+        import psutil
+    except ImportError:
+        psutil = None
+    if psutil is not None:
+        me = os.getpid()
+        for p in psutil.process_iter(["pid", "exe", "cmdline"]):
+            try:
+                if p.info["pid"] == me:
+                    continue
+                cmd = p.info.get("cmdline") or []
+                if _under(p.info.get("exe") or "", v) or (cmd and _under(cmd[0], v)):
+                    return True
+            except (psutil.Error, OSError, ValueError):
+                continue
+        return False
+    try:  # no psutil: ask PowerShell for every process path
+        r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                            "Get-CimInstance Win32_Process | ForEach-Object { $_.ExecutablePath; $_.CommandLine }"],
+                           capture_output=True, text=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        vs = os.path.normcase(str(v))
+        return any(vs in os.path.normcase(line) for line in r.stdout.splitlines())
+    except (OSError, subprocess.TimeoutExpired):
+        return True  # cannot tell: do not swap
+
+
 def apply_pending_venv() -> bool:
-    """Swap in the side venv a package update built (see _sync_packages). A venv whose python.exe or PySide6 DLLs
-    are loaded cannot be renamed on Windows, so this only works while nothing runs from it: call it before the
-    daemon is launched. When it cannot, the swap stays pending and the next call tries again. True when swapped."""
+    """Swap in the side venv a package update built (see _sync_packages). Only from a process that does not run from
+    that venv and only while no Nimbus process does (winfix-r2:updater): the daemon/bar never swaps its own venv, the
+    launcher does it before starting Python (`python updater.py --apply-pending`, see prelaunch()). When it cannot,
+    the swap stays pending and the next call tries again. True when swapped."""
     if not WIN:
         return False
     v = _venv_dir()
     marker, side, old = _venv_marker(v), _venv_side(v), v.with_name(v.name + ".old")
+    if old.exists() and not _venv_in_use(old):
+        shutil.rmtree(old, ignore_errors=True)  # leftover of an earlier swap
     if not marker.exists():
         return False
     if not side.exists():
         _unlink(marker)
+        return False
+    if _venv_in_use(v):
         return False
     shutil.rmtree(old, ignore_errors=True)
     moved = False
@@ -122,6 +167,39 @@ def apply_pending_venv() -> bool:
     return True
 
 
+def _base_python(v: Path) -> str:  # winfix-r2:updater
+    """An interpreter that is not inside venv `v`: the `home` of its pyvenv.cfg, else the first python on PATH."""
+    try:
+        for line in (v / "pyvenv.cfg").read_text(encoding="utf-8-sig").splitlines():
+            k, _, val = line.partition("=")
+            if k.strip().lower() == "home":
+                for n in ("python.exe", "python"):
+                    if (Path(val.strip()) / n).exists():
+                        return str(Path(val.strip()) / n)
+    except OSError:
+        pass
+    return shutil.which("python") or shutil.which("py") or ""
+
+
+def prelaunch(run=None) -> bool:  # winfix-r2:updater
+    """For the launcher (bar.py start, the shortcut): run the pending venv swap from a base interpreter, before the
+    venv's Python is started. True when a swap ran. Never raises."""
+    if not WIN:
+        return False
+    v = _venv_dir()
+    if not _venv_marker(v).exists():
+        return False
+    py = _base_python(v)
+    if not py:
+        return False
+    try:
+        r = (run or subprocess.run)([py, "-I", str(Path(__file__).resolve()), "--apply-pending"], capture_output=True, text=True,
+                                    timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return "venv: True" in (r.stdout or "")
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def _unlink(p: Path) -> None:
     try:
         p.unlink()
@@ -132,7 +210,7 @@ def _unlink(p: Path) -> None:
 def _sync_packages(root: Path | None = None) -> bool:
     """Windows: install what windows/requirements*.txt (in `root`, the unpacked update; default the live copy) now
     lists. Installing into the live venv fails while Python has PySide6's DLLs loaded, so a fresh side venv
-    (<venv>.new) is built and filled instead, then swapped in on the next start (apply_pending_venv).
+    (<venv>.new) is built and filled instead, then swapped in by the launcher before Python starts (prelaunch).
     False when that failed, so the caller can abort instead of running new code on old packages; the live venv
     is never touched."""
     if not WIN:
@@ -172,7 +250,7 @@ def _sync_packages(root: Path | None = None) -> bool:
     except OSError:
         shutil.rmtree(side, ignore_errors=True)
         return False
-    apply_pending_venv()  # works only when nothing runs from the venv; otherwise the next start does it
+    apply_pending_venv()  # no-op while anything runs from the venv (always, from the daemon); the launcher's prelaunch() swaps
     return True
 
 

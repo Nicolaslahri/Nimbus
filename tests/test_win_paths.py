@@ -13,6 +13,13 @@ sys.path.insert(0, str(ROOT))
 
 
 class ConfigPath(unittest.TestCase):
+    def setUp(self):  # winfix-r2: a real NIMBUS_DATA/CONFIG in the environment must not leak in
+        p = mock.patch.dict(os.environ)
+        p.start()
+        self.addCleanup(p.stop)
+        for k in ("NIMBUS_DATA", "NIMBUS_CONFIG", "NIMBUS_STATE", "NIMBUS_CACHE", "NIMBUS_VENV"):
+            os.environ.pop(k, None)
+
     def test_updater_config_path_windows(self):
         import updater
         with mock.patch.object(sys, "platform", "win32"), mock.patch.dict(os.environ, {"APPDATA": r"C:\Users\x\AppData\Roaming"}):

@@ -13,6 +13,11 @@ import win_store
 class Store(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        p = mock.patch.dict(os.environ)  # winfix-r2: ambient NIMBUS_* of a real install must not leak in
+        p.start()
+        self.addCleanup(p.stop)
+        for k in ("NIMBUS_DATA", "NIMBUS_CONFIG", "NIMBUS_STATE", "NIMBUS_CACHE", "NIMBUS_VENV"):
+            os.environ.pop(k, None)
 
     def test_windows_dirs(self):
         env = {"APPDATA": r"C:\Roam", "LOCALAPPDATA": r"C:\Loc"}

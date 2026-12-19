@@ -984,14 +984,15 @@ TERMINAL_PAGES = {  # last resort: the text-mode tools most systems have
 def open_settings(page: str) -> str:
     if WIN:
         import winsys
-        return winsys.open_settings(page)
+        r = winsys.open_settings(page)
+        return "Opened settings" if page == "settings" else r  # winfix-r2:apps-keys: not "Opened settings settings"
     if have("caelestia"):  # Caelestia's own settings app (Nexus); its pages are one click away in its sidebar
         sh("caelestia", "shell", "nexus", "open")
         return "Opened settings" + ("" if page == "settings" else f": {page} is in the sidebar")
     for cmd in SETTINGS_PAGES.get(page, SETTINGS_PAGES["settings"]) + TERMINAL_PAGES.get(page, []):
         if have(cmd[0]):
             subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return f"Opened {page} settings"
+            return "Opened settings" if page == "settings" else f"Opened {page} settings"  # winfix-r2:apps-keys
     raise RuntimeError(f"no settings app for {page} found")
 
 
@@ -1347,15 +1348,17 @@ def _win_window_cmd(what: str, target: str, ws: str) -> str:
     import desktop
     import win_windows
     import winsys
+    if what == "gotodesktop":  # winfix-r2:windows-desktops
+        return win_windows.switch_desktop(int(ws))
     if target:
-        w = win_windows.find_window(target, skip_pids=desktop.own_pids())
+        w = win_windows.find_window(target, skip_pids=desktop.own_pids(), all_desktops=what in ("move", "movefollow"))
         if not w:
-            raise RuntimeError(f"no window like {target}")
+            return f"I can't find a window like {target}"  # winfix-r2:apps-keys: a plain answer, not a logged RuntimeError
         hwnd = int(w["address"])
     else:
         hwnd = winsys.top_window()  # not Nimbus' own bar, which has the focus while a command is typed
         if not hwnd:
-            raise RuntimeError("no window to do that to")
+            return "There is no window to do that to"  # winfix-r2:apps-keys
     if what == "snap":
         region = win_windows.snap_name(ws)
         if not region:
@@ -1374,14 +1377,8 @@ def _win_window_cmd(what: str, target: str, ws: str) -> str:
         time.sleep(0.2)
         desktop.Hands(False).keys("f11")
         return "Fullscreen"
-    if what == "move":
-        move = getattr(desktop, "move_window_to_workspace", None)
-        if not move:
-            raise RuntimeError("moving windows to another desktop is not available in this build")
-        r = move(str(hwnd), int(ws))
-        if r != "ok":
-            raise RuntimeError(str(r).removeprefix("FAILED: "))
-        return f"Moved to workspace {ws}"
+    if what in ("move", "movefollow"):  # winfix-r2:windows-desktops  verified, and the user stays where they are
+        return win_windows.move_to_desktop(hwnd, int(ws), follow=what == "movefollow")
     raise ValueError(what)
 
 
@@ -1802,12 +1799,19 @@ def _win(m):
     return {"do": "window", "what": w if w != "fullscreen" else "fullscreen", "target": tgt}
 
 
-@rule(r"^(?:move|shift|send|put)\s+(?:this|it|the window|this window|(.+?))\s+to\s+(?:workspace|desktop)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$")
+@rule(r"^(?:move|shift|send|put)\s+(?:this|it|the window|this window|(.+?))\s+to\s+(?:workspace|desktop)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
+      r"(\s+and\s+(?:go|switch|follow)(?:\s+(?:there|to it|with it))?)?$")
 def _movews(m):
     ws = m.group(2)
     ws = str(NUM_WORDS.get(ws.lower(), ws))
     tgt = (m.group(1) or "").strip()
-    return {"do": "window", "what": "move", "target": tgt, "ws": ws}
+    return {"do": "window", "what": "movefollow" if m.group(3) and WIN else "move", "target": tgt, "ws": ws}  # winfix-r2:windows-desktops
+
+
+@rule(r"^(?:go|switch|jump|take me)\s+to\s+(?:the\s+)?(?:virtual\s+)?desktop\s+(?:number\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$")
+def _gotodesk(m):  # winfix-r2:windows-desktops  verified switch; other desktops fall through to the daemon's own rule
+    return {"do": "window", "what": "gotodesktop", "target": "", "ws": str(NUM_WORDS.get(m.group(1).lower(), m.group(1)))} \
+        if WIN else None
 
 
 _SNAP_PARTS = (r"(top[\s-]*left|top[\s-]*right|bottom[\s-]*left|bottom[\s-]*right|upper[\s-]*left|upper[\s-]*right|"

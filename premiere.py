@@ -35,11 +35,33 @@ PANEL_SRC = os.path.join(HERE, "integrations", "premiere", "panel")
 CATALOG_PATH = os.path.join(HERE, "integrations", "premiere", "catalog.json")
 EXT_ID = "com.nimbus.premiere"
 PORT = int(os.environ.get("NIMBUS_PREMIERE_PORT", "9811"))
-TOKEN_PATH = os.path.join(os.path.expanduser("~"), ".nimbus", "premiere-token")  # the panel reads the same file
 WIN = sys.platform.startswith("win")
 MAC = sys.platform == "darwin"
 CSXS_VERSIONS = range(9, 17)  # CEP 9 (Premiere 2019) .. 16; keys for versions Adobe has not shipped are harmless
 PREMIERE_EXE = "Adobe Premiere Pro.exe"
+
+
+def _data_root() -> str:
+    v = os.environ.get("NIMBUS_DATA", "").strip()
+    return os.path.abspath(os.path.expanduser(v)) if v else ""
+
+
+def _isolated() -> bool:
+    """A second, separate install (NIMBUS_DATA) or a redirected CEP folder: never touch the real user's Adobe settings."""
+    return bool(_data_root() or os.environ.get("NIMBUS_CEP_DIR", "").strip())
+
+
+def token_path() -> str:
+    """The shared token file; the panel reads the same one (panel.js). Under NIMBUS_DATA when that is set."""  # winfix-r2:tests-premiere
+    if _data_root():
+        return os.path.join(_data_root(), "premiere", "premiere-token")
+    return os.path.join(os.path.expanduser("~"), ".nimbus", "premiere-token")
+
+
+def __getattr__(name):  # premiere.TOKEN_PATH stays available (windows/premiere_smoke.py), always current
+    if name == "TOKEN_PATH":
+        return token_path()
+    raise AttributeError(name)
 
 
 # ================================================================ setup
@@ -67,7 +89,7 @@ def _registered_app_path() -> str:
         for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
             try:
                 with winreg.OpenKey(hive, r"Software\Microsoft\Windows\CurrentVersion\App Paths" "\\" + PREMIERE_EXE) as k:
-                    path = winreg.QueryValueEx(k, "")[0]
+                    path = str(winreg.QueryValueEx(k, "")[0] or "").strip().strip('"').strip()  # winfix-r2:tests-premiere: value may be quoted
                     if path and os.path.isfile(path):
                         return path
             except OSError:
@@ -78,6 +100,9 @@ def _registered_app_path() -> str:
 
 
 def ext_dir() -> str:
+    cep = os.environ.get("NIMBUS_CEP_DIR", "").strip()  # winfix-r2:tests-premiere: redirect for tests / a second install
+    if cep:
+        return os.path.join(os.path.abspath(os.path.expanduser(cep)), EXT_ID)
     if WIN:
         return os.path.join(os.environ.get("APPDATA", os.path.expanduser(r"~\AppData\Roaming")),
                             "Adobe", "CEP", "extensions", EXT_ID)
@@ -101,20 +126,21 @@ def _panel_stamp(root: str) -> str:
 
 def token() -> str:
     """The shared secret; created on first use (64 hex characters, readable by this user only)."""
+    tp = token_path()
     try:
-        t = open(TOKEN_PATH, encoding="utf-8").read().strip()
+        t = open(tp, encoding="utf-8").read().strip()
         if len(t) >= 32:
             return t
     except OSError:
         pass
-    os.makedirs(os.path.dirname(TOKEN_PATH), exist_ok=True)
+    os.makedirs(os.path.dirname(tp), exist_ok=True)
     t = secrets.token_hex(32)
-    with open(TOKEN_PATH, "w", encoding="utf-8") as f:
+    with open(tp, "w", encoding="utf-8") as f:
         f.write(t + "\n")
     if not WIN:
-        os.chmod(TOKEN_PATH, 0o600)
+        os.chmod(tp, 0o600)
     else:
-        _harden_windows_acl(os.path.dirname(TOKEN_PATH))
+        _harden_windows_acl(os.path.dirname(tp))
     return t
 
 
@@ -133,6 +159,8 @@ def _harden_windows_acl(path: str) -> None:
 
 def _allow_unsigned_panels() -> list:
     """CEP only loads panels that are not signed by Adobe's store when PlayerDebugMode is 1 (per user, per CEP version)."""
+    if _isolated():  # winfix-r2:tests-premiere: an isolated install must not write the real HKCU / defaults
+        return []
     if WIN:
         import winreg
         failed = []

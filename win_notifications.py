@@ -131,10 +131,13 @@ async def _read_async(limit: int) -> list[dict]:
             texts = [t.text for t in n.notification.visual.get_binding("ToastGeneric").get_text_elements()]
         except Exception:
             texts = []
-        try:
+        try:  # winfix-r2:tests-premiere: display_info needs winrt-Windows.ApplicationModel; fall back to the app id
             app = n.app_info.display_info.display_name
         except Exception:
-            app = ""
+            try:
+                app = str(n.app_info.app_user_model_id or "")
+            except Exception:
+                app = ""
         out.append({"app": app,
                     "title": texts[0] if texts else "", "body": " ".join(texts[1:]), "_t": n.creation_time})
     out.sort(key=lambda d: str(d["_t"]), reverse=True)

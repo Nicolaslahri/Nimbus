@@ -4,6 +4,24 @@ from unittest import mock
 import video
 
 
+class TrimBounds(unittest.TestCase):  # winfix-r2:tests-premiere
+    def _trim(self, start, end=None):
+        with mock.patch.object(video, "probe", return_value={"duration": 60.0, "has_video": True, "has_audio": True}):
+            return video.trim("/x/a.mp4", start, end)
+
+    def test_start_past_the_end_says_how_long_the_video_is(self):
+        for end in (None, "", 90):
+            with self.assertRaises(video.VideoError) as c:
+                self._trim(75, end)
+            self.assertIn("only", str(c.exception))
+            self.assertNotIn("before the start", str(c.exception))
+
+    def test_end_before_start_still_reported(self):
+        with self.assertRaises(video.VideoError) as c:
+            self._trim(30, 10)
+        self.assertIn("before the start", str(c.exception))
+
+
 class WindowsPaths(unittest.TestCase):
     def setUp(self):
         video._ffmpeg_found.clear()
@@ -24,8 +42,8 @@ class WindowsPaths(unittest.TestCase):
             self.assertEqual(w.call_count, 1)
 
     def test_user_folder_uses_known_folder_on_windows(self):
-        fake = mock.Mock(known_folder=lambda n: r"D:\OneDrive\Videos")
-        with mock.patch.object(video, "WIN", True), mock.patch.dict(sys.modules, {"winsys": fake}):
+        import known_folders  # winfix-r2:onedrive
+        with mock.patch.object(sys, "platform", "win32"), mock.patch.object(known_folders, "_win", return_value=r"D:\OneDrive\Videos"):
             self.assertEqual(video.user_folder("Videos"), r"D:\OneDrive\Videos")
 
     def test_user_folder_linux(self):

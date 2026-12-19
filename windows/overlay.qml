@@ -102,7 +102,7 @@ Item {
             d: JSON.parse(json)
             family: "Segoe UI"
             mono: "Consolas"; serif: "Georgia"; stroke: 4; circleRadius: 40
-            onExpired: { root.removeDrawing(d.id); bridge.drawingGone(d.id, false) }
+            onExpired: { const did = d.id; root.removeDrawing(did); bridge.drawingGone(did, false) }  // winfix-r2:draw read the id before the delegate goes
         }
     }
 

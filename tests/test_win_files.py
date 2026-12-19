@@ -130,7 +130,8 @@ class WinFilesTests(unittest.TestCase):
 
     def test_trash_fallback_windows(self):
         with tempfile.NamedTemporaryFile() as t, mock.patch.dict(sys.modules, {"send2trash": None}), \
-                mock.patch.object(win_files, "WIN", True), mock.patch.object(win_files, "_win_trash") as w:
+                mock.patch.object(win_files, "WIN", True), mock.patch.object(win_files, "_win_check_bin"), \
+                mock.patch.object(win_files, "_win_trash") as w:
             self.assertEqual(win_files.trash(t.name), "SHFileOperation")
         w.assert_called_once()
 

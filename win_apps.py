@@ -102,18 +102,24 @@ def index(force: bool = False) -> list[Entry]:
         return entries
 
 
+_ALIASES = {"obs": "obs studio", "vscode": "visual studio code", "vs code": "visual studio code"}
+
+
 def match(want: str, entries: list[Entry]) -> Entry | None:
     """Best entry for what the user said. Exact > word-start (shortest) > substring > all words > close spelling."""
     w = norm(want)
     if not w or not entries:
         return None
+    w = _ALIASES.get(w, w)  # winfix-r2:apps-keys  "obs" is OBS Studio, never Obsidian
     toks = w.split()
     best: tuple[float, Entry] | None = None
     for e in entries:
         n = norm(e.name)
         if n == w:
             s = 100.0
-        elif re.search(rf"\b{re.escape(w)}", n):  # starts a word: shorter names (nearer the exact one) win
+        elif re.search(rf"\b{re.escape(w)}\b", n):  # a whole word of the name ("obs" in "obs studio")
+            s = 90 - len(n) * 0.1
+        elif len(w) >= 4 and re.search(rf"\b{re.escape(w)}", n):  # starts a word: shorter names (nearer the exact one) win
             s = 80 - len(n) * 0.1
         elif w in n:
             s = 60 - len(n) * 0.1

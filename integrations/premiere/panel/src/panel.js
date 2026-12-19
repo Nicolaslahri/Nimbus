@@ -274,7 +274,7 @@
 
         // Environment variable takes highest priority
         if (typeof process !== "undefined" && process.env) {
-            var rawPort = process.env.BRIDGE_CEP_WS_PORT || process.env.MCP_CEP_PORT;
+            var rawPort = process.env.NIMBUS_PREMIERE_PORT || process.env.BRIDGE_CEP_WS_PORT || process.env.MCP_CEP_PORT;  // winfix-r2
             var envPort = parseInt(rawPort, 10);
             if (rawPort && !isNaN(envPort) && envPort > 0 && envPort <= 65535) {
                 serverPort = envPort;
@@ -578,8 +578,10 @@
 
         var configuredTokenPath = typeof process !== "undefined" && process.env &&
             process.env.PREMIERE_MCP_TOKEN_FILE;
+        var nimbusData = typeof process !== "undefined" && process.env && process.env.NIMBUS_DATA;  // winfix-r2: same file as premiere.token_path()
         var tokenPath = configuredTokenPath ||
-            path.join(os.homedir(), ".nimbus", "premiere-token");
+            (nimbusData ? path.join(nimbusData, "premiere", "premiere-token")
+                        : path.join(os.homedir(), ".nimbus", "premiere-token"));
         if (fs.existsSync(tokenPath)) {
             var existing = fs.readFileSync(tokenPath, "utf8").replace(/^\s+|\s+$/g, "");
             if (existing) {

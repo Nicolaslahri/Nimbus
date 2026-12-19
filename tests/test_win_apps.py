@@ -75,3 +75,40 @@ class OpenCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AppsKeysR2Tests(unittest.TestCase):  # winfix-r2:apps-keys
+    def test_obs_is_not_obsidian(self):
+        E = [Entry("obsidian", "lnk", "o"), Entry("obs studio", "lnk", "s")]
+        self.assertEqual(win_apps.match("obs", E).name, "obs studio")
+        self.assertEqual(win_apps.match("obs", [E[0]]), None)
+        self.assertEqual(win_apps.match("obsid", E).name, "obsidian")
+
+    def test_paint_missing_says_so(self):
+        import desktop
+        with mock.patch.object(desktop, "WIN", True), mock.patch.object(desktop, "_win_app_path_exists", return_value=False), \
+                mock.patch.object(win_apps, "index", return_value=[]):
+            with self.assertRaises(ValueError) as c:
+                desktop.open_command("paint")
+            self.assertIn("Paint isn't installed", str(c.exception))
+        with mock.patch.object(desktop, "WIN", True), mock.patch.object(desktop, "_win_app_path_exists", return_value=True):
+            self.assertEqual(desktop.open_command("paint"), 'start "" "mspaint"')
+        e = Entry("paint", "aumid", "Microsoft.Paint_8wekyb3d8bbwe!App")
+        with mock.patch.object(desktop, "WIN", True), mock.patch.object(desktop, "_win_app_path_exists", return_value=False), \
+                mock.patch.object(win_apps, "index", return_value=[e]):
+            self.assertIn("shell:AppsFolder", desktop.open_command("paint"))
+
+    def test_key_names(self):
+        import desktop
+        self.assertEqual(desktop.split_combo("ctrl+page down"), ["ctrl", "pagedown"])
+        self.assertEqual(desktop.split_combo("alt+left arrow"), ["alt", "left"])
+        self.assertEqual(desktop.split_combo("alt left arrow"), ["alt", "left"])
+        self.assertEqual(desktop.split_combo("ctrl+Page_Up"), ["ctrl", "pageup"])
+        self.assertEqual(desktop.split_combo("ctrl+-"), ["ctrl", "-"])
+        self.assertEqual(desktop.split_combo("page down"), ["pagedown"])
+
+    def test_settings_wording(self):
+        import quick, winsys
+        with mock.patch.object(quick, "WIN", True), mock.patch.object(winsys, "open_settings", create=True,
+                                                                       return_value="Opened settings settings"):
+            self.assertEqual(quick.open_settings("settings"), "Opened settings")

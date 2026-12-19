@@ -5,7 +5,8 @@ import sys
 import unittest
 from unittest import mock
 
-import winmock
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # winfix-r2: works as `python -m unittest tests.test_windows_paths` too
+import winmock  # noqa: E402
 
 
 class WindowsBranches(unittest.TestCase):

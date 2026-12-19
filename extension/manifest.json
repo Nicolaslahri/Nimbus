@@ -13,5 +13,6 @@
   ],
   "background": {
     "service_worker": "background.js"
-  }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzBzmI1G+exiDKG7pIElhVqi1TX0EX3flWDuii1+DqanB/5zskaNH/A9yRzZTpQd1RJ7z6JIf1GOdtHO6yElYa7/+CPxIMTm+eE/ZcSUkQiNhIrFtT2scHYEtvCpDrLafjPhWZjt+dRwcM5WlOcUZZxRlrwWlHz+Wba/cHRJNpHDFvdoWl2IoWhef1BfIFATXLe6CsyCuzLrNI7E1Oa+xsGHEEl8/lo7bkToxCbxhfX/OLvuDAUvG6SbnXUWdqw0Bqw+CYhHPiqsYBlIyKVrnW8WzDnXMxojw/glkZ8MwecD7CFiZZ0BIo5gE0IZOFxAA+SDGUhGah5PLdK8HlWlz3QIDAQAB"
 }

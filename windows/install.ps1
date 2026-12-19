@@ -43,6 +43,17 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent $Here
 $Data = if ($env:NIMBUS_DATA) { $env:NIMBUS_DATA } else { Join-Path $env:LOCALAPPDATA 'nimbus' }   # NIMBUS_DATA: a separate install (docs\WINDOWS.md)
 $Venv = if ($env:NIMBUS_VENV) { $env:NIMBUS_VENV } else { Join-Path $Data 'venv' }
+# winfix-r2:bar-install  A NIMBUS_DATA install is a separate one: its sign-in task and shortcuts carry a short hash of
+# the data folder so they never replace or delete the real install's. Same value as win_proc.instance_suffix():
+# SHA-1 of the lower-case full path (backslashes, no trailing one), first 8 hex digits.
+$Sfx = ''
+if ($env:NIMBUS_DATA) {
+    $sfxPath = [IO.Path]::GetFullPath($env:NIMBUS_DATA.Trim()).Replace('/', '\').TrimEnd('\').ToLower()
+    $sha = [Security.Cryptography.SHA1]::Create()
+    $Sfx = '-' + ((($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($sfxPath)) | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 8))
+}
+$TaskName = "Nimbus$Sfx"
+$LnkName = "Nimbus$Sfx.lnk"
 
 # Everything this run prints also goes to install.log, and a failure says what went wrong instead of the window
 # just closing.
@@ -90,25 +101,27 @@ if ($running -and -not $DryRun) {
 # ---------------------------------------------------------------- uninstall (for installs made by get.ps1 or from a checkout)
 if ($Uninstall) {
     Say 'Removing Nimbus'
-    foreach ($lnk in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Nimbus.lnk'), (Join-Path ([Environment]::GetFolderPath('Startup')) 'Nimbus.lnk'))) {
+    foreach ($lnk in @((Join-Path ([Environment]::GetFolderPath('Programs')) $LnkName), (Join-Path ([Environment]::GetFolderPath('Startup')) $LnkName))) {
         Do-It "delete $lnk" { Remove-Item -Force -ErrorAction SilentlyContinue $lnk }
     }
-    if (Get-ScheduledTask -TaskName 'Nimbus' -ErrorAction SilentlyContinue) {
+    if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
         Do-It 'unregister the Nimbus sign-in task' {
-            try { Unregister-ScheduledTask -TaskName 'Nimbus' -Confirm:$false -ErrorAction Stop }
-            catch { Warn 'The administrator sign-in task needs an administrator to remove it: run  schtasks /Delete /TN Nimbus /F  in an elevated terminal.' }
+            try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop }
+            catch { Warn "The administrator sign-in task needs an administrator to remove it: run  schtasks /Delete /TN $TaskName /F  in an elevated terminal." }
         }
     }
     foreach ($d in @($Venv, (Join-Path $Data 'uv'), (Join-Path $Data 'python'))) {
         Do-It "delete $d" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $d }
     }
     # Files Nimbus itself generates (not the user's): the QML build, its cache, state, window position, error logs.
-    foreach ($d in @('qml', 'qmlcache', 'state', 'position.json', 'elevated-task-error.txt')) {
+    # winfix-r2:bar-install  also what the daemon and voice write beside the logs, so the folder can go when empty.
+    foreach ($d in @('qml', 'qmlcache', 'state', 'position.json', 'elevated-task-error.txt', 'cache', 'nimbus-agent',
+                     'nimbus-last-version', 'nimbus-places.json', 'transcripts', 'media-tools')) {
         Do-It "delete $d" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Data $d) }
     }
     # install.log / install-dry.log are the open transcript: they go with -Purge below.
     Do-It 'delete the logs' {
-        foreach ($pat in @('*-errors.log*', 'nimbus.log*')) { Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Data $pat) }
+        foreach ($pat in @('*-errors.log*', 'nimbus.log*', 'nimbus-voice.log*')) { Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Data $pat) }
     }
     if ($Purge) {
         Do-It 'delete settings, memory and logs' {
@@ -117,9 +130,14 @@ if ($Uninstall) {
     }
     try { Stop-Transcript | Out-Null } catch { }
     if ($Purge) { Do-It "delete $Data" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Data } }
+    # winfix-r2:bar-install  The transcript is closed now: drop it too, and the folder itself when nothing of the user's is left.
+    if (-not $Purge -and -not $DryRun) {
+        Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Data 'install.log'), (Join-Path $Data 'install-dry.log')
+        if (-not (Get-ChildItem -Force -ErrorAction SilentlyContinue $Data)) { Remove-Item -Force -ErrorAction SilentlyContinue $Data }
+    }
     # The folder this script runs from cannot delete itself: a detached command does it a moment after we exit.
     if (-not $DryRun -and ($Repo -like "$Data\*")) {
-        Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/c', "ping -n 4 127.0.0.1 >nul & rmdir /s /q `"$Repo`""
+        Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/c', "ping -n 4 127.0.0.1 >nul & rmdir /s /q `"$Repo`" & rmdir `"$Data`""   # winfix-r2:bar-install  (rmdir without /s: only an empty folder goes)
     }
     Say ('Nimbus removed.' + $(if ($Purge) { '' } else { ' Your settings (%LOCALAPPDATA%\nimbus\settings.json) and memory (%APPDATA%\nimbus) were kept; pass -Purge to delete them too.' }))
     exit 0
@@ -249,9 +267,9 @@ function Shortcut([string]$lnk) {
         $s.Save()
     }
 }
-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Nimbus.lnk')
-$StartupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Nimbus.lnk'
-if ($Elevated) {
+Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) $LnkName)
+$StartupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) $LnkName
+if ($Elevated -and -not $NoStartup) {   # winfix-r2:bar-install  -NoStartup means no sign-in task either
     # A scheduled task with the highest run level starts elevated at sign-in without a UAC prompt each time.
     # Creating it needs admin once: run that one command elevated.
     # Values go inside single-quoted strings of the generated script: double any apostrophe (O'Brien as a user name).
@@ -262,7 +280,7 @@ if ($Elevated) {
         $taskScript = @"
 `$ErrorActionPreference = 'Stop'
 try {
-    Register-ScheduledTask -TaskName 'Nimbus' -Force ``
+    Register-ScheduledTask -TaskName '$TaskName' -Force ``
         -Action (New-ScheduledTaskAction -Execute '$qPyw' -Argument '$($BarArgs.Replace("'", "''"))' -WorkingDirectory '$qRepo') ``
         -Trigger (New-ScheduledTaskTrigger -AtLogOn -User '$qUser') ``
         -Principal (New-ScheduledTaskPrincipal -UserId '$qUser' -RunLevel Highest -LogonType Interactive) ``
@@ -281,7 +299,7 @@ try {
         } catch { Warn "Administrator permission was not given ($($_.Exception.Message))." }
         Remove-Item -ErrorAction SilentlyContinue $tmpPs
         # Trust only what is really there: the task, not an exit code (not always readable across elevation).
-        if (Get-ScheduledTask -TaskName 'Nimbus' -ErrorAction SilentlyContinue) {
+        if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
             Remove-Item -ErrorAction SilentlyContinue $StartupLnk   # the task replaces the shortcut
         } else {
             Warn 'Could not set up the administrator start; Nimbus starts normally instead (it cannot reach apps running as administrator).'
@@ -291,10 +309,10 @@ try {
 }
 if (-not $NoStartup -and -not $Elevated) {
     # One autostart only: a sign-in task left by an earlier -Elevated install would start a second Nimbus beside the shortcut.
-    if (Get-ScheduledTask -TaskName 'Nimbus' -ErrorAction SilentlyContinue) {
+    if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
         Do-It 'unregister the old Nimbus sign-in task (the shortcut replaces it)' {
-            try { Unregister-ScheduledTask -TaskName 'Nimbus' -Confirm:$false -ErrorAction Stop }
-            catch { Warn 'An old administrator sign-in task is still there and would start Nimbus twice: run  schtasks /Delete /TN Nimbus /F  in an elevated terminal.' }
+            try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop }
+            catch { Warn "An old administrator sign-in task is still there and would start Nimbus twice: run  schtasks /Delete /TN $TaskName /F  in an elevated terminal." }
         }
     }
     Shortcut $StartupLnk
@@ -322,8 +340,8 @@ if ($ClaudeNew -and -not $DryRun -and -not $NoSignIn) {
 if ($Launch -and -not $DryRun) {
     Say 'Starting Nimbus: press Ctrl+Space to open the bar.'
     $started = $false
-    if ($Elevated) {
-        try { Start-ScheduledTask -TaskName 'Nimbus'; $started = $true }
+    if ($Elevated -and -not $NoStartup) {
+        try { Start-ScheduledTask -TaskName $TaskName; $started = $true }
         catch { Warn "Could not start the administrator task ($($_.Exception.Message)); starting normally." }
     }
     if (-not $started) { Start-Process -FilePath $Pyw -ArgumentList $BarArgs -WorkingDirectory $Repo }

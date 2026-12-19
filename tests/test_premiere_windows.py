@@ -35,6 +35,13 @@ class FakeReg(types.ModuleType):
 
 
 class Win(unittest.TestCase):
+    def setUp(self):  # winfix-r2: an ambient NIMBUS_DATA/NIMBUS_CEP_DIR makes the install "isolated"
+        p = patch.dict(os.environ)
+        p.start()
+        self.addCleanup(p.stop)
+        for k in ("NIMBUS_DATA", "NIMBUS_CEP_DIR"):
+            os.environ.pop(k, None)
+
     def test_registry_keys_cover_all_versions(self):
         reg = FakeReg()
         with patch.object(premiere, "WIN", True), patch.dict(sys.modules, {"winreg": reg}):
@@ -93,10 +100,48 @@ class Win(unittest.TestCase):
             self.assertFalse(os.path.exists(dest + ".new"))
 
 
+class Isolation(unittest.TestCase):
+    def test_cep_dir_and_token_follow_the_environment(self):
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td, "NIMBUS_CEP_DIR": os.path.join(td, "cep")}):
+            self.assertEqual(premiere.ext_dir(), os.path.join(td, "cep", premiere.EXT_ID))
+            self.assertEqual(premiere.token_path(), os.path.join(td, "premiere", "premiere-token"))
+            self.assertEqual(premiere.TOKEN_PATH, premiere.token_path())
+            t = premiere.token()
+            self.assertEqual(len(t), 64)
+            self.assertEqual(premiere.token(), t)
+            self.assertTrue(os.path.isfile(os.path.join(td, "premiere", "premiere-token")))
+
+    def test_isolated_install_never_writes_registry(self):
+        reg = FakeReg()
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td}), \
+             patch.object(premiere, "WIN", True), patch.dict(sys.modules, {"winreg": reg}):
+            self.assertEqual(premiere._allow_unsigned_panels(), [])
+        self.assertEqual(reg.keys, {})
+
+    def test_registered_app_path_may_be_quoted(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = os.path.join(td, "Adobe Premiere Pro.exe")
+            open(exe, "w").close()
+
+            class Reg(FakeReg):
+                HKEY_LOCAL_MACHINE = "HKLM"
+                def OpenKey(self, hive, path):
+                    class K:
+                        def __enter__(s): return s
+                        def __exit__(s, *a): return False
+                    return K()
+                def QueryValueEx(self, k, name):
+                    return (f'"{exe}"', 1)
+            with patch.dict(sys.modules, {"winreg": Reg()}):
+                self.assertEqual(premiere._registered_app_path(), exe)
+
+
 class Smoke(unittest.TestCase):
     def test_offline_run_reports_and_exits(self):
         lines = []
-        code = premiere_smoke.run(offline=True, out=lines.append)
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td, "NIMBUS_CEP_DIR": td}), \
+             patch.object(premiere, "WIN", False), patch.object(premiere, "MAC", False):  # winfix-r2: never the real install
+            code = premiere_smoke.run(offline=True, out=lines.append)
         self.assertEqual(code, 1)  # not Windows / no Premiere here
         self.assertTrue(any(l.startswith("[PASS] Panel sources") for l in lines))
         self.assertTrue(any(l.startswith("[PASS] Host scripts bundle") for l in lines))

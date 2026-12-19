@@ -3,10 +3,21 @@
 const URL_ = "ws://127.0.0.1:8777/hands";
 let ws = null;
 
-function connect() {
+// Shared secret (winfix-r2:bridge-auth): Nimbus writes nimbus-secret.json into this folder; the first message
+// carries it, and the daemon ignores any client that does not. Without the file we do not connect at all.
+let TOKEN = null;
+async function loadToken() {
+  try { TOKEN = (await (await fetch(chrome.runtime.getURL("nimbus-secret.json"))).json()).token || null; }
+  catch (e) { TOKEN = null; }
+  return TOKEN;
+}
+
+async function connect() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  if (!TOKEN && !(await loadToken())) return;
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   try { ws = new WebSocket(URL_); } catch (e) { return; }
-  ws.onopen = () => { ws.send(JSON.stringify({ hello: "nimbus-hands", version: chrome.runtime.getManifest().version })); report(); };
+  ws.onopen = () => { ws.send(JSON.stringify({ hello: "nimbus-hands", token: TOKEN, version: chrome.runtime.getManifest().version })); report(); };
   ws.onmessage = async (m) => {
     let req;
     try { req = JSON.parse(m.data); } catch (e) { return; }
@@ -16,7 +27,7 @@ function connect() {
     catch (e) { reply = { id: req.id, ok: false, error: String(e && e.message || e) }; }
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(reply));
   };
-  ws.onclose = () => { ws = null; setTimeout(connect, 2000); };
+  ws.onclose = () => { ws = null; TOKEN = null; setTimeout(connect, 2000); };
   ws.onerror = () => {};
 }
 // Several Chrome profiles can each run this extension. Nimbus acts in the one the user was in last, and never

@@ -21,15 +21,23 @@ def startup_lnk(env=None) -> Path:
     """shell:startup\\Nimbus.lnk, the file windows\\install.ps1 writes."""
     env = os.environ if env is None else env
     base = env.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-    return Path(base) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Nimbus.lnk"
+    sfx = ""   # winfix-r2:bar-install  (a NIMBUS_DATA install has its own shortcut: Nimbus-<hash>.lnk)
+    if env.get("NIMBUS_DATA"):
+        import win_proc
+        sfx = win_proc.instance_suffix(env["NIMBUS_DATA"])
+    return Path(base) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / ("Nimbus%s.lnk" % sfx)
 
 
 def autostart_enabled(env=None) -> bool:
     return startup_lnk(env).exists()
 
 
-def _ps_quote(s: str) -> str:
-    return "'" + s.replace("'", "''") + "'"
+try:  # winfix-r2:quoting  (bar.py imports this module before it puts the repo root on sys.path)
+    from win_ps import ps_quote as _ps_quote
+except ImportError:
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from win_ps import ps_quote as _ps_quote
 
 
 def shortcut_script(lnk: Path, target: str, args: str, workdir: str, icon: str | None) -> str:

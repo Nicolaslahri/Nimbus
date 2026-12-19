@@ -152,7 +152,11 @@ class SDProc:
 def gpu_name(run=subprocess.run) -> str:
     """Name of the first NVIDIA GPU (nvidia-smi), or "" when it cannot be read."""
     try:
-        out = run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, timeout=5).stdout
+        # winfix-r2:sys-com  no console window flash, and bytes decoded as UTF-8 (not the locale code page)
+        out = run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, timeout=5,
+                  creationflags=0x08000000 if sys.platform == "win32" else 0).stdout
+        if isinstance(out, bytes):
+            out = out.decode("utf-8", "replace")
         return (out.strip().splitlines() or [""])[0].strip()
     except Exception:  # noqa: BLE001
         return ""

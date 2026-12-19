@@ -89,6 +89,15 @@ def find(app: str, rows: list[dict] | None = None) -> list[dict]:
 def app_volume(app: str, set: float | None = None, change: float | None = None, mute: bool | None = None) -> str:
     """Set (0-100), nudge (+/- points) or mute/unmute (True/False) one app's volume. Returns the sentence to say."""
     rows = sessions()
+    try:
+        return _app_volume(app, rows, set, change, mute)
+    finally:  # winfix-r2:sys-com  drop the COM session pointers here, in order, not whenever the GC gets to them
+        for r in rows:
+            r.pop("_s", None)
+        rows.clear()
+
+
+def _app_volume(app: str, rows: list[dict], set: float | None, change: float | None, mute: bool | None) -> str:
     hits = find(app, rows)
     if not hits:
         playing = sorted({r["name"] for r in rows if r["exe"] != "systemsounds"})

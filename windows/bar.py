@@ -38,6 +38,50 @@ DATA = Path(win_store.data_root() or (Path(os.environ.get("LOCALAPPDATA") or Pat
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
 
 
+def setup_logging() -> Path | None:  # winfix-r2:bar-install
+    """pythonw has no console: sys.stderr and sys.stdout are None, so every print(..., file=sys.stderr) and every Qt or
+    QML warning vanished. Point them at <data>\\bar-errors.log (rotated at 1 MB; `*-errors.log*` is what debug reports
+    and the uninstaller already know), and let a crash in native code leave its traceback there too."""
+    if sys.stderr is not None and getattr(sys.stderr, "isatty", lambda: False)():
+        return None   # a terminal run keeps its terminal
+    path = DATA / "bar-errors.log"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if path.exists() and path.stat().st_size > 1_000_000:
+                os.replace(path, path.with_suffix(".log.1"))
+        except OSError:
+            pass
+        f = open(path, "a", buffering=1, encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    sys.stderr = f
+    if sys.stdout is None:
+        sys.stdout = f
+    try:
+        import faulthandler
+        faulthandler.enable(f)
+    except (RuntimeError, ValueError, OSError):
+        pass
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), "nimbus bar starting, pid", os.getpid(), file=f)
+    return path
+
+
+def system_event(message: int, wparam: int) -> str | None:  # winfix-r2:bar-install
+    """What a Windows message means to the bar: "resume" (sleep/hibernate ended), "unlock" (session unlocked or
+    reconnected), "lock", "display" (monitors added, removed or resized), "dpi" (the window crossed to a monitor with
+    different scaling) or None. Pure, so it can be tested without Windows."""
+    if message == 0x0218:  # WM_POWERBROADCAST: PBT_APMRESUMEAUTOMATIC / PBT_APMRESUMESUSPEND
+        return "resume" if wparam in (0x12, 0x07) else None
+    if message == 0x02B1:  # WM_WTSSESSION_CHANGE: WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT, SESSION_LOCK, SESSION_UNLOCK
+        return {0x1: "unlock", 0x3: "unlock", 0x7: "lock", 0x8: "unlock"}.get(wparam)
+    if message == 0x007E:  # WM_DISPLAYCHANGE
+        return "display"
+    if message == 0x02E0:  # WM_DPICHANGED
+        return "dpi"
+    return None
+
+
 _u32 = None
 
 
@@ -53,6 +97,8 @@ def user32():
         u.GetAsyncKeyState.restype = ctypes.c_short
         u.RegisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT)
         u.RegisterHotKey.restype = wintypes.BOOL
+        u.UnregisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int)
+        u.UnregisterHotKey.restype = wintypes.BOOL
         u.SetWindowDisplayAffinity.argtypes = (wintypes.HWND, wintypes.DWORD)
         u.SetWindowDisplayAffinity.restype = wintypes.BOOL
         u.SetForegroundWindow.argtypes = (wintypes.HWND,)
@@ -197,26 +243,45 @@ class Child:
                     pass
 
 
-AUTOSTART_TASK = "Nimbus"  # the elevated sign-in task windows\\install.ps1 -Elevated registers
+# The elevated sign-in task windows\\install.ps1 -Elevated registers; a NIMBUS_DATA install gets its own (winfix-r2:bar-install).
+AUTOSTART_TASK = "Nimbus" + win_proc.instance_suffix()
 
 
-def _run_cmd(argv: list[str], timeout: float = 15) -> bool:
+def _run_cmd(argv: list[str], timeout: float = 15):
+    """True/False for success, except for `schtasks /Query ... /XML`, which returns the XML text (or "" when it failed)
+    so the caller can tell an enabled task from a disabled one."""
     try:
         r = subprocess.run(argv, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
                            creationflags=0x08000000 if WIN else 0)
+        if argv[:2] == ["schtasks", "/Query"] and "/XML" in argv:
+            return r.stdout.decode("utf-8", "replace").replace("\x00", "") if r.returncode == 0 else ""
         return r.returncode == 0
     except (OSError, subprocess.SubprocessError):
-        return False
+        return "" if "/XML" in argv else False
+
+
+def autostart_task_state(run=None):
+    """None = no such task, False = registered but Disabled (starts nothing at sign-in), True = enabled. The state is
+    read from the task's XML (<Settings><Enabled>), which is the same on every Windows language."""
+    if run is None and not WIN:
+        return None
+    out = (run or _run_cmd)(["schtasks", "/Query", "/TN", AUTOSTART_TASK, "/XML"])
+    if not out:
+        return None
+    if isinstance(out, bool):   # a runner that only says whether the task exists
+        return True
+    import re
+    m = re.search(r"<Enabled>\s*(true|false)\s*</Enabled>", out, re.I)
+    return not (m and m.group(1).lower() == "false")
 
 
 def autostart_task_exists(run=None) -> bool:
-    if run is None and not WIN:
-        return False
-    return bool((run or _run_cmd)(["schtasks", "/Query", "/TN", AUTOSTART_TASK]))
+    """True only for a task that will really start Nimbus at sign-in (a Disabled one does not count)."""
+    return bool(autostart_task_state(run))
 
 
 def autostart_enabled(env=None, run=None) -> bool:
-    """On when either mechanism is registered (the Start-up shortcut or the installer's scheduled task)."""
+    """On when either mechanism is registered and live (the Start-up shortcut or the installer's enabled scheduled task)."""
     return support.autostart_enabled(env) or autostart_task_exists(run)
 
 
@@ -226,13 +291,14 @@ def set_autostart(on: bool, bar_py: Path, argv_extra: list[str], python: str, ru
     no shortcut is written. Off: both are removed. Returns the state afterwards."""
     run = run or _run_cmd
     if on:
-        if autostart_task_exists(run):
+        if autostart_task_state(run) is not None:   # registered, enabled or not: try to take it away
             run(["schtasks", "/Delete", "/TN", AUTOSTART_TASK, "/F"])
         if autostart_task_exists(run):
             return True   # the task still starts Nimbus; a shortcut as well would double it
+        # no task, or one that is Disabled and starts nothing: the shortcut is the mechanism
         return support.set_autostart(True, bar_py, argv_extra, python, run_ps, env)
     support.set_autostart(False, bar_py, argv_extra, python, run_ps, env)
-    if autostart_task_exists(run):
+    if autostart_task_state(run) is not None:
         run(["schtasks", "/Delete", "/TN", AUTOSTART_TASK, "/F"])
     return autostart_enabled(env, run)
 
@@ -251,6 +317,7 @@ class Bridge(QObject):
         super().__init__()
         self.view, self._avatar = view, avatar
         self.settings_path = DATA / "settings.json"
+        self._mask_rects: list = []   # the last rectangles QML asked for, kept to re-apply after a DPI change
         self.draws = support.DrawTracker()
         self.nimbusd = Child("nimbusd", [find_python(), str(ROOT / "nimbusd.py")], self._client_line, self._client_died,
                              quit_msg='{"cmd":"quit"}')
@@ -341,10 +408,22 @@ class Bridge(QObject):
             rects = json.loads(rects_json)
         except ValueError:
             return
+        self._mask_rects = rects
+        self.applyMask()
+
+    def applyMask(self) -> None:  # winfix-r2:bar-install
         region = QRegion()
-        for x, y, w, h in rects:
+        for x, y, w, h in self._mask_rects:
             region = region.united(QRegion(QRect(int(x), int(y), int(w), int(h))))
         self.view.setMask(region)
+
+    def refreshMask(self) -> None:  # winfix-r2:bar-install
+        """After the window moved to a monitor with other scaling the native click-through region is in the old
+        monitor's pixels: clear it so Qt drops the stale one, then set it again from the saved rectangles."""
+        if not self._mask_rects:
+            return
+        self.view.setMask(QRegion())
+        self.applyMask()
 
     @Slot()
     def quit(self) -> None:
@@ -391,9 +470,10 @@ class HotkeyFilter(QAbstractNativeEventFilter):
     """RegisterHotKey posts WM_HOTKEY to this thread's queue; Qt hands it to us here."""
     WM_HOTKEY = 0x0312
 
-    def __init__(self, actions: dict[int, callable]) -> None:
+    def __init__(self, actions: dict[int, callable], on_system=None) -> None:
         super().__init__()
         self.actions = actions
+        self.on_system = on_system   # winfix-r2:bar-install  called with system_event()'s word; never swallows the message
 
     def nativeEventFilter(self, event_type, message):
         if event_type == b"windows_generic_MSG" or event_type == "windows_generic_MSG":
@@ -403,12 +483,23 @@ class HotkeyFilter(QAbstractNativeEventFilter):
             if msg.message == self.WM_HOTKEY and msg.wParam in self.actions:
                 self.actions[msg.wParam]()
                 return True, 0
+            if self.on_system:
+                what = system_event(msg.message, int(msg.wParam))
+                if what:
+                    try:
+                        self.on_system(what)
+                    except Exception as e:  # noqa: BLE001  (an exception here must not break Qt's message loop)
+                        print("nimbus bar: system event", what, "failed:", e, file=sys.stderr)
         return False, 0
 
 
-def register_hotkeys() -> list[str]:
-    """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns."""
+def register_hotkeys(again: bool = False) -> list[str]:
+    """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns.
+    `again`: drop our own registrations first (after sleep or a session unlock, so they are made afresh)."""
     u = user32()
+    if again:
+        for i in (1, 2):
+            u.UnregisterHotKey(None, i)
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE = 0x1, 0x2, 0x4000, 0x20
     failed = []
     if not u.RegisterHotKey(None, 1, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE):
@@ -619,7 +710,36 @@ def bring_to_front(view: QQuickView) -> None:
         user32().SetForegroundWindow(int(view.winId()))
 
 
+class _Hop(QObject):  # winfix-r2:bar-install
+    """Run a function on the GUI thread from a worker thread (the queued-signal way)."""
+    call = Signal(object)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.call.connect(self._run)
+
+    @Slot(object)
+    def _run(self, fn) -> None:
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            print("nimbus bar: callback failed:", e, file=sys.stderr)
+
+
+def in_background(hop: _Hop, work, then) -> None:  # winfix-r2:bar-install
+    """schtasks and PowerShell take seconds: run `work()` on a thread, then `then(result)` on the GUI thread."""
+    def go() -> None:
+        try:
+            result = work()
+        except Exception as e:  # noqa: BLE001
+            print("nimbus bar: background job failed:", e, file=sys.stderr)
+            result = None
+        hop.call.emit(lambda: then(result))
+    threading.Thread(target=go, daemon=True).start()
+
+
 def main() -> int:
+    setup_logging()  # winfix-r2:bar-install
     if WIN:  # one bar at a time
         import ctypes
         k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -627,7 +747,7 @@ def main() -> int:
         k.CloseHandle.argtypes = [ctypes.c_void_p]
         # a bar started by an update's relaunch waits for the old one to let go of the mutex
         wait = 15.0 if "--relaunched" in sys.argv else 0.0
-        if not support.acquire_single_instance(lambda: k.CreateMutexW(None, False, "Local\\NimbusBar"),
+        if not support.acquire_single_instance(lambda: k.CreateMutexW(None, False, "Local\\NimbusBar" + win_proc.instance_suffix()),
                                                ctypes.get_last_error, wait, close=k.CloseHandle):
             return 0
     if "--relaunched" in sys.argv:
@@ -647,8 +767,13 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)
 
     # Icon font for the cards (their glyph names are ligatures); windows/fonts/ is filled by install.ps1 and optional.
-    for f in (HERE / "fonts").glob("*.ttf"):
-        QFontDatabase.addApplicationFont(str(f))
+    fonts = list((HERE / "fonts").glob("*.ttf"))
+    for f in fonts:
+        if QFontDatabase.addApplicationFont(str(f)) < 0:
+            print("nimbus bar: could not load the font", f, "(cards show icon names as text)", file=sys.stderr)
+    if not fonts:  # winfix-r2:bar-install  windows/fonts is not in git: install.ps1 downloads it (-NoFont skips that)
+        print("nimbus bar: no icon font in", HERE / "fonts", "- result cards fall back to icon names as text; "
+              "run windows\\install.ps1 again to fetch it", file=sys.stderr)
 
     view = QQuickView()
     view.setFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -669,7 +794,8 @@ def main() -> int:
     view.resize(WIN_W, WIN_H)
     place(view, load_position())
     saver = QTimer(singleShot=True, interval=600)  # save once the drag has settled
-    saver.timeout.connect(lambda: save_position(view))
+    no_save = {"until": 0.0}   # winfix-r2:bar-install  a move the system forced (monitor unplugged) is not the user's choice
+    saver.timeout.connect(lambda: None if time.monotonic() < no_save["until"] else save_position(view))
     view.xChanged.connect(lambda _v: saver.start())
     view.yChanged.connect(lambda _v: saver.start())
     qml = build_qml(DATA / "qml")
@@ -690,6 +816,52 @@ def main() -> int:
     view.show()
     if WIN:
         exclude_from_capture(view)
+    hop = _Hop()
+
+    # winfix-r2:bar-install  Monitors come and go (dock, lid, RDP), the machine sleeps, the session locks, scaling
+    # changes: put the bar back on a screen, and re-make what Windows may have dropped. Debounced: these arrive in bursts.
+    def refit() -> None:
+        saved = load_position()
+        place(view, saved if saved else (view.x(), view.y()))
+        no_save["until"] = time.monotonic() + 1.5   # ... and must not overwrite where the user left the bar
+        if view.width() != WIN_W or view.height() != WIN_H:
+            view.resize(WIN_W, WIN_H)
+        bridge.refreshMask()
+
+    pending = {"resume": False}
+    refit_timer = QTimer(singleShot=True, interval=400)
+
+    def after_event() -> None:
+        refit()
+        if pending["resume"]:   # sleep or a locked session: hotkeys, capture exclusion and the overlay windows afresh
+            pending["resume"] = False
+            if WIN:
+                failed = register_hotkeys(again=True)
+                if failed:
+                    print("nimbus bar: hotkeys not re-registered:", ", ".join(failed), file=sys.stderr)
+                exclude_from_capture(view)
+            if keep.get("overlay"):
+                keep["overlay"].build()
+            if view.isVisible():
+                view.raise_()
+    refit_timer.timeout.connect(after_event)
+
+    def on_system(what: str) -> None:
+        if what in ("resume", "unlock"):
+            pending["resume"] = True
+        if what != "lock":
+            refit_timer.start()   # restarts the 400 ms wait when several arrive together
+
+    def watch_screen(sc) -> None:
+        for sig in ("geometryChanged", "availableGeometryChanged", "logicalDotsPerInchChanged"):
+            getattr(sc, sig).connect(lambda *_: refit_timer.start())
+        sc.physicalDotsPerInchChanged.connect(lambda *_: refit_timer.start())
+    for sc_ in app.screens():
+        watch_screen(sc_)
+    app.screenAdded.connect(lambda sc: (watch_screen(sc), refit_timer.start()))
+    app.screenRemoved.connect(lambda *_: refit_timer.start())
+    app.primaryScreenChanged.connect(lambda *_: refit_timer.start())
+    view.screenChanged.connect(lambda *_: refit_timer.start())   # crossed to a monitor with other scaling
 
     def talk() -> None:
         if not view.isVisible():
@@ -706,8 +878,17 @@ def main() -> int:
     filt = None
     if WIN:
         failed = register_hotkeys()
-        filt = HotkeyFilter({1: hotkey_toggle, 2: talk})
+        filt = HotkeyFilter({1: hotkey_toggle, 2: talk}, on_system)
         app.installNativeEventFilter(filt)
+        try:  # WM_WTSSESSION_CHANGE: lock / unlock / reconnect of this session
+            import ctypes
+            wts = ctypes.WinDLL("wtsapi32", use_last_error=True)
+            wts.WTSRegisterSessionNotification.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+            wts.WTSRegisterSessionNotification.restype = ctypes.c_int
+            if not wts.WTSRegisterSessionNotification(int(view.winId()), 0):  # NOTIFY_FOR_THIS_SESSION
+                print("nimbus bar: could not watch session lock/unlock", file=sys.stderr)
+        except OSError as e:
+            print("nimbus bar: session notifications unavailable:", e, file=sys.stderr)
         if failed:
             QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
                 {"ev": "status", "data": "Hotkey taken by another program: " + ", ".join(failed) + " (use the tray icon)"})))
@@ -740,17 +921,34 @@ def main() -> int:
             return False
 
     def toggle_autostart(on: bool) -> None:
-        now = set_autostart(on, Path(__file__).resolve(), sys.argv[1:], find_python(), run_ps)
-        act_auto.setChecked(now)
-        if now != on:
-            bridge.client.emit(json.dumps({"ev": "status", "data": "Could not change Start with Windows"}))
+        # schtasks and PowerShell can take many seconds (and a hung one up to their timeouts): off the GUI thread
+        act_auto.setEnabled(False)
+        bar_py, extra, py = Path(__file__).resolve(), sys.argv[1:], find_python()
+
+        def done(now) -> None:
+            act_auto.setEnabled(True)
+            if now is None:
+                now = autostart_cache["on"]
+            autostart_cache["on"] = bool(now)
+            act_auto.setChecked(bool(now))
+            if bool(now) != on:
+                bridge.client.emit(json.dumps({"ev": "status", "data": "Could not change Start with Windows"}))
+        in_background(hop, lambda: set_autostart(on, bar_py, extra, py, run_ps), done)
     act_auto.triggered.connect(toggle_autostart)
+
+    autostart_cache = {"on": False}
+
+    def refresh_autostart() -> None:
+        act_auto.setChecked(autostart_cache["on"])   # last known answer at once; the real one follows
+        in_background(hop, autostart_enabled, lambda v: (autostart_cache.__setitem__("on", bool(v)), act_auto.setChecked(bool(v)))
+                      if v is not None and act_auto.isEnabled() else None)
     act_quit = QAction("Quit Nimbus", menu)
     act_quit.triggered.connect(app.quit)
     for a_ in (act_show, act_talk, act_settings, act_debug):
         menu.addAction(a_)
     if WIN:
-        menu.aboutToShow.connect(lambda: act_auto.setChecked(autostart_enabled()))
+        menu.aboutToShow.connect(refresh_autostart)
+        refresh_autostart()   # warm the cache before the menu is first opened
         menu.addAction(act_auto)
     menu.addSeparator()
     menu.addAction(act_quit)

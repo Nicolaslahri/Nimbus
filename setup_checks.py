@@ -10,6 +10,8 @@ import sys
 import threading
 import time
 
+from win_ps import ps_quote
+
 _cache: dict = {}
 _lock = threading.Lock()
 panel_result = ""  # what premiere.install() last returned ("installed", "current" or why it failed)
@@ -64,7 +66,7 @@ def signin_argv(have: str | None) -> list[str]:
     """The Windows PowerShell window that signs in to Claude, or first installs Claude Code with Anthropic's own
     installer. The script travels as -EncodedCommand (UTF-16LE base64), so no quote in a path can break it."""
     if have:
-        q = have.replace("'", "''")
+        q = ps_quote(have)[1:-1]  # winfix-r2:quoting
         script = ("Write-Host 'Sign in to Claude in the browser window that opens, then close this window.'; "
                   f"& '{q}'")
     else:

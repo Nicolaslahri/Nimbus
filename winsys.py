@@ -14,6 +14,7 @@ harmless: nothing here touches a Windows API until a function is called).
 from __future__ import annotations
 
 import base64
+import contextlib
 import ctypes
 import os
 import re
@@ -184,10 +185,49 @@ def _app_name(aumid: str) -> tuple[str, str]:
     return ident, _NICE.get(ident, a or "Player")
 
 
+# winfix-r2:sys-com  cover art: stable sha1 file names (hash() is salted per run, so every restart leaked new files),
+# files removed when evicted / at exit / when old, and failures are retried after a short TTL instead of cached forever.
+_ART_FAIL_TTL = 15.0
+_ART_MAX_AGE = 24 * 3600
+_art_swept = False
+
+
+def _art_path(key: str) -> str:
+    import hashlib
+    return os.path.join(tempfile.gettempdir(), f"nimbus-art-{hashlib.sha1(key.encode('utf-8', 'replace')).hexdigest()[:16]}.img")
+
+
+def _art_remove(url: str) -> None:
+    if url.startswith("file:///"):
+        try:
+            os.remove(url[len("file:///"):])
+        except OSError:
+            pass
+
+
+def _art_sweep() -> None:
+    """Delete cover-art temp files left by earlier runs (older than a day), once per process."""
+    global _art_swept
+    if _art_swept:
+        return
+    _art_swept = True
+    import glob
+    import atexit
+    for f in glob.glob(os.path.join(tempfile.gettempdir(), "nimbus-art-*.img")):
+        try:
+            if time.time() - os.path.getmtime(f) > _ART_MAX_AGE:
+                os.remove(f)
+        except OSError:
+            pass
+    atexit.register(lambda: [_art_remove(v[0]) for v in list(_thumbs.values())])
+
+
 async def _thumb_file(info, key: str) -> str:
     """The cover art saved to a temp file (file:// URL), or '' when the app gives none."""
-    if key in _thumbs:
-        return _thumbs[key]
+    hit = _thumbs.get(key)
+    if hit and (hit[0] or time.monotonic() - hit[1] < _ART_FAIL_TTL):
+        return hit[0]
+    _art_sweep()
     url = ""
     try:
         ref = info.thumbnail
@@ -199,15 +239,16 @@ async def _thumb_file(info, key: str) -> str:
                 buf = Buffer(size)
                 await stream.read_async(buf, size, InputStreamOptions.READ_AHEAD)
                 data = bytes(memoryview(buf))  # winrt buffers support the buffer protocol
-                path = os.path.join(tempfile.gettempdir(), f"nimbus-art-{abs(hash(key)) % 10**8}.img")
+                path = _art_path(key)
                 with open(path, "wb") as f:
                     f.write(data)
                 url = "file:///" + path.replace("\\", "/")
     except Exception:  # noqa: BLE001
         url = ""
-    _thumbs[key] = url
-    if len(_thumbs) > 40:
-        _thumbs.pop(next(iter(_thumbs)))
+    _thumbs.pop(key, None)
+    _thumbs[key] = (url, time.monotonic())
+    while len(_thumbs) > 40:
+        _art_remove(_thumbs.pop(next(iter(_thumbs)))[0])
     return url
 
 
@@ -327,16 +368,25 @@ def spotify_installed() -> bool:
 
 # ================================================================ volume, outputs, microphone (Core Audio through pycaw)
 
+# winfix-r2:sys-com  COM lifetime rules: CoInitialize once per thread (and never CoUninitialize by hand: comtypes does that
+# at exit), and every COM pointer is created, used and released inside one function, in reverse creation order, with no
+# reference left in a traceback or a global, so nothing is finalised after the thread's COM apartment has gone.
+_com_local = threading.local()
+
+
 def _com() -> None:
+    if getattr(_com_local, "ready", False):
+        return
     import comtypes
     try:
         comtypes.CoInitialize()
     except OSError:
-        pass
+        pass  # already initialised in another mode on this thread: still usable
+    _com_local.ready = True
 
 
-def _endpoint(flow: int = 0, role: int = 1):
-    """IAudioEndpointVolume of the default output (flow 0) or microphone (flow 1)."""
+def _with_endpoint(fn, flow: int = 0, role: int = 1):
+    """Call fn(IAudioEndpointVolume) for the default output (flow 0) or microphone (flow 1), then release in order."""
     _com()
     from comtypes import CLSCTX_ALL, CoCreateInstance
     from ctypes import POINTER, cast
@@ -348,25 +398,36 @@ def _endpoint(flow: int = 0, role: int = 1):
         from pycaw.api.endpointvolume import IAudioEndpointVolume
         from pycaw.api.mmdeviceapi import IMMDeviceEnumerator
         from pycaw.constants import CLSID_MMDeviceEnumerator
-    enum = CoCreateInstance(CLSID_MMDeviceEnumerator, IMMDeviceEnumerator, CLSCTX_ALL)
+    enum = dev = iface = ep = None
     try:
-        dev = enum.GetDefaultAudioEndpoint(flow, role)
-    except Exception as e:  # noqa: BLE001
-        raise RuntimeError("no audio device found" if flow == 0 else "no microphone found") from e
-    iface = dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-    return cast(iface, POINTER(IAudioEndpointVolume))
+        enum = CoCreateInstance(CLSID_MMDeviceEnumerator, IMMDeviceEnumerator, CLSCTX_ALL)
+        try:
+            dev = enum.GetDefaultAudioEndpoint(flow, role)
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError("no audio device found" if flow == 0 else "no microphone found") from e
+        iface = dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
+        ep = cast(iface, POINTER(IAudioEndpointVolume))
+        return fn(ep)
+    except BaseException as e:
+        import traceback
+        traceback.clear_frames(e.__traceback__)  # the traceback would keep the COM pointers alive past this function
+        raise
+    finally:
+        ep = iface = dev = enum = None  # newest first: the endpoint volume, then the device, then the enumerator
 
 
 def volume_get() -> int:
-    return round(_endpoint().GetMasterVolumeLevelScalar() * 100)
+    return _with_endpoint(lambda ep: round(ep.GetMasterVolumeLevelScalar() * 100))
 
 
 def volume_set(pct: float) -> int:
     pct = max(0, min(100, round(pct)))
-    ep = _endpoint()
-    ep.SetMasterVolumeLevelScalar(pct / 100, None)
-    if pct > 0 and ep.GetMute():
-        ep.SetMute(0, None)
+
+    def go(ep):
+        ep.SetMasterVolumeLevelScalar(pct / 100, None)
+        if pct > 0 and ep.GetMute():
+            ep.SetMute(0, None)
+    _with_endpoint(go)
     return pct
 
 
@@ -374,19 +435,21 @@ def volume_change(delta: float) -> int:
     return volume_set(volume_get() + delta)
 
 
+def _mute(state, flow: int, role: int) -> bool:
+    def go(ep):
+        want = (not ep.GetMute()) if state is None else state
+        ep.SetMute(1 if want else 0, None)
+        return bool(ep.GetMute())
+    return _with_endpoint(go, flow, role)
+
+
 def volume_mute(state: bool | None = None) -> bool:
     """Mute (True), unmute (False) or toggle (None) the output; returns whether it is muted now."""
-    ep = _endpoint()
-    want = (not ep.GetMute()) if state is None else state
-    ep.SetMute(1 if want else 0, None)
-    return bool(ep.GetMute())
+    return _mute(state, 0, 1)
 
 
 def mic_mute(state: bool | None = None) -> bool:
-    ep = _endpoint(1, 0)
-    want = (not ep.GetMute()) if state is None else state
-    ep.SetMute(1 if want else 0, None)
-    return bool(ep.GetMute())
+    return _mute(state, 1, 0)
 
 
 _MM = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio"
@@ -453,8 +516,11 @@ def _policy_config():
 
 def set_default_output(endpoint_id: str) -> None:
     pc = _policy_config()
-    for role in (0, 1, 2):  # console, multimedia, communications: all three, or apps keep the old one
-        pc.SetDefaultEndpoint(endpoint_id, role)
+    try:
+        for role in (0, 1, 2):  # console, multimedia, communications: all three, or apps keep the old one
+            pc.SetDefaultEndpoint(endpoint_id, role)
+    finally:
+        pc = None  # released here, while this thread's COM is still initialised
 
 
 # ================================================================ brightness
@@ -567,24 +633,51 @@ def clipboard_get() -> str:
 
 def _clip_put(fmt: int, data: bytes) -> None:
     a = api()
+    _open_clipboard()  # winfix-r2:sys-com  open first: a busy clipboard used to leak the allocated block
     h = a.k.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
-    if not h:
-        raise RuntimeError("out of memory")
-    p = a.k.GlobalLock(h)
-    ctypes.memmove(p, data, len(data))
-    a.k.GlobalUnlock(h)
-    _open_clipboard()
+    owned = bool(h)  # the clipboard owns the block once SetClipboardData succeeds; until then we must free it
     try:
+        if not h:
+            raise RuntimeError("out of memory")
+        p = a.k.GlobalLock(h)
+        if not p:
+            raise RuntimeError("could not lock clipboard memory")
+        try:
+            ctypes.memmove(p, data, len(data))
+        finally:
+            a.k.GlobalUnlock(h)
         a.u.EmptyClipboard()
         if not a.u.SetClipboardData(fmt, h):
-            a.k.GlobalFree(h)
             raise RuntimeError("could not put it on the clipboard")
+        owned = False
     finally:
+        if owned:
+            a.k.GlobalFree(h)
         a.u.CloseClipboard()
 
 
 def clipboard_set(text: str) -> None:
     _clip_put(CF_UNICODETEXT, (text + "\0").encode("utf-16-le"))
+
+
+@contextlib.contextmanager
+def clipboard_borrow(text: str):
+    """winfix-r2:sys-com  Put `text` on the clipboard for a paste (Ctrl+V) and put the person's previous text back after.
+    Only text can be restored: when the clipboard holds an image or files, the paste still works and they are left lost."""
+    prev = ""
+    try:
+        prev = clipboard_get()
+    except RuntimeError:
+        pass
+    clipboard_set(text)
+    try:
+        yield
+    finally:
+        try:
+            if prev:
+                clipboard_set(prev)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def clipboard_set_image(img) -> None:
@@ -882,6 +975,32 @@ def top_window() -> int | None:
     return int(best["address"]) if best else None
 
 
+def real_pid(hwnd: int) -> int:
+    """The process that owns a window. A UWP app's top window belongs to ApplicationFrameHost.exe; the app itself
+    owns a child (Windows.UI.Core.CoreWindow), so that child's pid is the one to end.  # winfix-r2:apps-keys"""
+    pid = window_pid(hwnd)
+    if pid_exe(pid).lower() != "applicationframehost.exe":
+        return pid
+    a = api()
+    found: list[int] = []
+    proc = ctypes.WINFUNCTYPE(a.w.BOOL, a.w.HWND, a.w.LPARAM)
+
+    def cb(child, _lp):
+        try:
+            cp = window_pid(child)
+            if cp and cp != pid:
+                found.append(cp)
+                return False
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+    a.u.EnumChildWindows.argtypes = [a.w.HWND, proc, a.w.LPARAM]
+    a.u.EnumChildWindows(hwnd, proc(cb), 0)
+    if not found:
+        raise RuntimeError("could not tell which app owns that window (a Store app that is suspended?)")
+    return found[0]
+
+
 def window_op(hwnd: int, what: str) -> str:
     a = api()
     if what == "minimize":
@@ -894,10 +1013,11 @@ def window_op(hwnd: int, what: str) -> str:
         a.u.ShowWindow(hwnd, 3)  # SW_MAXIMIZE
         return "Maximized"
     if what == "close":
-        a.u.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE: the program may ask to save first
+        if not a.u.PostMessageW(hwnd, 0x0010, 0, 0):  # WM_CLOSE: the program may ask to save first
+            raise RuntimeError("Windows would not let Nimbus close that window (it runs as administrator?)")
         return "Closed"
     if what == "kill":
-        h = a.k.OpenProcess(0x0001, False, window_pid(hwnd))  # PROCESS_TERMINATE
+        h = a.k.OpenProcess(0x0001, False, real_pid(hwnd))  # PROCESS_TERMINATE
         if not h:
             raise RuntimeError("Windows would not let Nimbus end that program (it runs as administrator?)")
         try:

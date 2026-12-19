@@ -285,7 +285,8 @@ class VenvTest(unittest.TestCase):
             self.assertTrue((self.data / "venv.pending").exists())       # could not swap yet
             self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
             busy["on"] = False
-            self.assertTrue(updater.apply_pending_venv())
+            with mock.patch.object(updater, "_venv_in_use", return_value=False):
+                self.assertTrue(updater.apply_pending_venv())
         self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "side")
         self.assertFalse((self.data / "venv.pending").exists())
         self.assertFalse((self.data / "venv.new").exists())
@@ -299,9 +300,58 @@ class VenvTest(unittest.TestCase):
             return real(a, b)
         with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "apply_pending_venv"):
             updater._sync_packages(self.src)
-        with mock.patch("os.replace", fake):
+        with mock.patch("os.replace", fake), mock.patch.object(updater, "_venv_in_use", return_value=False):
             self.assertFalse(updater.apply_pending_venv())
         self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+
+    def _pending(self):  # winfix-r2:updater
+        with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "apply_pending_venv"):
+            updater._sync_packages(self.src)
+
+    def test_no_swap_while_running_from_venv(self):  # winfix-r2:updater
+        self._pending()
+        fake_exe = str(self.venv / "Scripts" / "pythonw.exe")
+        with mock.patch.object(updater.sys, "executable", fake_exe), mock.patch.object(updater.sys, "prefix", str(self.venv)):
+            self.assertFalse(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+        self.assertTrue((self.data / "venv.pending").exists())
+        self.assertFalse((self.data / "venv.old").exists())
+
+    def test_no_swap_while_other_process_uses_venv(self):  # winfix-r2:updater
+        self._pending()
+        proc = mock.Mock(info={"pid": -5, "exe": str(self.venv / "Scripts" / "python.exe"), "cmdline": []})
+        fake_psutil = mock.Mock(process_iter=lambda attrs: [proc], Error=Exception)
+        with mock.patch.dict(sys.modules, {"psutil": fake_psutil}):
+            self.assertFalse(updater.apply_pending_venv())
+            proc.info["exe"] = r"C:\\other\\python.exe"
+            self.assertTrue(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "side")
+
+    def test_unknown_process_state_does_not_swap(self):  # winfix-r2:updater
+        self._pending()
+        with mock.patch.dict(sys.modules, {"psutil": None}), mock.patch("subprocess.run", side_effect=OSError):
+            self.assertFalse(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+
+    def test_stale_venv_old_cleaned(self):  # winfix-r2:updater
+        (self.data / "venv.old" / "Scripts").mkdir(parents=True)
+        with mock.patch.object(updater, "_venv_in_use", return_value=False):
+            updater.apply_pending_venv()
+        self.assertFalse((self.data / "venv.old").exists())
+
+    def test_prelaunch_runs_swap_from_base_python(self):  # winfix-r2:updater
+        self._pending()
+        base = self.data / "base"
+        base.mkdir()
+        (base / "python.exe").write_text("")
+        (self.venv / "pyvenv.cfg").write_text(f"home = {base}\n")
+        seen = []
+        def run(argv, **kw):
+            seen.append(argv)
+            return mock.Mock(stdout="venv: True | files: 0\n")
+        self.assertTrue(updater.prelaunch(run))
+        self.assertEqual(seen[0][0], str(base / "python.exe"))
+        self.assertIn("--apply-pending", seen[0])
 
 
 if __name__ == "__main__":

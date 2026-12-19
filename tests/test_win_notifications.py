@@ -47,5 +47,45 @@ class Fallback(unittest.TestCase):
             ps.assert_not_called()
 
 
+class ReadAppName(unittest.TestCase):  # winfix-r2:tests-premiere
+    def _read(self, app_info):
+        import asyncio, types
+        ALLOWED = object()
+        text = types.SimpleNamespace(text="t")
+        binding = types.SimpleNamespace(get_text_elements=lambda: [text, types.SimpleNamespace(text="b")])
+        n = types.SimpleNamespace(
+            notification=types.SimpleNamespace(visual=types.SimpleNamespace(get_binding=lambda k: binding)),
+            app_info=app_info, creation_time=1)
+
+        async def get(kind):
+            return [n]
+        lis = types.SimpleNamespace(get_access_status=lambda: ALLOWED, get_notifications_async=get)
+        mgmt = types.SimpleNamespace(UserNotificationListener=types.SimpleNamespace(current=lis),
+                                     UserNotificationListenerAccessStatus=types.SimpleNamespace(ALLOWED=ALLOWED))
+        notif = types.SimpleNamespace(NotificationKinds=types.SimpleNamespace(TOAST=1))
+        mods = {"winrt": types.ModuleType("winrt"), "winrt.windows": types.ModuleType("w"),
+                "winrt.windows.ui": types.ModuleType("u"), "winrt.windows.ui.notifications": notif,
+                "winrt.windows.ui.notifications.management": mgmt}
+        with mock.patch.dict(sys.modules, mods):
+            return asyncio.run(wn._read_async(5))
+
+    def test_app_name_when_display_info_is_available(self):
+        import types
+        info = types.SimpleNamespace(display_info=types.SimpleNamespace(display_name="Mail"), app_user_model_id="x!y")
+        self.assertEqual(self._read(info)[0]["app"], "Mail")
+
+    def test_app_id_when_applicationmodel_package_is_missing(self):
+        import types
+
+        class Info:
+            app_user_model_id = "Microsoft.Mail!App"
+            @property
+            def display_info(self):
+                raise ImportError("winrt.windows.applicationmodel")
+        r = self._read(Info())[0]
+        self.assertEqual(r["app"], "Microsoft.Mail!App")
+        self.assertEqual((r["title"], r["body"]), ("t", "b"))
+
+
 if __name__ == "__main__":
     unittest.main()

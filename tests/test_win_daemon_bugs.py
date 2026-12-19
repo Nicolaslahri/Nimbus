@@ -95,5 +95,30 @@ class DragDefaults(unittest.TestCase):
         self.assertEqual(r["at"], r["to"])
 
 
+class DrawingSecondMonitor(unittest.TestCase):
+    def _task(self):
+        d = nimbusd.Task.__new__(nimbusd.Task)
+        sc = desktop.Screen.__new__(desktop.Screen)
+        sc.iw, sc.ih, sc.hh, sc.hw, sc.k, sc.x, sc.y, sc.w, sc.h, sc.split = 1000, 500, 500, 1000, 1.0, 2560, -160, 1000, 500, False
+        d.screen = sc
+        return d
+
+    def test_windows_points_are_absolute(self):
+        d = self._task()
+        with mock.patch.object(nimbusd, "WIN", True):
+            c = d.drawing({"shape": "circle", "x": 100, "y": 50})
+            t = d.drawing({"shape": "text", "text": "hi"})
+        self.assertEqual(c["at"], [2660, -110])
+        self.assertEqual(t["at"], [3060, 90])
+
+    def test_hyprland_points_stay_relative(self):
+        d = self._task()
+        with mock.patch.object(nimbusd, "WIN", False):
+            c = d.drawing({"shape": "circle", "x": 100, "y": 50})
+            t = d.drawing({"shape": "text", "text": "hi"})
+        self.assertEqual(c["at"], [100, 50])
+        self.assertEqual(t["at"], [500, 250])
+
+
 if __name__ == "__main__":
     unittest.main()
