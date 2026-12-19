@@ -824,7 +824,7 @@ def active_window_address() -> str:
     if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return ""
     try:
-        return json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True,
+        return json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                          timeout=2).stdout or "{}").get("address", "")
     except (OSError, ValueError, subprocess.SubprocessError):
         return ""
@@ -1526,16 +1526,6 @@ def save_note(app: str, text: str) -> None:
 
 
 # ================================================================ Claude
-
-def os_name() -> str:
-    if sys.platform.startswith("win"):
-        import platform
-        return f"Windows {platform.release()}"
-    try:
-        return re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release", encoding="utf-8", errors="replace").read(), re.M).group(1)
-    except Exception:  # noqa: BLE001
-        return "Linux"
-
 
 SYSTEM = """You are the hands of a desktop assistant on the user's {os} PC (Hyprland). Each turn you get a \
 screenshot of the monitor ({layout}), the open windows (boxes in screenshot pixels), the results of your last \
@@ -4512,8 +4502,8 @@ def mic_is_headset() -> bool:
             v = False
     else:
         try:
-            name = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=2).stdout.strip()
-            info = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True, timeout=2).stdout
+            name = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2).stdout.strip()
+            info = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2).stdout
             block = next((b for b in info.split("\n\n") if f"Name: {name}" in b), "")
             v = bool(HEADSET.search(name + " " + "\n".join(l for l in block.splitlines()
                                                             if re.search(r"Description|form_factor|bus =", l))))

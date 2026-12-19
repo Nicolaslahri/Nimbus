@@ -64,7 +64,7 @@ def have(tool: str) -> bool:
 
 def sh(*cmd: str, timeout: float = 6) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout).stdout.strip()
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout).stdout.strip()
     except Exception:  # noqa: BLE001
         return ""
 
@@ -644,7 +644,7 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
         if WIN:  # WDDM hides per-process memory: still name the processes, as "in use" rather than "0 MB"
             return win_models.format_gpu_users(seen, n)
         if not seen and not WIN:  # graphics-only processes: the full table lists them with their memory
-            out = subprocess.run([exe], capture_output=True, text=True, timeout=3).stdout
+            out = subprocess.run([exe], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3).stdout
             for m in re.finditer(r"^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[CG+]+\s+(\S+)\s+(\d+)MiB", out, re.M):
                 k = _proc_name(int(m.group(1)), m.group(2))
                 seen[k] = seen.get(k, 0) + int(m.group(3))
@@ -652,7 +652,7 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
                 for k, v in sorted(seen.items(), key=lambda kv: -kv[1])[:n]]
     key = "%cpu" if what == "cpu" else "rss"
     out = subprocess.run(["ps", "-eo", f"comm,{key}", f"--sort=-{key}", "--no-headers"], capture_output=True,
-                         text=True, timeout=3).stdout
+                         text=True, encoding="utf-8", errors="replace", timeout=3).stdout
     agg: dict[str, float] = {}
     for line in out.splitlines():
         parts = line.rsplit(None, 1)
@@ -2107,7 +2107,7 @@ def card_action(what: str, arg, emit) -> None:
         elif have("wl-copy"):
             subprocess.run(["wl-copy", text], timeout=3)
         elif have("xclip"):
-            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, encoding="utf-8", timeout=3)
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
