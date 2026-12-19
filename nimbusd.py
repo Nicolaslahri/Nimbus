@@ -45,6 +45,7 @@ import memory  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
+import verify  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
@@ -67,7 +68,8 @@ if WIN:
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
     LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
-DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
+DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30,
+            "max_actions": 40, "max_repeats": 3}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
@@ -2506,6 +2508,43 @@ class Task:
         self.video_seen = False         # the video tools' guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
+        self.budget = verify.Budget(d.cfg.get("max_actions", 40), d.cfg.get("max_repeats", 3))
+        self.observer = verify.Observer(hypr, self.grab, self.page_state)
+
+    def page_state(self) -> dict:
+        if not self.d.bridge.up:
+            raise RuntimeError("no browser bridge")
+        return self.d.bridge.call("state", timeout=1.5, max=150)
+
+    def action_geo(self, a: dict) -> str | None:
+        """The screen area an action should change: around the click, else the active window."""
+        if a.get("do") == "click" and "x" in a and "y" in a:
+            try:
+                lx, ly = self.screen.to_layout(a["x"], a["y"])
+                return f"{max(self.screen.x, lx - 160)},{max(self.screen.y, ly - 100)} 320x200"
+            except Exception:  # noqa: BLE001
+                return None
+        return None
+
+    def is_web(self, a: dict) -> bool:
+        """Does this action act inside the browser page (so the page's URL, title and fields are worth reading)?"""
+        if str(a.get("do", "")).startswith("web_"):
+            return True
+        return bool(self.win and self.d.bridge.up and active_window_address() == self.win.get("id"))
+
+    def goal_check_due(self) -> bool:
+        return not self.dry and bool(self.d.cfg.get("goal_check", True)) and self.budget.want_goal_check()
+
+    def verified(self, a: dict, before: dict | None, exp) -> "verify.Result | None":
+        """The after-check for one action (None when it is not judged). Never raises."""
+        if exp is None:
+            return None
+        try:
+            geo = before.get("geo") if before else None
+            web = self.is_web(a)
+            return verify.wait_check(exp, lambda: self.observer.snap(geo, web), stopped=lambda: self.stopped)
+        except Exception:  # noqa: BLE001
+            return None
 
     # ---- control from the bar
     def stop(self, why: str) -> None:
@@ -3395,10 +3434,35 @@ class Task:
                           "points": [pts] if pts else []})
             if pts:
                 time.sleep(FLY)
+            verdict, why = self.budget.admit(a)
+            if verdict != "ok":
+                log_line(f"scope guard: {why}")
+                if verdict == "stop":
+                    emit("result", {"id": sid, "ok": False, "error": why})
+                    results.append(f"{self.label(a)}: NOT RUN. {why}")
+                    break
+                emit("result", {"id": sid, "ok": False, "error": why})
+                continue
+            exp, geo = None, None
+            if not self.dry and verify.kind_of(a) != "exempt":
+                try:
+                    geo = self.action_geo(a) or self.observer.window_geo()
+                    web = self.is_web(a)
+                    before = self.observer.snap(geo, web)
+                    before["geo"] = geo
+                    exp = verify.expect(a, before)
+                except Exception:  # noqa: BLE001
+                    exp = None
             try:
                 r = self.act(a, windows)
-                emit("result", {"id": sid, "ok": True})
-                results.append(f"{self.label(a)}: {r}")
+                res = self.verified(a, exp.before if exp else None, exp)
+                self.budget.record(a, bool(res and res.ok and not res.why))
+                if res is not None and not res.ok:
+                    emit("result", {"id": sid, "ok": False, "error": "NO EFFECT: " + res.why})
+                    results.append(f"{self.label(a)}: {r}. NO EFFECT: {res.why}")
+                else:
+                    emit("result", {"id": sid, "ok": True})
+                    results.append(f"{self.label(a)}: {r}")
             except PermissionError as e:
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: the user said no")
@@ -3571,6 +3635,9 @@ class Task:
                         "(an overlay only you made: remove it with clear_drawing, never by clicking)"]
                 if turn == 0:
                     note["task"] = text
+                    pf = verify.preflight(text, windows)
+                    if pf:
+                        note["preflight"] = pf
                     recent = [h for h in self.d.history if time.time() - h["at"] < 900][-6:]
                     if recent:
                         note["recent_conversation"] = [
@@ -3593,7 +3660,7 @@ class Task:
                 first: list[float] = []
 
                 def on_action(a: dict, windows=windows, results=results, first=first) -> None:
-                    if self.queued_media or self.stopped or any("FAILED" in r or "said no" in r for r in results):
+                    if self.queued_media or self.stopped or self.budget.tripped or any("FAILED" in r or "said no" in r for r in results):
                         return  # a step failed: skip the rest of this reply
                     if not first:
                         first.append(time.time())
@@ -3611,6 +3678,16 @@ class Task:
                 if self.queued_media:
                     emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                     return
+                if self.budget.tripped:
+                    emit("say", self.budget.tripped)
+                    emit("exit", {"ok": False, "error": self.budget.tripped})
+                    return
+                if self.budget.goal_asked and not self.budget.done:  # the answer to the goal check
+                    verdict = self.budget.parse_goal(reply.get("see"))
+                    if verdict or (verdict is None and reply.get("done")):
+                        self.budget.finish()  # any further actions this task are dropped
+                        emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                        return
                 if reply.get("say"):
                     emit("say", reply["say"])
                     self.said = reply["say"]
@@ -3621,6 +3698,9 @@ class Task:
                 if reply.get("done") and unsure and not failed and not verified:
                     self.settle()
                     if self.probes_all_changed():  # the screen visibly reacted to every step: trust "done"
+                        if self.goal_check_due():
+                            results = results + [self.budget.GOAL_PROMPT]
+                            continue
                         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                         return
                     verified = True
@@ -3628,6 +3708,9 @@ class Task:
                                          "actions; if not, try another way.)"]
                     continue
                 if reply.get("done") and not failed:
+                    if self.goal_check_due():
+                        results = results + [self.budget.GOAL_PROMPT]
+                        continue
                     emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                     return
                 if results:
