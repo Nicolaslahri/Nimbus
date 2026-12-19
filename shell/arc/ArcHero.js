@@ -121,9 +121,11 @@ function paintGlow(g, c, R, o, bf) {
     // outer violet breath, drifting off centre for parallax depth
     var dx = R * 0.14 * Math.cos(o.t * 0.7), dy = R * 0.14 * Math.sin(o.t * 0.9)
     if (o.reduced) { dx = R * 0.1; dy = 0 }
-    var orad = Math.min(R * 1.7 * rs, R * 1.72)      // never past the canvas (1.75 R): a clipped glow would show its square
+    // never past the canvas (1.75 R) even with the drift: a clipped glow shows a hard straight edge
+    var orad = Math.min(R * 1.7 * rs, R * 1.72 - Math.sqrt(dx * dx + dy * dy))
     var og = g.createRadialGradient(c + dx, c + dy, R * 0.3, c + dx, c + dy, orad)
-    og.addColorStop(0, rgba(VIOLET, 0.11 * glow * (1 + 0.15 * hv))); og.addColorStop(0.5, rgba(VIOLET, 0.04 * glow)); og.addColorStop(1, rgba(VIOLET, 0))
+    var oa = 0.11 * glow * (1 + 0.15 * hv)
+    for (var k = 0; k <= 8; k++) { var u = k / 8; og.addColorStop(u, rgba(VIOLET, k === 8 ? 0 : oa * Math.exp(-u * u * 3.2) * (1 - u * u))) }
     g.fillStyle = og; g.fillRect(0, 0, 2 * c, 2 * c)
 }
 
