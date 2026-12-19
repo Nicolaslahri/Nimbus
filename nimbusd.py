@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import reliability  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -70,6 +71,7 @@ else:
 DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
+TURN_MAX = 180     # seconds a streaming API turn may last in all, however steadily it drips tokens
 
 _out = threading.Lock()
 
@@ -84,11 +86,25 @@ def load_config() -> dict:
 
 
 def emit(ev: str, data) -> None:
+    if reliability.is_abandoned():  # a task the watchdog wrote off must not talk over the next one
+        return
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
-    with _out:
-        sys.stdout.write(line + "\n")
-        sys.stdout.flush()
+    reliability.touch()
+    if ev == "exit":
+        reliability.note_exit()
+    try:
+        with _out:
+            sys.stdout.write(line + "\n")
+            sys.stdout.flush()
+    except (OSError, ValueError):  # the bar is gone (closed pipe): nobody is listening, so do not linger
+        log_line(f"bar pipe closed while sending {ev}; exiting")
+        _bar_gone()
     log_line(line)
+
+
+def _bar_gone() -> None:
+    _end_children()
+    os._exit(0)
 
 
 def _key_path(path: str) -> str:
@@ -101,20 +117,17 @@ def _key_path(path: str) -> str:
 
 
 def log_line(line: str) -> None:
-    """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping one old file."""
-    try:
-        if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
-            os.replace(LOG, LOG + ".1")
-        with open(LOG, "a", encoding="utf-8") as f:
-            f.write(f"{time.strftime('%m-%d %H:%M:%S')} {line}\n")
-    except OSError:
-        pass
+    """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping three old files."""
+    reliability.append_log(LOG, line)
 
 
-def log_error(where: str) -> None:
+def log_error(where: str, trace: str | None = None) -> None:
     """The full traceback of the exception being handled, for debug reports (the user only sees one line)."""
     import traceback
-    log_line(json.dumps({"ev": "traceback", "data": {"where": where, "trace": traceback.format_exc()[-3000:]}}))
+    log_line(reliability.error_record(where, trace or traceback.format_exc()))
+
+
+reliability.install_excepthooks(log_error)
 
 
 # ================================================================ browser bridge (Nimbus Hands)
@@ -126,13 +139,17 @@ class Bridge:
     each request goes to the profile the user was in last (the extension reports focus and its window count)."""
 
     GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+    retry_s = 3.0         # how often to try binding the port again
+    MAX_FRAME = 64 << 20  # a websocket message bigger than this is a broken or hostile peer
 
     def __init__(self, port: int) -> None:
         self.port = port
         self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
         self.send_lock = threading.Lock()
         self.waiting: dict[int, tuple[threading.Event, list]] = {}
+        self.owner: dict[int, socket.socket] = {}  # request id -> the client it went to (to fail it when that drops)
         self.n = 0
+        self.id_lock = threading.Lock()
         threading.Thread(target=self._serve, daemon=True).start()
 
     @property
@@ -156,20 +173,33 @@ class Bridge:
         return bool(c) and self.clients.get(c, {}).get("windows", 1) > 0
 
     def _serve(self) -> None:
-        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            srv.bind(("127.0.0.1", self.port))
-        except OSError as e:
-            emit("bridge", {"connected": False, "error": f"port {self.port}: {e}"})
-            return
-        srv.listen(4)
+        srv = None
+        told = False
+        while srv is None:  # the port can still be held by the daemon this one replaces: keep trying, do not give up
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind(("127.0.0.1", self.port))
+                s.listen(4)
+                srv = s
+            except OSError as e:
+                s.close()
+                if not told:
+                    told = True
+                    emit("bridge", {"connected": False, "error": f"port {self.port}: {e}"})
+                time.sleep(self.retry_s)
         while True:
-            c, _ = srv.accept()
+            try:
+                c, _ = srv.accept()
+            except OSError:  # e.g. out of file descriptors for a moment: wait, then carry on listening
+                log_error("bridge accept")
+                time.sleep(1)
+                continue
             threading.Thread(target=self._client, args=(c,), daemon=True).start()
 
     def _client(self, c: socket.socket) -> None:
         try:
+            c.settimeout(5)  # a client that never finishes its handshake must not hold a thread forever
             head = b""
             while b"\r\n\r\n" not in head:
                 chunk = c.recv(4096)
@@ -187,6 +217,7 @@ class Bridge:
             acc = base64.b64encode(hashlib.sha1((hdr["sec-websocket-key"] + self.GUID).encode()).digest()).decode()
             c.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                        f"Sec-WebSocket-Accept: {acc}\r\n\r\n").encode())
+            c.settimeout(None)
         except Exception:  # noqa: BLE001
             c.close()
             return
@@ -223,8 +254,18 @@ class Bridge:
                         w[0].set()
         except Exception:  # noqa: BLE001
             pass
+        self._drop(c)
+
+    def _drop(self, c: socket.socket) -> None:
+        """A client is gone: forget it, and fail whatever was waiting on it right away instead of after the timeout."""
         if self.clients.pop(c, None) is not None and not self.clients:
             emit("bridge", {"connected": False})
+        for rid, owner in list(self.owner.items()):
+            if owner is c:
+                w = self.waiting.get(rid)
+                if w:
+                    w[1].append({"ok": False, "error": "the browser disconnected"})
+                    w[0].set()
         try:
             c.close()
         except OSError:
@@ -247,6 +288,8 @@ class Bridge:
             n = struct.unpack(">H", self._exact(c, 2))[0]
         elif n == 127:
             n = struct.unpack(">Q", self._exact(c, 8))[0]
+        if n > self.MAX_FRAME:
+            raise ConnectionError("websocket frame too large")
         mask = self._exact(c, 4) if b1 & 0x80 else b"\0\0\0\0"
         data = bytearray(self._exact(c, n))
         for i in range(n):
@@ -265,17 +308,24 @@ class Bridge:
         c = self.sock
         if not c:
             raise RuntimeError("the browser extension is not connected")
-        self.n += 1
-        rid = self.n
+        with self.id_lock:
+            self.n += 1
+            rid = self.n
         ev, box = threading.Event(), []
         self.waiting[rid] = (ev, box)
+        self.owner[rid] = c
         try:
-            self._send(c, json.dumps({"id": rid, "op": op, **kw}).encode())
+            try:
+                self._send(c, json.dumps({"id": rid, "op": op, **kw}).encode())
+            except OSError:  # the socket died under us: drop it so the next call picks another profile or says so
+                self._drop(c)
+                raise RuntimeError("the browser extension is not connected") from None
             if not ev.wait(timeout):
                 raise TimeoutError(f"the browser did not answer {op}")
             msg = box[0]
         finally:
             self.waiting.pop(rid, None)
+            self.owner.pop(rid, None)
         if not msg.get("ok"):
             raise RuntimeError(msg.get("error") or f"{op} failed")
         return msg.get("data")
@@ -323,8 +373,12 @@ def spotify_installed() -> bool:
     import shutil
     if WIN:
         return winsys.spotify_installed()
-    return bool(shutil.which("spotify") or shutil.which("flatpak") and
-                subprocess.run(["flatpak", "info", "com.spotify.Client"], capture_output=True).returncode == 0
+    def flatpak_has_it() -> bool:
+        try:
+            return subprocess.run(["flatpak", "info", "com.spotify.Client"], capture_output=True, timeout=5).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return bool(shutil.which("spotify") or shutil.which("flatpak") and flatpak_has_it()
                 or any(p["bus"].endswith(".spotify") for p in mpris_players()))
 
 
@@ -1424,7 +1478,7 @@ class ApiBrain:
             raise ValueError(f"{self.prov.get('name', self.model)} did not answer with an action plan, try again")
         return r
 
-    def _ask(self, content: list, on_action=None) -> dict | None:
+    def _ask(self, content: list, on_action=None, _retried: bool = False) -> dict | None:
         import urllib.request
         # Only the newest screenshot is kept: older ones cost time and context and are out of date anyway.
         for m in self.messages:
@@ -1439,11 +1493,15 @@ class ApiBrain:
                                      headers={"Content-Type": "application/json",
                                               **({"Authorization": f"Bearer {self.key}"} if self.key else {})})
         stream, text, thinking = ActionStream(), "", False
+        # TURN_TIMEOUT limits each wait for the server; a server that keeps dripping tokens could still go on forever
+        deadline = time.time() + float(self.prov.get("turn_max", TURN_MAX))
         try:
             with urllib.request.urlopen(req, timeout=TURN_TIMEOUT) as r:
                 for raw in r:
                     if self.closed:
                         raise RuntimeError("stopped")
+                    if time.time() > deadline:
+                        raise TimeoutError(f"{self.prov.get('name', self.model)} took more than {TURN_MAX:g} s; try again")
                     line = raw.decode("utf-8", "replace").strip()
                     if not line.startswith("data:"):
                         continue
@@ -1472,6 +1530,12 @@ class ApiBrain:
             # A server that refuses images (400/415/422 on a turn with a screenshot): this model cannot see. Remember
             # that and answer from text, instead of failing every task.
             code = getattr(e, "code", 0)
+            if not _retried and not text and not self.closed and reliability.is_transient(e):
+                # a dropped connection or a busy server (502/503/429) before anything arrived: one more try
+                log_line(f"{self.prov.get('name', self.model)}: {e}; trying once more")
+                time.sleep(0.8)
+                self.messages.pop()
+                return self._ask(content, on_action, True)
             if code in (400, 422) and self.no_think:  # the server does not know the no-thinking fields
                 self.no_think = {}
                 self.messages.pop()
@@ -3156,7 +3220,7 @@ class Task:
         grim's own scaling takes ~105."""
         if WIN:
             return desktop.grab_region(geo).reduce(factor).tobytes()
-        raw = subprocess.run(["grim", "-g", geo, "-t", "ppm", "-"], capture_output=True).stdout
+        raw = subprocess.run(["grim", "-g", geo, "-t", "ppm", "-"], capture_output=True, timeout=15).stdout
         try:
             return Image.open(io.BytesIO(raw)).convert("RGB").reduce(factor).tobytes()
         except Exception:  # noqa: BLE001
@@ -3525,6 +3589,28 @@ class Task:
         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
         return True
 
+    def ask_brain(self, brain, model: str, note: dict, shot: str, on_action, first: list, text: str):
+        """One model turn. If the model process or connection died before it did anything, start a fresh one and ask
+        again, once (a crashed `claude` used to end the task with an error the user could only retry by hand)."""
+        def content(n: dict) -> list:
+            return [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": shot}},
+                    {"type": "text", "text": json.dumps(n, ensure_ascii=False)}]
+        try:
+            return brain.ask(content(note), on_action), brain
+        except Exception as e:  # noqa: BLE001
+            if first or self.stopped or not reliability.brain_died(e):
+                raise
+            log_line(f"model turn failed ({e}); starting a fresh one")
+            emit("status", "Reconnecting to the model…")
+            try:
+                brain.close()
+            except Exception:  # noqa: BLE001
+                pass
+            brain = self.brain = self.d.take_brain(model)
+            # the fresh conversation knows nothing yet: give it the task again
+            return brain.ask(content({**note, "task": text, "reconnected": "the previous model session was lost"}),
+                             on_action), brain
+
     def claude(self, model: str, text: str) -> None:
         t0 = time.time()
         brain = self.brain = self.d.take_brain(model)
@@ -3600,10 +3686,8 @@ class Task:
                         emit("status", "Working…")
                     results.extend(self.run_actions([a], windows))
 
-                reply = brain.ask([
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                                 "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}},
-                    {"type": "text", "text": json.dumps(note, ensure_ascii=False)}], on_action)
+                shot = shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())
+                reply, brain = self.ask_brain(brain, model, note, shot, on_action, first, text)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
                                "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", "")})
                 if self.stopped:
@@ -3867,6 +3951,15 @@ SECRET = re.compile(r"(?i)(\b(?:key|secret|token|password|passwd|api[_-]?key|cli
                     r"|\b[A-Za-z0-9_\-]{28,}\b")
 
 
+def friendly_error(e: BaseException) -> str:
+    """One line for the user: what failed, without a traceback."""
+    if isinstance(e, FileNotFoundError) and e.filename:
+        return f"could not start {os.path.basename(str(e.filename))}: is it installed?"
+    if isinstance(e, TimeoutError):
+        return str(e) or "something took too long"
+    return str(e) or type(e).__name__
+
+
 def redact(text: str) -> str:
     return SECRET.sub(lambda m: (m.group(1) + "***") if m.group(1) else "***", text)
 
@@ -4124,8 +4217,20 @@ class Daemon:
         self.task = t
 
         def go():
+            t._thread = threading.get_ident()
+            reliability.clear_exit()
+            reliability.touch()
             try:
-                t.go(model)
+                try:
+                    t.go(model)
+                except Exception as e:  # noqa: BLE001  (a crash outside the model loop: the bar must not wait forever)
+                    log_error("task thread")
+                    t.stopped = True
+                    emit("exit", {"ok": False, "error": friendly_error(e)})
+                else:
+                    if not reliability.exit_was_sent():
+                        log_line("task ended without an exit event; sending one")
+                        emit("exit", {"ok": not t.stopped, "ms": 0} if not t.stopped else {"ok": False, "error": t.why or "stopped"})
             finally:
                 self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
@@ -4139,6 +4244,28 @@ class Daemon:
                 except Exception:  # noqa: BLE001
                     pass
         threading.Thread(target=go, daemon=True).start()
+
+    def force_end(self, t: "Task", message: str) -> None:
+        """The watchdog gave up on a task whose thread cannot be interrupted: tell the bar, free the keys and the busy
+        flag so the next request works, and silence whatever the old thread still tries to say."""
+        log_line(f"watchdog: abandoning task {t.text[:60]!r}: {message}")
+        t.stopped = True
+        t._running = False
+        emit("exit", {"ok": False, "error": message})  # before abandon: this one must get through
+        reliability.abandon(getattr(t, "_thread", None))
+        try:
+            t.hands.release()
+        except Exception:  # noqa: BLE001
+            pass
+        self.last_task_end = time.time()
+
+    def command_failed(self, exc: Exception) -> None:
+        """A command from the bar raised: log it, tell the user, keep running."""
+        log_error(f"command {getattr(self, '_cmd', '?')}")
+        if getattr(self, "_cmd", "") == "run":
+            emit("exit", {"ok": False, "error": friendly_error(exc)})
+        else:
+            emit("say", f"Something went wrong ({friendly_error(exc)}). Nimbus is still running.")
 
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
@@ -4227,6 +4354,7 @@ class Daemon:
                 while self.jobs.active() or (self.task and not self.task.stopped and getattr(self.task, "_running", False)):
                     time.sleep(5)
                 time.sleep(2)
+                _end_children()  # os._exit skips atexit: end the model processes ourselves, or they linger
                 os._exit(0)
             time.sleep(3600)
 
@@ -4279,12 +4407,24 @@ class Daemon:
                     emit("models", {"models": now, "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
         threading.Thread(target=models_watch, daemon=True).start()
+        reliability.Watchdog(lambda: self.task, self.force_end, float(self.cfg.get("task_stall_s", 180)),
+                             float(self.cfg.get("task_max_s", 1800)), log_error=log_error).start()
+        if not reliability.supervise(self._read_commands, self.command_failed):
+            log_line("too many crashes in the command loop; exiting so the bar starts a fresh daemon")
+            emit("say", "Nimbus hit repeated errors and is restarting.")
+            _end_children()
+            os._exit(3)
+
+    def _read_commands(self) -> None:
         for line in sys.stdin:
             try:
                 o = json.loads(line)
             except ValueError:
                 continue
+            if not isinstance(o, dict):
+                continue
             cmd, t = o.get("cmd"), self.task
+            self._cmd = cmd
             if cmd == "run":
                 self.start(o)
             elif cmd == "stop" and t:
