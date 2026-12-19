@@ -1,0 +1,85 @@
+{
+ "sections": [],
+ "current": "voice",
+ "searchIndex": [
+  {
+   "section": "voice",
+   "key": "speed",
+   "label": "Speaking speed",
+   "keywords": "tts rate talkback faster slower"
+  },
+  {
+   "section": "voice",
+   "key": "name",
+   "label": "Name to use in greetings",
+   "keywords": "nickname"
+  },
+  {
+   "section": "voice",
+   "key": "readaloud",
+   "label": "Read replies aloud",
+   "keywords": "talkback tts speak"
+  },
+  {
+   "section": "models",
+   "key": "apikey",
+   "label": "API key",
+   "keywords": "secret token anthropic openai"
+  },
+  {
+   "section": "models",
+   "key": "fast",
+   "label": "Fast model",
+   "keywords": "haiku quick"
+  },
+  {
+   "section": "audio",
+   "key": "mic",
+   "label": "Microphone",
+   "keywords": "input device"
+  },
+  {
+   "section": "hotkeys",
+   "key": "talk",
+   "label": "Talk to Nimbus",
+   "keywords": "push to talk ptt shortcut"
+  },
+  {
+   "section": "privacy",
+   "key": "clips",
+   "label": "Keep voice clips",
+   "keywords": "recordings retention delete"
+  },
+  {
+   "section": "privacy",
+   "key": "screen",
+   "label": "Allow screen reading",
+   "keywords": "ocr"
+  },
+  {
+   "section": "appearance",
+   "key": "scheme",
+   "label": "Colour scheme",
+   "keywords": "dark light contrast theme"
+  },
+  {
+   "section": "appearance",
+   "key": "motion",
+   "label": "Reduce motion",
+   "keywords": "animations"
+  },
+  {
+   "section": "general",
+   "key": "hindi",
+   "label": "आवाज़ की भाषा (Hindi)",
+   "keywords": "language hinglish भाषा"
+  },
+  {
+   "section": "general",
+   "key": "startup",
+   "label": "Start Nimbus when I sign in",
+   "keywords": "autostart login boot"
+  }
+ ],
+ "appVersion": "1.4.0"
+}

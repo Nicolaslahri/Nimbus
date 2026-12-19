@@ -15,7 +15,7 @@ RowLayout {
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 2
-        Label { Layout.fillWidth: true; text: root.title; role: "subtitle" }
+        Label { visible: root.title !== ""; Layout.fillWidth: true; text: root.title; role: "subtitle" }
         Label { visible: root.description !== ""; Layout.fillWidth: true; text: root.description; role: "caption"; dim: true }
     }
     Row { id: trail; spacing: 8; Layout.alignment: Qt.AlignVCenter }

@@ -1,0 +1,2 @@
+{"controlling": true, "stepMode": true, "paused": false, "takeoverHotkey": ["Ctrl", "Alt", "Esc"],
+ "stepWait": {"id": "s4", "label": "Click the Export button in the top right of Premiere Pro", "points": [[1820, 64]]}}

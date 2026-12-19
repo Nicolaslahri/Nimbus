@@ -1,0 +1,50 @@
+{
+ "checks": [
+  {
+   "id": "mic",
+   "ok": true,
+   "msg": "Microphone found: Blue Yeti USB Microphone",
+   "fix": ""
+  },
+  {
+   "id": "extension",
+   "ok": true,
+   "msg": "Browser extension is not connected",
+   "fix": "Reload the Nimbus extension in your browser and allow it on this site"
+  },
+  {
+   "id": "premiere",
+   "ok": true,
+   "msg": "Premiere panel is not installed",
+   "fix": "panel_install"
+  },
+  {
+   "id": "models",
+   "ok": true,
+   "msg": "Local model answered in 1.2 s",
+   "fix": ""
+  },
+  {
+   "id": "hotkeys",
+   "ok": true,
+   "msg": "Global hotkeys registered",
+   "fix": ""
+  }
+ ],
+ "bridge": {
+  "state": "connected"
+ },
+ "update": {
+  "current": "0.9.4",
+  "available": "0.9.5",
+  "restartNeeded": true,
+  "canRollback": true,
+  "notes": "Fixes the offline queue order"
+ },
+ "offline": false,
+ "offlineQueue": [],
+ "summary": "",
+ "updateBusy": "",
+ "brainHung": true,
+ "brainNotice": "It stopped answering 30 seconds ago and is restarting."
+}

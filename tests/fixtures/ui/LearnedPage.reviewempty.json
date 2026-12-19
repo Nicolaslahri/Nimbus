@@ -1,0 +1,28 @@
+{
+ "items": [],
+ "mode": "ask",
+ "macros": [
+  {
+   "id": "k1",
+   "name": "invoice",
+   "steps": 14,
+   "runs": 9,
+   "lastRun": "yesterday"
+  },
+  {
+   "id": "k2",
+   "name": "export reel 1080",
+   "steps": 22,
+   "runs": 3,
+   "lastRun": "3 Dec"
+  },
+  {
+   "id": "k3",
+   "name": "\u092e\u0940\u091f\u093f\u0902\u0917 \u0928\u094b\u091f\u094d\u0938",
+   "steps": 1
+  }
+ ],
+ "undoDepth": 2,
+ "redoDepth": 0,
+ "tab": "review"
+}

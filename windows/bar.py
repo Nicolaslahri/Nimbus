@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -157,6 +158,11 @@ class Bridge(QObject):
             self.voice_proc.write(line)
 
     @Slot(result=str)
+    def themeInfo(self) -> str:
+        """Windows look for the shared Theme: accent colour, text scale, transparency, high contrast (JSON)."""
+        return json.dumps(windows_theme())
+
+    @Slot(result=str)
     def loadSettings(self) -> str:
         try:
             return self.settings_path.read_text(encoding="utf-8")
@@ -220,6 +226,45 @@ class Bridge(QObject):
                 c.stop()
 
 
+# ---------------------------------------------------------------- Windows look
+
+def windows_theme() -> dict:
+    """Read the user's Windows 11 look; every key is optional and the QML keeps its default when it is missing."""
+    out: dict = {}
+    if not WIN:
+        return out
+    try:
+        import winreg
+        def reg(path: str, name: str):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+                    return winreg.QueryValueEx(k, name)[0]
+            except OSError:
+                return None
+        acc = reg(r"Software\Microsoft\Windows\DWM", "AccentColor")  # 0xAABBGGRR
+        if isinstance(acc, int):
+            out["accent"] = "#%02x%02x%02x" % (acc & 0xFF, (acc >> 8) & 0xFF, (acc >> 16) & 0xFF)
+        pers = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        trans = reg(pers, "EnableTransparency")
+        if trans is not None:
+            out["reduceTransparency"] = not bool(trans)
+        scale = reg(r"Software\Microsoft\Accessibility", "TextScaleFactor")  # percent
+        if isinstance(scale, int) and 100 <= scale <= 225:
+            out["textScale"] = scale / 100.0
+    except Exception:
+        pass
+    try:
+        import ctypes
+        class HC(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("dwFlags", ctypes.c_uint), ("lpszDefaultScheme", ctypes.c_wchar_p)]
+        hc = HC(ctypes.sizeof(HC), 0, None)
+        if ctypes.windll.user32.SystemParametersInfoW(0x42, hc.cbSize, ctypes.byref(hc), 0):  # SPI_GETHIGHCONTRAST
+            out["highContrast"] = bool(hc.dwFlags & 1)  # HCF_HIGHCONTRASTON
+    except Exception:
+        pass
+    return out
+
+
 # ---------------------------------------------------------------- ResultCard
 
 def build_qml(dest: Path) -> Path:
@@ -229,6 +274,11 @@ def build_qml(dest: Path) -> Path:
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
                  "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml"):
         (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
+    # the shared UI surfaces and tokens (Theme, Type, BarShell, TaskTray, ConfirmSheet ...) live in ./ui
+    ui = dest / "ui"
+    if ui.exists():
+        shutil.rmtree(ui)
+    shutil.copytree(ROOT / "shell" / "ui", ui)
     return dest / "bar.qml"
 
 

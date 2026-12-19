@@ -1,0 +1,46 @@
+{
+  "tab": "rest",
+  "open": [
+    "api:billing",
+    "api:shop"
+  ],
+  "apis": [
+    {
+      "name": "shop",
+      "title": "Nickflix Shop",
+      "base_url": "https://shop.nickflix.in/api",
+      "auth": "bearer",
+      "has_secret": true,
+      "ops": 24,
+      "writes": 9
+    },
+    {
+      "name": "weather",
+      "title": "Open-Meteo",
+      "base_url": "https://api.open-meteo.com",
+      "auth": "none",
+      "has_secret": false,
+      "ops": 3,
+      "writes": 0
+    },
+    {
+      "name": "billing",
+      "title": "बिलिंग सेवा (Billing)",
+      "base_url": "https://billing.example.in/v2",
+      "auth": "oauth_cc",
+      "has_secret": false,
+      "ops": 41,
+      "writes": 17
+    }
+  ],
+  "apiResults": {
+    "shop": {
+      "ok": true,
+      "message": "Reached shop.nickflix.in. 24 operations found, credentials accepted."
+    },
+    "billing": {
+      "ok": false,
+      "message": "The token address answered 401. Check the client ID and secret."
+    }
+  }
+}

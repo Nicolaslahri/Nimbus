@@ -1,0 +1,61 @@
+{
+ "backend": "windows",
+ "supported": true,
+ "note": "",
+ "ptt": {
+  "mode": "toggle",
+  "state": "up"
+ },
+ "actions": [
+  {
+   "id": "toggle",
+   "label": "Open the bar",
+   "hint": "Show or fold the prompt bar",
+   "chord": "Ctrl+Space",
+   "default": "Ctrl+Space",
+   "conflict": ""
+  },
+  {
+   "id": "talk",
+   "label": "Push to talk",
+   "hint": "Tap to talk, tap again to send (or hold while speaking)",
+   "chord": "Ctrl+Alt+Space",
+   "default": "Ctrl+Alt+Space",
+   "conflict": ""
+  },
+  {
+   "id": "stop",
+   "label": "Stop the task",
+   "hint": "Stop what Nimbus is doing right now",
+   "chord": "Super+Shift+S",
+   "default": "Ctrl+Alt+S",
+   "conflict": "Super+Shift+S already starts a screen snip",
+   "level": "block"
+  },
+  {
+   "id": "repeat",
+   "label": "Repeat last request",
+   "hint": "Run your last request again",
+   "chord": "Ctrl+Alt+R",
+   "default": "Ctrl+Alt+R",
+   "conflict": ""
+  },
+  {
+   "id": "askscreen",
+   "label": "What is this?",
+   "hint": "Look at the screen and explain what is on it",
+   "chord": "Ctrl+Shift+Alt+Home",
+   "default": "Ctrl+Alt+A",
+   "conflict": ""
+  },
+  {
+   "id": "note",
+   "label": "Quick note",
+   "hint": "Open the bar ready to jot a note down",
+   "chord": "Ctrl+Alt+N",
+   "default": "Ctrl+Alt+N",
+   "conflict": ""
+  }
+ ],
+ "error": "Super+Shift+S already starts a screen snip"
+}

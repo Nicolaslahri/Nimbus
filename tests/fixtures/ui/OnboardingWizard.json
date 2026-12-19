@@ -1,0 +1,904 @@
+{
+ "show": "extension_fail",
+ "cases": {
+  "extension_fail": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": "Blue Yeti is working."
+    },
+    {
+     "id": "extension",
+     "status": "fail",
+     "msg": "Nimbus could not reach the browser extension. Is Firefox open?"
+    },
+    {
+     "id": "premiere",
+     "status": "skip",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "ok",
+     "msg": "Claude is signed in."
+    },
+    {
+     "id": "hotkeys",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "test",
+     "status": "todo",
+     "msg": ""
+    }
+   ],
+   "current": "extension",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.55,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": []
+  },
+  "mic_quiet": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "warn",
+     "msg": "The microphone is quiet. Move closer or raise the input volume."
+    },
+    {
+     "id": "extension",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "premiere",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "hotkeys",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "test",
+     "status": "todo",
+     "msg": ""
+    }
+   ],
+   "current": "mic",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.09,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": []
+  },
+  "mic_none": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "fail",
+     "msg": "Nimbus cannot find a microphone. Plug one in or check the system sound settings."
+    },
+    {
+     "id": "extension",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "premiere",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "hotkeys",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "test",
+     "status": "todo",
+     "msg": ""
+    }
+   ],
+   "current": "mic",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "",
+   "level": 0.0,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": [],
+   "metering": false
+  },
+  "hotkeys": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "extension",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "premiere",
+     "status": "skip",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "hotkeys",
+     "status": "warn",
+     "msg": "Talk and Palette share a key combination."
+    },
+    {
+     "id": "test",
+     "status": "todo",
+     "msg": ""
+    }
+   ],
+   "current": "hotkeys",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.55,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": []
+  },
+  "models_fail": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "extension",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "premiere",
+     "status": "skip",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "fail",
+     "msg": "No model is ready. Sign in to Claude or add an API key."
+    },
+    {
+     "id": "hotkeys",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "test",
+     "status": "todo",
+     "msg": ""
+    }
+   ],
+   "current": "models",
+   "setupState": {
+    "ai": false,
+    "claude": true,
+    "claude_signed_in": false,
+    "browser": true,
+    "servers_found": []
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.55,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": []
+  },
+  "test_checks": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "extension",
+     "status": "fail",
+     "msg": "Not connected."
+    },
+    {
+     "id": "premiere",
+     "status": "skip",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "hotkeys",
+     "status": "warn",
+     "msg": "Check the Talk key."
+    },
+    {
+     "id": "test",
+     "status": "warn",
+     "msg": "Run again after fixing."
+    }
+   ],
+   "current": "test",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.55,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "id": "mic",
+     "title": "Microphone",
+     "status": "ok",
+     "detail": "Blue Yeti USB Microphone",
+     "fix": null
+    },
+    {
+     "id": "key:openai",
+     "title": "OpenAI key",
+     "status": "ok",
+     "detail": "API key saved (sk-...f3a9).",
+     "fix": null
+    },
+    {
+     "id": "bridge",
+     "title": "Browser extension",
+     "status": "fail",
+     "detail": "Not connected. Nimbus could not reach the browser extension. The browser may be closed, the extension may be disabled, or another profile may be in use. Open the browser and press Fix.",
+     "fix": {
+      "label": "Install",
+      "do": "extension"
+     }
+    },
+    {
+     "id": "premiere",
+     "title": "Premiere panel",
+     "status": "off",
+     "detail": "Not needed",
+     "fix": null
+    },
+    {
+     "id": "hk",
+     "title": "Hotkeys",
+     "status": "warn",
+     "detail": "Talk key may be taken by another app.",
+     "fix": {
+      "label": "Change",
+      "do": "settings"
+     }
+    },
+    {
+     "id": "hi",
+     "title": "आवाज़ पहचान (Hindi voice)",
+     "status": "ok",
+     "detail": "हिंदी में बोलने पर भी सही सुनाई देता है।",
+     "fix": null
+    },
+    {
+     "id": "x0",
+     "title": "Extra check 0",
+     "status": "ok",
+     "detail": "Fine",
+     "fix": null
+    },
+    {
+     "id": "x1",
+     "title": "Extra check 1",
+     "status": "ok",
+     "detail": "Fine",
+     "fix": null
+    },
+    {
+     "id": "x2",
+     "title": "Extra check 2",
+     "status": "ok",
+     "detail": "Fine",
+     "fix": null
+    },
+    {
+     "id": "x3",
+     "title": "Extra check 3",
+     "status": "ok",
+     "detail": "Fine",
+     "fix": null
+    },
+    {
+     "id": "x4",
+     "title": "Extra check 4",
+     "status": "ok",
+     "detail": "Fine",
+     "fix": null
+    },
+    {
+     "id": "x5",
+     "title": "Extra check 5",
+     "status": "ok",
+     "detail": "Fine",
+     "fix": null
+    }
+   ],
+   "summary": {
+    "head": "2 things to fix",
+    "ok": 9,
+    "warn": 1,
+    "fail": 1,
+    "off": 1
+   }
+  },
+  "test_empty": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "extension",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "premiere",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "hotkeys",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "test",
+     "status": "todo",
+     "msg": ""
+    }
+   ],
+   "current": "test",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.55,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": []
+  },
+  "done": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "extension",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "premiere",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "hotkeys",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "test",
+     "status": "ok",
+     "msg": "Everything works."
+    }
+   ],
+   "current": "test",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.55,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": [
+    {
+     "id": "a",
+     "title": "Everything",
+     "status": "ok",
+     "detail": "Works",
+     "fix": null
+    }
+   ],
+   "summary": {
+    "head": "All good",
+    "ok": 5,
+    "warn": 0,
+    "fail": 0,
+    "off": 0
+   }
+  },
+  "loading": {
+   "loading": true,
+   "steps": []
+  },
+  "empty": {
+   "steps": [],
+   "error": "Nimbus did not answer. Is it running?"
+  },
+  "exit_dialog": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": "Blue Yeti is working."
+    },
+    {
+     "id": "extension",
+     "status": "fail",
+     "msg": "Nimbus could not reach the browser extension. Is Firefox open?"
+    },
+    {
+     "id": "premiere",
+     "status": "skip",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "ok",
+     "msg": "Claude is signed in."
+    },
+    {
+     "id": "hotkeys",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "test",
+     "status": "todo",
+     "msg": ""
+    }
+   ],
+   "current": "extension",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.55,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": [],
+   "exitOpen": true
+  },
+  "hindi": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "extension",
+     "status": "fail",
+     "msg": "एक्सटेंशन से कनेक्ट नहीं हो पाया। ब्राउज़र खोलकर फिर कोशिश करें।"
+    },
+    {
+     "id": "premiere",
+     "status": "skip",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "hotkeys",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "test",
+     "status": "todo",
+     "msg": ""
+    }
+   ],
+   "current": "extension",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.55,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": []
+  },
+  "long_error": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "extension",
+     "status": "fail",
+     "msg": "Nimbus could not reach the browser extension. The browser may be closed, the extension may be disabled, or another profile may be in use. Open the browser and press Fix."
+    },
+    {
+     "id": "premiere",
+     "status": "skip",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "ok",
+     "msg": ""
+    },
+    {
+     "id": "hotkeys",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "test",
+     "status": "todo",
+     "msg": ""
+    }
+   ],
+   "current": "extension",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.55,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": []
+  },
+  "mic_good": {
+   "steps": [
+    {
+     "id": "mic",
+     "status": "ok",
+     "msg": "Heard you clearly."
+    },
+    {
+     "id": "extension",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "premiere",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "models",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "hotkeys",
+     "status": "todo",
+     "msg": ""
+    },
+    {
+     "id": "test",
+     "status": "todo",
+     "msg": ""
+    }
+   ],
+   "current": "mic",
+   "setupState": {
+    "ai": true,
+    "claude": true,
+    "claude_signed_in": true,
+    "browser": false,
+    "browser_app": "firefox",
+    "servers_found": [
+     "Ollama",
+     "LM Studio"
+    ]
+   },
+   "micName": "Blue Yeti USB Microphone",
+   "level": 0.6,
+   "hotkeys": [
+    {
+     "label": "Talk to Nimbus (hold)",
+     "keys": [
+      "Ctrl",
+      "Space"
+     ]
+    },
+    {
+     "label": "Open the palette",
+     "keys": [
+      "Ctrl",
+      "K"
+     ]
+    }
+   ],
+   "checks": []
+  }
+ }
+}

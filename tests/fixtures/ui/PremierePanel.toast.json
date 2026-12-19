@@ -1,0 +1,97 @@
+{
+ "project": "Founder Interview - Episode 12",
+ "sequence": {
+  "name": "Interview Cut v3",
+  "fps": 24,
+  "dur": 135
+ },
+ "ops": [
+  {
+   "id": "op1",
+   "label": "Remove the long silence before the intro",
+   "status": "applied",
+   "range": {
+    "start": 3.5,
+    "end": 9.0
+   },
+   "rating": "good"
+  },
+  {
+   "id": "op2",
+   "label": "Add a jump cut where the speaker restarts the sentence",
+   "status": "applied",
+   "range": {
+    "start": 65,
+    "end": 72.5
+   }
+  },
+  {
+   "id": "op3",
+   "label": "Duck the music under the interview audio",
+   "status": "applied",
+   "range": {
+    "start": 10,
+    "end": 58
+   }
+  },
+  {
+   "id": "op4",
+   "label": "Normalize dialogue loudness on A1",
+   "status": "failed",
+   "range": {
+    "start": 0,
+    "end": 135
+   },
+   "error": "Audio track A1 is locked in Premiere."
+  },
+  {
+   "id": "op5",
+   "label": "आवाज़ के बीच की लंबी खामोशी हटाओ और क्लिप को दोबारा जोड़ो",
+   "status": "proposed",
+   "range": {
+    "start": 88.2,
+    "end": 97
+   }
+  },
+  {
+   "id": "op6",
+   "label": "Add lower third for the guest name",
+   "status": "proposed",
+   "range": {
+    "start": 12,
+    "end": 20
+   }
+  },
+  {
+   "id": "op7",
+   "label": "Trim the outro to the last spoken word",
+   "status": "proposed",
+   "range": {
+    "start": 124,
+    "end": 135
+   }
+  }
+ ],
+ "markers": [
+  {
+   "t": 30,
+   "label": "Intro ends"
+  },
+  {
+   "t": 82,
+   "label": "B-roll here"
+  },
+  {
+   "t": 110,
+   "label": "Check pacing"
+  }
+ ],
+ "prompts": [],
+ "bridge": "connected",
+ "toast": {
+  "text": "Applied: Add a jump cut where the speaker restarts the sentence",
+  "tone": "success",
+  "opId": "op2",
+  "undo": true
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "models": [
+  {
+   "value": "claude-sonnet-5-5",
+   "label": "claude-sonnet-5-5  ·  Anthropic"
+  },
+  {
+   "value": "claude-haiku-4-5",
+   "label": "claude-haiku-4-5  ·  Anthropic"
+  },
+  {
+   "value": "qwen3.8-27b",
+   "label": "qwen3.8-27b  ·  Local"
+  }
+ ],
+ "loading": true,
+ "profiles": []
+}

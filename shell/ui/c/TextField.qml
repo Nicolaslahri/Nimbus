@@ -29,7 +29,7 @@ ColumnLayout {
     onActiveFocusChanged: if (activeFocus && editing) field.forceActiveFocus()
     Accessible.role: Accessible.EditableText
     Accessible.name: label !== "" ? label : placeholder
-    Accessible.description: error !== "" ? error : help
+    Accessible.description: error !== "" ? error : (secret && stored && !editing ? qsTr("Saved") : help)
 
     Label { visible: root.label !== ""; text: root.label; role: "bodyStrong"; Layout.fillWidth: true }
 
@@ -48,8 +48,9 @@ ColumnLayout {
         RowLayout {
             visible: !root.editing
             anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 4
-            Badge { text: qsTr("Saved"); icon: "check"; tone: "success" }
-            Item { Layout.fillWidth: true }
+            // narrow boxes (large text scale): drop the badge so Replace and Remove never clip
+            Badge { visible: box.width >= Math.round(260 * Math.max(1, Type.scale)); text: qsTr("Saved"); icon: "check"; tone: "success" }
+            Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
             Button { text: qsTr("Replace"); variant: "subtle"; onClicked: { root.editing = true; root.replaceRequested(); field.forceActiveFocus() } }
             IconButton { iconName: "delete"; tip: qsTr("Remove saved key"); tone: "danger"; onClicked: root.removeRequested() }
         }

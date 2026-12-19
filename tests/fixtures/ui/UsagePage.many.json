@@ -1,0 +1,171 @@
+{
+ "usage": {
+  "today": {
+   "cost": 2.15,
+   "tokens": 172000,
+   "calls": 25
+  },
+  "month": {
+   "cost": 39.67,
+   "tokens": 37000000,
+   "calls": 3065
+  },
+  "limitDay": 5,
+  "limitMonth": 60,
+  "byModel": [
+   {
+    "name": "claude-sonnet-5-5",
+    "cost": 31.42,
+    "tokens": 9800000,
+    "calls": 412
+   },
+   {
+    "name": "claude-haiku-5-5",
+    "cost": 6.18,
+    "tokens": 4100000,
+    "calls": 903
+   },
+   {
+    "name": "gpt-4.1-mini",
+    "cost": 2.07,
+    "tokens": 1250000,
+    "calls": 88
+   },
+   {
+    "name": "qwen3.8-27b (home server)",
+    "cost": 0,
+    "tokens": 22000000,
+    "calls": 1650,
+    "free": true
+   },
+   {
+    "name": "my-weird-model",
+    "cost": 0,
+    "tokens": 120000,
+    "calls": 12,
+    "unpriced": true
+   },
+   {
+    "name": "openrouter/model-1",
+    "cost": 1.5,
+    "tokens": 50000,
+    "calls": 1
+   },
+   {
+    "name": "openrouter/model-2",
+    "cost": 0.75,
+    "tokens": 100000,
+    "calls": 2
+   },
+   {
+    "name": "openrouter/model-3",
+    "cost": 0.5,
+    "tokens": 150000,
+    "calls": 3
+   },
+   {
+    "name": "openrouter/model-4",
+    "cost": 0.38,
+    "tokens": 200000,
+    "calls": 4
+   },
+   {
+    "name": "openrouter/model-5",
+    "cost": 0.3,
+    "tokens": 250000,
+    "calls": 5
+   },
+   {
+    "name": "openrouter/model-6",
+    "cost": 0.25,
+    "tokens": 300000,
+    "calls": 6
+   },
+   {
+    "name": "openrouter/model-7",
+    "cost": 0.21,
+    "tokens": 350000,
+    "calls": 7
+   },
+   {
+    "name": "openrouter/model-8",
+    "cost": 0.19,
+    "tokens": 400000,
+    "calls": 8
+   }
+  ],
+  "days": [
+   {
+    "date": "2026-12-06",
+    "cost": 0.4,
+    "tokens": 36000
+   },
+   {
+    "date": "2026-12-07",
+    "cost": 1.1,
+    "tokens": 99000
+   },
+   {
+    "date": "2026-12-08",
+    "cost": 0.0,
+    "tokens": 0
+   },
+   {
+    "date": "2026-12-09",
+    "cost": 2.3,
+    "tokens": 206999
+   },
+   {
+    "date": "2026-12-10",
+    "cost": 3.1,
+    "tokens": 279000
+   },
+   {
+    "date": "2026-12-11",
+    "cost": 0.9,
+    "tokens": 81000
+   },
+   {
+    "date": "2026-12-12",
+    "cost": 1.8,
+    "tokens": 162000
+   },
+   {
+    "date": "2026-12-13",
+    "cost": 4.2,
+    "tokens": 378000
+   },
+   {
+    "date": "2026-12-14",
+    "cost": 2.6,
+    "tokens": 234000
+   },
+   {
+    "date": "2026-12-15",
+    "cost": 0.0,
+    "tokens": 0
+   },
+   {
+    "date": "2026-12-16",
+    "cost": 1.2,
+    "tokens": 108000
+   },
+   {
+    "date": "2026-12-17",
+    "cost": 3.9,
+    "tokens": 351000
+   },
+   {
+    "date": "2026-12-18",
+    "cost": 2.2,
+    "tokens": 198000
+   },
+   {
+    "date": "2026-12-19",
+    "cost": 4.0,
+    "tokens": 360000
+   }
+  ],
+  "currency": "USD"
+ }
+}

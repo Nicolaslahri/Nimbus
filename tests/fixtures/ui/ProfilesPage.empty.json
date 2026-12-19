@@ -1,0 +1,40 @@
+{
+ "models": [
+  {
+   "value": "claude-sonnet-5-5",
+   "label": "claude-sonnet-5-5  ·  Anthropic"
+  },
+  {
+   "value": "claude-haiku-4-5",
+   "label": "claude-haiku-4-5  ·  Anthropic"
+  },
+  {
+   "value": "qwen3.8-27b",
+   "label": "qwen3.8-27b  ·  Local"
+  }
+ ],
+ "active": "default",
+ "profiles": [
+  {
+   "id": "default",
+   "name": "Default",
+   "icon": "person",
+   "builtin": true,
+   "model": "claude-sonnet-5-5",
+   "listening": "always",
+   "dnd": false,
+   "widgets": [
+    "news"
+   ],
+   "hotkeys": [],
+   "allowedActions": [
+    "files",
+    "apps",
+    "browser",
+    "shell",
+    "messages"
+   ],
+   "accentShift": 0
+  }
+ ]
+}

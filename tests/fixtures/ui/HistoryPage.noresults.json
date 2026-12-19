@@ -1,0 +1,99 @@
+{
+ "now": 1766145600,
+ "privacy": "full",
+ "entries": [
+  {
+   "id": 41,
+   "ts": 1766145000,
+   "request": "Open Premiere and cut the silence from the last interview clip",
+   "result": "done",
+   "said": "Removed 14 silent gaps, 52 seconds in total. Say undo to bring them back.",
+   "steps": [
+    "Focus Premiere Pro",
+    "Select clip interview_03",
+    "Detect silences over 0.8 s",
+    "Ripple delete 14 gaps"
+   ],
+   "model": "claude-sonnet-5.5",
+   "duration": 38,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 40,
+   "ts": 1766143100,
+   "request": "What is the weather in Pune tomorrow",
+   "result": "done",
+   "said": "Tomorrow in Pune: 29 degrees, partly cloudy, light wind.",
+   "steps": [
+    "Look up forecast"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 2,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 39,
+   "ts": 1766138600,
+   "request": "Send the invoice to Rohan on WhatsApp",
+   "result": "failed: WhatsApp is not signed in",
+   "said": "",
+   "steps": [
+    "Open WhatsApp",
+    "Find chat Rohan",
+    "Attach invoice_dec.pdf"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 11,
+   "ok": false,
+   "mode": "drive"
+  },
+  {
+   "id": 38,
+   "ts": 1766129600,
+   "request": "मेरे कल के सारे रिमाइंडर दिखाओ और बताओ कौन सा सबसे ज़रूरी है",
+   "result": "done",
+   "said": "कल आपके 6 रिमाइंडर हैं। सबसे ज़रूरी: शाम 5 बजे बिजली का बिल भरना।",
+   "steps": [
+    "Open reminders",
+    "Read 6 reminders"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 5,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 37,
+   "ts": 1766055600,
+   "request": "Set a timer for 25 minutes",
+   "result": "done",
+   "said": "Timer set for 25 minutes.",
+   "steps": [
+    "Start timer 25 min"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 1,
+   "ok": true,
+   "mode": "drive"
+  },
+  {
+   "id": 36,
+   "ts": 1766050200,
+   "request": "Turn off the living room lights and pause the music",
+   "result": "done",
+   "said": "",
+   "steps": [
+    "Home Assistant: light.living_room off",
+    "Pause Spotify"
+   ],
+   "model": "qwen3.8-27b",
+   "duration": 3,
+   "ok": true,
+   "mode": "drive"
+  }
+ ],
+ "query": "zebra",
+ "total": 6
+}

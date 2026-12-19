@@ -1,0 +1,27 @@
+{
+  "tab": "services",
+  "open": [
+    "svc:jellyfin",
+    "svc:homeassistant"
+  ],
+  "services": [
+    {
+      "id": "homeassistant",
+      "url": "http://homeassistant.local:8123",
+      "status": "ready",
+      "has_secret": true
+    },
+    {
+      "id": "jellyfin",
+      "url": "http://192.168.0.62:8096",
+      "status": "needs_secret",
+      "has_secret": false
+    }
+  ],
+  "svcResults": {
+    "homeassistant": {
+      "ok": true,
+      "message": "Connected to Home Assistant 2026.12. 42 devices visible."
+    }
+  }
+}

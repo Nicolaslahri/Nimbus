@@ -4,6 +4,7 @@
 // A separate overlay window draws annotations and the cursor guide.
 import QtQuick
 import QtQuick.Layouts
+import "ui" as UI
 
 
 Item {
@@ -78,18 +79,33 @@ Item {
     property real lastEsc: 0
     property real talkAt: 0
 
-    // ---- look (same palette as the Linux bar); ResultCard reads these through `ui`
-    readonly property string sans: "Segoe UI"
-    readonly property color glass: "#f51b1d30"
-    readonly property color glassHi: "#1b1d30"
-    readonly property color hairline: "#24ffffff"
-    readonly property color cyan: "#83e4fa"
+    // ---- look: the shared Theme tokens (shell/ui/Theme.qml); the older cards read these through `ui`
+    readonly property string sans: UI.Type.sans
+    readonly property color glass: UI.Theme.surface
+    readonly property color glassHi: UI.Theme.surfaceRaised
+    readonly property color hairline: UI.Theme.stroke
+    readonly property color cyan: UI.Theme.accent
     readonly property color violet: "#bdaaff"
-    readonly property color ink: "#f5f5ff"
-    readonly property color dim: "#b0b4ce"
-    readonly property color danger: "#ff899c"
+    readonly property color ink: UI.Theme.text
+    readonly property color dim: UI.Theme.textDim
+    readonly property color danger: UI.Theme.danger
 
-    ListModel { id: steps }   // {cid, label, st: queued|running|ok|fail|skip, detail}
+    // Steps of the running task, in the shape UI.TaskTray wants: {id, label, status, elapsed, detail, error}
+    property var stepArr: []
+    readonly property string barStatus: {
+        if (errorText !== "" && !busy) return "error"
+        if (confirm || askConsent) return "awaiting"
+        if (listening) return hearing ? "hearing" : "listening"
+        if (transcribing) return "transcribing"
+        if (busy) return stepArr.length > 0 ? "acting" : "thinking"
+        return "idle"
+    }
+    function setStep(i, patch) {
+        const a = stepArr.slice()
+        a[i] = Object.assign({}, a[i], patch)
+        stepArr = a
+    }
+
 
     // ---------------------------------------------------------------- bridge
     Connections {
@@ -98,10 +114,17 @@ Item {
         function onVoice(line) { root.onVoice(line) }
         function onToggled() { root.toggle() }
         function onTalkPressed() { root.talkDown() }
-        function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
+        function onShown() { if (root.expanded && !root.busy) composer.focusInput() }
     }
 
     Component.onCompleted: {
+        try {   // the Windows look: accent, text scale, transparency and high contrast follow the system
+            const t = JSON.parse(bridge.themeInfo())
+            if (t.accent) UI.Theme.accentOS = t.accent
+            if (t.textScale) UI.Type.scale = t.textScale
+            if (t.reduceTransparency !== undefined) UI.Theme.reduceTransparency = t.reduceTransparency
+            if (t.highContrast !== undefined) UI.Theme.osHighContrast = t.highContrast
+        } catch (e) {}
         try {
             const s = JSON.parse(bridge.loadSettings())
             root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
@@ -127,6 +150,7 @@ Item {
     }
 
     function pressEsc() {
+        if (sheet.shown) return
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
             if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
@@ -155,7 +179,7 @@ Item {
         t = (t || "").trim()
         if (t === "" || root.busy) return
         if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
-        steps.clear()
+        root.stepArr = []
         root.card = null
         root.sayText = ""; root.errorText = ""; root.partial = t
         root.status = "Thinking…"
@@ -168,14 +192,14 @@ Item {
         root.busy = false
         root.confirm = null
         root.status = st
-        for (let i = 0; i < steps.count; i++)
-            if (steps.get(i).st === "running" || steps.get(i).st === "queued")
-                steps.setProperty(i, "st", st.startsWith("Done") ? "ok" : "skip")
+        const a = stepArr.map(x => (x.status === "running" || x.status === "queued")
+                                   ? Object.assign({}, x, { status: st.startsWith("Done") ? "done" : "skipped" }) : x)
+        stepArr = a
         if (root.queued !== "") { const q = root.queued; root.queued = ""; Qt.callLater(() => root.send(q)) }
     }
 
     function findStep(cid) {
-        for (let i = 0; i < steps.count; i++) if (steps.get(i).cid === cid) return i
+        for (let i = 0; i < stepArr.length; i++) if (stepArr[i].id === cid) return i
         return -1
     }
 
@@ -214,13 +238,13 @@ Item {
             cardFade.interval = d.type === "ring" ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
-            for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
-            steps.append({ cid: d.id, label: d.label, st: "running", detail: "" })
+            const a = stepArr.map(x => x.status === "running" ? Object.assign({}, x, { status: "done" }) : x)
+            a.push({ id: d.id, label: d.label, status: "running", elapsed: 0, detail: "", error: "" })
+            stepArr = a
         } else if (o.ev === "result") {
             const i = findStep(d.id)
             if (i >= 0) {
-                steps.setProperty(i, "st", d.ok ? "ok" : "fail")
-                if (!d.ok) steps.setProperty(i, "detail", d.error || "")
+                setStep(i, d.ok ? { status: "done" } : { status: "failed", error: d.error || "" })
             }
         } else if (o.ev === "heard") {
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
@@ -316,7 +340,7 @@ Item {
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
-    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
+    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.paused) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
     Timer { id: foldTimer; interval: 9000
         onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: {
@@ -334,7 +358,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, composer]) {
+            for (const it of [orbOnly, jobStrip, cardSlot, bubble, settingsCard, composer, sheet]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -426,11 +450,6 @@ Item {
         width: 640
         spacing: 10
 
-        PermissionPrompt {
-            id: permission
-            ui: root
-        }
-
         SetupCard { ui: root }
         ListView {
             id: jobStrip
@@ -468,11 +487,17 @@ Item {
             }
         }
 
-        TaskTray {
+        UI.TaskTray {
             id: bubble
-            ui: root
-            entries: steps
-            includeStatus: true
+            Layout.fillWidth: true
+            visible: root.expanded && root.showResults && root.trayShown && (root.stepArr.length > 0 || root.busy || root.sayText !== "" || root.errorText !== "")
+            title: root.partial
+            steps: root.stepArr
+            reply: root.sayText
+            busy: root.busy
+            error: root.errorText
+            onStop: root.stop()
+            onDismiss: { root.trayShown = false; root.sayText = ""; root.errorText = "" }
         }
 
         AssistantPanel {
@@ -492,13 +517,48 @@ Item {
             Orb { id: lone }
         }
 
-        CommandBar {
+        UI.BarShell {
             id: composer
             objectName: "composer"
-            ui: root
             visible: root.expanded
             Layout.fillWidth: true
-            Orb { x: 11; y: 6; size: 44 }
+            status: root.barStatus
+            level: root.level
+            heard: root.listening || root.transcribing ? root.partial : ""
+            reply: root.sayText
+            mode: root.mode === "drive" ? "drive" : "dry"
+            request: root.busy ? root.partial : ""
+            dock: "bottom"
+            panelOpen: settingsCard.enabled
+            onRun: text => root.send(text)
+            onStop: root.pressEsc()
+            onToggleMode: root.setMode(root.mode === "drive" ? "dry-run" : "drive")
+            onToggleListen: root.talkDown()
+            onOpenSettings: root.showSettings = true
+            onFolded: f => { if (f) root.expanded = false }
+        }
+    }
+
+    // One confirmation surface for the daemon's `confirm` and for the Drive consent. It covers the window, so the
+    // mask below opens the whole window while it shows.
+    UI.ConfirmSheet {
+        id: sheet
+        anchors.fill: parent
+        z: 100
+        promptId: root.confirm ? root.confirm.id : "consent"
+        risk: root.confirm ? (root.confirm.risk || "medium") : "medium"
+        title: root.confirm ? qsTr("Allow this action?") : qsTr("Let Nimbus control this computer?")
+        summary: root.confirm ? root.confirm.summary : qsTr("In Drive mode Nimbus clicks, types and opens things for you. Dry run only shows what it would do.")
+        countdownS: root.confirm ? root.confirm.countdown : 0
+        verb: root.confirm ? "" : qsTr("Allow Drive")
+        shown: root.confirm !== null || root.askConsent   // last: the sheet reads the fields above when it opens
+        onDecide: (id, allow, scope) => {
+            if (root.confirm) { root.answer(allow); return }
+            const pending = root.pendingText
+            root.pendingText = ""
+            root.askConsent = false
+            if (allow) { root.driveConsent = true; root.mode = "drive"; root.saveSettings() }
+            if (allow && pending) root.send(pending)
         }
     }
 

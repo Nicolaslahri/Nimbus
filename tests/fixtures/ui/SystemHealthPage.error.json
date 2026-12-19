@@ -1,0 +1,12 @@
+{
+ "checks": [],
+ "bridge": {
+  "state": "connecting"
+ },
+ "update": {
+  "current": "0.9.3"
+ },
+ "offline": false,
+ "offlineQueue": [],
+ "error": "Couldn't reach the Nimbus daemon. It may be restarting."
+}

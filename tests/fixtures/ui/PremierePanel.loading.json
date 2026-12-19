@@ -1,0 +1,10 @@
+{
+ "project": "Founder Interview - Episode 12",
+ "sequence": {
+  "name": "Interview Cut v3",
+  "fps": 24,
+  "dur": 135
+ },
+ "loading": true,
+ "bridge": "connected"
+}

@@ -1,0 +1,24 @@
+{
+  "tones": [
+    {"id": "friendly", "label": "Friendly"},
+    {"id": "formal", "label": "Formal"},
+    {"id": "short", "label": "Short"},
+    {"id": "firm", "label": "Firm"}
+  ],
+  "scenarios": [
+    {"recipients": [{"name": "Priya Nair", "addr": "priya@studio.example"}], "subject": "Re: Final cut delivery", "tone": "friendly",
+     "body": "Hi Priya, thanks for the notes. I will send the final cut by Friday evening with the colour pass applied."},
+    {"recipients": [{"name": "Priya Nair", "addr": "priya@studio.example"}, {"name": "Arjun Mehta", "addr": "arjun@studio.example"}], "subject": "Re: Final cut delivery", "tone": "friendly", "confirm": true,
+     "body": "Hi Priya, thanks for the notes. I will send the final cut by Friday evening with the colour pass applied."},
+    {"recipients": ["Mum"], "channel": "whatsapp", "tone": "short", "phase": "retoning", "body": "On my way, back by seven."},
+    {"recipients": [{"name": "Arjun Mehta", "addr": "arjun@studio.example"}], "subject": "Re: Invoice", "tone": "formal", "phase": "failed", "error": "The mail server did not answer. Check your connection and try again.",
+     "body": "Dear Arjun, please find the invoice attached. Kindly confirm receipt at your convenience."},
+    {"recipients": [{"name": "Priya Nair", "addr": "priya@studio.example"}, {"name": "Arjun Mehta", "addr": "arjun@studio.example"}], "subject": "Re: Final cut delivery", "tone": "friendly", "phase": "sent",
+     "body": "Hi both, final cut is on its way."},
+    {"recipients": [{"name": "रोहित शर्मा", "addr": "rohit@example.in"}], "subject": "Re: शुक्रवार की मीटिंग", "tone": "friendly", "channel": "email",
+     "body": "नमस्ते रोहित जी, शुक्रवार की मीटिंग के लिए धन्यवाद। मैं सोमवार तक पूरा प्रस्ताव भेज दूँगा और आपकी सभी टिप्पणियाँ उसमें शामिल करूँगा।"},
+    {"recipients": [{"name": "Team Alpha", "addr": "a@x.example"},{"name": "Team Beta", "addr": "b@x.example"},{"name": "Team Gamma", "addr": "c@x.example"},{"name": "Dana", "addr": "d@x.example"},{"name": "Eli", "addr": "e@x.example"},{"name": "Fay", "addr": "f@x.example"}], "subject": "Re: Quarterly planning notes and the follow ups that came out of the offsite last week", "tone": "formal", "phase": "sending", "confirm": true,
+     "body": "Thanks all. A long reply that keeps going to check wrapping behaviour. We agreed to ship the first milestone before the end of the month, then review budget and hiring in the week after, with owners named in the shared document. Please correct anything I missed.\n\nRegards, Nicolas"},
+    {"recipients": [], "tone": "", "body": ""}
+  ]
+}

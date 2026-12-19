@@ -1,0 +1,15 @@
+{
+  "engine": "piper", "voice": "en_GB-alba-medium", "rate": 1.2, "replies": true, "active": "piper",
+  "engines": [
+    {"id": "auto", "name": "Automatic", "available": true, "online": false},
+    {"id": "piper", "name": "Piper (local)", "available": true, "online": false},
+    {"id": "espeak", "name": "eSpeak", "available": false, "online": false},
+    {"id": "spd", "name": "Speech Dispatcher", "available": true, "online": false},
+    {"id": "edge", "name": "Edge voices", "available": true, "online": true}
+  ],
+  "voices": ["en_GB-alba-medium", "en_US-amy-low", "en_US-lessac-high", "hi_IN-pratham-medium"],
+  "voicesDir": "~/.config/nimbus/voices",
+  "message": "Playing a sample",
+  "readAloud": true, "screenReader": true, "screenReaderName": "Orca",
+  "sfxEnabled": true, "sfxOnlyListen": true, "sfxVolume": 0.3
+}

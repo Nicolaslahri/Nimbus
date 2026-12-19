@@ -1,0 +1,43 @@
+{
+  "results": [
+    {"id": "cmd.premiere.open", "kind": "command", "title": "Open the Premiere project", "subtitle": "Editing", "icon": "movie", "keys": [], "section": "commands"},
+    {"id": "cmd.timer", "kind": "command", "title": "Set a timer", "subtitle": "Island", "icon": "schedule", "keys": ["Ctrl", "T"], "section": "commands"},
+    {"id": "cmd.screenshot", "kind": "command", "title": "Take a screenshot and explain it", "subtitle": "Screen", "icon": "visibility", "keys": [], "section": "commands"},
+    {"id": "cmd.mic.mute", "kind": "command", "title": "Mute the microphone", "subtitle": "Audio", "icon": "mic_off", "keys": ["Super", "M"], "section": "commands"},
+    {"id": "cmd.weather", "kind": "command", "title": "आज का मौसम बताओ", "subtitle": "Hinglish", "icon": "language", "keys": [], "section": "commands"},
+    {"id": "cmd.dry", "kind": "command", "title": "Switch to Dry run mode", "subtitle": "Mode", "icon": "shield", "keys": [], "section": "commands"},
+    {"id": "set.hotkeys", "kind": "setting", "title": "Hotkeys", "subtitle": "Settings", "icon": "keyboard", "deepLink": "hotkeys", "section": "settings"},
+    {"id": "set.models", "kind": "setting", "title": "Models and keys", "subtitle": "Settings", "icon": "key", "deepLink": "models", "section": "settings"},
+    {"id": "set.voice", "kind": "setting", "title": "Voice and talkback", "subtitle": "Settings", "icon": "volume_up", "deepLink": "voice", "section": "settings"},
+    {"id": "set.privacy", "kind": "setting", "title": "Privacy and what is kept", "subtitle": "Settings", "icon": "shield", "deepLink": "privacy", "section": "settings"},
+    {"id": "prof.edit", "kind": "profile", "title": "Profile: Editing", "subtitle": "Premiere, quiet voice", "icon": "person", "section": "profiles"},
+    {"id": "prof.work", "kind": "profile", "title": "Profile: Shop work", "subtitle": "Shopify, Gmail", "icon": "person", "section": "profiles"}
+  ],
+  "recents": [
+    {"id": "cmd.timer", "title": "Set a timer for ten minutes", "subtitle": "2 min ago", "icon": "schedule"},
+    {"id": "cmd.premiere.open", "title": "Open the Premiere project", "subtitle": "Today, 09:14", "icon": "movie"},
+    {"id": "h.3", "title": "Reply to the latest email from Meera", "subtitle": "Yesterday", "icon": "history"}
+  ],
+  "profiles": [
+    {"id": "prof.edit", "title": "Profile: Editing", "subtitle": "Premiere, quiet voice", "icon": "person"},
+    {"id": "prof.work", "title": "Profile: Shop work", "subtitle": "Shopify, Gmail", "icon": "person"}
+  ],
+  "frecency": ["cmd.timer", "cmd.premiere.open", "cmd.mic.mute"],
+  "actionItems": [
+    {"id": "act.run", "title": "Run", "icon": "play_arrow", "keys": ["Enter"]},
+    {"id": "act.dry", "title": "Run as dry run", "icon": "shield", "keys": ["Shift", "Enter"]},
+    {"id": "act.copy", "title": "Copy phrase", "icon": "content_copy", "keys": []},
+    {"id": "act.hotkey", "title": "Assign a hotkey", "icon": "keyboard", "keys": []},
+    {"id": "act.forget", "title": "Remove from history", "icon": "delete", "keys": []}
+  ],
+  "states": [
+    {"name": "Open, empty query"},
+    {"name": "Query: premiere", "query": "premiere", "results": ["cmd.premiere.open", "set.models", "prof.edit"]},
+    {"name": "Inline calculation", "query": "18% of 2450", "results": [], "answer": {"id": "answer.copy", "expr": "18% of 2,450", "result": "441"}},
+    {"name": "Hindi query", "query": "मौसम", "results": ["cmd.weather"]},
+    {"name": "No match", "query": "reticulate splines", "results": []},
+    {"name": "Loading", "query": "set", "results": [], "loading": true},
+    {"name": "Row actions", "query": "timer", "results": ["cmd.timer", "set.voice"], "actionsOpen": true},
+    {"name": "Search failed", "query": "mute", "results": [], "failed": true}
+  ]
+}
