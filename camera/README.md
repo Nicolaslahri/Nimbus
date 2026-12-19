@@ -66,3 +66,8 @@ File-based features: `camera/features/reframe_track.py` (analysis in `camera/ref
 live camera, so it takes no lease and shows no camera pill, but it still needs its `reframe-track` toggle and respects "camera
 off". Buttons on its card go through `register_card_action` (see `router.card_action`). A phrase that another skill also
 understands can set `defer_when_off=True`, so users who have not enabled the feature keep the old behaviour.
+
+Privacy ledger: `camera/ledger.py` keeps counters only (feature, day, leases, seconds, cloud seconds, last used) from the
+broker's `add_observer` hook. In memory by default; `ledger_persist` in camera.json (or the Settings toggle) writes a daily
+rollup to `~/.config/nimbus/camera_ledger.json`, mode 600. `camera/features/camera_ledger.py` answers "what used the camera",
+"camera status", "run a camera self test" and "clear camera history" (it has `uses_camera=False`: no lease, no consent toggle).

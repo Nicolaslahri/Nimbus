@@ -19,6 +19,7 @@ CLEAR_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:camera\s+on|(?:turn|swit
 GRANT_RES = (re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:turn\s+on|enable|switch\s+on)\s+(?:the\s+)?camera\s+for\s+(?P<f>.+?)\W*$", re.I),
              re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?allow\s+(?P<f>.+?)\s+to\s+use\s+(?:the\s+|my\s+)?camera\W*$", re.I))
 
+LEDGER_ID = "camera-ledger"   # the privacy auditor: answers status questions with a card when it is registered
 _env = {"emit": None, "confirm": None, "broker": None, "vision": None}
 
 
@@ -53,6 +54,8 @@ def _info(title: str, text: str, icon: str = "videocam") -> None:
 def _find_feature(name: str):
     key = re.sub(r"[^a-z0-9]+", "", name.lower())
     for spec in feat.registry.values():
+        if not spec.uses_camera:
+            continue
         if key in (re.sub(r"[^a-z0-9]+", "", spec.id.lower()), re.sub(r"[^a-z0-9]+", "", spec.title.lower())):
             return spec
     return None
@@ -95,7 +98,7 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
         _info("Camera off", "Camera off.", "videocam_off")
         _finish(done, True)
         return True
-    if STATUS_RE.match(t):
+    if STATUS_RE.match(t) and LEDGER_ID not in feat.registry:
         _info("Camera", status_text())
         _finish(done, True)
         return True
@@ -130,9 +133,9 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
     if hit is None:
         return False
     spec, text = hit
-    if not consent.is_granted(spec.id) and spec.defer_when_off and not spec.is_open(text):
+    if spec.uses_camera and not consent.is_granted(spec.id) and spec.defer_when_off and not spec.is_open(text):
         return False
-    if not consent.is_granted(spec.id) and not spec.is_open(text):
+    if spec.uses_camera and not consent.is_granted(spec.id) and not spec.is_open(text):
         _info(spec.title, f"{spec.title} needs the camera. Turn it on in Settings, Camera.")
         _finish(done, True)
         return True
@@ -180,10 +183,22 @@ def card_action(what: str, arg) -> bool:
     return True
 
 
+def _start_ledger() -> None:
+    """The privacy ledger needs no consent (it never takes a lease), so it is always registered and watching."""
+    try:
+        from . import ledger
+        from .features import camera_ledger
+        camera_ledger.register()
+        ledger.get_ledger().attach(_env["broker"] or get_broker())
+    except Exception:  # noqa: BLE001  (the auditor failing must not stop the camera layer from booting)
+        pass
+
+
 def boot() -> list:
     """Called once by the daemon at start. Finds the features and starts the loop of each one the user has already
     enabled. With nothing granted this touches no camera and starts nothing."""
     started = []
+    _start_ledger()
     if not any(v["enabled"] for v in consent.all_features().values()):
         return started
     feat.discover()

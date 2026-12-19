@@ -3,7 +3,7 @@ be tested without the daemon: handle({"op": ..., ...}) -> the state to show.
 
 Every change here is the user's own click; features cannot call this.
 """
-from . import consent, enroll, kill
+from . import config, consent, enroll, kill, ledger
 from . import features as feat
 from . import vision
 
@@ -20,7 +20,9 @@ def state(error: str = "") -> dict:
     return {"killed": kill.is_tripped(), "cloud_target": cloud_target(), "error": error,
             "features": [{"id": s.id, "title": s.title, "icon": s.icon, "description": s.description,
                           "cloud_capable": s.cloud_capable, "enabled": have.get(s.id, {}).get("enabled", False),
-                          "cloud": have.get(s.id, {}).get("cloud_frames", False)} for s in feat.registry.values()]}
+                          "cloud": have.get(s.id, {}).get("cloud_frames", False)}
+                         for s in feat.registry.values() if s.uses_camera],
+            "ledger": {"persist": ledger.get_ledger().persist}}
 
 
 def handle(o: dict) -> dict:
@@ -28,7 +30,7 @@ def handle(o: dict) -> dict:
     try:
         if op in ("grant", "revoke", "cloud"):
             feat.discover()
-            if fid not in feat.registry:
+            if fid not in feat.registry or not feat.registry[fid].uses_camera:
                 err = "Unknown camera feature."
             elif op == "grant":
                 consent.grant(fid)
@@ -53,6 +55,12 @@ def handle(o: dict) -> dict:
             kill.trip("settings")
         elif op == "clear":
             kill.clear(confirmed=o.get("confirmed") is True)
+        elif op == "ledger_persist":
+            on = o.get("on") is True
+            ledger.get_ledger().set_persist(on)
+            config.set_option("ledger_persist", on)
+        elif op == "ledger_clear":
+            ledger.get_ledger().clear()
         elif op == "forget_face":
             try:
                 enroll.forget()

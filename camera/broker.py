@@ -60,6 +60,10 @@ class Lease:
         self._latest = None
         self._buf = deque(maxlen=RING)
         self._next_due = 0.0
+        self.opened_at = 0.0        # broker clock when the lease started (for the ledger's counters)
+        self.cloud_s = 0.0          # seconds this lease spent sending frames to a cloud model
+        self._cloud_since = None
+        self._ended = False
 
     def frame(self, timeout_s: float = 0.0):
         """The latest frame, or None. With timeout_s the first call waits for the first frame to arrive."""
@@ -139,6 +143,7 @@ class CameraBroker:
         self._thread = None
         self._hb_thread = None
         self._hb_fails = 0
+        self._observers: list = []
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._stats = {"leases_opened": 0, "device_opens": 0, "frames_captured": 0, "frames_delivered": 0,
@@ -183,6 +188,7 @@ class CameraBroker:
             ls = Lease(self, self._lid, feature_id, str(purpose), fps, ttl_s, want)
             now = self._clock()
             ls._next_due = now
+            ls.opened_at = now
             self._leases.append(ls)
             try:
                 self._publish(strict=True)   # the indicator goes out before the device opens
@@ -199,6 +205,7 @@ class CameraBroker:
                 raise CameraError(f"could not open the camera: {e}") from e
             self._idle_since = None
             self._stats["leases_opened"] += 1
+            self._notify({"event": "open", "lease_id": ls.id, "feature_id": ls.feature_id})
             if self._threaded:
                 self._start_threads()
             self._wake.set()
@@ -220,7 +227,48 @@ class CameraBroker:
             ls._closed = True
             if ls in self._leases:
                 self._leases.remove(ls)
+                self._end(ls, "closed")
                 self._after_leases_changed()
+
+    # ---------------------------------------------------------------- observers (counters only, never content)
+    def add_observer(self, cb) -> None:
+        """cb(event: dict) on every lease start and end. Events carry no frame data and no purpose text:
+        {"event": "open", "lease_id", "feature_id"} and {"event": "close", "lease_id", "feature_id", "seconds",
+        "cloud_seconds", "reason"} (seconds on the broker's clock). Called under the broker lock, so keep it quick;
+        an observer that raises is ignored."""
+        with self._lock:
+            if cb not in self._observers:
+                self._observers.append(cb)
+
+    def remove_observer(self, cb) -> None:
+        with self._lock:
+            if cb in self._observers:
+                self._observers.remove(cb)
+
+    def _notify(self, ev: dict) -> None:
+        for cb in list(self._observers):
+            try:
+                cb(dict(ev))
+            except Exception:  # noqa: BLE001  (an observer can never keep the camera on or off)
+                pass
+
+    def _set_cloud(self, ls: Lease, flag: bool) -> None:
+        now = self._clock()
+        if flag and not ls.cloud:
+            ls._cloud_since = now
+        elif not flag and ls.cloud and ls._cloud_since is not None:
+            ls.cloud_s += max(0.0, now - ls._cloud_since)
+            ls._cloud_since = None
+        ls.cloud = flag
+
+    def _end(self, ls: Lease, reason: str) -> None:
+        """A lease is over (closed, killed, revoked, dropped): tell the observers once."""
+        if ls._ended:
+            return
+        ls._ended = True
+        self._set_cloud(ls, False)
+        self._notify({"event": "close", "lease_id": ls.id, "feature_id": ls.feature_id, "reason": reason,
+                      "seconds": max(0.0, self._clock() - ls.opened_at), "cloud_seconds": ls.cloud_s})
 
     def _after_leases_changed(self) -> None:
         if not self._leases:
@@ -391,7 +439,7 @@ class CameraBroker:
             hit = [l for l in self._leases if l.feature_id == feature_id]
             hit += [l for s in self._sources for l in s.leases if l.feature_id == feature_id]
             for l in hit:
-                l.cloud = flag
+                self._set_cloud(l, flag)
             if hit:
                 self._publish(strict=False)
             return len(hit)
@@ -420,6 +468,7 @@ class CameraBroker:
             l._reason = reason
             l._latest = None
             l._buf.clear()
+            self._end(l, reason)
         self._leases = []
         for src in list(self._sources):
             self._drop_source(src, reason)
@@ -447,9 +496,10 @@ class CameraBroker:
                     l._reason, l._latest = "no consent", None
                     l._buf.clear()
                     self._leases.remove(l)
+                    self._end(l, "no consent")
                     changed = True
                 elif l.cloud and not consent.cloud_allowed(l.feature_id):
-                    l.cloud = False
+                    self._set_cloud(l, False)
                     changed = True
             for src in list(self._sources):
                 for l in list(src.leases):

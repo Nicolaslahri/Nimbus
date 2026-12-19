@@ -52,6 +52,7 @@ class FeatureSpec:
     live_phrases: list = field(default_factory=list)   # extra phrases that only match while is_live() says the feature is running
     is_live: Callable | None = None
     defer_when_off: bool = False          # a phrase that other skills also understand: when this feature is not enabled, let them have it
+    uses_camera: bool = True              # False for features that never take a lease (the ledger): no consent toggle, no gate
     _compiled: list = field(default_factory=list, repr=False)
     _compiled_live: list = field(default_factory=list, repr=False)
     _open_compiled: list = field(default_factory=list, repr=False)
