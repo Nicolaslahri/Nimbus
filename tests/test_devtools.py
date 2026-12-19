@@ -107,6 +107,11 @@ class Editors(Base):
                 mock.patch.object(devtools, "which", return_value=r"C:\x\code.cmd"):
             self.assertEqual(devtools.editor_argv("code", r"D:\p"), ["cmd", "/c", r"C:\x\code.cmd", r"D:\p"])
 
+    def test_windows_cmd_shim_refuses_shell_characters(self):
+        with mock.patch.object(devtools, "plat", return_value="win"), \
+                mock.patch.object(devtools, "which", return_value=r"C:\x\code.cmd"):
+            self.assertIsNone(devtools.editor_argv("code", r"D:\x&calc"))
+
     def test_no_editor(self):
         make_project(self.root, "Nimbus", {".git": ""})
         with mock.patch.object(devtools, "editor_binary", return_value=None):

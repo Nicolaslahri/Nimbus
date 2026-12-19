@@ -200,6 +200,8 @@ def editor_argv(ed: str, path: str) -> list[str] | None:
     if not b:
         return None
     if plat() == "win" and b.lower().endswith((".cmd", ".bat")):
+        if re.search(r'[&|<>^%"!]', path):  # cmd.exe would read these as commands (a folder named "x&calc"): refuse
+            return None
         return ["cmd", "/c", b, path]
     return [b, path]
 
