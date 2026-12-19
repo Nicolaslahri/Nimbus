@@ -69,6 +69,9 @@ class Handle(unittest.TestCase):
         self.assertEqual(cli.handle({"v": 9, "verb": "status"}, self.b)["code"], cli.USAGE)
         self.assertEqual(self.h(verb="do", text="x", timeout="abc")["code"], cli.USAGE)
 
+    def test_non_ascii_token_is_denied_not_a_crash(self):
+        self.assertEqual(cli.handle({"verb": "status", "token": "t\u00e9"}, self.b, token="t")["code"], cli.DENIED)
+
     def test_token(self):
         self.assertEqual(cli.handle({"verb": "status"}, self.b, token="t")["code"], cli.DENIED)
         self.assertTrue(cli.handle({"verb": "status", "token": "t"}, self.b, token="t")["ok"])

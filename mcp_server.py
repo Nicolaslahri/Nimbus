@@ -184,6 +184,8 @@ OUTBOUND = re.compile(r"\b(send|post|publish|tweet|submit|reply|forward|share|em
 MONEY = re.compile(r"\b(buy|purchase|checkout|check out|pay|place order|order now|subscribe|donate|transfer|wire|withdraw|bid)\b", re.I)
 SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}"
                     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:\d[ -]?){15}\d\b)")
+SUBMIT_KEYS = re.compile(r"^(?:(?:ctrl|control)\+(?:m|j)|(?:kp_)?(?:enter|return)|(?:shift|alt)\+(?:kp_)?(?:enter|return))$", re.I)
+TYPED_MEMORY_S = 120    # typed text stays "pending" this long: a later Enter submits it
 RISKY_KEYS = re.compile(r"(shift\+(delete|del)\b|ctrl\+shift\+(delete|del)\b|alt\+f4|super\+q|ctrl\+alt\+(delete|del)|^delete$|^del$)", re.I)
 UNSAFE_TARGET = re.compile(r"['\"`\n\r\0\\]|\$\(|\$\{")
 READ_TOOLS = {"screenshot", "list_windows", "read_clipboard", "browser_state"}
@@ -218,6 +220,7 @@ class Guard:
         self.s = settings(cfg or {})
         self.now = now
         self.acts: list[float] = []
+        self.typed: list[tuple[float, str]] = []  # recent type_text pieces that were typed without Enter
         self.seen_screen = False
         self.lock = threading.Lock()
 
@@ -246,15 +249,26 @@ class Guard:
         if tool == "focus_window":
             return ALLOW
         if tool == "press_keys":
-            if RISKY_KEYS.search(str(a.get("keys", ""))):
+            keys = str(a.get("keys", ""))
+            if RISKY_KEYS.search(keys):
                 return Verdict("confirm", f"press {a.get('keys')}, which can delete or close things")
+            if any(SUBMIT_KEYS.match(k.strip()) for k in re.split(r"\s+", keys) if k.strip()):
+                v = self._typed_verdict("press Enter on text typed earlier")
+                if v:
+                    return v
             return ALLOW
         if tool == "type_text":
             text = str(a.get("text", ""))
             if SECRET.search(text):
                 return Verdict("confirm", "type what looks like a password, key or card number")
-            if (a.get("enter") or "\n" in text) and (DESTRUCTIVE.search(text) or MONEY.search(text)):
-                return Verdict("confirm", "type a command and press Enter that deletes or spends something")
+            submits = bool(a.get("enter")) or "\n" in text or "\r" in text
+            if submits:
+                v = self._typed_verdict("type a command and press Enter that deletes or spends something", text)
+                if v:
+                    return v
+                self.typed = []
+            else:
+                self.typed = [(t, x) for t, x in self.typed if t > self.now() - TYPED_MEMORY_S][-20:] + [(self.now(), text)]
             return ALLOW
         if tool == "open_app":
             t = str(a.get("target", "")).strip()
@@ -269,6 +283,19 @@ class Guard:
         if tool == "browser_action":
             return self._browser(a, label)
         return Verdict("deny", f"unknown tool {tool}")
+
+    def approved(self) -> None:
+        """The person said yes to a confirm: the text typed so far has been vouched for."""
+        self.typed = []
+
+    def _typed_verdict(self, why: str, extra: str = "") -> "Verdict | None":
+        """Confirm when what is about to be submitted (this text plus anything typed without Enter a moment ago, so a
+        command cannot be split into 'type it' and 'press Enter') deletes or spends something, or holds a secret."""
+        cutoff = self.now() - TYPED_MEMORY_S
+        joined = "".join(x for t, x in self.typed if t > cutoff) + extra
+        if DESTRUCTIVE.search(joined) or MONEY.search(joined) or SECRET.search(joined):
+            return Verdict("confirm", why)  # stays pending until the person says yes (approved()): a no is not a reset
+        return None
 
     def _quick(self, text: str, do: str | None, what: str | None) -> Verdict:
         if do is None:
@@ -555,6 +582,7 @@ class Tools:
                 self.audit.write(name, a, "confirm-declined" if confirm else "confirm-unavailable", v.reason, via)
                 return self._err("Not done: " + v.reason + (". The person did not approve it." if confirm else
                                  ". It needs the person's approval and this connection cannot ask for it."))
+            self.guard.approved()
             self.audit.write(name, a, "confirmed", v.reason, via)
         else:
             self.audit.write(name, a, "allow", transport=via)
