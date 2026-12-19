@@ -1,16 +1,22 @@
-"""Windows process model for the Nimbus daemon: hidden consoles, killing whole process trees, a job object that ends every
+"""Windows process model for the Nimbus daemon: hidden consoles, running npm .cmd shims without cmd.exe (launcher), killing whole process trees, a job object that ends every
 child when the daemon dies, console-close handling and the one-daemon-at-a-time lock.
 
 Everything here is safe to import anywhere: off Windows the helpers do the plain POSIX thing or nothing. The Win32 calls
 are made lazily, so tests can swap `ctypes.windll` for a fake. Not exercised on a real Windows machine yet."""
 from __future__ import annotations
 
+import os
+import re
+import shutil
 import subprocess
 import sys
 
 WIN = sys.platform.startswith("win")
 NO_WINDOW = 0x08000000   # CREATE_NO_WINDOW: no console flashing up
 NEW_CONSOLE = 0x00000010  # CREATE_NEW_CONSOLE
+CREATE_NO_WINDOW = NO_WINDOW
+CMD_LIMIT = 7000     # cmd.exe refuses lines over 8191 characters; leave room for the wrapper
+EXEC_LIMIT = 30000   # CreateProcess refuses over 32767
 
 _K = None            # kernel32 with argument types
 _JOB = None          # handle of the kill-on-close job (kept alive for the whole run)
@@ -18,30 +24,99 @@ _MUTEX = None        # handle of the single-instance mutex
 _HANDLER = None      # the console handler callback (must not be garbage collected)
 
 
-def popen_flags() -> dict:
+_SHIM_JS = re.compile(r'"?(?:%~?dp0%?|%~?dp0)\\+([^"%\r\n]+?\.(?:c|m)?js)"?', re.I)
+_SHIM_EXE = re.compile(r'"?(?:%~?dp0%?|%~?dp0)\\+([^"%\r\n]+?\.exe)"?', re.I)
+
+
+def _read(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read(8192)
+    except OSError:
+        return ""
+
+
+def shim_target(shim: str) -> list[str] | None:
+    """For an npm/pnpm `.cmd` shim, the command that does the same without cmd.exe: [node, script.js] or [x.exe].
+    None if the shim is not that kind."""
+    text = _read(shim)
+    base = os.path.dirname(os.path.abspath(shim))
+    for m in _SHIM_JS.finditer(text):
+        rel = m.group(1)
+        if rel.lower().endswith("node.exe"):
+            continue
+        f = os.path.normpath(os.path.join(base, *re.split(r"[\\/]+", rel)))
+        if os.path.exists(f):
+            node = os.path.join(base, "node.exe")
+            node = node if os.path.isfile(node) else (shutil.which("node") or "node")
+            return [node, f]
+    for m in _SHIM_EXE.finditer(text):
+        rel = m.group(1)
+        if rel.lower().endswith("node.exe"):
+            continue
+        f = os.path.normpath(os.path.join(base, *re.split(r"[\\/]+", rel)))
+        if os.path.exists(f):
+            return [f]
+    return None
+
+
+def launcher(exe: str, win: bool | None = None) -> list[str]:
+    """The argv prefix that runs `exe`. Plain on Linux and for .exe; for a .cmd/.bat the real target if the shim can
+    be read, else `cmd.exe /c exe`."""
+    win = WIN if win is None else win
+    if not win or not exe or not exe.lower().endswith((".cmd", ".bat")):
+        return [exe]
+    return shim_target(exe) or ["cmd.exe", "/c", exe]
+
+
+def via_cmd(prefix: list[str]) -> bool:
+    return bool(prefix) and os.path.basename(prefix[0]).lower() == "cmd.exe"
+
+
+def arg_limit(prefix: list[str], win: bool | None = None) -> int:
+    """How many characters a command line may hold with this launcher (a very large number off Windows)."""
+    win = WIN if win is None else win
+    if not win:
+        return 1 << 30
+    return CMD_LIMIT if via_cmd(prefix) else EXEC_LIMIT
+
+
+def child_env(extra: dict | None = None) -> dict:
+    """The environment for a brain: UTF-8 in and out whatever the Windows code page is."""
+    env = {**os.environ, **(extra or {})}
+    if WIN:
+        env.setdefault("PYTHONUTF8", "1")
+        env.setdefault("PYTHONIOENCODING", "utf-8")
+        env.setdefault("LC_ALL", "C.UTF-8")  # Git-for-Windows tools under node honour it
+    return env
+
+
+def popen_flags(win: bool | None = None) -> dict:
     """Keyword arguments that keep a child's console hidden on Windows (empty elsewhere)."""
-    return {"creationflags": NO_WINDOW} if WIN else {}
+    return {"creationflags": NO_WINDOW} if (WIN if win is None else win) else {}
 
 
-def kill_tree(proc, wait: float = 3.0) -> None:
+def kill_tree(proc, wait: float = 3.0, win: bool | None = None, run=None) -> None:
     """End a child and everything it started. On Windows terminate() only ends the process itself, so a
-    `cmd.exe /c claude.cmd` wrapper dies and its grandchild keeps running: taskkill /T takes the whole tree."""
+    `cmd.exe /c claude.cmd` wrapper dies and its grandchild keeps running: taskkill /T takes the whole tree.
+    `win` and `run` exist so tests on Linux can exercise the Windows branch."""
     if proc is None:
         return
+    win = WIN if win is None else win
     try:
         if proc.poll() is not None:
             return
     except Exception:  # noqa: BLE001
         return
-    if WIN:
+    if win:
         try:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=wait,
-                           creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+            (run or subprocess.run)(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=wait,
+                                    creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
             return
         except Exception:  # noqa: BLE001  (taskkill missing or slow: fall back to the process itself)
             pass
     try:
-        proc.terminate()
+        (getattr(proc, "terminate", None) or proc.kill)()
     except Exception:  # noqa: BLE001
         pass
 
@@ -181,3 +256,9 @@ def powershell_argv(command: str) -> list[str]:
     anything outside ASCII) and no profile or execution policy surprises."""
     return ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
             "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8; " + command]
+
+
+def adopt(proc) -> bool:
+    """Put a started brain into the kill-on-close job (creating it first if needed). Same as track_child."""
+    install_kill_job()
+    return track_child(proc)
