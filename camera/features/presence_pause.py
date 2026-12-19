@@ -519,17 +519,9 @@ def run(ctx, text: str) -> Result:
     return Result(ok=True, text=msg)
 
 
-def start_loop(ctx) -> None:
-    """Called at daemon boot for a user who already allowed this feature in Settings: start watching."""
-    try:
-        get_watcher(ctx).start_loop()
-    except CameraError as e:
-        ctx.status(f"Presence is not watching: {e}")
-
-
 SPEC = FeatureSpec(
     id=FEATURE_ID, title=TITLE, icon="person", default_fps=1,
     phrases=[START_RE.pattern, LOCK_RE.pattern, NO_LOCK_RE.pattern, STOP_RE.pattern],
-    needs_vision=False, cloud_capable=False, run=run, start_loop=start_loop,
+    needs_vision=False, cloud_capable=False, run=run,
     description="Pauses media when you step away and resumes when you are back. Counts faces only; nothing is stored.")
 register_feature(SPEC)

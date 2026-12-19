@@ -471,3 +471,8 @@ class RunPhrases(CamCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoBootStart(unittest.TestCase):
+    def test_no_boot_hook_the_camera_only_opens_when_the_user_asks(self):
+        self.assertIsNone(pp.SPEC.start_loop)
