@@ -24,14 +24,14 @@ const handle = vm.runInContext("handle", ctx);
 const names = () => calls.map(c => c[0]);
 (async () => {
   await handle({ op: "navigate", url: "youtube.com", newTab: true, windowId: 2 });
-  assert.deepStrictEqual(calls.find(c => c[0] === "tabs.create")[1].windowId, 2);
+  assert.strictEqual(calls.find(c => c[0] === "tabs.create")[1].windowId, 2);
   assert(!names().includes("windows.update"), "must not focus the window unless asked");
   calls.length = 0;
   await handle({ op: "navigate", url: "youtube.com", newTab: true, windowId: 2, focus: true });
-  assert.deepStrictEqual(calls.find(c => c[0] === "windows.update").slice(1), [2, { focused: true }]);
+  assert.strictEqual(JSON.stringify(calls.find(c => c[0] === "windows.update").slice(1)), '[2,{"focused":true}]');
   calls.length = 0;
   await handle({ op: "navigate", url: "youtube.com", newTab: false, windowId: 2 });
-  assert.deepStrictEqual(calls.find(c => c[0] === "tabs.query")[1], { active: true, windowId: 2 });
+  assert.strictEqual(JSON.stringify(calls.find(c => c[0] === "tabs.query")[1]), '{"active":true,"windowId":2}');
   assert(calls.some(c => c[0] === "tabs.update" && c[1] === 9), "same tab is reused");
   assert(!names().includes("windows.update"));
   console.log("ok");
