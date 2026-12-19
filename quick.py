@@ -1925,6 +1925,10 @@ def _ha_whats_on(m):
     return {"do": "ha", "op": "whats_on", "kind": (m.group(1) or m.group(2) or "devices").lower()}
 
 
+import messaging as _messaging  # noqa: E402  (chat commands register their own spoken patterns)
+_messaging.rules(rule)
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1954,7 +1958,8 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "mail_reply": "Drafting reply",
-          "confirm_pending": "Confirming", "cancel_pending": "Cancelling", "ha": "Home", **devtools.LABELS}
+          "confirm_pending": "Confirming", "cancel_pending": "Cancelling", "ha": "Home", "msg_send": "Message",
+          "msg_read": "Reading chat", "msg_unread": "Unread messages", **devtools.LABELS}
 
 
 # ================================================================ doing it
@@ -2148,6 +2153,9 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "ha":
         r = ha_run(a)
+    elif do in ("msg_send", "msg_read", "msg_unread"):
+        import messaging   # chats: a send raises messaging.NeedsApproval until the daemon got the user's yes
+        r = messaging.run({**a, "what": do[4:]}, approved=bool(a.get("approved")))
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:
