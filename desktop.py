@@ -550,6 +550,7 @@ def _win():
     u.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
     u.SendInput.restype = wintypes.UINT
     u.GetCursorPos.argtypes = (ctypes.POINTER(wintypes.POINT),)
+    u.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
     u.GetSystemMetrics.argtypes = (ctypes.c_int,)
     u.MapVirtualKeyW.argtypes = (wintypes.UINT, wintypes.UINT)
     u.VkKeyScanW.argtypes = (wintypes.WCHAR,)
@@ -670,7 +671,7 @@ def _win_dispatch(lua: str) -> None:
 
 # ---- input
 
-_MOUSE = {"move": 0x0001, "abs": 0x8000, "vdesk": 0x4000, "wheel": 0x0800,
+_MOUSE = {"move": 0x0001, "abs": 0x8000, "vdesk": 0x4000, "wheel": 0x0800, "hwheel": 0x1000,
           "down": {0: 0x0002, 1: 0x0008, 2: 0x0020}, "up": {0: 0x0004, 1: 0x0010, 2: 0x0040}}
 _KEYUP, _KEYUNICODE, _KEYEXT = 0x0002, 0x0004, 0x0001
 
@@ -687,30 +688,50 @@ _WIN_VK = {
 for _i in range(1, 13):
     _WIN_VK[f"f{_i}"] = 0x6F + _i
 _WIN_VK.update({"minus": 0xBD, "plus": 0xBB, "equal": 0xBB, "comma": 0xBC, "period": 0xBE, "slash": 0xBF})
+for _i in range(13, 25):
+    _WIN_VK[f"f{_i}"] = 0x6F + _i
+_WIN_VK.update({"pause": 0x13, "numlock": 0x90, "scrolllock": 0x91, "rightwin": 0x5C, "rwin": 0x5C, "leftwin": 0x5B,
+                "lwin": 0x5B, "leftshift": 0xA0, "leftctrl": 0xA2, "leftalt": 0xA4, "volumemute": 0xAD,
+                "stop": 0xB2, "stopmedia": 0xB2, "prevsong": 0xB1, "backslash": 0xDC, "semicolon": 0xBA,
+                "grave": 0xC0, "apostrophe": 0xDE, "bracketleft": 0xDB, "bracketright": 0xDD, "apps": 0x5D,
+                "sysrq": 0x2C, "prtsc": 0x2C, "browserback": 0xA6, "browserforward": 0xA7, "browserrefresh": 0xA8,
+                "browserhome": 0xAC})
 # Keys that need KEYEVENTF_EXTENDEDKEY, or Windows reads them as the numpad twins (arrows as numpad 2/4/6/8 ...).
-_WIN_EXT = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0xA3, 0xA5, 0x2C}
+_WIN_EXT = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5, 0x2C, 0x90}
 
 
 def _win_vk(name: str) -> tuple[int, bool]:
     """(virtual key, needs shift) for a key name as the model writes it: 'ctrl', 'page_down', 'f5', 'a', ';'."""
+    vk, mods = _win_vk_mods(name)
+    return vk, bool(mods & 1)
+
+
+def _win_vk_mods(name: str) -> tuple[int, int]:
+    """(virtual key, modifier bits the layout needs: 1 shift, 2 ctrl, 4 alt). AltGr layouts return ctrl+alt (6)."""
     k = name.strip().lower().replace("_", "").replace("-", "") if len(name) > 1 else name.strip().lower()
     if k in _WIN_VK:
-        return _WIN_VK[k], False
+        return _WIN_VK[k], 0
     if len(k) == 1:
         if k.isascii() and k.isalnum():
-            return ord(k.upper()), False
+            return ord(k.upper()), 0
         r = _win().u.VkKeyScanW(k) & 0xFFFF  # punctuation depends on the keyboard layout
         if r != 0xFFFF:
-            return r & 0xFF, bool(r & 0x100)
+            return r & 0xFF, (r >> 8) & 7
     raise ValueError(f"unknown key {name!r}")
 
 
 def _win_input(*items) -> None:
     W = _win()
     arr = (W.INPUT * len(items))(*items)
-    if W.u.SendInput(len(items), arr, W.ctypes.sizeof(W.INPUT)) != len(items):
+    n = W.u.SendInput(len(items), arr, W.ctypes.sizeof(W.INPUT))
+    if n != len(items):
         # Blocked: usually an elevated window in front (UIPI) or a locked desktop.
-        raise RuntimeError("Windows refused the input (is an administrator window or the lock screen in front?)")
+        try:
+            err = W.ctypes.get_last_error()
+        except Exception:  # noqa: BLE001
+            err = 0
+        raise RuntimeError(f"Windows refused the input ({n}/{len(items)} events, error {err}): is an administrator "
+                           "window or the lock screen in front?")
 
 
 def _win_key_item(vk: int, down: bool):
@@ -736,6 +757,14 @@ def _win_send_mouse(x: int, y: int) -> None:
     nx = min(65535, max(0, int((x - vx + 0.5) * 65536 / vw)))
     ny = min(65535, max(0, int((y - vy + 0.5) * 65536 / vh)))
     _win_input(_win_mouse_item(_MOUSE["move"] | _MOUSE["abs"] | _MOUSE["vdesk"], nx, ny))
+    # The normalised mapping rounds, and a DPI-virtualised stack can drift a pixel or two: check where the pointer
+    # really is and nudge it with SetCursorPos if it missed, so a click never lands beside the target.
+    try:
+        pt = W.wintypes.POINT()
+        if W.u.GetCursorPos(W.ctypes.byref(pt)) and (abs(pt.x - x) > 1 or abs(pt.y - y) > 1):
+            W.u.SetCursorPos(int(x), int(y))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 class _WinHands(Hands):
@@ -775,43 +804,66 @@ class _WinHands(Hands):
         names = [k.strip() for k in re.split(r"\+(?!$)", combo) if k.strip()]
         vks = []
         for k in names:
-            vk, shift = _win_vk(k)
-            if shift and 0x10 not in vks:
-                vks.append(0x10)
+            vk, mods = _win_vk_mods(k)
+            for bit, mvk in ((1, 0x10), (2, 0x11), (4, 0x12)):  # shift, ctrl, alt: what the layout needs for this key
+                if mods & bit and mvk not in vks and not (mvk == 0x10 and 0xA0 in vks or mvk == 0x11 and 0xA2 in vks
+                                                          or mvk == 0x12 and 0xA4 in vks):
+                    vks.append(mvk)
             vks.append(vk)
         if 0x1B in vks:
             self.esc_at = time.time()
         if self.dry:
             return
         # All presses, then the releases in reverse, in one call so nothing can slip between them.
-        _win_input(*[_win_key_item(v, True) for v in vks], *[_win_key_item(v, False) for v in reversed(vks)])
+        try:
+            _win_input(*[_win_key_item(v, True) for v in vks], *[_win_key_item(v, False) for v in reversed(vks)])
+        except RuntimeError:
+            for v in reversed(vks):  # a half-delivered combo must not leave Ctrl or Shift stuck down
+                try:
+                    _win_input(_win_key_item(v, False))
+                except RuntimeError:
+                    pass
+            raise
 
     def type(self, text: str) -> None:
         if self.dry:
             return
-        text = text.replace("\r\n", "\n")
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        batch: list = []
+
+        def flush() -> None:
+            if batch:
+                _win_input(*batch)
+                batch.clear()
+                time.sleep(0.01)  # a pause per chunk instead of per character: ~10x faster, still no dropped keys
+
         for ch in text:
             if ch == "\n":
-                _win_input(_win_key_item(0x0D, True), _win_key_item(0x0D, False))
+                batch += [_win_key_item(0x0D, True), _win_key_item(0x0D, False)]
             elif ch == "\t":
-                _win_input(_win_key_item(0x09, True), _win_key_item(0x09, False))
+                batch += [_win_key_item(0x09, True), _win_key_item(0x09, False)]
             else:
                 # KEYEVENTF_UNICODE sends the character itself (any language, emoji), whatever the keyboard layout is.
-                units = ch.encode("utf-16-le")
-                items = []
+                units = ch.encode("utf-16-le", errors="replace")
                 for j in range(0, len(units), 2):  # outside the BMP: two surrogate units, each down+up
                     cu = int.from_bytes(units[j:j + 2], "little")
                     for fl in (_KEYUNICODE, _KEYUNICODE | _KEYUP):
                         i = _win().INPUT(type=1)
                         i.ki.wVk, i.ki.wScan, i.ki.dwFlags = 0, cu, fl
-                        items.append(i)
-                _win_input(*items)
-            time.sleep(0.004)
+                        batch.append(i)
+            if len(batch) >= 48 or ch in "\n\t":  # Enter/Tab can move focus: let the app settle before the next char
+                flush()
+        flush()
 
     def scroll(self, notches: int) -> None:
         if not self.dry and notches:
             # Wheel delta is in units of 120, positive = up; our notches are positive down.
             _win_input(_win_mouse_item(_MOUSE["wheel"], data=-notches * 120))
+
+    def hscroll(self, notches: int) -> None:
+        """Sideways wheel; positive = right."""
+        if not self.dry and notches:
+            _win_input(_win_mouse_item(_MOUSE["hwheel"], data=notches * 120))
 
     def stroke(self, pts: list[tuple[int, int]], button: int = 0) -> None:
         """Press, drag through every point (filling gaps so paint apps get a smooth line), release."""
