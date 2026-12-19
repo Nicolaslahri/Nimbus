@@ -55,6 +55,8 @@ Item {
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
     property string connectMsg: ""
+    property var mcp: []             // MCP servers for settings: [{name, type, enabled, what, state, error, tools}]
+    property string mcpMsg: ""
 
     property var jobs: ({})
     // ---- live state
@@ -256,6 +258,9 @@ Item {
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "mcp") {
+            root.mcp = d.servers || []
+            if (d.msg) root.mcpMsg = d.msg
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {
