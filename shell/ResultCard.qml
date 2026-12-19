@@ -12,6 +12,27 @@ Item {
     readonly property string kind: d ? d.type : ""
     signal action(string what, var arg)
 
+    // Keyboard and screen reader: Tab reaches the card, a focus ring shows where you are, Esc dismisses it and
+    // Enter opens it when it has something to open. The reader hears the card's own words.
+    function spoken() {
+        if (!d) return ""
+        const out = []
+        for (const k of ["title", "label", "text", "sub", "subtitle", "detail", "question", "answer", "error"])
+            if (d[k] !== undefined && d[k] !== null && String(d[k]).trim() !== "" && out.indexOf(String(d[k]).trim()) < 0) out.push(String(d[k]).trim())
+        if (d.items) for (const i of d.items.slice(0, 8)) out.push(String(i))
+        return out.join(". ")
+    }
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Pane
+    Accessible.name: spoken() || "Nimbus card"
+    Accessible.description: "Press Escape to dismiss"
+    Keys.onEscapePressed: if (!power && kind !== "job") card.action("dismiss", null)
+    Keys.onReturnPressed: if (kind === "shot" && d && d.path) card.action("open", d.path)
+    Rectangle {
+        visible: card.activeFocus; z: 50; anchors.fill: parent; anchors.margins: -3; radius: 24
+        color: "transparent"; border.width: card.ui.hc ? 4 : 2; border.color: card.ui.ink
+    }
+
     readonly property bool hovered: hover.hovered
     HoverHandler { id: hover }
     onVisibleChanged: if (visible && d) appear.restart()
@@ -56,10 +77,11 @@ Item {
             orientation: Gradient.Horizontal
             GradientStop {
                 position: 0
-                color: Qt.tint("#181a2b", Qt.alpha(card.tone, 0.13))
+                color: card.ui.hc ? "#000000" : Qt.tint("#181a2b", Qt.alpha(card.tone, 0.13))
             }
-            GradientStop { position: 1; color: card.solid ? "#141623" : "#fa181a2b" }
+            GradientStop { position: 1; color: card.ui.hc ? "#000000" : card.solid ? "#141623" : "#fa181a2b" }
         }
+        border.width: card.ui.hc ? 2 : 1
         border.color: card.ui.hairline
     }
     // Keep power cancellation separate from an ordinary card dismissal.
@@ -85,12 +107,12 @@ Item {
     // ---------------------------------------------------------------- pieces
     component Sym: Text {
         property real size: 22
-        font.family: "Material Symbols Rounded"; font.pixelSize: size; color: card.ui.ink
+        font.family: "Material Symbols Rounded"; font.pixelSize: Math.round(size * card.ui.fs); color: card.ui.ink
     }
     component Label: Text {
         property real size: 14
         property bool bold: false
-        font.family: card.ui.sans; font.pixelSize: size; font.weight: bold ? Font.DemiBold : Font.Normal
+        font.family: card.ui.sans; font.pixelSize: Math.round(size * card.ui.fs); font.weight: bold ? Font.DemiBold : Font.Normal
         textFormat: Text.PlainText
         color: card.ui.ink; elide: Text.ElideRight
     }

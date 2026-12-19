@@ -21,7 +21,7 @@ ColumnLayout {
     component Caption: Text {
         color: job.ui.dim
         font.family: job.ui.sans
-        font.pixelSize: 13
+        font.pixelSize: Math.round(13 * job.ui.fs)
         textFormat: Text.PlainText
         elide: Text.ElideRight
     }
@@ -48,7 +48,7 @@ ColumnLayout {
             Caption {
                 Layout.fillWidth: true; color: job.ui.ink
                 text: job.j.label || "Video"
-                font.pixelSize: 17; font.weight: Font.DemiBold
+                font.pixelSize: Math.round(17 * job.ui.fs); font.weight: Font.DemiBold
             }
             Caption {
                 Layout.fillWidth: true
@@ -59,7 +59,7 @@ ColumnLayout {
         }
         Caption {
             text: job.finished || job.preview || !job.j.percent ? job.j.stage || "" : job.j.percent + "%"
-            color: job.tint; font.pixelSize: 16; font.weight: Font.DemiBold
+            color: job.tint; font.pixelSize: Math.round(16 * job.ui.fs); font.weight: Font.DemiBold
         }
         Action {
             visible: job.finished
@@ -107,14 +107,14 @@ ColumnLayout {
                 required property int index
                 x: index ? compare.width - width - 9 : 9; y: 8
                 color: "#cc10111c"; radius: 7; width: 62; height: 24
-                Caption { anchors.centerIn: parent; text: parent.modelData; color: "white"; font.pixelSize: 12 }
+                Caption { anchors.centerIn: parent; text: parent.modelData; color: "white"; font.pixelSize: Math.round(12 * job.ui.fs) }
             }
         }
         Rectangle {
             x: job.split * parent.width - 1; width: 2; height: parent.height; color: "white"
             Rectangle {
                 anchors.centerIn: parent; radius: 14; width: 28; height: 28
-                Caption { anchors.centerIn: parent; text: "↔"; color: "#111421"; font.pixelSize: 18 }
+                Caption { anchors.centerIn: parent; text: "↔"; color: "#111421"; font.pixelSize: Math.round(18 * job.ui.fs) }
             }
         }
         MouseArea {

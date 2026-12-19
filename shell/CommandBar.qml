@@ -11,7 +11,7 @@ Rectangle {
     readonly property bool driving: ui.mode === "drive"
     readonly property bool drafted: editor.text.trim() !== ""
     readonly property bool blocked: ui.askConsent || ui.confirm !== null
-    implicitHeight: 116
+    implicitHeight: 84 + Math.round(32 * ui.fs)
     radius: 25
     transformOrigin: Item.Bottom
     onVisibleChanged: if (visible) arrive.restart()
@@ -21,10 +21,11 @@ Rectangle {
         NumberAnimation { target: bar; property: "opacity"; from: 0; to: 1; duration: 150 }
     }
     gradient: Gradient {
-        GradientStop { position: 0; color: "#272940" }
-        GradientStop { position: 1; color: "#161725" }
+        GradientStop { position: 0; color: bar.ui.hc ? "#000000" : "#272940" }
+        GradientStop { position: 1; color: bar.ui.hc ? "#000000" : "#161725" }
     }
-    border.color: recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? "#77789f" : "#43455d"
+    border.width: ui.hc ? 2 : 1
+    border.color: ui.hc ? (recording ? ui.cyan : ui.ink) : recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? "#77789f" : "#43455d"
     Behavior on border.color { ColorAnimation { duration: 160 } }
 
     function openPage(page) {
@@ -42,14 +43,14 @@ Rectangle {
             GradientStop { position: 0; color: bar.ui.cyan }
             GradientStop { position: 1; color: bar.ui.violet }
         }
-        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 24; color: "#24263c" }
+        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 24; color: bar.ui.hc ? "#000000" : "#24263c" }
     }
     SignalWave {
         id: wave
         ui: bar.ui
         anchors.right: parent.right; anchors.rightMargin: 65
         y: 2; height: 64; width: 152
-        opacity: bar.drafted || editor.inputMethodComposing ? 0 : 1
+        opacity: bar.drafted || editor.inputMethodComposing || ui.fs > 1.25 ? 0 : 1  // decoration: gives way to large text
         Behavior on opacity { NumberAnimation { duration: 180 } }
     }
     // The host draws its draggable avatar in the left inset.
@@ -64,7 +65,7 @@ Rectangle {
             background: null
             padding: 0
             font.family: bar.ui.sans
-            font.pixelSize: 18
+            font.pixelSize: Math.round(18 * bar.ui.fs)
             color: bar.ui.ink
             selectionColor: bar.ui.violet
             selectedTextColor: "#131527"
@@ -84,20 +85,20 @@ Rectangle {
             Text {
                 width: parent.width; elide: Text.ElideLeft; textFormat: Text.PlainText
                 text: bar.ui.partial || (bar.ui.transcribing ? "Transcribing…" : bar.recording ? "Listening…" : bar.ui.status)
-                font.family: bar.ui.sans; font.pixelSize: 17; color: bar.ui.ink
+                font.family: bar.ui.sans; font.pixelSize: Math.round(17 * bar.ui.fs); color: bar.ui.ink
             }
             Text {
                 visible: bar.ui.partial !== ""
                 width: parent.width; elide: Text.ElideRight
                 text: bar.ui.status
-                font.family: bar.ui.sans; font.pixelSize: 13; color: bar.ui.dim
+                font.family: bar.ui.sans; font.pixelSize: Math.round(13 * bar.ui.fs); color: bar.ui.dim
             }
         }
     }
     NimbusButton {
         ui: bar.ui
         anchors.right: parent.right; anchors.rightMargin: 15
-        y: 13; width: 42; height: 42; iconSize: 23
+        width: Math.round(42 * Math.min(ui.fs, 1.4)); height: width; y: Math.round((68 - height) / 2); iconSize: 23
         id: submit
         primary: true
         onSymbolChanged: pop.restart()
@@ -135,7 +136,7 @@ Rectangle {
             ui: bar.ui
             symbol: "auto_awesome"
             text: ui.modelLabel() + "  ▾"
-            Layout.maximumWidth: 208
+            Layout.maximumWidth: Math.round(208 * Math.min(ui.fs, 1.5))
             hint: "Choose a model"
             selected: ui.showSettings && ui.page === 1
             enabled: !bar.working
@@ -147,7 +148,7 @@ Rectangle {
             ui: bar.ui
             visible: !bar.working
             clip: true && !bar.drafted
-            symbol: "bolt"; text: "Quick actions"
+            symbol: "bolt"; text: ui.fs > 1.4 ? "" : "Quick actions"; hint: "Quick actions"
             selected: ui.showSettings && ui.page === 2
             onClicked: bar.openPage(2)
         }

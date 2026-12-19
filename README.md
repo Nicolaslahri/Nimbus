@@ -151,6 +151,24 @@ kept in `hotkeys.json` in the config folder. On Hyprland they are written into o
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
 
+## Accessibility
+
+Say it or press it, on Windows and Linux:
+
+| | Voice or typed | Keyboard in the bar | Windows tray menu |
+|---|---|---|---|
+| Larger or smaller text (100 to 200 percent) | "larger text", "text size to 150 percent", "normal text size" | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Larger text, Smaller text |
+| High-contrast theme (pure black, white outlines, 7:1 or better) | "high contrast", "turn off high contrast" | `Ctrl+Shift+H` | Toggle high contrast |
+| Read the last answer aloud (the answer and the card showing now) | "read that", "repeat that" | `Ctrl+Shift+R` | Read the last answer aloud |
+| Read every answer aloud | "read aloud on" / "off" | `Ctrl+Shift+A` | Read answers aloud |
+| Slower or faster voice (50 to 150 percent) | "speak slower", "speak faster", "speech speed to 70 percent" | | |
+| Stop talking | "stop reading" | `Esc` or `Ctrl+Shift+S` | Stop reading |
+
+Tab moves through the orb, the cards and their buttons with a visible focus ring; Enter and Space press, Esc dismisses.
+Cards, prompts and buttons carry accessible names, so screen readers (Narrator, NVDA, Orca) announce what is on screen.
+The voice is Windows SAPI, `espeak-ng` or `spd-say` on Linux, and `say` on macOS (the bar's text and contrast settings
+work there too). The settings live in `a11y.json` in the Nimbus config folder.
+
 ## Brains
 
 - **Claude** (Sonnet, Opus, Haiku) through Claude Code and your Claude plan: install Claude Code and log in once.

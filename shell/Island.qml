@@ -163,25 +163,25 @@ PanelWindow {
                         }
                         Text {
                             visible: pill.kind === "reminder"; anchors.verticalCenter: parent.verticalCenter
-                            text: "notifications"; font.family: "Material Symbols Rounded"; font.pixelSize: 19; color: island.ui.violet
+                            text: "notifications"; font.family: "Material Symbols Rounded"; font.pixelSize: Math.round(19 * island.ui.fs); color: island.ui.violet
                         }
                         // media: album art + little bars when playing
                         Rectangle {
                             visible: pill.kind === "media"; width: 28; height: 28; radius: 9; clip: true
                             anchors.verticalCenter: parent.verticalCenter; color: Qt.rgba(1, 1, 1, 0.08)
-                            Text { anchors.centerIn: parent; text: "music_note"; font.family: "Material Symbols Rounded"; font.pixelSize: 18; color: pill.tint }
+                            Text { anchors.centerIn: parent; text: "music_note"; font.family: "Material Symbols Rounded"; font.pixelSize: Math.round(18 * island.ui.fs); color: pill.tint }
                             Image { anchors.fill: parent; source: pill.d.art || ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: pill.kind === "media" ? (pill.d.title || "") : (pill.d.label || (pill.kind === "timer" ? "Timer" : "Reminder"))
                             width: Math.min(implicitWidth, pill.kind === "media" ? 190 : 150); elide: Text.ElideRight
-                            font.family: island.ui.sans; font.pixelSize: 13; color: island.ui.dim
+                            font.family: island.ui.sans; font.pixelSize: Math.round(13 * island.ui.fs); color: island.ui.dim
                         }
                         Text {
                             visible: pill.kind !== "media"; anchors.verticalCenter: parent.verticalCenter
                             text: pill.kind === "job" ? (pill.d.state === "running" && pill.d.percent ? pill.d.percent + "%" : pill.d.stage) : island.clock(pill.remain)
-                            font.family: island.ui.sans; font.pixelSize: 15; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
+                            font.family: island.ui.sans; font.pixelSize: Math.round(15 * island.ui.fs); font.weight: Font.DemiBold; font.features: { "tnum": 1 }
                             color: pill.remain < 60 && pill.kind === "timer" ? "#ffb86b" : island.ui.ink
                         }
                         Row {
@@ -202,7 +202,7 @@ PanelWindow {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            font.family: "Material Symbols Rounded"; font.pixelSize: 16
+                            font.family: "Material Symbols Rounded"; font.pixelSize: Math.round(16 * island.ui.fs)
                             text: "expand_more"; color: pill.tint
                             rotation: pill.isOpen !== island.atBottom ? 180 : 0
                             Behavior on rotation { NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
