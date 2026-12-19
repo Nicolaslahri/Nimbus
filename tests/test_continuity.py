@@ -111,6 +111,7 @@ class Continuity(unittest.TestCase):
             t.screen = MagicMock()
             t.screen.to_image.return_value = [1, 1]
             t.screen.shot.return_value = "img"
+            t.screen.shot_ex.return_value = ("img", {})
             d.last_app = ""
             t.claude("m", "do it", prior=["Open x: FAILED boom"])
         import json

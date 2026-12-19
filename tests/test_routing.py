@@ -212,7 +212,7 @@ class Hooks(unittest.TestCase):
         self.d.cfg = {"max_turns": 30, "fast_model": "small"}
         self.d.overlay_until, self.d.last_app, self.d.last_task_end, self.d.pending = 0.0, "", 0.0, None
         self.d.screen = mock.Mock()
-        self.d.screen.shot = mock.Mock(return_value="IMG")
+        self.d.screen.shot_ex = mock.Mock(return_value=("IMG", {}))
 
     def run_go(self, text, cfg=None, fp=None, answered=False):
         n = self.nimbusd
@@ -237,7 +237,7 @@ class Hooks(unittest.TestCase):
         self.assertEqual(answer.call_args[0][0], "small")
         claude.assert_not_called()
         self.assertIsNone(task.spec)
-        self.d.screen.shot.assert_not_called()
+        self.d.screen.shot_ex.assert_not_called()
 
     def test_text_that_needs_the_screen_falls_through_to_the_full_model(self):
         task, claude, answer = self.run_go("what is the capital of peru", answered=False)
@@ -248,7 +248,7 @@ class Hooks(unittest.TestCase):
         claude.assert_called_once_with("small", "scroll down a bit", fast=True, max_turns=routing.FAST_MAX_TURNS,
                                        escalate="big")
         self.assertIsNotNone(task.spec)          # the screenshot was already on its way
-        self.assertEqual(task.spec.take(), "IMG")
+        self.assertEqual(task.spec.take(), ("IMG", {}))
 
     def test_complex_task_uses_the_full_model_and_a_speculative_shot(self):
         task, claude, answer = self.run_go("fill out this form with my details")
@@ -278,6 +278,7 @@ class Escalation(unittest.TestCase):
         d.cfg = {"max_turns": 30}
         d.overlay_until, d.overlay, d.history = 0.0, [], []
         d.screen.to_image.return_value = (0, 0)
+        d.screen.shot_ex.return_value = ("IMG", {})
         task = nimbusd.Task(d, "do the thing", True)
         return nimbusd, d, task
 
@@ -328,12 +329,12 @@ class Escalation(unittest.TestCase):
     def test_speculative_screenshot_replaces_the_first_capture(self):
         nimbusd, d, task = self.make()
         d.take_brain.return_value = self.brain({"say": "", "actions": [], "done": True})
-        task.spec = routing.Speculative(lambda: "EARLY", task.screen)
-        task.screen.shot.return_value = "LATE"
+        task.spec = routing.Speculative(lambda: ("EARLY", {}), task.screen)
+        task.screen.shot_ex.return_value = ("LATE", {})
         self.run_claude(task, nimbusd, model="big", text="x")
         img = d.take_brain.return_value.ask.call_args[0][0][0]["source"]["data"]
         self.assertEqual(img, "EARLY")
-        task.screen.shot.assert_not_called()
+        task.screen.shot_ex.assert_not_called()
 
     def test_failed_speculative_shot_falls_back_to_a_fresh_one(self):
         nimbusd, d, task = self.make()
@@ -341,7 +342,7 @@ class Escalation(unittest.TestCase):
         def boom():
             raise RuntimeError("no grim")
         task.spec = routing.Speculative(boom, task.screen)
-        task.screen.shot.return_value = "FRESH"
+        task.screen.shot_ex.return_value = ("FRESH", {})
         self.run_claude(task, nimbusd, model="big", text="x")
         self.assertEqual(d.take_brain.return_value.ask.call_args[0][0][0]["source"]["data"], "FRESH")
 

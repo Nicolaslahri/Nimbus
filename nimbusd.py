@@ -58,6 +58,7 @@ import memory  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
+import vision  # noqa: E402  (the screenshot pipeline: encoding, frame reuse, what to leave out)
 import media_jobs
 import discovery_cache  # noqa: E402
 import quick  # noqa: E402
@@ -1744,6 +1745,7 @@ def claude_command() -> list[str]:
 
 class Brain:
     """One Claude conversation (one task), started ahead of time so the first answer is quick."""
+    keeps_images = True  # the conversation remembers the screenshots it was sent: an unchanged screen need not be re-sent
 
     def __init__(self, model: str, screen: Screen | None, system: str | None = None) -> None:
         self.model = model
@@ -1884,6 +1886,7 @@ _NO_VISION: set = set()  # (url, model) pairs a server refused images for: remem
 class ApiBrain:
     """The same job as Brain, on any OpenAI-compatible server: a local model (llama.cpp, Ollama, LM Studio, vLLM),
     OpenRouter, OpenAI, Groq, Gemini's OpenAI endpoint... The provider comes from the config's "providers" list."""
+    keeps_images = True  # the newest screenshot stays in the messages until a newer one replaces it
 
     def __init__(self, prov: dict, screen: Screen | None, system: str | None = None) -> None:
         self.model, self.prov = prov["id"], prov
@@ -1942,10 +1945,12 @@ class ApiBrain:
 
     def _ask(self, content: list, on_action=None) -> dict | None:
         # Only the newest screenshot is kept: older ones cost time and context and are out of date anyway.
-        for m in self.messages:
-            if isinstance(m.get("content"), list):
-                m["content"] = [c for c in m["content"] if c.get("type") != "image_url"] or [
-                    {"type": "text", "text": "(old screenshot removed)"}]
+        # (Not when this turn carries no new screenshot, e.g. the screen did not change: the model still needs the old one.)
+        if any(c.get("type") == "image" for c in content):
+            for m in self.messages:
+                if isinstance(m.get("content"), list):
+                    m["content"] = [c for c in m["content"] if c.get("type") != "image_url"] or [
+                        {"type": "text", "text": "(old screenshot removed)"}]
         self.messages.append({"role": "user", "content": self._content(content)})
         body = {"model": self.prov["model"], "messages": self.messages, "stream": True, "temperature": 0.2,
                 "max_tokens": self.prov.get("max_tokens", 1500), **self.no_think, **self.prov.get("extra", {})}
@@ -2990,6 +2995,12 @@ def model_list(cfg: dict) -> list:
 
 
 def make_brain(cfg: dict, model: str, screen: Screen | None, system: str | None = None):
+    b = _make_brain(cfg, model, screen, system)
+    b.img_size = (screen.iw, screen.ih) if screen else None  # the picture size its system prompt promises
+    return b
+
+
+def _make_brain(cfg: dict, model: str, screen: Screen | None, system: str | None = None):
     if model.startswith("cli:mcode"):
         return AcpBrain(model[4:], screen, system)
     if model.startswith("cli:"):
@@ -2998,6 +3009,21 @@ def make_brain(cfg: dict, model: str, screen: Screen | None, system: str | None 
     if prov:
         return ApiBrain(prov, screen, system)
     return Brain(model, screen, system)
+
+
+def screen_for(cfg: dict, model: str, old: "Screen | None" = None) -> Screen:
+    """A Screen sized for the model: a provider (or the config's `vision.image_edge`) can ask for a smaller picture,
+    which a local vision model reads faster. Claude keeps the default. Only what is already known is looked at
+    (no server probing): this runs at start-up and at the start of every task."""
+    known = list(cfg.get("providers", [])) + list(_found.get("list", []))
+    prov = next((p for p in known if p.get("id") == model), None)
+    edge = vision.edge_for(cfg, prov, desktop.IMG_W)
+    try:
+        return Screen(edge)
+    except Exception:  # noqa: BLE001
+        if old is not None:
+            return old
+        raise
 
 
 # Questions that can be answered without looking at the screen.
@@ -3698,7 +3724,7 @@ class Task:
         """With several monitors: if the window in front is now on another monitor (the user moved, or an action
         focused or opened something there), look at that one from now on. Returns a note for the model, or ""."""
         try:
-            s = Screen()
+            s = Screen(self.screen.edge)
         except Exception:  # noqa: BLE001
             return ""
         if s.name == self.screen.name and (s.w, s.h) == (self.screen.w, self.screen.h):
@@ -4226,7 +4252,7 @@ class Task:
         route = self.route = routing.classify(self.text, quick_match=quick.match) if routing.enabled(self.d.cfg) else None
         if route and route.tier in (routing.FAST, routing.FULL) and time.time() >= self.d.overlay_until:
             # a screen task: grab the screenshot now, while the instant-command check and the brain hand-over run
-            self.spec = routing.Speculative(self.screen.shot, self.screen)
+            self.spec = routing.Speculative(self.screen.shot_ex, self.screen)
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
@@ -4267,7 +4293,8 @@ class Task:
         windows = self.windows()
         context = bool(self.d.bridge.up or any(w["focused"] for w in windows))
         # screen-first: a question that may point at the screen (text_only_question) never takes the text route
-        text_route = (route.tier == routing.TEXT and (not QUESTION.match(self.text) or text_only_question(self.text, context))) \
+        clip = bool(QUESTION.match(self.text) and vision.clipboard_task(self.text))  # "summarise what I copied": no screen needed
+        text_route = clip or (route.tier == routing.TEXT and (not QUESTION.match(self.text) or text_only_question(self.text, context))) \
             if route else text_only_question(self.text, context)
         if text_route:
             self.spec = None
@@ -4340,12 +4367,28 @@ class Task:
         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
         return True
 
+    def focus_keep(self, results: list[str]) -> list | None:
+        """With `vision.focus_mask` on (config), a task that only looks at the window in front ("summarise this
+        page") gets a screenshot where everything else is flat grey: much smaller to send. Off after a failed step."""
+        if not (self.d.cfg.get("vision") or {}).get("focus_mask") or not vision.focus_only(self.text):
+            return None
+        if any("FAILED" in r or "said no" in r for r in results):
+            return None
+        try:
+            w = hypr("activewindow")
+            if not w.get("size") or not w["size"][0]:
+                return None
+            return [list(w["at"]) + list(w["size"])]
+        except Exception:  # noqa: BLE001
+            return None
+
     def claude(self, model: str, text: str, prior: list[str] | None = None, fast: bool = False,
                max_turns: int | None = None, escalate: str = "") -> None:
         t0 = time.time()
         brain = self.brain = self.d.take_fast_brain(model) if fast else self.d.take_brain(model)
         results: list[str] = []
         verified = False
+        last_sent: str | None = None  # the screenshot the model last got: if the screen is the same, it is not sent again
         try:
             for turn in range(max_turns or self.d.cfg["max_turns"]):
                 if self.stopped:
@@ -4353,9 +4396,11 @@ class Task:
                 moved = self.follow_monitor(turn)
                 t_look = time.time()
                 shot_box: list = []   # the screenshot is taken while the windows and the page are read
+                keep = self.focus_keep(results)
                 spec, self.spec = (self.spec, None) if turn == 0 else (None, None)  # first look: maybe already taken
                 shooter = threading.Thread(
-                    target=lambda: shot_box.append((spec.take(self.screen) if spec else None) or self.screen.shot()), daemon=True)
+                    target=lambda keep=keep, spec=spec: shot_box.append(
+                        (spec.take(self.screen) if spec and not keep else None) or self.screen.shot_ex(keep)), daemon=True)
                 shooter.start()
                 windows = self.windows()
                 self.focus_dirty = False
@@ -4404,12 +4449,24 @@ class Task:
                         emit("status", "Working…")
                     results.extend(self.run_actions([a], windows))
 
-                reply = brain.ask([
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                                 "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}},
-                    {"type": "text", "text": turn_note.dumps(note)}], on_action)
+                shooter.join(5)
+                img, shot_stats = shot_box[0] if shot_box else self.screen.shot_ex(keep)
+                if keep:
+                    note["view"] = ("Only the window in front is shown; the rest of the screen is painted flat grey on "
+                                    "purpose. If the task needs another window, say so in \"say\" and focus it.")
+                if turn and img == last_sent and getattr(brain, "keeps_images", False):
+                    # Nothing on the screen changed: the model still has this picture. Say so instead of sending it again.
+                    note["screen"] = "unchanged: the screen looks exactly like your last screenshot (still the current view)"
+                    parts = [{"type": "text", "text": turn_note.dumps(note)}]
+                    shot_stats = {**shot_stats, "sent": False}
+                else:
+                    parts = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img}},
+                             {"type": "text", "text": turn_note.dumps(note)}]
+                    last_sent = img
+                    shot_stats = {**shot_stats, "sent": True}
+                reply = brain.ask(parts, on_action)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
-                               "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", "")})
+                               "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", ""), "shot": shot_stats})
                 if self.stopped:
                     break
                 if self.queued_media:
@@ -4759,7 +4816,7 @@ class Daemon:
         self.cfg = load_config()
         discovery_cache.configure(os.path.join(os.path.dirname(CONFIG), "discovery.json"))
         self.jobs = media_jobs.Jobs(emit, self.review_grade)
-        self.screen = Screen()
+        self.screen = screen_for(self.cfg, self.cfg["model"])
         self.bridge = Bridge(int(self.cfg["port"]))
         self.task: Task | None = None
         self.spare: Brain | None = None
@@ -4805,7 +4862,7 @@ class Daemon:
         """Have a started Claude ready for the next task. The spare is published at once, so a task that comes before
         the warm-up turn is done waits for that process instead of starting a cold one."""
         t0 = time.time()
-        b = make_brain(self.cfg, model, self.screen)  # starting the process is quick: do it here, so a task right
+        b = make_brain(self.cfg, model, screen_for(self.cfg, model))  # starting the process is quick: do it here, so a task right
         with self.spare_lock:                         # after this call already finds it
             old, self.spare = self.spare, b
             self.spare_at = time.time()
@@ -4890,7 +4947,7 @@ class Daemon:
         """A brain for the cheap model (routing's fast tier): its own warm spare, so the full model's stays untouched."""
         with self.spare_lock:
             b, self.spare_fast = getattr(self, "spare_fast", None), None
-        if not b or b.model != model or not b.alive():
+        if not b or b.model != model or not b.alive() or getattr(b, "img_size", None) != (self.screen.iw, self.screen.ih):
             if b:
                 b.close()
             b = make_brain(self.cfg, model, self.screen)
@@ -5005,11 +5062,11 @@ class Daemon:
             o = self.setup_browser(o)
             if o is None:
                 return
+        model = o.get("model") or self.model
         try:
-            self.screen = Screen()  # monitors may have changed
+            self.screen = screen_for(self.cfg, model, self.screen)  # monitors may have changed; the model sets the size
         except Exception:  # noqa: BLE001
             pass
-        model = o.get("model") or self.model
         if model != self.model:
             self.model = model
         t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)

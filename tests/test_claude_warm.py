@@ -54,6 +54,7 @@ class Mocked(unittest.TestCase):
         self.log = tempfile.mktemp()
         env = {"MOCK_LOG": self.log, "MOCK_SPAWN_MS": "150", "MOCK_TURN_MS": "20"}
         self.patches = [mock.patch.object(nimbusd, "claude_command", lambda: [sys.executable, MOCK]),
+                        mock.patch.object(nimbusd, "screen_for", lambda *a, **k: Scr()),
                         mock.patch.dict(os.environ, env)]
         for p in self.patches:
             p.start()
