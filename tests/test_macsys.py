@@ -40,7 +40,7 @@ class MacSys(unittest.TestCase):
         import desktop
         with mock.patch.object(desktop, "SESSION", "macos"), mock.patch.object(macsys, "list_windows", return_value=[1]):
             self.assertEqual(desktop.list_windows(), [1])
-        with mock.patch.object(sys, "platform", "darwin"):
+        with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(desktop, "WIN", False):
             self.assertEqual(desktop.open_command("example.com"), "open https://example.com")
 
 

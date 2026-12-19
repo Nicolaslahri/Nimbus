@@ -119,7 +119,9 @@ tell application "System Events"
         try
           set {px, py} to position of w
           set {sw, sh} to size of w
-          set out to out & pid & tab & pname & tab & (name of w) & tab & px & tab & py & tab & sw & tab & sh & tab & isFront & linefeed
+          set wn to name of w
+          if wn is missing value then set wn to ""
+          set out to out & pid & tab & pname & tab & wn & tab & px & tab & py & tab & sw & tab & sh & tab & isFront & linefeed
         end try
       end repeat
     end try
