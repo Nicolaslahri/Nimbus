@@ -51,6 +51,8 @@ Item {
         toVoice(on ? "auto on" : "auto off")
         saveSettings()
     }
+    property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
+    property string keyMsg: ""
     property string connectMsg: ""
 
     // ---- live state
@@ -216,6 +218,11 @@ Item {
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "keys") {
+            root.keys = d || []
+        } else if (o.ev === "apikey") {
+            root.keyMsg = d.ok ? (d.removed ? "Removed." + (d.note || "") : "Saved: " + d.models + " " + d.name + " model" + (d.models === 1 ? "" : "s") + " now in the list")
+                               : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "setup") {
@@ -225,6 +232,7 @@ Item {
         } else if (o.ev === "ready") {
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
+            if (d && d.keys) root.keys = d.keys
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true

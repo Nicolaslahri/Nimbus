@@ -42,6 +42,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
+import premiere  # noqa: E402
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
@@ -90,10 +91,9 @@ def emit(ev: str, data) -> None:
 def _key_path(path: str) -> str:
     """A key file path from the config; ~/.config/nimbus/x means the config folder (%APPDATA%\\nimbus on Windows)."""
     path = os.path.expanduser(path)
-    if WIN:
-        m = re.match(r"^.*[\\/]\.config[\\/]nimbus[\\/](.+)$", path)
-        if m:
-            return os.path.join(os.path.dirname(CONFIG), m.group(1))
+    m = re.match(r"^.*[\\/]\.config[\\/]nimbus[\\/](.+)$", path)
+    if m:  # the config folder wherever it really is (%APPDATA%\\nimbus, $XDG_CONFIG_HOME/nimbus)
+        return os.path.join(os.path.dirname(CONFIG), m.group(1))
     return path
 
 
@@ -677,6 +677,14 @@ def yt_first(query: str) -> dict:
 CLAUSE_SPLIT = r"(?:[.;!?]\s+|\s*,?\s+and then\s+|\s*,?\s+then\s+|\s*,\s+and\s+|\s+and\s+(?=(?:turn|put|play|pause|set|open|do not|dnd|mute|unmute|remind|show|what|volume)\b))"
 
 
+def premiere_front(w: dict | None) -> bool:
+    """Is this window Premiere Pro itself (not a browser tab about it)?"""
+    if not w:
+        return False
+    app = str(w.get("app") or w.get("class") or "")
+    return not BROWSERS.search(app) and premiere.is_premiere(app + " " + str(w.get("title", "")))
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
               whole: bool = True) -> tuple[str, list[dict]] | None:
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
@@ -696,6 +704,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             got = [fast_path(p, bridge, overlay, last_app, whole=False) for p in parts]
             if all(got):
                 return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
+    pq = premiere.match_quick(t)
+    if pq and premiere_front(desktop.active_window()):
+        return pq[0], [{"do": "premiere_quick", "what": pq[0], "arg": pq[1]}]
     url = site_url(re.sub(r"\s+", " ", low))
     if url:
         action = {"do": "web_go", "url": url, "new_tab": True} if bridge.up else {"do": "open", "target": url}
@@ -1451,7 +1462,7 @@ def setup_state(cfg: dict, bridge_up: bool) -> dict:
     has_claude = bool(find_cli("claude"))
     others = [m for m in model_list(cfg) if m[0] not in {c[0] for c in CLAUDE_MODELS}]
     return {"ai": (has_claude and claude_signed_in()) or bool(others), "claude": has_claude,
-            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up}
+            "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up, **premiere.state()}
 
 
 def open_signin() -> str:
@@ -2056,31 +2067,201 @@ CLAUDE_MODELS = [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus
                  ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
 
 
-# Plans that come with an OpenAI-compatible API key: drop the key in the file (or the environment variable) and the
-# model shows up in the bar. "presets" in the config can change the model or vision, e.g. {"minimax": {"model": "..."}}.
+# API keys: add one in settings (or drop it in the key file, or set the environment variable) and that provider's
+# models show up in the bar. The models come from the provider's own list, so new ones appear without a Nimbus update.
+# "pick"/"skip" keep the chat models; "presets" in the config can override any field, e.g.
+# {"presets": {"openai": {"models": ["gpt-5"]}}} pins the list, {"minimax": {"model": "..."}} changes MiniMax's model.
 PRESETS = {
+    "openai": {"name": "OpenAI", "icon": "auto_awesome", "url": "https://api.openai.com/v1", "key_env": "OPENAI_API_KEY",
+               "pick": r"^(gpt-\d|o\d|chatgpt-)", "skip": r"audio|realtime|tts|transcribe|search|image|embedding|instruct|codex|moderation|-\d{4}-\d\d-\d\d$",
+               "help": "platform.openai.com/api-keys"},
+    "anthropic": {"name": "Anthropic API", "icon": "neurology", "url": "https://api.anthropic.com/v1", "key_env": "ANTHROPIC_API_KEY",
+                  "pick": r"^claude-", "list": "anthropic", "help": "console.anthropic.com/settings/keys"},
+    "gemini": {"name": "Google Gemini", "icon": "auto_awesome", "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+               "key_env": "GEMINI_API_KEY", "pick": r"gemini", "skip": r"embedding|tts|image|aqa|imagen|veo|live|audio|exp-\d|learnlm",
+               "help": "aistudio.google.com/apikey"},
+    "openrouter": {"name": "OpenRouter", "icon": "hub", "url": "https://openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY",
+                   "pick": r"^(anthropic|openai|google|x-ai|deepseek|qwen|mistralai|moonshotai|z-ai)/", "skip": r":free$|audio|image|embed",
+                   "limit": 10, "help": "openrouter.ai/keys"},
+    "groq": {"name": "Groq", "icon": "bolt", "url": "https://api.groq.com/openai/v1", "key_env": "GROQ_API_KEY",
+             "skip": r"whisper|tts|guard|playai|orpheus|prompt-guard|distil", "help": "console.groq.com/keys"},
+    "deepseek": {"name": "DeepSeek", "icon": "auto_awesome", "url": "https://api.deepseek.com/v1", "key_env": "DEEPSEEK_API_KEY",
+                 "vision": False, "help": "platform.deepseek.com/api_keys"},
+    "mistral": {"name": "Mistral", "icon": "auto_awesome", "url": "https://api.mistral.ai/v1", "key_env": "MISTRAL_API_KEY",
+                "pick": r"latest$", "skip": r"embed|moderation|ocr|transcribe|voxtral|codestral", "help": "console.mistral.ai/api-keys"},
+    "xai": {"name": "xAI Grok", "icon": "auto_awesome", "url": "https://api.x.ai/v1", "key_env": "XAI_API_KEY",
+            "pick": r"^grok", "skip": r"image|imagine|video", "help": "console.x.ai"},
+    "together": {"name": "Together AI", "icon": "hub", "url": "https://api.together.xyz/v1", "key_env": "TOGETHER_API_KEY",
+                 "pick": r"(?i)instruct|chat|vl|v3|r1|qwen3", "skip": r"(?i)embed|rerank|flux|whisper|guard|image", "limit": 8,
+                 "help": "api.together.ai/settings/api-keys"},
     "minimax": {"name": "MiniMax", "icon": "auto_awesome", "url": "https://api.minimax.io/v1", "model": "MiniMax-M3",
-                "vision": False, "key_file": "~/.config/nimbus/minimax-key", "key_env": "MINIMAX_API_KEY",
+                "vision": False, "key_env": "MINIMAX_API_KEY",
                 "extra": {"reasoning_split": True}},  # MiniMax: keep its reasoning out of the answer text
 }
+for _pid, _pre in PRESETS.items():
+    _pre.setdefault("key_file", f"~/.config/nimbus/{_pid}-key")
+_KEY_MODELS = os.path.join(os.path.dirname(CONFIG), "provider-models.json")
+_key_models: dict = {}
+
+
+def preset_key(pid: str, cfg: dict | None = None) -> str:
+    """The saved key for a provider ('' if none): the environment variable wins over the key file."""
+    pre = {**PRESETS.get(pid, {}), **((cfg or {}).get("presets", {}).get(pid) or {})}
+    if not pre:
+        return ""
+    if os.environ.get(pre.get("key_env", "")):
+        return os.environ[pre["key_env"]].strip()
+    try:
+        return open(_key_path(pre["key_file"]), encoding="utf-8").read().strip()
+    except OSError:
+        return ""
+
+
+def _list_models(pre: dict, key: str, timeout: float = 10) -> list[dict]:
+    """The provider's model list: [{'id', 'created'}] (Anthropic has its own listing endpoint and headers)."""
+    import urllib.request
+    headers = {"Authorization": f"Bearer {key}", "User-Agent": "Nimbus desktop assistant"}
+    if pre.get("list") == "anthropic":
+        headers = {"x-api-key": key, "anthropic-version": "2023-06-01", "User-Agent": "Nimbus desktop assistant"}
+    req = urllib.request.Request(pre["url"].rstrip("/") + "/models" + ("?limit=100" if pre.get("list") == "anthropic" else ""),
+                                 headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        d = json.load(r)
+    out = []
+    for m in d.get("data", d.get("models", [])) or []:
+        if not isinstance(m, dict) or not (m.get("id") or m.get("name")):
+            continue
+        mid = str(m.get("id") or m.get("name"))
+        mid = mid[len("models/"):] if mid.startswith("models/") else mid  # Gemini
+        created = m.get("created") or m.get("created_at") or 0
+        if isinstance(created, str):  # Anthropic: an ISO date
+            created = int(re.sub(r"\D", "", created[:10]) or 0)
+        out.append({"id": mid, "created": created})
+    return out
+
+
+def pick_models(pid: str, pre: dict, listed: list[dict]) -> list[str]:
+    """Chat models worth showing in the bar, newest first."""
+    keep = [m for m in listed if (not pre.get("pick") or re.search(pre["pick"], m["id"]))
+            and not (pre.get("skip") and re.search(pre["skip"], m["id"], re.I))]
+    keep.sort(key=lambda m: (-(m.get("created") or 0), m["id"]))
+    seen, out = set(), []
+    for m in keep:
+        if m["id"] not in seen:
+            seen.add(m["id"])
+            out.append(m["id"])
+    return out[:int(pre.get("limit", 6))]
+
+
+def _load_key_models() -> dict:
+    if not _key_models:
+        try:
+            _key_models.update(json.load(open(_KEY_MODELS, encoding="utf-8")))
+        except (OSError, ValueError):
+            _key_models["_"] = {}
+    return _key_models
+
+
+def refresh_key_models(pid: str, cfg: dict, key: str | None = None) -> list[str]:
+    """Ask the provider for its models now and remember the chat ones (raises when the key or the server fails)."""
+    pre = {**PRESETS[pid], **(cfg.get("presets", {}).get(pid) or {})}
+    key = preset_key(pid, cfg) if key is None else key
+    if pre.get("models"):
+        models = list(pre["models"])
+    elif pre.get("model"):
+        _list_models(pre, key)  # checks the key
+        models = [pre["model"]]
+    else:
+        models = pick_models(pid, pre, _list_models(pre, key))
+    cache = _load_key_models()
+    cache[pid] = {"t": time.time(), "models": models}
+    try:
+        os.makedirs(os.path.dirname(_KEY_MODELS), exist_ok=True)
+        with open(_KEY_MODELS, "w", encoding="utf-8") as f:
+            json.dump({k: v for k, v in cache.items() if k != "_"}, f)
+    except OSError:
+        pass
+    return models
+
+
+def save_api_key(pid: str, key: str, cfg: dict) -> dict:
+    """Settings: check a pasted key with the provider, then keep it in its own file (this user only)."""
+    key = key.strip().strip('"').strip("'")
+    if pid not in PRESETS:
+        return {"ok": False, "error": "Pick a provider first"}
+    if len(key) < 8 or re.search(r"\s", key):
+        return {"ok": False, "error": "That doesn't look like an API key"}
+    import urllib.error
+    try:
+        models = refresh_key_models(pid, cfg, key)
+    except urllib.error.HTTPError as e:
+        why = "the key was refused" if e.code in (401, 403) else f"{PRESETS[pid]['name']} answered {e.code}"
+        return {"ok": False, "error": f"Not saved: {why}"}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"Not saved: could not reach {PRESETS[pid]['name']} ({str(e)[:80]})"}
+    path = _key_path(PRESETS[pid]["key_file"])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(key + "\n")
+    if not WIN:
+        os.chmod(path, 0o600)
+    return {"ok": True, "provider": pid, "name": PRESETS[pid]["name"], "models": len(models)}
+
+
+def remove_api_key(pid: str) -> dict:
+    if pid not in PRESETS:
+        return {"ok": False, "error": "Unknown provider"}
+    try:
+        os.remove(_key_path(PRESETS[pid]["key_file"]))
+    except OSError:
+        pass
+    _load_key_models().pop(pid, None)
+    left = " (still set in the environment variable " + PRESETS[pid]["key_env"] + ")" if os.environ.get(PRESETS[pid]["key_env"]) else ""
+    return {"ok": True, "provider": pid, "removed": True, "note": left}
+
+
+def api_keys(cfg: dict) -> list:
+    """For settings: every provider, whether a key is saved, and a hint of it (never the key itself)."""
+    out = []
+    for pid, pre in PRESETS.items():
+        k = preset_key(pid, cfg)
+        out.append({"id": pid, "name": pre["name"], "has": bool(k), "hint": ("…" + k[-4:]) if len(k) > 12 else "",
+                    "help": pre.get("help", ""), "env": bool(os.environ.get(pre["key_env"]))})
+    return out
 
 
 def providers(cfg: dict) -> list:
-    """The configured providers plus every preset whose key is present."""
+    """The configured providers, one entry per model of every provider with an API key, and the found servers."""
     out = list(cfg.get("providers", []))
     have = {p["id"] for p in out}
+    cache = _load_key_models()
     for pid, pre in PRESETS.items():
         if pid in have:
             continue
-        p = {"id": pid, **pre, **(cfg.get("presets", {}).get(pid) or {})}
-        if os.environ.get(p["key_env"]):
-            p.pop("key_file")
-        elif os.path.isfile(_key_path(p["key_file"])):
-            p.pop("key_env")
-        else:
+        key = preset_key(pid, cfg)
+        if not key:
             continue
-        out.append(p)
+        p = {**pre, **(cfg.get("presets", {}).get(pid) or {})}
+        base = {k: v for k, v in p.items() if k not in ("key_file", "key_env", "pick", "skip", "limit", "list", "help", "models")}
+        base["key"] = key
+        if p.get("model") and not p.get("models"):  # one fixed model (MiniMax): keeps its old id
+            out.append({**base, "id": pid})
+            continue
+        got = cache.get(pid) or {}
+        if time.time() - got.get("t", 0) > 86400:  # once a day, in the background (marked first: one try at a time)
+            cache[pid] = {**got, "t": time.time()}
+            threading.Thread(target=lambda pid=pid: _try(refresh_key_models, pid, cfg), daemon=True).start()
+        for m in (p.get("models") or got.get("models") or []):
+            out.append({**base, "id": f"key:{pid}#{m}", "model": m, "name": f"{m} · {p['name']}",
+                        "vision": p.get("vision", True)})
     return out + found_providers(cfg)
+
+
+def _try(fn, *args):
+    try:
+        return fn(*args)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 _CLI_MODELS: dict = {}
@@ -2211,7 +2392,8 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause"}
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
+         "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit"}
 
 
 class Task:
@@ -2228,6 +2410,7 @@ class Task:
         self.answers: dict[str, bool] = {}
         self.cv = threading.Condition()
         self.page: dict | None = None   # last page state from the extension
+        self.premiere_seen = False      # Premiere's guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
 
@@ -2320,6 +2503,13 @@ class Task:
             return f"Spotify: {a.get('query', '')}"
         if do == "quick":
             return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
+        if do == "premiere":
+            return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
+        if do == "premiere_find":
+            return f"Look up Premiere: {a.get('query', '')}"
+        if do == "premiere_quick":
+            return {"marker": "Add a marker", "cut": "Cut all tracks at the playhead", "save": "Save the project",
+                    "undo": "Undo", "goto": f"Go to {a.get('arg', '')}"}.get(a.get("what"), "Premiere")
         if do == "open_chat":
             return f"Open “{a.get('name', '')}” in {a.get('app', '')}"
         if do == "discord":
@@ -2370,8 +2560,8 @@ class Task:
         do = a.get("do")
         h, br = self.hands, self.d.bridge
         name = (self.element(a.get("n")) or {}).get("name", "") if do in ("web_click", "web_type") else ""
-        words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target")) + " " + name
-        if self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "key") and DESTRUCTIVE.search(words))
+        words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target", "fn")) + " " + name
+        if self.ask_deletes and (a.get("destructive") or (do in ("click", "web_click", "key", "premiere") and DESTRUCTIVE.search(words))
                                  or re.search(r"shift\+del", str(a.get("keys", "")), re.I)):
             if self.dry:
                 return "would ask you first (deletes something)"
@@ -2419,6 +2609,28 @@ class Task:
         if do == "quiet":
             quiet_others()
             return "ok"
+        if do == "premiere":
+            fn, args = str(a.get("fn", "")), a.get("args")
+            try:
+                r = premiere.call(fn, args if isinstance(args, (dict, list)) else {},
+                                  timeout=900 if re.search(r"(?i)export|render|encode", fn) else 60)
+            except premiere.PremiereError as e:
+                return f"FAILED: {e}"
+            return "ok: " + json.dumps(r, ensure_ascii=False, default=str)[:3000]
+        if do == "premiere_find":
+            hits = premiere.find(str(a.get("query", "")))
+            return "\n".join(hits) if hits else "no Premiere function matches those words; try other words"
+        if do == "premiere_quick":
+            try:
+                said = premiere.quick(str(a.get("what", "")), str(a.get("arg", "")))
+            except premiere.PremiereError as e:
+                said = f"Couldn't do that in Premiere: {e}"
+                emit("say", said)
+                self.said = said
+                return "PREMIERE: " + said
+            emit("say", said)
+            self.said = said
+            return said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
         if do == "quick":
@@ -3052,12 +3264,14 @@ class Task:
             say, actions = fp
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") != "quick":  # quick commands say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
             if self.stopped:
                 emit("exit", {"ok": False, "error": self.why})
+            elif any(r.startswith("PREMIERE: ") for r in res):  # Premiere's own answer; clicking around would not help
+                emit("exit", {"ok": False, "error": next(r for r in res if r.startswith("PREMIERE: "))[10:]})
             elif any("FAILED" in r for r in res):
                 emit("status", "Asking Claude…")
                 self.n = 0
@@ -3160,6 +3374,10 @@ class Task:
                 focused = next((w for w in windows if w["focused"]), None)
                 if focused and load_notes(focused["app"]):
                     note["app_notes"] = load_notes(focused["app"])
+                if not self.premiere_seen and (
+                        premiere_front(focused) or premiere.is_premiere(text)):
+                    note["premiere"] = premiere.context()  # once per task: the conversation keeps it
+                    self.premiere_seen = True
                 web = self.page_note(windows)
                 if web:
                     note["browser"] = web
@@ -3552,6 +3770,28 @@ class Daemon:
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
 
+    def premiere_setup(self) -> None:
+        """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
+        tell the checklist once the panel answers. Premiere reads new panels when it starts."""
+        if not premiere.app_path():
+            return
+        try:
+            r = premiere.install()
+        except Exception as e:  # noqa: BLE001
+            r = f"failed: {e}"
+        log_line(json.dumps({"ev": "premiere_install", "data": r}))
+        if r == "installed" and premiere.premiere_running():
+            emit("say", "Premiere Pro is set up for Nimbus: restart Premiere once to use it.")
+        emit("setup", setup_state(self.cfg, self.bridge.up))
+        was = None
+        while True:  # Premiere opened or closed: refresh the checklist
+            up = premiere.ping()
+            if up != was:
+                if was is not None:
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+                was = up
+            time.sleep(20)
+
     def warm(self, model: str) -> None:
         def go():
             b = make_brain(self.cfg, model, self.screen)
@@ -3805,8 +4045,9 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
-                               "setup": setup_state(self.cfg, self.bridge.up)})
+                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
@@ -3879,6 +4120,17 @@ class Daemon:
                             emit("setup", setup_state(self.cfg, self.bridge.up))
                             return
                 threading.Thread(target=signin, daemon=True).start()
+            elif cmd in ("apikey", "apikey_remove"):  # settings: add (checked first) or remove a provider's API key
+                def go_key(o=o, cmd=cmd):
+                    pid = str(o.get("provider", ""))
+                    r = save_api_key(pid, str(o.get("key", "")), self.cfg) if cmd == "apikey" else remove_api_key(pid)
+                    emit("apikey", r)
+                    emit("keys", api_keys(self.cfg))
+                    emit("models", {"models": model_list(self.cfg), "model": self.model})
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+                threading.Thread(target=go_key, daemon=True).start()
+            elif cmd == "keys":
+                emit("keys", api_keys(self.cfg))
             elif cmd == "connect":  # settings: a server address (and key) to add
                 def go(o=o):
                     r = connect(self.cfg, str(o.get("text", "")))
@@ -3888,7 +4140,7 @@ class Daemon:
                 threading.Thread(target=go, daemon=True).start()
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
-                               "setup": setup_state(self.cfg, self.bridge.up)})
+                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
             elif cmd == "quit":
                 break
         if self.task:

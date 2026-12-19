@@ -150,6 +150,7 @@ Rectangle {
             }
         }
         ColumnLayout {
+            id: modelPage
             visible: panel.ui.page === 1
             Layout.fillWidth: true; spacing: 12
             ListView {
@@ -198,6 +199,75 @@ Rectangle {
             }
             Caption {
                 visible: text !== ""; text: panel.ui.connectMsg
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
+            Caption { text: "API keys" }
+            Flow {  // providers: tap one, paste its key; a saved key shows a check
+                id: provs
+                property string chosen: ""
+                Layout.fillWidth: true; spacing: 6
+                Repeater {
+                    model: panel.ui.keys
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool picked: provs.chosen === modelData.id
+                        implicitWidth: chip.implicitWidth + 22; implicitHeight: 28; radius: 14
+                        color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : Qt.rgba(1, 1, 1, 0.06)
+                        border.color: picked ? panel.ui.cyan : (modelData.has ? Qt.alpha(panel.ui.cyan, 0.5) : "transparent")
+                        Text {
+                            id: chip; anchors.centerIn: parent
+                            text: (modelData.has ? "✓ " : "") + modelData.name
+                            font.family: panel.ui.sans; font.pixelSize: 12; color: panel.ui.ink
+                        }
+                        MouseArea {
+                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                            onClicked: { provs.chosen = picked ? "" : modelData.id; panel.ui.keyMsg = ""; if (!picked) keyField.forceActiveFocus() }
+                        }
+                    }
+                }
+            }
+            readonly property var chosenKey: panel.ui.keys.find(k => k.id === provs.chosen) || null
+            RowLayout {
+                visible: provs.chosen !== ""
+                spacing: 10
+                TextField {
+                    id: keyField
+                    Layout.fillWidth: true; implicitHeight: 38
+                    leftPadding: 12
+                    echoMode: TextInput.Password
+                    font.family: panel.ui.sans; font.pixelSize: 13
+                    placeholderText: modelPage.chosenKey && modelPage.chosenKey.has
+                                     ? "Saved " + modelPage.chosenKey.hint + " · paste to replace"
+                                     : "Paste your " + (modelPage.chosenKey ? modelPage.chosenKey.name : "") + " API key"
+                    placeholderTextColor: panel.ui.dim; color: panel.ui.ink
+                    background: Rectangle { radius: 11; color: "#101220"; border.color: keyField.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    onAccepted: saveKey.save()
+                }
+                Action {
+                    id: saveKey
+                    primary: true; text: "Save"; implicitWidth: 76; implicitHeight: 36
+                    function save() {
+                        if (!keyField.text.trim()) { keyField.forceActiveFocus(); return }
+                        panel.ui.keyMsg = "Checking the key…"
+                        panel.ui.toClient({cmd: "apikey", provider: provs.chosen, key: keyField.text.trim()})
+                        keyField.clear()
+                    }
+                    onClicked: save()
+                }
+                Action {
+                    visible: modelPage.chosenKey !== null && modelPage.chosenKey.has && !modelPage.chosenKey.env
+                    text: "Remove"; implicitWidth: 86; implicitHeight: 36
+                    onClicked: { panel.ui.keyMsg = "Removing…"; panel.ui.toClient({cmd: "apikey_remove", provider: provs.chosen}) }
+                }
+            }
+            Caption {
+                readonly property var k: modelPage.chosenKey
+                visible: text !== ""
+                text: panel.ui.keyMsg !== "" ? panel.ui.keyMsg
+                      : (k && k.env ? "Set by the environment variable; Nimbus uses that one."
+                      : (k && k.help ? "Get a key at " + k.help : ""))
                 Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             }

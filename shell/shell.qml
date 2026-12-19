@@ -36,6 +36,8 @@ ShellRoot {
     property string homeName: Quickshell.screens.length ? Quickshell.screens[0].name : ""
     // Where the orb sits (its centre, in screen points), set by dragging it; -1 = bottom middle. In the top half of
     // the screen the bar hangs from the top and opens downward.
+    property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
+    property string keyMsg: ""
     property string connectMsg: ""   // result of "Connect a server" in settings
     property real orbCX: -1
     property real orbCY: -1
@@ -371,13 +373,19 @@ ShellRoot {
                                       : "Debug report saved: " + o.data.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "keys") {
+            root.keys = d || []
+        } else if (o.ev === "apikey") {
+            root.keyMsg = d.ok ? (d.removed ? "Removed." + (d.note || "") : "Saved: " + d.models + " " + d.name + " model" + (d.models === 1 ? "" : "s") + " now in the list")
+                               : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
             if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
-                                    if (d.setup) root.setup = d.setup }
+                                    if (d.setup) root.setup = d.setup
+                                    if (d.keys) root.keys = d.keys }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "confirm") {

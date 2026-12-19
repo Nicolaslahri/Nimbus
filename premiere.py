@@ -1,0 +1,462 @@
+"""Adobe Premiere Pro, edited by voice.
+
+A small panel runs inside Premiere (integrations/premiere/panel, based on Ayush Ojha's MIT-licensed PremierPro MCP
+Bridge). It listens on 127.0.0.1:9811 for WebSocket messages that carry a bearer token and runs ExtendScript
+functions from its host library (about 1,000 of them: timeline, clips, markers, effects, captions, export...).
+Nimbus talks to it directly; none of the original project's Go, Rust or TypeScript services are needed.
+
+Setup is automatic, like the browser extension: when Premiere is installed, Nimbus copies the panel into Adobe's
+per-user CEP extensions folder, allows unsigned panels (PlayerDebugMode, per user) and writes the shared token.
+Premiere picks the panel up on its next start.
+"""
+from __future__ import annotations
+
+import base64
+import glob
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import struct
+import sys
+import threading
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PANEL_SRC = os.path.join(HERE, "integrations", "premiere", "panel")
+CATALOG_PATH = os.path.join(HERE, "integrations", "premiere", "catalog.json")
+EXT_ID = "com.nimbus.premiere"
+PORT = int(os.environ.get("NIMBUS_PREMIERE_PORT", "9811"))
+TOKEN_PATH = os.path.join(os.path.expanduser("~"), ".nimbus", "premiere-token")  # the panel reads the same file
+WIN = sys.platform.startswith("win")
+MAC = sys.platform == "darwin"
+CSXS_VERSIONS = range(9, 14)  # CEP 9 (Premiere 2019) .. 13; unknown ones are harmless
+
+
+# ================================================================ setup
+
+def app_path() -> str:
+    """Premiere's executable, or "" when it is not installed (or this OS cannot run it)."""
+    if WIN:
+        roots = [os.environ.get(v, "") for v in ("ProgramFiles", "ProgramW6432")] + [r"C:\Program Files"]
+        for root in dict.fromkeys(r for r in roots if r):
+            hits = sorted(glob.glob(os.path.join(root, "Adobe", "Adobe Premiere Pro*", "Adobe Premiere Pro.exe")))
+            if hits:
+                return hits[-1]
+    elif MAC:
+        hits = sorted(glob.glob("/Applications/Adobe Premiere Pro*/Adobe Premiere Pro*.app"))
+        if hits:
+            return hits[-1]
+    return ""
+
+
+def ext_dir() -> str:
+    if WIN:
+        return os.path.join(os.environ.get("APPDATA", os.path.expanduser(r"~\AppData\Roaming")),
+                            "Adobe", "CEP", "extensions", EXT_ID)
+    return os.path.expanduser(f"~/Library/Application Support/Adobe/CEP/extensions/{EXT_ID}")
+
+
+def _panel_stamp(root: str) -> str:
+    """A hash of the panel's files, to tell whether the installed copy is current."""
+    h = hashlib.sha256()
+    for dirpath, dirs, files in os.walk(root):
+        dirs.sort()
+        for name in sorted(files):
+            if name == ".nimbus-stamp":
+                continue
+            p = os.path.join(dirpath, name)
+            h.update(os.path.relpath(p, root).replace("\\", "/").encode())
+            with open(p, "rb") as f:
+                h.update(f.read())
+    return h.hexdigest()[:16]
+
+
+def token() -> str:
+    """The shared secret; created on first use (64 hex characters, readable by this user only)."""
+    try:
+        t = open(TOKEN_PATH, encoding="utf-8").read().strip()
+        if len(t) >= 32:
+            return t
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(TOKEN_PATH), exist_ok=True)
+    t = secrets.token_hex(32)
+    with open(TOKEN_PATH, "w", encoding="utf-8") as f:
+        f.write(t + "\n")
+    if not WIN:
+        os.chmod(TOKEN_PATH, 0o600)
+    return t
+
+
+def _allow_unsigned_panels() -> None:
+    """CEP only loads panels that are not signed by Adobe's store when PlayerDebugMode is 1 (per user, per CEP version)."""
+    if WIN:
+        import winreg
+        for v in CSXS_VERSIONS:
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Adobe\CSXS.{v}") as k:
+                winreg.SetValueEx(k, "PlayerDebugMode", 0, winreg.REG_SZ, "1")
+    elif MAC:
+        import subprocess
+        for v in CSXS_VERSIONS:
+            subprocess.run(["defaults", "write", f"com.adobe.CSXS.{v}", "PlayerDebugMode", "1"],
+                           capture_output=True, timeout=10)
+
+
+def install(force: bool = False) -> str:
+    """Put the panel where Premiere finds it. 'installed' (Premiere must restart), 'current', or why it could not."""
+    if not (WIN or MAC):
+        return "Premiere Pro runs on Windows and macOS only"
+    if not os.path.isdir(PANEL_SRC):
+        return "the Premiere panel is missing from this Nimbus install"
+    want = _panel_stamp(PANEL_SRC)
+    dest = ext_dir()
+    stamp = os.path.join(dest, ".nimbus-stamp")
+    try:
+        have = open(stamp, encoding="utf-8").read().strip()
+    except OSError:
+        have = ""
+    token()
+    if have == want and not force:
+        _allow_unsigned_panels()  # cheap, and survives a reset of Adobe's settings
+        return "current"
+    tmp = dest + ".new"
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(PANEL_SRC, tmp)
+    with open(os.path.join(tmp, ".nimbus-stamp"), "w", encoding="utf-8") as f:
+        f.write(want)
+    try:
+        if os.path.isdir(dest):
+            shutil.rmtree(dest)
+        os.replace(tmp, dest)
+    except OSError as e:  # Windows: a running Premiere can hold a file open; the next start retries
+        shutil.rmtree(tmp, ignore_errors=True)
+        return f"could not update the panel while Premiere is open ({e.__class__.__name__}); close Premiere and try again"
+    _allow_unsigned_panels()
+    return "installed"
+
+
+def premiere_running() -> bool:
+    try:
+        import psutil
+        return any(re.match(r"(?i)adobe premiere pro", p.info["name"] or "")
+                   for p in psutil.process_iter(["name"]))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def state() -> dict:
+    """For the setup checklist: is Premiere here, is the panel installed, is it answering."""
+    if not app_path():
+        return {"premiere": False}
+    installed = os.path.isfile(os.path.join(ext_dir(), ".nimbus-stamp"))
+    up = installed and ping()
+    return {"premiere": True, "premiere_panel": installed, "premiere_connected": up,
+            "premiere_running": premiere_running()}
+
+
+# ================================================================ WebSocket client (no extra dependency)
+
+class Closed(Exception):
+    pass
+
+
+class _WS:
+    """Just enough RFC 6455 for one local text conversation: client masking, ping/pong, fragments, close."""
+
+    def __init__(self, port: int, tok: str, timeout: float) -> None:
+        self.s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        key = base64.b64encode(os.urandom(16)).decode()
+        req = (f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+               f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer {tok}\r\n\r\n")
+        self.s.sendall(req.encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = self.s.recv(4096)
+            if not chunk:
+                raise Closed("the Premiere panel closed the connection")
+            head += chunk
+            if len(head) > 65536:
+                raise Closed("bad handshake")
+        head, self.buf = head.split(b"\r\n\r\n", 1)
+        status = head.split(b"\r\n", 1)[0].decode(errors="replace")
+        if " 101 " not in status + " ":
+            if " 401" in status:
+                raise PermissionError("the Premiere panel refused Nimbus's token (restart Premiere once)")
+            raise Closed(f"handshake failed: {status}")
+        accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+        if accept not in head:
+            raise Closed("handshake failed: wrong accept key")
+
+    def _read(self, n: int) -> bytes:
+        while len(self.buf) < n:
+            chunk = self.s.recv(65536)
+            if not chunk:
+                raise Closed("the Premiere panel closed the connection")
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def _send(self, op: int, payload: bytes) -> None:
+        mask = os.urandom(4)
+        n = len(payload)
+        head = bytes([0x80 | op])
+        if n < 126:
+            head += bytes([0x80 | n])
+        elif n < 65536:
+            head += bytes([0x80 | 126]) + struct.pack(">H", n)
+        else:
+            head += bytes([0x80 | 127]) + struct.pack(">Q", n)
+        body = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.s.sendall(head + mask + body)
+
+    def send_text(self, text: str) -> None:
+        self._send(0x1, text.encode("utf-8"))
+
+    def recv_text(self) -> str:
+        parts: list[bytes] = []
+        while True:
+            b1, b2 = self._read(2)
+            fin, op, n = b1 & 0x80, b1 & 0x0F, b2 & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", self._read(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", self._read(8))[0]
+            mask = self._read(4) if b2 & 0x80 else b""
+            data = self._read(n)
+            if mask:
+                data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+            if op == 0x9:  # ping: the panel sends one every 15 s
+                self._send(0xA, data)
+                continue
+            if op == 0xA:
+                continue
+            if op == 0x8:
+                raise Closed("the Premiere panel closed the connection")
+            parts.append(data)
+            if fin:
+                return b"".join(parts).decode("utf-8", errors="replace")
+
+    def close(self) -> None:
+        try:
+            self._send(0x8, struct.pack(">H", 1000))
+        except OSError:
+            pass
+        try:
+            self.s.close()
+        except OSError:
+            pass
+
+
+class PremiereError(Exception):
+    pass
+
+
+_lock = threading.Lock()
+_conn: dict = {"ws": None}
+
+
+def _request(action: str, params: dict, timeout: float) -> object:
+    rid = uuid.uuid4().hex
+    msg = json.dumps({"action": action, "params": params, "requestId": rid})
+    for attempt in (0, 1):  # a kept connection may have died with Premiere: reconnect once
+        ws = _conn["ws"]
+        try:
+            if ws is None:
+                ws = _conn["ws"] = _WS(PORT, token(), min(timeout, 3.0))
+            ws.s.settimeout(timeout)
+            ws.send_text(msg)
+            while True:
+                reply = json.loads(ws.recv_text())
+                if reply.get("requestId") == rid:
+                    break
+        except PermissionError as e:  # the panel refused the token: reconnecting will not help
+            _conn["ws"] = None
+            raise PremiereError(str(e)) from e
+        except (OSError, Closed, ValueError) as e:
+            if _conn["ws"] is not None:
+                _conn["ws"].close()
+            _conn["ws"] = None
+            if attempt or isinstance(e, socket.timeout):
+                raise PremiereError(_why_down(e)) from e
+            continue
+        if not reply.get("success"):
+            raise PremiereError(str(reply.get("error") or "Premiere reported a failure"))
+        return reply.get("result")
+    raise PremiereError("unreachable")
+
+
+def _why_down(e: Exception) -> str:
+    if isinstance(e, socket.timeout):
+        return "Premiere did not answer in time (a dialog may be open in Premiere, or it is busy)"
+    if not app_path():
+        return "Adobe Premiere Pro is not installed on this PC"
+    if not os.path.isfile(os.path.join(ext_dir(), ".nimbus-stamp")):
+        return "the Nimbus panel is not installed in Premiere yet"
+    if not premiere_running():
+        return "Premiere Pro is not running"
+    return ("Premiere is running but the Nimbus panel is not answering: restart Premiere once after the panel is "
+            "installed, or open it from Window > Extensions > Nimbus")
+
+
+def call(fn: str, args: dict | None = None, timeout: float = 30.0) -> object:
+    """Run one host function by name with named arguments, e.g. call("razorAllTracks", {"time": 12.5})."""
+    if not re.fullmatch(r"[A-Za-z_$][\w$]*", fn or ""):
+        raise PremiereError(f"not a Premiere function name: {fn!r}")
+    with _lock:
+        return _request("evalCommand", {"function_name": fn, "args_json": json.dumps(args or {})}, timeout)
+
+
+def ping() -> bool:
+    try:
+        with _lock:
+            _request("ping", {}, 1.5)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+# ================================================================ what the model is told
+
+_catalog: list = []
+
+
+def catalog() -> list:
+    if not _catalog:
+        try:
+            _catalog.extend(json.load(open(CATALOG_PATH, encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+    return _catalog
+
+
+def find(query: str, limit: int = 14) -> list[str]:
+    """Host functions matching the words, best first: 'name(params): what it does'."""
+    words = [w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 1]
+    if not words:
+        return []
+    scored = []
+    for fn, params, desc in catalog():
+        name = re.sub(r"([A-Z])", r" \1", fn).lower()
+        hay = (name + " " + desc).lower()
+        s = sum(3 if w in name else 1 for w in words if w in hay)
+        if s:
+            scored.append((-s, len(fn), f"{fn}({', '.join(params)}): {desc[:160]}"))
+    return [x[2] for x in sorted(scored)[:limit]]
+
+
+GUIDE = """Adobe Premiere Pro is controlled directly through the Nimbus panel inside it (exact, no clicking):
+  {"do":"premiere","fn":"<function>","args":{...}}   run a Premiere function; its result comes back next turn
+  {"do":"premiere_find","query":"speed reverse clip"}   look up more functions (about 1,000) by words; names and arguments come back next turn
+Indexes start at 0 (track 0 = V1 / A1, clip 0 = the first clip on that track). Times are seconds. trackType is "video" or "audio".
+Functions whose only parameter is paramsJson take the listed fields as named args.
+Common functions:
+  getProjectState()   getTimelineState(sequenceIndex)   getSequenceList()   getPlayheadPosition()   setPlayheadPosition(seconds)
+  getClipsOnTrack(trackType, trackIndex)   getClipInfo(trackType, trackIndex, clipIndex)   getSelectedClips()
+  razorClip(trackType, trackIndex, time)   razorAllTracks(time)   removeClipFromTrack(trackType, trackIndex, clipIndex, ripple)
+  moveClip(trackType, trackIndex, clipIndex, newStartTime)   trimClipStart/trimClipEnd(trackType, trackIndex, clipIndex, newStartTime|newEndTime)
+  rippleDeleteGap(trackType, trackIndex, startTime, endTime)   rippleDeleteAllGaps()   setClipSpeed(trackType, trackIndex, clipIndex, speed, ripple)
+  addSequenceMarker{time, name, comment, color 0-7, duration}   getSequenceMarkers()
+  importFiles{filePaths:[...], targetBin}   findProjectItems(searchQuery)   insertClip/overwriteClip(projectItemIndex, time, vTrackIndex, aTrackIndex)
+  addVideoTransition(trackIndex, clipIndex, transitionName, duration, applyToEnd)   addAudioTransition(trackIndex, clipIndex, transitionName, duration)
+  applyVideoEffect(trackIndex, clipIndex, effectName)   applyAudioEffect(trackIndex, clipIndex, effectName)   getInstalledEffects()   getInstalledTransitions()
+  setAudioLevel(trackIndex, clipIndex, levelDb)   normalizeAudio(trackIndex, clipIndex, targetDb)   muteAudioTrack(trackIndex, muted)
+  setScale(trackIndex, clipIndex, scale)   setPosition(trackIndex, clipIndex, x, y)   setOpacity(trackIndex, clipIndex, opacity)
+  addSubtitlesFromSRT(srtPath, trackIndex)   createSequence{name, width, height, fps}   duplicateSequence(sequenceIndex)   setActiveSequence(sequenceIndex)
+  createVerticalVersion(sequenceIndex, outputName)   exportFrame(outputPath, format)   exportDirect(sequenceIndex, outputPath, presetPath, workAreaType)
+  saveProject()   undo()
+Read the timeline (getTimelineState / getClipsOnTrack) before editing clips by index. Prefer these functions to clicking in Premiere's UI.
+Exports and other long jobs can take minutes; tell the user when one starts. Never close or delete projects unless asked."""
+
+
+def context() -> dict:
+    """What the model sees when Premiere is in front: how to drive it, and whether the panel is answering."""
+    up = ping()
+    note: dict = {"how": GUIDE, "panel": "connected" if up else _why_down(OSError())}
+    if up:
+        try:
+            note["playhead_seconds"] = call("getPlayheadPosition", timeout=3)
+        except PremiereError:
+            pass
+    return note
+
+
+def is_premiere(app: str) -> bool:
+    return bool(re.search(r"(?i)premiere", app or ""))
+
+
+# ================================================================ instant commands (no AI) while Premiere is in front
+
+def _playhead() -> float:
+    r = call("getPlayheadPosition", timeout=5)
+    if isinstance(r, dict):
+        for k in ("seconds", "position", "time", "playhead"):
+            if isinstance(r.get(k), (int, float)):
+                return float(r[k])
+    if isinstance(r, (int, float)):
+        return float(r)
+    raise PremiereError(f"could not read the playhead ({str(r)[:80]})")
+
+
+def _seconds(text: str) -> float | None:
+    """'1:30' / '90 seconds' / '2 minutes' / '1 minute 5 seconds' -> seconds."""
+    t = text.strip().lower()
+    if re.fullmatch(r"\d+(?:\.\d+)?", t):  # a bare number: seconds
+        return float(t)
+    m = re.fullmatch(r"(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d+))?", t)
+    if m:
+        h, mi, s, frac = m.groups()
+        return int(h or 0) * 3600 + int(mi) * 60 + int(s) + (float("0." + frac) if frac else 0)
+    total, found = 0.0, False
+    for n, unit in re.findall(r"(\d+(?:\.\d+)?)\s*(h|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)\b", t):
+        total += float(n) * {"h": 3600, "m": 60, "s": 1}[unit[0]]
+        found = True
+    return total if found else None
+
+
+def quick(what: str, arg: str = "") -> str:
+    """The instant commands' work; returns what to tell the user."""
+    if what == "marker":
+        t = _playhead()
+        call("addSequenceMarker", {"time": t, "name": arg})
+        return f"Marker added at {t:.2f} s"
+    if what == "cut":
+        t = _playhead()
+        call("razorAllTracks", {"time": t})
+        return f"Cut all tracks at {t:.2f} s"
+    if what == "save":
+        call("saveProject")
+        return "Project saved"
+    if what == "undo":
+        call("undo")
+        return "Undone"
+    if what == "goto":
+        s = _seconds(arg)
+        if s is None:
+            raise PremiereError(f"not a time: {arg}")
+        call("setPlayheadPosition", {"seconds": s})
+        return f"Playhead at {s:g} s"
+    raise PremiereError(f"unknown quick command {what}")
+
+
+QUICK = [
+    (re.compile(r"^(?:add|drop|put|place|set)\s+(?:a\s+)?marker(?:\s+here)?(?:\s+(?:called|named|saying)\s+(.+))?$"), "marker"),
+    (re.compile(r"^(?:cut|split|razor|slice)(?:\s+(?:it|this|everything|all tracks))?\s+(?:here|at the playhead|now)$"), "cut"),
+    (re.compile(r"^(?:add an edit|add edit)(?:\s+here)?$"), "cut"),
+    (re.compile(r"^save(?:\s+(?:the|my|this))?\s+project$"), "save"),
+    (re.compile(r"^(?:undo|undo that|undo the last (?:edit|change|thing))$"), "undo"),
+    (re.compile(r"^(?:go|jump|skip|move(?: the playhead)?)\s+to\s+((?:\d[\d:.]*\s*(?:(?:h|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)\b)?\s*(?:and\s+)?)+)$"), "goto"),
+]
+
+
+def match_quick(text: str) -> tuple[str, str] | None:
+    """(what, argument) for an instant Premiere command; the argument keeps the user's capitals."""
+    t = text.strip().rstrip(".!?").strip()
+    for rx, what in QUICK:
+        m = rx.match(t.lower())
+        if m:
+            return what, (t[m.start(1):m.end(1)].strip() if m.groups() and m.group(1) else "")
+    return None

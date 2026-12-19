@@ -1,0 +1,18 @@
+Nimbus for Premiere Pro
+
+The panel in panel/ is adapted from AdobePremiereProMCP by Ayush Ojha
+https://github.com/ayushozha/AdobePremiereProMCP (commit 36574e4), MIT License.
+Its license is in panel/LICENSE.
+
+Changes for Nimbus: the extension id and names (com.nimbus.premiere, "Nimbus"),
+the default port (9811), the token location (~/.nimbus/premiere-token) and the
+panel's link. The ExtendScript library (panel/src/host/) is unchanged.
+
+panel/src/CSInterface.js is Adobe's CEP interface library and keeps Adobe's own
+header and terms.
+
+panel/node_modules/ws is ws 8.21.2 (https://github.com/websockets/ws),
+MIT License, with its license in that folder.
+
+catalog.json lists the library's functions, with descriptions taken from the
+original project's tool descriptions and the library's own comments.

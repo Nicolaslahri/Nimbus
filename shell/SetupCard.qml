@@ -114,6 +114,15 @@ Rectangle {
                 onClicked: card.ui.send("install your browser extension")
             }
         }
+        Step {  // only when Premiere Pro is installed; not part of the "of 3" count
+            visible: card.st.premiere === true
+            symbol: "movie_edit"; title: "Premiere Pro"; done: card.st.premiere_connected === true
+            detail: card.st.premiere_connected === true ? "Connected. Try “add a marker” or “cut here”."
+                  : card.st.premiere_panel === true
+                    ? (card.st.premiere_running === true ? "Installed. Restart Premiere once to connect it."
+                                                        : "Installed. It connects when you open Premiere.")
+                  : "Setting up the Nimbus panel in Premiere…"
+        }
         Text {
             Layout.fillWidth: true; wrapMode: Text.Wrap
             visible: Qt.platform.os === "windows"

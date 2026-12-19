@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ExtensionManifest xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   Version="11.0"
+                   ExtensionBundleId="com.nimbus.premiere.bundle"
+                   ExtensionBundleVersion="1.0.0"
+                   ExtensionBundleName="Nimbus for Premiere Pro">
+
+    <ExtensionList>
+        <Extension Id="com.nimbus.premiere" Version="1.0.0" />
+    </ExtensionList>
+
+    <ExecutionEnvironment>
+        <HostList>
+            <!-- Premiere Pro 2020 (v14.0) through 2027 (v99.9) -->
+            <Host Name="PPRO" Version="[14.0,99.9]" />
+        </HostList>
+        <LocaleList>
+            <Locale Code="All" />
+        </LocaleList>
+        <RequiredRuntimeList>
+            <RequiredRuntime Name="CSXS" Version="11.0" />
+        </RequiredRuntimeList>
+    </ExecutionEnvironment>
+
+    <DispatchInfoList>
+        <Extension Id="com.nimbus.premiere">
+            <DispatchInfo>
+                <Resources>
+                    <MainPath>./src/index.html</MainPath>
+                    <ScriptPath>./src/host/core.jsx</ScriptPath>
+                    <CEFCommandLine>
+                        <Parameter>--enable-nodejs</Parameter>
+                        <Parameter>--mixed-context</Parameter>
+                        <Parameter>--allow-file-access-from-files</Parameter>
+                    </CEFCommandLine>
+                </Resources>
+                <Lifecycle>
+                    <AutoVisible>true</AutoVisible>
+                    <StartOn>
+                        <Event>com.adobe.csxs.events.ApplicationActivate</Event>
+                    </StartOn>
+                </Lifecycle>
+                <UI>
+                    <Type>Panel</Type>
+                    <Menu>Nimbus</Menu>
+                    <Geometry>
+                        <Size>
+                            <Height>200</Height>
+                            <Width>300</Width>
+                        </Size>
+                        <MinSize>
+                            <Height>100</Height>
+                            <Width>200</Width>
+                        </MinSize>
+                    </Geometry>
+                </UI>
+            </DispatchInfo>
+        </Extension>
+    </DispatchInfoList>
+
+</ExtensionManifest>
