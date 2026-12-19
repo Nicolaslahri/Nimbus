@@ -59,6 +59,7 @@ import clipthat  # noqa: E402
 import sandbox  # noqa: E402  (sandboxed code runs)
 import sentences  # noqa: E402
 import devops  # noqa: E402
+import triggers  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -4712,6 +4713,17 @@ class Daemon:
         self.dict_lock = threading.Lock()
         self.warm(self.model)
 
+    def _trigger_run(self, text: str) -> None:
+        """A trigger fired: run its action as if it was typed (instant command first; anything risky still asks)."""
+        qm = quick.match(text)
+        if qm and qm[1]["do"] != "trigger":  # a trigger never creates triggers
+            try:
+                quick.run(qm[1], emit)
+            except quick.NeedInfo:
+                pass
+            return
+        self.start({"cmd": "run", "text": text})
+
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
         tell the checklist once the panel answers. Premiere reads new panels when it starts."""
@@ -5090,6 +5102,9 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        self.triggers = triggers.Triggers(self._trigger_run, notify=lambda n, a: emit("card", {
+            "type": "info", "icon": "bolt", "title": f"Trigger: {n}", "text": a, "quiet": True}))
+        self.triggers.start()
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})

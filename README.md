@@ -114,6 +114,18 @@ extension while you watch.
 <img src="docs/img/ui/card-setup.png" alt="The first-run setup card" width="560">
 </div>
 
+## Event triggers
+
+"When I plug in the monitor, move Chrome to it." Say it and Nimbus saves a trigger in `~/.config/nimbus/triggers.toml`
+(`%APPDATA%\nimbus` on Windows). Say "list my triggers" or "disable the display connected trigger" to manage them.
+
+Types: `file_saved`, `display_connected`, `display_disconnected`, `window_opened`, `workspace_changed`, `wifi_joined`,
+`usb_plugged`, `battery_below`, `app_opened`, `download_finished`, `process_exit`. Each has a cooldown, an optional
+`match` filter, and an `action`: a sentence Nimbus would run, or `routine:NAME` (steps under `[routines.NAME]`).
+`{display}`, `{ssid}`, `{device}`, `{path}`, `{name}` and similar are filled in from the event. Actions run like typed
+requests, so anything that sends, posts, buys or deletes still asks first. Hyprland uses its event socket; other
+setups poll (sysfs, nmcli, WMI/PowerShell). macOS covers the polled types only.
+
 ## Install
 
 ```bash

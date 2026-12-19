@@ -1356,6 +1356,13 @@ def rule(pattern: str):
     return deco
 
 
+@rule(r"^(?:(?:when|whenever|if|every time|each time|once)\s+.+|(?:list|show|what are)\s+(?:me\s+)?(?:all\s+)?(?:my\s+)?(?:triggers|automations)"
+      r"|what triggers do i have|(?:disable|turn off|pause|enable|turn on|resume)\s+(?:the\s+)?.*(?:trigger|automation).*)$")
+def _trigger_voice(m):  # event triggers: "when I plug in the monitor, move Chrome to it", "list my triggers", "disable ..."
+    import triggers
+    return triggers.voice_rule(m.string)
+
+
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
 def _time(m):
     return {"do": "say_time"}
@@ -1783,7 +1790,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", "unsub": "Newsletters", "undo": "Undo", "journal": "Changes", "clip_that": "Clip that"}
+          "mail": "Mail", "compose": "New email", "unsub": "Newsletters", "undo": "Undo", "journal": "Changes", "clip_that": "Clip that", "trigger": "Trigger"}
 
 
 # ================================================================ doing it
@@ -1804,6 +1811,9 @@ def _run(a: dict, emit) -> str:
         r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
                                                             "title": now.strftime(tf("%-I:%M %p")),
                                                             "text": now.strftime(tf("%A, %-d %B"))}}
+    elif do == "trigger":
+        import triggers
+        r = triggers.voice_run(a)
     elif do == "say_date":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("%A, %-d %B %Y")), "card": {"type": "info", "icon": "calendar_today",
