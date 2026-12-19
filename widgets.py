@@ -206,8 +206,8 @@ def _check_template(text, where: str, errs: list[str], names: set[str], allow_it
 
 
 NODE_PROPS = {
-    "column": {"spacing", "padding", "align", "justify", "children"},
-    "row": {"spacing", "padding", "align", "justify", "children"},
+    "column": {"spacing", "align", "children"},
+    "row": {"spacing", "align", "children"},
     "stack": {"children"},
     "text": {"text", "size", "weight", "color", "align", "lines", "mono"},
     "image": {"src", "radius", "fit"},

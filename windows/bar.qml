@@ -52,6 +52,9 @@ Item {
         saveSettings()
     }
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
+    property var widgetList: []      // desktop widgets for the settings list (windows/widgets_win.py draws them)
+    property var widgetTemplates: []
+    property var widgetConfirm: null
     property string keyMsg: ""
     property string connectMsg: ""
 
@@ -248,6 +251,14 @@ Item {
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
             if (d && d.keys) root.keys = d.keys
+        } else if (o.ev === "widgets") {          // the widget windows themselves are drawn by widgets_win.py
+            root.widgetList = d.widgets; root.widgetTemplates = d.templates || []
+        } else if (o.ev === "widget_confirm") {
+            root.widgetConfirm = d.kind === "closed" ? null : d
+        } else if (o.ev === "widget_run") {
+            root.send(d.text)
+        } else if (o.ev === "widget_error") {
+            root.errorText = d.error
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
