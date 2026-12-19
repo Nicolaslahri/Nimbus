@@ -17,6 +17,8 @@ Item {
     property bool askDeletes: false
     property var setup: null
     property bool setupHidden: false
+    property var usage: null
+    property bool showUsage: false
     property bool bridgeUp: false
     // [id, icon, name]; the daemon sends the full list when it starts
     property var models: [["claude-sonnet-5-5", "", "Sonnet 5.5"], ["claude-opus-5-5", "", "Opus 5.5"], ["claude-haiku-5-5", "", "Haiku 5.5"]]
@@ -242,12 +244,15 @@ Item {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "setup") {
             root.setup = d
+        } else if (o.ev === "usage") {
+            root.usage = d
         } else if (o.ev === "bridge") {
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ready") {
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
             if (d && d.keys) root.keys = d.keys
+            if (d && d.usage) root.usage = d.usage
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
@@ -432,6 +437,7 @@ Item {
         }
 
         SetupCard { ui: root }
+        UsageCard { ui: root }
         ListView {
             id: jobStrip
             visible: root.expanded && root.showResults && count > 0

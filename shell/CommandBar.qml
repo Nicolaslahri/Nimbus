@@ -152,6 +152,14 @@ Rectangle {
         }
         NimbusButton {
             ui: bar.ui
+            visible: !bar.working && bar.ui.usage !== null && bar.ui.usage.today.tokens > 0
+            symbol: "monitoring"; fallback: "▥"; text: bar.ui.usage ? bar.ui.usage.label : ""
+            hint: "Token usage today"
+            selected: ui.showUsage
+            onClicked: ui.showUsage = !ui.showUsage
+        }
+        NimbusButton {
+            ui: bar.ui
             visible: ui.listening && !ui.transcribing
             text: "Cancel"; onClicked: ui.stop()
         }

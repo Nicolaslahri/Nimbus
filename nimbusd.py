@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import usage  # noqa: E402  (token and cost meter)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -1347,6 +1348,7 @@ class Brain:
                         on_action(a)
                 continue
             if o.get("type") == "result":
+                usage.note("Claude", self.model, usage.from_claude_result(o), reported_cost=o.get("total_cost_usd"))
                 if o.get("is_error"):
                     raise RuntimeError(o.get("result") or "Claude error")
                 text = o.get("result") or ""
@@ -1397,6 +1399,8 @@ class ApiBrain:
         self.ready = threading.Event()
         self.ready.set()
         self.closed = False
+        self.want_usage = True  # ask for token counts in the stream; dropped if the server rejects the field
+        self.free = bool(prov.get("free")) or usage.is_local_url(str(prov.get("url", "")))
 
     def alive(self) -> bool:
         return not self.closed
@@ -1433,12 +1437,13 @@ class ApiBrain:
                     {"type": "text", "text": "(old screenshot removed)"}]
         self.messages.append({"role": "user", "content": self._content(content)})
         body = {"model": self.prov["model"], "messages": self.messages, "stream": True, "temperature": 0.2,
-                "max_tokens": self.prov.get("max_tokens", 1500), **self.no_think, **self.prov.get("extra", {})}
+                "max_tokens": self.prov.get("max_tokens", 1500), **self.no_think, **self.prov.get("extra", {}),
+                **({"stream_options": {"include_usage": True}} if self.want_usage else {})}
         req = urllib.request.Request(self.prov["url"].rstrip("/") + "/chat/completions",
                                      data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json",
                                               **({"Authorization": f"Bearer {self.key}"} if self.key else {})})
-        stream, text, thinking = ActionStream(), "", False
+        stream, text, thinking, used = ActionStream(), "", False, None
         try:
             with urllib.request.urlopen(req, timeout=TURN_TIMEOUT) as r:
                 for raw in r:
@@ -1451,8 +1456,14 @@ class ApiBrain:
                     if data == "[DONE]":
                         break
                     try:
-                        d = json.loads(data)["choices"][0].get("delta") or {}
-                    except (ValueError, KeyError, IndexError):
+                        chunk = json.loads(data)
+                    except ValueError:
+                        continue
+                    if isinstance(chunk, dict) and chunk.get("usage"):
+                        used = usage.from_openai_usage(chunk["usage"]) or used
+                    try:
+                        d = chunk["choices"][0].get("delta") or {}
+                    except (KeyError, IndexError, TypeError, AttributeError):
                         continue
                     piece = d.get("content") or ""
                     text += piece
@@ -1472,6 +1483,10 @@ class ApiBrain:
             # A server that refuses images (400/415/422 on a turn with a screenshot): this model cannot see. Remember
             # that and answer from text, instead of failing every task.
             code = getattr(e, "code", 0)
+            if code in (400, 422) and self.want_usage:  # the server does not know stream_options
+                self.want_usage = False
+                self.messages.pop()
+                return self._ask(content, on_action)
             if code in (400, 422) and self.no_think:  # the server does not know the no-thinking fields
                 self.no_think = {}
                 self.messages.pop()
@@ -1483,6 +1498,9 @@ class ApiBrain:
                 return self._ask(content, on_action)
             raise RuntimeError(f"{self.prov.get('name', self.model)}: {e}") from None
         self.messages.append({"role": "assistant", "content": text})
+        if used is None:  # the server sent no counts: a rough guess (4 characters a token), better than nothing
+            used = {"tin": usage.rough_tokens(body["messages"]), "tout": len(text) // 4, "cache_read": 0, "cache_write": 0}
+        usage.note(self.prov.get("name", self.model), self.prov.get("model", self.model), used, free=self.free)
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
         m = re.search(r"\{.*\}", text, re.S)
         try:
@@ -3957,6 +3975,16 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.meter = usage.tracker()
+        self.meter.overrides = (self.cfg.get("usage") or {}).get("prices") or {}
+        self._usage_at = 0.0
+
+        def usage_changed(summary):  # live numbers for the bar, at most one event a second
+            if time.time() - self._usage_at >= 1.0:
+                self._usage_at = time.time()
+                emit("usage", summary)
+        self.meter.on_change = usage_changed
+        self.meter.on_alert = lambda msg: (emit("usage_alert", msg), emit("say", msg))
         self.warm(self.model)
 
     def premiere_setup(self) -> None:
@@ -4122,6 +4150,7 @@ class Daemon:
         t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
         t._running = True
         self.task = t
+        self.meter.set_task(f"t{int(time.time() * 1000)}")
 
         def go():
             try:
@@ -4357,9 +4386,20 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go, daemon=True).start()
+            elif cmd == "usage":  # the usage page: current numbers
+                emit("usage", self.meter.summary())
+            elif cmd == "usage_budget":  # the usage page: set daily / monthly limits (USD, 0 = off)
+                def num(k):
+                    try:
+                        return float(o[k]) if k in o else None
+                    except (TypeError, ValueError):
+                        return None
+                self.meter.set_budget(num("daily"), num("monthly"))
+                emit("usage", self.meter.summary())
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
-                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg),
+                               "usage": self.meter.summary()})
             elif cmd == "quit":
                 break
         if self.task:
