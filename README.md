@@ -313,6 +313,12 @@ on Developer mode, **Load unpacked**, and choose `%LOCALAPPDATA%\Nimbus\app\exte
 
 **Developers** can run `windows\install.ps1` from a checkout (`-NoVoice` for typing only, `-Cuda` for NVIDIA voice).
 
+**Upgrade, repair, remove.** Running the setup or the PowerShell line again repairs or upgrades in place and keeps your
+settings. Remove Nimbus from Windows Settings > Apps (it asks whether to delete your settings and memory too), or for
+a PowerShell install run `& "$env:LOCALAPPDATA\Nimbus\app\windows\install.ps1" -Uninstall` (add `-Purge` to drop
+settings too). Unattended: `Nimbus-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NOVOICE /NOCLAUDE /NOLAUNCH`. The setup is
+not code-signed yet, so SmartScreen may say "unknown publisher": choose **More info > Run anyway**.
+
 **Use:** run `windows\bar.py` with the venv's `pythonw` (the shortcut does), then **Ctrl+Space** opens the bar,
 **Ctrl+Alt+Space** taps to talk (tap again to send), and the tray icon quits. The bar hides itself from the screenshots
 the model sees. `windows\bar.py` loads `windows\bar.qml` plus the same `shell\ResultCard.qml` the Linux bar uses.
