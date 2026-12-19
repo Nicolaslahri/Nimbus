@@ -542,10 +542,21 @@ Item {
                     size: card.d && card.d.icon === "schedule" ? 38 : 23; bold: true; Layout.fillWidth: true
                     wrapMode: Text.Wrap; maximumLineCount: 2
                 }
-                ScrollText { value: card.d ? card.d.text || "" : ""; limit: 160 }
+                ScrollText { value: card.d ? (card.d.recording ? card.clock(card.now - card.d.started) + " · " : "") + (card.d.text || "") : ""; limit: 160 }
                 Meter { visible: card.power; value: card.power ? info.remaining / card.d.countdown : 0 }
             }
             Action { visible: card.power; symbol: "stop"; text: "Cancel"; primary: true; onClicked: card.action("cancel_power", null) }
+            // buttons a card asks for (recording: Mark, Stop; a call offer: Not now, Record)
+            Repeater {
+                model: card.d && card.d.actions ? card.d.actions : []
+                Action {
+                    required property var modelData
+                    required property int index
+                    symbol: modelData.symbol || ""; text: modelData.label || ""
+                    primary: index === (card.d.actions.length - 1)
+                    onClicked: card.action(modelData.what, modelData.arg === undefined ? null : modelData.arg)
+                }
+            }
         }
     }
 

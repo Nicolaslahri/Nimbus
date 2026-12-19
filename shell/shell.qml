@@ -156,6 +156,8 @@ ShellRoot {
         function setMode(m: string): void { root.setMode(m) }
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
+        function meeting(): void { client.write(JSON.stringify({ cmd: "meeting", what: "toggle" }) + "\n") }
+        function meetingMark(): void { client.write(JSON.stringify({ cmd: "meeting", what: "mark" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
     }

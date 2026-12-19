@@ -98,6 +98,22 @@ extension while you watch.
 <img src="docs/img/ui/card-setup.png" alt="The first-run setup card" width="560">
 </div>
 
+### Meeting and lecture notes
+
+Say "start meeting notes" or "record lecture", and "mark this" to drop a bookmark while it runs. Say "stop recording" to
+finish. Nimbus records your microphone (labelled You) and what the PC plays (labelled Them) as two separate tracks,
+transcribes them on your PC with faster-whisper, and saves `transcript.json` and `transcript.md` in
+`~/Documents/Nimbus meetings/<date-title>/`. No bot joins the call, nothing is uploaded, and audio is thrown away unless
+you set `"meeting_keep_audio": true`. Tell the people on the call you are recording. The card shows the recording with
+Mark and Stop buttons.
+
+- Hotkey: bind a key to `qs -p <nimbus>/shell ipc call nimbus meeting` (start or stop) and `... meetingMark` (bookmark).
+- Auto-offer: `"meeting_auto_offer": true` makes Nimbus offer to record when Zoom, Meet, Teams or Discord looks active.
+  It only offers; it never starts by itself.
+- Other config keys: `meeting_dir`, `meeting_model` (default `small`), `meeting_mic`, `meeting_monitor`.
+- Linux uses `parec` (or `pw-record`) on the default mic and the default output's monitor; Windows uses the sounddevice
+  and soundcard packages (WASAPI loopback). On macOS only the microphone is recorded.
+
 ## Install
 
 ```bash
