@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import finance_insights
 import integrations
 import memory
 
@@ -1639,6 +1640,46 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+# ---- subscriptions and budgets (finance_insights.py)
+_FIN_CATS = r"food|groceries|grocery|transport|shopping|bills|rent|entertainment|subscriptions?|health|travel|education|fuel|insurance|investments|cash|transfers"
+
+
+@rule(r"^(?:(?:show|list|find|what are)\s+)?(?:(?:me\s+)?(?:all\s+)?)?(?:my|the)?\s*(?:recurring (?:charges|payments)|subscriptions)(?:\s+list)?$|^(?:how much|what) do i (?:spend|pay)(?: a month)? on subscriptions$")
+def _subs_list(m):
+    return {"do": "subs_list"}
+
+
+@rule(r"^(?:remind me (?:before|about) (?:my )?(?:subscription )?renewals?|set (?:subscription|renewal) reminders)$")
+def _subs_remind(m):
+    return {"do": "subs_remind"}
+
+
+@rule(r"^(?:set|make|create)\s+(?:a |my )?(" + _FIN_CATS + r")\s+budget\s+(?:of|to|at|for)\s+(?:rs\.?\s*|₹\s*)?([\d,.]+\s*(?:k|thousand|lakh|lac|l)?)(?:\s+(?:rupees|a month|per month|monthly))*$")
+def _budget_set(m):
+    return {"do": "budget_set", "category": m.group(1), "amount": m.group(2)}
+
+
+@rule(r"^(?:how(?:'s| is| are) )?(?:my )?(?:budgets?(?: status)?|budgets? this month|how am i doing on (?:my )?budgets?)$")
+def _budget_status(m):
+    return {"do": "budget_status"}
+
+
+@rule(r"^(?:remove|delete|clear)\s+(?:my |the )?(" + _FIN_CATS + r")\s+budget$")
+def _budget_remove(m):
+    return {"do": "budget_remove", "category": m.group(1)}
+
+
+@rule(r"^(?:categori[sz]e|mark|tag)\s+(.+?)\s+as\s+(.+)$|^(.+?)\s+is\s+(" + _FIN_CATS + r")$")
+def _category_rule(m):
+    merchant, cat = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+    return {"do": "category_rule", "merchant": merchant.strip(), "category": cat.strip()}
+
+
+@rule(r"^(.+?)\s+is(?:n't| not)\s+a\s+subscription$")
+def _subs_dismiss(m):
+    return {"do": "subs_dismiss", "merchant": m.group(1).strip()}
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1661,7 +1702,9 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "subs_list": "Subscriptions", "subs_remind": "Renewal reminders",
+          "budget_set": "Budget", "budget_status": "Budgets", "budget_remove": "Budget", "category_rule": "Category",
+          "subs_dismiss": "Subscriptions"}
 
 
 # ================================================================ doing it
@@ -1715,6 +1758,12 @@ def run(a: dict, emit) -> str:
             r = {"say": "; ".join(f"{t['label'] or t['kind']}: {human(t['at'] - time.time())} left" for t in items),
                  "card": {"type": "timer", "id": items[0]["id"], "label": items[0]["label"] or "Timer",
                           "ends": items[0]["at"], "total": items[0]["at"] - items[0]["start"]}}
+    elif do in finance_insights.DOS:
+        finance_insights.ADD_REMINDER = lambda at, label: TIMERS.add("reminder", at, label)
+        finance_insights.NOTIFY = notify
+        r = finance_insights.run(a)
+        for al in finance_insights.check_alerts() if do in ("category_rule", "budget_set") else []:
+            emit("say", al["message"])
     elif do == "weather":
         r = weather(a.get("where", ""), a.get("day", ""))
     elif do == "calc":

@@ -63,6 +63,9 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Watches your subscriptions and budgets:** "show my subscriptions" lists recurring charges from your imported
+  statements with monthly and yearly cost, duplicates and price hikes; "remind me before renewals"; "set a food budget
+  of 5000" warns at 80% and 100%; "Swiggy is Food" teaches it a category. Everything stays on your PC.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
