@@ -170,8 +170,14 @@ ShellRoot {
         description: "Nimbus: show or hide the prompt bar"
         onPressed: root.toggle()
     }
+    GlobalShortcut {
+        appid: "nimbus"; name: "region"
+        description: "Nimbus: circle part of the screen, then ask about it"
+        onPressed: root.startRegion("")
+    }
     IpcHandler {
         target: "nimbus"
+        function region(): void { root.startRegion("") }
         function toggle(): void { root.toggle() }
         function talk(): void { root.talkDown(); root.talkUp() }
         function stop(): void { root.stop() }
@@ -182,6 +188,40 @@ ShellRoot {
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
+    }
+
+    // ---- circle-ask: the dimmed drag overlay (shell/RegionSelect.qml), one per monitor
+    property bool regionOpen: false
+    property string regionHint: ""
+    function startRegion(text) { client.write(JSON.stringify({ cmd: "region_start", text: text }) + "\n") }
+    function regionDone(scr, x, y, w, h) {
+        root.regionOpen = false
+        client.write(JSON.stringify({ cmd: "region", x: Math.round(scr.x + x), y: Math.round(scr.y + y), w: Math.round(w), h: Math.round(h) }) + "\n")
+    }
+    function regionCancel() {
+        root.regionOpen = false
+        client.write(JSON.stringify({ cmd: "region_cancel" }) + "\n")
+    }
+    Variants {
+        model: root.regionOpen ? Quickshell.screens : []
+        PanelWindow {
+            id: regionWin
+            required property var modelData
+            screen: modelData
+            anchors { top: true; bottom: true; left: true; right: true }
+            color: "transparent"
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.namespace: "nimbus-region"
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+            RegionSelect {
+                anchors.fill: parent
+                ui: root; hint: root.regionHint
+                Component.onCompleted: forceActiveFocus()
+                onPicked: (x, y, w, h) => root.regionDone(regionWin.modelData, x, y, w, h)
+                onCancelled: root.regionCancel()
+            }
+        }
     }
 
     function toggle() {
@@ -345,6 +385,13 @@ ShellRoot {
         const d = o.data
         if (o.ev === "status") {
             root.status = d
+        } else if (o.ev === "region_select") {
+            if (d.cancel) { root.regionOpen = false } else {
+                root.regionHint = d.hint || ""; root.regionOpen = true
+                client.write(JSON.stringify({ cmd: "region_shown" }) + "\n")
+            }
+        } else if (o.ev === "region_waiting") {
+            root.expanded = true; Qt.callLater(() => input.forceActiveFocus())
         } else if (o.ev === "think") {
             root.status = "Working…"
         } else if (o.ev === "say") {

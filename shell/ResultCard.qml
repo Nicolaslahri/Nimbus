@@ -21,7 +21,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", journal: "#a9b8ff",
-        shot: "#91e7c0", answer: ui.violet
+        shot: "#91e7c0", answer: ui.violet, region: "#9fb4ff"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -69,7 +69,7 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, journal: journalC, info: infoC, answer: answerC,
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, journal: journalC, info: infoC, answer: answerC, region: regionC,
                             job: jobC, ring: ringC })[card.kind] || infoC
     }
 
@@ -599,6 +599,39 @@ Item {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
             ScrollText { value: card.d.text; limit: 255 }
+        }
+    }
+    // Circle-ask: the circled crop, what Nimbus made of it, and chips (Copy text, Translate, Search web, Follow-up).
+    Component {
+        id: regionC
+        ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Heading { icon: "crop_free"; caption: card.d.q || "Circle-ask" }
+            }
+            Rectangle {
+                visible: !!card.d.thumb
+                Layout.fillWidth: true; Layout.preferredHeight: Math.min(thumb.implicitHeight * Math.min(1, width / Math.max(1, thumb.implicitWidth)), 150)
+                radius: 10; clip: true; color: "#14ffffff"; border.color: card.tileLine
+                Image {
+                    id: thumb
+                    anchors.fill: parent; anchors.margins: 2
+                    source: card.d.thumb ? "file://" + card.d.thumb + "?" + card.d.t0 : ""
+                    fillMode: Image.PreserveAspectFit; cache: false; asynchronous: true
+                }
+            }
+            ScrollText { value: card.d.text || ""; limit: 190 }
+            Flow {
+                Layout.fillWidth: true; spacing: 6
+                Repeater {
+                    model: card.d.chips || []
+                    Action {
+                        required property var modelData
+                        text: modelData.label; symbol: modelData.icon
+                        onClicked: card.action(modelData.what, modelData.what === "region_copy" ? (card.d.copy || "") : null)
+                    }
+                }
+            }
         }
     }
 }

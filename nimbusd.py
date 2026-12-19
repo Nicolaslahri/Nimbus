@@ -51,6 +51,7 @@ import media_jobs
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import journal  # noqa: E402
+import region_ask  # noqa: E402  (circle-ask: drag a rectangle, then ask about it)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -4110,6 +4111,8 @@ class Task:
         t0 = time.time()
         if self.answer_pending(t0):
             return
+        if self.d.region_engine().handle_text(self.text):  # circle-ask, "describe my screen", or the question for a crop
+            return
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
@@ -4698,6 +4701,23 @@ class Daemon:
                 old.close()
         threading.Thread(target=go, daemon=True).start()
 
+    def region_engine(self) -> "region_ask.Engine":
+        """Circle-ask: built on first use (the picker, the one-shot vision call, clipboard and browser hooks)."""
+        eng = getattr(self, "_region", None)
+        if eng is None:
+            def ask(system: str, content: list) -> dict:
+                brain = make_brain(self.cfg, self.model, None, system)
+                try:
+                    return brain.ask(content)
+                finally:
+                    brain.close()
+            eng = self._region = region_ask.Engine(
+                emit, ask, lambda: self.screen.shot(),
+                lambda url: quick.card_action("open", url, emit),
+                lambda text: quick.card_action("copy", text, lambda *_: None),
+                os.path.dirname(LOG), picker=None if desktop.WIN else region_ask.ShellPicker(emit))
+        return eng
+
     def take_answerer(self, model: str):
         """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
         with self.spare_lock:
@@ -4884,6 +4904,8 @@ class Daemon:
 
     def _card_action(self, o: dict) -> None:
         try:
+            if str(o.get("what", "")).startswith("region_"):
+                return self.region_engine().card_action(str(o["what"]), o.get("arg"))
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
@@ -5005,6 +5027,12 @@ class Daemon:
                         pass
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
+            elif cmd == "region_start":  # the region hotkey: drag a rectangle, then ask about it
+                threading.Thread(target=self.region_engine().select_then_ask, args=(str(o.get("text", "")),), daemon=True).start()
+            elif cmd in ("region_shown", "region", "region_cancel"):  # the shell's drag overlay answering
+                pk = self.region_engine().picker
+                if pk:
+                    pk.feed(o)
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":

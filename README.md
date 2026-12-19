@@ -63,6 +63,10 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Circle anything, then ask:** press Super+Alt+C (Windows: Ctrl+Alt+R) or say "circle this", drag a rectangle, then say
+  "what is this", "translate this", "copy the text", "explain this error" or "what font". Only the circled crop is sent to
+  the model, and the answer card has Copy text, Translate, Search web and Follow-up chips. "Describe my screen" reads out
+  what is on it. (Needs `slurp` on Linux without the shell overlay; `tesseract` makes "copy the text" instant.)
 - **Remembers you:** your city, your apps, how you like things done.
 - **Cleans your inbox of newsletters:** "clean up newsletters" lists senders by volume and open rate, "unsubscribe from 1 and 3" shows a dry run, "confirm unsubscribe" unsubscribes (one-click or a draft you send) and archives their mail.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
