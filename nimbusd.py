@@ -3290,7 +3290,8 @@ class Task:
         self.instant = review_pause.parse_instant(text).instant  # "just send it": no review pause this request
         self.pause = None               # the live review pause (review_pause.Pause), if any
         self.url = ""                   # the page's address, for the review detector
-        self.budget = verify.Budget(d.cfg.get("max_actions", 40), d.cfg.get("max_repeats", 3))
+        vcfg = d.cfg if isinstance(d.cfg, dict) else {}
+        self.budget = verify.Budget(vcfg.get("max_actions", 40), vcfg.get("max_repeats", 3))
         self.observer = verify.Observer(hypr, self.grab, self.page_state)
 
     def page_state(self) -> dict:
@@ -3315,7 +3316,7 @@ class Task:
         return bool(self.win and self.d.bridge.up and active_window_address() == self.win.get("id"))
 
     def goal_check_due(self) -> bool:
-        return not self.dry and bool(self.d.cfg.get("goal_check", True)) and self.budget.want_goal_check()
+        return not self.dry and bool((self.d.cfg if isinstance(self.d.cfg, dict) else {}).get("goal_check", True)) and self.budget.want_goal_check()
 
     def verified(self, a: dict, before: dict | None, exp) -> "verify.Result | None":
         """The after-check for one action (None when it is not judged). Never raises."""

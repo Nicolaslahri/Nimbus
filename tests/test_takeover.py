@@ -1,4 +1,5 @@
 import threading
+import verify
 import time
 import unittest
 from unittest import mock
@@ -236,6 +237,8 @@ class TaskIntegration(unittest.TestCase):
         t.stopped, t.why, t.n = False, "", 0
         t.cv = threading.Condition()
         t.gate = Gate(step)
+        t.dry = False
+        t.budget = verify.Budget(40, 3)   # Task.__init__ makes these; the shell skips it
         t.point = lambda a: None
         t.label = lambda a: a["do"]
         t.ran = []

@@ -174,6 +174,8 @@ class RunActionsHook(unittest.TestCase):
         t.win, t.page, t.probes = None, None, []
         t.screen = types.SimpleNamespace(x=0, y=0, to_layout=lambda x, y: (x, y))
         t.budget = verify.Budget(40, 3)
+        import takeover
+        t.gate = takeover.Gate(False, lambda *a: None)
         t.observer = verify.Observer(lambda *a: {"address": "0x1", "class": "kitty", "title": "t", "at": [0, 0], "size": [10, 10]}
                                      if a[0] == "activewindow" else [], lambda geo, f=4: PIX_A)
         t.act = lambda a, w: "ok"
