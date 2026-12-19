@@ -42,6 +42,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
+import macros  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
@@ -83,7 +84,12 @@ def load_config() -> dict:
     return cfg
 
 
+_exit = threading.local()   # how the current task's thread last ended (macros remember only ok runs)
+
+
 def emit(ev: str, data) -> None:
+    if ev == "exit" and isinstance(data, dict):
+        _exit.ok = bool(data.get("ok"))
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     with _out:
         sys.stdout.write(line + "\n")
@@ -771,6 +777,10 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
     t = text.rstrip(".!?").strip()
     low = t.lower()
+    if whole:  # "save that as invoice" / "run invoice" / "do that again": recorded tasks replay with no model
+        mc = macros.handle(t)
+        if mc:
+            return mc
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube"
                  r"\s*,?\s+and\s+(?:play|watch|start)\s+(?:it|that|the first (?:one|video|result))$", low)
     if m and bridge.up:  # straight to the video page: the model would click around the home feed's previews
@@ -2506,6 +2516,8 @@ class Task:
         self.video_seen = False         # the video tools' guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
+        self.recorded: list[dict] = []  # what worked, for "save that as <name>" (macros.py)
+        self.rec_secret = False
 
     # ---- control from the bar
     def stop(self, why: str) -> None:
@@ -2675,6 +2687,8 @@ class Task:
             self.d.overlay.append(d.get("text") or d["shape"])
             self.d.overlay_win = active_window_address()
             return "drawn"
+        if do == "macro_say":
+            return "ok"
         if do == "clear_drawing":
             emit("draw", {"clear": True})
             self.d.overlay_until, self.d.overlay = 0.0, []
@@ -3390,6 +3404,13 @@ class Task:
                 break
             self.n += 1
             sid = f"s{self.n}"
+            try:
+                a = macros.prepare(self, a, windows)   # a replayed step: re-ground it on the live page
+            except macros.MacroError as e:
+                emit("result", {"id": sid, "ok": False, "error": str(e)})
+                results.append(f"{self.label(a)}: FAILED macro step {a.get('step', '?')} of {a.get('of', '?')} failed: {e}")
+                break
+            el = self.element(a.get("n")) if a.get("do") in ("web_click", "web_type") else None
             pts = self.point(a)
             emit("step", {"id": sid, "label": self.label(a), "icon": ICONS.get(a.get("do"), "bolt"),
                           "points": [pts] if pts else []})
@@ -3399,6 +3420,8 @@ class Task:
                 r = self.act(a, windows)
                 emit("result", {"id": sid, "ok": True})
                 results.append(f"{self.label(a)}: {r}")
+                if not self.dry:
+                    macros.record(self, a, windows, el)
             except PermissionError as e:
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: the user said no")
@@ -4124,9 +4147,12 @@ class Daemon:
         self.task = t
 
         def go():
+            _exit.ok = False
             try:
                 t.go(model)
             finally:
+                if _exit.ok and not t.stopped and (t.recorded or t.rec_secret):   # "save that as ..." keeps this
+                    macros.set_last(t.text, t.recorded, t.rec_secret)
                 self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
