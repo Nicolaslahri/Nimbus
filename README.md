@@ -40,8 +40,8 @@ How:
   reply arrives.
 - **A warm brain is always waiting.** A second AI session is started and primed in the background, so a new task never
   pays the start-up cost.
-- **Speech is recognised on your own PC** (on the GPU when there is one), so "Nimbus, …" starts working as you finish
-  the sentence.
+- **Speech is recognised on your own PC** (on an NVIDIA GPU when there is one), so the request starts working as you
+  finish the sentence.
 
 ## Why Nimbus
 
@@ -50,9 +50,9 @@ How:
 | Everyday commands | **Instant** (9 ms), no AI call | Every request goes through the model: seconds |
 | Doing a task | **Acts while the AI is still writing** | Waits for the full reply, then one step at a time |
 | Cost | **The plan you already have**: Claude, ChatGPT, MiniMax, or a free local model | Another subscription, or pay per use |
-| Voice | **Always listening, on your PC**, wake word "Nimbus" | Push to talk, speech sent to a cloud |
+| Voice | **Speech recognised on your PC**: push to talk, or an optional always-listening mode that reacts to "Nimbus" | Speech sent to a cloud |
 | See before it acts | **Dry run** points at what it would click | Trust it blind |
-| Platforms | **Windows and Linux** (Wayland) | Usually one OS |
+| Platforms | **Windows 10/11 and Linux** (Wayland; Hyprland is the best supported) | Usually one OS |
 | Install | **One click**, updates itself | Setup guides, API keys |
 | Source | **Open source (MIT)** | Closed |
 
@@ -63,8 +63,8 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
-- **Remembers you:** your city, your apps, how you like things done.
-- **Asks before deleting** (if you want it to), and Esc twice stops anything.
+- **Remembers you:** your city, your apps, how you like things done ("remember that ...", "what do you know about me").
+- **Asks before deleting** (the "Ask before deleting" switch in settings, off by default), and Esc twice stops anything. A dry-run mode points at what it would click without clicking.
 
 ### Answers as cards, in milliseconds
 
@@ -101,23 +101,34 @@ extension while you watch.
 ## Install
 
 ```bash
-git clone <this repo> ~/nimbus && cd ~/nimbus
-./install.sh            # add --dry-run to see what it would do first
+git clone https://github.com/Nicolaslahri/Nimbus ~/nimbus && cd ~/nimbus
+./install.sh            # --dry-run shows what it would do; --no-voice skips the speech environment
 ```
 
-The installer adds the system packages (grim, ydotool, wl-clipboard, Quickshell), a speech-to-text environment
-(faster-whisper; CUDA if an NVIDIA GPU is present), a config file, and starts Nimbus with your desktop. On Hyprland
-it also binds Super+Alt+X (open the bar), Super+Alt+Z (push to talk) and Esc (twice stops a task); config files it
-edits get a `.bak-nimbus` copy.
+Needs a Wayland desktop and Python 3. The installer knows pacman, apt and dnf (anything else: install python3 with
+Pillow and numpy, grim, ydotool, wl-clipboard, parec and Quickshell yourself). It adds those packages, starts the
+`ydotool` service and warns if `/dev/uinput` is not writable (typing and clicking need it), makes a speech-to-text
+environment in `~/.local/share/nimbus/venv` (faster-whisper; NVIDIA CUDA libraries if `nvidia-smi` exists), writes
+`~/.config/nimbus/config.json`, and starts Nimbus with your desktop. Quickshell is installed from the AUR on Arch
+(needs `paru` or `yay`); on Debian, Ubuntu and Fedora you build or add it yourself, the installer only warns.
 
-For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
-Load unpacked → the `extension` folder.
+- **Hyprland:** it adds the start-up line and binds Super+Alt+X (open the bar), Super+Alt+Z (push to talk) and Esc
+  (twice stops a task) to your Hyprland config (`hyprland.conf`, `hyprland.lua` or Caelestia's `hypr-user.lua`). Each
+  file it edits gets a `.bak-nimbus` copy.
+- **Other desktops:** it adds `~/.config/autostart/nimbus.desktop` and prints the two commands to bind to keys:
+  `qs -p <dir>/shell ipc call nimbus toggle` and `... talk`. Window commands (minimize, move to workspace, close)
+  only work on Hyprland; workspace switching also works on sway, niri and, with `wmctrl`/KWin, other desktops.
+
+To start it by hand: `qs -p ~/nimbus/shell -n -d`. It needs no browser extension to run, but web pages work faster and
+more exactly with it: say "install your browser extension" and Nimbus does it, or load it yourself in
+`chrome://extensions` → Developer mode → Load unpacked → the `extension` folder. It talks to Nimbus over
+`ws://127.0.0.1:8777` (change `"port"` in the config to move it).
 
 ## Brains
 
 - **Claude** (Sonnet, Opus, Haiku) through Claude Code and your Claude plan: install Claude Code and log in once.
 - **Any OpenAI-compatible model**: a local one (llama.cpp, Ollama, LM Studio, vLLM), OpenRouter, OpenAI, Groq...
-  Add it to `~/.config/nimbus/config.json` and pick it in the bar's settings:
+  Add it to `~/.config/nimbus/config.json` (on Windows `%APPDATA%\nimbus\config.json`) and pick it in the bar's settings:
 
 ```json
 {
@@ -139,8 +150,8 @@ Nimbus uses your existing subscription where the provider allows it, and an API 
 | Plan | How to connect | Sees the screen |
 |---|---|---|
 | **Claude** (Pro / Max) | Install [Claude Code](https://claude.com/claude-code) and run `claude` once to sign in. Nimbus drives the `claude` command, so it uses your plan. Sonnet, Opus and Haiku appear in the bar. | Yes |
-| **MiniMax** (Coding Plan) | Copy the Coding Plan key (starts with `sk-cp-`) from your MiniMax account page into `~/.config/nimbus/minimax-key`, or set `MINIMAX_API_KEY`. "MiniMax" appears in the bar. | No: it works from page and window text |
-| **ChatGPT** (Plus / Pro) | Not yet. A ChatGPT plan is not an API key; the supported way to use it from a program is OpenAI's Codex CLI (`codex login`), which Nimbus does not drive yet. An OpenAI API key works today as a provider (below). | With a vision model |
+| **MiniMax** (Coding Plan) | Either sign in to MiniMax Code (`mcode login --region global`; Nimbus finds `mcode` even off your PATH) and "MiniMax (your plan)" appears in the bar, or paste a Coding Plan key (starts with `sk-cp-`) into settings → Models → **API keys**, into `~/.config/nimbus/minimax-key`, or set `MINIMAX_API_KEY`. | The key route does not (it works from page and window text); the `mcode` route is sent the screenshot |
+| **ChatGPT** (Plus / Pro) | Install OpenAI's [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. Nimbus drives `codex exec` once per turn, so it uses your plan, and "ChatGPT (your plan)" with Codex's model list appears in the bar. Each turn starts the tool afresh, so it is slower than Claude. A plain OpenAI API key works too (next row). | Yes |
 | **API keys** (OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral, xAI, Together, MiniMax) | Open settings → Models → **API keys**, pick the provider and paste the key. Nimbus checks it with the provider, saves it in its config folder (readable by you only), and that provider's current chat models appear in the bar. Environment variables such as `OPENAI_API_KEY` work too. | If the model has vision |
 | **Any other OpenAI-compatible server** (a local llama.cpp / Ollama / LM Studio, a gateway) | Settings → Models → **Connect a model server**, or add it under `"providers"` as shown above. | If the model has vision |
 
@@ -152,7 +163,9 @@ To change the MiniMax model or turn on vision for a model that has it:
 
 ## Instant commands
 
-Everyday requests skip the model and finish in well under a second, with a card in the bar:
+Everyday requests skip the model and finish in well under a second, with a card in the bar. The full list with
+example phrases is in [docs/COMMANDS.md](docs/COMMANDS.md), generated from the code (`python3 tools/gen_commands.py`).
+Commands need the tools they use (a command on a machine without them says so); the highlights:
 
 - **Time and date**; **timers** ("set a 5 minute timer for pasta"), **reminders** ("remind me at 6 pm to call mom", "remind me in 20 minutes to stretch"), "cancel the timer", "how much time is left". Timers survive a restart.
 - **Weather** ("what's the weather", "weather in Mumbai tomorrow", "is it going to rain"), from Open-Meteo, no key needed. Set `"weather_place"` in the config to skip IP location.
@@ -162,7 +175,10 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Status**: battery (including wireless mice, keyboards and headsets), CPU, RAM, disk, IP address.
 - **Media**: "what song is this", skip forward/back N seconds, restart the song, shuffle, repeat.
 - **Notes** ("note that ...", "read my notes", kept in ~/Documents/Nimbus notes.md), clipboard, "open my last download", "find the file called ...", settings pages.
-- **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
+- **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app. On Linux these need Hyprland (workspace switching also works on sway and niri).
+- **Apps and music**: "open Spotify", "play bohemian rhapsody by queen", "pause", "next song", "volume up", "set volume to 30", "go to workspace 2", "open example.com", "google ...", "search YouTube for ...", "message Sam on WhatsApp saying ...".
+- **Memory, calendar and mail**: "remember that ...", "what do you know about me", "I live in Mumbai". Calendar ("what's on my calendar", "when is my next meeting", "add dentist to my calendar tomorrow") and mail ("any new email from Sam", "email Sam about lunch") need a one-time setup: Nimbus asks for your calendar's secret iCal address the first time, and mail needs `"mail": {"user": "you@gmail.com", "password_file": "~/.config/nimbus/mail-password"}` in the config with an app password in that file. Adding an event or writing mail only opens a prefilled page: nothing is saved or sent until you press the button there.
+- **Chaining**: several known requests in one sentence ("pause, then what's eating my GPU") run together with no model.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
 ## Video editing
@@ -273,22 +289,65 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
+- `quick.py`: the instant commands (timers, weather, maths, devices, notes, calendar, mail)
 - `desktop.py`: screen capture and input
-- `shell/`: the bar (Quickshell)
+- `shell/`: the bar (Quickshell, Linux); `windows/`: the Windows bar and installer
 - `voice/listen.py`: always-on listening and push to talk
 - `extension/`: the browser extension
-- Logs: `~/.cache/nimbus.log`
+- `video.py`, `media_jobs.py`, `media_tools.py`, `color_grade.py`, `scene_grade.py`: local video editing and grading
+- `premiere.py`, `integrations/premiere/`: the Premiere Pro panel
+- `updater.py`: automatic updates on Windows installs
+- `tools/gen_commands.py`: regenerates docs/COMMANDS.md
+- Config: `~/.config/nimbus/config.json` (Windows `%APPDATA%\nimbus\config.json`), memory in `memory.json` beside it
+- Logs: `~/.cache/nimbus.log` (Windows `%LOCALAPPDATA%\nimbus\nimbus.log`), voice log `nimbus-voice.log` next to it
+
+### Config options
+
+All optional, in `config.json`:
+
+| Key | What it does |
+|---|---|
+| `model` | The brain used at start-up (default `claude-sonnet-5-5`); the bar's picker changes it |
+| `providers` | Your own OpenAI-compatible servers (see Brains) |
+| `presets` | Per-provider overrides, for example `{"minimax": {"model": "...", "vision": false}}` |
+| `weather_place` | A city to use instead of locating you by IP address |
+| `spotify` | `{"client_id", "client_secret"}` for reliable Spotify lookups |
+| `mail` | IMAP details for mail commands (see Instant commands) |
+| `intent` | An optional small model (`url`, `model`, `key_file`) that decides whether always-listening speech was meant for Nimbus; without it Claude Haiku is used |
+| `port` | Port of the browser-extension bridge (default 8777; the extension is hard-wired to 8777, so leave it unless you rebuild the extension) |
+| `max_turns` | Most model turns one task may take (default 30) |
+| `auto_update`, `update_repo`, `update_branch` | Automatic updates (see Windows) |
+
+Environment variables: `NIMBUS_WHISPER` (speech model; default `large-v3-turbo` on a GPU, `small` on a CPU), `NIMBUS_LANGS` (default
+`en,hi`), `NIMBUS_MIC` (microphone on Windows), `NIMBUS_NO_VOICE=1` (Windows: typing only), `NIMBUS_VENV` (speech
+environment), `NIMBUS_WHISPER_CPU` (model folder for video transcription), `NIMBUS_NO_NVENC=1` (no hardware video
+encoding).
 
 ## Something not working?
 
-Open the bar's settings and press **Save debug report** (or say "save a debug report"). It writes
-`~/nimbus-debug-<date>.zip` with system info, the recent log with full error tracebacks, the config and app notes.
-Keys, tokens and other secrets are blanked, but the log holds what you asked Nimbus and what it typed: look through
-it before you send it. The log itself is `~/.cache/nimbus.log` (rotated at 5 MB).
+| Symptom | Try |
+|---|---|
+| The bar never appears (Linux) | Run it by hand: `qs -p ~/nimbus/shell -n -d`. If `qs` is missing, install Quickshell (the installer only warns on non-Arch distros). `qs -p ~/nimbus/shell log` shows its errors. |
+| The bar shows but typing and clicking do nothing | Wayland needs `ydotoold` running and `/dev/uinput` writable by you. Check `systemctl --user status ydotool`, and `install.sh --dry-run` prints the udev rule. Log out and in after joining the `input` group. |
+| Super+Alt+X / Z do nothing | They are bound only on Hyprland. Elsewhere bind keys to `qs -p ~/nimbus/shell ipc call nimbus toggle` and `... talk`. The installer saved your old config as `*.bak-nimbus`. On Windows, Ctrl+Space and Ctrl+Alt+Space may already belong to another program; the bar tells you which. |
+| No answer, or "not signed in" | Run `claude` once and log in, or pick another brain (Connecting your AI plan). A model without vision can run commands but cannot use apps. |
+| Voice does nothing | Check your system's default microphone works. The speech environment lives in `~/.local/share/nimbus/venv` (`./install.sh` without `--no-voice` rebuilds it); `~/.cache/nimbus-voice.log` shows what the listener heard. Always-listening is off until you switch it on; push to talk is Super+Alt+Z. |
+| Web pages are slow or inexact | The browser extension is not connected. The bar's setup card shows its state; say "install your browser extension". It needs a Chromium-based browser (Chrome, Edge, Brave, Chromium). |
+| A screenshot fails | Linux needs `grim`, and a compositor that supports screen capture (wlroots-style protocol; Hyprland, sway and niri do). |
+| Weather says it cannot find you | Set `"weather_place": "Your City"` in the config. |
+| Calendar or mail says it is not set up | See Instant commands: both need a one-time setup. |
+| A video command says a tool is missing | Say "install media tool ffmpeg" (see Media tools). |
+| Nimbus acts on the wrong thing | Switch the bar to dry run to see where it would click without clicking; Esc twice stops a running task. |
+
+Still stuck: open the bar's settings and press **Save debug report** (or say "save a debug report"). It writes
+`~/nimbus-debug-<date>.zip` (in your home folder) with system info, the recent log with full error tracebacks, the
+voice log, the Quickshell log, the config and app notes. Keys, tokens and other secrets are blanked, but the log holds
+what you asked Nimbus and what it typed: look through it before you send it. The log itself is `~/.cache/nimbus.log`
+(rotated at 5 MB).
 
 ## Windows
 
-Nimbus runs on Windows 10 and 11. Found a rough edge? **Save debug report** in the bar's settings and open an issue.
+Nimbus runs on Windows 10 and 11 (the Windows bar is newer than the Linux one, so expect rough edges). Found one? **Save debug report** in the bar's settings and open an issue.
 
 **Install (one click):** download and run
 [**Nimbus-Setup.exe**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe).

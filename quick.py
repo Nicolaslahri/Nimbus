@@ -1387,7 +1387,7 @@ def _calc(m):
     return {"do": "calc", "expr": expr}
 
 
-@rule(r"^(?:convert\s+|what(?:'s| is)\s+|how (?:many|much) (?:is\s+)?)?([\d.,]+|a|an|one)\s*([a-z°$€£₹/ ]+?)\s+(?:in|to|into|as|in to)\s+([a-z°$€£₹/ ]+?)\??$")
+@rule(r"^(?:convert\s+|what(?:'s| is)\s+|how (?:many|much) (?:is\s+)?)?([\d.,]+|(?:a|an|one)(?=\s))\s*([a-z°$€£₹/ ]+?)\s+(?:in|to|into|as|in to)\s+([a-z°$€£₹/ ]+?)\??$")
 def _convert(m):
     return {"do": "convert", "amount": m.group(1), "a": m.group(2).replace("°", "").strip(), "b": m.group(3).replace("°", "").strip()}
 
