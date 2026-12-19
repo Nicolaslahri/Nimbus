@@ -176,6 +176,30 @@ Before the final, hard-to-undo step of something you asked for, Nimbus parks the
 
 Once the countdown ends and the button is re-checked, the click is final and a late "wait" is not taken. Details are in [docs/review-pause.md](docs/review-pause.md).
 
+## Script commands
+
+Drop a bash, python, node or PowerShell file into `~/.config/nimbus/scripts` (`%APPDATA%\nimbus\scripts` on Windows) and it
+becomes a spoken or typed phrase and a tool the AI can call. No restart: changes are picked up the next time you speak.
+
+```bash
+#!/usr/bin/env bash
+# @nimbus.title Backup notes
+# @nimbus.description Copy my notes folder to the backup drive
+# @nimbus.aliases backup my notes, save my notes
+# @nimbus.argument1 {"name": "dest", "placeholder": "Destination", "optional": true}
+# @nimbus.mode instant        # instant (phrase + AI tool) | ai-tool (AI only) | confirm (always asks first)
+# @nimbus.output toast        # toast | card | silent | clipboard
+# @nimbus.timeout 20          # seconds, default 30, at most 600 (the whole process tree is stopped)
+```
+
+Say "run backup notes" or "backup my notes to /mnt/x". Arguments arrive as argv and as `NIMBUS_ARG_<NAME>`. Raycast
+script-command headers (`@raycast.title`, `@raycast.argument1`, `@raycast.needsConfirmation`...) work as they are.
+Say "list my scripts" to see them. `python3 nimbusd.py scripts new NAME [--lang python]` writes a starter.
+
+**"Make a script that renames my screenshots by date"**: the model writes it, you read the code on a confirm card, and
+only a yes installs it. A script the model wrote asks before every run until you remove `@nimbus.confirm true`.
+Scripts that take a secret argument (`"secure": true`) are never offered to the AI or the mic.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.
