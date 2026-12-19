@@ -370,7 +370,11 @@ def foreground() -> int:
     if not WIN:
         return 0
     import ctypes
-    return int(ctypes.windll.user32.GetForegroundWindow() or 0)
+    from ctypes import wintypes
+    f = ctypes.windll.user32.GetForegroundWindow
+    f.restype = wintypes.HWND   # the default int return would truncate a 64-bit handle
+    f.argtypes = ()
+    return int(f() or 0)
 
 
 def snapshot(hwnd: int | None = None, max_nodes: int = MAX_NODES, deadline: float = DEADLINE) -> Snapshot | None:
@@ -414,7 +418,10 @@ def turn_note(to_image=None, hwnd: int | None = None) -> dict | None:
         return None
 
 
-def last() -> Snapshot | None:
+def last(max_age: float = 60.0) -> Snapshot | None:
+    """The latest snapshot, or None when it is old: its numbers and COM elements may point at gone controls."""
+    if _last and time.time() - _last.at > max_age:
+        return None
     return _last
 
 
