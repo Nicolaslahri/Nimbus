@@ -55,8 +55,8 @@ _TRIGGER = re.compile(
 _SOURCE = re.compile(r"\b(?:from|of|for|out of|using|based on|on)\s+(?:this|that|these|the|current|what(?:'s| is))\b"
                      r"(?:\s+(?:current|open|selected|highlighted))?(?:\s+(?:slide|page|pdf|article|screen|tab|site|"
                      r"website|text|selection|lecture|chapter|document|paper|notes?))?(?:\s+(?:here|on (?:my )?screen))?", re.I)
-_DECK = re.compile(r"\b(?:in|into|to|for|under|on)\s+(?:the\s+|my\s+|a\s+)?(?:new\s+)?(?:deck\s+(?:called|named)?\s*|"
-                   r"(?:called|named)\s+)?([\w][\w .&'+:#-]*?)(?:\s+deck)?\s*$", re.I)
+_DECK = re.compile(r"\b(?:(?:in|into|to|for|under|on)\s+(?:the\s+|my\s+|a\s+)?(?:new\s+)?(?:deck\s+(?:called|named)?\s*|"
+                   r"(?:called|named)\s+)?|(?:called|named)\s+)([\w][\w .&'+:#-]*?)(?:\s+deck)?\s*$", re.I)
 _DECK_WORD = re.compile(r"\bdeck\s+(?:called\s+|named\s+)?([\w][\w .&'+:#-]*?)\s*$", re.I)
 
 
