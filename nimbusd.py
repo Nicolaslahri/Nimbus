@@ -299,8 +299,8 @@ def visible_browser_window(windows: list[dict]) -> dict | None:
         return foc[0]
     try:
         here = active_workspace()
-    except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError):
-        return None
+    except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError, RuntimeError):
+        return browser_window(windows)  # cannot tell which workspace is shown (Windows, no Hyprland): the last-used one
     on = [w for w in ws if w.get("workspace") == here]
     return min(on, key=lambda w: w["recent"]) if on else None
 

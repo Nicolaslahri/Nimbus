@@ -83,6 +83,12 @@ class PageNote(unittest.TestCase):
         self.assertIn("not focused", n["browser_state"])
         self.assertIn("focused window: kitty", n["focus"])
 
+    def test_unknown_workspace_falls_back_to_last_used_browser(self):
+        ws = [{"id": "a", "app": "chrome", "focused": False, "workspace": "1", "recent": 3},
+              {"id": "b", "app": "kate", "focused": True, "workspace": "1", "recent": 0}]
+        with mock.patch.object(nimbusd, "active_workspace", side_effect=OSError):
+            self.assertEqual(nimbusd.visible_browser_window(ws)["id"], "a")
+
 
 if __name__ == "__main__":
     unittest.main()
