@@ -72,6 +72,11 @@ How:
   fullscreen video, do-not-disturb or quiet hours. Say "later" or "skip", or "I drank a glass" to log water toward a
   daily goal and streak.
 - **Remembers you:** your city, your apps, how you like things done.
+- **Asks your statements (read-only):** "import my HDFC statement" reads a CSV, OFX, QIF or PDF from Downloads (or
+  `finance.watch` in config.json) into a private local database; then "how much did I spend on food last month" or
+  "biggest expense this week" is answered from SQL. A model only phrases the answer, defaults to a local one, and the card
+  shows exactly what was sent. "Log this expense" reads a receipt screenshot with a vision model and asks before saving.
+  "Export my transactions" writes a CSV. No advice, no trades.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
 ### Answers as cards, in milliseconds

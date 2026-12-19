@@ -1691,6 +1691,43 @@ def _breaks(m):  # eye/stretch/water nudges: "I drank a glass", "later", "turn o
     return breaks.match(m.group(1))
 
 
+# ---- statements and spending (finance.py): read-only, local
+@rule(r"^(?:import|load|read|add|scan)\s+(?:my\s+|the\s+|new\s+|latest\s+)*(?:(credit card|card)\s+)?(?:([a-z][a-z ]{1,20}?)\s+)?(?:bank\s+)?(?:statements?|transactions)(?:\s+from\s+(?:my\s+)?downloads)?$")
+def _fin_import(m):
+    bank = (m.group(2) or "").strip()
+    if bank in ("bank", "new", "latest"):
+        bank = ""
+    return {"do": "finance", "what": "import", "bank": bank, "card": bool(m.group(1))}
+
+
+@rule(r"^((?:how much|what|how many|which|where|biggest|largest|top|show|list|total|average|my)\b.*\b(?:spend|spent|spending|expenses?|purchases?|transactions?|payments?|income|earned|earn|cost|money go)\b.*)$")
+def _fin_ask(m):
+    q = m.group(1)
+    if re.search(r"\b(?:calories|time|battery|disk|ram|memory|cpu|storage|space)\b", q, re.I):
+        return None
+    return {"do": "finance", "what": "ask", "q": q}
+
+
+@rule(r"^(?:log|add|record|save) (?:this|that|the) (?:expense|receipt|payment|purchase)$")
+def _fin_receipt(m):
+    return {"do": "finance", "what": "receipt"}
+
+
+@rule(r"^(?:yes,? )?(?:log it|yes log it|log that|confirm expense)$")
+def _fin_confirm(m):
+    return {"do": "finance", "what": "confirm"}
+
+
+@rule(r"^(?:cancel|discard|never mind) (?:the |that )?(?:expense|receipt)$")
+def _fin_cancel(m):
+    return {"do": "finance", "what": "cancel"}
+
+
+@rule(r"^(?:export|save|download) (?:my )?(?:transactions|spending|expenses)(?: (?:as|to) (?:a )?csv)?$")
+def _fin_export(m):
+    return {"do": "finance", "what": "export"}
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1714,7 +1751,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "rewrite": "Rewriting",
-          "skill_install": "Skill pack", "skill_confirm": "Skill pack", "breaks": "Breaks"}
+          "skill_install": "Skill pack", "skill_confirm": "Skill pack", "breaks": "Breaks", "finance": "Money"}
 
 
 # ================================================================ doing it
@@ -1883,6 +1920,9 @@ def run(a: dict, emit) -> str:
         r = {"say": f"Email to {to} is ready; check it and press Send",
              "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
+    elif do == "finance":
+        import finance
+        r = finance.run_quick(a, emit, lambda: screenshot("screen")["card"]["path"])
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     elif do == "rewrite":
