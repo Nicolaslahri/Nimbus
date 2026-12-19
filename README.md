@@ -132,6 +132,13 @@ Load unpacked → the `extension` folder.
 
 A model needs vision (screenshots) to use apps; without it, Nimbus can still run commands and fast actions.
 
+**Smaller screenshots for a local model.** A local vision model pays prefill time for every image patch: on a
+Qwen-class 27B server the default 1388x1568 screenshot took 2.8 s before the first word, 1.5 s at 1000x1120
+and 1.0 s at 784x896. If your model reads UI text fine at lower resolution, set `"image_edge"` on its provider
+(or `"vision": {"image_edge": 1120}` for every model). Claude keeps the default of 1568. Other `vision` options:
+`"focus_mask": true` greys out everything but the focused window for requests that only read it
+("summarise this page").
+
 ## Connecting your AI plan
 
 Nimbus uses your existing subscription where the provider allows it, and an API key where it doesn't.
@@ -274,6 +281,7 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
 - `desktop.py`: screen capture and input
+- `vision.py`: the screenshot pipeline (encoding, frame reuse, focus mask, model-sized pictures)
 - `shell/`: the bar (Quickshell)
 - `voice/listen.py`: always-on listening and push to talk
 - `extension/`: the browser extension

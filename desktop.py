@@ -16,6 +16,8 @@ import time
 
 from PIL import Image, ImageDraw
 
+import vision
+
 HOME = os.path.expanduser("~")
 IMG_W = 1568  # Claude's long-edge limit: wider images are scaled down and its coordinates drift
 WIN = sys.platform == "win32"
@@ -53,7 +55,8 @@ class Screen:
 
     GAP = 6
 
-    def __init__(self) -> None:
+    def __init__(self, edge: int | None = None) -> None:
+        edge = edge or IMG_W  # the long edge of the picture; a model that reads small pictures can ask for less
         if WIN:
             # DPI-aware, so these are physical pixels: the same units SendInput and ImageGrab use (scale is 1).
             self.name, self.x, self.y, self.w, self.h = _win_focused_monitor()
@@ -64,16 +67,19 @@ class Screen:
             self.x, self.y = m["x"], m["y"]
             self.w = round(m["width"] / m["scale"])
             self.h = round(m["height"] / m["scale"])
+        self.edge = edge
+        self.cache = vision.FrameCache()
+        self.stats: dict = {}  # what the last shot() cost: capture_ms, shrink_ms, encode_ms, bytes, same
         self.split = self.w / self.h > 2.2
         if self.split:
             self.hw = self.w / 2
-            self.k = min(IMG_W / self.hw, (IMG_W - self.GAP) / (2 * self.h))
+            self.k = min(edge / self.hw, (edge - self.GAP) / (2 * self.h))
             self.iw = round(self.hw * self.k)
             self.hh = round(self.h * self.k)
             self.ih = 2 * self.hh + self.GAP
         else:
             self.hw = self.w
-            self.k = min(IMG_W / self.w, IMG_W / self.h)
+            self.k = min(edge / self.w, edge / self.h)
             self.iw, self.hh = round(self.w * self.k), round(self.h * self.k)
             self.ih = self.hh
 
@@ -117,32 +123,64 @@ class Screen:
                             round((u - t) * self.k)])
         return sorted(out, key=lambda r: -r[2] * r[3])
 
-    def shot(self) -> str:
-        """JPEG base64 of the monitor as the model sees it, our own bar blacked out."""
+    def shot(self, keep: list | None = None) -> str:
+        """JPEG base64 of the monitor as the model sees it, our own bar blacked out. `keep`: layout rectangles
+        [x, y, w, h] to leave visible; the rest of the screen is painted flat grey (it costs next to nothing to
+        send, and every coordinate stays valid). self.stats has the timings of this call."""
+        return self.shot_ex(keep)[0]
+
+    def shot_ex(self, keep: list | None = None) -> tuple[str, dict]:
+        """shot() plus its stats. When the screen is pixel-identical to the previous call the cached JPEG comes
+        back (stats["same"] is True) without shrinking or encoding again."""
+        t0 = time.perf_counter()
         # Raw capture at full size and scaling here is ~4x faster than grim's own -s scaling and PNG encoding.
+        sig = None
         if WIN:
             from PIL import ImageGrab
             # all_screens: without it only the primary monitor can be captured, whatever the bbox says.
             full = ImageGrab.grab(bbox=(self.x, self.y, self.x + self.w, self.y + self.h), all_screens=True).convert("RGB")
         else:
             raw = subprocess.run(["grim", "-o", self.name, "-t", "ppm", "-"], capture_output=True, check=True).stdout
-            full = Image.open(io.BytesIO(raw)).convert("RGB")
+            layers = [(l["x"], l["y"], l["w"], l["h"]) for l in own_layers(self.name)]
+            sig = vision.signature(raw, (layers, keep, self.iw, self.ih))
+            hit = self.cache.get(sig)
+            if hit:
+                self.stats = {"capture_ms": round((time.perf_counter() - t0) * 1000, 1), "shrink_ms": 0, "encode_ms": 0,
+                              "bytes": len(hit) * 3 // 4, "same": True, "size": [self.iw, self.ih]}
+                return hit, self.stats
+            full = vision.ppm_image(raw)
+        t1 = time.perf_counter()
         fw, fh = round(self.w * self.k), self.hh
         if full.size != (fw, fh):
-            full = full.resize((fw, fh), Image.BILINEAR, reducing_gap=2.0)
+            full = vision.resize_parallel(full, (fw, fh))
         if self.split:
             im = Image.new("RGB", (self.iw, self.ih), (230, 40, 40))
             im.paste(full.crop((0, 0, self.iw, fh)), (0, 0))
             im.paste(full.crop((fw - self.iw, 0, fw, fh)), (0, self.hh + self.GAP))
         else:
             im = full
+        if keep:
+            keep_px = [b for r in keep for b in self.boxes(*r)]
+            if keep_px:
+                clear = Image.new("L", im.size, 0)
+                cd = ImageDraw.Draw(clear)
+                for x, y, w, h in keep_px:
+                    cd.rectangle([x, y, x + w, y + h], fill=255)
+                im = Image.composite(im, Image.new("RGB", im.size, (58, 58, 58)), clear)
         d = ImageDraw.Draw(im)
         for lyr in own_layers(self.name):
             for x, y, w, h in self.boxes(lyr["x"], lyr["y"], lyr["w"], lyr["h"]):
                 d.rectangle([x, y, x + w, y + h], fill=(0, 0, 0))
-        buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=82)
-        return base64.b64encode(buf.getvalue()).decode()
+        t2 = time.perf_counter()
+        data = vision.encode_jpeg(im)
+        out = vision.b64(data)
+        t3 = time.perf_counter()
+        if sig is not None:
+            self.cache.put(sig, out)
+        self.stats = {"capture_ms": round((t1 - t0) * 1000, 1), "shrink_ms": round((t2 - t1) * 1000, 1),
+                      "encode_ms": round((t3 - t2) * 1000, 1), "bytes": len(data), "same": False,
+                      "size": [self.iw, self.ih]}
+        return out, self.stats
 
     def windows(self) -> list[dict]:
         out = []
