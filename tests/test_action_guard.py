@@ -286,10 +286,26 @@ class InNimbusd(unittest.TestCase):
 
     def test_dry_run_reports_instead_of_asking(self):
         nimbusd, d, t = self.task("normal", dry=True)
+        d.cfg["review_pause"] = {"enabled": False}  # with the review pause off, the guard is what asks before a send
         with mock.patch.object(nimbusd, "emit"), mock.patch.object(t, "confirm") as conf:
             r = t.act({"do": "discord", "to": "x", "text": "hi"}, [])
         self.assertIn("would ask you first", r)
         conf.assert_not_called()
+
+    def test_send_is_left_to_the_review_pause_when_it_is_on(self):
+        nimbusd, d, t = self.task("normal", dry=True)
+        with mock.patch.object(nimbusd, "emit"), mock.patch.object(t, "confirm") as conf:
+            r = t.act({"do": "discord", "to": "x", "text": "hi"}, [])
+        self.assertIn("would pause", r)  # one countdown with Cancel, not a countdown plus a question
+        conf.assert_not_called()
+
+    def test_purchase_still_asks_while_the_review_pause_is_on(self):
+        nimbusd, d, t = self.task("normal")
+        t.page = {"elements": [{"n": 5, "role": "button", "name": "Buy now"}]}
+        with mock.patch.object(nimbusd, "emit"), mock.patch.object(t, "confirm", return_value=False) as conf:
+            with self.assertRaises(PermissionError):
+                t.act({"do": "web_click", "n": 5}, [])
+        conf.assert_called_once()
 
     def test_deny_in_password_manager(self):
         nimbusd, d, t = self.task("normal")
