@@ -146,8 +146,8 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   // Settings, memory and saved connections are the user's: keep them unless the user says otherwise (never when silent).
   if CurUninstallStep = usPostUninstall then
-    if (not UninstallSilent) and
-       (MsgBox('Also delete your Nimbus settings and memory (the %APPDATA%\nimbus folder)?' + #13#10#13#10 +
-               'Choose No to keep them, for example to reinstall later.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
-      DelTree(ExpandConstant('{userappdata}\nimbus'), True, True, True);
+    if not UninstallSilent then  // nested, not "and": Pascal Script may evaluate both sides, and a silent run must never show the box
+      if MsgBox('Also delete your Nimbus settings and memory (the %APPDATA%\nimbus folder)?' + #13#10#13#10 +
+                'Choose No to keep them, for example to reinstall later.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        DelTree(ExpandConstant('{userappdata}\nimbus'), True, True, True);
 end;
