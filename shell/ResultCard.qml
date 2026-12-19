@@ -23,7 +23,7 @@ Item {
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
         shot: "#91e7c0", answer: ui.violet, palette: "#f5add9",
-        scam: scamTone, scamguard: ui.danger
+        scam: scamTone, scamguard: ui.danger, timeline: "#9fb4ff", timeline_confirm: ui.danger
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -72,7 +72,8 @@ Item {
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, palette: paletteC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC, scam: scamC, scamguard: scamGuardC })[card.kind] || infoC
+                            job: jobC, ring: ringC, scam: scamC, scamguard: scamGuardC,
+                            timeline: timelineC, timeline_confirm: tlConfirmC })[card.kind] || infoC
     }
 
     Component {
@@ -494,6 +495,64 @@ Item {
                     Action { symbol: "open_in_new"; text: "Open"; primary: true; onClicked: card.action("open", card.d.path) }
                     Action { symbol: "folder"; text: "Show folder"; onClicked: card.action("open", shot.path.substring(0, shot.path.lastIndexOf("/"))) }
                 }
+            }
+        }
+    }
+
+    Component {
+        id: timelineC
+        ColumnLayout {
+            id: tl
+            spacing: 12
+            Heading { icon: "history"; caption: card.d.label ? "Screen timeline, " + card.d.label : "Screen timeline" }
+            GridLayout {
+                columns: 3; columnSpacing: 12; rowSpacing: 12; Layout.fillWidth: true
+                Repeater {
+                    model: card.d.items
+                    Rectangle {
+                        id: cell
+                        required property var modelData
+                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                        implicitHeight: 176; radius: 14; color: card.tile; border.color: card.tileLine; clip: true
+                        ColumnLayout {
+                            anchors.fill: parent; anchors.margins: 6; spacing: 4
+                            Rectangle {
+                                Layout.fillWidth: true; Layout.fillHeight: true; radius: 9; color: "#10121c"; clip: true
+                                Image {
+                                    anchors.fill: parent
+                                    source: cell.modelData.thumb ? "file://" + encodeURI(cell.modelData.thumb).replace(/#/g, "%23").replace(/\?/g, "%3F") : ""
+                                    fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize.width: 360
+                                }
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.action("timeline_open", cell.modelData.id) }
+                            }
+                            Label { text: cell.modelData.title; size: 12; bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
+                            RowLayout {
+                                spacing: 6; Layout.fillWidth: true
+                                Label { text: cell.modelData.when; size: 11; color: card.ui.dim; Layout.fillWidth: true; elide: Text.ElideRight }
+                                Action { symbol: "open_in_new"; text: "Jump"; onClicked: card.action("timeline_jump", cell.modelData.id) }
+                            }
+                        }
+                    }
+                }
+            }
+            Label {
+                visible: card.d.items.length > 0 && !!card.d.items[0].snippet
+                text: card.d.items.length ? card.d.items[0].snippet : ""
+                size: 12; color: card.ui.dim; Layout.fillWidth: true; elide: Text.ElideRight
+            }
+        }
+    }
+
+    Component {
+        id: tlConfirmC
+        ColumnLayout {
+            spacing: 10
+            Heading { icon: "delete_forever"; caption: "Delete screen timeline?" }
+            Label { text: card.d.text; size: 15; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            RowLayout {
+                spacing: 8
+                Action { symbol: "delete"; text: "Delete " + card.d.count; primary: true; onClicked: card.action("timeline_purge", null) }
+                Action { symbol: "close"; text: "Keep"; onClicked: card.action("dismiss", null) }
             }
         }
     }

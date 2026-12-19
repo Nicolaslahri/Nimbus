@@ -5088,6 +5088,12 @@ class Daemon:
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
         threading.Thread(target=spotify_token_keeper, daemon=True).start()
+        try:  # the opt-in screen timeline: does nothing unless the user switched it on
+            import timeline
+            if timeline.available()[0] and timeline.instance().settings()["enabled"]:
+                timeline.instance().start()
+        except Exception:  # noqa: BLE001
+            log_error("timeline start")
         if find_cli("mcode") and not self.model.startswith("cli:mcode"):
             # MiniMax Code installed but not chosen: start it in the background anyway, so its models are in the
             # menu to choose from (the chat it opens is the one the first MiniMax task then uses)
