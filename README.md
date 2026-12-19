@@ -132,6 +132,28 @@ Load unpacked → the `extension` folder.
 
 A model needs vision (screenshots) to use apps; without it, Nimbus can still run commands and fast actions.
 
+## Offline mode
+
+When the internet drops, Nimbus notices within a few seconds (a quick TCP check, no data sent) and keeps working on
+the PC, on Windows and Linux alike:
+
+- **Instant commands keep working** (volume, windows, timers, screenshots, music players...).
+- **A local model takes over** for anything that needs the AI: Ollama, LM Studio or a server on your home network. It
+  uses the model you chose if that one is local, else `"offline_model"` from the config, else the first local one.
+- **Speech recognition is already on your PC.** Offline, Nimbus loads a speech model that is already downloaded
+  instead of trying to fetch one. Spoken requests are answered out loud with the system's own voice (Windows speech,
+  `espeak-ng` on Linux, `say` on macOS). Turn that off with `"offline_speak": false`.
+- **Things that need the net are kept** (weather, web pages, YouTube, messages, downloads, or any AI task with no local
+  model): they go in a small queue file in the Nimbus config folder (`offline-queue.json`, owner-only).
+- **A chip in the bar** shows `Offline · 2` (amber) while the net is down and `2 waiting` once it is back.
+
+Back online, nothing runs by itself. Say or type **"what's queued"** (or click the chip), **"run queued"** for the
+oldest waiting request, **"run queued 2"** for a numbered one, **"clear the queue"** to drop them. Requests that send a
+message only run when you name them, like `run queued 1`.
+
+**"Go offline"** forces offline mode (a metered link, privacy); **"go online"** returns to automatic. The config key is
+`"offline_mode": "auto" | "on" | "off"`.
+
 ## Connecting your AI plan
 
 Nimbus uses your existing subscription where the provider allows it, and an API key where it doesn't.

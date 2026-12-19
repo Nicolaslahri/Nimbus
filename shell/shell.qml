@@ -259,6 +259,9 @@ ShellRoot {
     }
     Timer { id: restartClient; interval: 1500; onTriggered: client.running = true }
     property bool bridgeUp: false
+    property bool offline: false        // no internet: Nimbus works on this PC (local model, speech, voice)
+    property int offlineQueued: 0           // requests waiting for the internet
+    property string offlineHint: ""     // what the offline chip says on hover
     property string queued: ""   // said while a task ran: runs as soon as that task has stopped
     Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status === "Listening…") root.status = "" }
 
@@ -394,6 +397,8 @@ ShellRoot {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "setup") {
             root.setup = d
+        } else if (o.ev === "offline") {
+            root.offline = d.offline === true; root.offlineQueued = d.queued || 0; root.offlineHint = d.hint || ""
         } else if (o.ev === "ready" || o.ev === "bridge") {
             if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
                                     if (d.setup) root.setup = d.setup

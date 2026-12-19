@@ -141,6 +141,7 @@ Rectangle {
             enabled: !bar.working
             onClicked: bar.openPage(1)
         }
+        OfflineBadge { ui: bar.ui; enabled: !bar.working }
         Item { Layout.fillWidth: true }
         NimbusButton {
             ui: bar.ui

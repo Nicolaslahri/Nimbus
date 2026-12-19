@@ -8,6 +8,7 @@
 import ctypes, glob, json, os, queue, subprocess, sys, threading, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get slower when BLAS spreads over all cores
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # offline.py lives next to nimbusd.py
 
 WIN = sys.platform == "win32"
 if WIN:  # the bar reads our output as UTF-8; the Windows default code page would break Hindi
@@ -69,10 +70,26 @@ def _cached(name: str) -> bool:
         return False
 
 
+def _hub() -> str:
+    return os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+
+
 def _load(name: str, device: str, compute: str):
-    if not _cached(name):  # the first start downloads it: say so, instead of looking deaf for minutes
-        say(status=f"Downloading the speech model ({name}, once)…")
-    return WhisperModel(name, device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0)
+    # Speech recognition always runs on this PC. With no internet a model that is not downloaded yet cannot be
+    # fetched, so the best one that is cached is used instead (see offline.choose_whisper); a cached model is
+    # loaded without any network check, which also makes it start quicker.
+    import offline
+    hub = _hub()
+    online = True if name in offline.cached_whisper_models(hub) else offline.tcp_probe(1.5)
+    use, note = offline.choose_whisper(name, hub, online)
+    if not use:
+        raise RuntimeError(note)
+    if note == "download":  # the first start downloads it: say so, instead of looking deaf for minutes
+        say(status=f"Downloading the speech model ({use}, once)…")
+    elif note:
+        say(status=note)
+    return WhisperModel(use, device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0,
+                        local_files_only=use in offline.cached_whisper_models(hub))
 
 
 try:
