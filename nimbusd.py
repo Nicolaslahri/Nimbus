@@ -4211,6 +4211,10 @@ class Daemon:
 
     def _card_action(self, o: dict) -> None:
         try:
+            if str(o.get("what", "")).startswith("posture_") and camera:  # the posture coach's break card buttons
+                from camera.features import posture_coach  # noqa: PLC0415
+                posture_coach.card_action(str(o["what"]))
+                return
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
