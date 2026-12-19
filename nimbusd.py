@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import tutor  # noqa: E402  (guided 'show me how' walkthroughs)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -3944,6 +3945,7 @@ class Daemon:
         self.screen = Screen()
         self.bridge = Bridge(int(self.cfg["port"]))
         self.task: Task | None = None
+        self.tutor = None  # the open 'show me how' walkthrough (tutor.Walkthrough)
         self.spare: Brain | None = None
         self.spare_lock = threading.Lock()
         self.model = self.cfg["model"]
@@ -4095,6 +4097,8 @@ class Daemon:
             brain.close()
 
     def start(self, o: dict) -> None:
+        if tutor.route(self, o, emit, Task):  # 'show me how to...' or next/back/repeat/do it for me/stop
+            return
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
@@ -4154,6 +4158,10 @@ class Daemon:
             return
         if running and STOP_WORDS.match(text):
             t.stop("you said stop")
+            return
+        if self.tutor and self.tutor.active and tutor.match_command(text):  # a walkthrough is open: this steers it
+            emit("heard", {"text": text, "addressed": True, "running": running, "request": text,
+                           "how": "walkthrough", "ms": 0})
             return
         # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
         words = re.findall(r"[a-z]+", text.lower())
@@ -4287,6 +4295,8 @@ class Daemon:
             cmd, t = o.get("cmd"), self.task
             if cmd == "run":
                 self.start(o)
+            elif cmd == "stop" and self.tutor and self.tutor.active and not (t and getattr(t, "_running", False)):
+                self.tutor.stop()
             elif cmd == "stop" and t:
                 t.stop("stopped")
             elif cmd == "esc" and quick.cancel_power():
