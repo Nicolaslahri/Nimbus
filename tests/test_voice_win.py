@@ -1,7 +1,7 @@
 import os, sys, types, unittest, tempfile, queue
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "voice"))
 import numpy as np
-import win_audio as wa
+import win_mic as wa
 
 
 class FakeStream:

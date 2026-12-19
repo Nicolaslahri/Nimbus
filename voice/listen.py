@@ -10,7 +10,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get s
 import numpy as np
 
 WIN = sys.platform == "win32"
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # win_audio sits next to this file
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # win_mic sits next to this file
 if WIN:  # the bar reads our output as UTF-8; the Windows default code page would break Hindi
     for _s in (sys.stdin, sys.stdout):
         _s.reconfigure(encoding="utf-8")
@@ -23,8 +23,8 @@ VENVS = (os.environ.get("NIMBUS_VENV", ""),
 if WIN:
     # pip's nvidia-cublas/cudnn wheels put their DLLs in site-packages\nvidia\*\bin; ctranslate2 needs them findable.
     # (sys.prefix covers running straight from the venv's python.)
-    import win_audio
-    for d in win_audio.cuda_dll_dirs(VENVS, sys.prefix):
+    import win_mic
+    for d in win_mic.cuda_dll_dirs(VENVS, sys.prefix):
         try:
             os.add_dll_directory(d)
             os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
@@ -142,8 +142,8 @@ def text_of(audio, final):
 
 def open_mic(latency_ms):
     if WIN:
-        import win_audio
-        return win_audio.SDProc(latency_ms)
+        import win_mic
+        return win_mic.SDProc(latency_ms)
     return subprocess.Popen(
         ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", f"--latency-msec={latency_ms}"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
