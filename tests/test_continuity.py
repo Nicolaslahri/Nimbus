@@ -72,6 +72,7 @@ class Continuity(unittest.TestCase):
     def _go(self, text, paused):
         t, d = make_task(text)
         d.take_brain = Mock()
+        d.offline_gate = Mock(return_value=False)  # online: the offline gate lets the request through
         d.last_app, d.last_task_end = "", 0
         t.paused = list(paused)
         fail = [{"do": "web_go", "url": "https://x"}]

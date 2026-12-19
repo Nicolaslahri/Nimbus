@@ -39,6 +39,8 @@ import QtQuick
 Item {
     id: ui
     objectName: "mockUi"
+    property real fs: 1.0          // text scale and high contrast (accessibility), which NimbusButton reads
+    property bool hc: false
     readonly property string sans: "Rubik"
     readonly property color glass: "#f51b1d30"
     readonly property color glassHi: "#1b1d30"

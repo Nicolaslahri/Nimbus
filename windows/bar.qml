@@ -594,6 +594,7 @@ Item {
             ArcView {
                 anchors.fill: parent
                 preset: "orb"; showFace: true
+                faceColor: root.hc ? "#000000" : "#0b1020"
                 visible: opacity > 0.01
                 opacity: co.arcOn ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }

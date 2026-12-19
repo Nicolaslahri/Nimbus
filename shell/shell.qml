@@ -1078,6 +1078,7 @@ ShellRoot {
                 anchors.fill: parent
                 z: 1
                 preset: "orb"
+                faceColor: root.hc ? "#000000" : "#0b1020"
                 visible: opacity > 0.01
                 opacity: co.arcOn ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }

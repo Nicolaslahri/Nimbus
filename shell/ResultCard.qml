@@ -141,9 +141,10 @@ Item {
     component Medallion: Rectangle {
         required property string glyph
         implicitWidth: 68; implicitHeight: 68; radius: 22
-        color: Qt.alpha(card.tone, 0.12)
-        border.color: Qt.alpha(card.tone, 0.28)
-        Sym { anchors.centerIn: parent; text: parent.glyph; color: card.tone; size: 32 }
+        color: card.ui.hc ? "#000000" : Qt.alpha(card.tone, 0.12)   // high contrast: pure black, the border carries the shape
+        border.color: card.ui.hc ? card.ui.ink : Qt.alpha(card.tone, 0.28)
+        border.width: card.ui.hc ? 2 : 1
+        Sym { anchors.centerIn: parent; text: parent.glyph; color: card.ui.hc ? card.ui.ink : card.tone; size: 32 }
     }
     component Meter: Rectangle {
         id: meter

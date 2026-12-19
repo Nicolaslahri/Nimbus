@@ -10,7 +10,7 @@ from unittest import mock
 
 import apiconnect
 import nimbusd
-from test_apiconnect import Base, Handler
+from tests.test_apiconnect import Base, Handler
 
 
 def make_task(dry=False, answer=True):

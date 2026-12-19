@@ -239,7 +239,7 @@ class ApiBrainHook(unittest.TestCase):
         chunks = ['data: ' + json.dumps({"choices": [{"delta": {"content": '{"action":"done"}'}}]}),
                   'data: ' + json.dumps({"choices": [], "usage": {"prompt_tokens": 120, "completion_tokens": 8}}),
                   "data: [DONE]"]
-        with mock.patch("urllib.request.urlopen", return_value=self.stream(chunks)) as uo:
+        with mock.patch("model_providers._urlopen", return_value=self.stream(chunks)) as uo:
             self.brain()._ask([{"type": "text", "text": "hi"}])
         sent = json.loads(uo.call_args[0][0].data)
         self.assertEqual(sent["stream_options"], {"include_usage": True})
@@ -249,7 +249,7 @@ class ApiBrainHook(unittest.TestCase):
 
     def test_local_model_is_free_and_guessed_without_usage(self):
         chunks = ['data: ' + json.dumps({"choices": [{"delta": {"content": "x" * 40}}]}), "data: [DONE]"]
-        with mock.patch("urllib.request.urlopen", return_value=self.stream(chunks)):
+        with mock.patch("model_providers._urlopen", return_value=self.stream(chunks)):
             self.brain("http://192.168.0.62:8090/v1")._ask([{"type": "text", "text": "y" * 80}])
         e = self.tr.events[-1]
         self.assertTrue(e["free"])
@@ -261,7 +261,7 @@ class ApiBrainHook(unittest.TestCase):
         err = urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b""))
         ok = self.stream(['data: ' + json.dumps({"choices": [{"delta": {"content": "{}"}}]}), "data: [DONE]"])
         b = self.brain()
-        with mock.patch("urllib.request.urlopen", side_effect=[err, ok]) as uo:
+        with mock.patch("model_providers._urlopen", side_effect=[err, ok]) as uo:
             b._ask([{"type": "text", "text": "hi"}])
         self.assertFalse(b.want_usage)
         self.assertNotIn("stream_options", json.loads(uo.call_args[0][0].data))

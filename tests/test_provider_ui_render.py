@@ -45,13 +45,15 @@ class ProviderForm(unittest.TestCase):
 
         app = QGuiApplication.instance() or QGuiApplication([])
         # the same file copy windows/bar.py build_qml does, without importing the Windows-only module
-        names = ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml", "PermissionPrompt.qml",
-                 "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml")
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
-            (d / "bar.qml").write_bytes((ROOT / "windows" / "bar.qml").read_bytes())
-            for n in names:
-                (d / n).write_bytes((ROOT / "shell" / n).read_bytes())
+            import shutil
+            shutil.copytree(ROOT / "shell" / "arc", d / "arc", ignore=shutil.ignore_patterns("__pycache__"))
+            bar = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")
+            (d / "bar.qml").write_text(bar.replace('import "../shell/arc"', 'import "arc"'), encoding="utf-8")
+            for f in (ROOT / "shell").glob("*.qml"):  # every shared control, as windows/bar.py build_qml copies them
+                if f.name != "shell.qml":
+                    (d / f.name).write_bytes(f.read_bytes())
             view = QQuickView()
             bridge = Bridge()
             view.rootContext().setContextProperty("bridge", bridge)

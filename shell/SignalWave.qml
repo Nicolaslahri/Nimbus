@@ -23,11 +23,12 @@ Canvas {
         const ctx = getContext("2d")
         ctx.reset()
         const g = ctx.createLinearGradient(0, 0, width, 0)
-        g.addColorStop(0, "rgba(110,210,255,0)")
-        g.addColorStop(0.32, "#79dcff")
-        g.addColorStop(0.65, "#bc9cff")
-        g.addColorStop(0.84, "#f0b8ff")
-        g.addColorStop(1, "rgba(197,156,255,0)")
+        const hc = wave.ui.hc === true  // high contrast: plain white ribbons on pure black, no tinted blends
+        g.addColorStop(0, hc ? "rgba(255,255,255,0)" : "rgba(110,210,255,0)")
+        g.addColorStop(0.32, hc ? "#ffffff" : "#79dcff")
+        g.addColorStop(0.65, hc ? "#ffffff" : "#bc9cff")
+        g.addColorStop(0.84, hc ? "#ffffff" : "#f0b8ff")
+        g.addColorStop(1, hc ? "rgba(255,255,255,0)" : "rgba(197,156,255,0)")
         ctx.strokeStyle = g
         for (let j = 0; j < 9; j++) {
             ctx.beginPath()
@@ -47,4 +48,5 @@ Canvas {
     onAmplitudeChanged: if (!visible || opacity === 0) return; else if (!(ui.listening || ui.hearing || ui.busy)) requestPaint()
     Component.onCompleted: requestPaint()
     onWidthChanged: requestPaint()
+    Connections { target: wave.ui; function onHcChanged() { wave.requestPaint() } }
 }

@@ -505,7 +505,15 @@ def say_mics():
     say(mics=mic_mon.snapshot())
 
 
+mic_lock = threading.Lock()
+
+
 def mic_tick():
+    with mic_lock:
+        _mic_tick()
+
+
+def _mic_tick():
     """Look at the device list; on a change tell the bar and, if the open stream is on the wrong device, reopen it."""
     try:
         events = mic_mon.poll()
@@ -582,9 +590,7 @@ threading.Thread(target=mic_watch, daemon=True).start()
 say(ready=True)
 for line in sys.stdin:
     cmd = line.strip()
-    if cmd.startswith("mic"):
-        mic_command(cmd[3:].strip())
-    elif cmd == "auto on":
+    if cmd == "auto on":
         set_auto(True)
     elif cmd == "auto off":
         set_auto(False)
@@ -599,8 +605,8 @@ for line in sys.stdin:
     elif cmd == "cancel":
         gate.release()
         stop(final=False)
-    elif cmd.startswith("mic "):
-        threading.Thread(target=mic_command, args=(cmd[4:],), daemon=True).start()
+    elif cmd == "mic" or cmd.startswith("mic "):  # off the main loop: a measurement or a device look can take a moment
+        threading.Thread(target=mic_command, args=(cmd[3:].strip(),), daemon=True).start()
     elif cmd == "quit":
         break
 stop(final=False)
