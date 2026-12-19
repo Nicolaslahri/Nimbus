@@ -111,6 +111,30 @@ class Isolation(unittest.TestCase):
             self.assertEqual(premiere.token(), t)
             self.assertTrue(os.path.isfile(os.path.join(td, "premiere", "premiere-token")))
 
+    def test_nimbus_data_alone_redirects_ext_dir(self):  # winfix-r3:isolation
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td}):
+            os.environ.pop("NIMBUS_CEP_DIR", None)
+            for win in (True, False):
+                with patch.object(premiere, "WIN", win):
+                    self.assertEqual(premiere.ext_dir(), os.path.join(td, "premiere", "cep", premiere.EXT_ID))
+
+    def test_install_writes_port_config(self):  # winfix-r3:isolation
+        import json
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td}), \
+             patch.object(premiere, "WIN", True), patch.object(premiere, "PORT", 9955), \
+             patch.object(premiere, "_allow_unsigned_panels", return_value=[]), \
+             patch.object(premiere, "host_source", return_value="//x"):
+            os.environ.pop("NIMBUS_CEP_DIR", None)
+            self.assertEqual(premiere.install(), "installed")
+            cfg = os.path.join(premiere.ext_dir(), "config.json")
+            self.assertEqual(json.load(open(cfg))["port"], 9955)
+            os.remove(cfg)
+            self.assertEqual(premiere.install(), "current")  # repaired without a reinstall
+            self.assertEqual(json.load(open(cfg))["port"], 9955)
+            with patch.object(premiere, "PORT", 9811):
+                premiere.install()
+            self.assertFalse(os.path.exists(cfg))
+
     def test_isolated_install_never_writes_registry(self):
         reg = FakeReg()
         with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td}), \

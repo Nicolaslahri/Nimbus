@@ -753,7 +753,8 @@ def _win_dispatch(lua: str) -> None:
             target = winsys.top_window() or target
         except Exception:  # noqa: BLE001
             pass
-        W.u.PostMessageW(target, 0x0010, 0, 0)  # WM_CLOSE: the app may still ask to save
+        if W.u.PostMessageW(target, 0x0010, 0, 0) == 0:  # WM_CLOSE: the app may still ask to save  # winfix-r3:models
+            raise RuntimeError("couldn't close that window (Windows refused; it may be running as administrator)")
         return
     raise RuntimeError(f"hyprctl dispatch not available on Windows: {lua[:80]}")
 

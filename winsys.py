@@ -192,9 +192,18 @@ _ART_MAX_AGE = 24 * 3600
 _art_swept = False
 
 
+def _art_dir() -> str:  # winfix-r3:isolation  a NIMBUS_DATA instance keeps its cover art apart from the real one
+    import win_store
+    if not win_store.data_root():
+        return tempfile.gettempdir()
+    d = os.path.join(win_store.cache_dir(), "art")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def _art_path(key: str) -> str:
     import hashlib
-    return os.path.join(tempfile.gettempdir(), f"nimbus-art-{hashlib.sha1(key.encode('utf-8', 'replace')).hexdigest()[:16]}.img")
+    return os.path.join(_art_dir(), f"nimbus-art-{hashlib.sha1(key.encode('utf-8', 'replace')).hexdigest()[:16]}.img")
 
 
 def _art_remove(url: str) -> None:
@@ -213,7 +222,7 @@ def _art_sweep() -> None:
     _art_swept = True
     import glob
     import atexit
-    for f in glob.glob(os.path.join(tempfile.gettempdir(), "nimbus-art-*.img")):
+    for f in glob.glob(os.path.join(_art_dir(), "nimbus-art-*.img")):
         try:
             if time.time() - os.path.getmtime(f) > _ART_MAX_AGE:
                 os.remove(f)

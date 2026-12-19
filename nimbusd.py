@@ -2219,21 +2219,46 @@ def _probe_timeout(base: str) -> float:  # winfix-r2:models
 
 
 def found_providers(cfg: dict, fresh: bool = False) -> list:
-    """Models on local servers and the user's added servers, checked at most once a minute (per server list)."""
+    """Models on local servers and the user's added servers, checked at most once a minute (per server list).
+    winfix-r3:models: an old answer is returned at once while a background thread refreshes it, and a server that
+    did not answer is not asked again for 5 minutes, so a LAN box that is off never stalls a request."""
     sig = json.dumps(cfg.get("servers", []), sort_keys=True, default=str)  # winfix-r2:models
-    if not fresh and _found.get("sig") == sig and time.time() - _found["t"] < 60:
+    if not fresh and _found.get("sig") == sig:
+        if time.time() - _found["t"] < 60:
+            return _found["list"]
+        if not _found.get("busy"):  # winfix-r3:models
+            _found["busy"] = True
+
+            def bg() -> None:
+                try:
+                    _probe_all(cfg, sig, False)
+                except Exception:  # noqa: BLE001
+                    log_error("found_providers")
+                finally:
+                    _found["busy"] = False
+            threading.Thread(target=bg, daemon=True).start()
         return _found["list"]
+    return _probe_all(cfg, sig, fresh)
+
+
+def _probe_all(cfg: dict, sig: str, fresh: bool) -> list:  # winfix-r3:models
     targets = ([(n, u, "") for n, u in LOCAL_SERVERS]
                + [(s.get("name") or re.sub(r"^https?://", "", s["url"]).split("/")[0], s["url"], s.get("key", ""))
                   for s in cfg.get("servers", [])])
+    down = _found.setdefault("down", {})
+    now = time.time()
     results: list = [None] * len(targets)
 
     def probe(i: int) -> None:  # winfix-r2:models  (all servers at once: the slowest one sets the time)
         _l, base, key = targets[i]
+        if not fresh and now - down.get(base, -1e9) < 300 and _probe_timeout(base) > 1:  # winfix-r3:models
+            return  # a remote server that failed lately: skip it, the next refresh after 5 minutes tries again
         try:
             results[i] = _server_models(base, key, _probe_timeout(base))
+            down.pop(base, None)
         except Exception:  # noqa: BLE001  (not running / unreachable)
             results[i] = None
+            down[base] = time.time()
 
     threads = [threading.Thread(target=probe, args=(i,), daemon=True) for i in range(len(targets))]
     for t in threads:
@@ -3625,7 +3650,16 @@ class Task:
             self.d.overlay_until, self.d.overlay = 0.0, []
         if fp:
             say, actions = fp
-            if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
+            for x in actions:  # winfix-r3:models  resolve first: "Opening Paint." must not be said for an app that is not there
+                if x.get("do") == "open":
+                    try:
+                        open_command(str(x.get("target", "")))
+                    except ValueError as e:
+                        emit("say", str(e))
+                        self.said = str(e)
+                        emit("exit", {"ok": False, "error": str(e)})
+                        return
+            if self.d.overlay_until and any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):  # winfix-r3:models
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
             if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
                 emit("say", say)
@@ -3801,6 +3835,9 @@ class Task:
                 if reply.get("say"):
                     emit("say", reply["say"])
                     self.said = reply["say"]
+                if any("said no" in r for r in results):  # winfix-r3:models  a declined confirm ends the task: no model retry
+                    emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                    return
                 failed = any("FAILED" in r or "said no" in r for r in results)
                 # Clicks, typing and drags can silently miss: take one more look before calling it done.
                 unsure = any(r.split(": ", 1)[0].startswith(("Click", "Double-click", "Right-click", "Type", "Drag", "Press"))

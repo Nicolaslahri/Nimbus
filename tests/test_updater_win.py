@@ -353,6 +353,52 @@ class VenvTest(unittest.TestCase):
         self.assertEqual(seen[0][0], str(base / "python.exe"))
         self.assertIn("--apply-pending", seen[0])
 
+    def test_apply_pending_runs_isolated_for_real(self):  # winfix-r3:updater
+        """The real `python -I updater.py --apply-pending` (what prelaunch runs): -I drops the script dir from sys.path."""
+        import subprocess
+        out = Path(self.tmp.name) / "relaunched.txt"
+        marker = Path(self.tmp.name) / "m.py"
+        marker.write_text(f"open({str(out)!r}, 'w').write('ok')\n")
+        env = dict(os.environ, NIMBUS_DATA=str(self.data), PYTHONPATH="")
+        r = subprocess.run([sys.executable, "-I", str(Path(updater.__file__).resolve()), "--apply-pending",
+                            "--wait-pid", "999999", "--", sys.executable, str(marker)],
+                           capture_output=True, text=True, timeout=60, cwd=self.tmp.name, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("ModuleNotFoundError", r.stderr)
+        self.assertIn("venv:", r.stdout)
+        import time
+        for _ in range(50):
+            if out.exists():
+                break
+            time.sleep(0.1)
+        self.assertEqual(out.read_text(), "ok")
+
+    def test_prelaunch_handoff_for_bar_in_venv(self):  # winfix-r3:updater
+        self._pending()
+        base = self.data / "base"
+        base.mkdir()
+        (base / "python.exe").write_text("")
+        (self.venv / "pyvenv.cfg").write_text(f"home = {base}\n")
+        seen = []
+        self.assertTrue(updater.prelaunch(lambda argv, **kw: seen.append((argv, kw)), relaunch=["pythonw", "bar.py"]))
+        argv, kw = seen[0]
+        self.assertEqual(argv[-3:], ["--", "pythonw", "bar.py"])
+        self.assertIn("--wait-pid", argv)
+        self.assertEqual(kw["env"]["NIMBUS_NO_PRELAUNCH"], "1")
+        with mock.patch.dict(os.environ, {"NIMBUS_NO_PRELAUNCH": "1"}):
+            self.assertFalse(updater.prelaunch(lambda *a, **k: seen.append(1), relaunch=["x"]))
+        self.assertEqual(len(seen), 1)
+
+    def test_uninstall_removes_side_venv_files(self):  # winfix-r3:updater
+        root = Path(updater.__file__).resolve().parent / "windows"
+        iss = (root / "nimbus.iss").read_text(encoding="utf-8")
+        ps = (root / "install.ps1").read_text(encoding="utf-8")
+        for suffix in ("venv.new", "venv.old", "venv.pending"):
+            self.assertIn("nimbus\\" + suffix, iss)
+            self.assertIn(suffix.replace("venv", "$Venv"), ps)
+        bar = (root / "bar.py").read_text(encoding="utf-8")
+        self.assertLess(bar.index("prelaunch("), bar.index("from PySide6"))
+
 
 if __name__ == "__main__":
     unittest.main()

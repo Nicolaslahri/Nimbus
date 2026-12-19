@@ -187,8 +187,9 @@ class BarInstallR2(unittest.TestCase):
             self.assertIsNone(self.bar.setup_logging())
 
     def test_background_job_returns_on_the_gui_thread(self):
-        from PySide6.QtCore import QCoreApplication, QThread
-        app = QCoreApplication.instance() or QCoreApplication([])
+        from PySide6.QtCore import QThread
+        from tests.qtapp import gui_app  # winfix-r3:tests never leave a QCoreApplication behind
+        app = gui_app()
         b = self.bar
         hop = b._Hop()
         out = {}

@@ -32,9 +32,11 @@ class Verdict:
 # ---------------------------------------------------------------- patterns
 
 # the start of a command: beginning of text, after ; & | ( ) { } newline ` quote, or after a wrapper such as sudo / cmd /c
+_LFLAG = r"(?:-[A-Za-z]\s+[^\s-]\S*\s+|-\S+\s+)*"   # winfix-r3:run-gate  option flags, optionally with a separate value
 _LEAD = (r"(?:^|[;&|(){}\n`]|\$\()\s*"
-         r"(?:(?:(?:ba|z|da|k)?sh|pwsh|powershell(?:\.exe)?|sudo|doas|nohup|time|env|command|exec|call|xargs|cmd(?:\.exe)?\s+/[ck]|start-process|start|&|"
-         r"-exec|-execdir|-command|-c|then|do|else)\s+(?:-\S+\s+)*)*"
+         r"(?:(?:(?:ba|z|da|k)?sh|pwsh|powershell(?:\.exe)?|sudo|doas|nohup|time|env|command|exec|call|xargs|cmd(?:\.exe)?\s+/[ck]|start-process|saps|start|&|"
+         r"eval|busybox|nice|ionice|setsid|stdbuf|timeout\s+\d\S*|[A-Za-z_]\w*=\S*|"
+         r"-exec|-execdir|-command|-c|then|do|else)\s+" + _LFLAG + r")*"
          r"['\"]?(?:[\w.~:\\/-]*[\\/])?")
 _END = r"(?=$|[\s;&|(){}\"'`])"
 
@@ -82,7 +84,9 @@ _EXTREME = [
     (re.compile(r"\[\s*(?:system\.)?io\.(?:file|directory)\s*\]\s*::\s*delete|"
                 r"\.(?:delete|deletesync)\s*\(\s*(?:\$true)?\s*\)|"
                 r"\b(?:os\.(?:remove|unlink|rmdir|removedirs)|shutil\.rmtree|rmSync|unlinkSync|fs\.rm|fs\.unlink|"
-                r"File\.delete|FileUtils\.rm)", re.I),
+                r"File\.delete|FileUtils\.rm|rmtree|remove_tree|Path\([^)]*\)\.(?:unlink|rmdir))|"
+                r"\bunlink\s*\(?\s*(?:glob|[\"'$@])|"  # winfix-r3:run-gate  perl/ruby/php unlink
+                r"['\"](?:rm|rmdir|del|erase|rd|unlink|shred|remove-item)['\"]\s*[,\]]", re.I),  # argv list of a delete
      "deletes files from a script, outside the Recycle Bin"),
 ]
 
@@ -157,7 +161,7 @@ def protected(path: str, win: bool, home: str) -> bool:
 
 # ---------------------------------------------------------------- parsing a simple delete
 
-_WRAP = re.compile(r"^\s*(?:(?:sudo|doas)\s+(?:-\S+\s+)*|cmd(?:\.exe)?\s+/[ck]\s+)", re.I)
+_WRAP = re.compile(r"^\s*(?:&\s*)?['\"]?(?:[^'\"\s]*[\\/])?(?:(?:sudo|doas)(?:\.exe)?['\"]?\s+(?:-\S+\s+)*|cmd(?:\.exe)?['\"]?\s+(?:/[a-z]\s+)*?/[ck]\s+)", re.I)  # winfix-r3:run-gate
 _DEL_NAMES = {"rm", "rmdir", "unlink", "del", "erase", "rd", "ri", "remove-item"}
 _COMPLEX = re.compile(r"[;&|<>`\n]|\$\(|\$[A-Za-z_{]|%[A-Za-z_]+%")
 _WIN_FLAGVAL = {"include", "exclude", "filter", "credential", "stream", "destination"}
@@ -186,6 +190,7 @@ def _simple_delete(cmd: str, win: bool) -> Verdict | None:
         if not m:
             break
         s = s[m.end():]
+    s = re.sub(r"^&\s*", "", s)  # winfix-r3:run-gate  call operator
     s = re.sub(r"-confirm:\s*(?:\$false|\$true|0|1)", "", s, flags=re.I)
     s = re.sub(r"\s+-(?:erroraction|ea)\s+\w+", lambda m: " -ea", s, flags=re.I)
     if _COMPLEX.search(s):
@@ -268,10 +273,164 @@ def _split_ps(t: str, quoted: bool) -> list[str]:
 
 # ---------------------------------------------------------------- the classifier
 
-def classify(cmd: str, win: bool, home: str) -> Verdict:
-    s = (cmd or "").strip()
-    if not s:
-        return Verdict()
+_RANK = {"ok": 0, "trash": 1, "extreme": 2}
+_B64 = r"[A-Za-z0-9+/]{8,}={0,2}"
+_ENC_RE = re.compile(r"(?<=\s)-(?:enc|encodedcommand|ec)\s+(" + _B64 + r")", re.I)
+
+
+def _decode_enc(s: str) -> str:  # winfix-r3:run-gate
+    """Replace `-EncodedCommand <base64>` by `-Command <decoded text>` so the decoded script is classified.
+    Undecodable payloads are left alone (the extreme rule then asks)."""
+    import base64
+
+    def sub(m):
+        try:
+            raw = base64.b64decode(m.group(1), validate=True)
+            txt = raw.decode("utf-16-le") if len(raw) % 2 == 0 else ""
+        except Exception:  # noqa: BLE001
+            return m.group(0)
+        if not txt or any(ord(c) < 9 or (13 < ord(c) < 32) for c in txt):
+            return m.group(0)
+        return "-Command " + txt
+    return _ENC_RE.sub(sub, s)
+
+
+def _unquote(t: str) -> str:
+    t = t.strip()
+    if len(t) >= 2 and t[0] == t[-1] and t[0] in "'\"":
+        q = t[0]
+        t = t[1:-1]
+        t = t.replace("''", "'") if q == "'" else t.replace('\\"', '"').replace('`"', '"')
+    elif t and t[0] in "'\"" and t.count(t[0]) == 1:
+        t = t[1:]
+    elif t and t[-1] in "'\"" and t.count(t[-1]) % 2:
+        t = t[:-1]
+    return t.replace('\\"', '"').strip()
+
+
+def _split_commas(t: str) -> list[str]:
+    t = re.sub(r"^\s*@\(|\)\s*$", "", t.strip())
+    out, cur, q = [], "", ""
+    for c in t:
+        if q:
+            cur += c
+            q = "" if c == q else q
+        elif c in "'\"":
+            q = c
+            cur += c
+        elif c == ",":
+            out.append(cur)
+            cur = ""
+        else:
+            cur += c
+    out.append(cur)
+    return [x.strip() for x in out if x.strip()]
+
+
+_PATHPFX = r"['\"]?(?:[^'\";&|\n]*[\\/])?"
+_START = r"(?:^|[\s;&|(){}`'\"])"
+_CMD_RE = re.compile(_START + _PATHPFX + r"cmd(?:\.exe)?['\"]?(?:\s+/[a-z](?=\s))*?\s+/[ckr]\b[ \t]*(.*)$", re.I | re.S)
+_SH_RE = re.compile(_START + r"(?:[^\s;&|]*/)?(?:(?:ba|z|da|k|a|c|tc|fi)?sh|su|runuser|busybox\s+sh)\s+(?:-\S+\s+)*?-[A-Za-z]*c[A-Za-z]*\s+(.*)$", re.I | re.S)
+_EVAL_RE = re.compile(_START + r"eval\s+(.*)$", re.I | re.S)
+_IEX_RE = re.compile(_START + r"(?:invoke-expression|iex)(?:\s+-command)?\s+(.*)$", re.I | re.S)
+_PS_RE = re.compile(_START + _PATHPFX + r"(?:powershell|pwsh)(?:\.exe)?['\"]?\s+(.*)$", re.I | re.S)
+_SAPS_RE = re.compile(_START + r"(?:start-process|saps|start)\s+(.*)$", re.I | re.S)
+_PS_VALFLAGS = {"executionpolicy", "ep", "windowstyle", "w", "version", "inputformat", "if", "outputformat", "of",
+                "configurationname", "workingdirectory", "psconsolefile", "custompipename"}
+_SAPS_VALFLAGS = {"windowstyle", "verb", "workingdirectory", "credential", "redirectstandardinput",
+                  "redirectstandardoutput", "redirectstandarderror", "inputobject"}
+
+
+def _ps_args(rest: str) -> str | None:
+    """Text of the command that follows powershell's own options."""
+    toks = list(re.finditer(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'|\S+', rest))
+    i = 0
+    while i < len(toks):
+        t = toks[i].group(0)
+        if t.startswith("-") and len(t) > 1:
+            k = t[1:].lower().split(":")[0]
+            if k in ("c", "command") or ("command".startswith(k) and len(k) >= 2 and k not in ("co",)):
+                nxt = toks[i + 1].start() if i + 1 < len(toks) else len(rest)
+                return rest[nxt:]
+            if k in ("file", "f"):
+                return None
+            i += 2 if k in _PS_VALFLAGS else 1
+            continue
+        return rest[toks[i].start():]
+    return None
+
+
+def _saps_inner(rest: str) -> str | None:
+    """Start-Process <file> [-ArgumentList ...] as one command line."""
+    toks = list(re.finditer(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'|\S+', rest))
+    file_, args, pos = None, "", []
+    i = 0
+    while i < len(toks):
+        t = toks[i].group(0)
+        if t.startswith("-") and len(t) > 1 and not t.startswith("-- "):
+            k = t[1:].lower().split(":")[0]
+            if k in ("filepath", "file", "fi", "f") or ("filepath".startswith(k) and len(k) >= 2):
+                if i + 1 < len(toks):
+                    file_ = _unquote(toks[i + 1].group(0))
+                i += 2
+            elif "argumentlist".startswith(k) or k == "args":
+                # value runs to the next -Flag (or end of text)
+                j = i + 1
+                end = len(rest)
+                while j < len(toks) and not re.match(r"-[A-Za-z]+$", toks[j].group(0)):
+                    j += 1
+                if j < len(toks):
+                    end = toks[j].start()
+                args = rest[toks[i + 1].start():end] if i + 1 < len(toks) else ""
+                i = j
+            elif k in _SAPS_VALFLAGS or any(x.startswith(k) and len(k) >= 2 for x in _SAPS_VALFLAGS):
+                i += 2
+            else:
+                i += 1
+            continue
+        pos.append(t)
+        i += 1
+    if file_ is None and pos:
+        file_ = _unquote(pos.pop(0))
+    if file_ is None:
+        return None
+    if not args and pos:
+        args = " ".join(pos)
+    if "," in args or args.strip().startswith("@("):
+        parts = [(f'"{x}"' if re.search(r"\s", x) else x) for x in map(_unquote, _split_commas(args))]
+    else:
+        parts = [_unquote(args)]
+    f = f'"{file_}"' if re.search(r"\s", file_) else file_
+    return (f + " " + " ".join(parts)).strip()
+
+
+def _unwrap(s: str) -> list[tuple[str, bool]]:  # winfix-r3:run-gate
+    """Command texts hidden inside shell/cmd/PowerShell wrappers (cmd /c, powershell -Command, Start-Process,
+    Invoke-Expression, sh -c, eval ...) as (text, leading); `leading` means the wrapper is the whole command, so the
+    inner text is everything that runs. The caller classifies each inner text again."""
+    out = []
+
+    def lead(m) -> bool:
+        first = m.group(0)[:1]
+        return (s[:m.start()] + (first if first in "& \t\n" else "")).strip() in ("", "&")
+
+    for rx in (_CMD_RE, _SH_RE, _EVAL_RE, _IEX_RE):
+        for m in rx.finditer(s):
+            out.append((_unquote(m.group(m.lastindex or 1)), lead(m)))
+    for m in _PS_RE.finditer(s):
+        r = _ps_args(m.group(1))
+        if r:
+            out.append((_unquote(r), lead(m)))
+    for m in _SAPS_RE.finditer(s):
+        r = _saps_inner(m.group(1))
+        if r:
+            out.append((r, lead(m)))
+    return [(x, ld) for x, ld in out if x and x != s]
+
+
+# ---------------------------------------------------------------- the classifier
+
+def _classify_one(s: str, win: bool, home: str, soft: list | None = None) -> Verdict:
     for pat, why in _EXTREME:
         if pat.search(s):
             # a plain `rm`/`Remove-Item` is handled below (trash); only the pure "extreme" rules end here
@@ -280,6 +439,8 @@ def classify(cmd: str, win: bool, home: str) -> Verdict:
         return Verdict()
     v = _simple_delete(s, win)
     if v is None:
+        if soft is not None:
+            soft.append(1)  # winfix-r3:run-gate  generic "cannot parse": a wrapper's inner text may explain it
         return Verdict(kind="extreme", reason="deletes files in a way I cannot send to the Recycle Bin"
                        if win else "deletes files in a way I cannot send to the trash")
     if v.kind != "trash":
@@ -288,6 +449,25 @@ def classify(cmd: str, win: bool, home: str) -> Verdict:
         if protected(p, win, home):
             return Verdict(kind="extreme", reason=f"deletes a system or top-level folder ({p})", tool=v.tool)
     return v
+
+
+def classify(cmd: str, win: bool, home: str, _depth: int = 0) -> Verdict:
+    s = (cmd or "").strip()
+    if not s:
+        return Verdict()
+    s = _decode_enc(s)  # winfix-r3:run-gate
+    soft: list = []
+    best = _classify_one(s, win, home, soft)
+    if _depth < 6:
+        inner = [(classify(t, win, home, _depth + 1), ld) for t, ld in _unwrap(s)]
+        if soft:  # the generic extreme came only from not parsing a wrapper: a leading wrapper's inner verdict replaces it
+            lead = [v for v, ld in inner if ld]
+            if lead:
+                best = max(lead, key=lambda v: _RANK[v.kind])
+        for v, _ in inner:
+            if _RANK[v.kind] > _RANK[best.kind]:
+                best = v
+    return best
 
 
 # ---------------------------------------------------------------- acting on it

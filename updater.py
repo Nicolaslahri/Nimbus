@@ -24,9 +24,10 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-import win_store
-
 ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:  # winfix-r3:updater  `python -I updater.py` leaves the script dir off sys.path
+    sys.path.insert(0, str(ROOT))
+import win_store  # noqa: E402
 REPO = "Nicolaslahri/Nimbus"
 BRANCH = "main"
 VERSION_FILE = ROOT / ".version"
@@ -181,23 +182,44 @@ def _base_python(v: Path) -> str:  # winfix-r2:updater
     return shutil.which("python") or shutil.which("py") or ""
 
 
-def prelaunch(run=None) -> bool:  # winfix-r2:updater
+def prelaunch(run=None, relaunch: list[str] | None = None) -> bool:  # winfix-r2:updater
     """For the launcher (bar.py start, the shortcut): run the pending venv swap from a base interpreter, before the
-    venv's Python is started. True when a swap ran. Never raises."""
+    venv's Python is started. True when a swap ran. Never raises.
+    With `relaunch` (the launcher's own argv, when it itself runs from the venv and so cannot be swapped under):
+    a detached base Python waits for this process to exit, swaps, then starts `relaunch`; True means the caller
+    must exit now. winfix-r3:updater"""
     if not WIN:
         return False
     v = _venv_dir()
-    if not _venv_marker(v).exists():
+    if not _venv_marker(v).exists() or os.environ.get("NIMBUS_NO_PRELAUNCH"):
         return False
     py = _base_python(v)
     if not py:
         return False
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
+        if relaunch:
+            env = dict(os.environ, NIMBUS_NO_PRELAUNCH="1")  # a swap that keeps failing must not loop
+            (run or subprocess.Popen)([py, "-I", str(Path(__file__).resolve()), "--apply-pending",
+                                       "--wait-pid", str(os.getpid()), "--"] + list(relaunch), env=env,
+                                      creationflags=flags | getattr(subprocess, "DETACHED_PROCESS", 0), close_fds=True)
+            return True
         r = (run or subprocess.run)([py, "-I", str(Path(__file__).resolve()), "--apply-pending"], capture_output=True, text=True,
-                                    timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                    timeout=120, creationflags=flags)
         return "venv: True" in (r.stdout or "")
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def _wait_pid(pid: int, timeout: float = 60.0) -> None:  # winfix-r3:updater
+    try:
+        import psutil
+    except ImportError:
+        time.sleep(3)
+        return
+    end = time.time() + timeout
+    while time.time() < end and psutil.pid_exists(pid):
+        time.sleep(0.2)
 
 
 def _unlink(p: Path) -> None:
@@ -538,7 +560,12 @@ if __name__ == "__main__":  # python updater.py [--check]
     except (OSError, ValueError):
         pass
     if "--apply-pending" in sys.argv:  # before the daemon starts: swap in the side venv and locked files
+        if "--wait-pid" in sys.argv:  # winfix-r3:updater  the launcher that started us is about to exit
+            _wait_pid(int(sys.argv[sys.argv.index("--wait-pid") + 1]))
         print("venv:", apply_pending_venv(), "| files:", apply_pending_files())
+        if "--" in sys.argv[1:] and sys.argv[sys.argv.index("--") + 1:]:  # then start the launcher again
+            subprocess.Popen(sys.argv[sys.argv.index("--") + 1:], close_fds=True,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0))
     elif "--check" in sys.argv:
         print("mode:", mode(cfg) or "off", "| installed:", version()[:7] or "-", "| latest:", latest()[:7])
     else:

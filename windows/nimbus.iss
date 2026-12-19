@@ -61,6 +61,9 @@ Filename: "schtasks.exe"; Parameters: "/Delete /TN Nimbus /F"; Flags: runhidden;
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\nimbus\venv"
+Type: filesandordirs; Name: "{localappdata}\nimbus\venv.new"
+Type: filesandordirs; Name: "{localappdata}\nimbus\venv.old"
+Type: files; Name: "{localappdata}\nimbus\venv.pending"
 Type: filesandordirs; Name: "{localappdata}\nimbus\uv"
 Type: filesandordirs; Name: "{localappdata}\nimbus\python"
 Type: files; Name: "{userstartup}\Nimbus.lnk"

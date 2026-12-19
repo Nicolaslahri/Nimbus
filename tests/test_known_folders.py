@@ -13,18 +13,18 @@ class Linux(unittest.TestCase):
     def test_xdg_user_dirs_file(self):
         with tempfile.TemporaryDirectory() as h:
             os.makedirs(h + "/.config")
-            open(h + "/.config/user-dirs.dirs", "w").write('XDG_PICTURES_DIR="$HOME/Bilder"\nXDG_VIDEOS_DIR="/data/vids"\n')
-            with mock.patch.dict(os.environ, {"HOME": h}, clear=False), \
+            open(h + "/.config/user-dirs.dirs", "w").write('XDG_PICTURES_DIR="$HOME/Bilder"\nXDG_VIDEOS_DIR="$HOME/vids"\n')  # winfix-r3:tests absolute on any OS
+            with mock.patch.dict(os.environ, {"HOME": h, "USERPROFILE": h}, clear=False), \
                     mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "", "XDG_PICTURES_DIR": "", "XDG_VIDEOS_DIR": ""}), \
                     mock.patch.object(sys, "platform", "linux"):
                 self.assertEqual(known_folders.get("Pictures"), h + "/Bilder")
-                self.assertEqual(known_folders.get("videos"), "/data/vids")
-                self.assertEqual(known_folders.get("music"), h + "/Music")
+                self.assertEqual(known_folders.get("videos"), h + "/vids")
+                self.assertEqual(known_folders.get("music"), os.path.join(h, "Music"))
 
     def test_fallback(self):
-        with tempfile.TemporaryDirectory() as h, mock.patch.dict(os.environ, {"HOME": h, "XDG_CONFIG_HOME": ""}), \
+        with tempfile.TemporaryDirectory() as h, mock.patch.dict(os.environ, {"HOME": h, "USERPROFILE": h, "XDG_CONFIG_HOME": ""}), \
                 mock.patch.object(sys, "platform", "linux"):
-            self.assertEqual(known_folders.get("pictures"), h + "/Pictures")
+            self.assertEqual(known_folders.get("pictures"), os.path.join(h, "Pictures"))
 
 
 class Windows(unittest.TestCase):

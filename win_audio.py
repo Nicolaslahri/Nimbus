@@ -113,6 +113,8 @@ def _app_volume(app: str, rows: list[dict], set: float | None, change: float | N
                 sv.SetMute(0, None)  # turning something up that is muted means to hear it
             r["volume"] = pct
         return f"{name} at {hits[0]['volume']}%"
+    if mute is None:  # winfix-r3:misc  nothing asked for: change nothing (it used to unmute)
+        return f"{name} at {hits[0]['volume']}%"
     for r in hits:
         r["_s"].SimpleAudioVolume.SetMute(1 if mute else 0, None)
     return f"{name} {'muted' if mute else 'unmuted'}"

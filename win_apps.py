@@ -97,9 +97,11 @@ def index(force: bool = False) -> list[Entry]:
     with _lock:
         if not force and _cache["entries"] and time.time() - _cache["at"] < TTL:
             return _cache["entries"]
-        entries = merge(lnk_entries(_roots()), _start_apps())
+    # winfix-r3:misc  build outside the lock (Get-StartApps can take 20 s); swap the result in
+    entries = merge(lnk_entries(_roots()), _start_apps())
+    with _lock:
         _cache.update(at=time.time(), entries=entries)
-        return entries
+    return entries
 
 
 _ALIASES = {"obs": "obs studio", "vscode": "visual studio code", "vs code": "visual studio code"}

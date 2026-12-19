@@ -5,6 +5,7 @@ Pure functions parse text so they can be unit-tested on Linux; the callers in qu
 from __future__ import annotations
 
 import ntpath
+import os
 import re
 import shutil
 import subprocess
@@ -175,7 +176,56 @@ def gpu_users(n: int = 3) -> list[tuple[str, str]]:
     return [(k, _fmt_mb(v)) for k, v in sorted(seen.items(), key=lambda kv: -kv[1])[:n] if v > 0]
 
 
+def _clean_name(name: str) -> str:
+    return re.sub(r"\.exe$", "", name or "", flags=re.I)
+
+
+def aggregate_ram(snap: dict) -> dict[str, float]:
+    """{name: bytes} summed over processes from a win_ntquery snapshot."""
+    agg: dict[str, float] = {}
+    for _pid, (name, _cpu, ws) in snap.items():
+        n = _clean_name(name)
+        if n and n.lower() not in ("system idle process", "idle"):
+            agg[n] = agg.get(n, 0) + float(ws)
+    return agg
+
+
+def aggregate_cpu(first: dict, second: dict, dt: float, ncpu: int) -> dict[str, float]:
+    """{name: percent of the whole machine} from two snapshots `dt` seconds apart (new pids count from zero)."""
+    agg: dict[str, float] = {}
+    for pid, (name, t1, _ws) in second.items():
+        n = _clean_name(name)
+        if not n or n.lower() in ("system idle process", "idle"):
+            continue
+        t0 = first[pid][1] if pid in first and first[pid][0] == name else t1
+        agg[n] = agg.get(n, 0) + max(0.0, t1 - t0) / dt / max(1, ncpu) * 100
+    return agg
+
+
+def _nt_cpu_ram(what: str) -> dict[str, float] | None:
+    """cpu_ram via win_ntquery (~5 ms a pass); None when unavailable so the psutil path runs."""
+    try:
+        import win_ntquery
+    except ImportError:
+        return None
+    first = win_ntquery.snapshot()
+    if first is None:
+        return None
+    if what != "cpu":
+        return aggregate_ram(first)
+    t0 = time.monotonic()
+    time.sleep(0.1)
+    second = win_ntquery.snapshot()
+    if second is None:
+        return None
+    dt = max(0.05, time.monotonic() - t0)
+    return aggregate_cpu(first, second, dt, os.cpu_count() or 1)
+
+
 def _cpu_ram_raw(what: str) -> dict[str, float]:
+    fast = _nt_cpu_ram(what)  # winfix-r3:sysinfo  one ntdll call per pass instead of psutil.process_iter
+    if fast is not None:
+        return fast
     try:
         import psutil
     except ImportError:

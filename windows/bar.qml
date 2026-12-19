@@ -24,7 +24,7 @@ Item {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
+    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm   // settingsCard: the Loader below, visible only while the panel shows
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
@@ -169,7 +169,7 @@ Item {
     }
 
     function pressEsc() {
-        if (settingsCard.enabled) { settingsCard.close(); return }
+        if (settingsCard.item && settingsCard.item.enabled) { settingsCard.item.close(); return }   // winfix-r3:bar
         if (!root.busy && !root.listening) {
             if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
             return
@@ -360,7 +360,7 @@ Item {
     Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…") root.status = "" }
     Timer {
         id: cardFade; interval: 14000
-        onTriggered: if (resultCard.hovered) restart(); else root.card = null
+        onTriggered: if (resultCard.item && resultCard.item.hovered) restart(); else root.card = null
     }
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
@@ -390,6 +390,16 @@ Item {
             }
             const s = JSON.stringify(rects)
             if (s !== last) { last = s; bridge.setMask(s) }
+        }
+    }
+
+    // winfix-r3:bar  What is not needed to draw the orb is built after the first frame, in the background.
+    Timer {
+        id: lazy
+        interval: 120; running: true
+        onTriggered: {
+            settingsCard.setSource("AssistantPanel.qml", { ui: root, field: composer.field, windows: true })
+            resultCard.setSource("ResultCard.qml", { ui: root })
         }
     }
 
@@ -535,14 +545,16 @@ Item {
             id: cardSlot
             visible: root.expanded && root.showResults && root.card !== null
             Layout.fillWidth: true
-            implicitHeight: resultCard.implicitHeight
-            ResultCard {
+            implicitHeight: resultCard.item ? resultCard.item.implicitHeight : 0
+            // winfix-r3:bar  ResultCard.qml is the biggest file after the panel and nothing needs it before the first
+            // card: it loads in the background once the orb has been painted (see `lazy` below).
+            Loader {
                 id: resultCard
                 width: parent.width
-                ui: root
-                d: root.card
-                onAction: (what, arg) => root.cardAction(what, arg)
+                asynchronous: true
+                onLoaded: item.action.connect((what, arg) => root.cardAction(what, arg))
             }
+            Binding { target: resultCard.item; property: "d"; value: root.card; when: resultCard.item !== null }
         }
 
         TaskTray {
@@ -552,12 +564,16 @@ Item {
             includeStatus: true
         }
 
-        AssistantPanel {
+        // winfix-r3:bar  The settings panel (AssistantPanel.qml, 300 lines of pages) loads in the background after the
+        // orb is on screen. The Loader stands in for it in the layout: it is visible exactly while the panel is, and it
+        // is as big as the panel once that has loaded. (The panel's own `visible` cannot be read here: it includes the
+        // Loader's, so the same condition is spelled out from the panel's other properties.)
+        Loader {
             id: settingsCard
-            ui: root
-            field: composer.field
-            windows: true
-            onQuitRequested: bridge.quit()
+            asynchronous: true
+            Layout.fillWidth: true
+            visible: item ? item.available && (root.showSettings || item.opacity > 0) : false
+            onLoaded: item.quitRequested.connect(() => bridge.quit())
         }
 
         // ---- collapsed: just the orb

@@ -60,7 +60,8 @@ class SysInfo(unittest.TestCase):
             self.assertEqual(w.gpu_users(), [("process 5", "300 MB")])
 
     def test_pdh_is_none_off_windows(self):
-        self.assertIsNone(w.pdh_gpu_memory())
+        with mock.patch.object(sys, "platform", "linux"):  # winfix-r3:tests also true when the suite runs on Windows
+            self.assertIsNone(w.pdh_gpu_memory())
 
     def test_results_cached_briefly(self):
         with mock.patch.object(w, "_gpu_users_raw", return_value={"a": 5}) as raw:
@@ -82,14 +83,16 @@ class SysInfo(unittest.TestCase):
         return types.SimpleNamespace(process_iter=it, cpu_count=lambda: 4)
 
     def test_ram_users_grouped_single_pass(self):
-        with mock.patch.dict(sys.modules, {"psutil": self._fake_psutil()}):
+        with mock.patch.dict(sys.modules, {"psutil": self._fake_psutil()}), \
+                mock.patch("win_ntquery.snapshot", return_value=None):  # winfix-r3:sysinfo: force the psutil fallback
             got = w.cpu_ram_users("ram", 2)
         self.assertEqual(got, [("code", "1.0 GB"), ("chrome", "150 MB")])
 
     def test_cpu_users_uses_cpu_time_delta_and_is_fast(self):
         import time
         t = time.monotonic()
-        with mock.patch.dict(sys.modules, {"psutil": self._fake_psutil()}):
+        with mock.patch.dict(sys.modules, {"psutil": self._fake_psutil()}), \
+                mock.patch("win_ntquery.snapshot", return_value=None):  # winfix-r3:sysinfo: force the psutil fallback
             got = w.cpu_ram_users("cpu", 3)
         self.assertEqual([k for k, _ in got], ["chrome"])  # idle process ignored, code did not move
         self.assertLess(time.monotonic() - t, 0.5)

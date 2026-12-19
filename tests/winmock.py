@@ -26,7 +26,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 # Ambient settings of a developer's real Nimbus install; a test of the default paths must not see them.
-ISOLATE_ENV = ("NIMBUS_DATA", "NIMBUS_CONFIG", "NIMBUS_STATE", "NIMBUS_CACHE", "NIMBUS_VENV", "NIMBUS_CEP_DIR")
+ISOLATE_ENV = ("NIMBUS_DATA", "NIMBUS_CONFIG", "NIMBUS_STATE", "NIMBUS_CACHE", "NIMBUS_VENV", "NIMBUS_CEP_DIR", "NIMBUS_LOG")  # winfix-r3:isolation
 
 
 # Import order matters: the later ones import the earlier ones.

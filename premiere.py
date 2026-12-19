@@ -103,6 +103,8 @@ def ext_dir() -> str:
     cep = os.environ.get("NIMBUS_CEP_DIR", "").strip()  # winfix-r2:tests-premiere: redirect for tests / a second install
     if cep:
         return os.path.join(os.path.abspath(os.path.expanduser(cep)), EXT_ID)
+    if _data_root():  # winfix-r3:isolation  a test/second install never touches the real Adobe CEP folder
+        return os.path.join(_data_root(), "premiere", "cep", EXT_ID)
     if WIN:
         return os.path.join(os.environ.get("APPDATA", os.path.expanduser(r"~\AppData\Roaming")),
                             "Adobe", "CEP", "extensions", EXT_ID)
@@ -204,6 +206,25 @@ def _retry(fn, tries: int = 5, delay: float = 0.3):
             time.sleep(delay)
 
 
+def _write_port_config(root: str) -> None:  # winfix-r3:isolation
+    """panel.js reads <ext>\config.json {"port"}: written when NIMBUS_PREMIERE_PORT overrides the default (removed otherwise)."""
+    p = os.path.join(root, "config.json")
+    try:
+        if PORT != 9811:
+            body = json.dumps({"port": PORT})
+            try:
+                if open(p, encoding="utf-8").read() == body:
+                    return
+            except OSError:
+                pass
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(body)
+        elif os.path.isfile(p):
+            os.remove(p)
+    except OSError:
+        pass
+
+
 def install(force: bool = False) -> str:
     """Put the panel where Premiere finds it. 'installed' (Premiere must restart), 'current', or why it could not."""
     if not (WIN or MAC):
@@ -219,6 +240,7 @@ def install(force: bool = False) -> str:
         have = ""
     token()
     if have == want and not force:
+        _write_port_config(dest)  # winfix-r3:isolation
         _allow_unsigned_panels()  # cheap, and survives a reset of Adobe's settings
         return "current"
     tmp = dest + ".new"
@@ -228,6 +250,7 @@ def install(force: bool = False) -> str:
         f.write(host_source())  # the editing skills' ExtendScript rides in the one file the loader evaluates
     with open(os.path.join(tmp, ".nimbus-stamp"), "w", encoding="utf-8") as f:
         f.write(want)
+    _write_port_config(tmp)  # winfix-r3:isolation
     old = dest + ".old"
     try:
         shutil.rmtree(old, ignore_errors=True)

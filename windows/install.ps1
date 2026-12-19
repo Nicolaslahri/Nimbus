@@ -110,7 +110,7 @@ if ($Uninstall) {
             catch { Warn "The administrator sign-in task needs an administrator to remove it: run  schtasks /Delete /TN $TaskName /F  in an elevated terminal." }
         }
     }
-    foreach ($d in @($Venv, (Join-Path $Data 'uv'), (Join-Path $Data 'python'))) {
+    foreach ($d in @($Venv, "$Venv.new", "$Venv.old", (Join-Path $Data 'uv'), (Join-Path $Data 'python'))) {  # winfix-r3:updater
         Do-It "delete $d" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $d }
     }
     # Files Nimbus itself generates (not the user's): the QML build, its cache, state, window position, error logs.
@@ -119,6 +119,7 @@ if ($Uninstall) {
                      'nimbus-last-version', 'nimbus-places.json', 'transcripts', 'media-tools')) {
         Do-It "delete $d" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Data $d) }
     }
+    Do-It "delete $Venv.pending" { Remove-Item -Force -ErrorAction SilentlyContinue "$Venv.pending" }  # winfix-r3:updater
     # install.log / install-dry.log are the open transcript: they go with -Purge below.
     Do-It 'delete the logs' {
         foreach ($pat in @('*-errors.log*', 'nimbus.log*', 'nimbus-voice.log*')) { Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Data $pat) }

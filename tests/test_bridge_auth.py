@@ -1,5 +1,7 @@
 import base64, hashlib, json, os, socket, struct, sys, tempfile, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_LOGDIR = tempfile.mkdtemp(prefix="nimbus-test-log-")  # winfix-r3:isolation: never the real nimbus.log
+os.environ["NIMBUS_LOG"] = os.path.join(_LOGDIR, "nimbus.log")
 import bridge_auth  # noqa: E402
 import nimbusd  # noqa: E402
 
@@ -31,12 +33,13 @@ class T(unittest.TestCase):
         os.environ["NIMBUS_CONFIG"] = self.tmp.name
         self.ext = os.path.join(self.tmp.name, "ext"); os.makedirs(self.ext)
         self._ed = bridge_auth.EXT_DIR; bridge_auth.EXT_DIR = self.ext
+        self._log = nimbusd.LOG; nimbusd.LOG = os.path.join(self.tmp.name, "nimbus.log")
         self.port = free_port()
         self.b = nimbusd.Bridge(self.port)
         time.sleep(0.3)
 
     def tearDown(self):
-        bridge_auth.EXT_DIR = self._ed
+        bridge_auth.EXT_DIR = self._ed; nimbusd.LOG = self._log
         if self._old is None: os.environ.pop("NIMBUS_CONFIG", None)
         else: os.environ["NIMBUS_CONFIG"] = self._old
         self.tmp.cleanup()
@@ -77,6 +80,27 @@ class T(unittest.TestCase):
             time.sleep(0.1)
         self.assertTrue(self.b.up)
         c.close()
+
+
+
+class LogIsolation(unittest.TestCase):  # winfix-r3:isolation
+    def test_log_honours_env(self):
+        import win_store
+        self.assertEqual(win_store.log_path("nimbus.log"), os.environ["NIMBUS_LOG"])
+        self.assertEqual(os.path.dirname(win_store.log_path("nimbus-voice.log")), os.path.dirname(os.environ["NIMBUS_LOG"]))
+
+
+
+class ArtIsolation(unittest.TestCase):  # winfix-r3:isolation
+    def test_cover_art_under_nimbus_data(self):
+        import winsys
+        with tempfile.TemporaryDirectory() as td:
+            old = os.environ.get("NIMBUS_DATA"); os.environ["NIMBUS_DATA"] = td
+            try:
+                self.assertTrue(winsys._art_path("k").startswith(td))
+            finally:
+                if old is None: os.environ.pop("NIMBUS_DATA", None)
+                else: os.environ["NIMBUS_DATA"] = old
 
 
 if __name__ == "__main__":

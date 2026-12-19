@@ -78,8 +78,35 @@ def set_autostart(on: bool, bar_py: Path, argv_extra: list[str], python: str, ru
         lnk.parent.mkdir(parents=True, exist_ok=True)
     except OSError:
         return False
-    run(shortcut_script(lnk, str(pyw), args, str(bar_py.parent.parent), str(ico) if ico.exists() else None))
-    return lnk.exists()
+    ok = run(shortcut_script(lnk, str(pyw), args, str(bar_py.parent.parent), str(ico) if ico.exists() else None))
+    # winfix-r2:... winfix-r3:misc  WScript.Shell saves ANSI: an emoji or U+2019 in the path becomes "?" and Save() still
+    # succeeds. Read the target back; a shortcut that points somewhere else is worse than none.
+    if not ok or not lnk.exists():
+        return False
+    if not _lnk_points_at(lnk, str(pyw)):
+        try:
+            lnk.unlink()
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def _lnk_points_at(lnk: Path, want: str) -> bool:  # winfix-r3:misc
+    """False only when the saved shortcut parses and its target differs from `want` (unparseable = cannot tell)."""
+    try:
+        import ntpath
+        sys_path_fix = str(Path(__file__).resolve().parent.parent)
+        import sys
+        if sys_path_fix not in sys.path:
+            sys.path.insert(0, sys_path_fix)
+        import win_files
+        got = win_files.lnk_target(str(lnk))
+    except Exception:  # noqa: BLE001
+        return True
+    if got is None:
+        return True
+    return ntpath.normcase(ntpath.normpath(got)) == ntpath.normcase(ntpath.normpath(want))
 
 
 # ---------------------------------------------------------------- one bar at a time

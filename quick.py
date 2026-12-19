@@ -630,7 +630,9 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
     """The processes using the most GPU memory, CPU or RAM: [(name, amount)]."""
     if WIN:
         import win_sysinfo
-        return win_sysinfo.gpu_users(n) if what == "gpu" else _win_top_users(what, n)  # gpu_users: any vendor, not just NVIDIA
+        if what == "gpu":
+            return win_sysinfo.gpu_users(n)  # gpu_users: any vendor, not just NVIDIA
+        return win_sysinfo.cpu_ram_users(what, n) or _win_top_users(what, n)  # winfix-r3:sysinfo  ntdll fast path, cached
     if what == "gpu":
         exe = win_models.nvidia_smi()
         if not exe:
@@ -673,8 +675,9 @@ def system_card(focus: str = "", top: bool = False) -> dict:
     rows.append({"label": "CPU", "icon": "memory", "pct": cpu_percent(), "text": ""})
     g = gpu_info()
     if g:
+        # winfix-r3:sysinfo  plain ASCII separator on Windows: the middle dot showed up as mojibake in the row
         rows.append({"label": "GPU", "icon": "developer_board", "pct": g["util"],
-                     "text": f"{g['util']}%  ·  {g['used'] * 1.048576 / 1000:.1f} / {g['total'] * 1.048576 / 1000:.0f} GB"})
+                     "text": f"{g['util']}%{'  -  ' if WIN else '  ·  '}{g['used'] * 1.048576 / 1000:.1f} / {g['total'] * 1.048576 / 1000:.0f} GB"})
     if WIN:
         import winsys
         used, total = winsys.memory()
