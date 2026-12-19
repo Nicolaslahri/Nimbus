@@ -3149,7 +3149,7 @@ class Task:
         bw = browser_window(windows)
         if br.up and br.has_window:
             try:
-                st = br.call("state", timeout=2, max=1) or {}
+                st = br.call("state", timeout=2, max=1) or {}  # (page.typed: unsaved text)
             except Exception:  # noqa: BLE001
                 st = {}
             if st.get("url") and norm_url(st["url"]) == norm_url(url):
@@ -3158,6 +3158,9 @@ class Task:
             if near:  # a browser on this workspace: its active tab is the one the user sees
                 dispatch(f'hl.dsp.focus({{window="address:{near}"}})')
                 time.sleep(0.3)  # the extension hears the focus
+            if (st.get("page") or {}).get("typed"):  # text typed into this page: leaving would lose it, so a new tab
+                br.call("navigate", url=url, newTab=True, timeout=15)
+                return "ok (new tab: the page you are on has text typed into it)"
             br.call("navigate", url=url, newTab=False, timeout=15)
             if near is None:
                 self.raise_browser(windows)

@@ -5,12 +5,12 @@ import nimbusd
 
 
 class FakeBridge:
-    def __init__(self, up=True, has_window=True, url="https://example.com/"):
-        self.up, self.has_window, self.url, self.calls = up, has_window, url, []
+    def __init__(self, up=True, has_window=True, url="https://example.com/", typed=False):
+        self.up, self.has_window, self.url, self.typed, self.calls = up, has_window, url, typed, []
 
     def call(self, name, **kw):
         self.calls.append((name, kw))
-        return {"url": self.url} if name == "state" else {}
+        return {"url": self.url, "page": {"typed": self.typed}} if name == "state" else {}
 
     def navs(self):
         return [kw for n, kw in self.calls if n == "navigate"]
@@ -93,6 +93,12 @@ class WebGoSameTab(unittest.TestCase):
         b = FakeBridge(url="https://www.reddit.com/")
         r = Run("open reddit", b, [win(ws="1")], here="0xabc")
         self.assertEqual(b.navs(), [])
+
+    def test_typed_text_on_page_gets_a_new_tab(self):
+        b = FakeBridge(url="https://forms.example.com/apply", typed=True)
+        Run("open github", b, [win(ws="1")], here="0xabc")
+        self.assertEqual(len(b.navs()), 1)
+        self.assertTrue(b.navs()[0]["newTab"])
 
 
 if __name__ == "__main__":

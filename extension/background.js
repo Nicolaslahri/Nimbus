@@ -125,8 +125,15 @@ function pageState(max) {
     out.push(item);
     if (out.length >= max) break;
   }
+  // Text typed into a form or editor on this page (not a search box): navigating away would lose it.
+  let typed = false;
+  for (const el of document.querySelectorAll('textarea, input:not([type=search]):not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), [contenteditable=""], [contenteditable=true]')) {
+    const label = (el.getAttribute("aria-label") || el.getAttribute("name") || el.getAttribute("placeholder") || "") + (el.getAttribute("role") || "");
+    if (/search|query|find/i.test(label)) continue;
+    if (String("value" in el ? el.value : el.innerText || "").trim().length > 2) { typed = true; break; }
+  }
   return {
-    elements: out, scrollY: Math.round(scrollY), height: document.documentElement.scrollHeight,
+    typed, elements: out, scrollY: Math.round(scrollY), height: document.documentElement.scrollHeight,
     viewport: [innerWidth, innerHeight], chrome: [outerWidth - innerWidth, outerHeight - innerHeight], zoom: devicePixelRatio,
   };
 }
