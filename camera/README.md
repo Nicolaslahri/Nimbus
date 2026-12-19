@@ -29,3 +29,8 @@ fist (mute), pointing up (next), peace (previous), each held 0.8 s with a 1.5 s 
 "gestures off" and on "camera off". Needs `pip install mediapipe` and `gesture_recognizer.task` in the config `models/`
 folder (neither is downloaded for you). The daemon never writes `gesture` events to its log. `FeatureSpec.open_phrases`
 lists phrases that may run without consent (turning off, explaining); they cannot open a camera.
+
+Air draw (`camera/features/air_draw.py`, maths in `camera/airdraw_map.py`): index-finger drawing from hand landmarks only (needs
+`pip install mediapipe`, never installed for you). Strokes are `draw` events with `shape: "path"`; the live fingertip is the
+`airpointer` event; the Island pill is a quiet `airdraw` card. `FeatureSpec.live_phrases` + `is_live` let a running feature
+claim follow-up phrases ("stop drawing", "blue pen") without hijacking them when it is off.

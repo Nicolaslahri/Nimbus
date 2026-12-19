@@ -7,9 +7,10 @@ Item {
     required property var ui
     required property string family
     required property bool shown
+    property bool live: false   // following a fingertip: no easing, the position is already smoothed
     opacity: shown ? 1 : 0
-    Behavior on x { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
-    Behavior on y { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+    Behavior on x { enabled: !guide.live; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+    Behavior on y { enabled: !guide.live; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
     Behavior on opacity { NumberAnimation { duration: 170 } }
 
     Connections {

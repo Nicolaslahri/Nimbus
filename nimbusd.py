@@ -4668,7 +4668,15 @@ class Daemon:
         self.pending_confirm: dict | None = None  # the permission prompt waiting for a yes or no (gestures read this)
         if camera:  # opens nothing: the camera only opens when the user has turned a feature on and asks for it
             try:
-                camera.configure(emit=emit)
+                def camera_emit(ev, data):   # Air draw still speaks the old 'draw' event; the overlay speaks draw2
+                    try:
+                        from camera import airdraw_v2  # noqa: PLC0415
+                        out = airdraw_v2.convert(ev, data, self.draw.monitors())
+                    except Exception:  # noqa: BLE001
+                        out = [(ev, data)]
+                    for e, dd in out:
+                        emit(e, dd)
+                camera.configure(emit=camera_emit)
                 from camera.features import gesture_keys  # noqa: PLC0415
                 gesture_keys.set_actions(gesture_keys.daemon_actions(self, emit, media_control, toggle_sink_mute))
                 camera_router.boot()

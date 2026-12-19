@@ -143,7 +143,7 @@ PanelWindow {
                     readonly property var d: JSON.parse(json)
                     readonly property real remain: (d.ends || d.at || 0) - island.now
                     readonly property bool isOpen: island.open === key
-                    readonly property color tint: kind === "job" ? island.ui.cyan : kind === "media" ? "#f5add9" : kind === "reminder" ? island.ui.violet
+                    readonly property color tint: kind === "job" || kind === "airdraw" ? island.ui.cyan : kind === "media" ? "#f5add9" : kind === "reminder" ? island.ui.violet
                                                : kind === "posture" ? "#9debd0"
                                                : remain < 60 ? "#ffca89" : island.ui.cyan
                     height: 44; radius: 18
@@ -177,6 +177,11 @@ PanelWindow {
                                 c.arc(11, 11, 8.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); c.stroke()
                             }
                         }
+                        // air draw: a pen glyph, the name and the gesture hint (nothing to expand)
+                        Text {
+                            visible: pill.kind === "airdraw"; anchors.verticalCenter: parent.verticalCenter
+                            text: "draw"; font.family: "Material Symbols Rounded"; font.pixelSize: 19; color: pill.tint
+                        }
                         Text {
                             visible: pill.kind === "reminder"; anchors.verticalCenter: parent.verticalCenter
                             text: "notifications"; font.family: "Material Symbols Rounded"; font.pixelSize: 19; color: island.ui.violet
@@ -197,10 +202,16 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             text: pill.kind === "media" ? (pill.d.title || "") : (pill.d.label || (pill.kind === "timer" ? "Timer" : "Reminder"))
                             width: Math.min(implicitWidth, pill.kind === "media" ? 190 : 150); elide: Text.ElideRight
-                            font.family: island.ui.sans; font.pixelSize: 13; color: pill.kind === "posture" ? island.ui.ink : island.ui.dim
+                            font.family: island.ui.sans; font.pixelSize: pill.kind === "airdraw" ? 15 : 13
+                            font.weight: pill.kind === "airdraw" ? Font.DemiBold : Font.Normal
+                            color: (pill.kind === "airdraw" || pill.kind === "posture") ? island.ui.ink : island.ui.dim
                         }
                         Text {
-                            visible: pill.kind !== "media" && pill.kind !== "posture"; anchors.verticalCenter: parent.verticalCenter
+                            visible: pill.kind === "airdraw"; anchors.verticalCenter: parent.verticalCenter
+                            text: pill.d.caption || ""; font.family: island.ui.sans; font.pixelSize: 13; color: island.ui.dim
+                        }
+                        Text {
+                            visible: pill.kind !== "media" && pill.kind !== "airdraw" && pill.kind !== "posture"; anchors.verticalCenter: parent.verticalCenter
                             text: pill.kind === "job" ? (pill.d.state === "running" && pill.d.percent ? pill.d.percent + "%" : pill.d.stage) : island.clock(pill.remain)
                             font.family: island.ui.sans; font.pixelSize: 15; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
                             color: pill.remain < 60 && pill.kind === "timer" ? "#ffb86b" : island.ui.ink
@@ -222,6 +233,7 @@ PanelWindow {
                             }
                         }
                         Text {
+                            visible: pill.kind !== "airdraw"
                             anchors.verticalCenter: parent.verticalCenter
                             font.family: "Material Symbols Rounded"; font.pixelSize: 16
                             text: "expand_more"; color: pill.tint
@@ -232,7 +244,7 @@ PanelWindow {
                     MouseArea {
                         id: tap
                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor; hoverEnabled: true
-                        onClicked: island.open = pill.isOpen ? "" : pill.key
+                        onClicked: if (pill.kind !== "airdraw") island.open = pill.isOpen ? "" : pill.key
                     }
                 }
             }
