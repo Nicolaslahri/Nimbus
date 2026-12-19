@@ -223,3 +223,5 @@ Each line gives the branch and its latest commit.
 - `agents/universal-checkout`: 8a52c77 Add universal checkout: orders on any site
 - `agents/repo-setup`: d4a52c0 Set up a GitHub repo from a request
 - `agents/arc-anim`: 6a0bad8 Finish the arc scenes: review fixes, nine mark overlays, palette and view tweaks
+- `agents/quiet-install`: 0bdd79e Document installing things and when Nimbus asks first in the README
+- `agents/drawing`: 637b5ab Finish drawing v2: callouts, spotlight, blur, measure, labels, pen mode, Windows overlay parity and tests (merged into main)
