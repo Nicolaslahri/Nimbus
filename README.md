@@ -61,6 +61,7 @@ How:
 - **Runs your PC by voice or text:** "open Spotify and play lo-fi", "move this window to desktop 2", "turn the volume
   to 30", "screenshot this window", "close Chrome".
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
+- **Works inside native apps:** reads the app's accessibility tree (AT-SPI on Linux, UI Automation on Windows) and clicks numbered buttons and fields exactly, falling back to the screenshot when an app has none.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done.
