@@ -1,0 +1,24 @@
+{
+ "title": "Hacker News",
+ "icon": "newspaper",
+ "size": "large",
+ "accent": "orange",
+ "refresh": 600,
+ "place": {
+  "corner": "top-right"
+ },
+ "sources": {
+  "hn": {
+   "type": "hn",
+   "max": 5
+  }
+ },
+ "blocks": [
+  {
+   "type": "list",
+   "from": "hn.items",
+   "max": 5,
+   "empty": "Hacker News is not answering"
+  }
+ ]
+}

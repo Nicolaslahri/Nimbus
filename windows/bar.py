@@ -23,6 +23,8 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 WIN = sys.platform == "win32"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))  # profiles.py (pure Python, shared with the daemon)
+import profiles  # noqa: E402
 DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
 
@@ -138,6 +140,16 @@ class Bridge(QObject):
             self.updated = True
         self.client.emit(line)
 
+    @Slot(str)
+    def _on_client_line(self, line: str) -> None:
+        """GUI thread (a bound QObject slot is queued there): a mode that frees a hotkey (Gaming frees Ctrl+Space).
+        RegisterHotKey belongs to the thread that calls it, so this must not run on the reader thread."""
+        if not WIN:
+            return
+        off = profiles.hotkeys_off_from_line(line)
+        if off is not None:
+            sync_hotkeys(off)
+
     def _client_died(self) -> None:
         if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
             self.relaunch.emit()
@@ -191,6 +203,19 @@ class Bridge(QObject):
         save_position(self.view)
 
     @Slot(str)
+    def placeBar(self, position: str) -> None:
+        """Move the bar to a named spot (bottom, bottom-left, bottom-right) on the screen it is on."""
+        sys.path.insert(0, str(ROOT))
+        import themes
+        app = QGuiApplication.instance()
+        scr = self.view.screen() or app.primaryScreen()
+        g = scr.availableGeometry()
+        pos = themes.window_origin(position, (g.x(), g.y(), g.width(), g.height()), WIN_W, WIN_H, MARGIN)
+        if pos:
+            place(self.view, pos)
+            save_position(self.view)
+
+    @Slot(str)
     def saveSettings(self, text: str) -> None:
         try:
             self.settings_path.parent.mkdir(parents=True, exist_ok=True)
@@ -232,9 +257,11 @@ def build_qml(dest: Path) -> Path:
                     ignore=shutil.ignore_patterns("__pycache__"))
     bar = (HERE / "bar.qml").read_text(encoding="utf-8")
     (dest / "bar.qml").write_text(bar.replace('import "../shell/arc"', 'import "arc"'), encoding="utf-8")
+    (dest / "widget_host.qml").write_bytes((HERE / "widget_host.qml").read_bytes())
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
-                 "ReviewPill.qml", "ReviewBadge.qml"):
+                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "StickyBoard.qml", "ShotAnnotator.qml", "TaskTray.qml", "SetupCard.qml",
+                 "ReviewPill.qml", "ReviewBadge.qml", "WidgetView.qml", "WidgetNode.qml", "WidgetCard.qml",
+                 "WidgetGallery.qml", "ProfileChip.qml", "QuickPalette.qml", "PaletteModel.qml", "AppearancePage.qml"):
         (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
     return dest / "bar.qml"
 
@@ -260,17 +287,36 @@ class HotkeyFilter(QAbstractNativeEventFilter):
         return False, 0
 
 
-def register_hotkeys() -> list[str]:
-    """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns."""
+# id -> (profile hotkey name, label, modifiers); virtual key is always Space. Modes (profiles) can free them.
+_MOD_ALT, _MOD_CONTROL, _MOD_NOREPEAT, _VK_SPACE = 0x1, 0x2, 0x4000, 0x20
+HOTKEYS = {1: ("toggle_bar", "Ctrl+Space", _MOD_CONTROL | _MOD_NOREPEAT),
+           2: ("push_to_talk", "Ctrl+Alt+Space", _MOD_CONTROL | _MOD_ALT | _MOD_NOREPEAT)}
+_held: set[int] = set()  # hotkey ids registered right now
+
+
+def sync_hotkeys(off: list[str]) -> list[str]:
+    """Register the hotkeys the current mode allows and release the rest, so a game gets Ctrl+Space back.
+    Must run on the GUI thread (RegisterHotKey belongs to the thread that calls it). Returns the labels another
+    program already owns."""
     import ctypes
     u = ctypes.windll.user32
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE = 0x1, 0x2, 0x4000, 0x20
     failed = []
-    if not u.RegisterHotKey(None, 1, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE):
-        failed.append("Ctrl+Space")
-    if not u.RegisterHotKey(None, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE):
-        failed.append("Ctrl+Alt+Space")
+    for hid, (name, label, mods) in HOTKEYS.items():
+        if name in off:
+            if hid in _held:
+                u.UnregisterHotKey(None, hid)
+                _held.discard(hid)
+        elif hid not in _held:
+            if u.RegisterHotKey(None, hid, mods, _VK_SPACE):
+                _held.add(hid)
+            else:
+                failed.append(label)
     return failed
+
+
+def register_hotkeys() -> list[str]:
+    """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns."""
+    return sync_hotkeys([])
 
 
 def exclude_from_capture(view: QQuickView) -> None:
@@ -458,6 +504,11 @@ def main() -> int:
         return 1
 
     overlay = Overlay(app, bridge)  # noqa: F841  (kept alive for the app's lifetime)
+    from widgets_win import WidgetManager  # desktop widgets: one window each, drawn by shell/WidgetView.qml
+    widget_windows = WidgetManager(bridge.send, DATA / "qml")
+    bridge.client.connect(widget_windows.on_line)
+    QTimer.singleShot(3000, widget_windows.request_list)
+    app.aboutToQuit.connect(widget_windows.close)
     view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
     view.show()
     if WIN:
@@ -480,6 +531,8 @@ def main() -> int:
         failed = register_hotkeys()
         filt = HotkeyFilter({1: hotkey_toggle, 2: talk})
         app.installNativeEventFilter(filt)
+
+        bridge.client.connect(bridge._on_client_line)
         if failed:
             QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
                 {"ev": "status", "data": "Hotkey taken by another program: " + ", ".join(failed) + " (use the tray icon)"})))

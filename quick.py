@@ -34,6 +34,9 @@ import media_cmd
 import tasks_notes
 import memory
 import phone
+import stickies
+import reminders
+import screenshots
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -204,11 +207,13 @@ class Timers:
 
 
 TIMERS = Timers()
+REMINDERS = reminders.Reminders()  # repeating / app-triggered reminders; nimbusd starts its watcher
+REMINDERS.notify, REMINDERS.sound = reminders.notify_os, reminders.sound_os
 
 
 def notify(title: str, body: str = "") -> None:
     if have("notify-send"):
-        subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", title, body])
+        subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", "--", title, body])
     elif WIN:
         import winsys
         winsys.toast(title, body)
@@ -516,52 +521,57 @@ def convert(amount: float, a: str, b: str) -> dict:
 # ================================================================ screenshots
 
 def screenshot(kind: str = "screen") -> dict:
-    folder = os.path.join(HOME, "Pictures", "Screenshots")
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, time.strftime("Screenshot %Y-%m-%d %H-%M-%S.png"))
-    n = 2
-    while os.path.exists(path):  # two in the same second must not overwrite each other
-        path = os.path.join(folder, time.strftime(f"Screenshot %Y-%m-%d %H-%M-%S ({n}).png"))
-        n += 1
-    img = None
-    if WIN:
-        import winsys
-        if kind == "area":  # Windows' own snipping overlay: the picture goes to the clipboard (and Pictures\\Screenshots)
-            os.startfile("ms-screenclip:")  # noqa: S606
-            return {"say": "Drag over the area; it is copied to the clipboard"}
-        img = winsys.capture(kind)
-        img.save(path)
-    elif have("grim"):
-        geo = None
-        if kind == "window" and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-            w = json.loads(sh("hyprctl", "activewindow", "-j") or "{}")
-            if w.get("at"):
-                geo = f"{w['at'][0]},{w['at'][1]} {w['size'][0]}x{w['size'][1]}"
-        elif kind == "area" and have("slurp"):
-            geo = sh("slurp", timeout=60)
-            if not geo:
-                return {"say": "Cancelled"}
-        if kind == "screen" and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-            mon = next((m["name"] for m in json.loads(sh("hyprctl", "monitors", "-j") or "[]") if m.get("focused")), None)
-            subprocess.run(["grim", *(["-o", mon] if mon else []), path], timeout=10)
-        else:
-            subprocess.run(["grim", *(["-g", geo] if geo else []), path], timeout=10)
-    elif have("spectacle"):
-        subprocess.run(["spectacle", "-b", "-n", {"window": "-a", "area": "-r"}.get(kind, "-f"), "-o", path], timeout=60)
-    elif have("gnome-screenshot"):
-        subprocess.run(["gnome-screenshot", *({"window": ["-w"], "area": ["-a"]}.get(kind, [])), "-f", path], timeout=60)
-    elif have("scrot"):
-        subprocess.run(["scrot", *({"window": ["-u"], "area": ["-s"]}.get(kind, [])), path], timeout=60)
-    if not os.path.exists(path):
-        raise RuntimeError("no screenshot tool worked (install grim, spectacle, gnome-screenshot or scrot)")
-    if WIN:
-        winsys.clipboard_set_image(img)
-    elif have("wl-copy"):
-        with open(path, "rb") as f:
-            subprocess.Popen(["wl-copy", "-t", "image/png"], stdin=f)
-    elif have("xclip"):
-        subprocess.Popen(["xclip", "-selection", "clipboard", "-t", "image/png", "-i", path])
-    return {"say": "Screenshot saved and copied", "card": {"type": "shot", "path": path}}
+    try:
+        got = screenshots.capture(kind)
+    except screenshots.ShotError as e:
+        raise RuntimeError(str(e)) from e
+    if got.get("cancelled"):
+        return {"say": "Cancelled"}
+    screenshots.copy_image(got["path"])
+    return {"say": "Screenshot saved and copied", "card": {"type": "shot", "path": got["path"]}}
+
+
+def _contact_email(name: str) -> str:
+    """An address the user taught Nimbus ("Rahul's email is ..."), or an empty string."""
+    if "@" in name:
+        return name
+    for f in memory.facts():
+        if name.split()[0].lower() in f.lower():
+            mm = re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", f)
+            if mm:
+                return mm.group(0)
+    return ""
+
+
+def _shot_source(a: dict) -> dict:
+    """A fresh capture, or the newest saved screenshot; {"say": ...} when there is nothing to work with."""
+    if a.get("fresh"):
+        got = screenshots.capture(a.get("kind") or "screen")
+        return {"say": "Cancelled"} if got.get("cancelled") else got
+    path = screenshots.last_shot()
+    return {"path": path} if path else {"say": "There is no screenshot yet"}
+
+
+def shot_extras(a: dict, confirm=None):
+    """share / annotate / copy for screenshots (spoken: "screenshot this and send it to Rahul")."""
+    do = a["do"]
+    try:
+        src = _shot_source(a)
+        if "path" not in src:
+            return src
+        path = src["path"]
+        if do == "shot_copy":
+            return "Copied the screenshot" if screenshots.copy_image(path) else "No clipboard tool for pictures here"
+        if do == "shot_annotate":
+            return {"say": "Draw on it, then press Done", "card": {"type": "shot", "path": path, "annotate": True}}
+        if a.get("fresh"):
+            screenshots.copy_image(path)
+        say = screenshots.share(path, a["to"], _config(), confirm=confirm, open_url=open_path, contact_email=_contact_email)
+        return {"say": say, "card": {"type": "shot", "path": path}}
+    except screenshots.ShotError as e:
+        return str(e)
+    except (OSError, subprocess.SubprocessError, ImportError) as e:  # network down, command failed, Pillow missing
+        return f"Couldn't do that with the screenshot: {e}"
 
 
 # ================================================================ system
@@ -1413,6 +1423,11 @@ def rule(pattern: str):
     return deco
 
 
+@rule(r"^(.*(?:sticky|stickies|post-?it).*)$")
+def _sticky(m):  # sticky notes: make, add to, tick off, pin, recolour, show (words live in stickies.py)
+    return stickies.match(m.group(1))
+
+
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
 def _time(m):
     return {"do": "say_time"}
@@ -1939,9 +1954,50 @@ _messaging.rules(rule)
 RULES[:0] = tasks_notes.RULES
 
 
+# ---- profiles (modes): "gaming mode", "switch to focus mode", "turn off gaming mode", "what mode am I in"
+PROFILE_HOOK = None   # set by the daemon: runs a profile command and returns {"say", "card"}
+GATE = None           # set by the daemon: raises PermissionError when the current profile forbids an instant command
+
+
+@rule(r"^(?:(?:switch|change|go|move|put me)\s+(?:in)?to\s+|turn on\s+|enter\s+|start\s+|activate\s+|use\s+)?(?:the\s+|my\s+)?([a-z][a-z0-9 _-]{1,24}?)\s+(?:mode|profile)(?:\s+on)?$")
+def _profile_set(m):
+    import profiles
+    if m.group(1).lower().strip() == "normal":  # "normal mode" means leave the current one (handled by _profile_off)
+        return None
+    name = profiles.known_names().get(m.group(1).lower().strip())
+    return {"do": "profile", "what": "set", "name": name} if name else None
+
+
+@rule(r"^(?:turn off|exit|leave|stop|end|disable|cancel)\s+(?:the\s+|my\s+)?([a-z][a-z0-9 _-]{1,24}?)\s+(?:mode|profile)$"
+      r"|^(?:back to normal|normal mode)$")
+def _profile_off(m):
+    import profiles
+    if m.group(1) and not profiles.known_names().get(m.group(1).lower().strip()):
+        return None
+    return {"do": "profile", "what": "off"}
+
+
+@rule(r"^(?:what|which)\s+(?:mode|profile)\s+(?:am i in|is (?:this|it|on)|are we in)$|^(?:what(?:'s| is) )?(?:the )?(?:current |my )?(?:mode|profile)$")
+def _profile_status(m):
+    return {"do": "profile", "what": "status"}
+
+
+@rule(r"^(?:turn\s+|switch\s+)?(on|off|enable|disable)\s+(?:the\s+)?(?:auto(?:matic)?)\s+(?:modes?|profiles?)$"
+      r"|^auto(?:matic)?\s+(?:modes?|profiles?)(?:\s+(on|off))?$")
+def _profile_auto(m):
+    g = next((x for x in m.groups() if x), "on").lower()
+    return {"do": "profile", "what": "auto", "on": g in ("on", "enable")}
+
+
 @rule(r"^(.+)$")
 def _phone(m):  # last: phone commands (find my phone, battery, texts...), see phone.py
     return phone.parse(m.group(1))
+
+
+@rule(r"^(.+)$")
+def _widget(m):  # last in line: AI-made desktop widgets ("make me a widget that shows ...", "make it smaller")
+    import widget_ai
+    return widget_ai.match(m.group(1))
 
 
 def match(text: str) -> tuple[str, dict] | None:
@@ -1954,6 +2010,17 @@ def match(text: str) -> tuple[str, dict] | None:
     mm = media_cmd.match(t)  # queue, like, mood playlists, YouTube Music, Jellyfin/Plex (media_cmd.py)
     if mm:
         return mm
+    rc = reminders.parse_command(t)  # reminders, alarms, snooze: repeating, app-triggered, "tomorrow", day names
+    if rc:
+        return LABELS.get(rc["do"], rc["do"]), rc
+    extra = screenshots.match(t)
+    if extra:
+        return LABELS.get(extra["do"], extra["do"]), extra
+    if re.search(r"translat|interpret|subtitle|caption|\bsubs\b|\bsay\b", t, re.I):
+        import translate  # live translation: its own grammar (translate.py)
+        tr = translate.match(t)
+        if tr:
+            return tr
     for rx, fn in HA_RULES + RULES:
         m = rx.match(t)
         if m:
@@ -1963,9 +2030,11 @@ def match(text: str) -> tuple[str, dict] | None:
     return None
 
 
-LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
+LABELS = {"rem_add": "Reminder", "rem_snooze": "Snooze", "rem_list": "Reminders", "rem_cancel": "Cancel reminder",
+          "say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
-          "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
+          "convert": "Converting", "screenshot": "Screenshot", "shot_share": "Sharing screenshot", "shot_annotate": "Annotate screenshot",
+          "shot_copy": "Copy screenshot", "scroll_shot": "Page screenshot", "brightness": "Brightness", "radio": "Switching",
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "media_svc": "Media", "note": "Note",
@@ -1974,15 +2043,27 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "mail_reply": "Drafting reply",
           "confirm_pending": "Confirming", "cancel_pending": "Cancelling", "ha": "Home", "msg_send": "Message",
-          "msg_read": "Reading chat", "msg_unread": "Unread messages", **devtools.LABELS, **tasks_notes.LABELS, **phone.LABELS}
+          "msg_read": "Reading chat", "msg_unread": "Unread messages", **devtools.LABELS, **tasks_notes.LABELS, **phone.LABELS,
+          "sticky": "Sticky note", "widget": "Widget", "profile": "Mode", "translate": "Translating"}
+
+
+import notifications  # noqa: E402
+notifications.install(sys.modules[__name__])  # "what did I miss", quiet hours ...
+
 
 
 # ================================================================ doing it
 
-def run(a: dict, emit) -> str:
+def run(a: dict, emit, confirm=None) -> str:
     do = a["do"]
     r: dict | str
-    if do == "say_time":
+    if GATE and do != "profile":
+        GATE("quick:" + do)  # the current profile may forbid it (raises PermissionError)
+    if do == "profile":
+        if not PROFILE_HOOK:
+            raise ValueError("modes are not running")
+        r = PROFILE_HOOK(a)
+    elif do == "say_time":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
                                                             "title": now.strftime(tf("%-I:%M %p")),
@@ -2012,6 +2093,47 @@ def run(a: dict, emit) -> str:
         when_s = dt.datetime.fromtimestamp(at).strftime(tf("%-I:%M %p"))
         r = {"say": f"I'll remind you at {when_s}", "card": {"type": "reminder", "id": t["id"], "label": label,
                                                              "at": at, "when": f"in {human(at - time.time())} · {when_s}"}}
+    elif do == "rem_add":
+        spec = a["spec"]
+        if spec["trigger"]["type"] == "app" and not reminders.app_triggers_supported():
+            raise ValueError("I can't see which app is in front on this desktop, so app reminders won't work here")
+        rm = REMINDERS.add(spec)
+        tr = rm["trigger"]
+        if tr["type"] == "app":
+            r = {"say": f"I'll remind you when you open {tr['app']}", "card": REMINDERS.card_for(rm)}
+        else:
+            when = dt.datetime.fromtimestamp(tr["at"])
+            if tr.get("rep"):
+                say = f"Okay, {reminders.describe_rep(tr['rep'])}"
+            elif when.date() == dt.date.today():
+                say = "I'll remind you at " + when.strftime(tf("%-I:%M %p"))
+            else:
+                say = "I'll remind you " + when.strftime(tf("%A at %-I:%M %p"))
+            r = {"say": say, "card": REMINDERS.card_for(rm)}
+    elif do == "rem_snooze":
+        rm = REMINDERS.snooze(a.get("secs"))
+        if not rm:
+            r = "Nothing to snooze"
+        else:
+            r = {"say": f"Snoozed for {reminders.human(rm['trigger']['at'] - time.time())}", "card": REMINDERS.card_for(rm)}
+    elif do == "rem_list":
+        items = REMINDERS.active()
+        if not items:
+            if TIMERS.items:  # plain timers made before reminders existed
+                return run({"do": "list_timers"}, emit)
+            r = "No reminders set"
+        else:
+            r = {"say": "; ".join(REMINDERS.summary(x) for x in items[:6]) + (f"; and {len(items) - 6} more" if len(items) > 6 else ""),
+                 "card": {"type": "info", "icon": "notifications", "title": f"{len(items)} reminder" + ("s" if len(items) != 1 else ""),
+                          "text": "\n".join(REMINDERS.summary(x) for x in items[:6])}}
+    elif do == "rem_cancel":
+        gone = REMINDERS.cancel(a.get("which", ""), bool(a.get("all")))
+        for g in gone:
+            emit("card", {"type": "cancelled", "id": g["id"]})
+        if gone:
+            r = f"Cancelled {len(gone)}"
+        else:  # maybe it was a plain timer-style reminder made before this existed
+            return run({"do": "cancel_timer", "which": a.get("which", ""), "all": a.get("all")}, emit)
     elif do == "cancel_timer":
         gone = TIMERS.cancel(a.get("which", "")) if not a.get("all") else TIMERS.cancel("")
         if a.get("all"):
@@ -2039,6 +2161,10 @@ def run(a: dict, emit) -> str:
         r = convert(amount, a["a"], a["b"])
     elif do == "screenshot":
         r = screenshot(a.get("kind", "screen"))
+    elif do in ("shot_share", "shot_annotate", "shot_copy"):
+        r = shot_extras(a, confirm)
+    elif do == "scroll_shot":  # reaches here only when nimbusd had no browser connection to hand it to
+        r = "Full-page capture needs the Nimbus browser extension; load it in Chrome first"
     elif do == "brightness":
         r = set_brightness(a["arg"])
     elif do == "radio":
@@ -2069,6 +2195,8 @@ def run(a: dict, emit) -> str:
         r = media_extra(a["what"], a.get("arg", 0))
     elif do == "media_svc":
         r = media_cmd.run(a)
+    elif do == "sticky":
+        r = stickies.run(a)
     elif do == "note":
         r = add_note(a["text"])
     elif do == "read_notes":
@@ -2183,6 +2311,15 @@ def run(a: dict, emit) -> str:
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     elif do.startswith("phone_"):
         r = phone.run_args(a, clipboard)
+    elif do == "widget":
+        import widget_ai
+        r = widget_ai.command(a, emit)  # emits its own card and speech
+        return r
+    elif do.startswith("notif_"):
+        r = notifications.run(a, emit)
+    elif do == "translate":
+        import translate
+        return translate.run(a, emit)  # emits its own card and answer
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -2261,7 +2398,21 @@ def card_action(what: str, arg, emit) -> None:
             emit("card", homeassistant.toggle_entity(str(arg)))
         except homeassistant.HAError as e:
             emit("say", homeassistant.redact(str(e)))
+    elif what == "sticky":
+        stickies.action(arg, emit)
+    elif str(what).startswith("widget_"):
+        import widget_ai
+        widget_ai.card_action(what, arg, emit)
+        return
+    elif what == "rem_snooze":
+        rm = REMINDERS.snooze(None, str(arg) if arg else None)
+        if rm:
+            emit("card", REMINDERS.card_for(rm))
+            emit("say", f"Snoozed for {reminders.human(rm['trigger']['at'] - time.time())}")
     elif what == "cancel_timer":
+        if arg and str(arg).startswith("r") and REMINDERS.cancel_id(str(arg)):
+            emit("card", {"type": "cancelled", "id": arg})
+            return
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()
@@ -2282,6 +2433,17 @@ def card_action(what: str, arg, emit) -> None:
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
+    elif what == "shot_copy":
+        emit("say", "Copied" if screenshots.copy_image(str(arg)) else "No clipboard tool for pictures here")
+    elif what == "shot_annotate":  # arg: {"path": ..., "ops": [...]} from the card's drawing tool
+        try:
+            o = json.loads(arg) if isinstance(arg, str) else dict(arg)
+            dest = screenshots.annotate_file(str(o["path"]), o.get("ops") or [])
+            screenshots.copy_image(dest)
+            emit("card", {"type": "shot", "path": dest})
+            emit("say", "Saved and copied")
+        except (screenshots.ShotError, ValueError, KeyError, TypeError, OSError, ImportError) as e:
+            emit("say", f"Couldn't annotate: {e}")
     elif what == "media_poll":
         try:
             c = now_playing()["card"]

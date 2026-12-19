@@ -1,0 +1,24 @@
+{
+ "title": "Pomodoro",
+ "icon": "timer",
+ "size": "medium",
+ "accent": "red",
+ "refresh": 15,
+ "place": {
+  "corner": "bottom-left"
+ },
+ "sources": {
+  "pomo": {
+   "type": "pomodoro",
+   "work": 25,
+   "short": 5,
+   "long": 15,
+   "cycles": 4
+  }
+ },
+ "blocks": [
+  {
+   "type": "pomodoro"
+  }
+ ]
+}

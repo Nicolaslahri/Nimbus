@@ -62,6 +62,10 @@ How:
   to 30", "screenshot this window", "close Chrome".
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
+- **Screenshots you can use:** "screenshot this window", "screenshot this area and annotate it" (pen, arrow, box, highlight,
+  hide), "copy the last screenshot", "take a full page screenshot" (scrolls the page through the browser extension), and
+  "screenshot this and send it to Rahul". Sharing to a person opens a prefilled email with the picture on the clipboard; a
+  webhook or command target from `config.json` (`screenshots.targets`) always asks first.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Helps you code:** "any GitHub notifications", "PR status", "open an issue about the login bug", "run my dev server"
   (it asks before running anything), "explain the last terminal error", "open nimbus in Cursor", "docker status".
@@ -71,6 +75,14 @@ How:
 - **Uses MCP servers:** add any MCP server (a command or a URL) under Settings > Tools, or import the ones Claude Desktop and
   Claude Code already use. Nimbus offers the AI only the tools that fit the request, and anything that could change
   something asks you first. Server settings are stored in `mcp_servers.json` in the Nimbus config folder, readable only by you.
+- **Sticky notes:** “make a sticky note: buy milk”, “add eggs to my sticky”, “check off milk on my sticky”, “pin my sticky”, “make my sticky pink”. Edit text and checklist items in place on the card, pick a colour, pin to keep it on screen. Stored in `stickies.json` in the Nimbus config folder. Deleting always asks first.
+- **Quick actions palette:** press **Ctrl+K** in the bar (or click *Quick actions*) and type: it searches instant
+  commands, widgets, apps, recent files, your routines and what you ran lately as you type. Up/Down or Tab move,
+  Enter runs, Esc closes. Apps, files and routines open at once; commands go through the normal path, so consent and
+  "asks before deleting" still apply. Routines are listed in `routines.json` in the Nimbus config folder:
+  `{"routines": [{"name": "Morning", "steps": ["volume 30", "what's the weather"]}]}`. Only instant steps run from a
+  routine; a step that needs the assistant, or that powers off or forgets something, stops it.
+- **Remembers what it did:** say "repeat that" or "what did you do at 3pm", or open Settings, History to search, run again, export (JSON, CSV, Markdown) or clear. Secrets are blanked before anything is saved, and you choose what is recorded (everything, requests only, off) and for how long (7, 30, 90 days, forever). It stays on your PC, in `history.db` next to `config.json`.
 
 ### Answers as cards, in milliseconds
 
@@ -119,6 +131,22 @@ edits get a `.bak-nimbus` copy.
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
 
+## Make it yours
+
+Open the bar's settings and pick the **Look** tab. Changes preview live; **Save** keeps them, closing the panel without
+saving puts the saved look back.
+
+- **Accent colour:** seven presets, or any `#rrggbb`. **Theme:** dark, light or match the system (Linux gsettings,
+  the Windows registry, macOS `defaults`; unknown means dark).
+- **Size** (small, medium, large) and **Compact** change the bar's width. **Position:** where you put it, or bottom,
+  bottom left and right (plus top, top left and right on Linux; Windows keeps its bar at the bottom).
+- **Name** and **wake word shown** change what the bar says ("Ask Cumulus anything…", "just say Cumulus"). The name
+  is for display: speech is still recognised for the wake word "Nimbus".
+- **Persona** is a few lines about how it should talk. It only shapes the tone of quick answers and never changes the
+  rules. **Picture** swaps the avatar (PNG, JPG or WebP, up to 2 MB, copied into the config folder).
+
+Choices live in `appearance.json` in the Nimbus config folder (readable by you only).
+
 ## Brains
 
 - **Claude** (Sonnet, Opus, Haiku) through Claude Code and your Claude plan: install Claude Code and log in once.
@@ -156,6 +184,33 @@ To change the MiniMax model or turn on vision for a model that has it:
 {"presets": {"minimax": {"model": "MiniMax-M3", "vision": false}}}
 ```
 
+## AI widgets
+
+Say "make me a widget that shows the Bitcoin price", "a countdown to my exam", "my GitHub pull requests", "a pomodoro
+timer", or anything the data sources below can feed. The AI writes a small widget spec; Nimbus checks it, shows it as
+a preview card, and only places it when you say "place it" (or press Place). Change it by voice: "make it smaller and
+blue", "move it to the bottom left", "refresh every 5 minutes", "rename it to Crypto". Hard edits go back to the AI.
+"Show my widgets" lists them; "remove the bitcoin widget" asks before deleting.
+
+The widget can only use what Nimbus gives it:
+
+- **Data sources**, the only way to get data: `clock`, `until` (a date), `crypto` (CoinGecko), `github_prs`, `weather`,
+  `system` (CPU and RAM), `fx` (exchange rates), `hn` (Hacker News), `now_playing`, `pomodoro`, and `http_json` for a host
+  you list yourself in `widget_hosts` in `config.json`. Each has fixed settings and a fixed host; the AI never writes a URL.
+  Calls go over https to public addresses only, with no redirects. A GitHub token, if you want one, goes in the file
+  `github-token` in the Nimbus config folder and is only ever sent to api.github.com.
+- **Blocks** to show them: text, a big value with a trend, a list, a live countdown, a pomodoro with Start/Skip/Reset,
+  progress bars and a sparkline.
+- **Optional QML** for anything blocks cannot do. It is parsed before Qt sees it: one `Item` root, only Rectangle, Text,
+  Row/Column/Grid/Flow, layouts, Repeater and gradients; no Process, file, network or image types, no imports, no signal
+  handlers, no JavaScript blocks, and no `Qt.` call except colour helpers. It can read only `values`, `now` and `ui`.
+
+Widgets are stored one JSON file each in `~/.config/nimbus/widgets/` (`%APPDATA%\nimbus\widgets` on Windows), readable
+by you only, and checked again every time they load. Ten ready-made specs are in `widget_examples/` (Bitcoin, exam
+countdown, GitHub PRs, pomodoro, weather, system monitor, USD to INR, Hacker News, a clock with custom QML, now
+playing); copy one into the widgets folder to use it. The code is `widget_ai.py` (spec, sources, edits),
+`widget_qml.py` (the QML sandbox) and `shell/WidgetCard.qml` (the card, shared by the Linux and Windows bars).
+
 ## Instant commands
 
 Everyday requests skip the model and finish in well under a second, with a card in the bar:
@@ -167,6 +222,14 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Devices**: brightness, Wi-Fi, Bluetooth on/off, "connect my headphones", "switch audio to headphones", mute the mic, do not disturb, night light, lock; sleep, restart and shut down wait 5 s (say "stop" or press Esc twice to cancel).
 - **Status**: battery (including wireless mice, keyboards and headsets), CPU, RAM, disk, IP address.
 - **Media**: "what song is this", skip forward/back N seconds, restart the song, shuffle, repeat.
+- **Notifications** ("what did I miss", "any notifications", "what did I miss in the last hour"). Nimbus keeps a private log
+  of your desktop notifications (Linux: a read-only `dbus-monitor`; Windows: the notification listener, once Windows allows
+  notification access; macOS: not available), ranks them urgent / important / normal / low, and groups them per app.
+  "do not disturb for 2 hours", "quiet hours 10pm to 7am", "mute notifications from Discord", "always allow Signal" hold
+  them quietly and show a summary when the quiet period ends (urgent ones still come through). This is Nimbus's own hold;
+  it does not hide your desktop banners. The log (message text) is stored owner-only, kept 7 days, and "clear
+  notifications" asks you to confirm. "stop capturing notifications" turns it off. Nimbus only reads notifications: it never
+  replies or presses their buttons.
 - **Notes** ("note that ...", "read my notes", kept in ~/Documents/Nimbus notes.md), clipboard, "open my last download", "find the file called ...", settings pages.
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
@@ -198,6 +261,38 @@ Then the home answers like any other instant command, in milliseconds and withou
 Names are matched loosely (rooms, typos, "lamp" for "light"). If two devices fit equally, Nimbus asks which one.
 Unlocking a door or opening a garage door or gate always asks first. The answer comes as a card with a button to
 flip the device. "Refresh Home Assistant devices" re-reads the home; "disconnect Home Assistant" removes the token.
+## Desktop widgets
+Say "add a clock widget" (or now playing, system, timers, notes, agenda) and a small card sits on your desktop, draggable and resizable. Widgets are a JSON file or a checked QML file in the config folder, with live data (timers, now playing, system stats, calendar, notes, any JSON web address) and buttons that run Nimbus commands, always asking before anything risky. Format and examples: [docs/widgets.md](docs/widgets.md).
+## Modes (profiles)
+A mode changes how Nimbus behaves for what you are doing. Say "gaming mode", "focus mode", "streaming mode" or "work mode" (also "turn off gaming mode", "what mode am I in", "automatic modes off"), or click one in the bar.
+| Mode | Does |
+|---|---|
+| **Work** | Your own settings, nothing restricted. |
+| **Gaming** | Do not disturb on. Push-to-talk only (the open mic is ignored). Light on resources. Ctrl+Space is freed for the game. No screen driving and no video editing. |
+| **Streaming** | Do not disturb on. Push-to-talk only. Weather, notes, mail and calendar cards never show on screen, and mail, messages, notes, clipboard, lock and power commands are off. |
+| **Focus** | Do not disturb on, media and weather widgets hidden, messaging off. |
+**Automatic.** Nimbus looks at the running programs every few seconds. A game (a known title, an anti-cheat helper, a Steam or Proton launch, gamescope) moves it to Gaming, OBS or Streamlabs to Streaming, and it returns to your own mode a few seconds after they close. Choosing a mode yourself pins it until you say "automatic modes on". On Windows it reads the process list with `tasklist`; on Linux and macOS it reads `/proc` or `ps`. Nothing is sent anywhere.
+Do not disturb is only turned off again if a mode turned it on. A mode's model is put back to your own pick when it ends.
+Change or add modes in `config.json`:
+```json
+{"profiles": {
+  "auto": true,
+  "overrides": {"gaming": {"model": "claude-haiku-5-5"}},
+  "custom": {"editing": {"name": "Editing", "icon": "movie", "dnd": true, "voice": "always",
+                         "widgets": {"hide": ["media"]}, "hotkeys": {"toggle_bar": false},
+                         "actions": {"deny": ["@messaging"]}, "resources": "low"}},
+  "rules": [{"profile": "editing", "apps": ["premiere pro", "resolve"]}]
+}}
+```
+`voice` is `"ptt"` or `"always"`; `widgets.hide` keeps proactive widgets of those card types off, `widgets.block` blocks them even when asked for; `hotkeys` can free `toggle_bar`, `push_to_talk` or `stop`; `actions` take names of actions, `quick:<name>` for instant commands, `*` wildcards, and the groups `@private`, `@messaging`, `@power`, `@heavy` and `@screen`. Set `"builtin_rules": false` to use only your own app rules. The current mode is remembered in `profile-state.json` next to `config.json`.
+## Live translation
+Hindi and English out of the box (any pair of 25 languages in the config), on Linux and Windows:
+- **Selected text, the clipboard, or words you say**: "translate the selection to Hindi", "translate the clipboard", "translate good morning to Hindi", "how do you say thank you in Hindi". With no language named, Nimbus flips between your pair: Hindi (Devanagari or typed in Latin letters) comes out as English, English as Hindi. The result is a card with a Copy button.
+- **Interpreter mode**: "start interpreter mode between Hindi and English". Every sentence you hear is translated into the other language instead of being treated as a command, until you say "stop translating". "Translate what I say to Hindi" does it for one sentence. For languages other than English and Hindi, add them to `NIMBUS_LANGS` (for example `en,hi,es`) so speech recognition listens for them.
+- **Subtitles for the sound playing on the PC** (a film, a call, a stream): "show English subtitles", "translate the audio to Hindi", "stop subtitles". Speech is recognised on your PC with Whisper and drawn at the bottom of the screen. Into English it needs no model at all. Linux uses `parec`; Windows uses the `soundcard` package (in `requirements-voice.txt`); macOS needs BlackHole and `NIMBUS_LOOPBACK_DEVICE`.
+The text goes to the model Nimbus already uses. To use another one, add an OpenAI-compatible endpoint to `config.json`:
+`"translate": {"url": "http://localhost:8080/v1", "model": "qwen", "key_file": "~/.config/nimbus/translate-key", "pair": ["en", "hi"]}`
+(the key file is a separate file, mode 600). With `argostranslate` installed and `"engine": "offline"`, nothing leaves the PC.
 
 ## Video editing
 

@@ -359,7 +359,7 @@ class ReviewUiTests(unittest.TestCase):
         s = self.scene(PANEL_SCENE, "panel")
         self._review_page(s)
         chips = {str(c.property("text")): c for c in walk(s.root)
-                 if c.property("selected") is not None and str(c.property("text")) in
+                 if c.isVisible() and c.property("selected") is not None and str(c.property("text")) in
                  ("Off", "2 s", "3 s", "5 s", "8 s", "10 s")}
         self.assertEqual(set(chips), {"Off", "2 s", "3 s", "5 s", "8 s", "10 s"})
         self.assertTrue(chips["5 s"].property("selected"))
@@ -421,7 +421,7 @@ class ReviewUiTests(unittest.TestCase):
         s.ui.setProperty("reviewSettings", {"enabled": True, "seconds": 4, "categories": {}, "hover": True, "learn": True})
         self._review_page(s)
         picked = [c for c in walk(s.root)
-                  if c.property("text") in ("Off", "2 s", "3 s", "5 s", "8 s", "10 s") and c.property("selected")]
+                  if c.isVisible() and c.property("text") in ("Off", "2 s", "3 s", "5 s", "8 s", "10 s") and c.property("selected")]
         self.assertEqual(picked, [])
 
     # ------------------------------------------------------------------ screenshots

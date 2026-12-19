@@ -17,6 +17,8 @@ Item {
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
     property bool askDeletes: false
     property var setup: null
+    property var profile: null        // the current mode (Work, Gaming...) from nimbusd's "profile" event
+    readonly property bool profilePtt: profile !== null && profile.voice === "ptt"
     property bool setupHidden: false
     property bool bridgeUp: false
     // [id, icon, name]; the daemon sends the full list when it starts
@@ -25,12 +27,14 @@ Item {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !reviewLive
+    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !askConsent && !confirm && !reviewLive
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
+    readonly property var palette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
+    PaletteModel { id: paletteModel; ui: root }
     onAskConsentChanged: if (askConsent) {
         showSettings = false
     }
-    onListeningChanged: if (listening) showSettings = false
+    onListeningChanged: if (listening) { showSettings = false; paletteModel.close() }
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
     function fitModel() {
@@ -49,14 +53,31 @@ Item {
     }
     function setAlwaysOn(on) {
         alwaysOn = on
-        toVoice(on ? "auto on" : "auto off")
+        toVoice(on && !profilePtt ? "auto on" : "auto off")
         saveSettings()
     }
+    property var galleryCatalog: []   // widget gallery for settings > Gallery (see widget_gallery/)
+    property var galleryModels: []    // the widgets the user added, with live data
+    property var galleryConfirm: null // {cmd, uid, action, args, message}: ask before deleting
+    property string galleryMsg: ""
+    // Modes (Work, Gaming, ...): the daemon also frees hotkeys in bar.py; here the mic goes push-to-talk only.
+    function setProfile(id) { toClient({ cmd: "profile", what: "set", name: id }) }
+    function setAutoProfiles(on) { toClient({ cmd: "profile", what: "auto", on: on }) }
+    function applyProfile(d) {
+        profile = d
+        if (d.model) model = d.model
+        if (voiceReady) toVoice(alwaysOn && !profilePtt ? "auto on" : "auto off")
+    }
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
+    property var widgetList: []      // desktop widgets for the settings list (windows/widgets_win.py draws them)
+    property var widgetTemplates: []
+    property var widgetConfirm: null
     property string keyMsg: ""
     property string connectMsg: ""
     property var mcp: []             // MCP servers for settings: [{name, type, enabled, what, state, error, tools}]
     property string mcpMsg: ""
+    property var history: ({ items: [], total: 0, privacy: "full", days: 90 })   // the History page: rows + settings
+    property string historyNote: ""
 
     property var jobs: ({})
     // ---- live state
@@ -93,14 +114,42 @@ Item {
 
     // ---- look (same palette as the Linux bar); ResultCard reads these through `ui`
     readonly property string sans: "Segoe UI"
-    readonly property color glass: "#f51b1d30"
-    readonly property color glassHi: "#1b1d30"
-    readonly property color hairline: "#24ffffff"
-    readonly property color cyan: "#83e4fa"
-    readonly property color violet: "#bdaaff"
-    readonly property color ink: "#f5f5ff"
-    readonly property color dim: "#b0b4ce"
-    readonly property color danger: "#ff899c"
+    // The look comes from the daemon (themes.py): accent colours, light/dark, size. These are the dark defaults.
+    property var look: ({})
+    readonly property bool canTop: false      // the bar sits at the bottom of a tall window here
+    function lk(k, d) { return root.look[k] !== undefined ? root.look[k] : d }
+    readonly property color glass: lk("glass", "#f51b1d30")
+    readonly property color glassHi: lk("glassHi", "#1b1d30")
+    readonly property color hairline: lk("hairline", "#24ffffff")
+    readonly property color cyan: lk("accent", "#83e4fa")
+    readonly property color violet: lk("accent2", "#bdaaff")
+    readonly property color ink: lk("ink", "#f5f5ff")
+    readonly property color dim: lk("dim", "#b0b4ce")
+    readonly property color danger: lk("danger", "#ff899c")
+    readonly property color panelTop: lk("panelTop", "#22243a")
+    readonly property color panelBot: lk("panelBot", "#171927")
+    readonly property color barTop: lk("barTop", "#272940")
+    readonly property color barBot: lk("barBot", "#161725")
+    readonly property color well: lk("well", "#24263c")
+    readonly property color field: lk("field", "#101220")
+    readonly property color edge: lk("edge", "#43455d")
+    readonly property color toggleOff: lk("toggleOff", "#46495d")
+    readonly property color onAccent: lk("onAccent", "#121929")
+    readonly property int barWidth: Math.round(640 * lk("scale", 1))
+    readonly property string assistantName: lk("name", "Nimbus")
+    readonly property string wakeName: lk("wake", "Nimbus")
+    property var appearance: ({ settings: {}, presets: [] })   // the saved choices and the colour presets (settings page)
+    property string appearanceError: ""
+    function onAppearance(d) {
+        if (!d || !d.look) return
+        root.look = d.look; root.appearance = d; root.appearanceError = d.error || ""
+        const p = d.look.position
+        if (p !== root.lastPosition) { const first = root.lastPosition === ""; root.lastPosition = p; if (!first && p !== "custom") bridge.placeBar(p) }
+    }
+    property string lastPosition: ""
+    readonly property string avatarUrl: lk("avatarUrl", "") !== "" ? lk("avatarUrl", "") : bridge.avatarUrl
+    onAvatarUrlChanged: avatarCanvas.loadImage(avatarUrl)
+    function appearanceSend(op, settings) { toClient({ cmd: "appearance", op: op, settings: settings || {} }) }
 
     ListModel { id: steps }   // {cid, label, st: queued|running|ok|fail|skip, detail}
     // arc animation (shared with the Linux shell): the controller reads the same state names
@@ -149,6 +198,7 @@ Item {
     }
 
     function pressEsc() {
+        if (paletteModel.open) { paletteModel.close(); return }
         if (root.reviewLive) { root.reviewAnswer("cancel"); return }     // one Esc ends the pause; two still stop the task
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
@@ -236,7 +286,7 @@ Item {
             if (d.type === "media") d.id = "media"
             root.card = d
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "ring" ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
+            cardFade.interval = d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "widget" || d.annotate) ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
@@ -247,6 +297,8 @@ Item {
                 steps.setProperty(i, "st", d.ok ? "ok" : "fail")
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
+        } else if (o.ev === "palette") {
+            paletteModel.onResults(d)
         } else if (o.ev === "heard") {
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }
@@ -261,6 +313,16 @@ Item {
         } else if (o.ev === "mcp") {
             root.mcp = d.servers || []
             if (d.msg) root.mcpMsg = d.msg
+        } else if (o.ev === "gallery") {
+            root.galleryCatalog = d.catalog || []; root.galleryModels = d.models || []; root.galleryMsg = ""
+        } else if (o.ev === "gallery_confirm") {
+            root.galleryConfirm = d
+        } else if (o.ev === "gallery_msg") {
+            root.galleryMsg = d.text || ""
+        } else if (o.ev === "history") {
+            root.history = d
+            root.historyNote = d.error ? d.error : (d.note || "")
+            if (d.open) { root.page = 7; root.expanded = true; root.showSettings = true }
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {
@@ -268,14 +330,26 @@ Item {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "profile") {
+            root.applyProfile(d)
         } else if (o.ev === "setup") {
             root.setup = d
+        } else if (o.ev === "appearance") {
+            root.onAppearance(d)
         } else if (o.ev === "bridge") {
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ready") {
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
             if (d && d.keys) root.keys = d.keys
+        } else if (o.ev === "widgets") {          // the widget windows themselves are drawn by widgets_win.py
+            root.widgetList = d.widgets; root.widgetTemplates = d.templates || []
+        } else if (o.ev === "widget_confirm") {
+            root.widgetConfirm = d.kind === "closed" ? null : d
+        } else if (o.ev === "widget_run") {
+            root.send(d.text)
+        } else if (o.ev === "widget_error") {
+            root.errorText = d.error
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
@@ -376,8 +450,8 @@ Item {
         try { o = JSON.parse(line) } catch (e) { return }
         if (o.ready) {
             root.voiceReady = true
-            if (root.alwaysOn) toVoice("auto on")
-            root.status = root.alwaysOn ? "Ready: just say “Nimbus, …”" : "Ready: Ctrl+Alt+Space to talk"
+            if (root.alwaysOn && !root.profilePtt) toVoice("auto on")
+            root.status = root.alwaysOn && !root.profilePtt ? "Ready: just say “" + root.wakeName + ", …”" : "Ready: Ctrl+Alt+Space to talk"
             heardClear.interval = 6000; heardClear.restart()
         }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
@@ -418,7 +492,7 @@ Item {
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
     Timer { id: foldTimer; interval: 9000
-        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: {
         if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() }
         else { fadeTray(); foldTimer.restart(); if (expanded) Qt.callLater(() => input.forceActiveFocus()) }
@@ -434,7 +508,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, reviewPill, suggestCard, composer]) {
+            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, paletteCard, settingsCard, reviewPill, suggestCard, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -473,18 +547,19 @@ Item {
                 border.color: root.listening ? root.cyan : Qt.rgba(1, 1, 1, 0.18); border.width: 1 }
             // Clip once at high resolution, including on Qt's software renderer.
             Canvas {
+                id: avatarCanvas
                 anchors.centerIn: parent
                 width: 128; height: 128; scale: co.size / 128
-                Component.onCompleted: loadImage(bridge.avatarUrl)
+                Component.onCompleted: loadImage(root.avatarUrl)
                 onImageLoaded: requestPaint()
                 onPaint: {
-                    if (!isImageLoaded(bridge.avatarUrl)) return
+                    if (!isImageLoaded(root.avatarUrl)) return
                     const c = getContext("2d")
                     c.reset()
                     c.beginPath()
                     c.arc(64, 64, 64, 0, Math.PI * 2)
                     c.clip()
-                    c.drawImage(bridge.avatarUrl, 0, 0, 128, 128)
+                    c.drawImage(root.avatarUrl, 0, 0, 128, 128)
                 }
                 opacity: co.arcOn ? 0 : 1
                 Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
@@ -540,7 +615,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 8
         anchors.horizontalCenter: parent.horizontalCenter
-        width: 640
+        width: root.barWidth
         spacing: 10
 
         PermissionPrompt {
@@ -549,6 +624,7 @@ Item {
         }
 
         SetupCard { ui: root }
+        ProfileChip { ui: root }
         ListView {
             id: jobStrip
             visible: root.expanded && root.showResults && count > 0
@@ -590,6 +666,11 @@ Item {
             ui: root
             entries: steps
             includeStatus: true
+        }
+
+        QuickPalette {
+            id: paletteCard
+            ui: root
         }
 
         AssistantPanel {

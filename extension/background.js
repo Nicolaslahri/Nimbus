@@ -105,11 +105,54 @@ async function handle(req) {
     case "highlight": return await inPage(tab.id, pageHighlight, [req.n || 0, req.selector || "", req.label || "", Number(req.seconds) || 5]);
     case "unhighlight": return await inPage(tab.id, pageUnhighlight, []);
     case "probe": return await inPage(tab.id, pageProbe, [req.n || 0, req.selector || ""]);
+    case "scroll_capture": return await scrollCapture(tab, req.max_frames || 40);
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
     case "wait_load": await waitLoaded(tab.id, req.ms || 8000); return {};
     case "draw_anchor": case "draw_rects": case "draw_watch": return await handleDrawOp(req, tab.id, inPage);
     default: throw new Error("unknown op " + req.op);
   }
+}
+
+// Whole-page screenshot: scroll one viewport at a time, grab each slice, put the page back where it was. The daemon
+// stitches the slices (offsets are in CSS pixels; dpr says how many device pixels each is). Fixed and sticky elements
+// are pinned out of the way after the first slice so a header is not repeated down the page.
+async function scrollCapture(tab, maxFrames) {
+  const m = await inPage(tab.id, () => {
+    const de = document.documentElement;
+    return { h: Math.max(de.scrollHeight, document.body ? document.body.scrollHeight : 0), vh: window.innerHeight,
+             y: window.scrollY, dpr: window.devicePixelRatio || 1, title: document.title };
+  });
+  if (!m || !m.vh) throw new Error("this page cannot be captured");
+  const step = Math.max(100, m.vh - 40), frames = [];
+  let truncated = false, hidden = false;
+  try {
+    for (let y = 0; ; y += step) {
+      const pos = Math.min(y, Math.max(0, m.h - m.vh));
+      const real = await inPage(tab.id, (to) => { window.scrollTo(0, to); return window.scrollY; }, [pos]);
+      await new Promise(r => setTimeout(r, 650));    // captureVisibleTab is rate limited, and lazy images need a moment
+      if (frames.length === 1 && !hidden) {
+        await inPage(tab.id, () => {
+          window.__nimbusHidden = [];
+          for (const el of document.querySelectorAll("body *")) {
+            const p = getComputedStyle(el).position;
+            if (p === "fixed" || p === "sticky") { window.__nimbusHidden.push([el, el.style.visibility]); el.style.visibility = "hidden"; }
+          }
+        });
+        hidden = true;
+      }
+      const image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 92 });
+      frames.push({ y: real, image });
+      if (pos >= m.h - m.vh) break;
+      if (frames.length >= maxFrames) { truncated = true; break; }
+    }
+  } finally {
+    await inPage(tab.id, (y) => {
+      for (const [el, v] of (window.__nimbusHidden || [])) el.style.visibility = v;
+      window.__nimbusHidden = null;
+      window.scrollTo(0, y);
+    }, [m.y]).catch(() => {});
+  }
+  return { frames, height: truncated ? Math.min(m.h, frames[frames.length - 1].y + m.vh) : m.h, dpr: m.dpr, title: m.title, truncated };
 }
 
 // ---- functions run inside the page (they must be self-contained)

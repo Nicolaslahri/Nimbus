@@ -26,8 +26,8 @@ Rectangle {
     implicitHeight: 78 + pages.implicitHeight
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: "#22243a" }
-        GradientStop { position: 1; color: "#171927" }
+        GradientStop { position: 0; color: panel.ui.panelTop }
+        GradientStop { position: 1; color: panel.ui.panelBot }
     }
     border.color: ui.hairline
     function close() {
@@ -82,12 +82,12 @@ Rectangle {
                 Rectangle {
                     anchors.centerIn: parent
                     width: 42; height: 24; radius: 12
-                    color: pref.active ? panel.ui.cyan : "#46495d"
+                    color: pref.active ? panel.ui.cyan : panel.ui.toggleOff
                     border.color: toggleButton.visualFocus ? panel.ui.ink : "transparent"
                     Behavior on color { ColorAnimation { duration: 160 } }
                     Rectangle {
                         x: pref.active ? 21 : 3; y: 3; width: 18; height: 18; radius: 9
-                        color: pref.active ? "#161a2c" : panel.ui.ink
+                        color: pref.active ? panel.ui.onAccent : panel.ui.ink
                         Behavior on x { NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
                     }
                 }
@@ -97,7 +97,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions", "Review pause", "Tools"]
+            model: ["Settings", "Models", "Quick", "Review", "Widgets", "Gallery", "Look", "History", "Tools"]
             Action {
                 required property int index
                 required property string modelData
@@ -114,7 +114,7 @@ Rectangle {
         id: pages
         x: 22; y: 60; width: parent.width - 44
         spacing: 0
-        Connections { target: panel.ui; function onPageChanged() { fade.restart() } }
+        Connections { target: panel.ui; function onPageChanged() { fade.restart(); if (panel.ui.page === 7) panel.ui.toClient({cmd: "history", q: historyFind.text}) } }
         NumberAnimation { id: fade; target: pages; property: "opacity"; from: 0.25; to: 1; duration: 180 }
         ColumnLayout {
             visible: panel.ui.page === 0
@@ -219,7 +219,7 @@ Rectangle {
                     font.family: panel.ui.sans; font.pixelSize: 13
                     placeholderText: "Server address followed by an optional key"
                     placeholderTextColor: panel.ui.dim; color: panel.ui.ink
-                    background: Rectangle { radius: 11; color: "#101220"; border.color: server.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    background: Rectangle { radius: 11; color: panel.ui.field; border.color: server.activeFocus ? panel.ui.cyan : panel.ui.hairline }
                     onAccepted: add.connectServer()
                 }
                 Action {
@@ -279,7 +279,7 @@ Rectangle {
                                      ? "Saved " + modelPage.chosenKey.hint + " · paste to replace"
                                      : "Paste your " + (modelPage.chosenKey ? modelPage.chosenKey.name : "") + " API key"
                     placeholderTextColor: panel.ui.dim; color: panel.ui.ink
-                    background: Rectangle { radius: 11; color: "#101220"; border.color: keyField.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    background: Rectangle { radius: 11; color: panel.ui.field; border.color: keyField.activeFocus ? panel.ui.cyan : panel.ui.hairline }
                     onAccepted: saveKey.save()
                 }
                 Action {
@@ -404,7 +404,7 @@ Rectangle {
         }
         ColumnLayout {
             id: toolsPage
-            visible: panel.ui.page === 4
+            visible: panel.ui.page === 8
             Layout.fillWidth: true; spacing: 10
             onVisibleChanged: if (visible) panel.ui.toClient({cmd: "mcp", action: "list"})
             Caption {
@@ -505,6 +505,87 @@ Rectangle {
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             }
         }
+        ColumnLayout {
+            id: widgetsPage
+            visible: panel.ui.page === 4
+            Layout.fillWidth: true; spacing: 8
+            Caption {
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim; wrapMode: Text.Wrap
+                text: panel.ui.widgetList.length === 0
+                      ? "No widgets yet. Add one below, or say “add a clock widget”."
+                      : "Drag a widget to move it, drag its corner to resize. Say “hide the clock widget” to put one away."
+            }
+            Rectangle {   // the widget runtime wants a yes: deleting one, or letting one read a device on your network
+                visible: panel.ui.widgetConfirm !== null && panel.ui.widgetConfirm.kind !== "action"
+                Layout.fillWidth: true; implicitHeight: askRow.implicitHeight + 20; radius: 14
+                color: "#1fffffff"; border.color: panel.ui.cyan
+                RowLayout {
+                    id: askRow
+                    anchors { fill: parent; margins: 10 }
+                    spacing: 8
+                    Caption {
+                        Layout.fillWidth: true; font.pixelSize: 13; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                        text: panel.ui.widgetConfirm ? panel.ui.widgetConfirm.prompt : ""
+                    }
+                    Action { text: "Yes"; primary: true; onClicked: panel.ui.toClient({ cmd: "widget_answer", token: panel.ui.widgetConfirm.token, ok: true }) }
+                    Action { text: "No"; onClicked: panel.ui.toClient({ cmd: "widget_answer", token: panel.ui.widgetConfirm.token, ok: false }) }
+                }
+            }
+            Repeater {
+                model: panel.ui.widgetList.slice(0, 8)
+                RowLayout {
+                    id: wrow
+                    required property var modelData
+                    Layout.fillWidth: true; spacing: 8
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 0
+                        Caption { Layout.fillWidth: true; text: wrow.modelData.name; elide: Text.ElideRight }
+                        Caption {
+                            Layout.fillWidth: true; font.pixelSize: 12; elide: Text.ElideRight
+                            color: wrow.modelData.broken ? panel.ui.danger : panel.ui.dim
+                            text: wrow.modelData.broken ? (wrow.modelData.errors.length ? wrow.modelData.errors[0] : "Needs fixing")
+                                  : (wrow.modelData.visible ? "Shown" : "Hidden") + " · " + (wrow.modelData.layer === "overlay" ? "floating" : "on the desktop")
+                        }
+                    }
+                    Action {
+                        visible: !wrow.modelData.broken
+                        symbol: wrow.modelData.visible ? "visibility_off" : "visibility"; fallback: wrow.modelData.visible ? "Hide" : "Show"
+                        hint: wrow.modelData.visible ? "Hide" : "Show"
+                        onClicked: panel.ui.toClient({ cmd: wrow.modelData.visible ? "widget_hide" : "widget_show", id: wrow.modelData.id })
+                    }
+                    Action {
+                        symbol: "delete"; fallback: "Delete"; hint: "Delete (asks first)"; accent: panel.ui.danger
+                        onClicked: panel.ui.toClient({ cmd: "widget_delete", id: wrow.modelData.id })
+                    }
+                }
+            }
+            Caption {
+                visible: panel.ui.widgetList.length > 8
+                font.pixelSize: 12; color: panel.ui.dim
+                text: "and " + (panel.ui.widgetList.length - 8) + " more in the widgets folder"
+            }
+            Flow {
+                Layout.fillWidth: true; spacing: 6
+                Repeater {
+                    model: panel.ui.widgetTemplates
+                    Action {
+                        required property string modelData
+                        text: "+ " + modelData.replace("-", " ")
+                        selected: true; accent: panel.ui.violet
+                        onClicked: panel.ui.toClient({ cmd: "widget_create", template: modelData })
+                    }
+                }
+            }
+        }
+        WidgetGallery {
+            visible: panel.ui.page === 5
+            ui: panel.ui
+        }
+        AppearancePage {
+            visible: panel.ui.page === 6
+            Layout.fillWidth: true
+            ui: panel.ui
+        }
         GridLayout {
             visible: panel.ui.page === 2
             Layout.fillWidth: true; columns: 3; rowSpacing: 10; columnSpacing: 10
@@ -536,6 +617,118 @@ Rectangle {
                     onClicked: {
                         panel.field.insert(panel.field.cursorPosition, modelData[2])
                         panel.close()
+                    }
+                }
+            }
+        }
+        ColumnLayout {
+            id: historyPage
+            visible: panel.ui.page === 7
+            Layout.fillWidth: true; spacing: 10
+            property bool confirmClear: false
+            readonly property bool off: panel.ui.history.privacy === "off"
+            Timer { id: historyDelay; interval: 250; onTriggered: panel.ui.toClient({cmd: "history", q: historyFind.text.trim()}) }
+            onVisibleChanged: if (!visible) confirmClear = false
+            TextField {
+                id: historyFind
+                Layout.fillWidth: true; implicitHeight: 38
+                leftPadding: 12
+                font.family: panel.ui.sans; font.pixelSize: 13
+                placeholderText: "Search what Nimbus did"
+                placeholderTextColor: panel.ui.dim; color: panel.ui.ink
+                background: Rectangle { radius: 11; color: "#101220"; border.color: historyFind.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                onTextChanged: historyDelay.restart()
+            }
+            ListView {
+                id: historyList
+                Layout.fillWidth: true
+                Layout.preferredHeight: 210
+                clip: true; spacing: 3
+                model: panel.ui.history.items
+                ScrollBar.vertical: ScrollBar {}
+                Caption {
+                    parent: historyList
+                    anchors.centerIn: parent; width: parent.width - 40
+                    visible: historyList.count === 0
+                    horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                    color: panel.ui.dim; font.pixelSize: 13
+                    text: historyPage.off && panel.ui.history.total === 0 ? "History is off. Nothing is being recorded."
+                          : historyFind.text !== "" ? "Nothing matches that." : "Nothing yet. Ask Nimbus for something."
+                }
+                delegate: Rectangle {
+                    id: row
+                    required property var modelData
+                    width: historyList.width - 12; height: 54; radius: 10
+                    color: rowHover.hovered ? "#19ffffff" : "transparent"
+                    HoverHandler { id: rowHover }
+                    ColumnLayout {
+                        anchors.left: parent.left; anchors.right: again.left; anchors.leftMargin: 10; anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                        Caption { text: row.modelData.request; Layout.fillWidth: true; elide: Text.ElideRight; font.weight: Font.Medium }
+                        Caption {
+                            Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 12; color: panel.ui.dim
+                            text: row.modelData.when + "  ·  " + row.modelData.result + (row.modelData.steps.length ? "  ·  " + row.modelData.steps.join(", ") : "")
+                        }
+                    }
+                    Action {
+                        id: again
+                        anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                        symbol: "replay"; fallback: "↻"
+                        enabled: row.modelData.request.indexOf("***") < 0     // a request with a blanked secret cannot run as written
+                        hint: enabled ? "Run again" : "Part of this request was hidden, so it cannot be repeated"
+                        onClicked: { panel.ui.showSettings = false; panel.ui.send(row.modelData.request) }
+                    }
+                }
+            }
+            Caption {
+                visible: panel.ui.historyNote !== ""; text: panel.ui.historyNote
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                wrapMode: Text.WrapAnywhere; maximumLineCount: 2; elide: Text.ElideRight
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
+            RowLayout {
+                spacing: 6
+                Caption { text: "Record"; Layout.fillWidth: true }
+                Repeater {
+                    model: [["full", "Everything"], ["requests", "Requests only"], ["off", "Off"]]
+                    Action {
+                        required property var modelData
+                        text: modelData[1]; selected: panel.ui.history.privacy === modelData[0]
+                        hint: modelData[0] === "full" ? "Requests, steps and replies" : modelData[0] === "requests" ? "Only what you asked and how it ended" : "Record nothing"
+                        onClicked: panel.ui.toClient({cmd: "history", what: "set", privacy: modelData[0], q: historyFind.text.trim()})
+                    }
+                }
+            }
+            RowLayout {
+                spacing: 6
+                Caption { text: "Keep"; Layout.fillWidth: true }
+                Repeater {
+                    model: [[7, "7 days"], [30, "30 days"], [90, "90 days"], [0, "Forever"]]
+                    Action {
+                        required property var modelData
+                        text: modelData[1]; selected: panel.ui.history.days === modelData[0]
+                        onClicked: panel.ui.toClient({cmd: "history", what: "set", days: modelData[0], q: historyFind.text.trim()})
+                    }
+                }
+            }
+            RowLayout {
+                spacing: 6
+                Action { symbol: "download"; fallback: "↓"; text: "Export"; hint: "Save the history as JSON to Downloads"
+                         onClicked: panel.ui.toClient({cmd: "history", what: "export", format: "json", q: historyFind.text.trim()}) }
+                Action { text: "CSV"; hint: "Save as a spreadsheet"
+                         onClicked: panel.ui.toClient({cmd: "history", what: "export", format: "csv", q: historyFind.text.trim()}) }
+                Action { text: "Markdown"; hint: "Save as a readable document"
+                         onClicked: panel.ui.toClient({cmd: "history", what: "export", format: "md", q: historyFind.text.trim()}) }
+                Item { Layout.fillWidth: true }
+                Action {
+                    symbol: "delete"; fallback: "×"
+                    text: historyPage.confirmClear ? "Delete all " + panel.ui.history.total + "? Click again" : "Clear history"
+                    selected: historyPage.confirmClear; accent: "#ff9aa8"
+                    enabled: panel.ui.history.total > 0
+                    onClicked: {
+                        if (!historyPage.confirmClear) { historyPage.confirmClear = true; return }
+                        historyPage.confirmClear = false
+                        panel.ui.toClient({cmd: "history", what: "clear"})
                     }
                 }
             }

@@ -1,0 +1,24 @@
+{
+ "title": "Weather",
+ "icon": "thermostat",
+ "size": "small",
+ "accent": "blue",
+ "refresh": 900,
+ "place": {
+  "corner": "top-right"
+ },
+ "sources": {
+  "wx": {
+   "type": "weather",
+   "place": ""
+  }
+ },
+ "blocks": [
+  {
+   "type": "value",
+   "label": "{wx.place}",
+   "value": "{wx.temp|round:0}\u00b0",
+   "sub": "{wx.cond}, {wx.low|round:0}\u00b0 to {wx.high|round:0}\u00b0"
+  }
+ ]
+}

@@ -15,6 +15,7 @@ It runs for as long as the bar does, so every task starts warm:
 Protocol (the bar): stdin JSON lines
   {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
   {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
+  {"cmd":"palette","q":"fire","seq":3} -> {"ev":"palette"}; {"cmd":"palette_run","id":..} (palette.py)
 stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
 """
 from __future__ import annotations
@@ -43,6 +44,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
+import palette  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import mcp_client  # noqa: E402  (tools from the user's MCP servers)
@@ -51,6 +53,12 @@ import media_jobs
 import quick  # noqa: E402
 import messaging  # noqa: E402  (Telegram, Discord, Slack and WhatsApp Web helpers)
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
+import widgets  # noqa: E402  (desktop widget runtime)
+import profiles  # noqa: E402  (modes: Work, Gaming, Streaming, Focus)
+import screenshots  # noqa: E402
+import themes  # noqa: E402
+import translate  # noqa: E402  (live translation: translate.py)
+import task_history  # noqa: E402  (searchable record of what Nimbus did; redacted, retention in settings)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -89,12 +97,23 @@ def load_config() -> dict:
     return cfg
 
 
+PROFILES = profiles.Manager(load_cfg=load_config, state_path=os.path.join(os.path.dirname(CONFIG), "profile-state.json"))
+
+
 def emit(ev: str, data) -> None:
+    if ev == "card":  # the current mode may keep some widgets off the screen
+        data = PROFILES.filter_card(data)
+        if data is None:
+            return
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     with _out:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    try:
+        task_history.observe(ev, data)
+    except Exception:  # noqa: BLE001  (history must never break a task)
+        pass
 
 
 def _key_path(path: str) -> str:
@@ -264,10 +283,11 @@ class Bridge:
         elif n == 127:
             n = struct.unpack(">Q", self._exact(c, 8))[0]
         mask = self._exact(c, 4) if b1 & 0x80 else b"\0\0\0\0"
-        data = bytearray(self._exact(c, n))
-        for i in range(n):
-            data[i] ^= mask[i & 3]
-        return b0 & 0x0F, bytes(data)
+        data = self._exact(c, n)
+        if n and mask != b"\0\0\0\0":  # whole-integer XOR: a per-byte Python loop took minutes on full-page captures
+            key = (mask * (n // 4 + 1))[:n]
+            data = (int.from_bytes(data, "big") ^ int.from_bytes(key, "big")).to_bytes(n, "big")
+        return b0 & 0x0F, data
 
     def _send(self, c: socket.socket, data: bytes, op: int = 1) -> None:
         n = len(data)
@@ -1163,6 +1183,11 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
+    wq = widgets.match_quick(text)  # "hide the clock widget"
+    if wq:
+        return wq[0], [{"do": "widget", **wq[1]}]
+    if bridge.up and (sa := screenshots.match(t)) and sa["do"] == "scroll_shot":
+        return "Capturing the whole page", [sa]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -3098,6 +3123,8 @@ class Task:
             return "Play / pause"
         if do == "draw":
             return "Draw " + (f"“{a.get('text', '')}”" if a.get("shape", "text") == "text" else a.get("shape", ""))
+        if do == "scroll_shot":
+            return "Capture the whole page"
         if do == "quiet":
             return "Pause what's playing"
         if do == "clear_drawing":
@@ -3116,6 +3143,9 @@ class Task:
             return f"Workspace {a.get('n') or a.get('rel')}"
         if do == "spotify":
             return f"Spotify: {a.get('query', '')}"
+        if do == "widget":
+            return {"list": "List widgets", "add": "Add a widget", "show": "Show a widget", "hide": "Hide a widget",
+                    "delete": "Delete a widget"}.get(a.get("op"), "Widget")
         if do == "quick":
             return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
         if do == "messages":
@@ -3187,6 +3217,9 @@ class Task:
     # ---- doing
     def act(self, a: dict, windows: list[dict]) -> str:
         do = a.get("do")
+        why = PROFILES.blocked(a)
+        if why:
+            raise profiles.Blocked(why)
         h, br = self.hands, self.d.bridge
         name = (self.element(a.get("n")) or {}).get("name", "") if do in ("web_click", "web_type") else ""
         words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target", "fn")) + " " + name
@@ -3351,27 +3384,44 @@ class Task:
             emit("say", said)
             self.said = said
             return said
+        if do == "scroll_shot":
+            try:
+                got = screenshots.scroll_capture(self.d.bridge)
+            except (screenshots.ShotError, RuntimeError, TimeoutError) as e:
+                emit("say", f"Couldn't capture the page: {e}")
+                self.said = str(e)
+                return "SCROLL SHOT FAILED: " + str(e)
+            screenshots.copy_image(got["path"])
+            emit("card", {"type": "shot", "path": got["path"]})
+            self.said = "Whole page saved and copied" + (" (cut off at the size limit)" if got["truncated"] else "")
+            emit("say", self.said)
+            return self.said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")), bool(a.get("launch", True)))
+        if do == "widget":  # deleting asks first, through the same confirm the model's risky steps use
+            said = widgets.engine().voice(str(a.get("op", "")), str(a.get("q", "")), self.confirm)
+            emit("say", said)
+            self.said = said
+            return said
         if do in ("quick", "messages"):
             # A chat send is only ever approved by the confirmation card: the model cannot pass "approved" itself.
             args = {k: v for k, v in (a["args"] if do == "quick" else {**a, "do": "msg_" + str(a.get("what", ""))}).items()
                     if k not in ("approved",)}
             try:
                 try:
-                    r = quick.run(args, emit)
+                    r = quick.run(args, emit, self.confirm)
                 except quick.NeedConfirm as c:  # a command that runs something here: ask first
                     if not self.confirm(c.summary):
                         emit("say", "Okay, I won't")
                         self.said = "Okay, I won't"
                         return "declined: " + c.summary
-                    r = quick.run(c.then, emit)
+                    r = quick.run(c.then, emit, self.confirm)
                 except messaging.NeedsApproval as q:
                     if not self.confirm(q.summary + ("\n" + "\n".join(q.details[:4]) if q.details else "")):
                         emit("say", "Okay, I didn't send it")
                         self.said = "Okay, I didn't send it"
                         return "ok: not sent, the user said no"
-                    r = quick.run({**args, "approved": True}, emit)
+                    r = quick.run({**args, "approved": True}, emit, self.confirm)
                 return messaging.for_model(r) if do == "messages" and isinstance(r, dict) else r
             except messaging.MessagingError as e:
                 emit("say", str(e))
@@ -4128,6 +4178,10 @@ class Task:
             except review_pause.ReviewCancelled as e:  # stopped in the review pause: the batch ends, the model is told
                 emit("result", {"id": sid, "ok": False, "error": e.user_text})
                 results.append(f"{self.label(a)}: {e.model_note()}")
+            except profiles.Blocked as e:  # the current mode forbids it: say so, and do not keep trying
+                emit("result", {"id": sid, "ok": False, "error": str(e)})
+                emit("say", str(e))
+                results.append(f"{self.label(a)}: NOT ALLOWED in {PROFILES.profile['name']} mode ({e})")
                 break
             except PermissionError as e:
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
@@ -4199,7 +4253,7 @@ class Task:
                 return
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "widget"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -4574,7 +4628,7 @@ class Presence:
                     self.headset = mic_is_headset()
                 except Exception:  # noqa: BLE001
                     pass
-                time.sleep(1.5)
+                time.sleep(1.5 * PROFILES.presence_scale())  # Gaming mode: look less often
         threading.Thread(target=watch, daemon=True).start()
 
 
@@ -4754,6 +4808,8 @@ class Daemon:
         self.spare_lock = threading.Lock()
         self.model = self.cfg["model"]
         self.intent = Intent(self.cfg)
+        self._tr = {"brain": None, "uses": 0, "lock": threading.Lock()}
+        translate.set_backend(self._translate_brain)
         self.last_task_end = 0.0
         self.history: list[dict] = []  # recent requests and what came of them, so follow-ups make sense
         self.armed_until = 0.0    # after a bare "Nimbus", the next thing said is for Nimbus until then
@@ -4766,6 +4822,18 @@ class Daemon:
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
         mcp_client.HUB.start_background(lambda: emit("mcp", {"servers": mcp_client.HUB.status(), "msg": ""}))
+
+    def start_profiles(self) -> None:
+        """Modes: wire the current one to this daemon (do-not-disturb, the model, the bar), then watch the running apps."""
+        def set_model(m: str) -> None:
+            self.model = m
+            self.warm(m)
+            emit("models", {"models": model_list(self.cfg), "model": self.model})
+        quick.GATE = PROFILES.gate
+        quick.PROFILE_HOOK = PROFILES.command
+        PROFILES.start(profiles.Effects(
+            set_dnd=lambda on: quick.dnd(on), set_model=set_model, current_model=lambda: self.model, emit=emit,
+            on_error=lambda what, e: log_line(json.dumps({"ev": "profile_error", "data": {"what": what, "error": str(e)[:200]}}))))
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -4809,6 +4877,20 @@ class Daemon:
                 old.close()
         threading.Thread(target=go, daemon=True).start()
 
+    def _translate_brain(self, system: str, user: str) -> str:
+        """translate.py's fallback when no translation endpoint is configured: the model Nimbus already uses. A small
+        Claude is enough for translation; the brain is renewed every 20 uses so its history stays short."""
+        model = "claude-haiku-5-5" if self.model.startswith("claude") else self.model
+        with self._tr["lock"]:
+            b = self._tr["brain"]
+            if not b or not b.alive() or self._tr["uses"] >= 20 or b.model != model:
+                if b:
+                    b.close()
+                b = self._tr["brain"] = make_brain(self.cfg, model, None, system)
+                self._tr["uses"] = 0
+            self._tr["uses"] += 1
+            return json.dumps(b.ask([{"type": "text", "text": user}]), ensure_ascii=False)
+
     def take_answerer(self, model: str):
         """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
         with self.spare_lock:
@@ -4816,12 +4898,12 @@ class Daemon:
         if not b or b.model != model or not b.alive():
             if b:
                 b.close()
-            b = make_brain(self.cfg, model, None, ANSWER_PROMPT)
+            b = make_brain(self.cfg, model, None, themes.answer_prompt(ANSWER_PROMPT))
         threading.Thread(target=self._warm_answerer, args=(model,), daemon=True).start()
         return b
 
     def _warm_answerer(self, model: str) -> None:
-        b = make_brain(self.cfg, model, None, ANSWER_PROMPT)
+        b = make_brain(self.cfg, model, None, themes.answer_prompt(ANSWER_PROMPT))
         if isinstance(b, Brain):
             try:
                 b.ask([{"type": "text", "text": '{"question": "warmup: reply {\\"answer\\": \\"ok\\"}"}'}])
@@ -4831,6 +4913,15 @@ class Daemon:
             old, self.spare_answer = getattr(self, "spare_answer", None), b
         if old:
             old.close()
+
+    def widget_llm(self, note: dict) -> dict:
+        """One question to the chosen AI for the widget generator: its own system prompt, no screenshot."""
+        brain = make_brain(self.cfg, self.model, None, note["system"])
+        try:
+            return brain.ask([{"type": "text", "text": json.dumps({k: v for k, v in note.items() if k != "system"},
+                                                                  ensure_ascii=False)}])
+        finally:
+            brain.close()
 
     def take_brain(self, model: str) -> Brain:
         with self.spare_lock:
@@ -4919,6 +5010,9 @@ class Daemon:
                 return
             emit("exit", {"ok": False, "error": "already busy"})
             return
+        o, again = self.history_request(o)
+        if o is None:
+            return
         if SETUP_BROWSER.search(str(o.get("text", ""))) and o.get("mode") != "dry-run":
             o = self.setup_browser(o)
             if o is None:
@@ -4933,11 +5027,17 @@ class Daemon:
         t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
         t._running = True
         self.task = t
+        task_history.begin("(a secret)" if (self.pending or {}).get("slot") == "ha_token" else t.text, o.get("mode") or "drive", "repeat" if again else "", self.cfg)
 
         def go():
             try:
-                t.go(model)
+                if again and again["sensitive"] and not t.dry and not t.confirm(f"Do this again? {t.text}"):
+                    t.stop("you said no")
+                    emit("say", "Okay, I won't repeat it.")
+                else:
+                    t.go(model)
             finally:
+                task_history.finish(t.why or ("done" if not t.stopped else "stopped"), t.said)
                 self.history = (self.history + [{"at": time.time(), "request": "(a secret)" if getattr(t, "secret", False) else t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
@@ -4951,9 +5051,51 @@ class Daemon:
                     pass
         threading.Thread(target=go, daemon=True).start()
 
+    def history_request(self, o: dict):
+        """"Repeat that", "what did you do at 3pm": answered from the task history. Returns (request, repeat info);
+        request is None when it was answered here, or the earlier request's text to run again."""
+        try:
+            h = task_history.intercept(str(o.get("text", "")), cfg=self.cfg)
+        except Exception:  # noqa: BLE001
+            log_error("history intercept")
+            return o, None
+        if h is None:
+            return o, None
+        if h["kind"] == "repeat":
+            return {**o, "text": h["text"]}, h
+        emit("say", h["say"])
+        if h.get("open"):
+            emit("history", {**task_history.for_bar(h.get("query", "")), "open": True})
+        emit("exit", {"ok": True, "ms": 0})
+        return None, None
+
+    def history_command(self, o: dict) -> None:
+        """The history page: search, settings, export, clear."""
+        try:
+            what = o.get("what", "list")
+            if what == "set":
+                for k, v in task_history.valid_setting(o.get("privacy"), o.get("days")).items():
+                    save_config_value(k, v)
+                    self.cfg[k] = v
+                task_history.prune(task_history.settings(self.cfg)["days"])
+            elif what == "clear":
+                n = task_history.clear()
+                emit("history", {**task_history.for_bar(cfg=self.cfg), "note": f"Cleared {n} task{'s' if n != 1 else ''}"})
+                return
+            elif what == "export":
+                path = task_history.export_file(str(o.get("format", "json")), str(o.get("q", "")))
+                emit("history", {**task_history.for_bar(str(o.get("q", "")), cfg=self.cfg), "note": "Saved " + path})
+                return
+            emit("history", task_history.for_bar(str(o.get("q", ""))[:80], cfg=self.cfg))
+        except Exception as e:  # noqa: BLE001
+            log_error("history command")
+            emit("history", {"items": [], "q": "", "total": 0, "error": str(e), **task_history.settings(self.cfg)})
+
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
         text = str(o.get("text", "")).strip()
+        if PROFILES.ptt_only():  # push-to-talk only (Gaming, Streaming): never act on what the open mic overhears
+            return
         t = self.task
         running = bool(t and getattr(t, "_running", False))
         if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):
@@ -4969,6 +5111,8 @@ class Daemon:
             return
         if running and STOP_WORDS.match(text):
             t.stop("you said stop")
+            return
+        if translate.CONVO.active and translate.CONVO.intercept(text, emit):  # interpreter mode: translate, don't command
             return
         # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
         words = re.findall(r"[a-z]+", text.lower())
@@ -4991,6 +5135,56 @@ class Daemon:
             how = "wake"
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
+
+    def _palette(self, o: dict) -> None:
+        try:
+            emit("palette", palette.on_query(o))
+        except Exception:  # noqa: BLE001
+            log_error("palette search")
+
+    def _palette_run(self, o: dict) -> None:
+        try:
+            palette.on_run(o, emit)
+        except Exception:  # noqa: BLE001
+            log_error("palette run")
+    def _watch_system_theme(self, every: float = 30.0) -> None:
+        """"Auto" follows the desktop: when the system goes dark or light, send the bar its new look."""
+        last = None
+        while True:
+            try:
+                s = themes.load()
+                d = themes.detect_system_dark() if s["mode"] == "auto" else None
+                if s["mode"] == "auto" and last is not None and d != last:
+                    emit("appearance", themes.payload(s, d, probe=False))
+                last = d if s["mode"] == "auto" else None
+            except Exception:  # noqa: BLE001  (a theme glitch must never touch the daemon)
+                pass
+            time.sleep(every)
+
+    def _appearance(self, o: dict) -> None:
+        """Settings page: op get | preview (compute only) | set (save) | reset | avatar (import a picture)."""
+        op = str(o.get("op", "get"))
+        try:
+            cur = themes.load()
+            if op == "preview":
+                emit("appearance", themes.payload({**cur, **(o.get("settings") or {})}))
+                return
+            if op == "reset":
+                cur = themes.normalize({})
+            elif op == "avatar":
+                path = str(o.get("path", ""))
+                cur["avatar"] = themes.import_avatar(path) if path else ""
+            elif op == "set":
+                cur = {**cur, **(o.get("settings") or {})}
+            if op in ("set", "reset", "avatar"):
+                cur = themes.save(cur)
+                with self.spare_lock:  # the warm answer brain still has the old persona
+                    old, self.spare_answer = getattr(self, "spare_answer", None), None
+                if old:
+                    old.close()
+            emit("appearance", themes.payload(cur))
+        except (ValueError, OSError) as e:
+            emit("appearance", {**themes.payload(), "error": str(e)})
 
     def _card_action(self, o: dict) -> None:
         try:
@@ -5064,11 +5258,29 @@ class Daemon:
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
         quick.phone.start_monitor(emit)  # phone notifications, once the user turns mirroring on
+        self.widgets = widgets.install(emit)
+        import widget_ai
+        widget_ai.LLM = self.widget_llm
+        try:
+            import notifications  # notification center: capture + "what did I miss" (see notifications.py)
+            notifications.start(emit)
+        except Exception:  # noqa: BLE001
+            log_error("notifications")
+        self.start_profiles()
+        quick.REMINDERS.start(emit)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
+        emit("appearance", themes.payload())
+        threading.Thread(target=self._watch_system_theme, daemon=True, name="theme-watch").start()
+        try:  # pinned sticky notes come back after a restart
+            pinned = quick.stickies.pinned_card()
+            if pinned:
+                emit("card", pinned)
+        except Exception:  # noqa: BLE001
+            log_error("sticky restore")
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
@@ -5114,10 +5326,20 @@ class Daemon:
                         self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
                     except Exception:  # noqa: BLE001
                         pass
+            elif isinstance(cmd, str) and cmd.startswith("widget_"):
+                self.widgets.handle(o)
+            elif cmd == "history":
+                threading.Thread(target=self.history_command, args=(o,), daemon=True).start()
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
+            elif cmd == "palette":  # the quick actions box: search as you type
+                threading.Thread(target=self._palette, args=(o,), daemon=True).start()
+            elif cmd == "palette_run":
+                threading.Thread(target=self._palette_run, args=(o,), daemon=True).start()
+            elif cmd == "appearance":  # settings page: look, name, persona, avatar (preview or save)
+                self._appearance(o)
             elif cmd == "bar":
                 desktop.OWN_RECTS = [r for r in o.get("rects", []) if r.get("w", 0) > 0 and r.get("h", 0) > 0]
             elif cmd == "debug":
@@ -5135,6 +5357,15 @@ class Daemon:
             elif cmd == "model":
                 self.model = o.get("model") or self.model
                 self.warm(self.model)
+            elif cmd == "profile":  # the bar's mode switcher: {what: set|off|auto|status, name, on}
+                def go_profile(o=o):
+                    try:
+                        r = PROFILES.command({"what": o.get("what", "status"), "name": o.get("name", ""), "on": o.get("on", True)})
+                        if r.get("say"):
+                            emit("say", r["say"])
+                    except Exception as e:  # noqa: BLE001
+                        emit("say", str(e))
+                threading.Thread(target=go_profile, daemon=True).start()
             elif cmd == "setup":  # first-run checklist: current state
                 emit("setup", setup_state(self.cfg, self.bridge.up))
             elif cmd == "signin":  # first-run checklist: open Claude's sign-in, report when it is done
@@ -5178,6 +5409,14 @@ class Daemon:
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                emit("profile", PROFILES.payload())
+            elif cmd == "gallery" or cmd.startswith("gallery_"):  # settings > Gallery (see widget_gallery/)
+                def go_widgets(o=o, cmd=cmd):
+                    import widget_gallery.bridge as wb
+                    self._widget_host = getattr(self, "_widget_host", None) or wb.Host()
+                    for ev, data in wb.run(self._widget_host, cmd, o):
+                        emit(ev, data)
+                threading.Thread(target=go_widgets, daemon=True).start()
             elif cmd == "quit":
                 break
         if self.task:
