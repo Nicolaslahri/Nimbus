@@ -103,6 +103,28 @@ buf_lock = threading.Lock()
 LANGS = [l.strip() for l in os.environ.get("NIMBUS_LANGS", "en,hi").split(",") if l.strip()]
 
 
+_hot = {"at": 0.0, "mtime": 0.0, "words": "Nimbus Claude ChatGPT Discord Spotify"}
+
+
+def _hotwords():
+    """Names from nimbusd's vocab module (vocab-hotwords.txt in the config folder), re-read at most every 30 s."""
+    now = time.time()
+    if now - _hot["at"] > 30:
+        _hot["at"] = now
+        base = os.environ.get("APPDATA") or os.path.expanduser("~\\AppData\\Roaming") if WIN else \
+            os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+        try:
+            p = os.path.join(base, "nimbus", "vocab-hotwords.txt")
+            m = os.path.getmtime(p)
+            if m != _hot["mtime"]:
+                w = open(p, encoding="utf-8").read().strip()
+                if w:
+                    _hot["words"], _hot["mtime"] = w[:600], m
+        except OSError:
+            pass
+    return _hot["words"]
+
+
 def text_of(audio, final):
     # Only the user's languages (default English and Hindi): on short clips Whisper's own guess wanders
     # (it once heard "Nimbus" as Japanese). Never translate. "Nimbus" is a hot word.
@@ -123,7 +145,7 @@ def text_of(audio, final):
         vad_filter=True,
         condition_on_previous_text=False,
         task="transcribe",
-        hotwords="Nimbus Claude ChatGPT Discord Spotify",
+        hotwords=_hotwords(),
     )
     return " ".join(s.text.strip() for s in segs).strip()
 

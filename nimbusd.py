@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import vocab  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -3658,6 +3659,10 @@ def fix_names(t: str) -> str:
         t = re.sub(rf"\b(in|into|ask|tell|to|open|on|message|type in)\s+(?:the\s+)?(?:{wrong})\b", rf"\1 {right}", t, flags=re.I)
         if right != "Claude":
             t = re.sub(rf"\b(?:{wrong})\b", right, t, flags=re.I)
+    try:
+        t = vocab.snap(t)  # proper nouns the recogniser got nearly right: installed apps, open windows, corrected words
+    except Exception:  # noqa: BLE001
+        pass
     return t
 
 
@@ -4157,7 +4162,7 @@ class Daemon:
             return
         # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
         words = re.findall(r"[a-z]+", text.lower())
-        if words and len(words) >= 2 and all(w in HINT_WORDS for w in words):
+        if words and len(words) >= 2 and (all(w in HINT_WORDS for w in words) or vocab.is_hint_echo(text)):
             return
         t0 = time.time()
         PRESENCE.start(self)
@@ -4251,6 +4256,7 @@ class Daemon:
         threading.Thread(target=self._overlay_watch, daemon=True).start()
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
+        vocab.start()  # app/window names for speech recognition, refreshed in the background
         threading.Thread(target=spotify_token_keeper, daemon=True).start()
         if find_cli("mcode") and not self.model.startswith("cli:mcode"):
             # MiniMax Code installed but not chosen: start it in the background anyway, so its models are in the
