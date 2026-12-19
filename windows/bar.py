@@ -7,6 +7,7 @@ Written for Windows 10/11 and not yet run on a real Windows machine; the Qt side
 """
 from __future__ import annotations
 
+import collections
 import json
 import os
 import subprocess
@@ -495,14 +496,26 @@ def main() -> int:
                 pass
             bridge.client.emit(json.dumps({"ev": "status", "data": "Push-to-talk key could not be installed"}))
 
-        def ptt_follow(line: str) -> None:  # the daemon reports every change of the setting
+        ptt_pending: collections.deque = collections.deque()
+
+        def ptt_follow(line: str) -> None:  # the daemon reports every change of the setting (any thread)
             try:
                 o = json.loads(line)
             except ValueError:
                 return
             if o.get("ev") == "ptt" and isinstance(o.get("data"), dict) and not o["data"].get("error"):
-                ptt_bind(o["data"])
+                ptt_pending.append(o["data"])
 
+        def ptt_drain() -> None:  # the hook must be installed on the GUI thread: it needs that thread's message loop
+            cfg = None
+            while ptt_pending:
+                cfg = ptt_pending.popleft()
+            if cfg is not None:
+                ptt_bind(cfg)
+
+        ptt_timer = QTimer(app)
+        ptt_timer.timeout.connect(ptt_drain)
+        ptt_timer.start(250)
         bridge.client.connect(ptt_follow)
         ptt_bind(ptt.load())
         app.aboutToQuit.connect(lambda: ptt_hook and ptt_hook.stop())

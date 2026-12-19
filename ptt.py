@@ -308,6 +308,7 @@ class WinHook:
             u = ctypes.windll.user32
             u.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
             u.CallNextHookEx.restype = ctypes.c_ssize_t
+            u.SetWindowsHookExW.restype = wintypes.HHOOK  # a 64-bit handle must not be cut to 32 bits
             api = self.api = u
         proc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 

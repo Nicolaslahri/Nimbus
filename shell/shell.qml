@@ -242,14 +242,21 @@ ShellRoot {
     }
     // Push-to-talk hotkey (Hyprland binds call these through `qs ipc call nimbus pttDown|pttUp`).
     function setPtt(change) { client.write(JSON.stringify({ cmd: "ptt", set: change }) + "\n") }
+    property bool pttActive: false   // the hotkey itself started this listening (so only its release may end it)
     function pttDown() {
         if (!root.ptt.enabled) return
-        if (root.ptt.mode === "hold" && (root.listening || root.transcribing)) return   // key repeat
-        if (!root.listening && !root.busy && root.voiceReady) voice.write("ptt down\n")
+        if (root.ptt.mode === "hold" && (root.pttActive || root.listening || root.transcribing)) return   // key repeat
+        const idle = !root.listening && !root.busy && !root.transcribing && root.voiceReady
+        if (idle) voice.write("ptt down\n")
         root.talkDown()   // tap-style: the second press of toggle mode sends
+        root.pttActive = idle && root.listening
+        if (idle && !root.listening) voice.write("ptt up\n")   // it never started: do not leave the wake word muted
     }
     function pttUp() {
-        if (root.ptt.enabled && root.ptt.mode === "hold" && root.listening) finishTalk()
+        // Only the release of a listening the hotkey started: Super+Alt+Z (tap to talk) also releases Super.
+        const mine = root.pttActive
+        root.pttActive = false
+        if (mine && root.ptt.enabled && root.ptt.mode === "hold" && root.listening) finishTalk()
     }
     function finishTalk() {
         voice.write("ptt up\n")
