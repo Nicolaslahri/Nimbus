@@ -165,6 +165,40 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Saved prompts
+
+Save a request you like and run it again in one word. Say "save that as a shortcut called standup" after any request
+(or "save that as a page shortcut" for one that works on the open web page), then run it three ways:
+
+- type `/` in the bar: the saved shortcuts appear in place of the buttons, Tab completes, Enter runs;
+- say "Nimbus, run standup" (extra words become the shortcut's notes: "run standup for Monday");
+- bind a hotkey: on Linux `qs -p <nimbus>/shell ipc call nimbus prompt standup`; on Windows add
+  `"prompt_hotkeys": {"ctrl+alt+1": "standup"}` to `config.json`.
+
+Also: "list my shortcuts", "delete shortcut standup" (asks first and keeps the file in `prompts/.trash`).
+
+Each shortcut is a markdown file in `~/.config/nimbus/prompts/` (`%APPDATA%\nimbus\prompts` on Windows) that you can edit by hand:
+
+```markdown
+---
+description: Summarise this page
+scope: page                 # runs on the page open in the browser (needs the extension)
+domains: github.com, *.wikipedia.org
+auto: true                  # optional, see below
+---
+Summarise {url} in 5 bullets. Focus on: {args}
+```
+
+Placeholders: `{selection}` (the browser's selected text, else the Linux primary selection), `{url}`, `{title}`,
+`{domain}`, `{clipboard}`, `{date}`, `{args}`. The clipboard and selection are read only when a shortcut uses them,
+and what they contain is inserted as text, never re-read as part of the prompt. Write `\{url}` to keep the braces.
+If a shortcut needs a selection and there is none, Nimbus says so instead of guessing. Windows and macOS have no
+primary selection, so desktop-app selections need the text copied (`{clipboard}`); the browser's selection works everywhere.
+
+With `"prompt_auto": true` in `config.json`, a page-scoped shortcut with `auto: true` and a `domains` list runs once
+(at most every 30 minutes) when you open a matching page. Automatic runs are dry runs: they can read and answer but
+never click or type.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.

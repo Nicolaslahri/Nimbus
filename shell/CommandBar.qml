@@ -11,6 +11,19 @@ Rectangle {
     readonly property bool driving: ui.mode === "drive"
     readonly property bool drafted: editor.text.trim() !== ""
     readonly property bool blocked: ui.askConsent || ui.confirm !== null
+    // Typing "/" shows the saved prompt shortcuts that fit what is typed, in place of the button row.
+    readonly property var matches: {
+        const t = editor.text
+        if (t.charAt(0) !== "/" || t.indexOf(" ") >= 0 || !ui.prompts) return []
+        const q = t.slice(1).toLowerCase()
+        return ui.prompts.filter(p => p.name.indexOf(q) >= 0).slice(0, 4)
+    }
+    readonly property bool picking: matches.length > 0 && !working
+    function complete(name) {
+        editor.text = "/" + name + " "
+        editor.forceActiveFocus()
+        editor.cursorPosition = editor.length
+    }
     implicitHeight: 116
     radius: 25
     transformOrigin: Item.Bottom
@@ -75,6 +88,7 @@ Rectangle {
             onAccepted: bar.ui.send(text)
             onTextEdited: if (bar.ui.showSettings) bar.ui.showSettings = false
             Keys.onEscapePressed: bar.ui.pressEsc()
+            Keys.onTabPressed: if (bar.picking) bar.complete(bar.matches[0].name)
         }
         Column {
             visible: bar.working
@@ -119,6 +133,30 @@ Rectangle {
     }
     Rectangle { x: 18; y: 68; width: parent.width - 36; height: 1; color: bar.ui.hairline }
     RowLayout {
+        visible: bar.picking
+        x: 14; y: 76; width: parent.width - 28; spacing: 5
+        enabled: !bar.blocked
+        Repeater {
+            model: bar.matches
+            NimbusButton {
+                required property var modelData
+                ui: bar.ui
+                symbol: modelData.scope === "page" ? "language" : "bolt"
+                fallback: modelData.scope === "page" ? "◍" : "/"
+                text: "/" + modelData.name
+                Layout.maximumWidth: 150
+                hint: modelData.description
+                onClicked: bar.complete(modelData.name)
+            }
+        }
+        Item { Layout.fillWidth: true }
+        Text {
+            text: "Tab to pick"
+            font.family: bar.ui.sans; font.pixelSize: 12; color: bar.ui.dim
+        }
+    }
+    RowLayout {
+        visible: !bar.picking
         x: 14; y: 76; width: parent.width - 28; spacing: 5
         enabled: !bar.blocked
         NimbusButton {
