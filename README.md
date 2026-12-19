@@ -113,6 +113,22 @@ edits get a `.bak-nimbus` copy.
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
 
+## Send tasks from your phone
+
+Nimbus can take a task from your phone and send back the result. It is off by default, there is no cloud relay, and it
+only listens on your Tailscale or LAN address (never on every interface). Phone tasks run like any other Nimbus task,
+with the delete guard on; a confirm question shows on the phone and on the PC.
+
+1. Turn it on: `"dispatch": {"enabled": true}` in `~/.config/nimbus/config.json`, then restart Nimbus.
+2. Pair: `python3 dispatch.py pair` prints a one-time code, a link and a QR code (needs `qrencode`).
+3. Open the link on the phone, type or dictate a task, and watch the progress cards. "Add to Home screen" installs it
+   as an app when the page is served with HTTPS (a Tailscale certificate, or a self-signed one made with openssl).
+
+Options under `dispatch`: `port` (8788), `bind` (`auto`, `tailnet`, `lan` or an address), `tls` (`auto` or `off`),
+`allow_http` (plain HTTP on the LAN), `keep_awake` (`tasks` keeps the PC awake while a phone task is waiting or running,
+`always`, or `off`). `python3 dispatch.py devices` lists paired phones and `revoke ID` forgets one. Tokens are stored
+hashed in `dispatch.json` (mode 600), wrong pairing codes lock an address out for 5 minutes, and tasks are rate limited.
+
 ## Brains
 
 - **Claude** (Sonnet, Opus, Haiku) through Claude Code and your Claude plan: install Claude Code and log in once.
