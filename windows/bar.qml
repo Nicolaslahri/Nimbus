@@ -98,6 +98,7 @@ Item {
         function onVoice(line) { root.onVoice(line) }
         function onToggled() { root.toggle() }
         function onTalkPressed() { root.talkDown() }
+        function onHotkeyAction(a) { root.hotkeyAction(a) }
         function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
     }
 
@@ -120,6 +121,26 @@ Item {
 
     function toClient(o) { bridge.send(JSON.stringify(o)) }
     function toVoice(s) { bridge.voiceSend(s) }
+
+
+    // ---- hotkeys page (hotkeys.py): the state the daemon sends, and what each action does
+    property var hotkeys: ({ actions: [], supported: false, note: "", error: "", canForce: false })
+    property string lastText: ""
+    function hotkeyAction(a) {
+        if (a === "toggle") root.toggle()
+        else if (a === "talk") { root.talkDown(); root.talkUp() }
+        else if (a === "stop") root.stop()
+        else if (a === "repeat") {
+            if (root.lastText === "") { root.expanded = true; root.status = "Nothing to repeat yet" }
+            else { root.expanded = true; root.send(root.lastText) }
+        }
+        else if (a === "askscreen") { root.expanded = true; root.send("What is this? Look at my screen and tell me what I am looking at.") }
+        else if (a === "note") {
+            root.expanded = true; root.showSettings = false
+            input.text = "note "
+            Qt.callLater(() => { input.forceActiveFocus(); input.cursorPosition = input.text.length })
+        }
+    }
 
     function toggle() {
         root.expanded = !root.expanded
@@ -157,6 +178,7 @@ Item {
         if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         steps.clear()
         root.card = null
+        root.lastText = t
         root.sayText = ""; root.errorText = ""; root.partial = t
         root.status = "Thinking…"
         root.busy = true
@@ -233,6 +255,8 @@ Item {
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "hotkeys") {
+            root.hotkeys = d || root.hotkeys
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {

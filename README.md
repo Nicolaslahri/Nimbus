@@ -110,6 +110,16 @@ The installer adds the system packages (grim, ydotool, wl-clipboard, Quickshell)
 it also binds Super+Alt+X (open the bar), Super+Alt+Z (push to talk) and Esc (twice stops a task); config files it
 edits get a `.bak-nimbus` copy.
 
+### Hotkeys
+
+Open the bar's settings and pick **Hotkeys** to change the keys. Six actions: open the bar, push to talk, stop the
+task, repeat the last request, "what is this?" (looks at the screen) and quick note. Click a key, press the new
+combination (Esc cancels, Backspace turns it off). Nimbus refuses a combination that is used twice, that Windows or
+your apps already own (Win+L, Ctrl+C...), or that has no modifier, and warns when another Hyprland bind has it. Keys are
+kept in `hotkeys.json` in the config folder. On Hyprland they are written into one marked block of your Hyprland config
+(`python3 hotkeys.py apply` does the same from a terminal); on Windows they are registered live. On other desktops
+(and macOS) the page lists the `qs ipc call nimbus hotkey <action>` command to bind yourself.
+
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
 

@@ -8,6 +8,9 @@ Rectangle {
     required property var ui
     required property var field
     property bool windows: false
+    property string capturing: ""        // the hotkey action waiting for a key press
+    property string forceAction: ""      // a chord another program has, offered with "Use anyway"
+    property string forceChord: ""
     signal quitRequested()
     readonly property bool available: ui.expanded && !ui.busy && !ui.askConsent && !ui.confirm && !ui.listening && !ui.transcribing
     enabled: available && ui.showSettings
@@ -77,10 +80,38 @@ Rectangle {
             }
         }
     }
+    // Qt key event -> "Ctrl+Alt+Space" (hotkeys.py reads the same spelling). "" for a bare modifier.
+    function chordOf(e) {
+        const names = {}
+        names[Qt.Key_Space] = "Space"; names[Qt.Key_Return] = "Enter"; names[Qt.Key_Enter] = "Enter"; names[Qt.Key_Tab] = "Tab"
+        names[Qt.Key_Left] = "Left"; names[Qt.Key_Right] = "Right"; names[Qt.Key_Up] = "Up"; names[Qt.Key_Down] = "Down"
+        names[Qt.Key_Home] = "Home"; names[Qt.Key_End] = "End"; names[Qt.Key_PageUp] = "PageUp"; names[Qt.Key_PageDown] = "PageDown"
+        names[Qt.Key_Insert] = "Insert"; names[Qt.Key_Delete] = "Delete"; names[Qt.Key_Print] = "Print"
+        let key = names[e.key] || ""
+        if (!key && e.key >= Qt.Key_F1 && e.key <= Qt.Key_F24) key = "F" + (e.key - Qt.Key_F1 + 1)
+        if (!key && e.key >= 0x21 && e.key <= 0x7e) key = String.fromCharCode(e.key)
+        if (!key) return ""
+        const m = e.modifiers
+        return ((m & Qt.ControlModifier) ? "Ctrl+" : "") + ((m & Qt.MetaModifier) ? "Super+" : "")
+             + ((m & Qt.AltModifier) ? "Alt+" : "") + ((m & Qt.ShiftModifier) ? "Shift+" : "") + key
+    }
+    function setHotkey(action, chord, force) {
+        capturing = ""; forceAction = ""
+        ui.toClient({ cmd: "hotkeys_set", action: action, chord: chord, force: force === true })
+    }
+    Connections {
+        target: panel.ui
+        function onHotkeysChanged() {
+            const h = panel.ui.hotkeys
+            panel.forceAction = ""
+            if (h.canForce && panel.pending.action) { panel.forceAction = panel.pending.action; panel.forceChord = panel.pending.chord }
+        }
+    }
+    property var pending: ({ action: "", chord: "" })
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions"]
+            model: ["Settings", "Models", "Quick actions", "Hotkeys"]
             Action {
                 required property int index
                 required property string modelData
@@ -304,6 +335,82 @@ Rectangle {
                         panel.field.insert(panel.field.cursorPosition, modelData[2])
                         panel.close()
                     }
+                }
+            }
+        }
+        ColumnLayout {
+            visible: panel.ui.page === 3
+            Layout.fillWidth: true; spacing: 6
+            onVisibleChanged: if (visible) panel.ui.toClient({ cmd: "hotkeys" })
+            Repeater {
+                model: panel.ui.hotkeys.actions
+                RowLayout {
+                    id: hk
+                    required property var modelData
+                    readonly property bool capture: panel.capturing === modelData.id
+                    Layout.fillWidth: true; spacing: 8
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 1
+                        Caption { text: hk.modelData.label; font.weight: Font.Medium }
+                        Caption {
+                            Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 12
+                            text: hk.modelData.conflict !== "" ? hk.modelData.conflict
+                                : hk.modelData.command !== "" ? hk.modelData.command : hk.modelData.hint
+                            color: hk.modelData.level === "block" ? panel.ui.danger
+                                 : hk.modelData.level === "warn" ? "#ffca89" : panel.ui.dim
+                        }
+                    }
+                    Action {
+                        id: chordButton
+                        visible: panel.ui.hotkeys.supported
+                        implicitWidth: 168; implicitHeight: 34
+                        selected: true
+                        accent: hk.capture ? panel.ui.cyan : hk.modelData.level === "block" ? panel.ui.danger : panel.ui.violet
+                        text: hk.capture ? "Press the keys…" : hk.modelData.chord === "" ? "Off" : hk.modelData.chord
+                        hint: hk.capture ? "Esc cancels, Backspace turns it off" : "Change " + hk.modelData.label
+                        focus: hk.capture
+                        onClicked: { panel.capturing = hk.modelData.id; forceActiveFocus() }
+                        onActiveFocusChanged: if (!activeFocus && hk.capture) panel.capturing = ""
+                        Keys.onPressed: e => {
+                            if (!hk.capture) return
+                            e.accepted = true
+                            if (e.key === Qt.Key_Escape) { panel.capturing = ""; return }
+                            if (e.key === Qt.Key_Backspace && e.modifiers === Qt.NoModifier) { panel.setHotkey(hk.modelData.id, "", false); return }
+                            const c = panel.chordOf(e)
+                            if (c === "") return
+                            panel.pending = { action: hk.modelData.id, chord: c }
+                            panel.setHotkey(hk.modelData.id, c, false)
+                        }
+                    }
+                    Action {
+                        visible: panel.ui.hotkeys.supported
+                        symbol: "restart_alt"; fallback: "↺"
+                        enabled: hk.modelData.chord !== hk.modelData.default
+                        hint: "Back to " + hk.modelData.default
+                        onClicked: panel.setHotkey(hk.modelData.id, null, false)
+                    }
+                }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Caption {
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                    font.pixelSize: 12
+                    text: panel.ui.hotkeys.error !== "" ? panel.ui.hotkeys.error : panel.ui.hotkeys.note
+                    color: panel.ui.hotkeys.error !== "" ? panel.ui.danger : panel.ui.dim
+                }
+                Action {
+                    visible: panel.forceAction !== ""
+                    text: "Use anyway"
+                    accent: "#ffca89"; selected: true
+                    onClicked: panel.setHotkey(panel.forceAction, panel.forceChord, true)
+                }
+                Action {
+                    visible: panel.ui.hotkeys.backend === "hyprland"
+                    text: "Write to Hyprland"
+                    hint: "Save these keys into your Hyprland config (a backup is kept)"
+                    onClicked: panel.ui.toClient({ cmd: "hotkeys_apply" })
                 }
             }
         }
