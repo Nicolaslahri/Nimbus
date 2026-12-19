@@ -38,6 +38,8 @@ ShellRoot {
     // the screen the bar hangs from the top and opens downward.
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
+    property var tts: ({})           // voice output for settings: {engine, voice, rate, replies, engines, voices, hint}
+    property string ttsMsg: ""
     property string connectMsg: ""   // result of "Connect a server" in settings
     property real orbCX: -1
     property real orbCY: -1
@@ -387,6 +389,10 @@ ShellRoot {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
         } else if (o.ev === "keys") {
             root.keys = d || []
+        } else if (o.ev === "tts") {
+            root.tts = d || ({})
+        } else if (o.ev === "tts_msg") {
+            root.ttsMsg = d || ""
         } else if (o.ev === "apikey") {
             root.keyMsg = d.ok ? (d.removed ? "Removed." + (d.note || "") : "Saved: " + d.models + " " + d.name + " model" + (d.models === 1 ? "" : "s") + " now in the list")
                                : d.error

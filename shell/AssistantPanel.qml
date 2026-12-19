@@ -80,7 +80,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions"]
+            model: ["Settings", "Models", "Quick actions", "Voice"]
             Action {
                 required property int index
                 required property string modelData
@@ -97,7 +97,7 @@ Rectangle {
         id: pages
         x: 22; y: 60; width: parent.width - 44
         spacing: 0
-        Connections { target: panel.ui; function onPageChanged() { fade.restart() } }
+        Connections { target: panel.ui; function onPageChanged() { fade.restart(); if (panel.ui.page === 3) panel.ui.toClient({cmd: "tts"}) } }
         NumberAnimation { id: fade; target: pages; property: "opacity"; from: 0.25; to: 1; duration: 180 }
         ColumnLayout {
             visible: panel.ui.page === 0
@@ -268,6 +268,110 @@ Rectangle {
                 text: panel.ui.keyMsg !== "" ? panel.ui.keyMsg
                       : (k && k.env ? "Set by the environment variable; Nimbus uses that one."
                       : (k && k.help ? "Get a key at " + k.help : ""))
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+            }
+        }
+        ColumnLayout {
+            id: voicePage
+            visible: panel.ui.page === 3
+            Layout.fillWidth: true; spacing: 12
+            readonly property var v: panel.ui.tts || ({})
+            readonly property var voiceList: v.voices || []
+            Preference {
+                label: "Speak replies"
+                description: "Nimbus reads its answers out loud"
+                active: voicePage.v.replies === true
+                onToggle: { panel.ui.ttsMsg = ""; panel.ui.toClient({cmd: "tts_set", replies: !active}) }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
+            Caption { text: "Voice engine" }
+            Flow {
+                Layout.fillWidth: true; spacing: 6
+                Repeater {
+                    model: voicePage.v.engines || []
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool picked: voicePage.v.engine === modelData.id
+                        implicitWidth: engineLabel.implicitWidth + 22; implicitHeight: 28; radius: 14
+                        opacity: modelData.available ? 1 : 0.45
+                        color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : Qt.rgba(1, 1, 1, 0.06)
+                        border.color: picked ? panel.ui.cyan : "transparent"
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.name + (modelData.available ? "" : " (not installed)")
+                        Text {
+                            id: engineLabel; anchors.centerIn: parent
+                            text: modelData.name
+                            font.family: panel.ui.sans; font.pixelSize: 12; color: panel.ui.ink
+                        }
+                        MouseArea {
+                            anchors.fill: parent; enabled: modelData.available; cursorShape: Qt.PointingHandCursor
+                            onClicked: { panel.ui.ttsMsg = ""; panel.ui.toClient({cmd: "tts_set", engine: modelData.id}) }
+                        }
+                    }
+                }
+            }
+            Caption { visible: voicePage.voiceList.length > 0; text: "Voice" }
+            Flickable {
+                visible: voicePage.voiceList.length > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(84, voiceFlow.implicitHeight)
+                contentWidth: width; contentHeight: voiceFlow.implicitHeight
+                clip: true; boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                Flow {
+                    id: voiceFlow
+                    width: parent.width - 10; spacing: 6
+                    Repeater {
+                        model: voicePage.voiceList
+                        delegate: Rectangle {
+                            required property string modelData
+                            readonly property bool picked: voicePage.v.voice === modelData
+                            implicitWidth: voiceName.implicitWidth + 22; implicitHeight: 28; radius: 14
+                            color: picked ? Qt.alpha(panel.ui.violet, 0.24) : Qt.rgba(1, 1, 1, 0.06)
+                            border.color: picked ? panel.ui.violet : "transparent"
+                            Accessible.role: Accessible.Button
+                            Accessible.name: modelData
+                            Text {
+                                id: voiceName; anchors.centerIn: parent
+                                text: modelData
+                                font.family: panel.ui.sans; font.pixelSize: 12; color: panel.ui.ink
+                            }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: panel.ui.toClient({cmd: "tts_set", voice: modelData})
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                spacing: 8
+                Caption { text: "Speed"; Layout.fillWidth: true }
+                Action {
+                    symbol: "remove"; fallback: "−"; hint: "Slower"; implicitWidth: 36
+                    enabled: (voicePage.v.rate || 1) > 0.5
+                    onClicked: panel.ui.toClient({cmd: "tts_set", rate: Math.max(0.5, (voicePage.v.rate || 1) - 0.1)})
+                }
+                Caption { text: (voicePage.v.rate || 1).toFixed(1) + "x"; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 44 }
+                Action {
+                    symbol: "add"; fallback: "+"; hint: "Faster"; implicitWidth: 36
+                    enabled: (voicePage.v.rate || 1) < 2
+                    onClicked: panel.ui.toClient({cmd: "tts_set", rate: Math.min(2, (voicePage.v.rate || 1) + 0.1)})
+                }
+            }
+            RowLayout {
+                spacing: 8
+                Action {
+                    primary: true; symbol: "play_arrow"; fallback: "▶"; text: "Preview"; implicitHeight: 36; implicitWidth: 110
+                    onClicked: { panel.ui.ttsMsg = ""; panel.ui.toClient({cmd: "tts_preview"}) }
+                }
+                Action { symbol: "volume_up"; fallback: "♪"; text: "Read selected text"; implicitHeight: 36; onClicked: panel.ui.toClient({cmd: "tts_read"}) }
+                Action { symbol: "stop"; fallback: "■"; hint: "Stop speaking"; implicitHeight: 36; onClicked: panel.ui.toClient({cmd: "tts_stop"}) }
+            }
+            Caption {
+                readonly property string line: panel.ui.ttsMsg !== "" ? panel.ui.ttsMsg : (voicePage.v.hint || "")
+                visible: line !== ""; text: line
                 Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             }

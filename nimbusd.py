@@ -84,6 +84,9 @@ def load_config() -> dict:
 
 
 def emit(ev: str, data) -> None:
+    if ev == "say" and isinstance(data, str):
+        import tts  # voice output: speaks the reply only when "Speak replies" is on
+        tts.speak_reply(data)
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     with _out:
         sys.stdout.write(line + "\n")
@@ -4357,6 +4360,20 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go, daemon=True).start()
+            elif cmd in ("tts", "tts_set", "tts_preview", "tts_stop", "tts_read"):  # settings: voice output
+                def go_tts(o=o, cmd=cmd):
+                    import tts
+                    if cmd == "tts_set":
+                        emit("tts", tts.apply(o))
+                    elif cmd == "tts_preview":
+                        emit("tts_msg", tts.preview(o))
+                    elif cmd == "tts_stop":
+                        tts.stop()
+                    elif cmd == "tts_read":
+                        emit("say", tts.read_selected())
+                    else:
+                        emit("tts", tts.state())
+                threading.Thread(target=go_tts, daemon=True).start()
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})

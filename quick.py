@@ -1435,6 +1435,31 @@ def _audio(m):
     return {"do": "audio_out", "name": next(x for x in m.groups() if x)}
 
 
+@rule(r"^(?:read|speak)(?: (?:out|aloud))?\s+(?:(?:this|that|the|my)\s+)?(?:selected(?: text)?|selection|highlighted(?: text)?)(?: (?:out loud|aloud|to me))?$"
+      r"|^read (?:this|that|it|the clipboard|my clipboard) (?:out loud|aloud|to me)$|^read aloud$|^read (?:out loud|to me)$")
+def _read_aloud(m):
+    return {"do": "tts", "what": "read"}
+
+
+@rule(r"^(?:stop|quit) (?:speaking|talking)$|^be quiet$")
+def _tts_stop(m):
+    return {"do": "tts", "what": "stop"}  # cut off what is being said; the replies setting stays as it is
+
+
+@rule(r"^(mute|silence|unmute|unsilence) (?:the |your |nimbus'?s? )?(?:spoken )?(?:replies|voice|answers|responses)$"
+      r"|^(?:turn|switch) (on|off) (?:the |your |nimbus'?s? )?(?:spoken )?(?:replies|voice)$"
+      r"|^(speak|read out) (?:the |your |my )?(?:replies|answers|responses)$|^(?:talk|speak) to me$")
+def _tts_mute(m):
+    g = (next((x for x in m.groups() if x), "speak") or "speak").lower()
+    return {"do": "tts", "what": "replies", "on": g in ("on", "unmute", "unsilence", "speak", "read out")}
+
+
+@rule(r"^(?:talk|speak|read) (faster|slower|quicker)$|^(?:speed up|slow down)(?: (?:your )?(?:voice|speech|talking))?$")
+def _tts_speed(m):
+    g = (m.group(1) or "").lower()
+    return {"do": "tts", "what": "rate", "up": g in ("faster", "quicker") or m.group(0).startswith("speed")}
+
+
 @rule(r"^(mute|unmute)\s+(?:my\s+|the\s+)?(?:mic|microphone)$|^(?:turn|switch)\s+(on|off)\s+(?:my\s+|the\s+)?(?:mic|microphone)$")
 def _mic(m):
     g = next(x for x in m.groups() if x).lower()
@@ -1666,6 +1691,23 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
 
 # ================================================================ doing it
 
+def voice_output(a: dict) -> str:
+    """Voice output commands: read the selection aloud, stop speaking, mute or unmute spoken replies, speak faster or slower."""
+    import tts
+    what = a["what"]
+    if what == "read":
+        return tts.read_selected()
+    if what == "stop":
+        tts.stop()
+        return "Stopped speaking"
+    if what == "replies":
+        tts.apply({"replies": a["on"]})
+        return "Replies will be spoken" if a["on"] else "Replies muted"
+    rate = tts.clamp_rate(tts.load()["rate"] + (0.15 if a["up"] else -0.15))
+    tts.apply({"rate": rate})
+    return f"Speaking at {rate:g}x"
+
+
 def run(a: dict, emit) -> str:
     do = a["do"]
     r: dict | str
@@ -1734,6 +1776,8 @@ def run(a: dict, emit) -> str:
         r = bt_connect(a["name"], a["on"])
     elif do == "audio_out":
         r = audio_output(a["name"])
+    elif do == "tts":
+        r = voice_output(a)
     elif do == "mic":
         r = mic_mute(a["state"])
     elif do == "dnd":

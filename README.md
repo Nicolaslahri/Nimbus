@@ -279,6 +279,21 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 - `extension/`: the browser extension
 - Logs: `~/.cache/nimbus.log`
 
+## Voice output
+
+Nimbus can read its replies out loud. Open settings, then the **Voice** tab: switch **Speak replies** on, pick an engine
+and a voice, set the speed and press **Preview**. Replies stay silent until you turn the switch on.
+
+| Engine | Where | Needs |
+|---|---|---|
+| Piper (local, natural) | Linux, Windows | the `piper` program and voice files (`.onnx`) in the `voices` folder next to `config.json` |
+| eSpeak, Speech Dispatcher | Linux | `espeak-ng` or `spd-say` |
+| Windows voices | Windows | nothing, they are built in |
+| Edge voices (online) | Linux, Windows | `pip install edge-tts`; the spoken text is sent to Microsoft, so "Automatic" never picks it |
+
+Say "read the selected text aloud" to hear whatever is highlighted (the clipboard if nothing is), "mute replies" or
+"unmute replies", "stop talking", and "speak faster" or "speak slower". The settings are the `tts` entry of `config.json`.
+
 ## Something not working?
 
 Open the bar's settings and press **Save debug report** (or say "save a debug report"). It writes
