@@ -15,6 +15,15 @@ Design points:
   * Passwords are never read. Invoke can block while a dialog is open, so it runs on its own short thread.
   * Nothing here imports comtypes or ctypes.windll on Linux; `available()` is False there.
 
+Safety rules for acting on a list:
+  * The list is only valid for the turn that showed it (`current()`): a turn without a "ui" note, or a different
+    front window, resolves nothing, so a number can never hit a control from an older snapshot.
+  * Before the mouse is used for a control, `alive()` re-reads its live bounds; a control that is gone or moved is
+    reported as "stale" instead of clicking where it used to be.
+  * Threads: the worker thread and each short "uia-act" thread join the multithreaded COM apartment (MTA) explicitly
+    (`thread_init`) and leave it when done (`thread_exit`). In an MTA the elements made on the worker are legal to
+    call from the act thread; the worker keeps the apartment alive for the life of the process.
+
 Not exercised on a real Windows machine yet; tests drive the pure parts and a fake backend.
 """
 from __future__ import annotations
@@ -46,6 +55,8 @@ DEADLINE = 0.9          # seconds a snapshot may take before the turn goes on wi
 SLOW_SKIP = 120.0       # seconds to leave a window alone after it blew the deadline
 TTL = 0.4               # a second ask for the same window this soon reuses the answer
 NAME_CAP, VALUE_CAP = 60, 40
+NOTE_MAX_AGE = 60.0     # a turn's list is never used past this age, even if nothing else changed
+KEYS_ONLY_CLASSES = ("Chrome_WidgetWin", "MozillaWindowClass")   # Chromium/Electron/Firefox: SetValue skips page events
 
 
 @dataclass
@@ -61,6 +72,7 @@ class Elem:
     value: str = ""
     auto_id: str = ""
     raw: object = field(default=None, repr=False)   # the COM element, held so a click needs no second search
+    hwnd: int = 0                             # the top-level window it was listed from
 
     @property
     def center(self) -> tuple[int, int]:
@@ -185,7 +197,7 @@ class _Backend:
             comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
         except OSError:  # already initialised on this thread with another model
             pass
-        comtypes.client.GetModule("UIAutomationCore.dll")
+        comtypes.client.GetModule("UIAutomationCore.dll")   # first run generates comtypes.gen: seconds
         from comtypes.gen import UIAutomationClient as UIA
         self.UIA = UIA
         self.ui = comtypes.CoCreateInstance(UIA.CUIAutomation._reg_clsid_, interface=UIA.IUIAutomation,
@@ -243,13 +255,34 @@ class _Backend:
         return ""
 
     @staticmethod
-    def thread_init() -> None:
-        """COM must be initialised on every thread that touches a UIA object."""
+    def thread_init() -> bool:
+        """COM must be initialised on every thread that touches a UIA object. Same model (MTA) as the worker, so the
+        elements it made can be called here. True when thread_exit owes a CoUninitialize."""
         import comtypes
         try:
             comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+            return True
+        except OSError:   # this thread already has another model: leave it alone
+            return False
+
+    @staticmethod
+    def thread_exit() -> None:
+        import comtypes
+        try:
+            comtypes.CoUninitialize()
         except OSError:
             pass
+
+    def alive(self, el, box: tuple[int, int, int, int]) -> bool:
+        """Is this still the control that was listed: it answers, is on screen, and sits where it did (+-4 px)?"""
+        try:
+            if el.CurrentIsOffscreen:
+                return False
+            b = el.CurrentBoundingRectangle
+            now = (b.left, b.top, b.right - b.left, b.bottom - b.top)
+        except Exception:  # noqa: BLE001  (COM error: the element is gone)
+            return False
+        return all(abs(a - c) <= 4 for a, c in zip(now, box))
 
     def pattern(self, el, pid: int, iface):
         return el.GetCurrentPattern(pid).QueryInterface(iface)
@@ -263,15 +296,18 @@ class _Backend:
                 if not el.GetCurrentPropertyValue(P_PASSWORD) is True:
                     vp = self.pattern(el, PAT_VALUE, U.IUIAutomationValuePattern)
                     if not vp.CurrentIsReadOnly:
+                        try:
+                            el.SetFocus()      # first, so a following Enter goes to this field
+                        except Exception:  # noqa: BLE001
+                            pass
                         vp.SetValue(text)
-                        return "set"
+                        if vp.CurrentValue == text:    # a field that silently refused the value gets real typing
+                            return "set"
             except Exception:  # noqa: BLE001
                 pass
-            try:
-                el.SetFocus()
-                return "focused"
-            except Exception:  # noqa: BLE001
-                return "point"
+            what = "focus"   # and 'type_keys' (Chromium & co) lands here too: the caller types after the focus
+        if what == "type_keys":
+            what = "focus"
         if what == "focus":
             try:
                 el.SetFocus()
@@ -302,6 +338,7 @@ class _Worker:
         self.busy = False
         self.be = None
         self.err: str = ""
+        self.ready = threading.Event()      # set once the backend exists (or failed to): the slow first start is not a timeout
         threading.Thread(target=self._loop, daemon=True, name="uia").start()
 
     def _loop(self) -> None:
@@ -309,6 +346,7 @@ class _Worker:
             self.be = self.factory()
         except Exception as e:  # noqa: BLE001  (comtypes missing, UIA unavailable)
             self.err = f"{type(e).__name__}: {e}"
+        self.ready.set()
         while True:
             fn, box, ev = self.q.get()
             self.busy = True
@@ -336,6 +374,7 @@ _worker: _Worker | None = None
 _factory = _Backend            # tests replace this with a fake
 _slow: dict[int, float] = {}   # hwnd -> when to try again
 _last: Snapshot | None = None
+_shown: Snapshot | None = None   # the list the model was shown this turn: the only one its numbers refer to
 
 
 def _get_worker() -> _Worker | None:
@@ -344,6 +383,13 @@ def _get_worker() -> _Worker | None:
         if _worker is None:
             _worker = _Worker(_factory)
         return _worker
+
+
+def warm() -> None:
+    """Start the COM backend now (daemon start-up), so first-time comtypes.gen generation, which takes seconds, never
+    happens inside a turn's deadline. No-op off Windows."""
+    if available():
+        _get_worker()
 
 
 def available() -> bool:
@@ -366,15 +412,41 @@ def _dpi() -> None:
             pass
 
 
+_u32 = None
+
+
+def _user32():
+    """A private user32 with the types set here: ctypes.windll.user32 is one shared object, and changing a function's
+    restype/argtypes on it would change it for every other module too."""
+    global _u32
+    if _u32 is None:
+        import ctypes
+        from ctypes import wintypes
+        d = ctypes.WinDLL("user32", use_last_error=True)
+        d.GetForegroundWindow.restype = wintypes.HWND   # the default int return would truncate a 64-bit handle
+        d.GetForegroundWindow.argtypes = ()
+        d.GetClassNameW.restype = ctypes.c_int
+        d.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+        _u32 = d
+    return _u32
+
+
 def foreground() -> int:
     if not WIN:
         return 0
+    return int(_user32().GetForegroundWindow() or 0)
+
+
+def window_class(hwnd: int) -> str:
+    if not WIN or not hwnd:
+        return ""
     import ctypes
-    from ctypes import wintypes
-    f = ctypes.windll.user32.GetForegroundWindow
-    f.restype = wintypes.HWND   # the default int return would truncate a 64-bit handle
-    f.argtypes = ()
-    return int(f() or 0)
+    buf = ctypes.create_unicode_buffer(256)
+    try:
+        _user32().GetClassNameW(hwnd, buf, 256)
+    except Exception:  # noqa: BLE001
+        return ""
+    return buf.value
 
 
 def snapshot(hwnd: int | None = None, max_nodes: int = MAX_NODES, deadline: float = DEADLINE) -> Snapshot | None:
@@ -393,6 +465,8 @@ def snapshot(hwnd: int | None = None, max_nodes: int = MAX_NODES, deadline: floa
     w = _get_worker()
     if not w:
         return None
+    if not w.ready.is_set():   # still loading the COM type library: skip this turn, and do not blame the window
+        return None
     _dpi()
     t0 = time.time()
     ok, res = w.call(lambda be: be.rows(hwnd), deadline)
@@ -403,6 +477,8 @@ def snapshot(hwnd: int | None = None, max_nodes: int = MAX_NODES, deadline: floa
         return None
     title, win, rows = res
     elems, total = build(rows, win, max_nodes)
+    for e in elems:
+        e.hwnd = hwnd
     snap = Snapshot(hwnd=hwnd, title=clean(title, 80), elems=elems, ms=ms, total=total)
     if ms > deadline * 700:  # close to the limit: next time skip it for a while rather than risk a stall
         _slow[hwnd] = time.time() + SLOW_SKIP / 4
@@ -411,11 +487,34 @@ def snapshot(hwnd: int | None = None, max_nodes: int = MAX_NODES, deadline: floa
 
 
 def turn_note(to_image=None, hwnd: int | None = None) -> dict | None:
-    """The `ui` entry for a turn's note about the front window, or None. Never raises."""
+    """The `ui` entry for a turn's note about the front window, or None. Never raises. Remembers the list it showed
+    (and forgets the previous turn's), so `current()` only resolves numbers the model actually saw this turn."""
+    global _shown
+    _shown = None
     try:
-        return note(snapshot(hwnd), to_image)
+        snap = snapshot(hwnd)
+        n = note(snap, to_image)
+        if n:
+            _shown = snap
+        return n
     except Exception:  # noqa: BLE001
         return None
+
+
+def forget() -> None:
+    """A turn that showed no `ui` list (a browser note instead, UIA skipped): nothing from before may be resolved."""
+    global _shown
+    _shown = None
+
+
+def current(max_age: float = NOTE_MAX_AGE) -> Snapshot | None:
+    """The list shown to the model this turn, provided it is recent and its window is still in front."""
+    s = _shown
+    if not s or time.time() - s.at > max_age:
+        return None
+    if WIN and foreground() != s.hwnd:
+        return None
+    return s
 
 
 def last(max_age: float = 60.0) -> Snapshot | None:
@@ -425,25 +524,61 @@ def last(max_age: float = 60.0) -> Snapshot | None:
     return _last
 
 
-def act(el: Elem, what: str, text: str = "", timeout: float = 1.5) -> str:
-    """Press / type into / focus an element through UIA. Returns 'invoked' | 'toggled' | 'selected' | 'expanded' |
-    'set' | 'focused' | 'point' (use the mouse at el.center) | 'busy' (sent, the app is still handling it, e.g. a
-    dialog). Runs on its own thread: Invoke can block until a dialog it opens is closed."""
-    if el.raw is None:
-        return "point"
+def _on_thread(fn, timeout: float, default):
+    """Run fn(backend) on a short COM thread; `default` when it is not done in `timeout` (a blocked Invoke)."""
     w = _get_worker()
     be = w.be if w else None
     if be is None:
-        return "point"
+        return default
     box: list = []
 
     def run() -> None:
+        owed = False
         try:
-            getattr(be, "thread_init", lambda: None)()
-            box.append(be.act(el.raw, what, text))
+            owed = bool(getattr(be, "thread_init", lambda: False)())
+            box.append(fn(be))
         except Exception:  # noqa: BLE001
-            box.append("point")
+            box.append(default)
+        finally:
+            if owed:
+                try:
+                    be.thread_exit()
+                except Exception:  # noqa: BLE001
+                    pass
     t = threading.Thread(target=run, daemon=True, name="uia-act")
     t.start()
     t.join(timeout)
-    return box[0] if box else "busy"
+    return box[0] if box else None
+
+
+def alive(el: Elem, timeout: float = 0.8) -> bool:
+    """Is the listed control still there, on screen and where it was? True when it cannot be checked (no COM
+    element, no check in the backend) so the caller falls back to what it did before."""
+    if el.raw is None:
+        return True
+    w = _get_worker()
+    be = w.be if w else None
+    if be is None or not hasattr(be, "alive"):
+        return True
+    r = _on_thread(lambda b: b.alive(el.raw, el.box), timeout, False)
+    return bool(r)
+
+
+def act(el: Elem, what: str, text: str = "", timeout: float = 1.5) -> str:
+    """Press / type into / focus an element through UIA. Returns 'invoked' | 'toggled' | 'selected' | 'expanded' |
+    'set' | 'focused' | 'point' (use the mouse at el.center) | 'stale' (the control is gone or moved: do nothing) |
+    'busy' (sent, the app is still handling it, e.g. a dialog). Runs on its own thread: Invoke can block until a dialog
+    it opens is closed. Typing into a Chromium/Electron window only focuses: SetValue there does not reach the page."""
+    if el.raw is None:
+        return "point"
+    w = _get_worker()
+    if not (w and w.be is not None):
+        return "point"
+    if what == "type" and any(window_class(el.hwnd).startswith(c) for c in KEYS_ONLY_CLASSES):
+        what = "type_keys"
+    r = _on_thread(lambda b: b.act(el.raw, what, text), timeout, "point")
+    if r is None:
+        return "busy"
+    if r == "point" and not alive(el):
+        return "stale"
+    return r

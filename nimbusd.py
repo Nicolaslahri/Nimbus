@@ -1171,7 +1171,7 @@ if WIN:
 Windows controls: when the note has "ui" (the front window's real buttons, fields and links, read through UI Automation), \
 prefer these over aiming at pixels; the numbers are valid for this turn only:
   {{"do":"ui_click","n":12,"label":"Save"}}  optional "button":"right", "count":2 (those use the mouse)   \
-{{"do":"ui_type","n":14,"text":"report.docx","enter":true}}  sets a field's text directly (clicks it and types when it cannot)
+{{"do":"ui_type","n":14,"text":"report.docx","enter":true}}  replaces a field's text directly (focuses it, selects all and types when it cannot); a control missing from this turn's list fails: use x,y
 """
 
 _CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
@@ -2556,7 +2556,7 @@ class Task:
 
     def ui_elem(self, a: dict):
         """The UI Automation control an action names (by number from this turn's list, else by name), or None."""
-        snap = win_uia.last()
+        snap = win_uia.current()   # only the list shown this turn, for the window still in front
         if not snap:
             return None
         return snap.get(a.get("n")) or snap.find(a.get("name") or a.get("label") or "")
@@ -2564,23 +2564,30 @@ class Task:
     def act_ui(self, a: dict) -> str:
         e = self.ui_elem(a)
         if not e:
-            return "FAILED: no such control in the list; look at the screenshot and use x,y instead"
+            return "FAILED: no such control in this turn's list; look at the screenshot and use x,y instead"
         h = self.hands
+        typing = a.get("do") == "ui_type"
         mouse = a.get("do") == "ui_click" and (a.get("button", "left") != "left" or int(a.get("count", 1)) > 1)
-        how = "point" if mouse else win_uia.act(e, "type" if a.get("do") == "ui_type" else "press", str(a.get("text", "")))
-        if how == "point" or (how == "focused" and a.get("do") == "ui_type"):
+        if mouse:
+            how = "point" if win_uia.alive(e) else "stale"
+        else:
+            how = win_uia.act(e, "type" if typing else "press", str(a.get("text", "")))
+        if how == "stale":   # never click the old coordinates of a control that is gone or has moved
+            return "FAILED: that control is gone or moved; look at the new screenshot and use x,y instead"
+        if how == "point" or (how == "focused" and typing):
             cx, cy = e.center
             h.move(cx, cy)
             time.sleep(0.06)
             if how == "point":
                 self.probe(f"{max(self.screen.x, cx - 160)},{max(self.screen.y, cy - 100)} 320x200")
                 h.click(a.get("button", "left"), int(a.get("count", 1)))
-            if a.get("do") == "ui_type":
+            if typing:
                 if how == "point":
                     time.sleep(0.1)
+                h.keys("ctrl+a")   # replace what is there, as SetValue would
                 h.type(str(a.get("text", "")))
-        if a.get("do") == "ui_type" and a.get("enter"):
-            h.keys("Return")
+        if typing and a.get("enter"):
+            h.keys("Return")   # the field has the focus: SetValue is preceded by SetFocus, the others click or focus it
         return "ok" if how != "busy" else "ok (sent; the app is still busy, maybe a dialog opened)"
 
     def label(self, a: dict) -> str:
@@ -3609,6 +3616,7 @@ class Task:
                     note["premiere"]["editing_skills"] = {"how": editing.GUIDE, "skills": editing.find_tools(text)}
                     self.premiere_seen = True
                 web = self.page_note(windows)
+                win_uia.forget()   # last turn's control numbers must never resolve against this turn
                 if web:
                     note["browser"] = web
                 elif WIN:  # the page list covers a browser with the extension; otherwise list the window's own controls
@@ -4007,6 +4015,8 @@ class Daemon:
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
+        if WIN:
+            win_uia.warm()   # load the UI Automation type library now, not inside the first turn's deadline
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
