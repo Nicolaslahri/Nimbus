@@ -250,19 +250,23 @@ def place_of(name: str = "") -> dict:
         saved = memory.slot("weather_place") or _config().get("weather_place")
         if saved:
             return place_of(saved)
-        hint = ""
+        hint, geo = "", {}
         try:
-            hint = get_json("https://ipapi.co/json/", timeout=3).get("city") or ""
+            geo = get_json("https://ipapi.co/json/", timeout=3) or {}
+            hint = geo.get("city") or ""
         except Exception:  # noqa: BLE001
             pass
         if hint:  # the network says where we are: use it at once (and keep it) instead of asking every time
             try:
                 p = place_of(hint)
+            except Exception:  # noqa: BLE001
+                p = None
+                if isinstance(geo.get("latitude"), (int, float)) and isinstance(geo.get("longitude"), (int, float)):
+                    p = {"name": hint, "lat": geo["latitude"], "lon": geo["longitude"]}  # the lookup failed: its own coordinates do
+            if p:
                 memory.set_slot("weather_place", hint)
                 _place_cache[key] = p
                 return p
-            except Exception:  # noqa: BLE001
-                pass
         raise NeedInfo("Which city are you in? I'll remember it.", "weather_place", {"do": "weather"}, hint)
     _place_cache[key] = p
     return p
