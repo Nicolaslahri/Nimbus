@@ -65,6 +65,9 @@ How:
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
+- **Uses MCP servers:** add any MCP server (a command or a URL) under Settings > Tools, or import the ones Claude Desktop and
+  Claude Code already use. Nimbus offers the AI only the tools that fit the request, and anything that could change
+  something asks you first. Server settings are stored in `mcp_servers.json` in the Nimbus config folder, readable only by you.
 
 ### Answers as cards, in milliseconds
 

@@ -80,7 +80,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions"]
+            model: ["Settings", "Models", "Quick actions", "Tools"]
             Action {
                 required property int index
                 required property string modelData
@@ -268,6 +268,109 @@ Rectangle {
                 text: panel.ui.keyMsg !== "" ? panel.ui.keyMsg
                       : (k && k.env ? "Set by the environment variable; Nimbus uses that one."
                       : (k && k.help ? "Get a key at " + k.help : ""))
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+            }
+        }
+        ColumnLayout {
+            id: toolsPage
+            visible: panel.ui.page === 3
+            Layout.fillWidth: true; spacing: 10
+            onVisibleChanged: if (visible) panel.ui.toClient({cmd: "mcp", action: "list"})
+            Caption {
+                text: "Tools from MCP servers"
+            }
+            Caption {
+                visible: panel.ui.mcp.length === 0
+                text: "None yet. Add a server below, or import the ones Claude already uses."
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim; wrapMode: Text.Wrap
+            }
+            ListView {
+                id: servers
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(190, contentHeight)
+                clip: true; spacing: 4
+                model: panel.ui.mcp
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    id: srow
+                    required property var modelData
+                    width: servers.width - 12; height: 44; radius: 11
+                    color: Qt.rgba(1, 1, 1, 0.05)
+                    Rectangle {
+                        x: 12; anchors.verticalCenter: parent.verticalCenter
+                        width: 8; height: 8; radius: 4
+                        color: srow.modelData.state === "ready" ? "#8fefcd"
+                             : srow.modelData.state === "failed" ? "#ff8a8a"
+                             : srow.modelData.state === "connecting" ? "#ffd293" : panel.ui.dim
+                    }
+                    Column {
+                        x: 30; width: parent.width - 30 - buttons.width - 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        Text {
+                            width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+                            text: srow.modelData.name + (srow.modelData.state === "ready" ? "  ·  " + srow.modelData.tools + " tools" : "")
+                            font.family: panel.ui.sans; font.pixelSize: 13; font.weight: Font.Medium; color: panel.ui.ink
+                        }
+                        Text {
+                            width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+                            text: srow.modelData.error !== "" ? srow.modelData.error : srow.modelData.what
+                            font.family: panel.ui.sans; font.pixelSize: 11; color: panel.ui.dim
+                        }
+                    }
+                    Row {
+                        id: buttons
+                        anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Action {
+                            text: srow.modelData.enabled ? "On" : "Off"
+                            selected: srow.modelData.enabled
+                            hint: (srow.modelData.enabled ? "Turn off " : "Turn on ") + srow.modelData.name
+                            onClicked: panel.ui.toClient({cmd: "mcp", action: "toggle", name: srow.modelData.name, on: !srow.modelData.enabled})
+                        }
+                        Action {
+                            symbol: "delete"; fallback: "×"; hint: "Remove " + srow.modelData.name
+                            onClicked: panel.ui.toClient({cmd: "mcp", action: "remove", name: srow.modelData.name})
+                        }
+                    }
+                }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
+            RowLayout {
+                spacing: 10
+                TextField {
+                    id: mcpField
+                    Layout.fillWidth: true; implicitHeight: 38
+                    leftPadding: 12
+                    font.family: panel.ui.sans; font.pixelSize: 13
+                    placeholderText: "A command (npx -y some-server) or a URL"
+                    placeholderTextColor: panel.ui.dim; color: panel.ui.ink
+                    background: Rectangle { radius: 11; color: "#101220"; border.color: mcpField.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    onAccepted: addMcp.addServer()
+                }
+                Action {
+                    id: addMcp
+                    primary: true; text: "Add"; implicitWidth: 76; implicitHeight: 36
+                    function addServer() {
+                        if (!mcpField.text.trim()) { mcpField.forceActiveFocus(); return }
+                        panel.ui.mcpMsg = "Connecting…"
+                        panel.ui.toClient({cmd: "mcp", action: "add", text: mcpField.text.trim()})
+                        mcpField.clear()
+                    }
+                    onClicked: addServer()
+                }
+            }
+            RowLayout {
+                Action {
+                    symbol: "download"; fallback: "↓"; text: "Import from Claude"
+                    hint: "Add the servers found in Claude Desktop and Claude Code settings"
+                    onClicked: { panel.ui.mcpMsg = "Looking…"; panel.ui.toClient({cmd: "mcp", action: "import"}) }
+                }
+                Item { Layout.fillWidth: true }
+            }
+            Caption {
+                visible: text !== ""
+                text: panel.ui.mcpMsg !== "" ? panel.ui.mcpMsg : "Anything that could change something asks you first."
                 Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             }
