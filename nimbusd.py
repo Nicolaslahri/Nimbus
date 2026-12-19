@@ -4213,11 +4213,12 @@ class Daemon:
     def _updates(self) -> None:
         """Installed copies follow the GitHub repository (see updater.py): check 2 min after start, then hourly;
         after an update, restart once idle so the new code runs (the bar restarts the daemon when it exits)."""
+        import gamemode
         import updater
         time.sleep(float(os.environ.get("NIMBUS_UPDATE_DELAY", 120)))
         while True:
             try:
-                new = updater.check_and_apply(self.cfg)
+                new = "" if gamemode.paused("updates") else updater.check_and_apply(self.cfg)
             except Exception:  # noqa: BLE001  (offline, GitHub rate limit...: try again next time)
                 new = ""
             if new:
@@ -4249,6 +4250,11 @@ class Daemon:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
         threading.Thread(target=self._overlay_watch, daemon=True).start()
+        try:
+            import gamemode
+            gamemode.start_watcher(self.cfg.get("game_mode") or {}, emit=emit)
+        except Exception:  # noqa: BLE001  (game mode is optional)
+            pass
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
         threading.Thread(target=spotify_token_keeper, daemon=True).start()
