@@ -1879,6 +1879,12 @@ def card_action(what: str, arg, emit) -> None:
         if cancel_power():
             emit("card", {"type": "cancelled", "id": ""})
             emit("say", "Cancelled")
+    elif what == "cancel_lens":  # the "Waiting for a photo from your phone" card
+        try:
+            from camera import phone_lens  # noqa: PLC0415
+            phone_lens.get_lens().cancel()
+        except Exception:  # noqa: BLE001
+            pass
     elif what == "copy":
         text = str(arg)
         if WIN:

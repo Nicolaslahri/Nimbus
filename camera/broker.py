@@ -6,9 +6,12 @@ pushed the indicator event and waited for it to return; if that cannot be done i
 
 Frames live only in small in-memory rings and expire by age. They are never written, logged or pickled.
 """
+import contextvars
+import hashlib
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from . import consent, devices, indicator, kill
@@ -20,6 +23,9 @@ HEARTBEAT_S = 1.0   # the indicator repeats at this rate while a lease is live
 RING = 4            # frames kept in memory
 LOST_AFTER = 30     # consecutive empty reads before the camera counts as lost
 MAX_HB_FAILS = 3    # indicator heartbeats that may fail in a row before every lease is dropped
+EXTERNAL_TTL_S = 30.0  # a photo handed in from outside (the phone) is dropped after this if nobody takes it
+
+_armed = contextvars.ContextVar("camera_external_source", default=None)
 
 
 @dataclass(repr=False, eq=False)
@@ -75,6 +81,38 @@ class Lease:
         return f"Lease({self.feature_id!r}, {self.purpose!r}, fps={self.fps})"
 
 
+class ExternalSource:
+    """One photo that did not come from the device (the phone lens). It holds a single Frame, hands it out once, and is
+    dropped when its scope ends, when the kill switch trips or after EXTERNAL_TTL_S. The photo exists only in memory."""
+
+    def __init__(self, owner, sid: str, frame: Frame, purpose: str, expires: float) -> None:
+        self.owner, self.id, self.purpose, self.expires = owner, sid, purpose, expires
+        self._frame = frame
+        self.leased = False      # a lease was made on it (one only)
+        self.taken = False       # its frame was handed out (once)
+        self.dead = False
+        self.reason = ""
+        self.leases: list = []
+
+    def __repr__(self) -> str:
+        return f"ExternalSource({self.purpose!r}, taken={self.taken}, dead={self.dead})"
+
+
+class ExternalLease(Lease):
+    """A lease on an ExternalSource. frame() gives the photo once; after that there is nothing."""
+
+    def __init__(self, broker, src, lid, feature_id, purpose, ttl_s):
+        super().__init__(broker, lid, feature_id, purpose, 0.0, ttl_s, "latest")
+        self._src = src
+
+    def frame(self, timeout_s: float = 0.0):
+        return self._b._ext_frame(self)
+
+    def frames(self, n: int = RING, timeout_s: float = 2.0) -> list:
+        f = self._b._ext_frame(self)
+        return [f] if f is not None else []
+
+
 class CameraBroker:
     def __init__(self, capture_factory=None, clock=None, emit=None, *, config=None, threaded=True,
                  use_default_emit=False) -> None:
@@ -88,6 +126,7 @@ class CameraBroker:
         self._cv = threading.Condition(self._lock)
         self._read_lock = threading.Lock()
         self._leases: list = []
+        self._sources: list = []   # ExternalSource objects that are alive (see register_external_source)
         self._ring = deque(maxlen=RING)
         self._cap = None
         self._idle_since = None
@@ -126,6 +165,9 @@ class CameraBroker:
             ttl_s = max(0.1, float(ttl_s))
         except (TypeError, ValueError):
             raise CameraError("bad fps or ttl") from None
+        src = _armed.get()
+        if src is not None and src.owner is self:
+            return self._lease_external(src, feature_id, purpose, ttl_s)
         with self._lock:
             if self._dead:
                 raise CameraError("camera shut down")
@@ -172,6 +214,8 @@ class CameraBroker:
             self._next_read = None
 
     def _release(self, ls: Lease) -> None:
+        if isinstance(ls, ExternalLease):
+            return self._release_external(ls)
         with self._lock:
             ls._closed = True
             if ls in self._leases:
@@ -229,6 +273,7 @@ class CameraBroker:
             if self._dead:
                 return False
             now = self._clock()
+            self._expire_sources(now)
             if not self._leases:
                 if self._cap is None:
                     return False
@@ -301,7 +346,8 @@ class CameraBroker:
     def _hb_run(self) -> None:
         while not self._stop.wait(HEARTBEAT_S):
             with self._lock:
-                if not self._leases or self._dead:
+                self._expire_sources(self._clock())
+                if (not self._leases and not self._sources) or self._dead:
                     self._hb_thread = None
                     return
                 self.heartbeat()
@@ -318,7 +364,7 @@ class CameraBroker:
         """Repeat the indicator state. If the indicator cannot be delivered several times in a row, nobody can see
         the camera is on, so every lease is dropped."""
         with self._lock:
-            if not self._leases:
+            if not self._leases and not self._sources:
                 return
             if self._publish(strict=False):
                 self._hb_fails = 0
@@ -329,7 +375,13 @@ class CameraBroker:
 
     # ---------------------------------------------------------------- the indicator
     def _publish(self, strict: bool) -> bool:
-        payload = indicator.build([(l.feature_id, l.purpose, l.fps, l.cloud) for l in self._leases], killed=self._killed)
+        rows = [(l.feature_id, l.purpose, l.fps, l.cloud) for l in self._leases]
+        for src in self._sources:   # a photo held in memory shows the same dot: 'local', purpose 'phone photo'
+            if src.leases:
+                rows += [(l.feature_id, src.purpose, 0, l.cloud) for l in src.leases]
+            else:
+                rows.append(("phone-lens", src.purpose, 0, False))
+        payload = indicator.build(rows, killed=self._killed)
         ok = self._ind.push(payload, strict=strict) is not False
         return ok
 
@@ -337,6 +389,7 @@ class CameraBroker:
         """vision calls this just before a frame leaves the machine: the indicator turns amber first."""
         with self._lock:
             hit = [l for l in self._leases if l.feature_id == feature_id]
+            hit += [l for s in self._sources for l in s.leases if l.feature_id == feature_id]
             for l in hit:
                 l.cloud = flag
             if hit:
@@ -368,6 +421,8 @@ class CameraBroker:
             l._latest = None
             l._buf.clear()
         self._leases = []
+        for src in list(self._sources):
+            self._drop_source(src, reason)
         if killed:
             self._killed = True
         self._close_device()
@@ -396,8 +451,119 @@ class CameraBroker:
                 elif l.cloud and not consent.cloud_allowed(l.feature_id):
                     l.cloud = False
                     changed = True
+            for src in list(self._sources):
+                for l in list(src.leases):
+                    if not consent.is_granted(l.feature_id):
+                        l._reason = "no consent"
+                        self._drop_source(src, "no consent")
+                        changed = True
+                        break
+                    if l.cloud and not consent.cloud_allowed(l.feature_id):
+                        l.cloud = False
+                        changed = True
             if changed:
                 self._after_leases_changed()
+
+    # ---------------------------------------------------------------- photos from outside (the phone lens)
+    def register_external_source(self, token: str, image, purpose: str = "phone photo") -> ExternalSource:
+        """Hold one photo (a BGR array) as a one-shot source for a feature to use unchanged. `token` is the capture
+        token's hash or any id; it is only used to name the source. The indicator goes out first, at level 'local'
+        with the purpose given; if it cannot, nothing is registered (the same fail-closed rule as the camera)."""
+        with self._lock:
+            if self._dead:
+                raise CameraError("camera shut down")
+            if kill.is_tripped():
+                raise CameraError("killed")
+            if not self._ind.available():
+                raise CameraError("indicator unavailable")
+            now = self._clock()
+            self._seq += 1
+            shape = getattr(image, "shape", (0, 0))
+            try:
+                image.setflags(write=False)
+            except (AttributeError, ValueError):
+                pass
+            frame = Frame(now, int(shape[1]) if len(shape) > 1 else 0, int(shape[0]), image, self._seq)
+            src = ExternalSource(self, hashlib.sha256(str(token).encode()).hexdigest()[:12], frame, str(purpose), now + EXTERNAL_TTL_S)
+            self._sources.append(src)
+            try:
+                self._publish(strict=True)
+            except CameraError:
+                self._sources.remove(src)
+                raise
+            if self._threaded:
+                self._start_threads()
+            return src
+
+    @contextmanager
+    def use_external(self, src: ExternalSource):
+        """Inside this block (this thread), a feature's ordinary broker.lease(...) is served by the photo instead of
+        the camera. The photo is dropped when the block ends, used or not."""
+        tok = _armed.set(src)
+        try:
+            yield src
+        finally:
+            _armed.reset(tok)
+            with self._lock:
+                self._drop_source(src, "done")
+                self._publish(strict=False)
+
+    def _lease_external(self, src: ExternalSource, feature_id: str, purpose: str, ttl_s: float) -> ExternalLease:
+        with self._lock:
+            if self._dead:
+                raise CameraError("camera shut down")
+            if kill.is_tripped():
+                raise CameraError("killed")
+            if not consent.is_granted(feature_id):
+                raise CameraError("no consent")
+            self._expire_sources(self._clock())
+            if src.dead:
+                raise CameraError(src.reason or "photo already used")
+            if src.leased or src.taken:
+                raise CameraError("photo already used")
+            if not self._ind.available():
+                raise CameraError("indicator unavailable")
+            self._lid += 1
+            ls = ExternalLease(self, src, self._lid, feature_id, str(purpose), max(0.1, float(ttl_s)))
+            src.leased = True
+            src.leases.append(ls)
+            self._publish(strict=False)
+            return ls
+
+    def _ext_frame(self, ls: ExternalLease):
+        with self._lock:
+            self._check(ls)
+            src = ls._src
+            if src.dead or src.taken or src._frame is None:
+                return None
+            f, src._frame, src.taken = src._frame, None, True
+            ls.received += 1
+            self._stats["frames_delivered"] += 1
+            return f
+
+    def _release_external(self, ls: ExternalLease) -> None:
+        with self._lock:
+            ls._closed = True
+            src = ls._src
+            if ls in src.leases:
+                src.leases.remove(ls)
+            self._drop_source(src, "done")
+            self._publish(strict=False)
+
+    def _drop_source(self, src: ExternalSource, reason: str) -> None:
+        if src in self._sources:
+            self._sources.remove(src)
+        src.dead, src.reason, src._frame = True, src.reason or reason, None
+        for l in src.leases:
+            l._reason = l._reason or reason
+        src.leases = []
+
+    def _expire_sources(self, now: float) -> None:
+        stale = [s for s in self._sources if now >= s.expires]
+        for s in stale:
+            self._drop_source(s, "photo expired")
+        if stale:
+            self._publish(strict=False)
 
     def shutdown(self) -> None:
         with self._lock:
@@ -414,11 +580,14 @@ class CameraBroker:
     # ---------------------------------------------------------------- introspection (counts only, no content)
     def active_leases(self) -> list:
         with self._lock:
-            return [{"feature_id": l.feature_id, "purpose": l.purpose, "fps": l.fps, "cloud": l.cloud} for l in self._leases]
+            rows = [{"feature_id": l.feature_id, "purpose": l.purpose, "fps": l.fps, "cloud": l.cloud} for l in self._leases]
+            rows += [{"feature_id": l.feature_id, "purpose": src.purpose, "fps": 0, "cloud": l.cloud}
+                     for src in self._sources for l in src.leases]
+            return rows
 
     def is_active(self) -> bool:
         with self._lock:
-            return bool(self._leases)
+            return bool(self._leases) or bool(self._sources)
 
     def stats(self) -> dict:
         with self._lock:

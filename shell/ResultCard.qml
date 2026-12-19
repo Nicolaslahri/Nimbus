@@ -17,7 +17,8 @@ Item {
     onVisibleChanged: if (visible && d) appear.restart()
     onKindChanged: if (visible && kind) appear.restart()
     onDChanged: now = Date.now() / 1000
-    readonly property bool power: !!(d && d.countdown)
+    readonly property bool counting: !!(d && d.countdown)
+    readonly property bool power: counting && !d.lens   // a power countdown is red; the phone-lens one is cyan
     readonly property color tone: (d && d.tone === "violet") ? ui.violet : (d && d.tone) ? d.tone : ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", maker: "#ffd18c",
@@ -533,13 +534,13 @@ Item {
         id: infoC
         RowLayout {
             id: info
-            readonly property real remaining: card.power ? Math.max(0, card.d.countdown - (card.now - card.d.t0)) : 0
+            readonly property real remaining: card.counting ? Math.max(0, card.d.countdown - (card.now - card.d.t0)) : 0
             spacing: 18
             Medallion { glyph: card.d ? card.d.icon || "info" : "info" }
             ColumnLayout {
                 spacing: 5; Layout.fillWidth: true
                 Label {
-                    text: !card.d ? "" : card.power ? card.d.title.replace(/\d+ s$/, Math.ceil(info.remaining) + " s") : card.d.title || ""
+                    text: !card.d ? "" : card.counting ? card.d.title.replace(/\d+[ \u00a0]s$/, Math.ceil(info.remaining) + "\u00a0s") : card.d.title || ""
                     size: card.d && card.d.icon === "schedule" ? 38 : 23; bold: true; Layout.fillWidth: true
                     wrapMode: Text.Wrap; maximumLineCount: 2
                 }
@@ -565,9 +566,9 @@ Item {
                         }
                     }
                 }
-                Meter { visible: card.power; value: card.power ? info.remaining / card.d.countdown : 0 }
+                Meter { visible: card.counting; value: card.counting ? info.remaining / card.d.countdown : 0 }
             }
-            Action { visible: card.power; symbol: "stop"; text: "Cancel"; primary: true; onClicked: card.action("cancel_power", null) }
+            Action { visible: card.counting; symbol: "stop"; text: "Cancel"; primary: true; onClicked: card.action(card.d.lens ? "cancel_lens" : "cancel_power", null) }
         }
     }
 

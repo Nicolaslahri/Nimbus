@@ -48,3 +48,8 @@ lives in memory and ends on "end session", the kill switch, or turning the featu
 asks the vision model with the current step, then lets go; nothing is ever read between checks. Session phrases such as
 "next step" only match while a session is live, so they never swallow other commands. Doneness answers are suggestions, protein
 dishes end with "Use a thermometer for meat.", and electrical or gas clearance is never given.
+
+Phone lens (`camera/phone_lens.py`, docs/phone-lens-integration.md): the paired phone can act as a one-photo camera. The PC
+asks, the phone taps "Take photo" (its own camera app), and the photo arrives as a one-shot external source on the broker
+(`register_external_source`, then `with broker.use_external(src):`). A feature uses it with the same `lease()` and `frame()`
+calls; `frame()` works once. Nothing is saved, metadata is stripped, and the kill switch ends it.
