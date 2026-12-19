@@ -302,6 +302,7 @@ class Bridge:
 
 
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
+ANY_BROWSER = re.compile(r"firefox|zen|librewolf|waterfox|floorp|safari|epiphany|falkon|tor.?browser|mullvad", re.I)   # no page bridge, still a browser
 
 
 def norm_url(u: str) -> str:
@@ -950,7 +951,7 @@ def premiere_front(w: dict | None) -> bool:
     if not w:
         return False
     app = str(w.get("app") or w.get("class") or "")
-    return not BROWSERS.search(app) and premiere.is_premiere(app + " " + str(w.get("title", "")))
+    return not (BROWSERS.search(app) or ANY_BROWSER.search(app)) and premiere.is_premiere(app + " " + str(w.get("title", "")))
 
 
 # Words that ask for a new tab or window; without them, web pages open in the tab the user is looking at.
@@ -1108,8 +1109,22 @@ def in_page_search(site: tuple, query: str, click_first: bool = False) -> list[d
     return acts
 
 
-def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
-              whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
+POLITE_LEAD = re.compile(r"^(?:(?:can|could|would|will) you\s+)?(?:please|pls)[, ]+|^(?:(?:can|could|would|will) you)\s+", re.I)
+POLITE_TAIL = re.compile(r"(?:\s*,?\s+(?:please|pls|thanks|thank you|for me|now))+\s*[.!?]*$", re.I)
+
+
+def fast_path(text: str, bridge: Bridge, *args, **kw) -> tuple[str, list[dict]] | None:
+    """_fast_path, and when that has no answer, once more without spoken politeness: "close this window, please"."""
+    got = _fast_path(text, bridge, *args, **kw)
+    if got is None:
+        bare = POLITE_TAIL.sub("", POLITE_LEAD.sub("", text.strip(), count=1)).strip()
+        if bare and bare != text.strip():
+            got = _fast_path(bare, bridge, *args, **kw)
+    return got
+
+
+def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
+               whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
     t = text.rstrip(".!?").strip()
     low = t.lower()
@@ -1292,11 +1307,12 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             {"do": "open", "target": f"https://www.youtube.com/results?search_query={q(m.group(1))}",
              "new_tab": bool(NEW_TAB_ASKED.search(text))}]
 
-    m = re.match(r"^(pause|resume|unpause|play|stop|continue)(?:\s+(?:the|this|my|it|that))?"
-                 r"(?:\s+(video|music|song|spotify|youtube|track|podcast|movie|it|everything|all(?: media)?))?(?:\s+(?:again|now|please))?$", low)
+    m = re.match(r"^(?:now\s+)?(pause|resume|unpause|play|stop|continue)(?:\s+(?:the|this|my|it|that))?"
+                 r"(?:\s+(video|music|song|spotify|youtube(?:\s+(?:video|tab))?|track|podcast|movie|it|everything|all(?: media)?))?(?:\s+(?:again|now|please))?$", low)
     if m:
         act = {"pause": "pause", "stop": "pause", "resume": "play", "unpause": "play", "continue": "play", "play": "play"}[m.group(1)]
-        return None if False else (f"{act.capitalize()} {m.group(2) or ''}".strip(), [{"do": "media", "action": act, "hint": m.group(2) or ""}])
+        what = (m.group(2) or "").split(" ")[0] if (m.group(2) or "").startswith("youtube") else (m.group(2) or "")
+        return None if False else (f"{act.capitalize()} {what}".strip(), [{"do": "media", "action": act, "hint": what}])
     m = re.match(r"^(next|skip|previous|prev)(?:\s+(?:the\s+)?(song|track|video|one))?$", low)
     if m:
         act = "next" if m.group(1) in ("next", "skip") else "previous"

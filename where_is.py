@@ -33,6 +33,7 @@ BARE = re.compile(r"^where(?:'s| is| are) (?:the |my )(.+)$", re.I)   # "where i
 def parse(text: str) -> str | None:
     """The thing to find, or None when this is not a 'where is it on my screen' request."""
     t = LEAD.sub("", text.strip()).strip().rstrip(".!?").strip()
+    t = re.sub(r"(?:\s*,?\s+(?:please|pls|thanks|thank you|for me|now))+$", "", t, flags=re.I).strip()
     if not t or len(t) > 90:
         return None
     for rx in EXPLICIT:
@@ -46,7 +47,8 @@ def parse(text: str) -> str | None:
 
 
 def _clean(target: str) -> str | None:
-    target = re.sub(r"\s+(?:is|are)$", "", target.strip().strip('"“”\'')).strip()
+    target = re.sub(r"(^|\s)['\"“”‘’]+|['\"“”‘’]+(?=\s|$)", r"\1", target.strip()).strip()   # 'Send' button: quotes around a word
+    target = re.sub(r"\s+(?:is|are)$", "", target).strip()
     target = re.sub(r"\s+(?:button|icon)$", "", target, flags=re.I) if len(target.split()) > 1 else target
     if not target or DEICTIC.match(target) or NOT_UI.search(target):
         return None
@@ -141,6 +143,10 @@ def window_finder(windows: list[dict]):
         best = None
         for w in windows:
             app, title = str(w.get("app", "")).lower(), str(w.get("title", "")).lower()
+            if "box" in w and not w["box"]:
+                continue   # not on this screen: a circle there would point at nothing
+            if app == "nimbus" and t != "nimbus":
+                continue   # our own bar is never what "where is the window" means
             score = 2 if t == app else 1 if (t in app or t in title) else 0
             if score and w.get("lat") and w.get("lsize") and (best is None or score > best[0]):
                 best = (score, w)
