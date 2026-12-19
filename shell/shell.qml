@@ -240,6 +240,7 @@ ShellRoot {
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
+        if (o.mic_notice) root.status = o.mic_notice
         if (o.error) { root.transcribing = false; root.listening = false; root.errorText = o.error }
         if (o.final !== undefined) {
             root.transcribing = false

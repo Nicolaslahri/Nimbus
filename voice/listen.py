@@ -180,14 +180,15 @@ class SDProc:
 
 
 def open_mic(latency_ms, device=None, gain=None):
-    """The chosen microphone (setup card, NIMBUS_MIC, else the system default), scaled by the saved gain."""
+    """The microphone to record from, scaled by the saved gain. One path for everything: an explicit device (setup card
+    tests), else the monitor's target (the pinned mic, or the followed system default), else the saved choice / default."""
     cfg = micsetup.load()
     g = cfg["gain"] if gain is None else gain
-    if WIN:
-        proc = SDProc(latency_ms, device)
+    dev = device or mic_mon.target or micsetup.configured_device() or None
+    if WIN or sys.platform == "darwin":
+        proc = SDProc(latency_ms, dev)
     else:
-        proc = subprocess.Popen(micsetup.parec_cmd(device or micsetup.configured_device(), latency_ms),
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(micsetup.parec_cmd(dev, latency_ms), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     return micsetup.GainProc(proc, g) if abs(g - 1.0) >= 0.01 else proc
 
 
@@ -333,6 +334,8 @@ def auto_loop(gen):
                     continue
                 threading.Thread(target=hear, args=(audio, secs), daemon=True).start()
     proc.terminate()
+    if auto["gen"] == gen:  # the stream ended by itself (device unplugged): the mic watcher reopens it
+        auto["proc"] = None
 
 
 def hear(audio, secs):
@@ -349,6 +352,7 @@ def set_auto(on):
     if on and not auto["on"]:
         auto["on"] = True
         auto["gen"] += 1
+        auto["last"] = time.time()
         threading.Thread(target=auto_loop, args=(auto["gen"],), daemon=True).start()
         say(auto=True)
     elif not on and auto["on"]:
@@ -368,8 +372,9 @@ def mic(**kw):
 
 def mic_list():
     cfg = micsetup.load()
-    devs = micsetup.list_devices()
-    sel = micsetup.configured_device() or next((d["id"] for d in devs if d["default"]), "")
+    mic_tick()  # refresh the one device list (hot-plug aware) the card and the bar both use
+    devs = [{"id": d["id"], "name": d["name"], "default": d["id"] == mic_mon.default} for d in mic_mon.devices]
+    sel = micsetup.configured_device() or mic_mon.default
     mic(**micsetup.device_info(devs, sel, cfg))
 
 
@@ -453,13 +458,76 @@ def mic_test():
     mic_job(go)
 
 
+# ---------------------------------------------------------------- which microphone
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mic_routing  # noqa: E402
+
+def _unified_config():
+    """Follow or pin, read from the same saved setting as the setup card (NIMBUS_MIC still wins), so there is one choice."""
+    dev = micsetup.configured_device()
+    return {"mode": "pin", "device": dev} if dev else {"mode": "follow", "device": ""}
+
+
+mic_mon = mic_routing.MicMonitor(get_config=_unified_config)
+
+
+def say_mics():
+    say(mics=mic_mon.snapshot())
+
+
+def mic_tick():
+    """Look at the device list; on a change tell the bar and, if the open stream is on the wrong device, reopen it."""
+    try:
+        events = mic_mon.poll()
+    except Exception as e:  # noqa: BLE001
+        vlog(f"mic poll failed: {e}")
+        return
+    for ev in events:
+        if ev["message"]:
+            vlog("mic: " + ev["message"])
+            say(mic_notice=ev["message"])
+            if ev["kind"] in ("lost", "none"):
+                mic_routing.notify("Nimbus microphone", ev["message"])
+    if events:
+        say_mics()
+    moved = any(ev["kind"] in ("changed", "available") for ev in events)
+    dead = auto["proc"] is None and time.time() - auto.get("last", 0) > 10  # not a retry storm if the open itself fails
+    if auto["on"] and mic_mon.target and (moved or dead):
+        auto["last"] = time.time()
+        auto["on"] = False  # restart the always-on stream on the new device
+        auto["gen"] += 1
+        if auto["proc"]:
+            auto["proc"].terminate()
+        set_auto(True)
+
+
+def mic_watch():
+    while True:
+        mic_tick()
+        time.sleep(5 if (WIN or sys.platform == "darwin") else 2)  # there each look starts a short-lived process
+
+
 def mic_command(arg):
+    """Setup card: mic list | use <id> | gain <x> | meter on|off | floor | speech | test
+    Routing: mic follow | mic pin [id]  (follow = system default; pin = that device; both save to the setup card's choice)"""
     word, _, rest = arg.partition(" ")
     if word == "list":
         mic_list()
-    elif word == "use":
-        micsetup.update(device=rest.strip(), floor=0.0)  # a different mic has a different noise floor
+        say_mics()
+    elif word in ("use", "pin"):
+        dev = rest.strip() or (mic_mon.target or "")
+        if not dev:
+            say(error="no microphone to pin")
+            return
+        micsetup.update(device=dev, floor=0.0)  # a different mic has a different noise floor
+        mic_tick()
         mic_list()
+        say_mics()
+    elif word == "follow":
+        micsetup.update(device="", floor=0.0)
+        mic_tick()
+        mic_list()
+        say_mics()
     elif word == "gain":
         try:
             micsetup.update(gain=float(rest))
@@ -474,12 +542,19 @@ def mic_command(arg):
         mic_speech()
     elif word == "test":
         mic_test()
+    elif not word:
+        mic_tick()
+        say_mics()
 
 
+mic_tick()  # the first look: sets mic_mon.target before any stream opens
+threading.Thread(target=mic_watch, daemon=True).start()
 say(ready=True)
 for line in sys.stdin:
     cmd = line.strip()
-    if cmd == "auto on":
+    if cmd.startswith("mic"):
+        mic_command(cmd[3:].strip())
+    elif cmd == "auto on":
         set_auto(True)
     elif cmd == "auto off":
         set_auto(False)
