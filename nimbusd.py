@@ -63,6 +63,8 @@ if WIN:
     LOG = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "nimbus.log")
     for _d in (os.path.dirname(CONFIG), os.path.dirname(LOG)):
         os.makedirs(_d, exist_ok=True)
+    import win_perf  # noqa: E402
+    win_perf.install()  # shutil.which remembers its answers: the PATH scan is slow on Windows
     import winsys  # noqa: E402
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
@@ -1494,15 +1496,23 @@ class ApiBrain:
 _FIND_CACHE: dict = {}
 
 
+_DEEP_SKIP = ("node_modules", ".git", "cache", "Cache", "logs", "site-packages", "__pycache__", "locales", "Lib", "DLLs",
+              "Include", "tcl", "Doc")
+_DEEP_BUDGET = 2.0  # seconds one search of the big folders may take
+_DEEP_MISS_TTL = 300  # a tool that was not found there is not searched for again for this long
+
+
 def find_cli(tool: str) -> str | None:
     """The tool on PATH, or wherever its installer or desktop app put it (a PATH change only reaches new logins,
-    and the Windows installers and the desktop app each use their own folders). Searched a few levels deep, at most
-    once a minute per tool."""
+    and the Windows installers and the desktop app each use their own folders). The usual folders are checked on every
+    call (a few file checks); the big ones are searched a few levels deep, within a time limit, and a miss is
+    remembered for five minutes. A hit is kept for as long as the file is there."""
     import shutil
-    if shutil.which(tool):
-        return shutil.which(tool)
+    found = shutil.which(tool)
+    if found:
+        return found
     hit = _FIND_CACHE.get(tool)
-    if hit and time.time() - hit[0] < 60:
+    if hit and hit[1] and os.path.isfile(hit[1]):
         return hit[1]
     home = os.path.expanduser("~")
     env = os.environ.get
@@ -1510,31 +1520,34 @@ def find_cli(tool: str) -> str | None:
     exact = [os.path.join(home, ".local", "bin"), os.path.join(home, ".npm-global", "bin"),
              os.path.join(env("APPDATA", ""), "npm"), os.path.join(home, ".bun", "bin"),
              os.path.join(env("LOCALAPPDATA", ""), "pnpm"), os.path.join(home, "scoop", "shims")]
+    for d in exact:
+        for n in sorted(names):
+            if d and os.path.isfile(os.path.join(d, n)):
+                _FIND_CACHE[tool] = (time.time(), os.path.join(d, n))
+                return _FIND_CACHE[tool][1]
+    if hit and time.time() - hit[0] < _DEEP_MISS_TTL:
+        return None
     deep = [os.path.join(home, ".minimax-code"), os.path.join(home, ".minimax"), os.path.join(home, ".codex"),
             os.path.join(env("LOCALAPPDATA", ""), "Programs"), os.path.join(env("LOCALAPPDATA", ""), "MiniMax"),
             os.path.join(env("LOCALAPPDATA", ""), "minimax-code"), os.path.join(env("PROGRAMFILES", ""), "MiniMax"),
             os.path.join(env("PROGRAMFILES", ""), "MiniMax Code")]
     found = None
-    for d in exact:
-        for n in names:
-            if d and os.path.isfile(os.path.join(d, n)):
-                found = os.path.join(d, n)
-                break
-        if found:
-            break
-    for root in ([] if found else deep):
+    stop = time.monotonic() + _DEEP_BUDGET
+    for root in deep:
         if not root or not os.path.isdir(root):
             continue
         base = root.count(os.sep)
         for cur, dirs, files in os.walk(root):
             if cur.count(os.sep) - base >= 5:
                 dirs[:] = []
-            dirs[:] = [x for x in dirs if x not in ("node_modules", ".git", "cache", "Cache", "logs")]
+            dirs[:] = [x for x in dirs if x not in _DEEP_SKIP]
             hit_name = next((n for n in names if n in files), None)
             if hit_name and (tool != "mcode" or "minimax" in cur.lower() or "programs" not in cur.lower()):
                 found = os.path.join(cur, hit_name)
                 break
-        if found:
+            if time.monotonic() > stop:
+                break
+        if found or time.monotonic() > stop:
             break
     _FIND_CACHE[tool] = (time.time(), found)
     return found

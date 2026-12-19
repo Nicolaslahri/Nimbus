@@ -222,13 +222,25 @@ class Bridge(QObject):
 
 # ---------------------------------------------------------------- ResultCard
 
+def _copy_if_changed(src: Path, dst: Path) -> None:
+    """Write dst only when its bytes differ. Qt keeps a compiled copy of every QML file and trusts it while the file's
+    modified time is unchanged; rewriting identical files on each start made it compile all of them again each time."""
+    data = src.read_bytes()
+    try:
+        if dst.stat().st_size == len(data) and dst.read_bytes() == data:
+            return
+    except OSError:
+        pass
+    dst.write_bytes(data)
+
+
 def build_qml(dest: Path) -> Path:
     """Place the Windows host and shared Qt Quick controls in one component directory."""
     dest.mkdir(parents=True, exist_ok=True)
-    (dest / "bar.qml").write_bytes((HERE / "bar.qml").read_bytes())
+    _copy_if_changed(HERE / "bar.qml", dest / "bar.qml")
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
                  "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml"):
-        (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
+        _copy_if_changed(ROOT / "shell" / name, dest / name)
     return dest / "bar.qml"
 
 
@@ -405,6 +417,14 @@ def main() -> int:
             return 0
     voice_on = "--no-voice" not in sys.argv and not os.environ.get("NIMBUS_NO_VOICE")
 
+    # Where Qt keeps its compiled QML: in our own data folder, so it works when the app folder cannot be written to.
+    cache = DATA / "qmlcache"
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("QML_DISK_CACHE_PATH", str(cache))
+    except OSError:
+        pass
+
     app = QApplication(sys.argv)
     app.setApplicationName("Nimbus")
     app.setQuitOnLastWindowClosed(False)
@@ -442,7 +462,13 @@ def main() -> int:
             print(e.toString(), file=sys.stderr)
         return 1
 
-    overlay = Overlay(app, bridge)  # noqa: F841  (kept alive for the app's lifetime)
+    keep: dict = {}  # holds the overlay for the app's lifetime
+
+    def make_overlay() -> None:
+        keep["overlay"] = Overlay(app, bridge)
+    # One Qt Quick window per monitor, each compiling and running overlay.qml: built after the bar is on screen, so
+    # it does not delay the first paint (a pointer or drawing is never wanted in the first moments).
+    QTimer.singleShot(500, make_overlay)
     view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
     view.show()
     if WIN:

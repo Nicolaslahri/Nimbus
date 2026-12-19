@@ -13,7 +13,6 @@ harmless: nothing here touches a Windows API until a function is called).
 """
 from __future__ import annotations
 
-import asyncio
 import base64
 import ctypes
 import os
@@ -34,12 +33,22 @@ HOME = os.path.expanduser("~")
 
 # ================================================================ small helpers
 
+_PS_EXE: list = []
+
+
+def ps_exe() -> str:
+    """The Windows PowerShell to run, looked up once."""
+    if not _PS_EXE:
+        _PS_EXE.append(shutil.which("powershell") or "powershell")
+    return _PS_EXE[0]
+
+
 def ps(script: str, timeout: float = 15, env: dict | None = None) -> subprocess.CompletedProcess:
     """Run PowerShell (the Windows one, no profile, no window) and return the finished process; stdout is text."""
     full = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ProgressPreference='SilentlyContinue';"
             "$ErrorActionPreference='Stop';" + script)
     enc = base64.b64encode(full.encode("utf-16-le")).decode()
-    r = subprocess.run([shutil.which("powershell") or "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+    r = subprocess.run([ps_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
                         "Bypass", "-EncodedCommand", enc], capture_output=True, timeout=timeout,
                        creationflags=NO_WINDOW, stdin=subprocess.DEVNULL, env=env)
     r.stdout = (r.stdout or b"").decode("utf-8", "replace").strip()
@@ -48,14 +57,18 @@ def ps(script: str, timeout: float = 15, env: dict | None = None) -> subprocess.
 
 
 def run_async(fn, *args):
-    """Run a coroutine function to completion from a plain thread (or from inside a running loop)."""
+    """Run a coroutine function to completion from a plain thread (or from inside a running loop). They share one
+    long-lived loop thread (win_perf.run_coro) instead of building a loop for each call."""
+    import win_perf
     try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(fn(*args))
-    box: dict = {}
+        return win_perf.run_coro(fn, *args)
+    except RuntimeError as e:
+        if "winrt loop thread" not in str(e):
+            raise
+    box: dict = {}  # asked from the shared loop's own thread, which cannot wait for itself: a thread of its own
 
     def go():
+        import asyncio
         try:
             box["r"] = asyncio.run(fn(*args))
         except BaseException as e:  # noqa: BLE001
@@ -439,9 +452,18 @@ def set_default_output(endpoint_id: str) -> None:
 
 # ================================================================ brightness
 
+_NO_WMI_UNTIL = 0.0  # a desktop PC has no laptop panel: do not start PowerShell to find that out on every call
+
+
 def _wmi_brightness() -> int | None:
+    global _NO_WMI_UNTIL
+    if time.monotonic() < _NO_WMI_UNTIL:
+        return None
     r = ps("(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness")
-    return int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.strip()[:1].isdigit() else None
+    if r.returncode == 0 and r.stdout.strip()[:1].isdigit():
+        return int(r.stdout.split()[0])
+    _NO_WMI_UNTIL = time.monotonic() + 300
+    return None
 
 
 def set_brightness(arg: str) -> str:
@@ -501,7 +523,7 @@ def toast(title: str, body: str = "", wait: bool = False) -> int:
     when wait=True, else 0 straight away."""
     env = {**os.environ, "NIMBUS_TITLE": title, "NIMBUS_BODY": body}
     enc = base64.b64encode(("$ErrorActionPreference='Stop';" + _TOAST).encode("utf-16-le")).decode()
-    cmd = [shutil.which("powershell") or "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    cmd = [ps_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
            "-EncodedCommand", enc]
     if wait:
         return subprocess.run(cmd, env=env, capture_output=True, timeout=20, creationflags=NO_WINDOW,
@@ -791,18 +813,30 @@ def window_pid(hwnd: int) -> int:
     return pid.value
 
 
+_EXE_CACHE: dict = {}  # (hwnd, pid) -> (time, exe name): find_app_window asks about every window on every call
+
+
 def window_exe(hwnd: int) -> str:
     """'spotify.exe' for the program that owns this window ('' when unknown)."""
     a = api()
-    h = a.k.OpenProcess(0x1000, False, window_pid(hwnd))  # PROCESS_QUERY_LIMITED_INFORMATION
+    pid = window_pid(hwnd)
+    key, now = (hwnd, pid), time.monotonic()
+    hit = _EXE_CACHE.get(key)
+    if hit and now - hit[0] < 20:
+        return hit[1]
+    h = a.k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
     if not h:
         return ""
     try:
         buf = ctypes.create_unicode_buffer(1024)
         size = a.w.DWORD(1024)
-        return os.path.basename(buf.value) if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
+        name = os.path.basename(buf.value) if a.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
     finally:
         a.k.CloseHandle(h)
+    if len(_EXE_CACHE) > 400:
+        _EXE_CACHE.clear()
+    _EXE_CACHE[key] = (now, name)
+    return name
 
 
 _SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
