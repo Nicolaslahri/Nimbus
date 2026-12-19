@@ -311,6 +311,7 @@ class Bridge:
 
 
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
+NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
 
 
 def norm_url(u: str) -> str:
@@ -986,7 +987,7 @@ def premiere_front(w: dict | None) -> bool:
         return False
     app = str(w.get("app") or w.get("class") or "")
     if WIN:  # a browser tab titled "Premiere" must not count when the owning exe cannot be read
-        return not BROWSERS.search(app) and premiere.window_is_premiere(w)
+        return not BROWSERS.search(app) and not NON_PREMIERE_WIN.search(app) and premiere.window_is_premiere(w)
     return not BROWSERS.search(app) and premiere.is_premiere(app + " " + str(w.get("title", "")))
 
 
