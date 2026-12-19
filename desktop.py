@@ -479,7 +479,7 @@ def list_windows() -> list[dict]:
             u.GetClassNameW(hwnd, c, 256)
             r = wintypes.RECT()
             # The visible frame: GetWindowRect includes the invisible resize border (about 7 px a side on Windows 10/11).
-            if ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0:
+            if _dwm_frame(hwnd, r) != 0:
                 u.GetWindowRect(hwnd, ctypes.byref(r))
             # EnumWindows walks top to bottom, so the order is a usable "how recently in front".
             out.append({"address": str(hwnd), "class": c.value, "title": t.value, "at": [r.left, r.top],
@@ -516,6 +516,25 @@ def active_window() -> dict | None:
 # importing this module on Linux never touches them. Not tested on a real Windows machine yet.
 
 _W = None
+
+
+_DWM = None
+
+
+def _dwm_frame(hwnd, rect) -> int:
+    """DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS) into rect with explicit argtypes (HWND is pointer-sized).
+    Returns the HRESULT, or -1 when dwmapi is unavailable; non-zero means rect was not filled."""
+    global _DWM
+    import ctypes
+    from ctypes import wintypes
+    try:
+        if _DWM is None:
+            _DWM = ctypes.WinDLL("dwmapi")
+            _DWM.DwmGetWindowAttribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+            _DWM.DwmGetWindowAttribute.restype = ctypes.c_long
+        return _DWM.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect))
+    except (AttributeError, OSError):
+        return -1
 
 
 def _win_dpi_aware() -> str:

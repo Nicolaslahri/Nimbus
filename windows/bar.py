@@ -344,12 +344,15 @@ class OverlayScreen(QObject):
     @Slot(bool)
     def setActive(self, on: bool) -> None:
         if on:
-            if WIN:  # scaling can change while Nimbus runs: re-read this monitor before drawing on it
-                r = win_dpi.match_screen_rect(self.screen.name(), self._geo(), self.screen.devicePixelRatio() or 1.0,
-                                              _monitor_rects())
-                if r != self.rect:
-                    self.refresh(r)
-            self.view.setGeometry(self.screen.geometry())
+            try:
+                if WIN:  # scaling can change while Nimbus runs: re-read this monitor before drawing on it
+                    r = win_dpi.match_screen_rect(self.screen.name(), self._geo(),
+                                                  self.screen.devicePixelRatio() or 1.0, _monitor_rects())
+                    if r != self.rect:
+                        self.refresh(r)
+                self.view.setGeometry(self.screen.geometry())
+            except RuntimeError:  # the QScreen was unplugged; Overlay.build() replaces this one shortly
+                return
             self.view.show()
             if not self._shown_once and WIN:
                 exclude_from_capture(self.view)  # the model must not mistake the pointer for part of the page
