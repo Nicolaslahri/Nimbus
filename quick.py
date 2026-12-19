@@ -1585,6 +1585,13 @@ def _compose(m):
         return None
     return {"do": "compose", "to": m.group(1).strip(), "subject": (m.group(2) or "").strip(), "body": (m.group(3) or "").strip()}
 
+@rule(r"^(?:(?:create|make|generate|raise|new|send)\s+)?(?:a\s+|an\s+)?(?:gst\s+|tax\s+)?invoice\s+.+$")
+def _invoice(m):
+    import invoices
+    req = invoices.parse_request(m.group(0))
+    return {"do": "invoice", "req": req} if req else None
+
+
 @rule(r"^(?:take a note|make a note|note|write down|jot down)\s*(?:that\s+|:\s*)?(.+)$")
 def _note(m):
     if re.match(r"^(?:this|it|that)$", m.group(1).strip(), re.I):
@@ -1661,7 +1668,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "invoice": "Invoice"}
 
 
 # ================================================================ doing it
@@ -1821,6 +1828,14 @@ def run(a: dict, emit) -> str:
         r = {"say": f"Email to {to} is ready; check it and press Send",
              "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
+    elif do == "invoice":
+        import invoices
+        res = invoices.create_invoice(a["req"])
+        copy_text(res["path"])
+        r = {"say": f"Invoice {res['number']} for rupees {invoices.inr(res['total_paise'])} saved, path copied",
+             "card": {"type": "info", "icon": "receipt_long", "title": f"{res['number']} · Rs. {invoices.inr(res['total_paise'])}",
+                      "text": f"{res['customer']} · PDF with UPI QR saved: {res['path']}"}}
+        open_path(res["path"])
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:
@@ -1832,6 +1847,17 @@ def run(a: dict, emit) -> str:
     if r.get("say"):
         emit("say", r["say"])
     return r.get("say") or "ok"
+
+
+def copy_text(text: str) -> None:
+    """Put text on the clipboard (Windows, Wayland or X11); silently does nothing when no tool exists."""
+    if WIN:
+        import winsys
+        winsys.clipboard_set(text)
+    elif have("wl-copy"):
+        subprocess.run(["wl-copy", text], timeout=3)
+    elif have("xclip"):
+        subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
 
 
 def card_action(what: str, arg, emit) -> None:
@@ -1846,14 +1872,7 @@ def card_action(what: str, arg, emit) -> None:
             emit("card", {"type": "cancelled", "id": ""})
             emit("say", "Cancelled")
     elif what == "copy":
-        text = str(arg)
-        if WIN:
-            import winsys
-            winsys.clipboard_set(text)
-        elif have("wl-copy"):
-            subprocess.run(["wl-copy", text], timeout=3)
-        elif have("xclip"):
-            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+        copy_text(str(arg))
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
