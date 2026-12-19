@@ -50,6 +50,7 @@ import media_jobs
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import widgets  # noqa: E402  (desktop widget runtime)
+import profiles  # noqa: E402  (modes: Work, Gaming, Streaming, Focus)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -88,7 +89,14 @@ def load_config() -> dict:
     return cfg
 
 
+PROFILES = profiles.Manager(load_cfg=load_config, state_path=os.path.join(os.path.dirname(CONFIG), "profile-state.json"))
+
+
 def emit(ev: str, data) -> None:
+    if ev == "card":  # the current mode may keep some widgets off the screen
+        data = PROFILES.filter_card(data)
+        if data is None:
+            return
     line = json.dumps({"ev": ev, "data": data}, ensure_ascii=False)
     with _out:
         sys.stdout.write(line + "\n")
@@ -3145,6 +3153,9 @@ class Task:
     # ---- doing
     def act(self, a: dict, windows: list[dict]) -> str:
         do = a.get("do")
+        why = PROFILES.blocked(a)
+        if why:
+            raise profiles.Blocked(why)
         h, br = self.hands, self.d.bridge
         name = (self.element(a.get("n")) or {}).get("name", "") if do in ("web_click", "web_type") else ""
         words = " ".join(str(a.get(k, "")) for k in ("label", "text", "keys", "target", "fn")) + " " + name
@@ -4054,6 +4065,10 @@ class Task:
             except review_pause.ReviewCancelled as e:  # stopped in the review pause: the batch ends, the model is told
                 emit("result", {"id": sid, "ok": False, "error": e.user_text})
                 results.append(f"{self.label(a)}: {e.model_note()}")
+            except profiles.Blocked as e:  # the current mode forbids it: say so, and do not keep trying
+                emit("result", {"id": sid, "ok": False, "error": str(e)})
+                emit("say", str(e))
+                results.append(f"{self.label(a)}: NOT ALLOWED in {PROFILES.profile['name']} mode ({e})")
                 break
             except PermissionError as e:
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
@@ -4465,7 +4480,7 @@ class Presence:
                     self.headset = mic_is_headset()
                 except Exception:  # noqa: BLE001
                     pass
-                time.sleep(1.5)
+                time.sleep(1.5 * PROFILES.presence_scale())  # Gaming mode: look less often
         threading.Thread(target=watch, daemon=True).start()
 
 
@@ -4655,6 +4670,18 @@ class Daemon:
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
+
+    def start_profiles(self) -> None:
+        """Modes: wire the current one to this daemon (do-not-disturb, the model, the bar), then watch the running apps."""
+        def set_model(m: str) -> None:
+            self.model = m
+            self.warm(m)
+            emit("models", {"models": model_list(self.cfg), "model": self.model})
+        quick.GATE = PROFILES.gate
+        quick.PROFILE_HOOK = PROFILES.command
+        PROFILES.start(profiles.Effects(
+            set_dnd=lambda on: quick.dnd(on), set_model=set_model, current_model=lambda: self.model, emit=emit,
+            on_error=lambda what, e: log_line(json.dumps({"ev": "profile_error", "data": {"what": what, "error": str(e)[:200]}}))))
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -4852,6 +4879,8 @@ class Daemon:
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
         text = str(o.get("text", "")).strip()
+        if PROFILES.ptt_only():  # push-to-talk only (Gaming, Streaming): never act on what the open mic overhears
+            return
         t = self.task
         running = bool(t and getattr(t, "_running", False))
         if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):
@@ -4969,6 +4998,7 @@ class Daemon:
             notifications.start(emit)
         except Exception:  # noqa: BLE001
             log_error("notifications")
+        self.start_profiles()
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
@@ -5048,6 +5078,15 @@ class Daemon:
             elif cmd == "model":
                 self.model = o.get("model") or self.model
                 self.warm(self.model)
+            elif cmd == "profile":  # the bar's mode switcher: {what: set|off|auto|status, name, on}
+                def go_profile(o=o):
+                    try:
+                        r = PROFILES.command({"what": o.get("what", "status"), "name": o.get("name", ""), "on": o.get("on", True)})
+                        if r.get("say"):
+                            emit("say", r["say"])
+                    except Exception as e:  # noqa: BLE001
+                        emit("say", str(e))
+                threading.Thread(target=go_profile, daemon=True).start()
             elif cmd == "setup":  # first-run checklist: current state
                 emit("setup", setup_state(self.cfg, self.bridge.up))
             elif cmd == "signin":  # first-run checklist: open Claude's sign-in, report when it is done
@@ -5086,6 +5125,7 @@ class Daemon:
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                emit("profile", PROFILES.payload())
             elif cmd == "gallery" or cmd.startswith("gallery_"):  # settings > Gallery (see widget_gallery/)
                 def go_widgets(o=o, cmd=cmd):
                     import widget_gallery.bridge as wb
