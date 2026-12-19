@@ -636,6 +636,17 @@ ShellRoot {
     readonly property color cyan: "#83e4fa"
     readonly property color violet: "#bdaaff"
     readonly property color ink: "#f5f5ff"
+    // surfaces and washes the older cards (SetupCard, AssistantPanel, ResultCard) draw with; windows/bar.qml derives them from Theme
+    readonly property color cardTop: "#1b1d30"
+    readonly property color cardBottom: "#171928"
+    readonly property color cardSolid: "#141623"
+    readonly property color field: "#101220"
+    readonly property color chipOff: "#46495d"
+    readonly property color onCyan: "#161a2c"
+    readonly property color wash: Qt.rgba(1, 1, 1, 0.06)
+    readonly property color washLine: Qt.rgba(1, 1, 1, 0.08)
+    readonly property color tickOff: Qt.rgba(1, 1, 1, 0.25)
+    readonly property color warn: "#ffc986"
     readonly property color dim: "#b0b4ce"
     readonly property color danger: "#ff899c"
 

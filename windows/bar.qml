@@ -110,6 +110,17 @@ Item {
     readonly property color cyan: UI.Theme.accent
     readonly property color violet: "#bdaaff"
     readonly property color ink: UI.Theme.text
+    // the older cards' surfaces and washes, from the scheme (the light scheme must not leave light text on a light card)
+    readonly property color cardTop: UI.Theme.surfaceRaised
+    readonly property color cardBottom: UI.Theme.surfaceBase
+    readonly property color cardSolid: UI.Theme.surfaceBase
+    readonly property color field: UI.Theme.surfaceInput
+    readonly property color chipOff: UI.Theme.strokeStrong
+    readonly property color onCyan: UI.Theme.textOnAccent
+    readonly property color wash: UI.Theme.dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.05)
+    readonly property color washLine: UI.Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.09)
+    readonly property color tickOff: UI.Theme.dark ? Qt.rgba(1, 1, 1, 0.25) : Qt.rgba(0, 0, 0, 0.2)
+    readonly property color warn: UI.Theme.warning
     readonly property color dim: UI.Theme.textDim
     readonly property color danger: UI.Theme.danger
 
@@ -177,7 +188,6 @@ Item {
         try { root.hotkeyFailures = JSON.parse(bridge.hotkeyState()).failed || [] } catch (e) {}
     }
     function saveSettings() {
-        bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, driveConsent: root.driveConsent, model: root.model,
         bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, driveConsent: root.driveConsent, model: root.model,
                                             alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotion,
                                             setupHidden: root.setupHidden, micConsent: root.micConsent }))

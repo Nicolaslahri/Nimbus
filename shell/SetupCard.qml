@@ -24,8 +24,8 @@ Rectangle {
     visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
-        GradientStop { position: 1; color: "#171928" }
+        GradientStop { position: 0; color: Qt.tint(card.ui.cardTop, Qt.alpha(card.ui.cyan, 0.06)) }
+        GradientStop { position: 1; color: card.ui.cardBottom }
     }
     border.color: Qt.alpha(card.ui.cyan, 0.28)
     onVisibleChanged: if (visible) arrive.restart()
@@ -44,7 +44,7 @@ Rectangle {
         Layout.fillWidth: true
         Rectangle {
             implicitWidth: 36; implicitHeight: 36; radius: 12
-            color: step.done ? Qt.alpha(card.ui.cyan, 0.16) : Qt.rgba(1, 1, 1, 0.06)
+            color: step.done ? Qt.alpha(card.ui.cyan, 0.16) : card.ui.wash
             Text {
                 anchors.centerIn: parent
                 font.family: card.icons ? "Material Symbols Rounded" : card.ui.sans

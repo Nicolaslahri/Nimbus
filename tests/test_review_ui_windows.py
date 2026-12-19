@@ -591,9 +591,14 @@ class OverlayHost(unittest.TestCase):
 
 class Sources(unittest.TestCase):
     def test_bar_py_copies_the_review_files(self):
-        src = (ROOT / "windows" / "bar.py").read_text(encoding="utf-8")
-        self.assertIn('"ReviewPill.qml"', src)
-        self.assertIn('"ReviewBadge.qml"', src)
+        # build_qml copies every top-level shell file (except shell.qml), so the review files must land beside bar.qml
+        import tempfile
+        sys.path.insert(0, str(ROOT / "windows"))
+        import bar as winbar
+        with tempfile.TemporaryDirectory() as d:
+            winbar.build_qml(Path(d))
+            self.assertTrue((Path(d) / "ReviewPill.qml").exists())
+            self.assertTrue((Path(d) / "ReviewBadge.qml").exists())
 
     def test_bar_qml_masks_the_pill_and_the_suggestion(self):
         src = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")

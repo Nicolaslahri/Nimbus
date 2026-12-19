@@ -26,8 +26,8 @@ Rectangle {
     implicitHeight: 78 + pages.implicitHeight
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: "#22243a" }
-        GradientStop { position: 1; color: "#171927" }
+        GradientStop { position: 0; color: panel.ui.cardTop }
+        GradientStop { position: 1; color: panel.ui.cardBottom }
     }
     border.color: ui.hairline
     function close() {
@@ -82,12 +82,12 @@ Rectangle {
                 Rectangle {
                     anchors.centerIn: parent
                     width: 42; height: 24; radius: 12
-                    color: pref.active ? panel.ui.cyan : "#46495d"
+                    color: pref.active ? panel.ui.cyan : panel.ui.chipOff
                     border.color: toggleButton.visualFocus ? panel.ui.ink : "transparent"
                     Behavior on color { ColorAnimation { duration: 160 } }
                     Rectangle {
                         x: pref.active ? 21 : 3; y: 3; width: 18; height: 18; radius: 9
-                        color: pref.active ? "#161a2c" : panel.ui.ink
+                        color: pref.active ? panel.ui.onCyan : panel.ui.ink
                         Behavior on x { NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
                     }
                 }
@@ -219,7 +219,7 @@ Rectangle {
                     font.family: panel.ui.sans; font.pixelSize: 13
                     placeholderText: "Server address followed by an optional key"
                     placeholderTextColor: panel.ui.dim; color: panel.ui.ink
-                    background: Rectangle { radius: 11; color: "#101220"; border.color: server.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    background: Rectangle { radius: 11; color: panel.ui.field; border.color: server.activeFocus ? panel.ui.cyan : panel.ui.hairline }
                     onAccepted: add.connectServer()
                 }
                 Action {
@@ -251,7 +251,7 @@ Rectangle {
                         required property var modelData
                         readonly property bool picked: provs.chosen === modelData.id
                         implicitWidth: chip.implicitWidth + 22; implicitHeight: 28; radius: 14
-                        color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : Qt.rgba(1, 1, 1, 0.06)
+                        color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : panel.ui.wash
                         border.color: picked ? panel.ui.cyan : (modelData.has ? Qt.alpha(panel.ui.cyan, 0.5) : "transparent")
                         Text {
                             id: chip; anchors.centerIn: parent
@@ -279,7 +279,7 @@ Rectangle {
                                      ? "Saved " + modelPage.chosenKey.hint + " · paste to replace"
                                      : "Paste your " + (modelPage.chosenKey ? modelPage.chosenKey.name : "") + " API key"
                     placeholderTextColor: panel.ui.dim; color: panel.ui.ink
-                    background: Rectangle { radius: 11; color: "#101220"; border.color: keyField.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    background: Rectangle { radius: 11; color: panel.ui.field; border.color: keyField.activeFocus ? panel.ui.cyan : panel.ui.hairline }
                     onAccepted: saveKey.save()
                 }
                 Action {
@@ -356,7 +356,7 @@ Rectangle {
                             signal toggle()
                             readonly property bool picked: panel.categoryOn(modelData[0])
                             implicitWidth: catText.implicitWidth + 22; implicitHeight: 28; radius: 14
-                            color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : Qt.rgba(1, 1, 1, 0.06)
+                            color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : panel.ui.wash
                             border.color: picked ? panel.ui.cyan : "transparent"
                             Accessible.role: Accessible.CheckBox
                             Accessible.name: modelData[1]
