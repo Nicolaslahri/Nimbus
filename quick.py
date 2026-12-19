@@ -1676,7 +1676,9 @@ def match(text: str) -> tuple[str, dict] | None:
             args = fn(m)
             if args:
                 return LABELS.get(args["do"], args["do"]), args
-    return None
+    import obs  # OBS control (obs.py) keeps its own rules; they run after every rule above
+    args = obs.match(t)
+    return (obs.LABELS[args["do"]], args) if args else None
 
 
 LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
@@ -1701,6 +1703,9 @@ def run(a: dict, emit) -> str:
         r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
                                                             "title": now.strftime(tf("%-I:%M %p")),
                                                             "text": now.strftime(tf("%A, %-d %B"))}}
+    elif do.startswith("obs_"):
+        import obs
+        r = obs.run(a, emit)
     elif do == "say_date":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("%A, %-d %B %Y")), "card": {"type": "info", "icon": "calendar_today",
