@@ -5,6 +5,7 @@ import QtQuick.Controls.Basic
 Rectangle {
     id: bar
     required property var ui
+    property var feedback: null   // FeedbackState (optional); StatusLine falls back to ui.partial / ui.status without it
     property alias field: editor
     readonly property bool recording: ui.listening || ui.transcribing
     readonly property bool working: recording || ui.busy
@@ -69,29 +70,22 @@ Rectangle {
             selectionColor: bar.ui.violet
             selectedTextColor: "#131527"
             placeholderTextColor: bar.ui.dim
-            placeholderText: bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady
-                             || bar.ui.status === "Didn't catch that" ? bar.ui.status : "Ask Nimbus anything…"
+            placeholderText: statusLine.active && !bar.working ? ""
+                             : bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady ? bar.ui.status : "Ask Nimbus anything…"
             Accessible.name: "Ask Nimbus"
             onAccepted: bar.ui.send(text)
             onTextEdited: if (bar.ui.showSettings) bar.ui.showSettings = false
             Keys.onEscapePressed: bar.ui.pressEsc()
         }
-        Column {
-            visible: bar.working
-            width: parent.width
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 3
-            Text {
-                width: parent.width; elide: Text.ElideLeft; textFormat: Text.PlainText
-                text: bar.ui.partial || (bar.ui.transcribing ? "Transcribing…" : bar.recording ? "Listening…" : bar.ui.status)
-                font.family: bar.ui.sans; font.pixelSize: 17; color: bar.ui.ink
-            }
-            Text {
-                visible: bar.ui.partial !== ""
-                width: parent.width; elide: Text.ElideRight
-                text: bar.ui.status
-                font.family: bar.ui.sans; font.pixelSize: 13; color: bar.ui.dim
-            }
+        // Heard, thinking, waiting, verifying: see StatusLine.qml. Idle states leave the field alone; a miss or an
+        // ignored phrase sits over the empty field and goes away as soon as the user types.
+        StatusLine {
+            id: statusLine
+            ui: bar.ui
+            fb: bar.feedback
+            anchors.fill: parent
+            visible: bar.working || (active && !bar.drafted)
+            enabled: false
         }
     }
     NimbusButton {

@@ -1,6 +1,9 @@
 # Push-to-talk daemon for the Nimbus bar (Quickshell). Keeps faster-whisper loaded on the GPU.
 # stdin commands, one per line: start | stop | cancel | auto on | auto off | quit
 # stdout JSON lines: {"ready":true} {"level":0..1} {"partial":"..."} {"final":"..."} {"error":"..."}
+#   feedback lines (the bar shows what the listener is doing): {"ev":"status","kind":"model_download|mic|ready","text":..}
+#   {"ev":"transcribing"} when speech ended and the words are being worked out, and
+#   {"ev":"ignored","reason":"too_short|noise","text":..,"reason_text":..} when an utterance was thrown away.
 #   always-on mode ("auto on"): the mic stays open, speech is cut into utterances by loudness, and each one is
 #   transcribed and sent as {"heard":"...","secs":1.8}; {"speaking":true|false} marks an utterance in progress.
 #   Push-to-talk still works and pauses always-on while it runs.
@@ -71,7 +74,8 @@ def _cached(name: str) -> bool:
 
 def _load(name: str, device: str, compute: str):
     if not _cached(name):  # the first start downloads it: say so, instead of looking deaf for minutes
-        say(status=f"Downloading the speech model ({name}, once)…")
+        msg = f"Downloading the speech model ({name}, once)…"
+        say(status=msg, ev="status", kind="model_download", text=msg)
     return WhisperModel(name, device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0)
 
 
@@ -91,7 +95,8 @@ try:
     else:
         model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", "float16")
 except Exception as e:  # noqa: BLE001
-    say(error=f"speech model failed to load: {e}")
+    say(error=f"speech model failed to load: {e}", ev="status", kind="model_download",
+        text="The speech model could not start.")
     sys.exit(1)
 
 RATE = 16000
@@ -230,7 +235,7 @@ def start():
     try:
         proc = open_mic(50)
     except Exception as e:  # noqa: BLE001
-        say(error=f"microphone failed: {e}")
+        say(error=f"microphone failed: {e}", ev="status", kind="mic", text="Nimbus can't reach the microphone.")
         return
     state["rec"] = proc
     threading.Thread(target=reader, args=(proc, gen), daemon=True).start()
@@ -258,8 +263,10 @@ def stop(final=True):
         return
     a = samples()
     if a.size < RATE * 0.3:
+        say(ev="ignored", reason="too_short", reason_text="Too short", text="")
         say(final="")
         return
+    say(ev="transcribing")
     with model_lock:
         t = text_of(a, final=True)
     say(final=t)
@@ -275,7 +282,7 @@ def auto_loop(gen):
     try:
         proc = open_mic(40)
     except Exception as e:  # noqa: BLE001
-        say(error=f"microphone failed: {e}")
+        say(error=f"microphone failed: {e}", ev="status", kind="mic", text="Nimbus can't reach the microphone.")
         return
     auto["proc"] = proc
     floor = 0.004          # running noise floor (rms)
@@ -321,16 +328,19 @@ def auto_loop(gen):
                 secs = audio.size / RATE
                 if secs < 0.5:
                     vlog(f"dropped: too short ({secs:.2f} s)")
+                    say(ev="ignored", reason="too_short", reason_text="Too short", text="")
                     continue
                 threading.Thread(target=hear, args=(audio, secs), daemon=True).start()
     proc.terminate()
 
 
 def hear(audio, secs):
+    say(ev="transcribing")
     with model_lock:
         t = text_of(audio, final=True)
     if t.strip().lower() in JUNK:
         vlog(f"dropped: {t!r} ({secs:.1f} s) looks like noise")
+        say(ev="ignored", reason="noise", reason_text="Background noise", text=t.strip())
         return
     vlog(f"heard {secs:.1f} s: {t!r}")
     say(heard=t, secs=round(secs, 1))
@@ -350,7 +360,7 @@ def set_auto(on):
         say(auto=False)
 
 
-say(ready=True)
+say(ready=True, ev="status", kind="ready", text="Listening is ready")
 for line in sys.stdin:
     cmd = line.strip()
     if cmd == "auto on":

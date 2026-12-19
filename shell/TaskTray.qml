@@ -4,26 +4,78 @@ import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import "arc"
 
+// Task tray: header (run outcome) + the last few step rows.
+// Optional `fb` (FeedbackState) drives everything below; without it the tray behaves as before.
+// Fields read from `fb`, all optional:
+//   outcome   "idle" | "running" | "waiting" | "needs_you" | "paused" | "stopped" | "failed"
+//             | "done" (verified only) | "unverified" | "queued"
+//   runMs     elapsed run time in ms (shown only for "done")
+//   stepLimit rows to keep: 4 (default) or 8 (Detailed)
+//   fail      the daemon `fail` event; when set, FailureCard (mounted by the shell) owns the body
+// Step rows take optional roles besides cid/label/st/detail: plain, progress (> 0 up to 1; 0 or absent = no bar),
+// waiting (wait label), waitStarted (epoch ms). st is queued|running|ok|fail|skip|not_run.
 Rectangle {
     id: tray
     required property var ui
     required property ListModel entries
+    property var fb: null
     property bool includeStatus: false
-    readonly property bool failed: ui.errorText !== ""
+    readonly property string outcome: fb && fb.outcome ? fb.outcome : (ui.errorText !== "" ? "failed" : ui.busy ? "running" : "idle")
+    readonly property bool failed: outcome === "failed" || ui.errorText !== ""
+    readonly property bool bodyDelegated: failed && fb !== null && !!fb.fail
     readonly property string message: failed ? ui.errorText : ui.sayText
     readonly property bool receipt: message === "Copied" || message === "Cancelled"
-    readonly property bool showSteps: !ui.card && entries.count > 0
-    readonly property bool showMessage: message !== "" && (!ui.card || failed || receipt)
+    readonly property bool showSteps: entries.count > 0
+    readonly property bool showMessage: !bodyDelegated && message !== "" && (!ui.card || failed || receipt)
     readonly property bool showStatus: includeStatus && !ui.busy && !ui.card && !showMessage && ui.status !== ""
+    readonly property bool showOutcome: fb !== null && outcome !== "idle"
+    readonly property int stepLimit: fb && typeof fb.stepLimit === "number" ? fb.stepLimit : 4
+    readonly property bool quiet: !!(fb && fb.quiet)
+    readonly property bool live: outcome === "running" || outcome === "waiting" || outcome === "needs_you"
     readonly property bool hovered: hover.hovered
-    HoverHandler { id: hover }
+    // seconds as "4 s", "1:05" past a minute; the daemon-reported run time uses one decimal under 10 s
+    function clock(sec) {
+        const s = Math.max(0, Math.floor(sec))
+        return s < 60 ? s + " s" : Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60)
+    }
+    function runTime(ms) { return ms < 10000 ? (ms / 1000).toFixed(1) + " s" : clock(ms / 1000) }
+    readonly property string title: {
+        switch (outcome) {
+        case "running": case "waiting": return "In progress"
+        case "needs_you": return "Waiting for you"
+        case "paused": return "Paused"
+        case "stopped": return "Stopped"
+        case "failed": return "Something went wrong"
+        case "done": return fb && fb.runMs > 0 ? "Done  ·  " + runTime(fb.runMs) : "Done"
+        case "unverified": return "Finished, not confirmed"
+        case "queued": return "Queued"
+        }
+        return receipt ? message : showStatus ? ui.status : "Nimbus"
+    }
+    readonly property color dotColor: failed ? ui.danger
+        : (outcome === "paused" || outcome === "unverified" || outcome === "queued") ? ui.dim
+        : (live || ui.busy) ? ui.violet : ui.cyan
+    property real now: Date.now()
+    Timer { interval: 1000; repeat: true; running: tray.visible && tray.live; onTriggered: tray.now = Date.now() }
+    HoverHandler { id: hover; onHoveredChanged: if (!hovered && lifeHeld) { lifeHeld = false; life.restart() } }
     TapHandler {  // a click on the message dismisses it (buttons inside keep their own clicks)
         enabled: !tray.ui.busy
         cursorShape: Qt.PointingHandCursor
         onTapped: tray.ui.trayShown = false
     }
+    // Lifetime once a run has ended: 4 s after a stop, 6 s otherwise. Failures stay (they carry a fix).
+    // Hovering holds the fade; it resumes when the pointer leaves.
+    property bool lifeHeld: false
+    readonly property int lifeMs: outcome === "stopped" ? 4000 : (outcome === "done" || outcome === "unverified" || outcome === "queued") ? 6000 : 0
+    onOutcomeChanged: { lifeHeld = false; if (lifeMs > 0) life.restart(); else { life.stop(); fadeOut.stop(); opacity = 1 } }
+    Timer { id: life; interval: tray.lifeMs; onTriggered: { if (tray.hovered) tray.lifeHeld = true; else fadeOut.restart() } }
+    SequentialAnimation {
+        id: fadeOut
+        NumberAnimation { target: tray; property: "opacity"; to: 0; duration: 200 }
+        ScriptAction { script: { tray.ui.trayShown = false; tray.opacity = 1 } }
+    }
     visible: ui.expanded && ui.showResults && ui.trayShown && !ui.listening && !ui.transcribing
-             && (showSteps || showMessage || showStatus)
+             && (showSteps || showMessage || showStatus || showOutcome)
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 28
     radius: 20
@@ -50,19 +102,21 @@ Rectangle {
                 aimY: visible ? tray.ui.arcCtl.aimY : 0.5
             }
             Rectangle {
+                id: dot
                 visible: tray.ui.arcCtl === undefined || tray.ui.arcCtl === null
                 implicitWidth: 8; implicitHeight: 8; radius: 4
-                color: tray.failed ? tray.ui.danger : tray.ui.busy ? tray.ui.violet : tray.ui.cyan
+                color: tray.dotColor
                 SequentialAnimation on scale {
-                    running: tray.visible && tray.ui.busy; loops: Animation.Infinite
+                    // a stopped pulse returns to full size: a finished header never keeps a half-shrunk dot
+                    onRunningChanged: if (!running) dot.scale = 1
+                    running: tray.visible && (tray.live ? tray.outcome !== "needs_you" : tray.ui.busy && !tray.failed); loops: Animation.Infinite
                     NumberAnimation { from: 0.8; to: 1.2; duration: 480 }
                     NumberAnimation { to: 0.8; duration: 480 }
                 }
             }
             Text {
                 Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
-                text: tray.failed ? "Something went wrong" : tray.receipt ? tray.message :
-                      tray.ui.busy ? "In progress" : tray.showStatus ? tray.ui.status : "Nimbus"
+                text: tray.title
                 color: tray.failed ? tray.ui.danger : tray.ui.ink
                 font.family: tray.ui.sans; font.pixelSize: 14; font.weight: Font.DemiBold
             }
@@ -74,31 +128,68 @@ Rectangle {
         }
         Repeater {
             model: tray.showSteps ? tray.entries : null
-            delegate: RowLayout {
+            delegate: ColumnLayout {
                 id: step
                 required property int index
-                required property string label
-                required property string detail
-                required property string st
-                visible: index >= tray.entries.count - 4
-                Layout.fillWidth: true; spacing: 10
+                required property var model
+                readonly property string st: model.st || ""
+                readonly property bool running: st === "running"
+                readonly property bool notRun: st === "not_run" || st === "skip"
+                // How a step that never got a result is worded depends on how the run ended: a stop says "Not run",
+                // an unconfirmed finish says "Not confirmed" (it did run), a queued job says "Queued". Never "Not run"
+                // for something that was in fact done.
+                readonly property string notRunText: st === "not_run" ? "Not run"
+                    : tray.outcome === "unverified" ? "Not confirmed" : tray.outcome === "queued" ? "Queued" : "Skipped"
+                readonly property string wait: running && model.waiting ? model.waiting : ""
+                readonly property real waitFrom: typeof model.waitStarted === "number" && model.waitStarted > 0 ? model.waitStarted : mark
+                property real mark: Date.now()
+                onWaitChanged: mark = Date.now()
+                readonly property real waited: wait !== "" ? Math.max(0, (tray.now - waitFrom) / 1000) : 0
+                readonly property string detail: st === "fail" ? (model.plain || model.detail || "") : (model.detail || "")
+                readonly property string tail: notRun ? notRunText
+                    : wait !== "" ? wait + (waited >= 2 ? "  ·  " + tray.clock(waited) : "")
+                    : detail
+                // never goes backwards, and only a real number counts
+                property real shown: 0
+                readonly property real prog: typeof model.progress === "number" && isFinite(model.progress) && model.progress > 0 ? Math.min(1, model.progress) : -1   // ListModel turns "no value" into 0, so 0 counts as none
+                onProgChanged: if (prog > shown) shown = prog
+                property bool spin: false
+                // Quiet keeps only steps that took over 2 s; a failed or not-run row is never hidden.
+                property real startedMs: Date.now()
+                property real endedMs: 0
+                onStChanged: { spin = false; if (!running && endedMs === 0) endedMs = Date.now() }
+                readonly property bool quietHidden: tray.quiet && st !== "fail" && st !== "not_run"
+                    && (endedMs > 0 ? endedMs : tray.now) - startedMs <= 2000
+                Timer { interval: 400; running: step.running && !step.spin; onTriggered: step.spin = true }
+                visible: index >= tray.entries.count - tray.stepLimit && !quietHidden
+                Layout.fillWidth: true; spacing: 6
                 NumberAnimation on opacity { from: 0; to: 1; duration: 180 }
-                Text {
-                    Layout.preferredWidth: 16; horizontalAlignment: Text.AlignHCenter
-                    text: step.st === "ok" ? "✓" : step.st === "fail" ? "×" : step.st === "running" ? "◌" : "–"
-                    color: step.st === "fail" ? tray.ui.danger : step.st === "running" ? tray.ui.violet : tray.ui.cyan
-                    font.pixelSize: 16; font.weight: Font.Bold
-                    RotationAnimation on rotation {
-                        running: step.visible && step.st === "running"
-                        from: 0; to: 360; duration: 900; loops: Animation.Infinite
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    Text {
+                        Layout.preferredWidth: 16; horizontalAlignment: Text.AlignHCenter
+                        text: step.st === "ok" ? "✓" : step.st === "fail" ? "×" : step.running ? "◌" : "–"
+                        color: step.st === "fail" ? tray.ui.danger : step.running ? tray.ui.violet : step.st === "ok" ? tray.ui.cyan : tray.ui.dim
+                        font.pixelSize: 16; font.weight: Font.Bold
+                        opacity: step.running ? (step.spin ? 1 : 0) : 1
+                        Behavior on opacity { NumberAnimation { duration: 160 } }
+                        RotationAnimation on rotation {
+                            running: step.visible && step.running && tray.outcome !== "paused"
+                            from: 0; to: 360; duration: 900; loops: Animation.Infinite
+                        }
+                        onTextChanged: rotation = 0
                     }
-                    onTextChanged: rotation = 0
+                    Text {
+                        Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                        text: (step.model.label || "") + (step.tail ? "  ·  " + step.tail : "")
+                        font.family: tray.ui.sans; font.pixelSize: 13
+                        color: step.running ? tray.ui.ink : tray.ui.dim
+                    }
                 }
-                Text {
-                    Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
-                    text: step.label + (step.detail ? "  ·  " + step.detail : "")
-                    font.family: tray.ui.sans; font.pixelSize: 13
-                    color: step.st === "running" ? tray.ui.ink : tray.ui.dim
+                Meter {
+                    visible: step.running && step.prog >= 0
+                    Layout.leftMargin: 26
+                    value: step.shown; tint: tray.ui.violet
                 }
             }
         }
@@ -114,6 +205,23 @@ Rectangle {
                 text: tray.message; color: tray.ui.ink; lineHeight: 1.2
                 font.family: tray.ui.sans; font.pixelSize: 15
             }
+        }
+    }
+    // Same 6 px meter as ResultCard: track #20ffffff, tone fill darker(1.3) to tone, width 340 ms OutCubic.
+    component Meter: Rectangle {
+        id: meter
+        property real value: 0
+        property color tint: tray.ui.violet
+        Layout.fillWidth: true; implicitHeight: 6; radius: height / 2; color: "#20ffffff"
+        Rectangle {
+            width: parent.width * Math.max(0, Math.min(1, meter.value))
+            height: parent.height; radius: height / 2
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Qt.darker(meter.tint, 1.3) }
+                GradientStop { position: 1; color: meter.tint }
+            }
+            Behavior on width { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
         }
     }
 }
