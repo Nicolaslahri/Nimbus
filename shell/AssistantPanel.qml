@@ -128,7 +128,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions", "Review pause", "Hotkeys"]
+            model: ["Settings", "Models", "Quick actions", "Review pause", "Hotkeys", "APIs"]
             Action {
                 required property int index
                 required property string modelData
@@ -509,6 +509,11 @@ Rectangle {
                     }
                 }
             }
+        }
+        ApiPage {
+            visible: panel.ui.page === 5
+            Layout.fillWidth: true
+            ui: panel.ui
         }
         GridLayout {
             visible: panel.ui.page === 2

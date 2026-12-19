@@ -58,6 +58,8 @@ Item {
     }
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
+    property var apis: []            // connected REST APIs for settings: [{name, base_url, auth, has_secret, ops, writes}]
+    property string apiMsg: ""
     property string connectMsg: ""
 
     property var jobs: ({})
@@ -291,6 +293,10 @@ Item {
             root.hotkeys = d || root.hotkeys
         } else if (o.ev === "keys") {
             root.keys = d || []
+        } else if (o.ev === "apis") {
+            root.apis = d || []
+        } else if (o.ev === "api") {
+            root.apiMsg = d.message || ""
         } else if (o.ev === "apikey") {
             root.keyMsg = d.ok ? (d.removed ? "Removed." + (d.note || "") : "Saved: " + d.models + " " + d.name + " model" + (d.models === 1 ? "" : "s") + " now in the list")
                                : d.error
@@ -309,6 +315,7 @@ Item {
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
             if (d && d.keys) root.keys = d.keys
+            if (d && d.apis) root.apis = d.apis
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true

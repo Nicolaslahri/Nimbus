@@ -41,6 +41,8 @@ ShellRoot {
     property var ptt: ({ enabled: true, key: "Super+Space", mode: "hold", supported: false })  // push-to-talk hotkey, from the daemon
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
+    property var apis: []            // connected REST APIs for settings: [{name, base_url, auth, has_secret, ops, writes}]
+    property string apiMsg: ""
     property string connectMsg: ""   // result of "Connect a server" in settings
     property real orbCX: -1
     property real orbCY: -1
@@ -472,6 +474,10 @@ ShellRoot {
             root.hotkeys = d || root.hotkeys
         } else if (o.ev === "keys") {
             root.keys = d || []
+        } else if (o.ev === "apis") {
+            root.apis = d || []
+        } else if (o.ev === "api") {
+            root.apiMsg = d.message || ""
         } else if (o.ev === "apikey") {
             root.keyMsg = d.ok ? (d.removed ? "Removed." + (d.note || "") : "Saved: " + d.models + " " + d.name + " model" + (d.models === 1 ? "" : "s") + " now in the list")
                                : d.error
@@ -486,7 +492,8 @@ ShellRoot {
         } else if (o.ev === "ready" || o.ev === "bridge") {
             if (o.ev === "ready") { client.write(JSON.stringify({ cmd: "ptt" }) + "\n"); barReport.restart(); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
                                     if (d.setup) root.setup = d.setup
-                                    if (d.keys) root.keys = d.keys }
+                                    if (d.keys) root.keys = d.keys
+                                    if (d.apis) root.apis = d.apis }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "confirm") {

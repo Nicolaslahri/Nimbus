@@ -69,6 +69,9 @@ How:
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
+- **Connects to any REST API:** in Settings > APIs, paste an OpenAPI/Swagger address or file, or a curl example. Nimbus
+  turns the endpoints into things it can call, keeps the key, token, login or OAuth client secret in a file only you can
+  read (the AI never sees it), summarises each answer, and always asks before anything but a read (GET).
 
 ### Answers as cards, in milliseconds
 
