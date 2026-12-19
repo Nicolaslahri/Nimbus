@@ -1185,18 +1185,21 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
-    dm = devops.match(text.strip())  # ports, Docker, homelab hosts: they confirm before changing anything
-    if dm:
-        return dm[0], [{"do": "devops", "args": dm[1]}]
     eh = errhelp.match(text)
     if eh:
         return eh
+    dm = devops.match(text.strip())  # ports, Docker, homelab hosts: they confirm before changing anything
+    if dm:
+        return dm[0], [{"do": "devops", "args": dm[1]}]
     gm = grants.match(text)
     if gm:
         return gm[0], [gm[1]]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
+    if qm and qm[1].get("do") == "custom" and qm[1].get("kind") == "link" and re.match(r"^(?:search|look up|look for|find)\b", low) \
+            and (screen_site(ctx) or re.search(r"\byoutube\b", low)):
+        qm = None  # a site search: the page in front (or YouTube's own results) handles it below, screen first
     if qm and qm[1]["do"] == "media_extra" and qm[1]["what"] in ("seek", "restart") and bridge.up:
         vp = visible_player(mpris_players(), bridge)
         player = "chrome" if vp and vp["kind"] == "browser" else quick._active_player() or ""
