@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import widgets  # noqa: E402  (desktop widget runtime)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -804,6 +805,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
+    wq = widgets.match_quick(text)  # "hide the clock widget"
+    if wq:
+        return wq[0], [{"do": "widget", **wq[1]}]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -2594,6 +2598,9 @@ class Task:
             return f"Workspace {a.get('n')}"
         if do == "spotify":
             return f"Spotify: {a.get('query', '')}"
+        if do == "widget":
+            return {"list": "List widgets", "add": "Add a widget", "show": "Show a widget", "hide": "Hide a widget",
+                    "delete": "Delete a widget"}.get(a.get("op"), "Widget")
         if do == "quick":
             return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
         if do == "premiere":
@@ -2813,6 +2820,11 @@ class Task:
             return said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
+        if do == "widget":  # deleting asks first, through the same confirm the model's risky steps use
+            said = widgets.engine().voice(str(a.get("op", "")), str(a.get("q", "")), self.confirm)
+            emit("say", said)
+            self.said = said
+            return said
         if do == "quick":
             try:
                 return quick.run(a["args"], emit)
@@ -3444,7 +3456,7 @@ class Task:
             say, actions = fp
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "widget"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -4259,6 +4271,7 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        self.widgets = widgets.install(emit)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
@@ -4301,6 +4314,8 @@ class Daemon:
                         self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
                     except Exception:  # noqa: BLE001
                         pass
+            elif isinstance(cmd, str) and cmd.startswith("widget_"):
+                self.widgets.handle(o)
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":

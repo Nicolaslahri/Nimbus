@@ -649,3 +649,12 @@ class Sources(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DaemonHooks(unittest.TestCase):
+    def test_spoken_widget_commands_reach_the_widget_action(self):
+        import nimbusd
+        bridge = mock.Mock(up=False)
+        self.assertEqual(nimbusd.fast_path("hide the clock widget", bridge)[1], [{"do": "widget", "op": "hide", "q": "clock"}])
+        self.assertEqual(nimbusd.fast_path("Nimbus, add a system widget", bridge)[1][0]["op"], "add")
+        self.assertNotEqual(nimbusd.fast_path("what's the weather", bridge)[1][0].get("do"), "widget")

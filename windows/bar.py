@@ -226,8 +226,10 @@ def build_qml(dest: Path) -> Path:
     """Place the Windows host and shared Qt Quick controls in one component directory."""
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "bar.qml").write_bytes((HERE / "bar.qml").read_bytes())
+    (dest / "widget_host.qml").write_bytes((HERE / "widget_host.qml").read_bytes())
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml"):
+                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
+                 "WidgetView.qml", "WidgetNode.qml"):
         (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
     return dest / "bar.qml"
 
@@ -443,6 +445,11 @@ def main() -> int:
         return 1
 
     overlay = Overlay(app, bridge)  # noqa: F841  (kept alive for the app's lifetime)
+    from widgets_win import WidgetManager  # desktop widgets: one window each, drawn by shell/WidgetView.qml
+    widget_windows = WidgetManager(bridge.send, DATA / "qml")
+    bridge.client.connect(widget_windows.on_line)
+    QTimer.singleShot(3000, widget_windows.request_list)
+    app.aboutToQuit.connect(widget_windows.close)
     view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
     view.show()
     if WIN:

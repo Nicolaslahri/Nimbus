@@ -165,6 +165,10 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Desktop widgets
+
+Say "add a clock widget" (or now playing, system, timers, notes, agenda) and a small card sits on your desktop, draggable and resizable. Widgets are a JSON file or a checked QML file in the config folder, with live data (timers, now playing, system stats, calendar, notes, any JSON web address) and buttons that run Nimbus commands, always asking before anything risky. Format and examples: [docs/widgets.md](docs/widgets.md).
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.
