@@ -50,10 +50,11 @@ class BarInstallR2(unittest.TestCase):
                     return False       # access denied: the disabled task stays
                 return XML % "false"
             self.assertFalse(b.autostart_enabled(env, run))   # Disabled = off
-            ps = mock.Mock(side_effect=lambda script: (b.support.startup_lnk(env).parent.mkdir(parents=True, exist_ok=True),
-                                                       b.support.startup_lnk(env).write_text("x"), True)[-1])
-            self.assertTrue(b.set_autostart(True, Path(d) / "bar.py", [], "python.exe", ps, env, run))
-            ps.assert_called_once()                            # the shortcut was written although the task is still there
+            from tests.test_win_lnk_r4 import FakeCom   # winfix-r4:lnk  written through COM now
+            com = FakeCom()
+            with mock.patch.object(b.support, "_backend", lambda: com):
+                self.assertTrue(b.set_autostart(True, Path(d) / "bar.py", [], "python.exe", mock.Mock(), env, run))
+            self.assertEqual(len(com.writes), 1)               # the shortcut was written although the task is still there
             self.assertTrue(b.support.autostart_enabled(env))
             self.assertTrue(b.autostart_enabled(env, run))
 

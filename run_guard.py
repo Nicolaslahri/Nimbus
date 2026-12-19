@@ -34,7 +34,7 @@ class Verdict:
 # the start of a command: beginning of text, after ; & | ( ) { } newline ` quote, or after a wrapper such as sudo / cmd /c
 _LFLAG = r"(?:-[A-Za-z]\s+[^\s-]\S*\s+|-\S+\s+)*"   # winfix-r3:run-gate  option flags, optionally with a separate value
 _LEAD = (r"(?:^|[;&|(){}\n`]|\$\()\s*"
-         r"(?:(?:(?:ba|z|da|k)?sh|pwsh|powershell(?:\.exe)?|sudo|doas|nohup|time|env|command|exec|call|xargs|cmd(?:\.exe)?\s+/[ck]|start-process|saps|start|&|"
+         r"(?:(?:(?:ba|z|da|k)?sh|pwsh|powershell(?:\.exe)?|sudo|doas|nohup|time|env|command|exec|call|xargs|(?:cmd(?:\.exe)?|%comspec%|\$env:comspec)['\"]?\s+(?:/[a-z](?::\S+)?\s+)*/[ck]|start-process|saps|start|&|"
          r"eval|busybox|nice|ionice|setsid|stdbuf|timeout\s+\d\S*|[A-Za-z_]\w*=\S*|"
          r"-exec|-execdir|-command|-c|then|do|else)\s+" + _LFLAG + r")*"
          r"['\"]?(?:[\w.~:\\/-]*[\\/])?")
@@ -161,7 +161,7 @@ def protected(path: str, win: bool, home: str) -> bool:
 
 # ---------------------------------------------------------------- parsing a simple delete
 
-_WRAP = re.compile(r"^\s*(?:&\s*)?['\"]?(?:[^'\"\s]*[\\/])?(?:(?:sudo|doas)(?:\.exe)?['\"]?\s+(?:-\S+\s+)*|cmd(?:\.exe)?['\"]?\s+(?:/[a-z]\s+)*?/[ck]\s+)", re.I)  # winfix-r3:run-gate
+_WRAP = re.compile(r"^\s*(?:&\s*)?['\"]?(?:[^'\"\s]*[\\/])?(?:(?:sudo|doas)(?:\.exe)?['\"]?\s+(?:-\S+\s+)*|(?:cmd(?:\.exe)?|%comspec%|\$env:comspec)['\"]?\s+(?:/[a-z](?::\S+)?\s+)*?/[ck]\s+)", re.I)  # winfix-r3:run-gate  winfix-r4:run-gate
 _DEL_NAMES = {"rm", "rmdir", "unlink", "del", "erase", "rd", "ri", "remove-item"}
 _COMPLEX = re.compile(r"[;&|<>`\n]|\$\(|\$[A-Za-z_{]|%[A-Za-z_]+%")
 _WIN_FLAGVAL = {"include", "exclude", "filter", "credential", "stream", "destination"}
@@ -329,7 +329,7 @@ def _split_commas(t: str) -> list[str]:
 
 _PATHPFX = r"['\"]?(?:[^'\";&|\n]*[\\/])?"
 _START = r"(?:^|[\s;&|(){}`'\"])"
-_CMD_RE = re.compile(_START + _PATHPFX + r"cmd(?:\.exe)?['\"]?(?:\s+/[a-z](?=\s))*?\s+/[ckr]\b[ \t]*(.*)$", re.I | re.S)
+_CMD_RE = re.compile(_START + _PATHPFX + r"(?:cmd(?:\.exe)?|%comspec%|\$env:comspec)['\"]?(?:\s+/[a-z](?::\S+)?(?=\s))*?\s+/[ckr]\b[ \t]*(.*)$", re.I | re.S)  # winfix-r4:run-gate
 _SH_RE = re.compile(_START + r"(?:[^\s;&|]*/)?(?:(?:ba|z|da|k|a|c|tc|fi)?sh|su|runuser|busybox\s+sh)\s+(?:-\S+\s+)*?-[A-Za-z]*c[A-Za-z]*\s+(.*)$", re.I | re.S)
 _EVAL_RE = re.compile(_START + r"eval\s+(.*)$", re.I | re.S)
 _IEX_RE = re.compile(_START + r"(?:invoke-expression|iex)(?:\s+-command)?\s+(.*)$", re.I | re.S)
@@ -404,6 +404,23 @@ def _saps_inner(rest: str) -> str | None:
     return (f + " " + " ".join(parts)).strip()
 
 
+_SET_RE = re.compile(r"\bset\s+\"?(\w+)=([^&|\"\n]*)", re.I)
+
+
+def _cmd_expand(t: str) -> str:  # winfix-r4:run-gate
+    """What cmd really runs: carets removed, `set x=del & %x%` / `!x!` expanded."""
+    t = t.replace("^", "")
+    for _ in range(3):
+        vals = {m.group(1).lower(): m.group(2).strip() for m in _SET_RE.finditer(t)}
+        if not vals:
+            break
+        new = re.sub(r"[%!](\w+)[%!]", lambda m: vals.get(m.group(1).lower(), m.group(0)), t)
+        if new == t:
+            break
+        t = new
+    return t
+
+
 def _unwrap(s: str) -> list[tuple[str, bool]]:  # winfix-r3:run-gate
     """Command texts hidden inside shell/cmd/PowerShell wrappers (cmd /c, powershell -Command, Start-Process,
     Invoke-Expression, sh -c, eval ...) as (text, leading); `leading` means the wrapper is the whole command, so the
@@ -416,7 +433,10 @@ def _unwrap(s: str) -> list[tuple[str, bool]]:  # winfix-r3:run-gate
 
     for rx in (_CMD_RE, _SH_RE, _EVAL_RE, _IEX_RE):
         for m in rx.finditer(s):
-            out.append((_unquote(m.group(m.lastindex or 1)), lead(m)))
+            inner = _unquote(m.group(m.lastindex or 1))
+            out.append((inner, lead(m)))
+            if rx is _CMD_RE:  # winfix-r4:run-gate  cmd's ^ escape and set-variable tricks hide the real command
+                out.append((_cmd_expand(inner), lead(m)))
     for m in _PS_RE.finditer(s):
         r = _ps_args(m.group(1))
         if r:

@@ -43,7 +43,7 @@ class SysInfo(unittest.TestCase):
             self.assertEqual(w.gpu_users(), [("process 9", "2.0 GB")])
             w._cache.clear()
             w.gpu_users()
-        self.assertEqual(run.call_count, 1)  # the second call did not start nvidia-smi
+        self.assertEqual(run.call_count, 0)  # winfix-r4:models-sys: PDH answers first, nvidia-smi never starts
         self.assertEqual(pdh.call_count, 2)
 
     def test_pdh_replaces_powershell(self):

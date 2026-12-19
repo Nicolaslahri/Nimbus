@@ -373,6 +373,42 @@ class VenvTest(unittest.TestCase):
             time.sleep(0.1)
         self.assertEqual(out.read_text(), "ok")
 
+    def test_venv_in_use_ignores_own_commandline(self):  # winfix-r4:updater
+        """The detached swapper's own argv holds the venv python path (relaunch argv); that must not count as 'in use'."""
+        import subprocess
+        try:
+            import psutil  # noqa: F401
+        except ImportError:
+            self.skipTest("psutil missing")
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import updater; from pathlib import Path; "
+                "print('INUSE', updater._venv_in_use(Path(sys.argv[2])))")
+        v = Path(self.tmp.name) / "vv"
+        v.mkdir()
+        relaunch = str(v / "Scripts" / "pythonw.exe")
+        env = dict(os.environ, NIMBUS_DATA=str(self.data))
+        r = subprocess.run([sys.executable, "-I", "-c", code, str(Path(updater.__file__).resolve().parent), str(v), "--", relaunch],
+                           capture_output=True, text=True, timeout=60, env=env)
+        self.assertIn("INUSE False", r.stdout, r.stderr)
+
+    def test_powershell_fallback_matches_exe_only(self):  # winfix-r4:updater
+        v = self.venv
+        mine = "".join(f"{pid}|{v / 'Scripts' / 'python.exe'}\n" for pid in updater._own_pids())
+        self.assertFalse(updater._paths_use_venv(mine, v))          # own + parent pid skipped
+        self.assertFalse(updater._paths_use_venv("4242|C:\\Python312\\python.exe\n4243|\n", v))
+        self.assertTrue(updater._paths_use_venv(f"4242|{v / 'Scripts' / 'pythonw.exe'}\n", v))
+
+    def test_no_prelaunch_and_deferred_swap_are_logged(self):  # winfix-r4:updater
+        self._pending()
+        log = Path(self.tmp.name) / "r4.log"
+        with mock.patch.object(updater.win_store, "log_path", return_value=str(log)):
+            with mock.patch.dict(os.environ, {"NIMBUS_NO_PRELAUNCH": "1"}):
+                self.assertFalse(updater.prelaunch(lambda *a, **k: 1 / 0, relaunch=["x"]))
+            with mock.patch.object(updater, "_venv_in_use", return_value=True):
+                self.assertFalse(updater.apply_pending_venv())
+        txt = log.read_text()
+        self.assertIn("NIMBUS_NO_PRELAUNCH", txt)
+        self.assertIn("still in use", txt)
+
     def test_prelaunch_handoff_for_bar_in_venv(self):  # winfix-r3:updater
         self._pending()
         base = self.data / "base"

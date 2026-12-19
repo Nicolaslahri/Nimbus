@@ -12,8 +12,19 @@ import nimbusd  # noqa: E402
 
 class FoundProviders(unittest.TestCase):
     def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()  # winfix-r4:models-sys  the down map is persisted: keep it off the real state dir
+        self.addCleanup(self._tmp.cleanup)
+        patcher = mock.patch.dict(os.environ, {"NIMBUS_DATA": self._tmp.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         nimbusd._found.clear()
         nimbusd._found.update(t=0.0, list=[])
+
+    def settle(self):
+        for _ in range(100):
+            if not nimbusd._found.get("busy"):
+                return
+            time.sleep(0.02)
 
     def test_probes_parallel_and_short_local_timeout(self):
         seen = []
@@ -40,9 +51,12 @@ class FoundProviders(unittest.TestCase):
             calls.append(url)
             return ["m"]
         with mock.patch.object(nimbusd, "LOCAL_SERVERS", []), mock.patch.object(nimbusd, "_server_models", fake):
-            a = nimbusd.found_providers({"servers": [{"url": "http://x/v1"}]})
             nimbusd.found_providers({"servers": [{"url": "http://x/v1"}]})
+            self.settle()
+            a = nimbusd.found_providers({"servers": [{"url": "http://x/v1"}]})
             self.assertEqual(len(calls), 1)
+            nimbusd.found_providers({"servers": [{"url": "http://y/v1"}]})
+            self.settle()
             b = nimbusd.found_providers({"servers": [{"url": "http://y/v1"}]})
             self.assertEqual(len(calls), 2)
             self.assertNotEqual(a[0]["url"], b[0]["url"])

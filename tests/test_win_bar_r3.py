@@ -77,7 +77,11 @@ class BarR3(unittest.TestCase):
                 try:
                     self.assertFalse(faulthandler.is_enabled())
                     b.enable_crash_log()
-                    self.assertTrue(faulthandler.is_enabled())
+                    if sys.platform == "win32":   # winfix-r4:overlay-tests  Windows: unhandled-exception filter, not first-chance logging
+                        self.assertFalse(faulthandler.is_enabled())
+                        self.assertIsNotNone(b._crash_filter)
+                    else:
+                        self.assertTrue(faulthandler.is_enabled())
                 finally:
                     faulthandler.disable()
                     from PySide6.QtCore import qInstallMessageHandler

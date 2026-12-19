@@ -152,5 +152,68 @@ class Bypass(unittest.TestCase):
             os.rmdir(d)
 
 
+# winfix-r4:run-gate  %ComSpec% / $env:ComSpec, cmd switches with values, ^ escapes, set-variable tricks
+R4_BAD = [
+    r"%ComSpec% /c del C:\x.txt",
+    r'"%ComSpec%" /c del C:\x.txt',
+    r"$env:ComSpec /c del C:\x.txt",
+    r"& $env:ComSpec /c del C:\x.txt",
+    r'& "$env:ComSpec" /c del C:\x.txt',
+    r"%ComSpec% /c del C:\a.txt & del C:\b.txt",
+    r"$env:ComSpec /c rd /s /q C:\x",
+    r"cmd /v:on /c del C:\x.txt",
+    r"cmd /e:on /v:on /c rd /s /q C:\x",
+    r"cmd /s /q /c del C:\x.txt",
+    r"cmd /d /c del C:\x.txt",
+    r"cmd /t:0a /c del C:\x.txt",
+    r"cmd /c d^el C:\x.txt",
+    r"cmd /c r^d /s /q C:\x",
+    r"cmd /c ^d^e^l C:\x.txt",
+    r'cmd /c "d^el C:\x.txt"',
+    r"cmd /c set x=del & %x% C:\x.txt",
+    r"cmd /c set x=del&%x% C:\x.txt",
+    r'cmd /c "set x=del & call %x% C:\x.txt"',
+    r"cmd /v:on /c set x=del&!x! C:\x.txt",
+    r"pwsh -c rd C:\x",
+    r"pwsh -c 'Remove-Item -Recurse C:\x'",
+    r"Invoke-Command -ScriptBlock { Remove-Item -Recurse C:\x }",
+    r"icm -ScriptBlock {del C:\x.txt}",
+    r"& { del C:\x.txt }",
+    r"Get-Date; %ComSpec% /c rd /s /q C:\x",
+    r"%ComSpec% /c rd /s /q C:\Windows",
+]
+
+R4_OK = [
+    r"cmd /c dir", r"%ComSpec% /c dir", r"$env:ComSpec /c echo hi", r"cmd /v:on /c echo hi", r"cmd /s /q /c echo hi",
+    r"cmd /c set x=1 & echo %x%", r"cmd /c d^ir C:\x", r"pwsh -c Get-Date",
+    r"Invoke-Command -ScriptBlock { Get-Date }",
+]
+
+
+class R4RunGate(unittest.TestCase):
+    def test_bad_never_ok(self):
+        self.assertGreaterEqual(len(R4_BAD), 20)
+        for c in R4_BAD:
+            with self.subTest(cmd=c):
+                self.assertNotEqual(run_guard.classify(c, True, HW).kind, "ok", c)
+
+    def test_comspec_plain_delete_trashes(self):
+        for c in (r"%ComSpec% /c del C:\x.txt", r"$env:ComSpec /c del C:\x.txt", r"cmd /v:on /c del C:\x.txt",
+                  r"cmd /c d^el C:\x.txt"):
+            with self.subTest(cmd=c):
+                self.assertEqual(run_guard.classify(c, True, HW).kind, "trash", c)
+
+    def test_system_path_asks(self):
+        self.assertEqual(run_guard.classify(r"%ComSpec% /c rd /s /q C:\Windows", True, HW).kind, "extreme")
+
+    def test_benign_stays_ok(self):
+        for c in R4_OK:
+            with self.subTest(cmd=c):
+                self.assertEqual(run_guard.classify(c, True, HW).kind, "ok", c)
+
+    def test_iex_stays_fail_closed(self):
+        self.assertEqual(run_guard.classify("iex 'Get-Date'", True, HW).kind, "extreme")
+
+
 if __name__ == "__main__":
     unittest.main()

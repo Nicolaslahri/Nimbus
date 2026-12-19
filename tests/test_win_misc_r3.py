@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "windows"))
 import win_apps  # noqa: E402
 import win_audio  # noqa: E402
 import win_bar_support as sup  # noqa: E402
-from tests.test_win_files import make_lnk  # noqa: E402
+from tests.test_win_lnk_r4 import FakeCom  # noqa: E402
 
 
 class Sv:
@@ -67,24 +67,20 @@ class MiscR3(unittest.TestCase):
             win_apps._start_apps = orig
             release.set()
 
-    def _run(self, written_target):
+    def _run(self, mangle):
         with tempfile.TemporaryDirectory() as d:
             env = {"APPDATA": d}
             bar = Path(d) / "windows" / "bar.py"
             bar.parent.mkdir(parents=True)
             py = str(Path(d) / "python.exe")
-
-            def run(script):
-                sup.startup_lnk(env).write_bytes(make_lnk(written_target(py)))
-                return True
-            res = sup.set_autostart(True, bar, [], py, run, env)
+            res = sup.set_autostart(True, bar, [], py, None, env, FakeCom(mangle=mangle))
             return res, sup.autostart_enabled(env)
 
     def test_mangled_shortcut_fails_honestly(self):
         self.assertEqual(self._run(lambda p: p.replace("python", "pyth?n")), (False, False))
 
     def test_good_shortcut_ok(self):
-        self.assertEqual(self._run(lambda p: p), (True, True))
+        self.assertEqual(self._run(None), (True, True))
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ Item {
         for (let i = 0; i < drawings.count; i++) if (drawings.get(i).did === id) { drawings.remove(i); return }
     }
     // A click on a drawing (a small hit window per drawing, windows/overlay_hits.py) dismisses it, like on Linux.
+    function drawingExpired(id) { try { if (typeof bridge !== "undefined" && bridge) bridge.drawingGone(id, false) } catch (e) {} }  // winfix-r4:overlay-tests  safe once the window's context is gone (monitor change)
     function dismissDrawing(id) {
         removeDrawing(id)
         bridge.drawingGone(id, true)  // the bar tells the daemon when the last one is clicked away
@@ -102,7 +103,7 @@ Item {
             d: JSON.parse(json)
             family: "Segoe UI"
             mono: "Consolas"; serif: "Georgia"; stroke: 4; circleRadius: 40
-            onExpired: { const did = d.id; root.removeDrawing(did); bridge.drawingGone(did, false) }  // winfix-r2:draw read the id before the delegate goes
+            onExpired: { const did = d.id; root.removeDrawing(did); root.drawingExpired(did) }  // winfix-r2:draw read the id before the delegate goes; winfix-r4:overlay-tests `bridge` is not in scope inside the delegate, so go through root
         }
     }
 

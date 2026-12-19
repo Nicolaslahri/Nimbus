@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "windows"))
+sys.path.insert(0, str(ROOT / "tests"))
 import win_bar_support as sup  # noqa: E402
 
 
@@ -16,38 +17,38 @@ class Autostart(unittest.TestCase):
         self.assertEqual(p.name, "Nimbus.lnk")
         self.assertEqual(p.parent.name, "Startup")
 
-    def test_enable_writes_script_with_quoted_paths_and_disable_removes(self):
+    def test_enable_writes_shortcut_with_args_and_disable_removes(self):
+        from test_win_lnk_r4 import FakeCom
         with tempfile.TemporaryDirectory() as d:
             env = {"APPDATA": d}
             bar = Path(d) / "O'Neil" / "windows" / "bar.py"
             bar.parent.mkdir(parents=True)
-            scripts = []
-
-            def run(script):
-                scripts.append(script)
-                sup.startup_lnk(env).write_text("x")   # pretend PowerShell saved it
-                return True
-            self.assertTrue(sup.set_autostart(True, bar, ["--no-voice", "--other"], str(Path(d) / "python.exe"), run, env))
-            self.assertIn("O''Neil", scripts[0])                       # a quote in a path is doubled in PowerShell
-            self.assertIn("--no-voice", scripts[0])
-            self.assertNotIn("--other", scripts[0])
+            com = FakeCom()
+            self.assertTrue(sup.set_autostart(True, bar, ["--no-voice", "--other"], str(Path(d) / "python.exe"), None, env, com))
+            args = com.writes[0][2]
+            self.assertIn("O'Neil", args)
+            self.assertIn("--no-voice", args)
+            self.assertNotIn("--other", args)
             self.assertTrue(sup.autostart_enabled(env))
-            self.assertFalse(sup.set_autostart(False, bar, [], "python.exe", run, env))
+            self.assertFalse(sup.set_autostart(False, bar, [], "python.exe", None, env))
             self.assertFalse(sup.autostart_enabled(env))
-            self.assertFalse(sup.set_autostart(False, bar, [], "python.exe", run, env))   # already off: fine
+            self.assertFalse(sup.set_autostart(False, bar, [], "python.exe", None, env))   # already off: fine
 
     def test_pythonw_is_preferred(self):
+        from test_win_lnk_r4 import FakeCom
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "pythonw.exe").write_text("")
             bar = Path(d) / "windows" / "bar.py"
             bar.parent.mkdir()
-            out = []
-            sup.set_autostart(True, bar, [], str(Path(d) / "python.exe"), lambda s: out.append(s) or True, {"APPDATA": d})
-            self.assertIn("pythonw.exe", out[0])
+            com = FakeCom()
+            sup.set_autostart(True, bar, [], str(Path(d) / "python.exe"), None, {"APPDATA": d}, com)
+            self.assertIn("pythonw.exe", com.writes[0][1])
 
-    def test_failed_script_reports_off(self):
+    def test_failed_save_reports_off(self):
+        from test_win_lnk_r4 import FakeCom
         with tempfile.TemporaryDirectory() as d:
-            self.assertFalse(sup.set_autostart(True, Path(d) / "windows" / "bar.py", [], "python.exe", lambda s: False, {"APPDATA": d}))
+            self.assertFalse(sup.set_autostart(True, Path(d) / "windows" / "bar.py", [], "python.exe", None, {"APPDATA": d},
+                                               FakeCom(fail_write=OSError("x"))))
 
 
 class SingleInstance(unittest.TestCase):

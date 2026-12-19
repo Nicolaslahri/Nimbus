@@ -1648,6 +1648,13 @@ def _top(m):
     return {"do": "system", "focus": next(x for x in m.groups() if x).lower(), "top": True}
 
 
+@rule(r"^(?:what(?:'s|s)?|which)\s+(?:(?:app|apps|program|programs|process|processes|application|applications|thing|one)\s+)?(?:is\s+|are\s+)?"
+      r"(?:uses?|using|takes?|taking|eats?|eating|hogs?|hogging)\s+(?:up\s+)?the\s+(?:most|more)\s+(gpu|cpu|ram|memory)(?:\s+(?:on|in|of)\s+(?:my|the)\s+(?:pc|computer|laptop|machine|system))?\??$"
+      r"|^(?:what|which)\s+(?:app|apps|program|programs|process|processes|application|applications)\s+(?:is\s+|are\s+)?(?:eating|using|hogging|taking)\s+(?:up\s+)?(?:my|the)\s+(gpu|cpu|ram|memory)\??$")  # winfix-r4:models-sys
+def _top_most(m):
+    return {"do": "system", "focus": next(x for x in m.groups() if x).lower(), "top": True}
+
+
 @rule(r"^" + ASKS + r"(battery|cpu|ram|memory|disk|storage|disk space|system|computer|pc|gpu)(?:\s+(?:usage|status|level|left|space|stats|info|information|specs|details))?(?:\s+(?:is\s+)?(?:left|free|used))?\??$"
       r"|^how much (battery|ram|memory|disk space|storage|space) (?:is |do i have )?(?:left|free|used)?\??$|^how(?:'s| is) my (computer|pc|system) doing\??$|^(?:show(?: me)? )?(?:my )?(system|pc|computer) (?:info|information|stats|specs|details)\??$")
 def _sys(m):

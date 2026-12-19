@@ -1,3 +1,4 @@
+import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "windows"), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "voice")) if _p not in _sys.path]  # noqa: E402  winfix-r4:overlay-tests script mode `python tests\x.py` needs the repo on sys.path
 import json
 import os
 import tempfile
@@ -31,7 +32,8 @@ class Store(unittest.TestCase):
 
     def test_nimbus_data_override(self):
         for win in (True, False):
-            env = {"NIMBUS_DATA": self.d, "NIMBUS_CONFIG": "", "APPDATA": r"C:\Roam", "LOCALAPPDATA": r"C:\Loc"}
+            env = {"NIMBUS_DATA": self.d, "NIMBUS_CONFIG": "", "NIMBUS_LOG": "",  # winfix-r4:overlay-tests explicit log beats data root
+                    "APPDATA": r"C:\Roam", "LOCALAPPDATA": r"C:\Loc"}
             with mock.patch.object(win_store, "WIN", win), mock.patch.dict(os.environ, env):
                 self.assertEqual(win_store.config_dir(), os.path.join(self.d, "config"))
                 self.assertEqual(win_store.state_dir(), os.path.join(self.d, "state"))

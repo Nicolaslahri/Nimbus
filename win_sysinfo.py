@@ -139,9 +139,22 @@ def pdh_gpu_memory() -> dict[int, int] | None:
         return None
 
 
-def _gpu_users_raw() -> dict[str, int]:
-    global _SMI_NA_UNTIL
+def _gpu_from_counters(counters: dict[int, int]) -> dict[str, int]:
     seen: dict[str, int] = {}
+    for pid, mb in counters.items():
+        if mb > 0:
+            k = proc_name(pid) or f"process {pid}"
+            seen[k] = seen.get(k, 0) + mb
+    return seen
+
+
+def _gpu_users_raw() -> dict[str, int]:
+    """winfix-r4:models-sys  PDH first (~10 ms); nvidia-smi (a 300 ms process) only when PDH has nothing to say."""
+    global _SMI_NA_UNTIL
+    counters = pdh_gpu_memory()
+    seen = _gpu_from_counters(counters) if counters else {}
+    if seen:
+        return seen
     exe = shutil.which("nvidia-smi") if time.monotonic() >= _SMI_NA_UNTIL else None
     if exe:
         try:
@@ -154,19 +167,13 @@ def _gpu_users_raw() -> dict[str, int]:
                 _SMI_NA_UNTIL = time.monotonic() + 300
         except (OSError, subprocess.SubprocessError):
             seen = {}
-    if not seen:
-        counters = pdh_gpu_memory()
-        if counters is None:
-            try:
-                import winsys
-                r = winsys.ps(_PS_GPU, timeout=8)
-                counters = parse_gpu_counters(r.stdout or "")
-            except Exception:  # noqa: BLE001
-                counters = {}
-        for pid, mb in counters.items():
-            if mb > 0:
-                k = proc_name(pid) or f"process {pid}"
-                seen[k] = seen.get(k, 0) + mb
+    if not seen and counters is None:
+        try:
+            import winsys
+            r = winsys.ps(_PS_GPU, timeout=8)
+            seen = _gpu_from_counters(parse_gpu_counters(r.stdout or ""))
+        except Exception:  # noqa: BLE001
+            seen = {}
     return seen
 
 
@@ -213,12 +220,14 @@ def _nt_cpu_ram(what: str) -> dict[str, float] | None:
         return None
     if what != "cpu":
         return aggregate_ram(first)
+    # winfix-r4:models-sys  the sample window is measured, not assumed: ~60 ms of wall time gives CPU times a stable
+    # delta (they tick at 15.6 ms) while the whole cold call stays under 150 ms with the two ~5 ms snapshots
     t0 = time.monotonic()
-    time.sleep(0.1)
+    time.sleep(0.06)
     second = win_ntquery.snapshot()
     if second is None:
         return None
-    dt = max(0.05, time.monotonic() - t0)
+    dt = max(0.03, time.monotonic() - t0)
     return aggregate_cpu(first, second, dt, os.cpu_count() or 1)
 
 

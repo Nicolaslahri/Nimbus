@@ -25,7 +25,7 @@ class Entry(NamedTuple):
     target: str
 
 
-_cache: dict = {"at": 0.0, "entries": []}
+_cache: dict = {"at": 0.0, "entries": [], "busy": False, "done": None}
 _lock = threading.Lock()
 
 # Start Menu clutter that is never what somebody asks to open.
@@ -143,5 +143,44 @@ def launch_command(e: Entry) -> str:
     return f'start "" "{e.target}"'
 
 
+def _refresh_bg() -> threading.Event:  # winfix-r4:models-sys
+    """Start (once) a background rebuild of the index; the returned event is set when it has finished."""
+    with _lock:
+        ev = _cache.get("done")
+        if _cache.get("busy") and ev is not None:
+            return ev
+        ev = threading.Event()
+        _cache.update(busy=True, done=ev)
+
+    def work() -> None:
+        try:
+            index(force=True)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            with _lock:
+                _cache["busy"] = False
+            ev.set()
+    threading.Thread(target=work, daemon=True).start()
+    return ev
+
+
 def find(want: str) -> Entry | None:
-    return match(want, index())
+    """winfix-r4:models-sys  never builds the index itself (Get-StartApps takes ~3 s): a stale index answers at once
+    while a background build refreshes it; with no index at all the Start Menu .lnk files (a fast folder walk) answer,
+    and only a name found nowhere there waits for the one background build, which also covers Store apps."""
+    with _lock:
+        entries, at = _cache["entries"], _cache["at"]
+    if entries:
+        if time.time() - at >= TTL:
+            _refresh_bg()
+        return match(want, entries)
+    done = _refresh_bg()
+    quick = lnk_entries(_roots())
+    hit = match(want, quick)
+    if hit:
+        return hit
+    done.wait(30)
+    with _lock:
+        entries = _cache["entries"]
+    return match(want, entries)

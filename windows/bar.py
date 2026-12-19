@@ -93,6 +93,35 @@ def install_qt_message_handler() -> bool:  # winfix-r3:bar
     return True
 
 
+_crash_filter = None   # winfix-r4:overlay-tests  keeps the ctypes callback alive
+
+
+def _install_crash_filter(faulthandler) -> bool:
+    """Windows: dump every thread's Python traceback from the unhandled-exception filter, which runs only for a crash
+    nothing handled. faulthandler.enable() hooks the first-chance path instead and writes "Windows fatal exception: code
+    0x8001010d" for exceptions the program survives."""
+    global _crash_filter
+    if _crash_filter is not None:
+        return True
+    try:
+        import ctypes
+        out = sys.stderr
+
+        @ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)
+        def _filter(_info):
+            try:
+                out.write("Windows fatal exception (unhandled)\n")
+                faulthandler.dump_traceback(file=out, all_threads=True)
+            except Exception:  # noqa: BLE001
+                pass
+            return 0   # EXCEPTION_CONTINUE_SEARCH: Windows carries on with its own crash handling
+        ctypes.windll.kernel32.SetUnhandledExceptionFilter(_filter)
+        _crash_filter = _filter
+        return True
+    except (AttributeError, OSError, ValueError, ImportError):
+        return False
+
+
 def enable_crash_log() -> None:  # winfix-r3:bar
     """faulthandler: a crash in native code leaves its traceback in the log. On Windows it also reports every
     first-chance COM exception that is raised and handled inside Qt or Windows ("Windows fatal exception: code
@@ -101,7 +130,9 @@ def enable_crash_log() -> None:  # winfix-r3:bar
         return
     try:
         import faulthandler
-        if not faulthandler.is_enabled():
+        if sys.platform == "win32":   # winfix-r4:overlay-tests  faulthandler.enable() there also logs first-chance exceptions
+            _install_crash_filter(faulthandler)   # (COM 0x8001010d, 0x406d1388 ...) that Qt/Windows handle; log real crashes only
+        elif not faulthandler.is_enabled():
             faulthandler.enable(sys.stderr)
     except (RuntimeError, ValueError, OSError, AttributeError):
         pass

@@ -2218,10 +2218,44 @@ def _probe_timeout(base: str) -> float:  # winfix-r2:models
     return 0.15 if host in ("127.0.0.1", "localhost", "::1") else 2.5
 
 
+_DOWN_TTL = 300.0  # winfix-r4:models-sys
+
+
+def _down_file() -> str:  # winfix-r4:models-sys
+    return os.path.join(win_store.state_dir(), "model_down.json")
+
+
+def _load_down() -> dict:  # winfix-r4:models-sys
+    """The servers that did not answer lately, kept on disk so every start does not wait for the same dead LAN box."""
+    down = _found.setdefault("down", {})
+    if not _found.get("down_loaded"):
+        _found["down_loaded"] = True
+        try:
+            d = win_store.read_json(_down_file(), {}) or {}
+            now = time.time()
+            for k, v in d.items():
+                if isinstance(v, (int, float)) and now - v < _DOWN_TTL:
+                    down.setdefault(k, float(v))
+        except Exception:  # noqa: BLE001
+            pass
+    return down
+
+
+def _save_down(down: dict) -> None:  # winfix-r4:models-sys
+    try:
+        now = time.time()
+        win_store.write_json_atomic(_down_file(), {k: v for k, v in down.items() if now - v < _DOWN_TTL})
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def found_providers(cfg: dict, fresh: bool = False) -> list:
     """Models on local servers and the user's added servers, checked at most once a minute (per server list).
     winfix-r3:models: an old answer is returned at once while a background thread refreshes it, and a server that
-    did not answer is not asked again for 5 minutes, so a LAN box that is off never stalls a request."""
+    did not answer is not asked again for 5 minutes, so a LAN box that is off never stalls a request.
+    winfix-r4:models-sys: the same on the very first call, a changed server list and fresh=True: the local servers
+    (answer or refuse within 0.15 s) come back at once, the remote ones are probed in the background and join the
+    list when they answer."""
     sig = json.dumps(cfg.get("servers", []), sort_keys=True, default=str)  # winfix-r2:models
     if not fresh and _found.get("sig") == sig:
         if time.time() - _found["t"] < 60:
@@ -2231,50 +2265,88 @@ def found_providers(cfg: dict, fresh: bool = False) -> list:
 
             def bg() -> None:
                 try:
-                    _probe_all(cfg, sig, False)
+                    _probe_all(cfg, sig, False, wait=True)
                 except Exception:  # noqa: BLE001
                     log_error("found_providers")
-                finally:
                     _found["busy"] = False
             threading.Thread(target=bg, daemon=True).start()
         return _found["list"]
     return _probe_all(cfg, sig, fresh)
 
 
-def _probe_all(cfg: dict, sig: str, fresh: bool) -> list:  # winfix-r3:models
+def _build_list(targets: list, models: dict) -> list:  # winfix-r4:models-sys
+    out = []
+    for label, base, key in targets:
+        ms = list(models.get(base) or [])
+        if not ms:
+            continue
+        ms.sort(key=lambda m: not VISION.search(m))  # likely vision models first
+        for m in ms[:20]:
+            out.append({"id": f"srv:{base}#{m}", "name": f"{m} · {label}", "icon": "dns", "url": base, "model": m,
+                        "vision": True, "key": key})  # turned off by itself if the server refuses images
+    return out
+
+
+def _probe_all(cfg: dict, sig: str, fresh: bool, wait: bool = False) -> list:  # winfix-r3:models
+    """Local servers are probed here (fast); remote ones in a background thread. wait=True (already on a background
+    thread) probes the remote ones inline too. The answers of remote servers seen before stay in the list until
+    their refresh says otherwise (stale-while-revalidate)."""
     targets = ([(n, u, "") for n, u in LOCAL_SERVERS]
                + [(s.get("name") or re.sub(r"^https?://", "", s["url"]).split("/")[0], s["url"], s.get("key", ""))
                   for s in cfg.get("servers", [])])
-    down = _found.setdefault("down", {})
+    down = _load_down()  # winfix-r4:models-sys
+    models: dict = _found.setdefault("models", {})
     now = time.time()
-    results: list = [None] * len(targets)
+    local = [t for t in targets if _probe_timeout(t[1]) <= 1]
+    remote = [t for t in targets if _probe_timeout(t[1]) > 1]
+    for k in [k for k in models if k not in {t[1] for t in targets}]:
+        models.pop(k, None)
 
-    def probe(i: int) -> None:  # winfix-r2:models  (all servers at once: the slowest one sets the time)
-        _l, base, key = targets[i]
-        if not fresh and now - down.get(base, -1e9) < 300 and _probe_timeout(base) > 1:  # winfix-r3:models
-            return  # a remote server that failed lately: skip it, the next refresh after 5 minutes tries again
+    def probe(t: tuple) -> None:  # winfix-r2:models  (all servers at once: the slowest one sets the time)
+        _l, base, key = t
         try:
-            results[i] = _server_models(base, key, _probe_timeout(base))
-            down.pop(base, None)
+            models[base] = _server_models(base, key, _probe_timeout(base))
+            if down.pop(base, None) is not None:
+                _save_down(down)
         except Exception:  # noqa: BLE001  (not running / unreachable)
-            results[i] = None
-            down[base] = time.time()
+            models[base] = None
+            if _probe_timeout(base) > 1:
+                down[base] = time.time()
+                _save_down(down)
 
-    threads = [threading.Thread(target=probe, args=(i,), daemon=True) for i in range(len(targets))]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(4)
-    out = []
-    for (label, base, key), models in zip(targets, results):
-        if not models:
-            continue
-        models.sort(key=lambda m: not VISION.search(m))  # likely vision models first
-        for m in models[:20]:
-            out.append({"id": f"srv:{base}#{m}", "name": f"{m} · {label}", "icon": "dns", "url": base, "model": m,
-                        "vision": True, "key": key})  # turned off by itself if the server refuses images
-    _found.update(t=time.time(), list=out, sig=sig)
-    return out
+    def run(items: list) -> None:
+        ths = [threading.Thread(target=probe, args=(t,), daemon=True) for t in items]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join(4)
+
+    due = [t for t in remote if fresh or now - down.get(t[1], -1e9) >= _DOWN_TTL]  # winfix-r3:models
+    for t in remote:
+        if t not in due:
+            models[t[1]] = None  # failed lately: skip it, the refresh after 5 minutes tries again
+
+    def finish() -> None:
+        before = _found.get("list")
+        try:
+            run(due)
+        finally:
+            new = _build_list(targets, models)
+            _found.update(t=time.time(), list=new, sig=sig, busy=False)
+            if MODELS_CHANGED and new != before:  # a server that answered late joins the menu
+                try:
+                    MODELS_CHANGED()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    run(local)
+    if wait:
+        finish()
+    else:
+        _found.update(t=time.time(), list=_build_list(targets, models), sig=sig, busy=bool(due))
+        if due:
+            threading.Thread(target=finish, daemon=True).start()
+    return _found["list"]
 
 
 def connect(cfg: dict, text: str) -> dict:

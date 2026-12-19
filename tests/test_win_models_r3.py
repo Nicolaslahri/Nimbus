@@ -1,6 +1,7 @@
 """winfix-r3:models: stale-while-refresh model probes, declined confirm ends the task, open fast path, WM_CLOSE result."""
 import os
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -12,8 +13,20 @@ import desktop  # noqa: E402
 import nimbusd  # noqa: E402
 
 
+def _settle():  # winfix-r4:models-sys  the first remote probe now runs in the background
+    for _ in range(100):
+        if not nimbusd._found.get("busy"):
+            return
+        time.sleep(0.02)
+
+
 class FoundProvidersR3(unittest.TestCase):
     def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        p = mock.patch.dict(os.environ, {"NIMBUS_DATA": self._tmp.name})
+        p.start()
+        self.addCleanup(p.stop)
         nimbusd._found.clear()
         nimbusd._found.update(t=0.0, list=[])
 
@@ -28,6 +41,8 @@ class FoundProvidersR3(unittest.TestCase):
             return ["m"]
         cfg = {"servers": [{"url": "http://192.168.0.5:1/v1"}]}
         with mock.patch.object(nimbusd, "LOCAL_SERVERS", []), mock.patch.object(nimbusd, "_server_models", fake):
+            nimbusd.found_providers(cfg)
+            _settle()
             first = nimbusd.found_providers(cfg)
             nimbusd._found["t"] = time.time() - 120  # stale
             t = time.time()
@@ -50,6 +65,7 @@ class FoundProvidersR3(unittest.TestCase):
         cfg = {"servers": [{"url": "http://192.168.0.99:8090/v1"}]}
         with mock.patch.object(nimbusd, "LOCAL_SERVERS", []), mock.patch.object(nimbusd, "_server_models", fake):
             nimbusd.found_providers(cfg)
+            _settle()
             nimbusd._found["t"] = 0.0
             nimbusd.found_providers(cfg)  # stale -> background, which must skip the downed server
             for _ in range(50):
@@ -58,6 +74,7 @@ class FoundProvidersR3(unittest.TestCase):
                 time.sleep(0.05)
             self.assertEqual(len(calls), 1)
             nimbusd.found_providers(cfg, fresh=True)  # an explicit connect always tries
+            _settle()
             self.assertEqual(len(calls), 2)
 
 

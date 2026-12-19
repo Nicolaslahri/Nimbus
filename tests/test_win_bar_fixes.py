@@ -110,10 +110,9 @@ class BarFixes(unittest.TestCase):
                     return True
                 return task["on"]
 
-            def ps(script):
-                b.support.startup_lnk(env).write_text("x")
-                return True
-            self.assertTrue(b.set_autostart(True, Path(d) / "bar.py", [], "python.exe", ps, env, run))
+            from tests.test_win_lnk_r4 import FakeCom   # winfix-r4:lnk  the shortcut goes through COM now
+            with mock.patch.object(b.support, "_backend", lambda: FakeCom()):
+                self.assertTrue(b.set_autostart(True, Path(d) / "bar.py", [], "python.exe", lambda s: True, env, run))
             self.assertFalse(task["on"])
             self.assertTrue(b.support.autostart_enabled(env))
 

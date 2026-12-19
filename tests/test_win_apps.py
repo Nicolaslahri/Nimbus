@@ -67,7 +67,7 @@ class OpenCommandTests(unittest.TestCase):
 
     def test_start_menu_fallback(self):
         e = Entry("obs studio", "aumid", "OBS.App")
-        with mock.patch("shutil.which", return_value=None), mock.patch.object(win_apps, "index", return_value=[e]):
+        with mock.patch("shutil.which", return_value=None), mock.patch.dict(win_apps._cache, {"entries": [e], "at": __import__("time").time()}):
             self.assertEqual(self.d.open_command("obs"), 'start "" "shell:AppsFolder\\OBS.App"')
             with self.assertRaises(ValueError):
                 self.d.open_command("nothingatall")
@@ -75,6 +75,11 @@ class OpenCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _Done:  # winfix-r4:models-sys  a background build that has already finished
+    def wait(self, t=None):
+        return True
 
 
 class AppsKeysR2Tests(unittest.TestCase):  # winfix-r2:apps-keys
@@ -87,7 +92,7 @@ class AppsKeysR2Tests(unittest.TestCase):  # winfix-r2:apps-keys
     def test_paint_missing_says_so(self):
         import desktop
         with mock.patch.object(desktop, "WIN", True), mock.patch.object(desktop, "_win_app_path_exists", return_value=False), \
-                mock.patch.object(win_apps, "index", return_value=[]):
+                mock.patch.dict(win_apps._cache, {"entries": [], "at": 0.0}), mock.patch.object(win_apps, "_roots", lambda: []), mock.patch.object(win_apps, "_refresh_bg", lambda: _Done()):
             with self.assertRaises(ValueError) as c:
                 desktop.open_command("paint")
             self.assertIn("Paint isn't installed", str(c.exception))
@@ -95,7 +100,7 @@ class AppsKeysR2Tests(unittest.TestCase):  # winfix-r2:apps-keys
             self.assertEqual(desktop.open_command("paint"), 'start "" "mspaint"')
         e = Entry("paint", "aumid", "Microsoft.Paint_8wekyb3d8bbwe!App")
         with mock.patch.object(desktop, "WIN", True), mock.patch.object(desktop, "_win_app_path_exists", return_value=False), \
-                mock.patch.object(win_apps, "index", return_value=[e]):
+                mock.patch.dict(win_apps._cache, {"entries": [e], "at": __import__("time").time()}):
             self.assertIn("shell:AppsFolder", desktop.open_command("paint"))
 
     def test_key_names(self):

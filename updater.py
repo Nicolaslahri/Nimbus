@@ -99,6 +99,24 @@ def _under(p: str | os.PathLike, root: Path) -> bool:
     return a == b or a.startswith(b.rstrip("\\/") + os.sep)
 
 
+def _own_pids() -> set:  # winfix-r4:updater
+    """This pid and its parent's (getppid raises on Windows once the parent is gone, as it is for the detached swapper)."""
+    out = {os.getpid()}
+    try:
+        out.add(os.getppid())
+    except OSError:
+        pass
+    return out
+
+
+def _log(line: str) -> None:  # winfix-r4:updater
+    try:
+        with open(win_store.log_path(), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%m-%d %H:%M:%S')} updater: {line}\n")
+    except OSError:
+        pass
+
+
 def _venv_in_use(v: Path) -> bool:  # winfix-r2:updater
     """True when this process, or any other one, runs from venv `v` (its python.exe / pythonw.exe, or an argv[0] in
     it). Windows lets os.replace rename a venv whose DLLs are loaded, which breaks the running Python's lazy imports,
@@ -110,10 +128,10 @@ def _venv_in_use(v: Path) -> bool:  # winfix-r2:updater
     except ImportError:
         psutil = None
     if psutil is not None:
-        me = os.getpid()
+        mine = _own_pids()  # winfix-r4:updater
         for p in psutil.process_iter(["pid", "exe", "cmdline"]):
             try:
-                if p.info["pid"] == me:
+                if p.info["pid"] in mine:
                     continue
                 cmd = p.info.get("cmdline") or []
                 if _under(p.info.get("exe") or "", v) or (cmd and _under(cmd[0], v)):
@@ -121,14 +139,26 @@ def _venv_in_use(v: Path) -> bool:  # winfix-r2:updater
             except (psutil.Error, OSError, ValueError):
                 continue
         return False
-    try:  # no psutil: ask PowerShell for every process path
+    try:  # no psutil: ask PowerShell for every process path  (winfix-r4:updater ExecutablePath only: a CommandLine
+        # holds the venv path of the swapper itself / its relaunch argv; skip own and parent pid)
         r = subprocess.run(["powershell", "-NoProfile", "-Command",
-                            "Get-CimInstance Win32_Process | ForEach-Object { $_.ExecutablePath; $_.CommandLine }"],
+                            "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)|$($_.ExecutablePath)\" }"],
                            capture_output=True, text=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        vs = os.path.normcase(str(v))
-        return any(vs in os.path.normcase(line) for line in r.stdout.splitlines())
+        return _paths_use_venv(r.stdout, v)
     except (OSError, subprocess.TimeoutExpired):
         return True  # cannot tell: do not swap
+
+
+def _paths_use_venv(out: str, v: Path) -> bool:  # winfix-r4:updater
+    """`pid|exe` lines (PowerShell fallback): True when another process's exe is inside venv `v`."""
+    mine = {str(x) for x in _own_pids()}
+    for line in (out or "").splitlines():
+        pid, _, exe = line.strip().partition("|")
+        if pid in mine or not exe:
+            continue
+        if _under(exe, v):
+            return True
+    return False
 
 
 def apply_pending_venv() -> bool:
@@ -148,6 +178,7 @@ def apply_pending_venv() -> bool:
         _unlink(marker)
         return False
     if _venv_in_use(v):
+        _log(f"venv swap deferred: {v} still in use")  # winfix-r4:updater
         return False
     shutil.rmtree(old, ignore_errors=True)
     moved = False
@@ -191,7 +222,10 @@ def prelaunch(run=None, relaunch: list[str] | None = None) -> bool:  # winfix-r2
     if not WIN:
         return False
     v = _venv_dir()
-    if not _venv_marker(v).exists() or os.environ.get("NIMBUS_NO_PRELAUNCH"):
+    if not _venv_marker(v).exists():
+        return False
+    if os.environ.get("NIMBUS_NO_PRELAUNCH"):  # winfix-r4:updater
+        _log("prelaunch skipped: NIMBUS_NO_PRELAUNCH is set, venv swap stays pending")
         return False
     py = _base_python(v)
     if not py:
@@ -562,7 +596,10 @@ if __name__ == "__main__":  # python updater.py [--check]
     if "--apply-pending" in sys.argv:  # before the daemon starts: swap in the side venv and locked files
         if "--wait-pid" in sys.argv:  # winfix-r3:updater  the launcher that started us is about to exit
             _wait_pid(int(sys.argv[sys.argv.index("--wait-pid") + 1]))
-        print("venv:", apply_pending_venv(), "| files:", apply_pending_files())
+        swapped = apply_pending_venv()
+        print("venv:", swapped, "| files:", apply_pending_files())
+        if not swapped and _venv_marker(_venv_dir()).exists():  # winfix-r4:updater
+            _log("--apply-pending: venv False but the pending marker remains")
         if "--" in sys.argv[1:] and sys.argv[sys.argv.index("--") + 1:]:  # then start the launcher again
             subprocess.Popen(sys.argv[sys.argv.index("--") + 1:], close_fds=True,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0))

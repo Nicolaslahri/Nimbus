@@ -64,8 +64,11 @@ def state_dir() -> str:
 
 def log_path(name: str = "nimbus.log") -> str:
     """The daemon log (nimbus.log) or another log. Default: Windows %LOCALAPPDATA%\\nimbus\\<name>, Linux ~/.cache/<name>."""
-    if _override("NIMBUS_LOG") and not data_root():  # winfix-r3:isolation  an explicit log file (tests); other logs sit beside it
-        return _override("NIMBUS_LOG") if name == "nimbus.log" else os.path.join(os.path.dirname(_override("NIMBUS_LOG")), name)
+    if _override("NIMBUS_LOG"):  # winfix-r4:overlay-tests  explicit beats derived: NIMBUS_LOG wins over NIMBUS_DATA for nimbus.log
+        if name == "nimbus.log":
+            return _override("NIMBUS_LOG")
+        if not data_root():   # other logs sit beside it, unless a data root says where they live
+            return os.path.join(os.path.dirname(_override("NIMBUS_LOG")), name)
     if data_root():
         return os.path.join(data_root(), name)
     if WIN:
