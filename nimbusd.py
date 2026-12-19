@@ -5476,6 +5476,8 @@ class Daemon:
         quick.TIMERS.emit = emit
         quick.clipboard_hist.start_watcher()  # last 50 copies, this PC only; off with "turn off clipboard history"
         brief.start_scheduler(emit)  # the optional daily brief, at the time the user set
+        quick.FOCUS.h.emit = emit
+        quick.FOCUS.restore()  # a focus session that was running comes back into the island
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         models0 = model_list(self.cfg)
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": models0,

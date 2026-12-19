@@ -26,6 +26,7 @@ import urllib.request
 
 import clipboard_hist
 import hinglish
+import focus as focus_mod
 import integrations
 import memory
 
@@ -191,6 +192,20 @@ class Timers:
 
 
 TIMERS = Timers()
+
+
+def _music(method: str) -> str:
+    p = None if WIN else _active_player()
+    if not p:
+        raise RuntimeError("no player")
+    sh("dbus-send", "--session", "--type=method_call", f"--dest={p}", "/org/mpris/MediaPlayer2",
+       f"org.mpris.MediaPlayer2.Player.{method}")
+    return method
+
+
+FOCUS = focus_mod.Focus(STATE, focus_mod.Hooks(
+    dnd=lambda on: dnd(on), music_play=lambda: _music("Play"), music_pause=lambda: _music("Pause"),
+    notify=lambda title, body: notify(title, body), sound=lambda n: sound(n)))
 
 
 def notify(title: str, body: str = "") -> None:
@@ -1392,6 +1407,68 @@ def _remind_at2(m):
     return {"do": "remind_at", "when": m.group(2), "label": m.group(1)}
 
 
+FOCUS_WORD = r"(?:focus|pomodoro|deep work)"
+
+
+@rule(r"^(?:(?:start|begin|run|enter|go into|kick off|set up|do)\s+)?(?:(?:a|an|my|the)\s+)?(?:" + DUR + r"\s+)?" + FOCUS_WORD
+      + r"(?:\s+(?:session|mode|timer|time|block|sprint))?(?:\s+(.+))?$")
+def _focus_start(m):
+    t = m.group(0).lower()
+    rest = m.group(2) or ""
+    verb = re.match(r"^(?:start|begin|run|enter|go into|kick off|set up|do)\b", t)
+    word = re.search(FOCUS_WORD + r"\s+(?:session|mode|timer|time|block|sprint)\b", t)
+    secs = seconds_of(m.group(1) or "") or seconds_of(re.sub(r"^(?:for|of)\s+", "", rest))
+    if not (verb or word or secs):  # a bare "focus firefox" is the window command
+        return None
+    if re.match(r"^(?:on|for)\s+(?:the\s+)?(?:window|tab|terminal|browser|firefox|chrome|code)\b", rest) and not (verb or word):
+        return None
+    music = bool(re.search(r"\b(?:with|and|plus)\s+(?:some\s+)?(?:music|lofi|lo-fi|tunes)\b", rest))
+    label = re.sub(r"\b(?:with|and|plus)\s+(?:some\s+)?(?:music|lofi|lo-fi|tunes)\b", "", rest)
+    label = re.sub(r"\b(?:for\s+|of\s+)?(?:\d+(?:[.,]\d+)?|an?|half an?)\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|m)\b",
+                   "", label, flags=re.I)
+    label = re.sub(r"^(?:on|called|named|for|to)\s+", "", label.strip(" ,."))
+    label = re.sub(r"\s+(?:for|of)$", "", label).strip(" ,.")
+    label = re.sub(r"^(?:the|my)\s+", "", label)
+    return {"do": "focus", "act": "start", "secs": secs, "label": label, "music": music}
+
+
+@rule(r"^(?:pause|hold|break)\s+(?:the\s+|my\s+)?(?:focus|pomodoro)(?:\s+(?:session|mode|timer))?$")
+def _focus_pause(m):
+    return {"do": "focus", "act": "pause"}
+
+
+@rule(r"^(?:resume|continue|unpause|restart)\s+(?:the\s+|my\s+)?(?:focus|pomodoro)(?:\s+(?:session|mode|timer))?$")
+def _focus_resume(m):
+    return {"do": "focus", "act": "resume"}
+
+
+@rule(r"^(?:stop|end|cancel|finish|quit|exit|leave)\s+(?:the\s+|my\s+)?(?:focus|pomodoro)(?:\s+(?:session|mode|timer))?$")
+def _focus_stop(m):
+    return {"do": "focus", "act": "stop"}
+
+
+@rule(r"^(?:add|extend|give me)\s+(?:the\s+)?(?:focus(?:\s+(?:session|timer))?\s+)?" + DUR + r"(?:\s+(?:more|extra|to (?:the |my )?focus(?:\s+(?:session|timer))?))?$")
+def _focus_extend(m):
+    if "focus" not in m.group(0).lower():
+        return None
+    return {"do": "focus", "act": "extend", "secs": seconds_of(m.group(1))}
+
+
+@rule(r"^(?:how(?:'s| is) (?:my |the )?focus(?:\s+(?:session|going))?(?: going)?|focus (?:status|left|remaining)|how long (?:is )?(?:left )?(?:on |in )?(?:my |the )?focus(?: session)?(?: left)?)$")
+def _focus_status(m):
+    return {"do": "focus", "act": "status"}
+
+
+@rule(r"^(?:how (?:much|long) (?:have i|did i|i)\s+(?:focused?|focussed)(?:\s+(?:today|so far))?|(?:my |show (?:me )?(?:my )?|what(?:'s| is) my )?focus (?:stats|stat|summary|time|streak|total)(?:\s+today)?|how (?:much|long) (?:have i|did i) (?:been )?focus(?:ed|ing)(?:\s+(?:today|so far))?)$")
+def _focus_stats(m):
+    return {"do": "focus", "act": "stats"}
+
+
+@rule(r"^(?:my |show (?:me )?(?:my )?)?focus (?:stats|summary|time) (?:this|for the|over the last|last)\s*(?:week|7 days)$|^how (?:much|long) (?:did|have) i focus(?:ed)? (?:this|last) week$")
+def _focus_week(m):
+    return {"do": "focus", "act": "week"}
+
+
 @rule(r"^(?:cancel|stop|delete|remove|clear)\s+(?:the\s+|my\s+|all\s+(?:the\s+)?)?(timer|reminder|alarm)s?(?:\s+(?:for|called)\s+(.+))?$")
 def _cancel(m):
     return {"do": "cancel_timer", "which": m.group(2) or "", "all": "all" in m.group(0).lower()}
@@ -1743,7 +1820,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", "brief": "Daily brief", **clipboard_hist.LABELS}
+          "mail": "Mail", "compose": "New email", "brief": "Daily brief", "focus": "Focus", **clipboard_hist.LABELS}
 
 
 # ================================================================ doing it
@@ -1791,12 +1868,20 @@ def run(a: dict, emit) -> str:
         r = f"Cancelled {len(gone)}" if gone else "No timer to cancel"
     elif do == "list_timers":
         items = sorted(TIMERS.items, key=lambda t: t["at"])
-        if not items:
+        if not items and FOCUS.active:
+            r = FOCUS.status()
+        elif not items:
             r = "No timers running"
         else:
             r = {"say": "; ".join(f"{t['label'] or t['kind']}: {human(t['at'] - time.time())} left" for t in items),
                  "card": {"type": "timer", "id": items[0]["id"], "label": items[0]["label"] or "Timer",
                           "ends": items[0]["at"], "total": items[0]["at"] - items[0]["start"]}}
+    elif do == "focus":
+        act = a.get("act", "start")
+        r = {"start": lambda: FOCUS.start(a.get("secs"), a.get("label", ""), a.get("music", False)),
+             "pause": FOCUS.pause, "resume": FOCUS.resume, "stop": FOCUS.stop, "status": FOCUS.status,
+             "extend": lambda: FOCUS.extend(a.get("secs") or 300), "stats": lambda: {"say": FOCUS.today_line()},
+             "week": FOCUS.week}[act]()
     elif do == "weather":
         r = weather(a.get("where", ""), a.get("day", ""))
     elif do == "calc":
@@ -1935,7 +2020,10 @@ def run(a: dict, emit) -> str:
 
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
-    if what == "cancel_timer":
+    if what == "cancel_timer" and FOCUS.s and FOCUS.s["id"] == arg:
+        FOCUS.stop()
+        emit("say", "Focus ended")
+    elif what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()
