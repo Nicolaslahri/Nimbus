@@ -134,6 +134,8 @@ CONFEOF
   else
     warn "No Hyprland config found: start Nimbus with '$START' from your autostart"
   fi
+  # the key binds live in one block Nimbus manages (change them on the bar's Hotkeys page): write it now
+  [ "$DRY" = 1 ] || { have python3 && python3 "$DIR/hotkeys.py" apply || true; }
 else
   AUTO="$HOME/.config/autostart/nimbus.desktop"
   if [ ! -f "$AUTO" ]; then

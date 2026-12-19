@@ -4942,6 +4942,25 @@ class Daemon:
             log_error("ptt")
         emit("ptt", ptt.state(cur))
 
+    def _hotkeys_cmd(self, o: dict) -> None:
+        """Hotkeys page: show, change one chord, or write the saved chords into the desktop's config."""
+        try:
+            import hotkeys
+            be, shell = hotkeys.make_backend(), os.path.join(os.path.dirname(os.path.abspath(__file__)), "shell")
+            if o.get("cmd") == "hotkeys_set":
+                st = hotkeys.set_binding(str(o.get("action", "")), o.get("chord"), be, force=o.get("force") is True,
+                                         shell_dir=shell)
+            else:
+                cur = hotkeys.load()
+                note = ""
+                if o.get("cmd") == "hotkeys_apply" and be.in_daemon and be.supported:
+                    note = be.apply(cur).get("note", "")
+                st = hotkeys.state(cur, be, shell_dir=shell, note=note)
+            emit("hotkeys", st)
+        except Exception as e:  # noqa: BLE001
+            log_error("hotkeys")
+            emit("hotkeys", {"error": "Hotkeys failed: " + str(e)[:120], "actions": [], "supported": False})
+
     def loop(self) -> None:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
@@ -5069,6 +5088,8 @@ class Daemon:
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+            elif cmd in ("hotkeys", "hotkeys_set", "hotkeys_apply"):  # settings: the Hotkeys page (hotkeys.py)
+                threading.Thread(target=self._hotkeys_cmd, args=(o,), daemon=True).start()
             elif cmd == "quit":
                 break
         if self.task:

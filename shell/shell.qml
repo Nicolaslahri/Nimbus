@@ -174,8 +174,13 @@ ShellRoot {
         description: "Nimbus: show or hide the prompt bar"
         onPressed: root.toggle()
     }
+    GlobalShortcut { appid: "nimbus"; name: "stop"; description: "Nimbus: stop the task"; onPressed: root.hotkeyAction("stop") }
+    GlobalShortcut { appid: "nimbus"; name: "repeat"; description: "Nimbus: repeat the last request"; onPressed: root.hotkeyAction("repeat") }
+    GlobalShortcut { appid: "nimbus"; name: "askscreen"; description: "Nimbus: what is this on the screen?"; onPressed: root.hotkeyAction("askscreen") }
+    GlobalShortcut { appid: "nimbus"; name: "note"; description: "Nimbus: quick note"; onPressed: root.hotkeyAction("note") }
     IpcHandler {
         target: "nimbus"
+        function hotkey(action: string): void { root.hotkeyAction(action) }
         function toggle(): void { root.toggle() }
         function talk(): void { root.talkDown(); root.talkUp() }
         function pttDown(): void { root.pttDown() }
@@ -188,6 +193,26 @@ ShellRoot {
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
+    }
+
+
+    // ---- hotkeys page (hotkeys.py): the state the daemon sends, and what each action does
+    property var hotkeys: ({ actions: [], supported: false, note: "", error: "", canForce: false })
+    property string lastText: ""
+    function hotkeyAction(a) {
+        if (a === "toggle") root.toggle()
+        else if (a === "talk") { root.talkDown(); root.talkUp() }
+        else if (a === "stop") root.stop()
+        else if (a === "repeat") {
+            if (root.lastText === "") { root.expanded = true; root.status = "Nothing to repeat yet" }
+            else { root.expanded = true; root.send(root.lastText) }
+        }
+        else if (a === "askscreen") { root.expanded = true; root.send("What is this? Look at my screen and tell me what I am looking at.") }
+        else if (a === "note") {
+            root.expanded = true; root.showSettings = false
+            input.text = "note "
+            Qt.callLater(() => { input.forceActiveFocus(); input.cursorPosition = input.text.length })
+        }
     }
 
     function toggle() {
@@ -334,6 +359,7 @@ ShellRoot {
         if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         steps.clear()
         root.card = null
+        root.lastText = t
         root.sayText = ""; root.errorText = ""; root.partial = t
         root.status = "Thinking…"
         root.busy = true
@@ -439,6 +465,8 @@ ShellRoot {
                                       : "Debug report saved: " + o.data.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "hotkeys") {
+            root.hotkeys = d || root.hotkeys
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {
