@@ -1424,6 +1424,12 @@ def _convert2(m):
     return {"do": "convert", "amount": m.group(2) or "1", "a": m.group(3), "b": m.group(1)}
 
 
+@rule(r"(?i)^(?!.*(?:song|music|playlist|video|album)).*(?:colou?r|eye ?dropper|palette|contrast|swatch|\bpick$|#[0-9a-f]{3,6}\b)")
+def _palette(m):
+    import palette  # eyedropper, palette and contrast check (numpy + Pillow, loaded only when asked)
+    return palette.parse(m.string)
+
+
 @rule(r"^(?:take|grab|capture|make)\s+(?:a\s+)?(?:screen ?shot|screen capture|snapshot)(?:\s+of\s+(?:the\s+|this\s+|an\s+|a\s+)?(window|area|region|part|selection|screen|whole screen))?$"
       r"|^screen ?shot(?:\s+(?:the|this)\s+(window|area|region|screen))?$")
 def _shot(m):
@@ -1697,7 +1703,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", "orders": "Orders"}
+          "mail": "Mail", "compose": "New email", "orders": "Orders", "palette": "Colour"}
 
 
 # ================================================================ doing it
@@ -1765,6 +1771,9 @@ def run(a: dict, emit) -> str:
         r = convert(amount, a["a"], a["b"])
     elif do == "screenshot":
         r = screenshot(a.get("kind", "screen"))
+    elif do == "palette":
+        import palette
+        r = palette.run(a, emit)
     elif do == "brightness":
         r = set_brightness(a["arg"])
     elif do == "radio":
