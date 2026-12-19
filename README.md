@@ -81,6 +81,10 @@ How:
 - **Remembers you:** your city, your apps, how you like things done.
 - **Cleans your inbox of newsletters:** "clean up newsletters" lists senders by volume and open rate, "unsubscribe from 1 and 3" shows a dry run, "confirm unsubscribe" unsubscribes (one-click or a draft you send) and archives their mail.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
+- **Stays in its folders:** reads and writes only in Documents, Downloads and Desktop (and the folder a task is about) unless you
+  say yes, once or always. Deleting for good always asks. Files, browser, messages, shell and screen control each have a
+  switch, and every file touched and app driven goes to a tamper-evident log: say "show folder access" or "export the
+  activity log".
 
 ### Answers as cards, in milliseconds
 
