@@ -149,7 +149,7 @@ class Screen:
         if WIN:
             for w in list_windows():
                 bx = self.boxes(*w["at"], *w["size"])
-                out.append({"id": w["address"], "app": w["class"], "title": w["title"][:90],
+                out.append({"id": w["address"], "app": w.get("app") or w["class"], "title": w["title"][:90],
                             "box": bx[0] if bx else None, **({"box2": bx[1]} if len(bx) > 1 else {}),
                             "workspace": w["workspace"], "focused": w["recent"] == 0})
             return out
@@ -454,36 +454,8 @@ def list_windows() -> list[dict]:
                         "size": [w, h], "workspace": ws, "recent": 0 if active and int(wid, 16) == int(active) else 50})
         return out
     if SESSION == "windows":
-        import ctypes
-        from ctypes import wintypes
-        u = ctypes.windll.user32
-        fg, out = u.GetForegroundWindow(), []
-        cloaked = ctypes.c_int(0)
-
-        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
-        def cb(hwnd, _):
-            if not u.IsWindowVisible(hwnd) or u.IsIconic(hwnd) or not u.GetWindowTextLengthW(hwnd):
-                return True
-            # Cloaked = on another virtual desktop or a suspended UWP shell window: visible to EnumWindows, not to the user.
-            try:
-                ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)
-            except OSError:
-                cloaked.value = 0
-            if cloaked.value:
-                return True
-            t = ctypes.create_unicode_buffer(512)
-            u.GetWindowTextW(hwnd, t, 512)
-            c = ctypes.create_unicode_buffer(256)
-            u.GetClassNameW(hwnd, c, 256)
-            r = wintypes.RECT()
-            u.GetWindowRect(hwnd, ctypes.byref(r))
-            # EnumWindows walks top to bottom, so the order is a usable "how recently in front".
-            out.append({"address": str(hwnd), "class": c.value, "title": t.value, "at": [r.left, r.top],
-                        "size": [r.right - r.left, r.bottom - r.top], "workspace": "",
-                        "recent": 0 if hwnd == fg else min(99, 1 + len(out))})
-            return True
-        u.EnumWindows(cb, 0)
-        return out
+        import win_windows
+        return win_windows.list_windows()
     return []
 
 
@@ -495,10 +467,8 @@ def focus_window(address: str) -> None:
     elif SESSION == "x11":
         subprocess.run(["wmctrl", "-ia", address], capture_output=True)
     elif SESSION == "windows":
-        import ctypes
-        u = ctypes.windll.user32
-        u.ShowWindow(int(address), 9)  # SW_RESTORE
-        u.SetForegroundWindow(int(address))
+        import win_windows
+        win_windows.focus(int(address))
 
 
 def active_window() -> dict | None:
@@ -622,25 +592,36 @@ def _win_focused_monitor() -> tuple[str, int, int, int, int]:
     return next((m for m in mons if m[5]), mons[0])[:5]
 
 
+def _win_client(w: dict) -> dict:
+    app = w.get("app") or w["class"]
+    return {"address": w["address"], "class": app, "initialClass": app, "title": w["title"], "at": w["at"],
+            "size": w["size"], "workspace": {"name": w["workspace"]}, "mapped": True, "hidden": False,
+            "focusHistoryID": w["recent"], "pid": w.get("pid", 0)}
+
+
 def _win_hypr(*args: str):
     """The few hyprctl queries nimbusd makes, answered in hyprctl's JSON shape."""
     what = args[0] if args else ""
     if what == "clients":
-        return [{"address": w["address"], "class": w["class"], "title": w["title"], "at": w["at"], "size": w["size"],
-                 "workspace": {"name": w["workspace"]}, "mapped": True, "hidden": False,
-                 "focusHistoryID": w["recent"]} for w in list_windows()]
+        # class: the program's name ('chrome'), like Hyprland's app id, not the Win32 class ('Chrome_WidgetWin_1')
+        return [_win_client(w) for w in list_windows()]
     if what == "activewindow":
         w = active_window()
         if not w or w["recent"] != 0:
             return {}
-        return {"address": w["address"], "class": w["class"], "title": w["title"], "at": w["at"], "size": w["size"],
-                "workspace": {"name": w["workspace"]}, "mapped": True, "hidden": False, "focusHistoryID": 0}
+        return _win_client(w)
     if what == "cursorpos":
         x, y = _win_cursor()
         return {"x": x, "y": y}
     if what == "monitors":
-        return [{"name": n, "x": x, "y": y, "width": w, "height": h, "scale": 1.0, "focused": (n, x, y, w, h) == _win_focused_monitor()}
-                for n, x, y, w, h, _p in _win_monitors()]
+        foc, ws = _win_focused_monitor(), ""
+        try:
+            import win_windows
+            ws = str(win_windows.current_desktop() or "")
+        except Exception:  # noqa: BLE001
+            pass
+        return [{"name": n, "x": x, "y": y, "width": w, "height": h, "scale": 1.0, "focused": (n, x, y, w, h) == foc,
+                 "activeWorkspace": {"name": ws}} for n, x, y, w, h, _p in _win_monitors()]
     if what == "layers":
         return {}
     raise RuntimeError(f"hyprctl {what}: not available on Windows")
