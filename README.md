@@ -64,6 +64,11 @@ How:
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done.
+- **Asks your statements (read-only):** "import my HDFC statement" reads a CSV, OFX, QIF or PDF from Downloads (or
+  `finance.watch` in config.json) into a private local database; then "how much did I spend on food last month" or
+  "biggest expense this week" is answered from SQL. A model only phrases the answer, defaults to a local one, and the card
+  shows exactly what was sent. "Log this expense" reads a receipt screenshot with a vision model and asks before saving.
+  "Export my transactions" writes a CSV. No advice, no trades.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
 ### Answers as cards, in milliseconds
