@@ -311,6 +311,8 @@ idle. Turn this off with `"auto_update": false` in the config. A git checkout is
 **Then, once:** for web pages, add the browser extension: open `chrome://extensions` (or `edge://extensions`), turn
 on Developer mode, **Load unpacked**, and choose `%LOCALAPPDATA%\Nimbus\app\extension`.
 
+Full Windows notes, known gaps and a manual test checklist: [docs/WINDOWS.md](docs/WINDOWS.md).
+
 **Developers** can run `windows\install.ps1` from a checkout (`-NoVoice` for typing only, `-Cuda` for NVIDIA voice).
 
 **Upgrade, repair, remove.** Running the setup or the PowerShell line again repairs or upgrades in place and keeps your

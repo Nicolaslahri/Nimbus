@@ -6,7 +6,8 @@
     %LOCALAPPDATA%\nimbus\venv      a Python virtual environment with the packages below
     windows\fonts\                  the Material Symbols icon font the result cards use (private to Nimbus)
     shell:startup                   a shortcut that starts the bar when you sign in
-  Packages (pip, into the venv only): pillow numpy PySide6 websockets, and for voice sounddevice faster-whisper.
+  Packages (uv pip, into the venv only): everything in windows\requirements.txt (Qt, Pillow, mss, psutil, pycaw, comtypes, winrt, ...), and for voice
+  windows\requirements-voice.txt (sounddevice, faster-whisper; plus NVIDIA's CUDA libraries with -Cuda).
 .PARAMETER NoVoice    Skip the speech packages (typed commands only).
 .PARAMETER Cuda       Also install NVIDIA's cuBLAS/cuDNN wheels (about 1 GB) so voice can use an NVIDIA GPU.
 .PARAMETER NoFont     Do not download the icon font.
