@@ -25,6 +25,7 @@ import urllib.parse
 import urllib.request
 
 import integrations
+import tasks_notes
 import memory
 
 HOME = os.path.expanduser("~")
@@ -1639,6 +1640,10 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+# tasks and notes (Todoist, Notion, Obsidian): their phrases are tried first, they all name a service or a task word
+RULES[:0] = tasks_notes.RULES
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1661,7 +1666,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", **tasks_notes.LABELS}
 
 
 # ================================================================ doing it
@@ -1821,6 +1826,14 @@ def run(a: dict, emit) -> str:
         r = {"say": f"Email to {to} is ready; check it and press Send",
              "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
+    elif do.startswith("tn_"):
+        try:
+            r = tasks_notes.run(do[3:], a)
+        except tasks_notes.NotSetUp as e:
+            title, text = tasks_notes.SETUP[e.args[0]]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+        except tasks_notes.TaskError as e:
+            r = {"say": str(e), "card": {"type": "info", "icon": "error", "title": "Tasks", "text": str(e)}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:
