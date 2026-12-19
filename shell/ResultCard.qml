@@ -70,7 +70,7 @@ Item {
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            job: jobC, ring: ringC, helper: helperC })[card.kind] || infoC
     }
 
     Component {
@@ -415,6 +415,86 @@ Item {
                                 horizontalAlignment: Text.AlignRight; Layout.alignment: Qt.AlignRight
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // The PC helper (pchelper.py): meter rows, findings with a level colour, and buttons. A button on a card that
+    // would close a program or delete files only asks; the confirm card it opens holds the real "Yes".
+    Component {
+        id: helperC
+        ColumnLayout {
+            id: helper
+            spacing: 10
+            readonly property var rows: card.d.rows || []
+            readonly property var findings: card.d.findings || []
+            readonly property var actions: card.d.actions || []
+            function levelColor(l) {
+                return l === "bad" ? card.ui.danger : l === "warn" ? "#ffca82" : l === "ok" ? "#8ce4c1" : card.ui.dim
+            }
+            function levelIcon(l) {
+                return l === "bad" ? "error" : l === "warn" ? "warning" : l === "ok" ? "check_circle" : "info"
+            }
+            Heading { icon: card.d.icon || "build"; caption: card.d.title || "PC helper" }
+            ListView {
+                id: hrows
+                visible: helper.rows.length > 0
+                Layout.fillWidth: true; Layout.preferredHeight: Math.min(contentHeight, 270)
+                clip: true; spacing: 6
+                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                model: helper.rows
+                delegate: Rectangle {
+                    id: hrow
+                    required property var modelData
+                    required property int index
+                    readonly property bool plain: !!modelData.plain
+                    readonly property color hue: modelData.level ? helper.levelColor(modelData.level) : [card.ui.cyan, card.ui.violet, "#8ce4c1", "#ffd093"][index % 4]
+                    width: hrows.width - 10; height: 42; radius: 12; color: card.tile
+                    RowLayout {
+                        anchors.fill: parent; anchors.margins: 10; spacing: 10
+                        Sym { text: hrow.modelData.icon || "circle"; size: 20; color: hrow.hue }
+                        Label { text: hrow.modelData.label; Layout.preferredWidth: hrow.plain ? 150 : 110; bold: true }
+                        Meter { visible: !hrow.plain; value: (hrow.modelData.pct || 0) / 100; tint: hrow.hue }
+                        Item { visible: hrow.plain; Layout.fillWidth: true }
+                        Label {
+                            visible: !hrow.plain; text: (hrow.modelData.pct || 0) + "%"; bold: true; color: hrow.hue
+                            Layout.preferredWidth: 44; horizontalAlignment: Text.AlignRight
+                        }
+                        Label {
+                            text: hrow.modelData.text || ""; size: 12; color: hrow.plain ? card.ui.ink : card.ui.dim
+                            Layout.preferredWidth: hrow.plain ? 250 : 150; Layout.maximumWidth: hrow.plain ? 330 : 150
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+                }
+            }
+            Repeater {
+                model: helper.findings
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true; spacing: 8
+                    Sym { text: helper.levelIcon(modelData.level); size: 17; color: helper.levelColor(modelData.level); Layout.alignment: Qt.AlignTop }
+                    Label {
+                        text: modelData.text; size: 13; Layout.fillWidth: true
+                        wrapMode: Text.Wrap; elide: Text.ElideNone; maximumLineCount: 4
+                        color: modelData.level === "info" ? card.ui.dim : card.ui.ink
+                    }
+                }
+            }
+            Flow {
+                visible: helper.actions.length > 0
+                Layout.fillWidth: true; spacing: 8
+                Repeater {
+                    model: helper.actions
+                    delegate: Action {
+                        required property var modelData
+                        text: modelData.label; symbol: modelData.icon || ""
+                        primary: !!modelData.primary
+                        accent: modelData.danger ? card.ui.danger : card.tone
+                        selected: !modelData.primary
+                        onClicked: card.action(modelData.what, modelData.arg)
                     }
                 }
             }
