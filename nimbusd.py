@@ -1512,8 +1512,10 @@ def find_cli(tool: str) -> str | None:
     if found:
         return found
     hit = _FIND_CACHE.get(tool)
-    if hit and hit[1] and os.path.isfile(hit[1]):
-        return hit[1]
+    if hit and hit[1]:
+        if os.path.isfile(hit[1]):
+            return hit[1]
+        hit = None  # the file went away: search again rather than trust a stale miss window
     home = os.path.expanduser("~")
     env = os.environ.get
     names = {tool + ".exe", tool + ".cmd", tool + ".bat"} if WIN else {tool}
