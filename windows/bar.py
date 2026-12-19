@@ -316,6 +316,8 @@ class OverlayScreen(QObject):
         self.view.setScreen(screen)
         self.view.setGeometry(screen.geometry())
         self._shown_once = False
+        self._hit_cls = None
+        self._hits: list = []  # pooled HitWindows (windows/overlay_hits.py): clicking a drawing dismisses it
 
     dpr = Property(float, lambda self: self._dpr, constant=True)
 
@@ -324,8 +326,39 @@ class OverlayScreen(QObject):
         l, t, r, b = self.rect
         return {"x": (x - l) / self._dpr, "y": (y - t) / self._dpr, "on": l <= x < r and t <= y < b}
 
+    dismissed = Signal(str)  # the user clicked drawing <id> away
+
+    @Slot("QVariantList")
+    def setHits(self, rects) -> None:
+        """QML says where each drawing can be clicked (window coordinates); lay one small hit window over each."""
+        from overlay_hits import make_hit_window_class, plan_hits
+        if self._hit_cls is None:
+            self._hit_cls = make_hit_window_class()
+        g = self.screen.geometry()
+        plan = plan_hits(rects, g.width(), g.height())
+        while len(self._hits) < len(plan):
+            self._hits.append(self._hit_cls(self.dismissed.emit))
+        for i, w in enumerate(self._hits):
+            if i >= len(plan):
+                w.did = ""
+                w.hide()
+                continue
+            did, x, y, ww, hh = plan[i]
+            w.did = did
+            w.setScreen(self.screen)
+            w.setGeometry(g.x() + x, g.y() + y, ww, hh)
+            if not w.isVisible():
+                w.show()
+                if WIN and not getattr(w, "_excluded", False):
+                    exclude_from_capture(w)
+                    w._excluded = True
+            else:
+                w.update()
+
     @Slot(bool)
     def setActive(self, on: bool) -> None:
+        if not on:
+            self.setHits([])
         if on:
             self.view.setGeometry(self.screen.geometry())
             self.view.show()
