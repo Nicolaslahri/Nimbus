@@ -2931,7 +2931,7 @@ class Task:
             if "set" in a:
                 run("wpctl", "set-volume", sink, f"{max(0, min(150, int(a['set'])))}%")
             elif "mute" in a:
-                run("wpctl", "set-mute", sink, "toggle")
+                run("wpctl", "set-mute", sink, {"on": "1", "off": "0"}.get(str(a["mute"]).lower(), "toggle"))
             else:
                 c = int(a.get("change", 10))
                 run("wpctl", "set-volume", "-l", "1.0", sink, f"{abs(c)}%{'+' if c > 0 else '-'}")

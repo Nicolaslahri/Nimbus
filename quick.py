@@ -1443,8 +1443,8 @@ def _mic(m):
 
 def _win_app(name: str):
     """The cleaned app name when it is an app that is making sound right now (Windows only), else None."""
-    if not WIN:
-        return None
+    if not WIN or re.sub(r"^(?:the|my)\s+", "", name.strip().lower()) in ("notifications", "notification"):
+        return None  # "mute notifications" means do-not-disturb, handled by its own rule
     try:
         import win_audio
         return name if win_audio.find(name) else None
