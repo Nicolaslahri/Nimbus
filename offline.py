@@ -217,7 +217,8 @@ class Queue:
     def _save(self) -> None:
         secure_dir(os.path.dirname(self.path) or ".")
         tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
+        # created owner-only from the start: queued messages must never be world-readable, not even for a moment
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
             json.dump(self.items, f, ensure_ascii=False, indent=1)
         secure_file(tmp)
         os.replace(tmp, self.path)
@@ -338,7 +339,8 @@ class LocalTTS:
         p = self.platform
         if p.startswith("win"):
             ps = self.which("powershell") or self.which("pwsh") or "powershell"
-            script = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+            script = ("[Console]::InputEncoding = [System.Text.Encoding]::UTF8; "  # stdin is UTF-8 (Hindi, accents)
+                      "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
                       "$s.Speak([Console]::In.ReadToEnd())")
             return [ps, "-NoProfile", "-NonInteractive", "-Command", script], True
         if p == "darwin":
@@ -371,7 +373,8 @@ class LocalTTS:
         with self.lock:
             self.stop()
             try:
-                self.proc = self.popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if self.platform.startswith("win") else {}
+                self.proc = self.popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **extra)
                 if stdin and self.proc.stdin:
                     self.proc.stdin.write(text.encode("utf-8"))
                     self.proc.stdin.close()

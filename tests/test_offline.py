@@ -223,6 +223,25 @@ class Speech(unittest.TestCase):
         self.assertIn(b"rm -rf", self.procs[0].written)
         self.assertEqual(t.name, "Windows speech")
 
+    def test_windows_speech_is_utf8_and_windowless(self):
+        seen = {}
+
+        def popen(argv, **kw):
+            seen.update(kw, argv=argv)
+            return FakeProc()
+        offline.LocalTTS(platform="win32", which=lambda n: None, popen=popen).speak("hi")
+        self.assertIn("InputEncoding", seen["argv"][-1])
+        self.assertIn("creationflags", seen)
+
+    def test_queue_file_is_owner_only(self):
+        if os.name != "posix":
+            self.skipTest("POSIX modes")
+        import tempfile
+        d = tempfile.mkdtemp()
+        q = offline.Queue(os.path.join(d, "q.json"))
+        q.add("send hi to Sam", "message")
+        self.assertEqual(os.stat(q.path).st_mode & 0o777, 0o600)
+
     def test_mac(self):
         t = self.tts("darwin", have=("say",))
         t.speak("hello")

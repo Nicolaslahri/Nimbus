@@ -88,8 +88,14 @@ def _load(name: str, device: str, compute: str):
         say(status=f"Downloading the speech model ({use}, once)…")
     elif note:
         say(status=note)
-    return WhisperModel(use, device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0,
-                        local_files_only=use in offline.cached_whisper_models(hub))
+    cached = use in offline.cached_whisper_models(hub)
+    kw = dict(device=device, compute_type=compute, cpu_threads=4 if device == "cpu" else 0)
+    try:
+        return WhisperModel(use, local_files_only=cached, **kw)
+    except Exception:
+        if cached and online:  # a half-finished download left a folder behind: fetch the rest, as before
+            return WhisperModel(use, **kw)
+        raise
 
 
 try:
