@@ -69,6 +69,7 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
     "_note": ("Notes, files and clipboard", ["note that the wifi password is on the fridge"]),
     "_notes": ("Notes, files and clipboard", ["read my notes"]),
     "_clip": ("Notes, files and clipboard", ["what's in my clipboard"]),
+    "_clipboard_assistant": ("Notes, files and clipboard", ["show my clipboard history", "paste the second thing I copied", "clean my clipboard"]),
     "_lastdl": ("Notes, files and clipboard", ["open my last download"]),
     "_find": ("Notes, files and clipboard", ["find the file called invoice"]),
     "_win": ("Windows", ["minimize", "maximize this window", "fullscreen"]),

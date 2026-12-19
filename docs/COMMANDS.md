@@ -112,6 +112,9 @@ of failing quietly; window commands on Linux need Hyprland.
 | "note that the wifi password is on the fridge" | Note (`note`) |
 | "read my notes" | Notes (`read_notes`) |
 | "what's in my clipboard" | Clipboard (`clipboard`) |
+| "show my clipboard history" | Clipboard history (`clip_history`) |
+| "paste the second thing I copied" | Paste earlier copy (`clip_paste`) |
+| "clean my clipboard" | Clean clipboard (`clip_clean`) |
 | "open my last download" | Last download (`last_download`) |
 | "find the file called invoice" | Find file (`find_file`) |
 

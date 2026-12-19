@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import clipboard_hist
 import hinglish
 import integrations
 import memory
@@ -1681,6 +1682,11 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+@rule(r"^(.+)$")  # last: the clipboard assistant (history, paste an earlier copy, clean, plain text, privacy)
+def _clipboard_assistant(m):
+    return clipboard_hist.parse(m.group(1))
+
+
 def match(text: str) -> tuple[str, dict] | None:
     if not isinstance(text, hinglish.Translated):
         text = hinglish.normalize(text) or text
@@ -1705,7 +1711,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", **clipboard_hist.LABELS}
 
 
 # ================================================================ doing it
@@ -1871,6 +1877,11 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do.startswith("clip_"):
+        try:
+            r = clipboard_hist.run(a, emit)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+            r = {"say": f"The clipboard would not take it: {e}"}
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
