@@ -32,6 +32,9 @@ QtObject {
     property real progress: 0
     readonly property bool muted: ui.quiet === true
     readonly property string toolLabel: _toolLabel
+    // the review pause (ui.review: {seconds, t0 ms}, ui.reviewLive): the countdown scene counts down by itself from cdLeft
+    readonly property bool reviewing: ui.reviewLive === true && !!ui.review && ui.review.seconds > 0
+    readonly property var extra: reviewing ? ({ cdLeft: Math.max(0, ui.review.seconds - (Date.now() - ui.review.t0) / 1000), cdTotal: ui.review.seconds }) : ({})
 
     property int _tick: 0
     property string _tool: ""
@@ -132,6 +135,8 @@ QtObject {
         if (u.reconnecting === true) return "reconnecting"
         // 3 waiting for the user
         if (u.confirm || u.askConsent) return "waiting"
+        // 3b the review pause: the last few seconds before the final send/post/submit
+        if (ac.reviewing) return "countdown"
         // 4 tool scenes
         if (now < _shotUntil) return "screenshot"
         if (_toolRunning || now < _toolEnd) return _tool

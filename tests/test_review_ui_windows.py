@@ -276,7 +276,7 @@ class BarHost(unittest.TestCase):
         self.assertEqual(list(r["rect"]), [100, 200, 90, 30])
         self.assertEqual(list(r["pointer"]), [145, 215])
         self.assertTrue(r["canMouseCancel"])
-        self.assertTrue(self.prop("expanded"))
+        self.assertFalse(self.prop("expanded"))         # the big orb stays alone: the pill shows beside it
         self.assertTrue(self.pill().isVisible())
         self.assertFalse(self.prop("showResults"))      # result card and tray step aside, like confirm
 
@@ -598,8 +598,11 @@ class Sources(unittest.TestCase):
     def test_bar_qml_masks_the_pill_and_the_suggestion(self):
         src = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")
         mask = src.split("id: maskTimer")[1].split("const s = JSON")[0]
-        self.assertIn("reviewPill", mask)
-        self.assertIn("suggestCard", mask)
+        self.assertIn("stack.hitItems", mask)           # the shared CardStack lists every visible card for the mask
+        stack = (ROOT / "shell" / "CardStack.qml").read_text(encoding="utf-8")
+        hit = stack.split("readonly property var hitItems")[1].split("return all.filter")[0]
+        self.assertIn("reviewPill", hit)
+        self.assertIn("suggestCard", hit)
 
     def test_overlay_mounts_the_badge(self):
         src = (ROOT / "windows" / "overlay.qml").read_text(encoding="utf-8")

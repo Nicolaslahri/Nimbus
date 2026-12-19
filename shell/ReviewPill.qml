@@ -19,6 +19,7 @@ Rectangle {
     readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
 
     property real now: Date.now()
+    property real popFrom: 0.95             // start scale of the pop-in (lower in orb-only mode: it grows out of the orb)
     property bool answered: false           // a button was pressed: wait for the daemon's review_end
     readonly property real total: r ? Math.max(0.1, r.seconds) : 1
     readonly property real remaining: r ? Math.max(0, Math.min(total, total - (now - r.t0) / 1000)) : 0
@@ -46,7 +47,7 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: 72
-    visible: ui.expanded && r !== null
+    visible: (ui.expanded || ui.heroCollapsed === true) && r !== null
     radius: 22
     transformOrigin: Item.Center
     gradient: Gradient {
@@ -65,7 +66,7 @@ Rectangle {
     ParallelAnimation {
         id: arrive
         NumberAnimation { target: pill; property: "opacity"; from: 0; to: 1; duration: 160 }
-        NumberAnimation { target: pill; property: "scale"; from: 0.95; to: 1; duration: 300; easing.type: Easing.OutCubic }
+        NumberAnimation { target: pill; property: "scale"; from: pill.popFrom; to: 1; duration: 300; easing.type: Easing.OutCubic }
     }
     // On "fired" the ring turns into a check for a moment, then the card fades; any other ending fades at once.
     SequentialAnimation {

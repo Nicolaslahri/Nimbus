@@ -15,6 +15,7 @@ import QtQuick.Controls
 import QtQuick.Shapes
 import QtQuick.Effects
 import "arc"
+import "HeroLogic.js" as HL
 
 ShellRoot {
     id: root
@@ -49,9 +50,10 @@ ShellRoot {
     // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
     property bool orbHovered: false
     property bool idleHidden: false
-    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || reviewLive || askConsent || orbHovered || dragGhost
-    onOrbActiveChanged: { if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
-    Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
+    property bool idleDim: false      // orb-only look: the orb dims when idle instead of vanishing (idleHidden is for the old bar)
+    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || reviewLive || askConsent || orbHovered || dragGhost || (heroOn && (card !== null || reviewSuggest !== null))
+    onOrbActiveChanged: { if (orbActive) { idleHidden = false; idleDim = false; hideTimer.stop() } else hideTimer.restart() }
+    Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) { if (root.heroOn) root.idleDim = true; else root.idleHidden = true } }
     property real islandX: -1   // the island dragged to a spot (screen points); -1 = at dockPos
     property real islandY: -1
     property bool islandGhost: false  // the island being dragged: an outline follows the cursor
@@ -64,6 +66,16 @@ ShellRoot {
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
     property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
     property bool expanded: false
+    // ---- orb-only look (HeroOrb.qml): one big orb until clicked, then the bar grows out of it. Settings, Look page.
+    property bool heroOrb: true               // "Orb only": idle and working show just the orb
+    property bool alwaysShowBar: false        // the old look: the 60 px capsule and the bar, no hero orb
+    property int orbSize: 112                 // logical px, 80..160 in steps of 8
+    property bool orbAdaptiveShade: true      // sample the wallpaper behind the orb to size its faint shade
+    property real orbShade: 0.40              // live vignette strength 0..1 (HeroOrb reads this)
+    readonly property bool heroOn: heroOrb && !alwaysShowBar
+    readonly property bool heroCollapsed: heroOn && !expanded
+    readonly property real heroInset: HL.orbInset(orbSize)   // orb centre, from the bar-side window edge
+    Behavior on orbShade { NumberAnimation { duration: 700; easing.type: Easing.InOutSine } }
 
     // ---- live state
     property bool busy: false
@@ -125,6 +137,7 @@ ShellRoot {
 
     FileView {
         id: settingsFile
+        objectName: "settingsFile"
         path: root.stateDir + "/settings.json"
         printErrors: false
         onLoaded: {
@@ -142,6 +155,10 @@ ShellRoot {
                 if (typeof s.islandX === "number") { root.islandX = s.islandX; root.islandY = s.islandY }
                 if (typeof s.orbCX === "number") root.orbCX = s.orbCX
                 if (typeof s.orbCY === "number") root.orbCY = s.orbCY
+                root.heroOrb = s.heroOrb !== false
+                root.alwaysShowBar = s.alwaysShowBar === true
+                root.orbSize = HL.snapOrbSize(s.orbSize)
+                root.orbAdaptiveShade = s.orbAdaptiveShade !== false
             } catch (e) {}
             root.settingsLoaded = true; root.fitModel()
         }
@@ -149,7 +166,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY, heroOrb: root.heroOrb, alwaysShowBar: root.alwaysShowBar, orbSize: root.orbSize, orbAdaptiveShade: root.orbAdaptiveShade }))
     }
     Process { id: mkdir }
 
@@ -189,13 +206,17 @@ ShellRoot {
         if (root.expanded && !root.busy) Qt.callLater(() => input.forceActiveFocus())
     }
 
+    // Things that used to open the bar (a card, a voice request, a review pause) leave it closed in the orb-only look:
+    // the orb shows what is happening and the cards pop out of it. Only the user (click, hotkey) opens the bar there.
+    function wake() { if (!root.heroOn) root.expanded = true }
+
     function pressEsc() {
-        if (settingsCard.enabled) { settingsCard.close(); return }
-        if (!root.busy && !root.listening) {
-            if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
-            return
-        }
-        if (root.listening) { voice.write("cancel\n"); root.partial = ""; return }
+        const act = HL.escAction({ busy: root.busy, listening: root.listening, expanded: root.expanded,
+                                   settingsOpen: stack.settings.enabled, blocked: root.confirm !== null || root.askConsent })
+        if (act === "settings") { stack.settings.close(); return }
+        if (act === "collapse") { root.expanded = false; return }
+        if (act === "none") return
+        if (act === "voice") { voice.write("cancel\n"); root.partial = ""; return }
         client.write(JSON.stringify({ cmd: "esc" }) + "\n")
         if (root.reviewLive) { root.lastEsc = Date.now(); return }   // one Esc ends the pause; a second within a second still stops the task
         const now = Date.now()
@@ -210,7 +231,7 @@ ShellRoot {
 
     function setMode(m) {
         if (root.busy) return
-        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.expanded = true; return }
+        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.wake(); return }
         root.mode = m
         saveSettings()
     }
@@ -247,7 +268,7 @@ ShellRoot {
     }
 
     function talkDown() {
-        root.expanded = true
+        root.wake()
         if (root.transcribing) return
         if (root.listening) { finishTalk(); return }
         if (root.busy) return
@@ -271,6 +292,7 @@ ShellRoot {
     // ---------------------------------------------------------------- client
     Process {
         id: client
+        objectName: "client"
         stdinEnabled: true
         stdout: SplitParser { onRead: data => root.onClient(data) }
         stderr: SplitParser { onRead: data => { if (data.trim() !== "") console.log("nimbus:", data) } }
@@ -359,7 +381,7 @@ ShellRoot {
             if (current || fresh || approving || (!root.card && !root.busy && ["preview","failed","done"].includes(d.state))) {
                 root.card = d
                 cardFade.stop()
-                if (fresh || d.state === "preview") root.expanded = true
+                if (fresh || d.state === "preview") root.wake()
             }
         } else if (o.ev === "card") {
             if (d.type === "cancelled") {
@@ -375,7 +397,7 @@ ShellRoot {
             root.card = d
             dockTimer.stop()
             if (lives) dockTimer.restart()
-            root.expanded = true; root.trayShown = true
+            root.wake(); root.trayShown = true
             cardFade.interval = d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
@@ -399,9 +421,9 @@ ShellRoot {
             }
             pointerHide.restart()
         } else if (o.ev === "heard") {
-            if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
+            if (d.how === "wake") { root.wake(); root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
-            else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
+            else if (d.addressed && d.request) { root.wake(); root.send(d.request) }
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
         } else if (o.ev === "draw2") {   // drawing v2 (shell/draw/DrawOverlay.qml): upsert / remove / clear / pen
             drawOverlay.handle(d)
@@ -429,7 +451,7 @@ ShellRoot {
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
-            root.expanded = true
+            root.wake()
         } else if (o.ev === "review") {
             root.startReview(d)
         } else if (o.ev === "review_end") {
@@ -437,7 +459,7 @@ ShellRoot {
         } else if (o.ev === "review_settings") {
             root.reviewSettings = root.cleanReviewSettings(d)
         } else if (o.ev === "review_suggest") {
-            if (d && d.id && d.text) { root.reviewSuggest = d; root.expanded = true; suggestFade.restart() }
+            if (d && d.id && d.text) { root.reviewSuggest = d; root.wake(); suggestFade.restart() }
         } else if (o.ev === "exit") {
             if (!d.ok && d.error) root.errorText = d.error
             root.finishRun(d.ok ? "Done" + (d.ms ? " · " + (d.ms / 1000).toFixed(1) + " s" : "") : "")
@@ -466,7 +488,7 @@ ShellRoot {
             canMouseCancel: d.can_mouse_cancel === true, instantHint: d.instant_hint === true,
             ended: "", source: ""
         }
-        root.expanded = true
+        root.wake()
         reviewClear.stop()
         reviewGuard.interval = Math.round(secs * 1000) + 4000
         reviewGuard.restart()
@@ -552,9 +574,16 @@ ShellRoot {
             color: "#401b1d30"; border.color: root.cyan; border.width: 2
         }
         CloudOrb {
-            visible: root.dragGhost
+            visible: root.dragGhost && !root.heroOn
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
+        }
+        HeroOrb {           // the orb-only look's drag ghost: the same orb, following the cursor
+            visible: root.dragGhost && root.heroOn
+            ghost: true
+            ui: root; arc: arc
+            orbSize: root.orbSize
+            x: root.ghostX - width / 2; y: root.ghostY - height / 2
         }
         visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost || root.reviewBadge !== null
 
@@ -578,7 +607,7 @@ ShellRoot {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !reviewLive
+    readonly property bool showResults: !stack.settings.visible && !askConsent && !confirm && !reviewLive
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
@@ -627,7 +656,7 @@ ShellRoot {
     Timer {
         id: dockTimer; interval: 3000
         onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media")) {
-            if (resultCard.hovered) { restart(); return }
+            if (stack.resultCard.hovered) { restart(); return }
             liveUpsert(root.card); root.card = null
         }
     }
@@ -667,7 +696,7 @@ ShellRoot {
     }
     Timer {
         id: cardFade; interval: 14000
-        onTriggered: if (resultCard.hovered) restart(); else root.card = null
+        onTriggered: if (stack.resultCard.hovered) restart(); else root.card = null
     }
     function cardAction(what, arg) {
         if (what === "dismiss") { root.card = null; return }
@@ -677,211 +706,259 @@ ShellRoot {
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
-    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
-    onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
+    Timer { id: trayFade; interval: 6000; onTriggered: if (stack.tray.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
+    // The bar folds back to the orb: 4 s after a task ends in the orb-only look, 9 s when nothing was done.
+    function foldState() {
+        return { expanded: root.expanded, busy: root.busy, listening: root.listening, transcribing: root.transcribing,
+                 inputFocus: input.activeFocus, inputDrafted: input.text !== "", settingsOpen: root.showSettings,
+                 card: root.card !== null, confirm: root.confirm !== null, askConsent: root.askConsent,
+                 review: root.review !== null, reviewSuggest: root.reviewSuggest !== null,
+                 trayHasText: root.trayShown && (root.sayText !== "" || root.errorText !== "") }
+    }
+    function armFold(ms) { foldTimer.interval = root.heroOn ? ms : 9000; foldTimer.restart() }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (HL.mayCollapse(root.foldState())) { root.expanded = false; root.showSettings = false } }
+    onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { lastBusyEnd = Date.now(); fadeTray(); armFold(4000) } }
+    onCardChanged: if (card === null && heroOn) armFold(4000)
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
-    onExpandedChanged: { if (!expanded) showSettings = false; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
+    onExpandedChanged: {
+        if (!expanded) showSettings = false
+        if (expanded && !busy) armFold(9000)
+        barReport.restart()
+        if (heroOn) heroMorph(expanded)
+    }
+
+    // ---- the orb-only look's state machine (HeroLogic.js has the rules, tests/morph the checks)
+    // Expand: the orb flies into the bar's avatar slot (340 ms) while the bar grows in 60 ms later. Collapse: the bar fades
+    // and shrinks (220 ms), the orb flies home 80 ms after it started (300 ms). The window mask keeps the bar's shape
+    // until the flight is 90 % done so there is never a dead click zone mid-flight.
+    property bool barClosing: false           // the bar is still on screen while it folds
+    property bool flyExpanded: false          // what HeroOrb is told: lags the collapse by 80 ms
+    readonly property bool barShown: expanded || barClosing
+    function heroMorph(open) {
+        if (open) {
+            flyTimer.stop(); closeDone.stop()
+            const reopen = root.barClosing
+            root.barClosing = false
+            root.flyExpanded = true
+            root.barHadFocus = false
+            if (reopen) composer.reopen()
+        } else {
+            root.barClosing = true
+            composer.fold()
+            flyTimer.restart(); closeDone.restart()
+        }
+    }
+    Timer { id: flyTimer; interval: 80; onTriggered: root.flyExpanded = false }
+    Timer { id: closeDone; interval: 380; onTriggered: root.barClosing = false }
+    onHeroOnChanged: { root.flyExpanded = root.expanded && root.heroOn; if (!root.heroOn) { root.barClosing = false; root.idleDim = false }; barReport.restart() }
+
+    // Click away: the bar folds when it has had the keyboard once, lost it, and the pointer rests outside it.
+    property bool barHadFocus: false
+    property real awaySince: 0
+    property real lastBusyEnd: 0            // a task just ended: the 4 s fold timer owns the bar, click-away waits
+    Connections { target: root.input; function onActiveFocusChanged() { if (root.input.activeFocus) root.barHadFocus = true } }
+    Timer {
+        interval: 200; repeat: true; running: root.heroOn && root.expanded && !root.barClosing
+        onTriggered: {
+            const st = root.foldState()
+            if (Date.now() - root.lastBusyEnd < 4000) { root.awaySince = 0; return }
+            const r = HL.clickAway({ hadFocus: root.barHadFocus, inputFocus: st.inputFocus, pointerInside: barHover.hovered || root.orbHovered || root.dragGhost, since: root.awaySince }, Date.now())
+            root.awaySince = r.since
+            if (r.away && HL.mayCollapse(Object.assign(st, { inputFocus: false }))) { root.awaySince = 0; root.expanded = false }
+        }
+    }
+
+    // Wallpaper behind the orb, probed at low rate while the orb is alone: the vignette strength follows its brightness.
+    function probeCmd() {
+        const g = HL.probeRegion(barWin.cx, barWin.cy, barWin.sw, barWin.sh, root.orbSize)
+        const ox = barWin.screen ? barWin.screen.x : 0, oy = barWin.screen ? barWin.screen.y : 0
+        const py = "import sys,re\nd=sys.stdin.buffer.read()\nm=re.match(rb'P6\\s+(\\d+)\\s+(\\d+)\\s+\\d+\\s',d)\n" +
+                   "w,h=int(m[1]),int(m[2]);o=m.end();gw,gh=float(sys.argv[1]),float(sys.argv[2]);t=n=0\n" +
+                   "for p in sys.argv[3:]:\n x,y=map(float,p.split(','));cx=int(x/gw*w);cy=int(y/gh*h)\n" +
+                   " for j in range(max(0,cy-2),min(h,cy+3)):\n  for i in range(max(0,cx-2),min(w,cx+3)):\n   k=o+(j*w+i)*3;t+=.2126*d[k]+.7152*d[k+1]+.0722*d[k+2];n+=1\n" +
+                   "print(t/n/255 if n else '')"
+        return ["sh", "-c", 'grim -g "$1" -s 0.5 -t ppm - 2>/dev/null | python3 -c "$2" "${@:3}"', "sh",
+                (g.x + ox) + "," + (g.y + oy) + " " + g.w + "x" + g.h, py, String(g.w), String(g.h)].concat(g.points.map(q => q[0] + "," + q[1]))
+    }
+    Process {
+        id: shadeProbe
+        objectName: "shadeProbe"
+        stdout: SplitParser { onRead: data => { const l = parseFloat(data); if (isFinite(l)) root.orbShade = HL.shadeFromLuma(l) } }
+    }
+    Timer {
+        interval: 3000; repeat: true; triggeredOnStart: true
+        running: root.heroCollapsed && root.orbAdaptiveShade && !root.dragGhost && barWin.screen !== null && !root.reducedMotion
+        onTriggered: if (!shadeProbe.running) { shadeProbe.command = root.probeCmd(); shadeProbe.running = true }
+    }
+    onOrbAdaptiveShadeChanged: if (!orbAdaptiveShade) orbShade = 0.40
 
     PanelWindow {
         id: barWin
+        objectName: "barWin"
         screen: root.homeScreen
         // Drag the orb to move the bar; right-click it to put it back in the middle. The panel (640 wide) sits 60 px
         // inside this 760-wide window, so these limits keep the opened bar fully on screen.
         anchors { bottom: !barWin.top; top: barWin.top; left: true }
         readonly property real sw: screen ? screen.width : 1920
         readonly property real sh: screen ? screen.height : 1080
+        readonly property var home: HL.defaultCenter(sw, sh, root.orbSize)
         readonly property real cx: root.orbCX < 0 ? sw / 2 : root.orbCX
-        readonly property real cy: root.orbCY < 0 ? sh - 76 : root.orbCY
+        readonly property real cy: root.orbCY < 0 ? (root.heroOn ? home.y : sh - 76) : root.orbCY
         readonly property bool top: cy < sh / 2
-        // The closed orb sits 380 in from the window's left and 54 in from its bar-side edge.
+        // The closed orb sits 380 in from the window's left. Its distance from the bar-side edge: 54 for the old capsule,
+        // 84 (more for big orbs) for the hero orb.
+        readonly property real inset: root.heroOn ? root.heroInset : 54
+        readonly property var m: HL.windowMargins(cx, cy, sw, sh, inset, implicitHeight)
         margins {
-            left: Math.max(-60, Math.min(barWin.cx - 380, barWin.sw - 700))
-            bottom: barWin.top ? 0 : Math.max(-16, Math.min(barWin.sh - barWin.cy - 54, barWin.sh - 620))
-            top: barWin.top ? Math.max(-16, Math.min(barWin.cy - 54, barWin.sh - 620)) : 0
+            left: barWin.m.left
+            bottom: barWin.m.bottomMargin
+            top: barWin.m.topMargin
         }
         readonly property real winY: top ? margins.top : sh - margins.bottom - implicitHeight
         implicitWidth: 760
-        implicitHeight: 620   // fixed: resizing the layer made everything jump; the mask keeps clicks going through
+        implicitHeight: root.heroOn ? HL.WIN_H : HL.LEGACY_H   // fixed: resizing the layer made everything jump; the mask keeps clicks going through
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus"
         WlrLayershell.keyboardFocus: (root.confirm || root.askConsent) ? WlrKeyboardFocus.Exclusive
-                                   : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-        mask: Region { item: root.expanded ? panel : capsule }
+                                   : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand
+                                   : (root.heroOn && root.orbHovered) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        // Clickable: the orb's ellipse (never its glow), its stop chip and every visible card, plus the bar while it is open.
+        // Old look: the 60 px capsule, or the whole bar and its cards when opened. Eight slots cover the card stack.
+        mask: Region {
+            Region { item: root.heroOn ? orb.hit : null; shape: RegionShape.Ellipse }
+            Region { item: root.heroOn ? orb.stopChip : null }
+            Region { item: root.barShown ? composer : (root.heroOn ? null : capsule) }
+            Region { item: stack.hitItems.length > 0 ? stack.hitItems[0] : null }
+            Region { item: stack.hitItems.length > 1 ? stack.hitItems[1] : null }
+            Region { item: stack.hitItems.length > 2 ? stack.hitItems[2] : null }
+            Region { item: stack.hitItems.length > 3 ? stack.hitItems[3] : null }
+            Region { item: stack.hitItems.length > 4 ? stack.hitItems[4] : null }
+            Region { item: stack.hitItems.length > 5 ? stack.hitItems[5] : null }
+            Region { item: stack.hitItems.length > 6 ? stack.hitItems[6] : null }
+            Region { item: stack.hitItems.length > 7 ? stack.hitItems[7] : null }
+        }
 
-        // A one-column grid rather than a column, so the order can flip: bar last when it sits low (things stack
-        // above it), bar first when it hangs from the top (things stack below it).
-        GridLayout {
-            id: panel
-            readonly property bool down: barWin.top
-            anchors.bottom: down ? undefined : parent.bottom
-            anchors.top: down ? parent.top : undefined
+        HoverHandler { id: barHover; enabled: root.barShown }
+
+        // The cards: one column above the bar (or the orb) when it sits low, below it when it hangs from the top.
+        CardStack {
+            id: stack
+            anchors.fill: parent
+            ui: root
+            down: barWin.top
+            orbInset: root.heroInset
+            gap: HL.cardGap(root.orbSize)
+            edgeMargin: 24 + 116 + 10      // the open bar's height and gap, so cards sit just above it
+            composerField: composer.field
+        }
+
+        // The bar's place: 640 wide, 24 in from the bar-side edge. The old capsule shrinks to the 60 px orb disc here.
+        Item {
+            id: capsule
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: barWin.top ? undefined : parent.bottom
+            anchors.top: barWin.top ? parent.top : undefined
             anchors.bottomMargin: 24
             anchors.topMargin: 24
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: 640
-            columns: 1
-            rowSpacing: 10
-
-            PermissionPrompt {
-                id: permission
-                ui: root
-                Layout.row: panel.down ? 53 : 0
-            }
-
-            SetupCard {
-                ui: root
-                Layout.row: panel.down ? 52 : 1
-            }
-
-            // ---- result card (weather, timer, now playing, system, maths...)
-            Item {
-                Layout.row: panel.down ? 51 : 2
-                id: cardSlot
-                visible: root.expanded && root.showResults && root.card !== null
-                Layout.fillWidth: true
-                implicitHeight: resultCard.implicitHeight
-                ResultCard {
-                    id: resultCard
-                    width: parent.width
-                    ui: root
-                    d: root.card
-                    onAction: (what, arg) => root.cardAction(what, arg)
-                }
-            }
-
-            // ---- review pause: the countdown card right above the command bar, then the learning offer. Neither
-            // takes keyboard focus (Exclusive above is tied to the confirm and consent cards only).
-            ReviewPill {
-                id: reviewPill
-                ui: root
-                Layout.row: panel.down ? 1 : 98
-            }
+            width: root.heroOn || root.expanded ? 640 : 60
+            height: root.heroOn || root.expanded ? 116 : 60
+            opacity: root.idleHidden ? 0 : 1
+            scale: root.idleHidden ? 0.7 : 1
+            Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+            HoverHandler { enabled: !root.heroOn; onHoveredChanged: if (!root.heroOn) root.orbHovered = hovered }
 
             Rectangle {
-                id: suggestCard
-                Layout.row: panel.down ? 2 : 97
-                visible: root.expanded && root.reviewSuggest !== null && !root.review
-                Layout.fillWidth: true
-                implicitHeight: suggestRow.implicitHeight + 28
-                radius: 20; color: root.glassHi; border.color: root.hairline
-                onVisibleChanged: if (visible) suggestArrive.restart()
-                NumberAnimation { id: suggestArrive; target: suggestCard; property: "opacity"; from: 0; to: 1; duration: 170 }
-                RowLayout {
-                    id: suggestRow
-                    x: 16; y: 14; width: parent.width - 32; spacing: 10
-                    Text {
-                        Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                        text: root.reviewSuggest ? root.reviewSuggest.text : ""
-                        color: root.ink; font.family: root.sans; font.pixelSize: 14; lineHeight: 1.2
+                anchors.centerIn: parent; width: 60; height: 60; radius: 30
+                color: root.glass; border.color: root.hairline
+                visible: !root.heroOn && !root.expanded
+            }
+            Elevation { target: composer; level: 3; visible: composer.visible; opacity: composer.opacity }
+            CommandBar {
+                id: composer
+                ui: root
+                visible: root.heroOn ? root.barShown : root.expanded
+                anchors.centerIn: parent
+                width: 640
+                transformOrigin: barWin.top ? Item.Top : Item.Bottom
+            }
+            // old look only: the face orb in its bordered disc, draggable
+            CloudOrb {
+                id: legacyOrb
+                visible: !root.heroOn
+                x: root.expanded ? 17 : 8; y: root.expanded ? 12 : 8
+                size: 44
+                opacity: root.dragGhost ? 0.25 : 1
+                MouseArea {
+                    id: orbDrag
+                    enabled: !root.heroOn
+                    anchors.fill: parent
+                    cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                    property point start            // press point, in window coordinates
+                    property bool dragging: false
+                    // The window stays put while dragging (moving it under the cursor made every step land late
+                    // and the bar drifted); a ghost orb follows the cursor and the bar jumps there on release.
+                    function winPos() { return Qt.point(barWin.margins.left, barWin.winY) }
+                    onPressed: m => { start = orbDrag.mapToItem(null, m.x, m.y); dragging = false }
+                    onPositionChanged: m => {
+                        if (!(m.buttons & Qt.LeftButton)) return
+                        const q = orbDrag.mapToItem(null, m.x, m.y)
+                        if (!dragging && Math.abs(q.x - start.x) + Math.abs(q.y - start.y) < 6) return
+                        dragging = true
+                        const w = winPos()
+                        root.ghostX = w.x + q.x; root.ghostY = w.y + q.y
+                        root.dragGhost = true
                     }
-                    NimbusButton {
-                        ui: root; text: "No thanks"; implicitHeight: 36; selected: true; accent: root.dim
-                        focusPolicy: Qt.NoFocus
-                        onClicked: root.answerReviewSuggest(false)
+                    onReleased: m => {
+                        if (!dragging) return
+                        const q = orbDrag.mapToItem(null, m.x, m.y)
+                        const w = winPos()
+                        const c = legacyOrb.mapToItem(null, legacyOrb.width / 2, legacyOrb.height / 2)   // the orb's centre now
+                        // where the closed orb's centre lands: its x is the window's middle, its y the orb's
+                        root.orbCX = Math.max(320, Math.min(w.x + 380 + q.x - start.x, barWin.sw - 320))
+                        root.orbCY = Math.max(40, Math.min(w.y + c.y + q.y - start.y, barWin.sh - 40))
+                        root.dragGhost = false
+                        saveSettings()
                     }
-                    NimbusButton {
-                        ui: root; primary: true; implicitHeight: 36
-                        focusPolicy: Qt.NoFocus
-                        text: root.reviewSuggest && root.reviewSuggest.seconds === 0 ? "Turn off" : "Shorten"
-                        onClicked: root.answerReviewSuggest(true)
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                    onClicked: m => {
+                        if (m.button === Qt.MiddleButton) { root.arcOpen = !root.arcOpen; return }
+                        if (m.button === Qt.RightButton) { root.orbCX = -1; root.orbCY = -1; saveSettings(); return }
+                        if (!dragging) root.expanded ? root.talkDown() : root.toggle()
                     }
                 }
             }
+        }
 
-            TaskTray {
-                id: bubble
-                ui: root
-                entries: steps
-                Layout.row: panel.down ? 50 : 3
+        // The orb-only look: one big orb, no disc, no ring. It flies into the bar's avatar slot when the bar opens.
+        HeroOrb {
+            id: orb
+            objectName: "heroOrb"
+            visible: root.heroOn
+            ui: root
+            arc: arc
+            orbSize: root.orbSize
+            expanded: root.flyExpanded
+            avatarSlot: composer.avatarSlot
+            cardsDown: barWin.top
+            x: barWin.implicitWidth / 2 - width / 2
+            y: (barWin.top ? root.heroInset : barWin.implicitHeight - root.heroInset) - height / 2
+            opacity: HL.idleOpacity(root.idleDim, root.expanded)
+            Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.InOutSine } }
+            onHoveredChanged: root.orbHovered = hovered
+            onClicked: root.expanded ? root.talkDown() : root.toggle()
+            onStopRequested: root.stop()
+            onDragMoved: (wx, wy) => { root.ghostX = barWin.margins.left + wx; root.ghostY = barWin.winY + wy; root.dragGhost = true }
+            onDragReleased: (cx, cy) => {
+                const c = HL.clampOrbCenter(barWin.margins.left + cx, barWin.winY + cy, barWin.sw, barWin.sh, root.orbSize)
+                root.orbCX = c.x; root.orbCY = c.y
+                root.dragGhost = false
+                saveSettings()
             }
-
-            AssistantPanel {
-                id: settingsCard
-                Layout.row: panel.down ? 49 : 99
-                transformOrigin: panel.down ? Item.Top : Item.Bottom
-                ui: root
-                field: composer.field
-            }
-
-            Item {
-                Layout.row: panel.down ? 0 : 100
-                Layout.fillWidth: true
-                implicitHeight: root.expanded ? composer.implicitHeight : 60
-                Item {
-                    id: capsule
-                    anchors.centerIn: parent
-                    width: root.expanded ? 640 : 60
-                    height: parent.height
-                    opacity: root.idleHidden ? 0 : 1
-                    scale: root.idleHidden ? 0.7 : 1
-                    Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                    Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                    HoverHandler { onHoveredChanged: root.orbHovered = hovered }
-
-                    Rectangle {
-                        anchors.centerIn: parent; width: 60; height: 60; radius: 30
-                        color: root.glass; border.color: root.hairline
-                        visible: !root.expanded
-                    }
-                    Elevation { target: composer; level: 3; visible: composer.visible }
-                    CommandBar {
-                        id: composer
-                        ui: root
-                        visible: root.expanded
-                        anchors.centerIn: parent
-                        width: 640
-                        transformOrigin: panel.down ? Item.Top : Item.Bottom
-                    }
-                    CloudOrb {
-                        id: orb
-                        x: root.expanded ? 17 : 8; y: root.expanded ? 12 : 8
-                        size: 44
-                        opacity: root.dragGhost ? 0.25 : 1
-                        MouseArea {
-                            id: orbDrag
-                            anchors.fill: parent
-                            cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                            property point start            // press point, in window coordinates
-                            property bool dragging: false
-                            // The window stays put while dragging (moving it under the cursor made every step land late
-                            // and the bar drifted); a ghost orb follows the cursor and the bar jumps there on release.
-                            function winPos() { return Qt.point(barWin.margins.left, barWin.winY) }
-                            onPressed: m => { start = orbDrag.mapToItem(null, m.x, m.y); dragging = false }
-                            onPositionChanged: m => {
-                                if (!(m.buttons & Qt.LeftButton)) return
-                                const q = orbDrag.mapToItem(null, m.x, m.y)
-                                if (!dragging && Math.abs(q.x - start.x) + Math.abs(q.y - start.y) < 6) return
-                                dragging = true
-                                const w = winPos()
-                                root.ghostX = w.x + q.x; root.ghostY = w.y + q.y
-                                root.dragGhost = true
-                            }
-                            onReleased: m => {
-                                if (!dragging) return
-                                const q = orbDrag.mapToItem(null, m.x, m.y)
-                                const w = winPos()
-                                const c = orb.mapToItem(null, orb.width / 2, orb.height / 2)   // the orb's centre now
-                                // where the closed orb's centre lands: its x is the window's middle, its y the orb's
-                                root.orbCX = Math.max(320, Math.min(w.x + 380 + q.x - start.x, barWin.sw - 320))
-                                root.orbCY = Math.max(40, Math.min(w.y + c.y + q.y - start.y, barWin.sh - 40))
-                                root.dragGhost = false
-                                saveSettings()
-                            }
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                            onClicked: m => {
-                                if (m.button === Qt.MiddleButton) { root.arcOpen = !root.arcOpen; return }
-                                if (m.button === Qt.RightButton) { root.orbCX = -1; root.orbCY = -1; saveSettings(); return }
-                                if (!dragging) root.expanded ? root.talkDown() : root.toggle()
-                            }
-                        }
-                    }
-
-                }
-            }
+            onResetRequested: { root.orbCX = -1; root.orbCY = -1; saveSettings() }
         }
     }
 
@@ -892,14 +969,35 @@ ShellRoot {
         const ox = barWin.screen.x + barWin.margins.left
         const oy = barWin.screen.y + barWin.winY
         const rects = []
-        const it = root.expanded ? panel : capsule
-        const p = it.mapToItem(null, 0, 0)
-        rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + p.y), w: Math.round(it.width), h: Math.round(it.height) })
+        const add = (it, px, py, w, h) => {
+            const p = it.mapToItem(null, px, py)
+            rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + p.y), w: Math.round(w), h: Math.round(h) })
+        }
+        if (!root.heroOn) {
+            const it = capsule
+            const p = it.mapToItem(null, 0, 0)
+            if (root.expanded) {
+                // the bar and the cards above it, as one box (as before)
+                const top = stack.hitItems.length ? Math.min(p.y, stack.mapToItem(null, 0, stack.hitRect.y).y) : p.y
+                const bot = Math.max(p.y + it.height, stack.hitItems.length ? stack.mapToItem(null, 0, stack.hitRect.y + stack.hitRect.height).y : 0)
+                rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + top), w: Math.round(it.width), h: Math.round(bot - top) })
+            } else rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + p.y), w: Math.round(it.width), h: Math.round(it.height) })
+        } else {
+            if (root.barShown) add(composer, 0, 0, composer.width, composer.height)
+            else {
+                // the orb with its glow (1.75 x) and its caption
+                const s = root.orbSize * 1.75
+                add(orb, (orb.width - s) / 2, (orb.height - s) / 2, s, s)
+                if (orb.caption.width > 0) add(orb.caption, 0, 0, orb.caption.width, orb.caption.height)
+            }
+            for (const it of stack.hitItems) add(it, 0, 0, it.width, it.height)
+        }
         client.write(JSON.stringify({ cmd: "bar", rects: rects }) + "\n")
     }
-    Connections { target: panel; function onHeightChanged() { barReport.restart() } function onWidthChanged() { barReport.restart() } }
+    Connections { target: stack; function onHitRectChanged() { barReport.restart() } }
     Connections { target: barWin; function onWinYChanged() { barReport.restart() } }
     onOrbCXChanged: barReport.restart()
+    onOrbSizeChanged: barReport.restart()
 
     function setAlwaysOn(on) {
         root.alwaysOn = on
