@@ -38,8 +38,9 @@ class StoreTests(unittest.TestCase):
     def test_permissions_and_schema(self):
         with temp_learner() as L:
             p = L.store.path
-            self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
-            self.assertEqual(os.stat(os.path.dirname(p)).st_mode & 0o777, 0o700)
+            if os.name != "nt":   # no POSIX mode bits on Windows
+                self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+                self.assertEqual(os.stat(os.path.dirname(p)).st_mode & 0o777, 0o700)
             self.assertEqual(L.store.kv_get("schema_version"), core.SCHEMA_VERSION)
 
     def test_put_get_changelog_find(self):

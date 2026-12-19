@@ -1,3 +1,4 @@
+import time
 import unittest
 
 from loops import safety
@@ -84,6 +85,10 @@ class Takeover(unittest.TestCase):
         clock.advance(0.2)
         pt["v"] = (80, 0)
         reg.poll()
+        for _ in range(100):   # the watchdog thread polls too and may be mid-stop on one loop
+            if (a.state, b.state) == ("done", "done"):
+                break
+            time.sleep(0.02)
         self.assertEqual((a.state, b.state), ("done", "done"))
 
     def test_no_takeover_flag_means_ignored(self):

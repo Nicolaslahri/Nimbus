@@ -77,7 +77,8 @@ class Store(unittest.TestCase):
         self.assertEqual(clipper.recall("the of", path=self.db), [])
         md = os.path.join(self.d, "clips", "md")
         self.assertEqual(len(os.listdir(md)), 2)
-        self.assertEqual(os.stat(self.db).st_mode & 0o777, 0o600)
+        if os.name != "nt":   # no POSIX mode bits on Windows
+            self.assertEqual(os.stat(self.db).st_mode & 0o777, 0o600)
 
     def test_like_fallback_without_fts(self):
         clipper.save_clip("The wifi password lives on the fridge.", title="Wifi", path=self.db)

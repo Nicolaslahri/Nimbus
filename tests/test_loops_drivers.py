@@ -198,7 +198,7 @@ class Hold(unittest.TestCase):
             terminated = False
             def terminate(self): P.terminated = True
         reg, *_ = mk(FakeBridge())
-        reg.drivers["keep_awake"] = lambda: hold.KeepAwakeDriver(spawn=lambda: P())
+        reg.drivers["keep_awake"] = lambda: hold.KeepAwakeDriver(spawn=lambda: P(), platform="linux")
         l = reg.start({"kind": "keep_awake"})
         self.assertFalse(l.driver.injects_input)
         reg.stop(l)
