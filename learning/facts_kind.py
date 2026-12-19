@@ -317,6 +317,8 @@ class FactsKind:
         item = self.L.store.get(item.id) or item          # the event may carry a stale snapshot
         if item.kind != Kind.fact or item.status not in (Status.active, Status.probation) or item.superseded_by:
             return 0
+        if not _facets(item)[0]:                          # no attribute: _relation() is "none" against everything
+            return 0
         n = 0
         for i in self.L.store.find(kind=Kind.fact, status=[Status.active, Status.probation, Status.candidate], limit=2000):
             if i.id == item.id or i.pinned or i.trust > item.trust or i.superseded_by or i.created > item.created:
