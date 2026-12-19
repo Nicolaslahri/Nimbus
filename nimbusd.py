@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import script_commands  # noqa: E402  (drop-in scripts: ~/.config/nimbus/scripts)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -804,6 +805,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
+    sm = script_commands.match_meta(text) or script_commands.match(text)
+    if sm:  # a script the user dropped in the scripts folder, or "make a script that ..."
+        return sm[0], [sm[1]]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -1110,6 +1114,7 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"whatsapp","to":"mom","text":"on my way"}}   send a WhatsApp message (desktop app or WhatsApp Web) directly
   {{"do":"type_in","app":"claude","text":"...","send":true}}   type into an app's message box (chat apps, terminals)
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
+  {{"do":"script","name":"backup-notes","args":{{"dest":"/mnt/x"}}}}   run one of the user's own scripts listed in "user_scripts" (only those)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "desktop_notes")
   {{"do":"open","target":"downloads"}}  an app name, folder or URL   {{"do":"focus","window":"0x56..."}}
@@ -2484,7 +2489,8 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
-         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
+         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit",
+         "script": "terminal", "script_list": "terminal", "script_new": "terminal"}
 
 
 class Task:
@@ -2551,6 +2557,10 @@ class Task:
         do = a.get("do")
         if do in ("type", "web_type"):
             return f"Type “{a.get('text', '')}”" + (" ↵" if a.get("enter") else "")
+        if do == "script":
+            return f"Run script {a.get('name', '')}"
+        if do == "script_new":
+            return "Write a script"
         if do in ("move", "hover"):
             return f"Point at {a.get('label', '')}".strip()
         if do == "key":
@@ -2657,6 +2667,46 @@ class Task:
         return None
 
     # ---- doing
+    def script_action(self, a: dict) -> str:
+        """Drop-in scripts (script_commands.py): run one, list them, or have the model write a new one behind a confirm card."""
+        do = a.get("do")
+        try:
+            if do == "script_list":
+                said, card = script_commands.list_card()
+                emit("card", card)
+                emit("say", said)
+                self.said = said
+                return said
+            if do == "script":
+                if self.dry:
+                    return f"would run script {a.get('name')}"
+                r = script_commands.execute(str(a.get("name", "")), a.get("args"), emit, confirm=self.confirm)
+                self.said = r
+                return "ok: " + r[:2000]
+
+            def ask(prompt: str) -> str:
+                brain = self.d.take_answerer(self.d.model)
+                try:
+                    return str(brain.ask([{"type": "text", "text": json.dumps({"question": prompt})}]).get("answer") or "")
+                finally:
+                    brain.close()
+            emit("status", "Writing the script…")
+            made = script_commands.create_from_request(str(a.get("request", "")), ask, self.confirm)
+            said = made[1] if made else "Okay, I did not install it"
+            emit("say", said)
+            self.said = said
+            return said
+        except PermissionError:
+            raise
+        except script_commands.ScriptError as e:
+            said = str(e)
+        except Exception as e:  # noqa: BLE001
+            log_error("script")
+            said = f"The script did not work: {e}"
+        emit("say", said)
+        self.said = said
+        return "SCRIPT: " + said
+
     def act(self, a: dict, windows: list[dict]) -> str:
         do = a.get("do")
         h, br = self.hands, self.d.bridge
@@ -2825,6 +2875,8 @@ class Task:
                 emit("say", q.question)
                 self.said = q.question
                 return "asked: " + q.question
+        if do in ("script", "script_list", "script_new"):
+            return self.script_action(a)
         if do == "remember":
             saved = memory.remember(str(a.get("fact", "")), "learned")
             return "remembered: " + saved
@@ -3444,7 +3496,7 @@ class Task:
             say, actions = fp
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "script", "script_list", "script_new"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -3578,6 +3630,11 @@ class Task:
                             "(The task may continue one of these: \"then the wallpapers\", \"the second one\", \"do it again\".)"]
                     if DESKTOP_NOTES:
                         note["desktop_notes"] = DESKTOP_NOTES
+                    user_scripts = script_commands.catalog()
+                    if user_scripts:
+                        note["user_scripts"] = user_scripts
+                        note["user_scripts_how"] = ('Scripts the user installed. Prefer one over improvising when it fits: '
+                                                    '{"do":"script","name":NAME,"args":{ARG:VALUE}}. "asks_user_first" ones show a confirm card.')
                     mem = memory.for_model()
                     if mem:
                         note["what_you_know_about_the_user"] = mem
@@ -4369,6 +4426,8 @@ class Daemon:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["scripts"]:  # python3 nimbusd.py scripts new|list|path|run
+        sys.exit(script_commands.main(sys.argv[2:]))
     if "--once" in sys.argv:  # terminal test: nimbusd.py --once [--dry] "text"
         args = [a for a in sys.argv[1:] if not a.startswith("--")]
         d = Daemon()
