@@ -2485,6 +2485,8 @@ def text_only_question(text: str, context: bool) -> bool:
         return False
     if not context:
         return True
+    if re.search(r"\b(?:you|your|yourself)\b", text, re.I):  # "how are you", "what can you do": about Nimbus, not the page
+        return True
     if re.search(r"[\"“”']\S.*?[\"“”']|\b(clipboard|copied)\b", text):
         return True
     return len([w for w in re.findall(r"[\w'-]+", text.lower()) if w not in _QWORDS]) >= 1

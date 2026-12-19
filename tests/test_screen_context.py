@@ -110,3 +110,10 @@ class PageStateJs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SmallTalk(unittest.TestCase):
+    def test_about_nimbus_stays_text_only_with_browser_up(self):
+        import nimbusd
+        for q in ("how are you", "what can you do", "who are you"):
+            self.assertTrue(nimbusd.text_only_question(q, True), q)

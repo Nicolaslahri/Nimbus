@@ -146,7 +146,7 @@ function pageState(max) {
     const root = document.querySelector("main, [role=main], article") || document.body;
     const walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT);
     let len = 0;
-    for (let t = walker.nextNode(); t && len < 3000; t = walker.nextNode()) {
+    for (let t = walker.nextNode(), seenNodes = 0; t && len < 3000 && seenNodes < 4000; t = walker.nextNode(), seenNodes++) {
       const txt = (t.nodeValue || "").replace(/\s+/g, " ").trim();
       const pe = t.parentElement;
       if (!txt || !pe || /^(script|style|noscript)$/i.test(pe.tagName)) continue;
