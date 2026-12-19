@@ -81,6 +81,7 @@ Item {
     property int _frameNo: 0
     property real _lastMs: 0
     property real _lastPaintMs: 0
+    property real _simT: 0                 // offline clock (fixedDt > 0 only)
     property real _t: 0                    // hero clock (seconds, advances with the painted dt)
     property var _grads: ({})
     property int _gradCount: 0
@@ -137,7 +138,7 @@ Item {
             var t0 = Date.now()
             var g = getContext("2d")
             var size = width
-            var now = t0 / 1000
+            var now = root.fixedDt > 0 ? (root._simT += root.fixedDt) : t0 / 1000   // offline renders: simulated clock, so frames reproduce
             var dt = root.fixedDt > 0 ? root.fixedDt : (root._lastMs > 0 ? Math.min(root.hero ? 0.16 : 0.1, now - root._lastMs) : 0.016)
             root._lastMs = now
             var p = root.effectivePreset, q = root._quality
