@@ -24,7 +24,8 @@ Item {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !confirm && !reviewLive
+    readonly property var repo: repoStack   // the "set up a repo" cards; RepoJobCard reads results through this
+    readonly property bool showResults: !settingsCard.visible && !confirm && !reviewLive && !repoStack.modal
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onListeningChanged: if (listening) showSettings = false
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
@@ -157,7 +158,7 @@ Item {
         if (root.reviewLive) { root.reviewAnswer("cancel"); return }     // one Esc ends the pause; two still stop the task
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
-            if (root.expanded && !root.confirm) root.expanded = false
+            if (root.expanded && !root.confirm && !repoStack.modal) root.expanded = false
             return
         }
         if (root.listening) { toVoice("cancel"); root.partial = ""; return }
@@ -212,6 +213,7 @@ Item {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         const d = o.data
+        if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
         if (o.ev === "status") {
             root.status = d
         } else if (o.ev === "think") {
@@ -443,7 +445,7 @@ Item {
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
     Timer { id: foldTimer; interval: 9000
-        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !repoStack.modal && !repoStack.showApps && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: {
         if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() }
         else { fadeTray(); foldTimer.restart(); if (expanded) Qt.callLater(() => input.forceActiveFocus()) }
@@ -459,7 +461,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, reviewPill, suggestCard, composer]) {
+            for (const it of [orbOnly, permission, repoStack, jobStrip, cardSlot, bubble, settingsCard, reviewPill, suggestCard, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -581,6 +583,8 @@ Item {
             id: permission
             ui: root
         }
+
+        RepoStack { id: repoStack; ui: root }
 
         SetupCard { ui: root }
         ListView {

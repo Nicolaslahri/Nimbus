@@ -387,6 +387,26 @@ Nimbus does not ask for routine things. It asks exactly once, with a yes or no c
 Normal installs from official repos, well-voted AUR packages, pip, npm, winget and the like never ask. In settings,
 `ask_before` set to "more" makes Nimbus also ask for any outgoing message, delete, install or write outside your folders.
 
+## Set up a GitHub repo
+
+Say "set up github.com/owner/name", "set up owner/name" or describe it ("go to GitHub, find a markdown notes app and
+install it"). Nimbus finds the repo, downloads it, works out the steps and shows you a plan card. Nothing runs until
+you approve that card.
+
+- **Isolated.** Each app lives in its own folder with its own environment. Nothing is installed system-wide unless a
+  step needs it, and then the OS asks for admin rights itself (pkexec on Linux, UAC on Windows). Nimbus never types
+  your password.
+- **Checked first.** Nimbus reads the repo for hidden code and risky steps (download-and-run, disabled TLS checks,
+  privileged containers, edits to your shell startup or `.ssh`) and skips or refuses them. A repo flagged for hidden
+  code is refused unless your own request says "run anyway".
+- **Fixes itself, within limits.** If a step fails, Nimbus reads the log and tries another way, up to a few times.
+  Any new command is shown and approved like the first ones. It stops at a command and time limit.
+- **Secrets stay yours.** If the app needs an API key, Nimbus asks on the card and writes it only to that app's env
+  file.
+- **Verified and launchable.** Nimbus starts the app, checks it responds, and leaves a launcher.
+
+Afterwards: "run NAME", "stop NAME", "update NAME", "uninstall NAME", or "list my apps".
+
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
