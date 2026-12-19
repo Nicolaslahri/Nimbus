@@ -26,11 +26,22 @@ import urllib.request
 
 import accessibility
 import clipboard_hist
+import devtools
+import filecmds
 import hinglish
 import focus as focus_mod
+import homeassistant
 import integrations
+import mailcal
+import mediactl
+import media_cmd
+import tasks_notes
 import memory
 import notes
+import phone
+import stickies
+import reminders
+import screenshots
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -41,6 +52,13 @@ else:
     CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus")
     STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "nimbus")
 UA = {"User-Agent": "Nimbus desktop assistant"}
+
+
+NeedConfirm = devtools.NeedConfirm  # nimbusd asks the user, then runs the command again with approval
+
+
+class Declined(ValueError):
+    """The user said no to a question Nimbus asked before doing something; nothing is done and the question is dropped."""
 
 
 class NeedInfo(Exception):
@@ -194,6 +212,8 @@ class Timers:
 
 
 TIMERS = Timers()
+REMINDERS = reminders.Reminders()  # repeating / app-triggered reminders; nimbusd starts its watcher
+REMINDERS.notify, REMINDERS.sound = reminders.notify_os, reminders.sound_os
 
 
 def _music(method: str) -> str:
@@ -212,7 +232,7 @@ FOCUS = focus_mod.Focus(STATE, focus_mod.Hooks(
 
 def notify(title: str, body: str = "") -> None:
     if have("notify-send"):
-        subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", title, body])
+        subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", "--", title, body])
     elif WIN:
         import winsys
         winsys.toast(title, body)
@@ -298,15 +318,42 @@ def answer_slot(slot: str, text: str, hint: str = "") -> str:
     """Check and save the user's answer to a NeedInfo question; returns the saved value (raises ValueError)."""
     t = re.sub(r"^\W*(?:i(?:'m| am) in|i live in|it'?s|in|my city is|the city is)\s+", "", text.strip(), flags=re.I)
     t = t.strip(" .!?,")
+    if slot == "ha_url":       # Home Assistant: kept in its own private file, never in memory.json
+        homeassistant.save_config(url=YES_HINT(text, hint))
+        return homeassistant.load_config()["url"]
+    if slot == "ha_token":
+        homeassistant.save_config(token=text)
+        return "saved"
+    if slot == "ha_confirm":
+        if YES.match(text):
+            return "yes"
+        if NO.match(text):
+            raise Declined("Okay, I won't")
+        raise ValueError("Say yes or no")   # anything longer than that is treated as a new request by the caller
+    if slot == "ha_pick":
+        return homeassistant.set_pick(text)
     if YES.match(text) and hint:
         t = hint
+    if slot == "confirm":  # a yes/no before something that sends or deletes; never saved
+        if not YES.match(text):
+            raise ValueError("Cancelled")
+        return "yes"
     if slot == "weather_place":
         p = place_of(t)  # raises ValueError when there is no such place
         t = p["name"]
     elif slot == "calendar_url":
         t = integrations.check_calendar_url(text)
+    elif slot == "dev_project":
+        t = devtools.check_project(text)
     memory.set_slot(slot, t)
     return t
+
+
+NO = re.compile(r"^\W*(no|nope|nah|cancel|stop|don'?t|never ?mind|negative)\b", re.I)
+
+
+def YES_HINT(text: str, hint: str) -> str:
+    return hint if hint and YES.match(text) else text
 
 
 _wx_cache: dict = {}
@@ -498,52 +545,57 @@ def convert(amount: float, a: str, b: str) -> dict:
 # ================================================================ screenshots
 
 def screenshot(kind: str = "screen") -> dict:
-    folder = os.path.join(HOME, "Pictures", "Screenshots")
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, time.strftime("Screenshot %Y-%m-%d %H-%M-%S.png"))
-    n = 2
-    while os.path.exists(path):  # two in the same second must not overwrite each other
-        path = os.path.join(folder, time.strftime(f"Screenshot %Y-%m-%d %H-%M-%S ({n}).png"))
-        n += 1
-    img = None
-    if WIN:
-        import winsys
-        if kind == "area":  # Windows' own snipping overlay: the picture goes to the clipboard (and Pictures\\Screenshots)
-            os.startfile("ms-screenclip:")  # noqa: S606
-            return {"say": "Drag over the area; it is copied to the clipboard"}
-        img = winsys.capture(kind)
-        img.save(path)
-    elif have("grim"):
-        geo = None
-        if kind == "window" and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-            w = json.loads(sh("hyprctl", "activewindow", "-j") or "{}")
-            if w.get("at"):
-                geo = f"{w['at'][0]},{w['at'][1]} {w['size'][0]}x{w['size'][1]}"
-        elif kind == "area" and have("slurp"):
-            geo = sh("slurp", timeout=60)
-            if not geo:
-                return {"say": "Cancelled"}
-        if kind == "screen" and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-            mon = next((m["name"] for m in json.loads(sh("hyprctl", "monitors", "-j") or "[]") if m.get("focused")), None)
-            subprocess.run(["grim", *(["-o", mon] if mon else []), path], timeout=10)
-        else:
-            subprocess.run(["grim", *(["-g", geo] if geo else []), path], timeout=10)
-    elif have("spectacle"):
-        subprocess.run(["spectacle", "-b", "-n", {"window": "-a", "area": "-r"}.get(kind, "-f"), "-o", path], timeout=60)
-    elif have("gnome-screenshot"):
-        subprocess.run(["gnome-screenshot", *({"window": ["-w"], "area": ["-a"]}.get(kind, [])), "-f", path], timeout=60)
-    elif have("scrot"):
-        subprocess.run(["scrot", *({"window": ["-u"], "area": ["-s"]}.get(kind, [])), path], timeout=60)
-    if not os.path.exists(path):
-        raise RuntimeError("no screenshot tool worked (install grim, spectacle, gnome-screenshot or scrot)")
-    if WIN:
-        winsys.clipboard_set_image(img)
-    elif have("wl-copy"):
-        with open(path, "rb") as f:
-            subprocess.Popen(["wl-copy", "-t", "image/png"], stdin=f)
-    elif have("xclip"):
-        subprocess.Popen(["xclip", "-selection", "clipboard", "-t", "image/png", "-i", path])
-    return {"say": "Screenshot saved and copied", "card": {"type": "shot", "path": path}}
+    try:
+        got = screenshots.capture(kind)
+    except screenshots.ShotError as e:
+        raise RuntimeError(str(e)) from e
+    if got.get("cancelled"):
+        return {"say": "Cancelled"}
+    screenshots.copy_image(got["path"])
+    return {"say": "Screenshot saved and copied", "card": {"type": "shot", "path": got["path"]}}
+
+
+def _contact_email(name: str) -> str:
+    """An address the user taught Nimbus ("Rahul's email is ..."), or an empty string."""
+    if "@" in name:
+        return name
+    for f in memory.facts():
+        if name.split()[0].lower() in f.lower():
+            mm = re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", f)
+            if mm:
+                return mm.group(0)
+    return ""
+
+
+def _shot_source(a: dict) -> dict:
+    """A fresh capture, or the newest saved screenshot; {"say": ...} when there is nothing to work with."""
+    if a.get("fresh"):
+        got = screenshots.capture(a.get("kind") or "screen")
+        return {"say": "Cancelled"} if got.get("cancelled") else got
+    path = screenshots.last_shot()
+    return {"path": path} if path else {"say": "There is no screenshot yet"}
+
+
+def shot_extras(a: dict, confirm=None):
+    """share / annotate / copy for screenshots (spoken: "screenshot this and send it to Rahul")."""
+    do = a["do"]
+    try:
+        src = _shot_source(a)
+        if "path" not in src:
+            return src
+        path = src["path"]
+        if do == "shot_copy":
+            return "Copied the screenshot" if screenshots.copy_image(path) else "No clipboard tool for pictures here"
+        if do == "shot_annotate":
+            return {"say": "Draw on it, then press Done", "card": {"type": "shot", "path": path, "annotate": True}}
+        if a.get("fresh"):
+            screenshots.copy_image(path)
+        say = screenshots.share(path, a["to"], _config(), confirm=confirm, open_url=open_path, contact_email=_contact_email)
+        return {"say": say, "card": {"type": "shot", "path": path}}
+    except screenshots.ShotError as e:
+        return str(e)
+    except (OSError, subprocess.SubprocessError, ImportError) as e:  # network down, command failed, Pillow missing
+        return f"Couldn't do that with the screenshot: {e}"
 
 
 # ================================================================ system
@@ -1047,8 +1099,19 @@ def _active_player() -> str | None:
 
 
 def now_playing() -> dict:
+    r = _now_playing()
+    mediactl.decorate(r["card"])  # which service it is, and whether a like button would work
+    return r
+
+
+def _now_playing() -> dict:
     if WIN:
         return _win_now_playing()
+    if sys.platform == "darwin":  # no MPRIS here: mediactl asks Music and Spotify through AppleScript
+        try:
+            return mediactl.now_playing()
+        except mediactl.NothingPlaying as e:
+            raise RuntimeError(str(e)) from None
     p = _active_player()
     if not p:
         raise RuntimeError("nothing is playing")
@@ -1180,7 +1243,8 @@ def last_download() -> dict:
                                                             "title": os.path.basename(f), "text": "Opened"}}
 
 
-def find_file(name: str) -> dict:
+def file_hits(name: str) -> list[str]:
+    """Paths of files in the user's folders whose name matches, best first."""
     name = name.strip().strip('"')
     hits: list[str] = []
     if WIN:
@@ -1190,13 +1254,32 @@ def find_file(name: str) -> dict:
         hits = sh("fd", "-i", "--max-results", "8", "-t", "f", name, HOME, timeout=8).splitlines()
     if not hits and have("locate"):
         hits = [h for h in sh("locate", "-i", "-l", "8", name, timeout=8).splitlines() if h.startswith(HOME)]
+    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), "/." in p, len(p)))
+    return hits
+
+
+def find_file(name: str) -> dict:
+    name = name.strip().strip('"')
+    hits = file_hits(name)
     if not hits:
         raise RuntimeError(f"no file called {name}")
-    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), "/." in p, len(p)))
     open_path(hits[0])
     return {"say": f"Opened {os.path.basename(hits[0])}",
             "card": {"type": "info", "icon": "description", "title": os.path.basename(hits[0]),
                      "text": hits[0].replace(HOME, "~")}}
+
+
+def newest_download() -> str:
+    if WIN:
+        import winsys
+        d = winsys.known_folder("downloads")
+    else:
+        d = os.path.join(HOME, "Downloads")
+    files = [os.path.join(d, f) for f in os.listdir(d)
+             if not f.startswith(".") and not f.endswith((".part", ".crdownload")) and os.path.isfile(os.path.join(d, f))]
+    if not files:
+        raise RuntimeError("Downloads is empty")
+    return max(files, key=os.path.getmtime)
 
 
 def _win_window_cmd(what: str, target: str, ws: str) -> str:
@@ -1315,6 +1398,11 @@ def rule(pattern: str):
         RULES.append((re.compile(pattern, re.I), fn))
         return fn
     return deco
+
+
+@rule(r"^(.*(?:sticky|stickies|post-?it).*)$")
+def _sticky(m):  # sticky notes: make, add to, tick off, pin, recolour, show (words live in stickies.py)
+    return stickies.match(m.group(1))
 
 
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
@@ -1715,6 +1803,14 @@ def _next_event(m):
     return {"do": "next_event"}
 
 
+@rule(r"^(?:add|schedule|set up|book|create|put)\s+(?:an? |my )?(meeting|call|appointment|event|lunch|dinner|catch ?up|standup)"
+      r"(?:\s+(with|about|for)\s+(.+?))?\s+" + DAYWORD + r"\s+(?:at\s+)?([\d:.]+\s*(?:am|pm)?|noon)(?:\s+(?:to|on|in) (?:my |the )?calendar)?$")
+def _add_meeting(m):
+    kind, prep, what, day, at = m.groups()
+    title = kind.capitalize() + (f" {prep.lower()} {what}" if what else "")
+    return {"do": "add_event", "title": title.strip(), "day": day.replace("on ", ""), "at": at}
+
+
 @rule(r"^(?:add|put|schedule|create)\s+(?:an? (?:event|meeting|reminder) (?:called |for )?)?(.+?)\s+"
       r"(?:to|on|in) (?:my |the )?calendar(?:\s+(?:for\s+)?" + DAYWORD + r")?(?:\s+at\s+([\d:.]+\s*(?:am|pm)?|noon))?$"
       r"|^(?:schedule|add an event|create an event)\s+(.+?)\s+" + DAYWORD + r"(?:\s+at\s+([\d:.]+\s*(?:am|pm)?|noon))?$")
@@ -1729,6 +1825,30 @@ def _add_event(m):
       r"|^(?:did i get|have i got) (?:any )?(?:new )?(?:e-?mails?|mail)(?: from ([a-z0-9 .@'-]+?))?\??$")
 def _mail(m):
     return {"do": "mail", "from": next((x for x in m.groups() if x), "").strip()}
+
+
+@rule(r"^((?:draft |write |send )?(?:a )?)repl(?:y|ies) to\s+([a-z0-9 .@'-]+?)((?:'s (?:last |latest )?(?:e-?mail|mail|message))?)"
+      r"\s+(?:saying|that says|and say|with)\s+(.+)$")
+def _mail_reply(m):
+    # A bare "reply to Sam with ..." is a chat reply when chats are set up (messaging.py); it is an email reply when it
+    # says draft/write/send or "'s email", or when only mail is connected.
+    if not (m.group(1) or m.group(3)) and (_messaging.available_services() or not mailcal.connected()):
+        return None
+    return {"do": "mail_reply", "to": m.group(2).strip(), "text": m.group(4).strip()}
+
+
+@rule(r"^(?:yes[ ,]*)?(?:please )?(?:send|add|create|confirm|go ahead(?: and (?:send|add))?)(?: it| that| the (?:reply|e-?mail|mail|draft|event|meeting))?(?: now)?$|^(?:yes|yep|yeah|sure)(?: please)?$")
+def _confirm_pending(m):
+    if not mailcal.pending():  # a bare "yes" belongs to other flows unless a draft is waiting
+        return None
+    return {"do": "confirm_pending"}
+
+
+@rule(r"^(?:cancel|discard|scrap|forget|never ?mind|no)(?: it| that| the (?:reply|e-?mail|mail|draft|event|meeting))?$")
+def _cancel_pending(m):
+    if not mailcal.pending():
+        return None
+    return {"do": "cancel_pending"}
 
 
 @rule(r"^(?:e-?mail|write an? e-?mail to|send an? e-?mail to|compose an? e-?mail to|mail)\s+([a-z0-9 .@'-]+?)"
@@ -1804,6 +1924,29 @@ def _lastdl(m):
     return {"do": "last_download"}
 
 
+_CLOUD = filecmds.PROVIDER_WORDS
+
+
+@rule(rf"^(?:find|open|search|search for|look for|locate|get|show)\s+(?:me\s+)?(?:the\s+|my\s+)?(?:file\s+|document\s+|doc\s+|pdf\s+)?(?:called\s+|named\s+)?(.+?)\s+(?:in|on|from|inside)\s+(?:my\s+|the\s+)?({_CLOUD})$")
+def _cloud_find(m):
+    return {"do": "cloud_find", "name": m.group(1), "where": m.group(2)}
+
+
+@rule(rf"^(?:search|look in|look through|find in)\s+(?:my\s+|the\s+)?({_CLOUD})\s+for\s+(?:the\s+|my\s+)?(?:file\s+)?(.+)$")
+def _cloud_find2(m):
+    return {"do": "cloud_find", "name": m.group(2), "where": m.group(1)}
+
+
+@rule(r"^(?:send|share|push|beam)\s+(.+?)\s+to\s+(?:my\s+)?(?:phone|mobile|android|cell(?:phone)?)(?:\s+(?:via|using|through|with|on|over)\s+(kde ?connect|phone ?link|telegram))?$")
+def _to_phone(m):
+    return {"do": "send_phone", "target": m.group(1), "how": m.group(2) or ""}
+
+
+@rule(r"^(?:send|share|push|save|put)\s+(.+?)\s+(?:to|in|into|on)\s+(?:my\s+)?telegram(?:\s+saved\s+messages)?$|^(?:send|share|save|put)\s+(.+?)\s+(?:to|in|into)\s+(?:my\s+)?saved\s+messages$")
+def _to_telegram(m):
+    return {"do": "send_phone", "target": m.group(1) or m.group(2), "how": "telegram"}
+
+
 @rule(r"^(?:find|open|search for|locate)\s+(?:the\s+|my\s+)?(?:file|document|pdf)\s+(?:called\s+|named\s+)?(.+)$")
 def _find(m):
     return {"do": "find_file", "name": m.group(1)}
@@ -1841,9 +1984,220 @@ def _clipboard_assistant(m):
     return clipboard_hist.parse(m.group(1))
 
 
+# ================================================================ Home Assistant
+# These run before the other rules (see match) but only fire when the words name a device Home Assistant told us
+# about, so "close Chrome" or "turn off wifi" still mean the desktop for everyone else.
+
+HA_RULES: list[tuple[re.Pattern, callable]] = []
+
+
+def ha_rule(pattern: str):
+    def deco(fn):
+        HA_RULES.append((re.compile(pattern, re.I), fn))
+        return fn
+    return deco
+
+
+HA_THIS = r"(?!(?:this|that|it|these|those)\b|(?:the\s+)?(?:window|tab|app|screen|pc|computer|laptop)\b)"
+HA_ALL = homeassistant.CONTROLLABLE
+HA_NUM = {"light": "brightness"}
+
+
+def _ha(op: str, target: str, domains=None, **kw):
+    target = re.sub(r"^(?:the|my|all the|all of the|all)\s+", "", target.strip(" ?.!"), flags=re.I)
+    if not target or not homeassistant.known(target, domains or HA_ALL):
+        return None
+    if domains and set(domains) != set(HA_ALL):
+        kw["domains"] = sorted(domains)
+    return {"do": "ha", "op": op, "target": target, **kw}
+
+
+@ha_rule(r"^(?:connect|set ?up|link|pair|add)\s+(?:to\s+)?(?:my\s+)?home\s*assistant(?:\s+to nimbus)?$|^(?:connect|link) (?:my )?smart home$")
+def _ha_setup(m):
+    return {"do": "ha", "op": "setup", "stage": "url"}
+
+
+@ha_rule(r"^(?:disconnect|unlink|remove|forget)\s+(?:my\s+)?home\s*assistant$")
+def _ha_disconnect(m):
+    return {"do": "ha", "op": "disconnect"}
+
+
+@ha_rule(r"^(?:refresh|reload|rescan|find|discover|scan for|update)\s+(?:my\s+)?(?:home\s*assistant|smart home|home)\s*(?:devices|entities|things)?$"
+         r"|^what (?:can you|do i) (?:control|have) (?:in|at) (?:my )?(?:home|house)\??$")
+def _ha_refresh(m):
+    return {"do": "ha", "op": "refresh"} if homeassistant.ready() else None
+
+
+@ha_rule(r"^(?:turn|switch)\s+(on|off)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+)$")
+def _ha_onoff1(m):
+    return _ha(m.group(1).lower(), m.group(2))
+
+
+@ha_rule(r"^(?:turn|switch)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+(on|off)$")
+def _ha_onoff2(m):
+    return _ha(m.group(2).lower(), m.group(1))
+
+
+@ha_rule(r"^toggle\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+)$")
+def _ha_toggle(m):
+    return _ha("toggle", m.group(1))
+
+
+@ha_rule(r"^(open|close|shut|raise|lower)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+)$")
+def _ha_cover(m):
+    op = {"open": "open", "raise": "open", "close": "close", "shut": "close", "lower": "close"}[m.group(1).lower()]
+    return _ha(op, m.group(2), {"cover", "lock"})
+
+
+@ha_rule(r"^(lock|unlock)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+)$")
+def _ha_lock(m):
+    return _ha(m.group(1).lower(), m.group(2), {"lock"})
+
+
+SET_DOMAINS = {"light", "climate", "cover", "fan", "media_player", "humidifier"}
+
+
+@ha_rule(r"^(?:set|change|put|make|turn)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+(?:to|at|up to|down to)\s+(\d+(?:\.\d+)?)\s*"
+         r"(?:degrees?|°|percent|%)?\s*(?:c|f|celsius|fahrenheit)?$")
+def _ha_set(m):
+    v = float(m.group(2))
+    r = _ha("set", m.group(1), SET_DOMAINS, value=v)
+    if not r and homeassistant.ready():
+        t = homeassistant.climate_target(m.group(1))
+        r = {"do": "ha", "op": "set", "target": t, "value": v} if t else None
+    return r
+
+
+@ha_rule(r"^(?:set|change|put|switch)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+(?:to|on)\s+(cool|cooling|heat|heating|auto|dry|fan)(?:\s+mode)?$")
+def _ha_mode(m):
+    return _ha("set", m.group(1), {"climate"}, value=m.group(2).lower())
+
+
+@ha_rule(r"^(dim|brighten)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+to\s+(\d+)\s*(?:%|percent)?$")
+def _ha_dim(m):
+    return _ha("set", m.group(2), {"light"}, value=float(m.group(3)))
+
+
+@ha_rule(r"^(?:activate|run|start|trigger|launch|play|set|turn on|switch to|enable)\s+(?:the\s+|my\s+)?(.+?)\s+(?:scene|mode|routine)$"
+         r"|^(?:activate|trigger)\s+(?:the\s+|my\s+)?(.+)$")
+def _ha_scene(m):
+    return _ha("on", next(x for x in m.groups() if x), {"scene", "script"})
+
+
+@ha_rule(r"^(?:is|are)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+(on|off|open|closed|locked|unlocked|running|home|working)\??$")
+def _ha_is(m):
+    locked = m.group(2).lower() in ("locked", "unlocked")
+    return _ha("ask", m.group(1), {"lock"} if locked else homeassistant.READABLE)
+
+
+@ha_rule(r"^what(?:'s| is)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+set\s+(?:to|at)\??$|^what(?:'s| is) (?:the\s+)?(?:setting|state|status) of (?:the\s+|my\s+)?(.+?)\??$")
+def _ha_set_q(m):
+    return _ha("ask", next(x for x in m.groups() if x), homeassistant.READABLE)
+
+
+@ha_rule(r"^what(?:'s| is)\s+(?:the\s+)?(temperature|humidity)\s+(?:in|at|of)\s+(?:the\s+|my\s+)?(.+?)\??$"
+         r"|^what(?:'s| is)\s+(?:the\s+|my\s+)?(.+?)\s+(temperature|humidity)\??$"
+         r"|^how\s+(?:hot|warm|cold)\s+is\s+(?:it\s+)?(?:in|at)\s+(?:the\s+|my\s+)?(.+?)\??$")
+def _ha_sensor(m):
+    g = m.groups()
+    if g[0]:
+        want, where = g[0], g[1]
+    elif g[2]:
+        want, where = g[3], g[2]
+    else:
+        want, where = "temperature", g[4]
+    want, where = want.lower(), re.sub(r"^(?:the|my)\s+", "", where.strip(), flags=re.I)
+    if not (homeassistant.ready() and homeassistant.cached() and homeassistant.sensor_pick(where, want)):
+        return None
+    return {"do": "ha", "op": "ask", "target": where, "want": want}
+
+
+@ha_rule(r"^(?:which|what)\s+(lights|switches|fans|plugs|devices|lamps|speakers|blinds)\s+(?:are\s+)?(?:on|open|running)(?:\s+(?:right now|at home|in the house))?\??$"
+         r"|^are\s+(?:any|all)\s+(?:of\s+)?(?:the\s+|my\s+)?(lights|fans|lamps|plugs)\s+(?:on|off)\??$"
+         r"|^what(?:'s| is)\s+(?:on|running)\s+(?:in|around)\s+(?:the\s+|my\s+)?(?:house|home|apartment)\??$")
+def _ha_whats_on(m):
+    if not (homeassistant.ready() and homeassistant.cached()):
+        return None
+    return {"do": "ha", "op": "whats_on", "kind": (m.group(1) or m.group(2) or "devices").lower()}
+
+
+import messaging as _messaging  # noqa: E402  (chat commands register their own spoken patterns)
+_messaging.rules(rule)
+
+
 # the note/todo phrases go first: "add milk to my todo list" would otherwise read as a unit conversion
 _FIRST = ("_todo_add1", "_todo_add2", "_todo_list", "_note_search", "_todo_done", "_notes_dir", "_note", "_notes")
 RULES.sort(key=lambda r: r[1].__name__ not in _FIRST)  # stable: the rest keep their order
+
+
+# tasks and notes (Todoist, Notion, Obsidian): tried before the local notes and todos, but only once a service is set up
+# (or the phrase names one). Without that, "add milk to my todo list" stays a local todo (notes.py).
+def _tn_active() -> bool:
+    """The user has set a task or notes service up on purpose (a token, or a vault or default in config.json)."""
+    try:
+        cfg = tasks_notes.config()
+        return bool(tasks_notes.load_token("todoist") or tasks_notes.load_token("notion")
+                    or cfg.get("obsidian_vault") or cfg.get("default"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _tn_gated(fn):
+    def gated(m):
+        if not _tn_active() and not re.search(r"todoist|notion|obsidian", m.group(0), re.I):
+            return None
+        return fn(m)
+    gated.__name__, gated.__module__ = fn.__name__, fn.__module__
+    return gated
+
+
+RULES[:0] = [(rx, _tn_gated(fn)) for rx, fn in tasks_notes.RULES]
+
+
+# ---- profiles (modes): "gaming mode", "switch to focus mode", "turn off gaming mode", "what mode am I in"
+PROFILE_HOOK = None   # set by the daemon: runs a profile command and returns {"say", "card"}
+GATE = None           # set by the daemon: raises PermissionError when the current profile forbids an instant command
+
+
+@rule(r"^(?:(?:switch|change|go|move|put me)\s+(?:in)?to\s+|turn on\s+|enter\s+|start\s+|activate\s+|use\s+)?(?:the\s+|my\s+)?([a-z][a-z0-9 _-]{1,24}?)\s+(?:mode|profile)(?:\s+on)?$")
+def _profile_set(m):
+    import profiles
+    if m.group(1).lower().strip() == "normal":  # "normal mode" means leave the current one (handled by _profile_off)
+        return None
+    name = profiles.known_names().get(m.group(1).lower().strip())
+    return {"do": "profile", "what": "set", "name": name} if name else None
+
+
+@rule(r"^(?:turn off|exit|leave|stop|end|disable|cancel)\s+(?:the\s+|my\s+)?([a-z][a-z0-9 _-]{1,24}?)\s+(?:mode|profile)$"
+      r"|^(?:back to normal|normal mode)$")
+def _profile_off(m):
+    import profiles
+    if m.group(1) and not profiles.known_names().get(m.group(1).lower().strip()):
+        return None
+    return {"do": "profile", "what": "off"}
+
+
+@rule(r"^(?:what|which)\s+(?:mode|profile)\s+(?:am i in|is (?:this|it|on)|are we in)$|^(?:what(?:'s| is) )?(?:the )?(?:current |my )?(?:mode|profile)$")
+def _profile_status(m):
+    return {"do": "profile", "what": "status"}
+
+
+@rule(r"^(?:turn\s+|switch\s+)?(on|off|enable|disable)\s+(?:the\s+)?(?:auto(?:matic)?)\s+(?:modes?|profiles?)$"
+      r"|^auto(?:matic)?\s+(?:modes?|profiles?)(?:\s+(on|off))?$")
+def _profile_auto(m):
+    g = next((x for x in m.groups() if x), "on").lower()
+    return {"do": "profile", "what": "auto", "on": g in ("on", "enable")}
+
+
+@rule(r"^(.+)$")
+def _phone(m):  # last: phone commands (find my phone, battery, texts...), see phone.py
+    return phone.parse(m.group(1))
+
+
+@rule(r"^(.+)$")
+def _widget(m):  # last in line: AI-made desktop widgets ("make me a widget that shows ...", "make it smaller")
+    import widget_ai
+    return widget_ai.match(m.group(1))
 
 
 def match(text: str) -> tuple[str, dict] | None:
@@ -1852,6 +2206,23 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!?").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    dev = devtools.match(t)  # GitHub, terminal, editor and Docker phrases come before the general rules
+    if dev:
+        return dev
+    mm = media_cmd.match(t)  # queue, like, mood playlists, YouTube Music, Jellyfin/Plex (media_cmd.py)
+    if mm:
+        return mm
+    rc = reminders.parse_command(t)  # reminders, alarms, snooze: repeating, app-triggered, "tomorrow", day names
+    if rc:
+        return LABELS.get(rc["do"], rc["do"]), rc
+    extra = screenshots.match(t)
+    if extra:
+        return LABELS.get(extra["do"], extra["do"]), extra
+    if re.search(r"translat|interpret|subtitle|caption|\bsubs\b|\bsay\b", t, re.I):
+        import translate  # live translation: its own grammar (translate.py)
+        tr = translate.match(t)
+        if tr:
+            return tr
     import pchelper  # "why is my PC slow", "free up space", "is my internet down"...: checked before the generic rules
     pc = pchelper.match(t)
     if pc:
@@ -1859,7 +2230,7 @@ def match(text: str) -> tuple[str, dict] | None:
     ax = accessibility.parse_command(t)  # larger text, high contrast, read aloud, speech speed
     if ax:
         return "Accessibility", {"do": "a11y", **ax}
-    for rx, fn in RULES:
+    for rx, fn in HA_RULES + RULES:
         m = rx.match(t)
         if m:
             args = fn(m)
@@ -1868,7 +2239,8 @@ def match(text: str) -> tuple[str, dict] | None:
     return None
 
 
-LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
+LABELS = {"rem_add": "Reminder", "rem_snooze": "Snooze", "rem_list": "Reminders", "rem_cancel": "Cancel reminder",
+          "say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
           "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "audio_list": "Audio devices",
@@ -1879,15 +2251,31 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "note_search": "Search notes", "notes_dir": "Notes folder", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", "brief": "Daily brief", "focus": "Focus", "pc": "PC check", **clipboard_hist.LABELS}
+          "mail": "Mail", "compose": "New email", "brief": "Daily brief", "focus": "Focus", "pc": "PC check", **clipboard_hist.LABELS,
+          "shot_share": "Sharing screenshot", "shot_annotate": "Annotate screenshot", "shot_copy": "Copy screenshot",
+          "scroll_shot": "Page screenshot", "media_svc": "Media", "cloud_find": "Cloud files", "send_phone": "Send to phone",
+          "mail_reply": "Drafting reply", "confirm_pending": "Confirming", "cancel_pending": "Cancelling", "ha": "Home",
+          "msg_send": "Message", "msg_read": "Reading chat", "msg_unread": "Unread messages", **devtools.LABELS,
+          **tasks_notes.LABELS, **phone.LABELS, "sticky": "Sticky note", "widget": "Widget", "profile": "Mode", "translate": "Translating"}
+
+
+import notifications  # noqa: E402
+notifications.install(sys.modules[__name__])  # "what did I miss", quiet hours ...
+
 
 
 # ================================================================ doing it
 
-def run(a: dict, emit) -> str:
+def run(a: dict, emit, confirm=None) -> str:
     do = a["do"]
     r: dict | str
-    if do == "say_time":
+    if GATE and do != "profile":
+        GATE("quick:" + do)  # the current profile may forbid it (raises PermissionError)
+    if do == "profile":
+        if not PROFILE_HOOK:
+            raise ValueError("modes are not running")
+        r = PROFILE_HOOK(a)
+    elif do == "say_time":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
                                                             "title": now.strftime(tf("%-I:%M %p")),
@@ -1917,6 +2305,47 @@ def run(a: dict, emit) -> str:
         when_s = dt.datetime.fromtimestamp(at).strftime(tf("%-I:%M %p"))
         r = {"say": f"I'll remind you at {when_s}", "card": {"type": "reminder", "id": t["id"], "label": label,
                                                              "at": at, "when": f"in {human(at - time.time())} · {when_s}"}}
+    elif do == "rem_add":
+        spec = a["spec"]
+        if spec["trigger"]["type"] == "app" and not reminders.app_triggers_supported():
+            raise ValueError("I can't see which app is in front on this desktop, so app reminders won't work here")
+        rm = REMINDERS.add(spec)
+        tr = rm["trigger"]
+        if tr["type"] == "app":
+            r = {"say": f"I'll remind you when you open {tr['app']}", "card": REMINDERS.card_for(rm)}
+        else:
+            when = dt.datetime.fromtimestamp(tr["at"])
+            if tr.get("rep"):
+                say = f"Okay, {reminders.describe_rep(tr['rep'])}"
+            elif when.date() == dt.date.today():
+                say = "I'll remind you at " + when.strftime(tf("%-I:%M %p"))
+            else:
+                say = "I'll remind you " + when.strftime(tf("%A at %-I:%M %p"))
+            r = {"say": say, "card": REMINDERS.card_for(rm)}
+    elif do == "rem_snooze":
+        rm = REMINDERS.snooze(a.get("secs"))
+        if not rm:
+            r = "Nothing to snooze"
+        else:
+            r = {"say": f"Snoozed for {reminders.human(rm['trigger']['at'] - time.time())}", "card": REMINDERS.card_for(rm)}
+    elif do == "rem_list":
+        items = REMINDERS.active()
+        if not items:
+            if TIMERS.items:  # plain timers made before reminders existed
+                return run({"do": "list_timers"}, emit)
+            r = "No reminders set"
+        else:
+            r = {"say": "; ".join(REMINDERS.summary(x) for x in items[:6]) + (f"; and {len(items) - 6} more" if len(items) > 6 else ""),
+                 "card": {"type": "info", "icon": "notifications", "title": f"{len(items)} reminder" + ("s" if len(items) != 1 else ""),
+                          "text": "\n".join(REMINDERS.summary(x) for x in items[:6])}}
+    elif do == "rem_cancel":
+        gone = REMINDERS.cancel(a.get("which", ""), bool(a.get("all")))
+        for g in gone:
+            emit("card", {"type": "cancelled", "id": g["id"]})
+        if gone:
+            r = f"Cancelled {len(gone)}"
+        else:  # maybe it was a plain timer-style reminder made before this existed
+            return run({"do": "cancel_timer", "which": a.get("which", ""), "all": a.get("all")}, emit)
     elif do == "cancel_timer":
         gone = TIMERS.cancel(a.get("which", "")) if not a.get("all") else TIMERS.cancel("")
         if a.get("all"):
@@ -1952,6 +2381,10 @@ def run(a: dict, emit) -> str:
         r = convert(amount, a["a"], a["b"])
     elif do == "screenshot":
         r = screenshot(a.get("kind", "screen"))
+    elif do in ("shot_share", "shot_annotate", "shot_copy"):
+        r = shot_extras(a, confirm)
+    elif do == "scroll_shot":  # reaches here only when nimbusd had no browser connection to hand it to
+        r = "Full-page capture needs the Nimbus browser extension; load it in Chrome first"
     elif do == "brightness":
         r = set_brightness(a["arg"])
     elif do == "radio":
@@ -1997,6 +2430,10 @@ def run(a: dict, emit) -> str:
         r = media_extra(a["what"], a.get("arg", 0))
     elif do in notes.DOS:
         r = notes.run(a)
+    elif do == "media_svc":
+        r = media_cmd.run(a)
+    elif do == "sticky":
+        r = stickies.run(a)
     elif do == "clipboard":
         c = clipboard()
         r = {"say": c[:200] or "The clipboard is empty",
@@ -2005,6 +2442,13 @@ def run(a: dict, emit) -> str:
         r = last_download()
     elif do == "find_file":
         r = find_file(a["name"])
+    elif do == "cloud_find":
+        r = filecmds.cloud_find(a, open_path)
+    elif do == "send_phone":
+        r = filecmds.send_phone(a, resolve=lambda t: filecmds.resolve_target(
+            t, clipboard=clipboard, last_download=newest_download, local_hits=file_hits))
+        if r.get("ask"):
+            raise NeedInfo(r["ask"], "confirm", r["then"])
     elif do == "remember":
         saved = memory.remember(a["text"])
         r = ({"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
@@ -2036,12 +2480,35 @@ def run(a: dict, emit) -> str:
     elif do in ("agenda", "next_event", "mail"):
         try:
             r = (integrations.agenda(a["day"]) if do == "agenda" else integrations.next_event() if do == "next_event"
-                 else integrations.unread(a.get("from", "")))
+                 else mailcal.mail_from(a.get("from", "")) if mailcal.connected() else integrations.unread(a.get("from", "")))
+        except mailcal.NotConnected as e:
+            r = {"say": str(e), "card": {"type": "info", "icon": "settings", "title": "Account needs setup", "text": str(e)}}
         except integrations.NotSetUp as e:
             if e.args[0] == "calendar":
                 raise NeedInfo("Paste your calendar's secret iCal address. " + integrations.SETUP["calendar"][1],
                                "calendar_url", a)
             title, text = integrations.SETUP[e.args[0]]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "mail_reply":
+        try:
+            r = mailcal.draft_reply(a["to"], a["text"])
+        except mailcal.NotConnected as e:
+            r = {"say": str(e)}
+    elif do == "confirm_pending":
+        r = mailcal.confirm()
+    elif do == "cancel_pending":
+        r = {"say": "Cancelled, nothing was sent" if mailcal.cancel() else "Nothing was waiting"}
+    elif do == "add_event" and mailcal.can_write_calendar() and (a.get("day") or a.get("at")):
+        s0, _, _ = integrations.day_bounds(a.get("day") or "today")
+        tm = clock_of(a["at"]) if a.get("at") else None
+        r = mailcal.draft_event(a["title"][0].upper() + a["title"][1:], s0.replace(hour=tm.hour, minute=tm.minute) if tm else s0.replace(hour=9))
+    elif do.startswith("dev_"):
+        try:
+            r = devtools.run(a, emit)
+        except devtools.NeedProject:
+            raise NeedInfo("Which project folder? Say its name or its path.", "dev_project", a)
+        except integrations.NotSetUp:
+            title, text = devtools.SETUP["github"]
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
     elif do == "add_event":
         start = None
@@ -2070,6 +2537,19 @@ def run(a: dict, emit) -> str:
         r = {"say": f"Email to {to} is ready; check it and press Send",
              "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
+    elif do == "ha":
+        r = ha_run(a)
+    elif do in ("msg_send", "msg_read", "msg_unread"):
+        import messaging   # chats: a send raises messaging.NeedsApproval until the daemon got the user's yes
+        r = messaging.run({**a, "what": do[4:]}, approved=bool(a.get("approved")))
+    elif do.startswith("tn_"):
+        try:
+            r = tasks_notes.run(do[3:], a)
+        except tasks_notes.NotSetUp as e:
+            title, text = tasks_notes.SETUP[e.args[0]]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+        except tasks_notes.TaskError as e:
+            r = {"say": str(e), "card": {"type": "info", "icon": "error", "title": "Tasks", "text": str(e)}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     elif do.startswith("clip_"):
@@ -2079,6 +2559,17 @@ def run(a: dict, emit) -> str:
             r = {"say": f"The clipboard would not take it: {e}"}
     elif do == "a11y":
         r = accessibility.apply(a, emit)
+    elif do.startswith("phone_"):
+        r = phone.run_args(a, clipboard)
+    elif do == "widget":
+        import widget_ai
+        r = widget_ai.command(a, emit)  # emits its own card and speech
+        return r
+    elif do.startswith("notif_"):
+        r = notifications.run(a, emit)
+    elif do == "translate":
+        import translate
+        return translate.run(a, emit)  # emits its own card and answer
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -2088,6 +2579,66 @@ def run(a: dict, emit) -> str:
     if r.get("say"):
         emit("say", r["say"])
     return r.get("say") or "ok"
+
+
+def ha_run(a: dict) -> dict | str:
+    """Home Assistant commands. Asks (NeedInfo) for setup details, for a yes before unlocking or opening a door,
+    and for which device when several fit; raises ValueError with a sentence for anything else that goes wrong."""
+    ha = homeassistant
+    op = a["op"]
+    pick = ha.take_pick()
+    if pick:   # the answer to "Which one: ..." narrows the target
+        if re.search(r"\b(both|all|every|each|everything|all of them)\b", pick, re.I) and a.get("names"):
+            a = dict(a, multi=a["names"])
+        else:
+            a = dict(a, target=f"{a.get('target', '')} {pick}".strip())
+    try:
+        if op == "setup":
+            stage = a.get("stage", "url")
+            if stage == "url":
+                cur = ha.load_config().get("url", "")
+                raise NeedInfo("What is the address of Home Assistant? For example http://homeassistant.local:8123"
+                               + (f" (say yes to keep {cur})" if cur else ""), "ha_url", dict(a, stage="token"), cur)
+            if stage == "token":
+                raise NeedInfo("Paste a long-lived access token. " + ha.SETUP_HELP + " It is saved only on this PC.",
+                               "ha_token", dict(a, stage="finish"))
+            name = ha.test_connection()
+            ents = ha.discover(force=True)
+            r = ha.overview()
+            r["say"] = f"Connected to {name}. " + r["say"]
+            return r
+        if op == "disconnect":
+            if not a.get("confirmed"):
+                raise NeedInfo("Remove the saved Home Assistant address and token from this PC?", "ha_confirm",
+                               dict(a, confirmed=True))
+            gone = ha.disconnect()
+            return {"say": "Home Assistant disconnected" if gone else "Home Assistant was not connected",
+                    "card": {"type": "info", "icon": "home", "title": "Disconnected", "text": "Address and token removed"}}
+        if not ha.configured():
+            return {"say": "Connect Home Assistant first", "card": {"type": "info", "icon": "home", "title": "Home Assistant",
+                    "text": "Say \"connect Home Assistant\", then give its address and a long-lived access token"}}
+        if op == "refresh":
+            return ha.overview()
+        if op == "whats_on":
+            return ha.whats_on(a.get("kind", "devices"))
+        if not ha.cached():
+            ha.discover()
+        if op == "ask":
+            return ha.ask(a["target"], a.get("want", ""), set(a.get("domains") or ()) or None)
+        doms = set(a.get("domains") or ())
+        if a.get("multi"):
+            parts = [ha.act(op, n, a.get("value"), bool(a.get("confirmed")), domains=doms) for n in a["multi"]]
+            say = parts[0]["say"] if len(parts) == 1 else f"Done, {len(parts)} devices"
+            return {"say": say, "card": {"type": "notes", "title": say, "icon": "home", "items": [p["say"] for p in parts]}}
+        return ha.act(op, a["target"], a.get("value"), bool(a.get("confirmed")), domains=doms)
+    except ha.Confirm as c:
+        raise NeedInfo(c.question + " Say yes to confirm.", "ha_confirm", dict(a, confirmed=True)) from None
+    except ha.Ambiguous as c:
+        raise NeedInfo(c.question, "ha_pick", dict(a, names=c.names)) from None
+    except ha.NotConfigured:
+        return "Home Assistant is not connected. Say \"connect Home Assistant\""
+    except ha.HAError as e:
+        raise ValueError(ha.redact(str(e))) from None
 
 
 def card_action(what: str, arg, emit) -> None:
@@ -2102,7 +2653,26 @@ def card_action(what: str, arg, emit) -> None:
     elif what.startswith("pc_"):
         import pchelper
         pchelper.card_action(what, arg, emit)
+    elif what == "ha_toggle":
+        try:
+            emit("card", homeassistant.toggle_entity(str(arg)))
+        except homeassistant.HAError as e:
+            emit("say", homeassistant.redact(str(e)))
+    elif what == "sticky":
+        stickies.action(arg, emit)
+    elif str(what).startswith("widget_"):
+        import widget_ai
+        widget_ai.card_action(what, arg, emit)
+        return
+    elif what == "rem_snooze":
+        rm = REMINDERS.snooze(None, str(arg) if arg else None)
+        if rm:
+            emit("card", REMINDERS.card_for(rm))
+            emit("say", f"Snoozed for {reminders.human(rm['trigger']['at'] - time.time())}")
     elif what == "cancel_timer":
+        if arg and str(arg).startswith("r") and REMINDERS.cancel_id(str(arg)):
+            emit("card", {"type": "cancelled", "id": arg})
+            return
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()
@@ -2123,6 +2693,17 @@ def card_action(what: str, arg, emit) -> None:
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
+    elif what == "shot_copy":
+        emit("say", "Copied" if screenshots.copy_image(str(arg)) else "No clipboard tool for pictures here")
+    elif what == "shot_annotate":  # arg: {"path": ..., "ops": [...]} from the card's drawing tool
+        try:
+            o = json.loads(arg) if isinstance(arg, str) else dict(arg)
+            dest = screenshots.annotate_file(str(o["path"]), o.get("ops") or [])
+            screenshots.copy_image(dest)
+            emit("card", {"type": "shot", "path": dest})
+            emit("say", "Saved and copied")
+        except (screenshots.ShotError, ValueError, KeyError, TypeError, OSError, ImportError) as e:
+            emit("say", f"Couldn't annotate: {e}")
     elif what == "media_poll":
         try:
             c = now_playing()["card"]
@@ -2130,6 +2711,20 @@ def card_action(what: str, arg, emit) -> None:
             emit("card", c)
         except RuntimeError:
             emit("card", {"type": "cancelled", "id": "media"})
+    elif what == "media" and arg == "like":  # the heart on the now-playing card
+        try:
+            emit("say", media_cmd.run({"op": "like"})["say"])
+        except RuntimeError as e:
+            emit("say", str(e))
+    elif what == "media" and sys.platform == "darwin":
+        try:
+            mediactl.control({"previous": "previous", "next": "next", "toggle": "toggle"}[arg])
+            time.sleep(0.6)
+            c = now_playing()["card"]
+            c["quiet"] = True
+            emit("card", c)
+        except RuntimeError:
+            pass
     elif what == "media" and WIN:
         import winsys
         p = _win_active(_win_players())

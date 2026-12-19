@@ -11,7 +11,27 @@ QtObject {
     property string offlineHint: ""
     property var usage: null
     property bool showUsage: false
+    readonly property color glass: "#f51b1d30"
     readonly property color glassHi: "#1b1d30"
+    readonly property color panelTop: "#22243a"
+    readonly property color panelBot: "#171927"
+    readonly property color barTop: "#272940"
+    readonly property color barBot: "#161725"
+    readonly property color well: "#24263c"
+    readonly property color field: "#101220"
+    readonly property color edge: "#43455d"
+    readonly property color toggleOff: "#46495d"
+    readonly property color onAccent: "#121929"
+    readonly property string assistantName: "Nimbus"
+    readonly property string wakeName: "Nimbus"
+    property var palette: QtObject {
+        property bool open: false
+        property bool hasItems: false
+        function toggle() {}
+        function search(t) {}
+        function runSelected() {}
+        function close() {}
+    }
     readonly property color hairline: "#24ffffff"
     readonly property color cyan: "#83e4fa"
     readonly property color violet: "#bdaaff"

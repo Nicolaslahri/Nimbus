@@ -4,6 +4,8 @@ import tempfile
 import time
 import unittest
 
+from unittest import mock
+
 import notes
 import quick
 
@@ -11,6 +13,9 @@ import quick
 class NotesCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        p = mock.patch.object(quick, "_tn_active", lambda: False)  # no task service set up: the local todo list answers
+        p.start()
+        self.addCleanup(p.stop)
         self.old = os.environ.get("NIMBUS_NOTES_DIR")
         os.environ["NIMBUS_NOTES_DIR"] = os.path.join(self.tmp.name, "vault")
         notes._cache.clear()
@@ -108,7 +113,7 @@ class NotesCase(unittest.TestCase):
 
     def test_other_commands_untouched(self):
         self.assertEqual(quick.match("what time is it")[1]["do"], "say_time")
-        self.assertEqual(quick.match("remind me in 5 minutes to stretch")[1]["do"], "remind_in")
+        self.assertEqual(quick.match("remind me in 5 minutes to stretch")[1]["do"], "rem_add")
 
     def test_search_speed(self):
         d = os.path.join(notes.notes_dir(), "big")

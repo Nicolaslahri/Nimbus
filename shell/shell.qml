@@ -32,6 +32,8 @@ ShellRoot {
     property bool alwaysOn: false
     property bool askDeletes: false
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
+    property var profile: null        // the current mode (Work, Gaming...) from nimbusd's "profile" event
+    readonly property bool profilePtt: profile !== null && profile.voice === "ptt"
     property bool setupHidden: false
     property var diagnose: null       // "Test my setup" result from nimbusd ("diagnose" event); null = card closed
     property var usage: null          // token / cost summary from nimbusd ("usage" event)
@@ -44,12 +46,23 @@ ShellRoot {
     // Where the orb sits (its centre, in screen points), set by dragging it; -1 = bottom middle. In the top half of
     // the screen the bar hangs from the top and opens downward.
     property var ptt: ({ enabled: true, key: "Super+Space", mode: "hold", supported: false })  // push-to-talk hotkey, from the daemon
+    property var galleryCatalog: []   // widget gallery for settings > Gallery (see widget_gallery/)
+    property var galleryModels: []    // the widgets the user added, with live data
+    property var galleryConfirm: null // {cmd, uid, action, args, message}: ask before deleting
+    property string galleryMsg: ""
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
+    property var widgetList: []      // desktop widgets for the settings list (widgets.py), kept by WidgetLayer
+    property var widgetTemplates: []
+    property var widgetConfirm: null // a yes/no the widget runtime is asking: {token, id, kind, prompt}
     property string keyMsg: ""
     property var apis: []            // connected REST APIs for settings: [{name, base_url, auth, has_secret, ops, writes}]
     property string apiMsg: ""
     property string providerMsg: ""  // result of Add / Test / Find local models in settings
     property string connectMsg: ""   // result of "Connect a server" in settings
+    property var mcp: []             // MCP servers for settings: [{name, type, enabled, what, state, error, tools}]
+    property string mcpMsg: ""
+    property var history: ({ items: [], total: 0, privacy: "full", days: 90 })   // the History page: rows + settings
+    property string historyNote: ""
     property real orbCX: -1
     property real orbCY: -1
     property bool dragGhost: false   // while the orb is dragged, a copy follows the cursor; the bar moves on release
@@ -79,6 +92,8 @@ ShellRoot {
     // [id, icon, name]; the daemon sends the full list (Claude plus any configured provider) when it starts
     property var models: [["claude-sonnet-5-5", "neurology", "Sonnet 5.5"], ["claude-opus-5-5", "neurology", "Opus 5.5"], ["claude-haiku-5-5", "bolt", "Haiku 5.5"]]
     property bool expanded: false
+
+    WidgetLayer { id: widgetLayer; ui: root }
 
     // ---- live state
     property bool busy: false
@@ -199,11 +214,11 @@ ShellRoot {
     IpcHandler {
         target: "nimbus"
         function hotkey(action: string): void { root.hotkeyAction(action) }
-        function toggle(): void { root.toggle() }
-        function talk(): void { root.talkDown(); root.talkUp() }
+        function toggle(): void { if (root.hotkeyOn("toggle_bar")) root.toggle() }
+        function talk(): void { if (root.hotkeyOn("push_to_talk")) { root.talkDown(); root.talkUp() } }
         function pttDown(): void { root.pttDown() }
         function pttUp(): void { root.pttUp() }
-        function stop(): void { root.stop() }
+        function stop(): void { if (root.hotkeyOn("stop")) root.stop() }
         function esc(): void { root.pressEsc() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
         function setMode(m: string): void { root.setMode(m) }
@@ -218,9 +233,9 @@ ShellRoot {
     property var hotkeys: ({ actions: [], supported: false, note: "", error: "", canForce: false })
     property string lastText: ""
     function hotkeyAction(a) {
-        if (a === "toggle") root.toggle()
-        else if (a === "talk") { root.talkDown(); root.talkUp() }
-        else if (a === "stop") root.stop()
+        if (a === "toggle") { if (root.hotkeyOn("toggle_bar")) root.toggle() }
+        else if (a === "talk") { if (root.hotkeyOn("push_to_talk")) { root.talkDown(); root.talkUp() } }
+        else if (a === "stop") { if (root.hotkeyOn("stop")) root.stop() }
         else if (a === "repeat") {
             if (root.lastText === "") { root.expanded = true; root.status = "Nothing to repeat yet" }
             else { root.expanded = true; root.send(root.lastText) }
@@ -233,12 +248,23 @@ ShellRoot {
         }
     }
 
+    // Modes (Work, Gaming, ...) can free a hotkey for other programs, and keep the mic to push-to-talk.
+    function hotkeyOn(key) { return !(root.profile && root.profile.hotkeys_off && root.profile.hotkeys_off.includes(key)) }
+    function setProfile(id) { toClient({ cmd: "profile", what: "set", name: id }) }
+    function setAutoProfiles(on) { toClient({ cmd: "profile", what: "auto", on: on }) }
+    function applyProfile(d) {
+        root.profile = d
+        if (d.model) root.model = d.model
+        if (root.voiceReady) voice.write(root.alwaysOn && !root.profilePtt ? "auto on\n" : "auto off\n")
+    }
+
     function toggle() {
         root.expanded = !root.expanded
         if (root.expanded && !root.busy) Qt.callLater(() => input.forceActiveFocus())
     }
 
     function pressEsc() {
+        if (paletteModel.open) { paletteModel.close(); return }
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
             if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
@@ -279,7 +305,7 @@ ShellRoot {
     function onVoice(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
-        if (o.ready) { root.voiceReady = true; if (root.alwaysOn) voice.write("auto on\n") }
+        if (o.ready) { root.voiceReady = true; if (root.alwaysOn && !root.profilePtt) voice.write("auto on\n") }
         if (o.mic !== undefined) { root.micMessage(o.mic); return }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
         if (o.heard !== undefined) { client.write(JSON.stringify({ cmd: "heard", text: o.heard }) + "\n"); return }
@@ -452,7 +478,7 @@ ShellRoot {
             dockTimer.stop()
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "ring" || d.type === "reply" ? 120000 : d.type === "helper" ? 40000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
+            cardFade.interval = d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "widget" || d.annotate) ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
             root.stepWait = null
@@ -486,11 +512,15 @@ ShellRoot {
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
             pointerHide.restart()
+        } else if (o.ev === "palette") {
+            paletteModel.onResults(d)
         } else if (o.ev === "heard") {
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
+        } else if (o.ev === "subtitle") {
+            subtitles.show(d)
         } else if (o.ev === "draw2") {   // drawing v2 (shell/draw/DrawOverlay.qml): upsert / remove / clear / pen
             drawOverlay.handle(d)
         } else if (o.ev === "debug") {
@@ -500,6 +530,19 @@ ShellRoot {
                                       : "Debug report saved: " + o.data.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "mcp") {
+            root.mcp = d.servers || []
+            if (d.msg) root.mcpMsg = d.msg
+        } else if (o.ev === "gallery") {
+            root.galleryCatalog = d.catalog || []; root.galleryModels = d.models || []; root.galleryMsg = ""
+        } else if (o.ev === "gallery_confirm") {
+            root.galleryConfirm = d
+        } else if (o.ev === "gallery_msg") {
+            root.galleryMsg = d.text || ""
+        } else if (o.ev === "history") {
+            root.history = d
+            root.historyNote = d.error ? d.error : (d.note || "")
+            if (d.open) { root.page = 7; root.expanded = true; root.showSettings = true }
         } else if (o.ev === "hotkeys") {
             root.hotkeys = d || root.hotkeys
         } else if (o.ev === "keys") {
@@ -522,6 +565,10 @@ ShellRoot {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "profile") {
+            root.applyProfile(d)
+        } else if (o.ev === "appearance") {
+            root.onAppearance(d)
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "diagnose") {
@@ -540,6 +587,9 @@ ShellRoot {
                                     if (d.usage) root.usage = d.usage }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
+            if (o.ev === "ready") root.toClient({ cmd: "widget_list" })
+        } else if (o.ev && o.ev.indexOf("widget") === 0) {
+            widgetLayer.onEvent(o.ev, d)
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
@@ -669,12 +719,14 @@ ShellRoot {
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
         }
-        visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost || root.reviewBadge !== null
+        visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost || root.reviewBadge !== null || subtitles.visible
 
         ReviewBadge {
             ui: root
             info: root.reviewBadge
         }
+
+        Subtitles { id: subtitles; family: root.sans }
 
         CursorGuide {
             ui: root
@@ -690,13 +742,16 @@ ShellRoot {
     readonly property string sans: sansFont.status === FontLoader.Ready ? sansFont.font.family : "Rubik"
     property bool showSettings: false
     property int page: 0
+    readonly property var palette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
+    PaletteModel { id: paletteModel; ui: root }
+    function toClient(o) { client.write(JSON.stringify(o) + "\n") }
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !reviewLive
+    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !askConsent && !confirm && !reviewLive
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
     }
-    onListeningChanged: if (listening) showSettings = false
+    onListeningChanged: if (listening) { showSettings = false; paletteModel.close() }
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
     property bool settingsLoaded: false
@@ -713,14 +768,48 @@ ShellRoot {
     function setStepMode(on) { root.stepMode = on; toClient({ cmd: "step_mode", on: on }) }
     function toClient(message) { client.write(JSON.stringify(message) + "\n") }
     // Nimbus palette: deep navy glass, cyan to violet accent.
-    readonly property color glass: hc ? "#ff000000" : "#f51b1d30"
-    readonly property color glassHi: hc ? "#000000" : "#1b1d30"
-    readonly property color hairline: hc ? "#ffffff" : "#24ffffff"
-    readonly property color cyan: hc ? "#00e5ff" : "#83e4fa"
-    readonly property color violet: hc ? "#d9c8ff" : "#bdaaff"
-    readonly property color ink: hc ? "#ffffff" : "#f5f5ff"
-    readonly property color dim: hc ? "#e6e6e6" : "#b0b4ce"
-    readonly property color danger: hc ? "#ff8a8a" : "#ff899c"
+    // The look comes from the daemon (themes.py): accent colours, light/dark, size. These are the dark defaults.
+    property var look: ({})
+    readonly property bool canTop: true       // Windows keeps its bar at the bottom of a tall window
+    function lk(k, d) { return root.look[k] !== undefined ? root.look[k] : d }
+    readonly property color glass: hc ? "#ff000000" : lk("glass", "#f51b1d30")
+    readonly property color glassHi: hc ? "#000000" : lk("glassHi", "#1b1d30")
+    readonly property color hairline: hc ? "#ffffff" : lk("hairline", "#24ffffff")
+    readonly property color cyan: hc ? "#00e5ff" : lk("accent", "#83e4fa")
+    readonly property color violet: hc ? "#d9c8ff" : lk("accent2", "#bdaaff")
+    readonly property color ink: hc ? "#ffffff" : lk("ink", "#f5f5ff")
+    readonly property color dim: hc ? "#e6e6e6" : lk("dim", "#b0b4ce")
+    readonly property color danger: hc ? "#ff8a8a" : lk("danger", "#ff899c")
+    readonly property color panelTop: lk("panelTop", "#22243a")
+    readonly property color panelBot: lk("panelBot", "#171927")
+    readonly property color barTop: lk("barTop", "#272940")
+    readonly property color barBot: lk("barBot", "#161725")
+    readonly property color well: lk("well", "#24263c")
+    readonly property color field: lk("field", "#101220")
+    readonly property color edge: lk("edge", "#43455d")
+    readonly property color toggleOff: lk("toggleOff", "#46495d")
+    readonly property color onAccent: lk("onAccent", "#121929")
+    readonly property int barWidth: Math.round(640 * lk("scale", 1))
+    readonly property string assistantName: lk("name", "Nimbus")
+    readonly property string wakeName: lk("wake", "Nimbus")
+    property var appearance: ({ settings: {}, presets: [] })   // the saved choices and the colour presets (settings page)
+    property string appearanceError: ""
+    function onAppearance(d) {
+        if (!d || !d.look) return
+        root.look = d.look; root.appearance = d; root.appearanceError = d.error || ""
+        const p = d.look.position
+        if (p !== root.lastPosition) { const first = root.lastPosition === ""; root.lastPosition = p; if (!first) root.applyPosition(p) }
+    }
+    property string lastPosition: ""
+    // A named spot puts the orb there (the same arithmetic as themes.place_for); "custom" leaves it where it was dragged.
+    function applyPosition(p) {
+        if (p === "custom" || !barWin.screen) return
+        const side = p.split("-").pop(), sw = barWin.sw, sh = barWin.sh
+        root.orbCX = side === "left" ? 120 : side === "right" ? sw - 120 : sw / 2
+        root.orbCY = p.startsWith("top") ? 76 : sh - 76
+        saveSettings()
+    }
+    function appearanceSend(op, settings) { toClient({ cmd: "appearance", op: op, settings: settings || {} }) }
     // ---- accessibility: the daemon owns the settings (a11y.py) and sends them in an "a11y" event
     property real fs: 1.0            // text scale, 1.0 to 2.0
     property bool hc: false          // high-contrast theme
@@ -807,7 +896,7 @@ ShellRoot {
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
@@ -851,7 +940,7 @@ ShellRoot {
             anchors.bottomMargin: 24
             anchors.topMargin: 24
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 640
+            width: root.barWidth
             columns: 1
             rowSpacing: 10
 
@@ -875,6 +964,13 @@ ShellRoot {
             }
 
             UsageCard {
+                ui: root
+                Layout.row: panel.down ? 48 : 98
+            }
+
+            ProfileChip {
+                ui: root
+                Layout.row: panel.down ? 47 : 97
                 ui: root
                 Layout.row: panel.down ? 48 : 98
             }
@@ -941,6 +1037,13 @@ ShellRoot {
                 Layout.row: panel.down ? 50 : 3
             }
 
+            QuickPalette {
+                id: paletteCard
+                Layout.row: panel.down ? 48 : 98
+                transformOrigin: panel.down ? Item.Top : Item.Bottom
+                ui: root
+            }
+
             AssistantPanel {
                 id: settingsCard
                 Layout.row: panel.down ? 49 : 99
@@ -956,7 +1059,7 @@ ShellRoot {
                 Item {
                     id: capsule
                     anchors.centerIn: parent
-                    width: root.expanded ? 640 : 60
+                    width: root.expanded ? root.barWidth : 60
                     height: parent.height
                     opacity: root.idleHidden ? 0 : 1
                     scale: root.idleHidden ? 0.7 : 1
@@ -975,7 +1078,7 @@ ShellRoot {
                         ui: root
                         visible: root.expanded
                         anchors.centerIn: parent
-                        width: 640
+                        width: root.barWidth
                         transformOrigin: panel.down ? Item.Top : Item.Bottom
                     }
                     CloudOrb {
@@ -1046,7 +1149,7 @@ ShellRoot {
     function setAlwaysOn(on) {
         root.alwaysOn = on
         saveSettings()
-        voice.write(on ? "auto on\n" : "auto off\n")
+        voice.write(on && !root.profilePtt ? "auto on\n" : "auto off\n")
     }
 
     function modelLabel() {
@@ -1125,7 +1228,7 @@ ShellRoot {
                 opacity: co.arcOn ? 0 : 1
                 Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 anchors.fill: parent
-                source: Qt.resolvedUrl("assets/avatar.png")
+                source: root.lk("avatarUrl", "") !== "" ? root.lk("avatarUrl", "") : Qt.resolvedUrl("assets/avatar.png")
                 fillMode: Image.PreserveAspectCrop
                 smooth: true; mipmap: true
                 sourceSize: Qt.size(256, 256)

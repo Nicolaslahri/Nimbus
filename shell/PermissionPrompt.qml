@@ -14,8 +14,8 @@ Rectangle {
     visible: ui.expanded && (review || ui.askConsent)
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: prompt.ui.hc ? "#000000" : Qt.tint("#1b1d30", Qt.alpha(prompt.tint, 0.09)) }
-        GradientStop { position: 1; color: prompt.ui.hc ? "#000000" : "#171928" }
+        GradientStop { position: 0; color: prompt.ui.hc ? "#000000" : Qt.tint(prompt.ui.glassHi, Qt.alpha(prompt.tint, 0.09)) }
+        GradientStop { position: 1; color: prompt.ui.hc ? "#000000" : prompt.ui.panelBot }
     }
     border.width: ui.hc ? 2 : 1
     border.color: ui.hc ? tint : Qt.alpha(tint, 0.38)

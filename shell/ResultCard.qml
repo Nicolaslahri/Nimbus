@@ -50,8 +50,8 @@ Item {
     readonly property bool power: !!(d && d.countdown)
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
-        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet, reply: ui.violet, audio: "#8fd3ff"
+        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", sticky: "#ffe27a",
+        shot: "#91e7c0", answer: ui.violet, reply: ui.violet, audio: "#8fd3ff", widget: "#83e4fa", translation: "#9ad7ff", home: "#ffd18c"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -88,14 +88,14 @@ Item {
         border.color: card.ringed ? card.ui.ink : card.ui.hairline
     }
     // Keep power cancellation separate from an ordinary card dismissal.
-    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job"; onClicked: card.action("dismiss", null) }
+    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job" && card.kind !== "widget"; onClicked: card.action("dismiss", null) }
 
     Loader {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC, reply: replyC,
-                            job: jobC, ring: ringC, helper: helperC, audio: audioC })[card.kind] || infoC
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, sticky: stickyC, info: infoC, answer: answerC, reply: replyC, translation: translationC,
+                            job: jobC, ring: ringC, helper: helperC, audio: audioC, widget: widgetC, home: homeC })[card.kind] || infoC
     }
 
     Component {
@@ -105,6 +105,15 @@ Item {
             ui: card.ui
             payload: card.d
             onAction: (what, arg) => card.ui.toClient({cmd: "job", what: what, id: arg})
+        }
+    }
+
+    Component {
+        id: widgetC
+        WidgetCard {
+            ui: card.ui
+            d: card.d
+            onAction: (what, arg) => card.action(what, arg)
         }
     }
 
@@ -330,9 +339,10 @@ Item {
             }
             ColumnLayout {
                 spacing: 5; Layout.fillWidth: true
-                Label { text: card.d.kind === "timer" ? "Time’s up" : "Reminder"; color: card.tone; bold: true }
+                Label { text: card.d.kind === "timer" ? "Time’s up" : (card.d.kind === "alarm" ? "Alarm" : "Reminder"); color: card.tone; bold: true }
                 Label { text: card.d.label || "Timer complete"; size: 24; bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 3 }
             }
+            Action { visible: !!card.d.snooze; symbol: "snooze"; text: "Snooze 10 min"; onClicked: card.action("rem_snooze", card.d.id) }
             Action { symbol: "check"; text: "Dismiss"; primary: true; onClicked: card.action("dismiss", null) }
         }
     }
@@ -381,7 +391,12 @@ Item {
             }
             ColumnLayout {
                 spacing: 5; Layout.fillWidth: true
-                Heading { icon: "graphic_eq"; caption: card.d.playing ? "Now playing" : "Paused" }
+                Heading {
+                    icon: "graphic_eq"
+                    caption: (card.d.playing ? "Now playing" : "Paused")
+                             + (({ spotify: " · Spotify", ytmusic: " · YouTube Music", youtube: " · YouTube", jellyfin: " · Jellyfin",
+                                   plex: " · Plex", music: " · Apple Music" })[card.d.source || ""] || "")
+                }
                 Label { text: card.d.title || "Unknown track"; size: 21; bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
                 Label { text: card.d.artist || card.d.player || ""; color: card.ui.dim; Layout.fillWidth: true }
                 RowLayout {
@@ -400,6 +415,11 @@ Item {
                         onClicked: card.action("media", "toggle")
                     }
                     Action { symbol: "skip_next"; fallback: "⏭"; hint: "Next track"; selected: false; iconSize: 24; onClicked: card.action("media", "next") }
+                    Action {
+                        visible: !!card.d.can_like
+                        symbol: "favorite"; fallback: "♥"; hint: "Like this song"; selected: false; iconSize: 22
+                        onClicked: card.action("media", "like")
+                    }
                 }
             }
         }
@@ -641,8 +661,19 @@ Item {
         RowLayout {
             id: shot
             readonly property string path: card.d.path.replace(/\\/g, "/")
+            property bool annotating: !!card.d.annotate
+            readonly property string url: "file://" + (path.startsWith("/") ? "" : "/") + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F")
             spacing: 20
+            Connections { target: card; function onDChanged() { shot.annotating = !!(card.d && card.d.annotate) } }
+            ShotAnnotator {
+                visible: shot.annotating
+                Layout.fillWidth: true; Layout.preferredHeight: 330
+                ui: card.ui; source: shot.url
+                onFinished: ops => { shot.annotating = false; card.action("shot_annotate", JSON.stringify({ path: card.d.path, ops: ops })) }
+                onCancelled: shot.annotating = false
+            }
             Rectangle {
+                visible: !shot.annotating
                 implicitWidth: 226; implicitHeight: 130; radius: 14; color: "#10121c"; border.color: card.tileLine
                 Sym { anchors.centerIn: parent; text: "image"; color: card.ui.dim; visible: preview.status !== Image.Ready }
                 Image {
@@ -655,15 +686,28 @@ Item {
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.action("open", card.d.path) }
             }
             ColumnLayout {
+                visible: !shot.annotating
                 spacing: 10; Layout.fillWidth: true
                 Heading { icon: "check_circle"; caption: "Screenshot saved and copied" }
                 Label { text: shot.path.split("/").pop(); size: 17; bold: true; Layout.fillWidth: true; elide: Text.ElideMiddle }
                 RowLayout {
                     spacing: 8
                     Action { symbol: "open_in_new"; text: "Open"; primary: true; onClicked: card.action("open", card.d.path) }
+                    Action { symbol: "draw"; text: "Annotate"; onClicked: shot.annotating = true }
+                    Action { symbol: "content_copy"; text: "Copy"; onClicked: card.action("shot_copy", card.d.path) }
                     Action { symbol: "folder"; text: "Show folder"; onClicked: card.action("open", shot.path.substring(0, shot.path.lastIndexOf("/"))) }
                 }
             }
+        }
+    }
+
+    Component {
+        id: stickyC
+        StickyBoard {
+            ui: card.ui
+            payload: card.d
+            tone: card.tone
+            onAct: arg => card.action("sticky", arg)
         }
     }
 
@@ -721,6 +765,25 @@ Item {
     }
 
     Component {
+        id: homeC
+        RowLayout {
+            spacing: 18
+            Medallion { glyph: card.d.icon || "home" }
+            ColumnLayout {
+                spacing: 5; Layout.fillWidth: true
+                Heading { icon: "home"; caption: "Home" }
+                Label { text: card.d.title || ""; size: 23; bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2 }
+                Label { text: card.d.text || ""; size: 15; color: card.ui.dim; Layout.fillWidth: true }
+            }
+            Action {
+                visible: !!card.d.toggle
+                symbol: "power_settings_new"; text: card.d.on ? "Turn off" : "Turn on"; primary: true
+                onClicked: card.action("ha_toggle", card.d.entity)
+            }
+        }
+    }
+
+    Component {
         id: answerC
         ColumnLayout {
             spacing: 12
@@ -765,6 +828,41 @@ Item {
                     onClicked: card.action("reply_edit", { id: card.d.id, text: draft.text }) }
                 Action { symbol: "close"; text: "Cancel"; selected: false
                     onClicked: card.action("reply_cancel", { id: card.d.id }) }
+            }
+        }
+    }
+
+    // Translation: the result big, the original small under it; conversation mode adds the last few turns.
+    Component {
+        id: translationC
+        ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Heading {
+                    icon: card.d.mode === "conversation" ? "record_voice_over" : "translate"
+                    caption: (card.d.mode === "conversation" ? "Interpreter  ·  " : "")
+                             + (card.d.srcName || "Auto") + "  →  " + (card.d.dstName || "")
+                }
+                Copy { value: card.d.text }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
+            Repeater {
+                model: card.d.turns || []
+                delegate: ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true; spacing: 0
+                    Label { Layout.fillWidth: true; text: modelData.original; size: 12; color: card.ui.dim; elide: Text.ElideRight }
+                    Label { Layout.fillWidth: true; text: modelData.text; size: 14; color: card.ui.dim; elide: Text.ElideRight }
+                }
+            }
+            ScrollText { value: card.d.text; limit: 200 }
+            Label {
+                Layout.fillWidth: true; visible: !!card.d.original
+                text: card.d.original; size: 12; color: card.ui.dim; elide: Text.ElideRight
+            }
+            Label {
+                Layout.fillWidth: true; visible: !!card.d.note
+                text: card.d.note || ""; size: 12; color: card.ui.danger
             }
         }
     }

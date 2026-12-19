@@ -67,7 +67,7 @@ class BuildQml(unittest.TestCase):
         qml = bar.build_qml(d)
         self.assertTrue(qml.exists())
         before = {p.name: p.stat().st_mtime_ns for p in d.glob("*.qml")}
-        self.assertEqual(len(before), 1 + len(bar.QML_SHARED))
+        self.assertEqual(len(before), 2 + len(bar.QML_SHARED))  # bar.qml, widget_host.qml and the shared files
         time.sleep(0.02)
         bar.build_qml(d)
         self.assertEqual(before, {p.name: p.stat().st_mtime_ns for p in d.glob("*.qml")})

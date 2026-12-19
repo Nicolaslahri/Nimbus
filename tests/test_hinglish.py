@@ -198,7 +198,8 @@ class InstantCommands(unittest.TestCase):
         self.assertEqual(self.quick("aaj ka schedule")["do"], "agenda")
         self.assertEqual(self.quick("wifi band karo")["on"], False)
         a = self.quick("10 minute baad yaad dilana ki chai bana lo")
-        self.assertEqual((a["do"], a["secs"], a["label"]), ("remind_in", 600, "chai bana lo"))
+        self.assertEqual((a["do"], a["spec"]["text"]), ("rem_add", "Chai bana lo"))
+        self.assertAlmostEqual(a["spec"]["trigger"]["at"] - time.time(), 600, delta=30)
         self.assertEqual(self.quick("100 dollar kitne rupaye hote hain")["do"], "convert")
         self.assertEqual(self.quick("कल का मौसम")["day"], "tomorrow")
 

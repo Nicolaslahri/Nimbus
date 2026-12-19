@@ -24,8 +24,8 @@ Rectangle {
     visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings && ui.diagnose === null && !ui.showMic
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: card.ui.hc ? "#000000" : Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
-        GradientStop { position: 1; color: card.ui.hc ? "#000000" : "#171928" }
+        GradientStop { position: 0; color: card.ui.hc ? "#000000" : Qt.tint(card.ui.glassHi, Qt.alpha(card.ui.cyan, 0.06)) }
+        GradientStop { position: 1; color: card.ui.hc ? "#000000" : card.ui.panelBot }
     }
     border.width: ui.hc ? 2 : 1
     border.color: ui.hc ? card.ui.ink : Qt.alpha(card.ui.cyan, 0.28)

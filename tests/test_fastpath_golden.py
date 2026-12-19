@@ -26,6 +26,15 @@ APPS = [("google-chrome", ["google-chrome", "google chrome", "web browser"]), ("
         ("spotify", ["spotify", "spotify music"]), ("discord", ["discord"]), ("com.mattjakeman.ExtensionManager", ["extensions"])]
 
 
+def _stable(o):
+    """Reminders carry the clock (trigger.at): the golden file keeps their shape, not the time of the recording."""
+    if isinstance(o, dict):
+        return {k: (0 if k == "at" and isinstance(o.get("type"), str) and o.get("type") == "time" else _stable(v)) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_stable(v) for v in o]
+    return o
+
+
 def record() -> dict:
     calls = bench.Calls()
     patches = [mock.patch.object(desktop, "list_windows", lambda: [dict(w) for w in bench.WINDOWS]),
@@ -47,7 +56,7 @@ def record() -> dict:
                     row["fast_" + key] = "ERR " + type(e).__name__
             row["quick"] = quick.match(t)
             row["command"] = nimbusd.looks_like_command(t, SimpleNamespace(up=True))
-            out[t] = json.loads(json.dumps(row, default=str))
+            out[t] = _stable(json.loads(json.dumps(row, default=str)))
         return out
     finally:
         for p in reversed(patches):

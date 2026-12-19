@@ -24,9 +24,12 @@ Rectangle {
         NumberAnimation { target: bar; property: "scale"; from: 0.91; to: 1; duration: 320; easing.type: Easing.OutQuint }
         NumberAnimation { target: bar; property: "opacity"; from: 0; to: 1; duration: 150 }
     }
-    color: ui.hc ? "#000000" : "#1d1f33"
+    gradient: Gradient {
+        GradientStop { position: 0; color: bar.ui.hc ? "#000000" : bar.ui.barTop }
+        GradientStop { position: 1; color: bar.ui.hc ? "#000000" : bar.ui.barBot }
+    }
     border.width: ui.hc ? 2 : 1
-    border.color: ui.hc ? (recording ? ui.cyan : ui.ink) : recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? "#77789f" : "#43455d"
+    border.color: ui.hc ? (recording ? ui.cyan : ui.ink) : recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? bar.ui.dim : bar.ui.edge
     Behavior on border.color { ColorAnimation { duration: 160 } }
 
     function openPage(page) {
@@ -40,9 +43,12 @@ Rectangle {
     Rectangle {
         x: 14; y: 9; width: 50; height: 50; radius: 25
         Accessible.ignored: true
-        color: bar.recording ? bar.ui.cyan : bar.ui.busy ? bar.ui.violet : "#6d6f98"
-        Behavior on color { ColorAnimation { duration: 160 } }
-        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 24; color: bar.ui.hc ? "#000000" : "#24263c" }
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: bar.ui.cyan }
+            GradientStop { position: 1; color: bar.ui.violet }
+        }
+        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 24; color: bar.ui.hc ? "#000000" : bar.ui.well }
     }
     SignalWave {
         id: wave
@@ -70,12 +76,24 @@ Rectangle {
             selectedTextColor: "#131527"
             placeholderTextColor: bar.ui.dim
             placeholderText: bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady
-                             || bar.ui.status === "Didn't catch that" ? bar.ui.status : "Ask Nimbus anything…"
-            Accessible.name: "Ask Nimbus"
+                             || bar.ui.status === "Didn't catch that" ? bar.ui.status : "Ask " + bar.ui.assistantName + " anything…"
+            Accessible.name: "Ask " + bar.ui.assistantName
             Accessible.description: placeholderText
-            onAccepted: bar.ui.send(text)
-            onTextEdited: if (bar.ui.showSettings) bar.ui.showSettings = false
+            onAccepted: bar.ui.palette.open && bar.ui.palette.hasItems ? bar.ui.palette.runSelected() : bar.ui.send(text)
+            onTextEdited: {
+                if (bar.ui.palette.open) bar.ui.palette.search(text)
+                else if (bar.ui.showSettings) bar.ui.showSettings = false
+            }
             Keys.onEscapePressed: bar.ui.pressEsc()
+            Keys.onPressed: (e) => {
+                const p = bar.ui.palette, ctrl = e.modifiers & Qt.ControlModifier
+                if (ctrl && e.key === Qt.Key_K) { p.toggle(); e.accepted = true; return }
+                if (!p.open) return
+                if (e.key === Qt.Key_Down || (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier)) || (ctrl && (e.key === Qt.Key_N || e.key === Qt.Key_J))) { p.move(1); e.accepted = true }
+                else if (e.key === Qt.Key_Up || e.key === Qt.Key_Backtab || (ctrl && (e.key === Qt.Key_P))) { p.move(-1); e.accepted = true }
+                else if (e.key === Qt.Key_PageDown) { p.move(5); e.accepted = true }
+                else if (e.key === Qt.Key_PageUp) { p.move(-5); e.accepted = true }
+            }
         }
         Column {
             visible: bar.working
@@ -150,9 +168,10 @@ Rectangle {
             ui: bar.ui
             visible: !bar.working
             clip: true && !bar.drafted
-            symbol: "bolt"; text: ui.fs > 1.4 ? "" : "Quick actions"; hint: "Quick actions"
-            selected: ui.showSettings && ui.page === 2
-            onClicked: bar.openPage(2)
+            symbol: "bolt"; text: ui.fs > 1.4 ? "" : "Quick actions"
+            hint: "Search commands, apps, files and routines (Ctrl+K)"
+            selected: ui.palette.open
+            onClicked: ui.palette.toggle()
         }
         NimbusButton {
             ui: bar.ui
@@ -177,7 +196,7 @@ Rectangle {
         }
         NimbusButton {
             ui: bar.ui
-            symbol: "remove"; fallback: "−"; hint: "Collapse Nimbus"
+            symbol: "remove"; fallback: "−"; hint: "Collapse " + bar.ui.assistantName
             onClicked: ui.expanded = false
         }
     }

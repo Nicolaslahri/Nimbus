@@ -161,9 +161,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "buy milk",
-      "when": "6:30 pm"
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Buy milk",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -174,9 +181,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "buy milk",
-      "when": "6:30 pm"
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Buy milk",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -185,9 +199,16 @@
   "quick": [
    "Reminder",
    {
-    "do": "remind_at",
-    "label": "buy milk",
-    "when": "6:30 pm"
+    "do": "rem_add",
+    "spec": {
+     "alarm": false,
+     "text": "Buy milk",
+     "trigger": {
+      "at": 0,
+      "rep": null,
+      "type": "time"
+     }
+    }
    }
   ]
  },
@@ -198,9 +219,16 @@
    [
     {
      "args": {
-      "do": "remind_in",
-      "label": "stretch",
-      "secs": 3600.0
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Stretch",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -211,9 +239,16 @@
    [
     {
      "args": {
-      "do": "remind_in",
-      "label": "stretch",
-      "secs": 3600.0
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Stretch",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -222,9 +257,16 @@
   "quick": [
    "Reminder",
    {
-    "do": "remind_in",
-    "label": "stretch",
-    "secs": 3600.0
+    "do": "rem_add",
+    "spec": {
+     "alarm": false,
+     "text": "Stretch",
+     "trigger": {
+      "at": 0,
+      "rep": null,
+      "type": "time"
+     }
+    }
    }
   ]
  },
@@ -272,9 +314,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "Alarm",
-      "when": "7am"
+      "do": "rem_add",
+      "spec": {
+       "alarm": true,
+       "text": "Alarm",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -285,9 +334,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "Alarm",
-      "when": "7am"
+      "do": "rem_add",
+      "spec": {
+       "alarm": true,
+       "text": "Alarm",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -296,9 +352,16 @@
   "quick": [
    "Reminder",
    {
-    "do": "remind_at",
-    "label": "Alarm",
-    "when": "7am"
+    "do": "rem_add",
+    "spec": {
+     "alarm": true,
+     "text": "Alarm",
+     "trigger": {
+      "at": 0,
+      "rep": null,
+      "type": "time"
+     }
+    }
    }
   ]
  },
@@ -383,9 +446,16 @@
    [
     {
      "args": {
-      "do": "remind_in",
-      "label": "call mom",
-      "secs": 1200.0
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Call mom",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -396,9 +466,16 @@
    [
     {
      "args": {
-      "do": "remind_in",
-      "label": "call mom",
-      "secs": 1200.0
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Call mom",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -407,9 +484,16 @@
   "quick": [
    "Reminder",
    {
-    "do": "remind_in",
-    "label": "call mom",
-    "secs": 1200.0
+    "do": "rem_add",
+    "spec": {
+     "alarm": false,
+     "text": "Call mom",
+     "trigger": {
+      "at": 0,
+      "rep": null,
+      "type": "time"
+     }
+    }
    }
   ]
  },
@@ -514,9 +598,37 @@
  },
  "add this song to my favourites": {
   "command": true,
-  "fast_down": null,
-  "fast_up": null,
-  "quick": null
+  "fast_down": [
+   "Liking this song",
+   [
+    {
+     "args": {
+      "do": "media_svc",
+      "op": "like"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Liking this song",
+   [
+    {
+     "args": {
+      "do": "media_svc",
+      "op": "like"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Liking this song",
+   {
+    "do": "media_svc",
+    "op": "like"
+   }
+  ]
  },
  "add yellow captions to this video": {
   "command": true,
@@ -769,12 +881,12 @@
  "cancel my reminder": {
   "command": true,
   "fast_down": [
-   "Cancel timer",
+   "Cancel reminder",
    [
     {
      "args": {
       "all": false,
-      "do": "cancel_timer",
+      "do": "rem_cancel",
       "which": ""
      },
      "do": "quick"
@@ -782,12 +894,12 @@
    ]
   ],
   "fast_up": [
-   "Cancel timer",
+   "Cancel reminder",
    [
     {
      "args": {
       "all": false,
-      "do": "cancel_timer",
+      "do": "rem_cancel",
       "which": ""
      },
      "do": "quick"
@@ -795,10 +907,10 @@
    ]
   ],
   "quick": [
-   "Cancel timer",
+   "Cancel reminder",
    {
     "all": false,
-    "do": "cancel_timer",
+    "do": "rem_cancel",
     "which": ""
    }
   ]
@@ -806,12 +918,12 @@
  "cancel my reminder please": {
   "command": true,
   "fast_down": [
-   "Cancel timer",
+   "Cancel reminder",
    [
     {
      "args": {
       "all": false,
-      "do": "cancel_timer",
+      "do": "rem_cancel",
       "which": ""
      },
      "do": "quick"
@@ -819,12 +931,12 @@
    ]
   ],
   "fast_up": [
-   "Cancel timer",
+   "Cancel reminder",
    [
     {
      "args": {
       "all": false,
-      "do": "cancel_timer",
+      "do": "rem_cancel",
       "which": ""
      },
      "do": "quick"
@@ -832,10 +944,10 @@
    ]
   ],
   "quick": [
-   "Cancel timer",
+   "Cancel reminder",
    {
     "all": false,
-    "do": "cancel_timer",
+    "do": "rem_cancel",
     "which": ""
    }
   ]
@@ -3584,9 +3696,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "send the invoice",
-      "when": "5pm"
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Send the invoice",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -3597,9 +3716,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "send the invoice",
-      "when": "5pm"
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Send the invoice",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -3608,9 +3734,16 @@
   "quick": [
    "Reminder",
    {
-    "do": "remind_at",
-    "label": "send the invoice",
-    "when": "5pm"
+    "do": "rem_add",
+    "spec": {
+     "alarm": false,
+     "text": "Send the invoice",
+     "trigger": {
+      "at": 0,
+      "rep": null,
+      "type": "time"
+     }
+    }
    }
   ]
  },
@@ -3841,9 +3974,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "send the invoice",
-      "when": "5pm"
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Send the invoice",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -3854,9 +3994,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "send the invoice",
-      "when": "5pm"
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Send the invoice",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -3865,9 +4012,16 @@
   "quick": [
    "Reminder",
    {
-    "do": "remind_at",
-    "label": "send the invoice",
-    "when": "5pm"
+    "do": "rem_add",
+    "spec": {
+     "alarm": false,
+     "text": "Send the invoice",
+     "trigger": {
+      "at": 0,
+      "rep": null,
+      "type": "time"
+     }
+    }
    }
   ]
  },
@@ -3878,9 +4032,16 @@
    [
     {
      "args": {
-      "do": "remind_in",
-      "label": "call mom",
-      "secs": 1200.0
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Call mom",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -3891,9 +4052,16 @@
    [
     {
      "args": {
-      "do": "remind_in",
-      "label": "call mom",
-      "secs": 1200.0
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Call mom",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -3902,9 +4070,16 @@
   "quick": [
    "Reminder",
    {
-    "do": "remind_in",
-    "label": "call mom",
-    "secs": 1200.0
+    "do": "rem_add",
+    "spec": {
+     "alarm": false,
+     "text": "Call mom",
+     "trigger": {
+      "at": 0,
+      "rep": null,
+      "type": "time"
+     }
+    }
    }
   ]
  },
@@ -3915,9 +4090,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "buy milk",
-      "when": "6:30 pm"
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Buy milk",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -3928,9 +4110,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "buy milk",
-      "when": "6:30 pm"
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Buy milk",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -3939,9 +4128,16 @@
   "quick": [
    "Reminder",
    {
-    "do": "remind_at",
-    "label": "buy milk",
-    "when": "6:30 pm"
+    "do": "rem_add",
+    "spec": {
+     "alarm": false,
+     "text": "Buy milk",
+     "trigger": {
+      "at": 0,
+      "rep": null,
+      "type": "time"
+     }
+    }
    }
   ]
  },
@@ -3952,9 +4148,16 @@
    [
     {
      "args": {
-      "do": "remind_in",
-      "label": "stretch",
-      "secs": 3600.0
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Stretch",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -3965,9 +4168,16 @@
    [
     {
      "args": {
-      "do": "remind_in",
-      "label": "stretch",
-      "secs": 3600.0
+      "do": "rem_add",
+      "spec": {
+       "alarm": false,
+       "text": "Stretch",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -3976,9 +4186,16 @@
   "quick": [
    "Reminder",
    {
-    "do": "remind_in",
-    "label": "stretch",
-    "secs": 3600.0
+    "do": "rem_add",
+    "spec": {
+     "alarm": false,
+     "text": "Stretch",
+     "trigger": {
+      "at": 0,
+      "rep": null,
+      "type": "time"
+     }
+    }
    }
   ]
  },
@@ -4545,9 +4762,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "Alarm",
-      "when": "7am"
+      "do": "rem_add",
+      "spec": {
+       "alarm": true,
+       "text": "Alarm",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -4558,9 +4782,16 @@
    [
     {
      "args": {
-      "do": "remind_at",
-      "label": "Alarm",
-      "when": "7am"
+      "do": "rem_add",
+      "spec": {
+       "alarm": true,
+       "text": "Alarm",
+       "trigger": {
+        "at": 0,
+        "rep": null,
+        "type": "time"
+       }
+      }
      },
      "do": "quick"
     }
@@ -4569,9 +4800,16 @@
   "quick": [
    "Reminder",
    {
-    "do": "remind_at",
-    "label": "Alarm",
-    "when": "7am"
+    "do": "rem_add",
+    "spec": {
+     "alarm": true,
+     "text": "Alarm",
+     "trigger": {
+      "at": 0,
+      "rep": null,
+      "type": "time"
+     }
+    }
    }
   ]
  },
@@ -5200,9 +5438,43 @@
  },
  "translate good morning to Spanish": {
   "command": true,
-  "fast_down": null,
-  "fast_up": null,
-  "quick": null
+  "fast_down": [
+   "Translating",
+   [
+    {
+     "args": {
+      "do": "translate",
+      "dst": "es",
+      "text": "good morning",
+      "what": "text"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Translating",
+   [
+    {
+     "args": {
+      "do": "translate",
+      "dst": "es",
+      "text": "good morning",
+      "what": "text"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Translating",
+   {
+    "do": "translate",
+    "dst": "es",
+    "text": "good morning",
+    "what": "text"
+   }
+  ]
  },
  "trim this from 0:10 to 0:45": {
   "command": true,
@@ -6444,10 +6716,35 @@
   ]
  },
  "why is my build failing": {
-  "command": false,
-  "fast_down": null,
-  "fast_up": null,
-  "quick": null
+  "command": true,
+  "fast_down": [
+   "Explaining error",
+   [
+    {
+     "args": {
+      "do": "dev_explain_error"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Explaining error",
+   [
+    {
+     "args": {
+      "do": "dev_explain_error"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Explaining error",
+   {
+    "do": "dev_explain_error"
+   }
+  ]
  },
  "workspace 2": {
   "command": true,

@@ -25,6 +25,8 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 WIN = sys.platform == "win32"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))  # profiles.py (pure Python, shared with the daemon)
+import profiles  # noqa: E402
 DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
 
@@ -166,6 +168,18 @@ class Bridge(QObject):
             for kind, line in held:
                 (self.client if kind == "client" else self.voice).emit(line)
 
+    @Slot(str)
+    def _on_client_line(self, line: str) -> None:
+        """GUI thread (a bound QObject slot is queued there): a mode that frees a hotkey (Gaming frees Ctrl+Space).
+        RegisterHotKey belongs to the thread that calls it, so this must not run on the reader thread."""
+        if not WIN:
+            return
+        off = profiles.hotkeys_off_from_line(line)
+        if off is not None:
+            _profile_off[:] = off
+            if _reapply_hotkeys:
+                _reapply_hotkeys[0]()
+
     def _client_died(self) -> None:
         if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
             self.relaunch.emit()
@@ -219,6 +233,19 @@ class Bridge(QObject):
         save_position(self.view)
 
     @Slot(str)
+    def placeBar(self, position: str) -> None:
+        """Move the bar to a named spot (bottom, bottom-left, bottom-right) on the screen it is on."""
+        sys.path.insert(0, str(ROOT))
+        import themes
+        app = QGuiApplication.instance()
+        scr = self.view.screen() or app.primaryScreen()
+        g = scr.availableGeometry()
+        pos = themes.window_origin(position, (g.x(), g.y(), g.width(), g.height()), WIN_W, WIN_H, MARGIN)
+        if pos:
+            place(self.view, pos)
+            save_position(self.view)
+
+    @Slot(str)
     def saveSettings(self, text: str) -> None:
         try:
             self.settings_path.parent.mkdir(parents=True, exist_ok=True)
@@ -252,7 +279,9 @@ class Bridge(QObject):
 
 QML_SHARED = ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
               "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml", "DiagnoseCard.qml",
-              "ReviewPill.qml", "ReviewBadge.qml", "MicCard.qml", "OfflineBadge.qml", "ApiPage.qml", "UsageCard.qml")
+              "ReviewPill.qml", "ReviewBadge.qml", "MicCard.qml", "OfflineBadge.qml", "ApiPage.qml", "UsageCard.qml",
+              "StickyBoard.qml", "ShotAnnotator.qml", "WidgetView.qml", "WidgetNode.qml", "WidgetCard.qml",
+              "WidgetGallery.qml", "ProfileChip.qml", "QuickPalette.qml", "PaletteModel.qml", "AppearancePage.qml")
 
 def build_qml(dest: Path) -> Path:
     """Place the Windows host and shared Qt Quick controls in one component directory."""
@@ -263,7 +292,7 @@ def build_qml(dest: Path) -> Path:
     shutil.copytree(ROOT / "shell" / "arc", dest / "arc", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
     bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"').encode("utf-8")
-    pairs = [(bar, dest / "bar.qml")] + [((ROOT / "shell" / n).read_bytes(), dest / n) for n in QML_SHARED]
+    pairs = [(bar, dest / "bar.qml"), ((HERE / "widget_host.qml").read_bytes(), dest / "widget_host.qml")] + [((ROOT / "shell" / n).read_bytes(), dest / n) for n in QML_SHARED]
     for data, dst in pairs:
         try:
             if dst.stat().st_size == len(data) and dst.read_bytes() == data:
@@ -275,6 +304,12 @@ def build_qml(dest: Path) -> Path:
 
 
 # ---------------------------------------------------------------- Windows glue
+
+# Modes (profiles) can free a hotkey for other programs. The profile names map onto the Hotkeys page actions.
+_PROFILE_HOTKEY = {"toggle_bar": "toggle", "push_to_talk": "talk", "stop": "stop"}
+_profile_off: list = []          # profile hotkey names the current mode frees
+_reapply_hotkeys: list = []      # [function] set once the Windows hotkeys are registered
+
 
 class HotkeyFilter(QAbstractNativeEventFilter):
     """RegisterHotKey posts WM_HOTKEY to this thread's queue; Qt hands it to us here."""
@@ -484,6 +519,11 @@ def main() -> int:
         return 1
     bridge.flush()
 
+    from widgets_win import WidgetManager  # desktop widgets: one window each, drawn by shell/WidgetView.qml
+    widget_windows = WidgetManager(bridge.send, DATA / "qml")
+    bridge.client.connect(widget_windows.on_line)
+    QTimer.singleShot(3000, widget_windows.request_list)
+    app.aboutToQuit.connect(widget_windows.close)
     view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
     view.show()
     if WIN:
@@ -526,7 +566,8 @@ def main() -> int:
         applied: list = []
 
         def register() -> None:
-            keys = hotkeys.load()
+            freed = {_PROFILE_HOTKEY[n] for n in _profile_off if n in _PROFILE_HOTKEY}
+            keys = {a: ("" if a in freed else c) for a, c in hotkeys.load().items()}   # a freed action registers no chord
             if applied and applied[0] == keys:  # the page was only opened: nothing changed
                 return
             applied[:] = [keys]
@@ -537,9 +578,11 @@ def main() -> int:
                     {"ev": "status", "data": "Hotkey taken by another program: " + taken + " (change it on the Hotkeys page)"})))
 
         register()
+        _reapply_hotkeys[:] = [register]
         filt = HotkeyFilter(lambda: {hid: (lambda a=a: fire(a)) for hid, a in backend.ids.items()})
         app.installNativeEventFilter(filt)
         bridge.hotkeysChanged.connect(register)
+        bridge.client.connect(bridge._on_client_line)  # a mode (Gaming) can free a hotkey: see _on_client_line
         app.aboutToQuit.connect(backend.release)
 
     ptt_hook = None

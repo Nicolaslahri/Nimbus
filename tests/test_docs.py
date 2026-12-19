@@ -19,7 +19,7 @@ class CommandReference(unittest.TestCase):
     def test_every_quick_rule_is_documented(self):
         import quick
         import tools.gen_commands as g
-        self.assertEqual({fn.__name__ for _, fn in quick.RULES}, set(g.QUICK_DOCS))
+        self.assertEqual(set(g.rule_names()), set(g.QUICK_DOCS))
 
     def test_calendar_is_not_a_conversion(self):
         import quick

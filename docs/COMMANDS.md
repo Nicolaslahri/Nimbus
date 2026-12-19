@@ -18,13 +18,13 @@ of failing quietly; window commands on Linux need Hyprland.
 | "set a 5 minute timer for pasta" | Timer (`timer`) |
 | "10 minute timer" | Timer (`timer`) |
 | "timer for 90 seconds" | Timer (`timer`) |
-| "set an alarm for 7 am" | Reminder (`remind_at`) |
-| "remind me in 20 minutes to stretch" | Reminder (`remind_in`) |
-| "remind me to stretch in 20 minutes" | Reminder (`remind_in`) |
-| "remind me at 6 pm to call mom" | Reminder (`remind_at`) |
-| "remind me to call mom at 6 pm" | Reminder (`remind_at`) |
+| "set an alarm for 7 am" | Reminder (`rem_add`) |
+| "remind me in 20 minutes to stretch" | Reminder (`rem_add`) |
+| "remind me to stretch in 20 minutes" | Reminder (`rem_add`) |
+| "remind me at 6 pm to call mom" | Reminder (`rem_add`) |
+| "remind me to call mom at 6 pm" | Reminder (`rem_add`) |
 | "cancel the timer" | Cancel timer (`cancel_timer`) |
-| "clear all reminders" | Cancel timer (`cancel_timer`) |
+| "clear all reminders" | Cancel reminder (`rem_cancel`) |
 | "how much time is left" | Timers (`list_timers`) |
 | "show my timers" | Timers (`list_timers`) |
 
@@ -258,7 +258,7 @@ of failing quietly; window commands on Linux need Hyprland.
 | "search youtube for lofi" | `open` |
 | "open example.com" | `open` |
 | "scroll down" | `wheel` |
-| "message Sam on whatsapp saying running late" | `whatsapp` |
+| "message Sam on whatsapp saying running late" | `quick` |
 | "ask claude to explain this error" | `type_in` |
 | "save a debug report" | `debug_report` |
 

@@ -1,0 +1,35 @@
+{
+ "title": "Exam",
+ "icon": "school",
+ "size": "medium",
+ "accent": "violet",
+ "refresh": 60,
+ "place": {
+  "corner": "top-left"
+ },
+ "sources": {
+  "exam": {
+   "type": "until",
+   "target": "2027-06-15T09:00"
+  }
+ },
+ "blocks": [
+  {
+   "type": "text",
+   "text": "{exam.days} days",
+   "size": "big",
+   "bold": true
+  },
+  {
+   "type": "text",
+   "text": "{exam.hours}h {exam.minutes}m to go until the final exam",
+   "size": "small"
+  },
+  {
+   "type": "countdown",
+   "label": "Final exam",
+   "target": "2027-06-15T09:00",
+   "start": "2026-12-01"
+  }
+ ]
+}

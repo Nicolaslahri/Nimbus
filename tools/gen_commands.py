@@ -102,13 +102,25 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
     "_closeapp": ("Windows", ["close chrome"]),
 }
 
+# Rules that other features own and document themselves (README sections, their own modules): stickies, calendar and mail
+# follow-ups, cloud files, sending to a phone, modes, the phone and widget catch-alls. Rules defined in other modules
+# (notifications.py, tasks_notes.py, messaging.py) are not listed here at all.
+EXEMPT = {"_sticky", "_add_meeting", "_mail_reply", "_confirm_pending", "_cancel_pending", "_cloud_find", "_cloud_find2",
+          "_to_phone", "_to_telegram", "_profile_set", "_profile_off", "_profile_status", "_profile_auto", "_phone", "_widget"}
+
+
+def rule_names() -> list[str]:
+    """The quick.py rules that QUICK_DOCS has to cover."""
+    return [fn.__name__ for _, fn in quick.RULES if fn.__module__ == quick.__name__ and fn.__name__ not in EXEMPT]
+
+
 SECTION_ORDER = ["Time, timers and reminders", "Weather, maths and conversions", "Screen and system", "Devices", "Media",
                  "Windows", "Notes, files and clipboard", "Memory", "Daily brief", "Focus sessions", "Calendar and mail (one-time setup, see the README)"]
 
 
 def quick_rows() -> tuple[dict[str, list[tuple[str, str, str]]], list[str]]:
     """({section: [(phrase, label, action)]}, problems)"""
-    names = [fn.__name__ for _, fn in quick.RULES]
+    names = rule_names()
     problems = [f"quick.py rule {n} has no entry in QUICK_DOCS" for n in names if n not in QUICK_DOCS]
     problems += [f"QUICK_DOCS lists {n}, which is not a quick.py rule" for n in QUICK_DOCS if n not in names]
     sections: dict[str, list[tuple[str, str, str]]] = {}
