@@ -4,6 +4,8 @@
 #   always-on mode ("auto on"): the mic stays open, speech is cut into utterances by loudness, and each one is
 #   transcribed and sent as {"heard":"...","secs":1.8}; {"speaking":true|false} marks an utterance in progress.
 #   Push-to-talk still works and pauses always-on while it runs.
+#   stdin "tts on" / "tts off": Nimbus is speaking aloud. While on, the mic only watches for the user talking over it
+#   (barge-in, see converse.BargeInDetector, echo-aware) and says {"bargein":true}; the words then go on as usual.
 # Audio: parec from the default PipeWire source on Linux, the sounddevice package on Windows; 16 kHz mono s16le.
 import ctypes, glob, json, os, queue, subprocess, sys, threading, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small mel transforms get slower when BLAS spreads over all cores
@@ -37,6 +39,12 @@ else:
                 ctypes.CDLL(f, mode=ctypes.RTLD_GLOBAL)
             except OSError:
                 pass
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+try:
+    from converse import BargeInDetector
+except ImportError:  # an old install without converse.py: no barge-in, everything else works
+    BargeInDetector = None
 
 out_lock = threading.Lock()
 VLOG = os.path.join(os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "nimbus") if WIN
@@ -267,6 +275,7 @@ def stop(final=True):
 
 # ---------------------------------------------------------------- always-on
 auto = {"on": False, "proc": None, "gen": 0}
+tts = {"on": False, "resume": 0.0, "det": BargeInDetector() if BargeInDetector else None}  # Nimbus is speaking aloud
 JUNK = {"", "you", "thank you.", "thanks for watching!", "thank you for watching.", "bye.", ".", "uh", "um", "hmm"}
 
 
@@ -293,6 +302,22 @@ def auto_loop(gen):
             continue
         a = np.frombuffer(data, np.int16).astype(np.float32) / 32768
         rms = float(np.sqrt(np.mean(a * a))) if a.size else 0.0
+        if tts["on"] and tts["det"] and not talking:
+            # Nimbus's own voice reaches the mic: not speech to transcribe. Only a clear voice over it counts.
+            if not tts["det"].feed(rms):
+                pre.append(data)
+                pre = pre[-8:]
+                continue
+            tts["on"] = False
+            say(bargein=True)
+            vlog("barge-in")
+            talking, quiet, voiced = True, 0, 0
+            seg = bytearray(b"".join(pre) + data)
+            say(speaking=True)
+            continue
+        if time.time() < tts["resume"]:  # the tail of Nimbus's speech is still in the room
+            pre, voiced = [], 0
+            continue
         loud = rms > max(floor * 2.8, 0.012)
         # The floor follows the room: quickly down, and slowly up even while "loud", so steady background sound
         # (music from speakers, a fan) stops counting as speech within a few seconds and a voice on top still does.
@@ -357,6 +382,14 @@ for line in sys.stdin:
         set_auto(True)
     elif cmd == "auto off":
         set_auto(False)
+    elif cmd in ("tts on", "tts off"):
+        if cmd == "tts on" and tts["det"]:
+            tts["det"].reset()
+            tts["on"] = True
+        else:
+            if tts["on"]:
+                tts["resume"] = time.time() + 0.3
+            tts["on"] = False
     elif cmd == "start":
         start()
     elif cmd == "stop":

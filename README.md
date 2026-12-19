@@ -150,6 +150,20 @@ To change the MiniMax model or turn on vision for a model that has it:
 {"presets": {"minimax": {"model": "MiniMax-M3", "vision": false}}}
 ```
 
+## Follow-up conversation
+
+After Nimbus asks or answers something, the microphone stays open for a few seconds (a pulsing ring around the orb
+shows it) and you can reply without saying "Nimbus": "yes", "the second one", "and tomorrow". A reply goes first to the
+skill that just spoke, and anything it cannot use is routed normally. If Nimbus speaks aloud and you talk over it, it
+stops and listens. Settings in `config.json` (all optional):
+
+```json
+"converse": {"enabled": true, "window_secs": 8, "after_answers": true, "barge_in": true, "tts": false}
+```
+
+`tts` reads answers aloud with speech-dispatcher or espeak (Linux), the built-in voice (Windows) or `say` (macOS). It is
+off by default; the window and ring work without it.
+
 ## Instant commands
 
 Everyday requests skip the model and finish in well under a second, with a card in the bar:
