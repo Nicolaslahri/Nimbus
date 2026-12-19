@@ -26,6 +26,7 @@ import urllib.request
 
 import integrations
 import memory
+import win_store
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -142,14 +143,16 @@ class Timers:
         self.lock = threading.Lock()
         self.emit = lambda ev, data: None
         try:
-            self.items = [t for t in json.load(open(self.path, encoding="utf-8")) if t["at"] > time.time() - 60]
-        except (OSError, ValueError):
+            self.items = [t for t in win_store.read_json(self.path, []) if t["at"] > time.time() - 60]
+        except (TypeError, KeyError):
             pass
         threading.Thread(target=self._loop, daemon=True).start()
 
     def save(self) -> None:
-        os.makedirs(STATE, exist_ok=True)
-        json.dump(self.items, open(self.path, "w", encoding="utf-8"))
+        try:
+            win_store.write_json_atomic(self.path, self.items)
+        except OSError:  # a timer still runs this session if the disk is busy
+            pass
 
     def add(self, kind: str, at: float, label: str) -> dict:
         t = {"id": f"t{time.time_ns()}", "kind": kind, "at": at, "start": time.time(), "label": label}
@@ -220,12 +223,10 @@ WMO = {0: ("Clear", "clear_day"), 1: ("Mostly clear", "partly_cloudy_day"), 2: (
        77: ("Snow grains", "weather_snowy"), 80: ("Showers", "rainy"), 81: ("Showers", "rainy"),
        82: ("Heavy showers", "rainy"), 85: ("Snow showers", "weather_snowy"), 86: ("Snow showers", "weather_snowy"),
        95: ("Thunderstorm", "thunderstorm"), 96: ("Thunderstorm", "thunderstorm"), 99: ("Thunderstorm", "thunderstorm")}
-_PLACES = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache"),
-                       "nimbus" if os.environ.get("LOCALAPPDATA") else "", "nimbus-places.json")
-try:  # where named places are, kept across restarts: looking a city up takes seconds
-    _place_cache: dict = {k: v for k, v in json.load(open(_PLACES, encoding="utf-8")).items() if k}
-except (OSError, ValueError):
-    _place_cache = {}
+_PLACES = os.path.join(win_store.cache_dir(), "nimbus-places.json") if WIN else \
+    os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "nimbus-places.json")
+_loaded = win_store.read_json(_PLACES, {})  # where named places are, kept across restarts: a lookup takes seconds
+_place_cache: dict = {k: v for k, v in _loaded.items() if k} if isinstance(_loaded, dict) else {}
 
 
 def place_of(name: str = "") -> dict:
@@ -242,8 +243,7 @@ def place_of(name: str = "") -> dict:
         p = {"name": g["name"], "lat": g["latitude"], "lon": g["longitude"]}
         _place_cache[key] = p
         try:
-            os.makedirs(os.path.dirname(_PLACES), exist_ok=True)
-            json.dump({k: v for k, v in _place_cache.items() if k}, open(_PLACES, "w", encoding="utf-8"))
+            win_store.write_json_atomic(_PLACES, {k: v for k, v in _place_cache.items() if k})
         except OSError:
             pass
     else:
@@ -1142,14 +1142,21 @@ if WIN:  # Documents may live in OneDrive
 
 def add_note(text: str) -> dict:
     os.makedirs(os.path.dirname(NOTES), exist_ok=True)
-    with open(NOTES, "a", encoding="utf-8") as f:
-        f.write(f"- {time.strftime('%Y-%m-%d %H:%M')}  {text}\n")
+    text = " ".join(text.split())  # one line per note, so a pasted newline cannot split it
+    try:
+        with open(NOTES, "rb") as f:  # a file edited in Notepad may not end with a newline
+            f.seek(-1, os.SEEK_END)
+            lead = "" if f.read(1) in (b"\n", b"") else "\n"
+    except OSError:
+        lead = ""
+    with open(NOTES, "a", encoding="utf-8", newline="\n") as f:
+        f.write(f"{lead}- {time.strftime('%Y-%m-%d %H:%M')}  {text}\n")
     return {"say": "Noted", "card": {"type": "notes", "items": read_notes(5), "added": text}}
 
 
 def read_notes(n: int = 5) -> list[str]:
     try:
-        lines = [l[2:].strip() for l in open(NOTES, encoding="utf-8").read().splitlines() if l.startswith("- ")]
+        lines = [l[2:].strip() for l in win_store.read_text(NOTES).splitlines() if l.startswith("- ")]
     except OSError:
         return []
     return [re.sub(r"^\d{4}-\d\d-\d\d \d\d:\d\d\s+", "", l) for l in lines[-n:]][::-1]

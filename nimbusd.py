@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import win_store  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -77,7 +78,7 @@ _out = threading.Lock()
 def load_config() -> dict:
     cfg = dict(DEFAULTS)
     try:
-        cfg.update(json.load(open(CONFIG, encoding="utf-8")))
+        cfg.update(json.loads(win_store.read_text(CONFIG)))  # BOM-safe: Notepad adds one
     except (OSError, ValueError):
         pass
     return cfg
@@ -103,8 +104,7 @@ def _key_path(path: str) -> str:
 def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping one old file."""
     try:
-        if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
-            os.replace(LOG, LOG + ".1")
+        win_store.rotate_log(LOG)
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%m-%d %H:%M:%S')} {line}\n")
     except OSError:
