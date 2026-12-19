@@ -16,7 +16,20 @@ Item {
     property int ripple: 0
     property bool busy: false
 
-    readonly property bool active: (busy && pointerOn) || (pointerShown && pointerOn) || drawings.count > 0
+    // Review pause badge: the draining ring beside the parked pointer (ReviewBadge.qml, shared with Linux).
+    // `review` is the pause in THIS window's coordinates: rect [x,y,w,h] in device-independent pixels (null when the
+    // pause has no button to rest on or the button is on another monitor), plus the window size so the badge can flip
+    // to the left near the right edge. Same property names the Linux shell's `ui` has, so one ReviewBadge.qml serves both.
+    property var review: null
+    readonly property string sans: "Segoe UI"
+    readonly property color cyan: "#83e4fa"
+    readonly property color ink: "#f5f5ff"
+    readonly property color dim: "#b0b4ce"
+    readonly property color danger: "#ff899c"
+    readonly property color violet: "#bdaaff"
+    readonly property bool badgeOn: review !== null && review.rect !== null
+
+    readonly property bool active: (busy && pointerOn) || (pointerShown && pointerOn) || drawings.count > 0 || badgeOn
     onActiveChanged: ov.setActive(active)
 
     ListModel { id: drawings }   // {did, json} for drawings whose anchor is on this monitor
@@ -60,12 +73,36 @@ Item {
                 if (d.size) t.size = sz(d.size)
                 if (d.width) t.width = Math.max(2, sz(d.width))
                 drawings.append({ did: d.id, json: JSON.stringify(t) })
+            } else if (o.ev === "review") {
+                root.startReview(d)
+            } else if (o.ev === "review_end") {
+                if (root.review && (!d.id || d.id === root.review.id)) { root.review = null; reviewGuard.stop() }
             } else if (o.ev === "exit") {
                 root.busy = false
+                root.review = null
                 pointerHide.restart()
             }
         }
     }
+
+    function startReview(d) {
+        if (!d || !d.id) return
+        const now = Date.now()
+        const secs = Math.max(0, Math.min(10, Number(d.seconds) || 0))
+        const t0 = d.t0_ms && Math.abs(d.t0_ms - now) < 2000 ? d.t0_ms : now
+        let rect = null
+        if (d.rect && d.rect.length === 4) {
+            // Only the monitor that holds the button draws the badge (like drawings); the box is converted once.
+            const a = loc([d.rect[0], d.rect[1]])
+            if (a.on) rect = [a.x, a.y, sz(d.rect[2]), sz(d.rect[3])]
+        }
+        root.review = { id: d.id, category: d.category || "", label: d.label || "", short: d.short || "Send now",
+                        seconds: secs, t0: t0, kind: d.kind || "keyboard", rect: rect,
+                        pointer: null, screenWidth: root.width, screenHeight: root.height }
+        reviewGuard.interval = Math.round(secs * 1000) + 4000
+        reviewGuard.restart()
+    }
+    Timer { id: reviewGuard; interval: 9000; onTriggered: root.review = null }
 
     Timer { id: rippleTimer; interval: 480; onTriggered: root.ripple++ }
     Timer { id: pointerHide; interval: 1600; onTriggered: root.pointerShown = false }
@@ -80,6 +117,10 @@ Item {
             mono: "Consolas"; serif: "Georgia"; stroke: 4; circleRadius: 40
             onExpired: root.removeDrawing(d.id)
         }
+    }
+
+    Nimbus.ReviewBadge {
+        ui: root
     }
 
     Nimbus.CursorGuide {

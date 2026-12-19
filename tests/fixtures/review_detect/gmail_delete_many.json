@@ -1,0 +1,32 @@
+{
+ "name": "gmail_delete_many",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://mail.google.com/mail/u/0/#inbox",
+   "typed": false,
+   "visible_text": "7 conversations selected\nSelect all",
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Delete",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": "bulk_delete",
+  "label": "Moving 7 emails to Trash…",
+  "score": 1.0
+ }
+}

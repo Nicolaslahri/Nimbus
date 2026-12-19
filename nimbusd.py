@@ -48,6 +48,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -781,6 +782,9 @@ def active_window_address() -> str:
                                          timeout=2).stdout or "{}").get("address", "")
     except (OSError, ValueError, subprocess.SubprocessError):
         return ""
+
+
+review_pause.EMIT, review_pause.ACTIVE_WINDOW = emit, active_window_address
 
 
 def quiet_others() -> list[str]:
@@ -2960,6 +2964,9 @@ class Task:
         self.n = 0
         self.paused: list[str] = []     # players the quiet step paused (resumed if the request was about them)
         self.focus_dirty = False        # an action since the window list was read may have moved the focus
+        self.instant = review_pause.parse_instant(text).instant  # "just send it": no review pause this request
+        self.pause = None               # the live review pause (review_pause.Pause), if any
+        self.url = ""                   # the page's address, for the review detector
 
     # ---- control from the bar
     def stop(self, why: str) -> None:
@@ -2977,6 +2984,7 @@ class Task:
     def esc(self) -> None:
         if time.time() - self.hands.esc_at < 0.6:
             return  # our own Escape key
+        review_pause.on_esc(self)  # one Esc ends a review pause; a second one inside a second still stops the task
         now = time.time()
         self.escs = [t for t in self.escs if now - t < 1.0] + [now]
         if len(self.escs) >= 2:
@@ -2986,6 +2994,13 @@ class Task:
         with self.cv:
             self.answers[cid] = ok
             self.cv.notify_all()
+
+    def answer_review(self, cid: str, what: str) -> None:
+        review_pause.answer(self, cid, what)
+
+    def hear(self, text: str, typed: bool = False) -> bool:
+        """Words said while this task runs: True when a live review pause took them ("wait", "send now")."""
+        return review_pause.hear(self, text, typed)
 
     def confirm(self, summary: str) -> bool:
         cid = f"c{time.time_ns()}"
@@ -3122,6 +3137,9 @@ class Task:
                 return "would ask you first (deletes something)"
             if not self.confirm(self.label(a)):
                 raise PermissionError("you said no")
+        rp = review_pause.before(self, a, windows)  # the short hold before a send / post / submit
+        if rp is not None and getattr(rp, "note", ""):
+            return rp.note  # dry run: say what it would do
         if do == "draw":
             d = self.drawing(a)
             emit("draw", d)
@@ -3797,6 +3815,7 @@ class Task:
         time.sleep(0.6)
         h.type(text)
         time.sleep(0.1)
+        review_pause.keyboard_pause(self, "message", f"Sending to {to}\u2026", w["address"])
         h.keys("enter")
         return "ok (check the screenshot that it went to the right chat)"
 
@@ -3830,6 +3849,7 @@ class Task:
         time.sleep(0.7)
         h.type(text)
         time.sleep(0.1)
+        review_pause.keyboard_pause(self, "message", f"Sending to {to}\u2026", w["address"] if w else "")
         h.keys("enter")
         return "ok (check the screenshot that it went to the right chat)"
 
@@ -3958,6 +3978,7 @@ class Task:
             return (f"FAILED: typed into {w['class']} but the text did not show up at the bottom: find its message "
                     f"box and type it there (it may already be partly typed)")
         if send:
+            review_pause.keyboard_pause(self, "message", f"Sending in {w['class']}\u2026", w["address"])
             h.keys("enter")
         return "ok"
 
@@ -4045,6 +4066,10 @@ class Task:
                 r = self.act(a, windows)
                 emit("result", {"id": sid, "ok": True})
                 results.append(f"{self.label(a)}: {r}")
+            except review_pause.ReviewCancelled as e:  # stopped in the review pause: the batch ends, the model is told
+                emit("result", {"id": sid, "ok": False, "error": e.user_text})
+                results.append(f"{self.label(a)}: {e.model_note()}")
+                break
             except PermissionError as e:
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: the user said no")
@@ -4057,7 +4082,7 @@ class Task:
         return results
 
     def page_note(self, windows: list[dict]) -> dict | None:
-        self.page, self.win = None, None
+        self.page, self.win, self.url = None, None, ""
         if not self.d.bridge.up:
             return None
         foc = next((w for w in windows if w.get("focused")), None)
@@ -4079,7 +4104,7 @@ class Task:
         except Exception as e:  # noqa: BLE001
             return {**focus_note, "browser": f"unreadable ({e})"}
         page = st.get("page") or {}
-        self.page, self.win = page, win
+        self.page, self.win, self.url = page, win, str(st.get("url") or "")
         els = [page_element_line(e) for e in page.get("elements", [])]
         note = {**focus_note, "browser_window": win["id"], "url": st.get("url"), "title": st.get("title"),
                 "tabs": [f"{t['id']}{' (active)' if t['active'] else ''} {t['title']}" for t in st.get("tabs", [])][:15],
@@ -4791,6 +4816,9 @@ class Daemon:
                 emit("exit", {"ok": True, "ms": 0})
                 return
         if self.task and not self.task.stopped and getattr(self.task, "_running", False):
+            if self.task.hear(str(o.get("text", "")), typed=True):  # "wait" / "send now" typed while a review pause is up
+                emit("exit", {"ok": True, "ms": 0})
+                return
             emit("exit", {"ok": False, "error": "already busy"})
             return
         if SETUP_BROWSER.search(str(o.get("text", ""))) and o.get("mode") != "dry-run":
@@ -4833,6 +4861,10 @@ class Daemon:
         if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):
             emit("heard", {"text": text, "addressed": True, "running": running, "request": text,
                            "how": "grade approval", "ms": 0})
+            return
+        if running and t.hear(text):  # a review pause is up: "wait" cancels it, "send now" / "haan" skips the rest
+            emit("heard", {"text": text, "addressed": True, "running": running, "request": text,
+                           "how": "review pause", "ms": 0})
             return
         if STOP_WORDS.match(text) and quick.cancel_power():
             emit("say", "Cancelled")
@@ -4947,6 +4979,7 @@ class Daemon:
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+        emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
@@ -4980,6 +5013,13 @@ class Daemon:
                 t.esc()
             elif cmd == "confirm" and t:
                 t.answer_confirm(str(o.get("id", "")), o.get("ok") is True)
+            elif cmd == "review" and t:  # the review pill's Cancel / Send now
+                t.answer_review(str(o.get("id", "")), str(o.get("do", "")))
+            elif cmd == "review_settings":  # settings: a partial update (or none: just report the current ones)
+                review_pause.apply_settings(self.cfg, o.get("settings"), save_config_value, emit)
+            elif cmd == "review_suggest_answer":  # "You usually skip the pause for emails. Shorten to 2 s?"
+                review_pause.answer_suggestion(self.cfg, str(o.get("id", "")), o.get("accept") is True,
+                                               save_config_value, emit)
             elif cmd == "ext_reload":  # after the extension's files changed on disk
                 for c in list(self.bridge.clients):  # every Chrome profile that runs it
                     try:

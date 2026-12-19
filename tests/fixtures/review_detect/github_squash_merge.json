@@ -1,0 +1,53 @@
+{
+ "name": "github_squash_merge",
+ "action": {
+  "do": "web_click",
+  "n": 3
+ },
+ "ctx": {
+  "page": {
+   "url": "https://github.com/acme/site/pull/41",
+   "typed": false,
+   "visible_text": "All checks have passed",
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Merge pull request",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 2,
+     "role": "button",
+     "name": "Comment",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 3,
+     "role": "button",
+     "name": "Squash and merge",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": "git",
+  "score": 0.8
+ }
+}

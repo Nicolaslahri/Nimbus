@@ -1,0 +1,31 @@
+{
+ "name": "outlook_calendar_send_invite",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://outlook.office.com/calendar/view/week",
+   "typed": false,
+   "visible_text": "Guests: Dev",
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Send",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": "calendar",
+  "score": 0.7
+ }
+}

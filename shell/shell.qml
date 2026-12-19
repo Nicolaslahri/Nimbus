@@ -47,7 +47,7 @@ ShellRoot {
     // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
     property bool orbHovered: false
     property bool idleHidden: false
-    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || askConsent || orbHovered || dragGhost
+    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || reviewLive || askConsent || orbHovered || dragGhost
     onOrbActiveChanged: { if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
     Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
     property real islandX: -1   // the island dragged to a spot (screen points); -1 = at dockPos
@@ -76,6 +76,14 @@ ShellRoot {
     property string pendingText: ""          // waits for the drive consent card
     property bool askConsent: false
     property var confirm: null                // {id, summary, countdown_s, t0}
+    // Review pause (a short hold before the final send/post/submit; ReviewPill.qml, ReviewBadge.qml, settings page 3).
+    // review: {id, category, label, short, seconds, t0 (ms), kind: pixel|web|keyboard|command, rect [x,y,w,h] in layout
+    //          points | null, pointer [x,y] | null, canMouseCancel, instantHint, detail, ended: "" | outcome, source}
+    // The pill answers through reviewAnswer("cancel"|"now"); the daemon ends the pause with review_end.
+    property var review: null
+    property var reviewSuggest: null          // {id, category, text, seconds}: the learning offer, shown as a small card
+    property var reviewSettings: ({ enabled: true, seconds: 5, categories: ({}), hover: true, learn: true })
+    readonly property bool reviewLive: review !== null && !(review.ended)
     property real talkDownAt: 0
     property real lastEsc: 0
 
@@ -173,6 +181,7 @@ ShellRoot {
         }
         if (root.listening) { voice.write("cancel\n"); root.partial = ""; return }
         client.write(JSON.stringify({ cmd: "esc" }) + "\n")
+        if (root.reviewLive) { root.lastEsc = Date.now(); return }   // one Esc ends the pause; a second within a second still stops the task
         const now = Date.now()
         root.status = (now - root.lastEsc < 1000) ? "Stopping…" : "Press Esc again to stop"
         root.lastEsc = now
@@ -266,6 +275,7 @@ ShellRoot {
         {
             root.busy = false
             root.confirm = null
+            root.review = null
             pointerHide.restart()
             root.status = st
             if (root.queued !== "") { const q = root.queued; root.queued = ""; Qt.callLater(() => root.send(q)) }
@@ -403,6 +413,14 @@ ShellRoot {
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
+        } else if (o.ev === "review") {
+            root.startReview(d)
+        } else if (o.ev === "review_end") {
+            root.endReview(d)
+        } else if (o.ev === "review_settings") {
+            root.reviewSettings = root.cleanReviewSettings(d)
+        } else if (o.ev === "review_suggest") {
+            if (d && d.id && d.text) { root.reviewSuggest = d; root.expanded = true; suggestFade.restart() }
         } else if (o.ev === "exit") {
             if (!d.ok && d.error) root.errorText = d.error
             root.finishRun(d.ok ? "Done" + (d.ms ? " · " + (d.ms / 1000).toFixed(1) + " s" : "") : "")
@@ -415,9 +433,83 @@ ShellRoot {
         root.confirm = null
     }
 
+    // ---------------------------------------------------------------- review pause
+    function startReview(d) {
+        if (!d || !d.id) return
+        const now = Date.now()
+        const secs = Math.max(0, Math.min(10, Number(d.seconds) || 0))
+        // The UI counts from the daemon's wall clock when it is close to ours (same machine), else from arrival.
+        const t0 = d.t0_ms && Math.abs(d.t0_ms - now) < 2000 ? d.t0_ms : now
+        root.reviewSuggest = null
+        root.review = {
+            id: d.id, category: d.category || "", label: d.label || "", short: d.short || "",
+            seconds: secs, t0: t0, kind: d.kind || "keyboard", detail: d.detail || "",
+            rect: d.rect && d.rect.length === 4 ? d.rect : null,
+            pointer: d.pointer && d.pointer.length === 2 ? d.pointer : null,
+            canMouseCancel: d.can_mouse_cancel === true, instantHint: d.instant_hint === true,
+            ended: "", source: ""
+        }
+        root.expanded = true
+        reviewClear.stop()
+        reviewGuard.interval = Math.round(secs * 1000) + 4000
+        reviewGuard.restart()
+    }
+    function endReview(d) {
+        if (!root.review || (d && d.id && d.id !== root.review.id)) return
+        const outcome = d && d.outcome ? d.outcome : "fired"
+        root.review = Object.assign({}, root.review, { ended: outcome, source: d && d.source ? d.source : "" })
+        reviewGuard.stop()
+        reviewClear.interval = outcome === "fired" ? 420 : 220      // the check shows a moment, then the card fades
+        reviewClear.restart()
+        if (outcome === "cancelled" && !(d && d.source === "stop")) {
+            root.errorText = ""; root.sayText = "Cancelled"; root.trayShown = true; root.fadeTray()
+        } else if (outcome === "target_lost") {
+            root.sayText = ""; root.errorText = "The button moved, so I stopped."
+        }
+    }
+    function reviewAnswer(what) {            // "cancel" | "now"
+        if (!root.reviewLive) return
+        client.write(JSON.stringify({ cmd: "review", id: root.review.id, "do": what }) + "\n")
+        // The daemon answers with review_end; the guard clears a pill that never gets one.
+        reviewGuard.interval = 2500; reviewGuard.restart()
+    }
+    // Keep only what the settings page knows how to show; unknown keys and wrong types fall back to defaults.
+    function cleanReviewSettings(d) {
+        d = d || {}
+        const cats = {}
+        for (const k of Object.keys(d.categories || {})) cats[k] = d.categories[k] !== false
+        return { enabled: d.enabled !== false, seconds: Math.max(0, Math.min(10, Number(d.seconds) || 0)),
+                 categories: cats, hover: d.hover !== false, learn: d.learn !== false }
+    }
+    function setReviewSettings(patch) {      // optimistic; the daemon echoes review_settings
+        const next = Object.assign({}, root.reviewSettings, patch || {})
+        root.reviewSettings = root.cleanReviewSettings(next)
+        client.write(JSON.stringify({ cmd: "review_settings", settings: patch }) + "\n")
+    }
+    function forgetReviewLearning() { client.write(JSON.stringify({ cmd: "review_settings", settings: { forget: true } }) + "\n") }
+    function answerReviewSuggest(accept) {
+        if (!root.reviewSuggest) return
+        client.write(JSON.stringify({ cmd: "review_suggest_answer", id: root.reviewSuggest.id, accept: accept }) + "\n")
+        root.reviewSuggest = null
+        suggestFade.stop()
+    }
+    Timer { id: reviewGuard; interval: 9000; onTriggered: root.review = null }
+    Timer { id: reviewClear; interval: 300; onTriggered: root.review = null }
+    Timer { id: suggestFade; interval: 20000; onTriggered: root.reviewSuggest = null }
+
     Timer { id: rippleTimer; interval: 480; onTriggered: root.ripple++ }
     Timer { id: pointerHide; interval: 1600; onTriggered: root.pointerShown = false }
 
+    // The review pause in the pointer window's own coordinates (layout points minus this screen's origin); null when
+    // there is no button to rest on or it is on another screen.
+    readonly property var reviewBadge: {
+        const r = root.review
+        if (!r || !r.rect || r.ended || !pointerWin.screen) return null
+        const sx = pointerWin.screen.x, sy = pointerWin.screen.y
+        const x = r.rect[0] - sx, y = r.rect[1] - sy
+        if (x + r.rect[2] < 0 || y + r.rect[3] < 0 || x > pointerWin.screen.width || y > pointerWin.screen.height) return null
+        return Object.assign({}, r, { rect: [x, y, r.rect[2], r.rect[3]], screenWidth: pointerWin.screen.width, screenHeight: pointerWin.screen.height })
+    }
     ListModel { id: drawings }
     property int drawRev: 0
     function dismissDrawing(id) {
@@ -510,7 +602,7 @@ ShellRoot {
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
         }
-        visible: root.busy || root.pointerShown || drawings.count > 0 || root.dragGhost || root.islandGhost
+        visible: root.busy || root.pointerShown || drawings.count > 0 || root.dragGhost || root.islandGhost || root.reviewBadge !== null
 
         // ---- drawings (text, arrows, circles, boxes) the agent puts over the screen
         Repeater {
@@ -524,6 +616,11 @@ ShellRoot {
                 family: root.sans
                 onExpired: root.removeDrawing(d.id)
             }
+        }
+
+        ReviewBadge {
+            ui: root
+            info: root.reviewBadge
         }
 
         CursorGuide {
@@ -541,7 +638,7 @@ ShellRoot {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
+    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !reviewLive
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
@@ -620,8 +717,8 @@ ShellRoot {
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
-    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
@@ -693,6 +790,45 @@ ShellRoot {
                     ui: root
                     d: root.card
                     onAction: (what, arg) => root.cardAction(what, arg)
+                }
+            }
+
+            // ---- review pause: the countdown card right above the command bar, then the learning offer. Neither
+            // takes keyboard focus (Exclusive above is tied to the confirm and consent cards only).
+            ReviewPill {
+                id: reviewPill
+                ui: root
+                Layout.row: panel.down ? 1 : 98
+            }
+
+            Rectangle {
+                id: suggestCard
+                Layout.row: panel.down ? 2 : 97
+                visible: root.expanded && root.reviewSuggest !== null && !root.review
+                Layout.fillWidth: true
+                implicitHeight: suggestRow.implicitHeight + 28
+                radius: 20; color: root.glassHi; border.color: root.hairline
+                onVisibleChanged: if (visible) suggestArrive.restart()
+                NumberAnimation { id: suggestArrive; target: suggestCard; property: "opacity"; from: 0; to: 1; duration: 170 }
+                RowLayout {
+                    id: suggestRow
+                    x: 16; y: 14; width: parent.width - 32; spacing: 10
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                        text: root.reviewSuggest ? root.reviewSuggest.text : ""
+                        color: root.ink; font.family: root.sans; font.pixelSize: 14; lineHeight: 1.2
+                    }
+                    NimbusButton {
+                        ui: root; text: "No thanks"; implicitHeight: 36; selected: true; accent: root.dim
+                        focusPolicy: Qt.NoFocus
+                        onClicked: root.answerReviewSuggest(false)
+                    }
+                    NimbusButton {
+                        ui: root; primary: true; implicitHeight: 36
+                        focusPolicy: Qt.NoFocus
+                        text: root.reviewSuggest && root.reviewSuggest.seconds === 0 ? "Turn off" : "Shorten"
+                        onClicked: root.answerReviewSuggest(true)
+                    }
                 }
             }
 
