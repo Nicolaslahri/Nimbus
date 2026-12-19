@@ -103,7 +103,9 @@ Rectangle {
         Step {
             symbol: "mic"; title: "Voice"; done: card.voiceOk
             detail: card.voiceOk ? "Just say “Nimbus, …”"
-                  : card.st.voice_packages === false ? "The speech packages are not installed. Run the Nimbus installer again without -NoVoice. Typing works already."
+                  : card.st.voice_packages === false ? (Qt.platform.os === "windows"
+                      ? "The speech packages are not installed. Run the Nimbus installer again without -NoVoice. Typing works already."
+                      : "The speech package (faster-whisper) is not installed. Typing works already.")
                   : card.st.mic === "none" ? "No microphone found. Plug one in or enable it in Sound settings. Typing works already."
                   : card.st.mic === "blocked" ? "Windows is blocking microphone access for apps. Allow it in Settings. Typing works already."
                   : "Getting the speech model ready. Typing works already."
@@ -141,7 +143,7 @@ Rectangle {
             }
         }
         Step {  // video editing needs ffmpeg; Nimbus downloads its own copy (not part of the "of 3" count)
-            visible: card.st.ffmpeg === false
+            visible: Qt.platform.os === "windows" && card.st.ffmpeg === false
             symbol: "video_settings"; title: "Video tools"; done: card.st.ffmpeg === true
             detail: "FFmpeg is missing, so cutting, silence removal and captions cannot run yet."
             NimbusButton {

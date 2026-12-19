@@ -82,6 +82,10 @@ def signin_argv(have: str | None) -> list[str]:
 
 _CAPTURE = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture"
 _CONSENT = r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+# "Let desktop apps access your microphone" (what governs Nimbus's python.exe) lives here, per-app switches below it
+_CONSENT_DESKTOP = _CONSENT + r"\NonPackaged"
+# Group policy "Let Windows apps access the microphone": 0 user decides, 1 force allow, 2 force deny
+_POLICY = r"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy"
 
 
 def _reg_str(winreg, root, path: str, name: str) -> str | None:
@@ -100,11 +104,42 @@ def mic_state() -> str | None:
     return cached("mic", 10, _mic_state_win)
 
 
+def _mic_blocked(winreg) -> bool:
+    """Is the microphone denied to this desktop app? Checks the global switch, the desktop-apps switch, the
+    per-app switch of this interpreter, and the group-policy force-deny."""
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for path in (_CONSENT, _CONSENT_DESKTOP):
+            if _reg_str(winreg, root, path, "Value") == "Deny":
+                return True
+    me = {x.lower().replace("/", "\\").replace("\\", "#") for x in (sys.executable, getattr(sys, "_base_executable", "") or "")
+          if x}  # per-app keys are the exe path with "\" written as "#"
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(root, _CONSENT_DESKTOP) as k:
+                i = 0
+                while True:
+                    try:
+                        sub = winreg.EnumKey(k, i)
+                    except OSError:
+                        break
+                    i += 1
+                    if sub.lower() in me and _reg_str(winreg, root, _CONSENT_DESKTOP + "\\" + sub, "Value") == "Deny":
+                        return True
+        except OSError:
+            continue
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _POLICY) as k:
+            if int(winreg.QueryValueEx(k, "LetAppsAccessMicrophone")[0]) == 2:
+                return True
+    except (OSError, ValueError, TypeError):
+        pass
+    return False
+
+
 def _mic_state_win() -> str | None:
     import winreg
-    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-        if _reg_str(winreg, root, _CONSENT, "Value") == "Deny":
-            return "blocked"
+    if _mic_blocked(winreg):
+        return "blocked"
     active = 0
     try:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _CAPTURE) as k:
@@ -129,7 +164,8 @@ def _mic_state_win() -> str | None:
 # ---------------------------------------------------------------- ffmpeg and voice packages
 
 def ffmpeg_ready() -> bool | None:
-    """Can video editing find ffmpeg (Nimbus's own download, PATH, winget's link folder, imageio-ffmpeg)?"""
+    """Can video editing find ffmpeg (Nimbus's own download, PATH, winget's link folder, imageio-ffmpeg)? nimbusd
+    imports video at start-up, so the import here costs nothing; the 30 s cache keeps the file probes off each refresh."""
     def probe():
         import video
         try:
@@ -153,12 +189,13 @@ def voice_packages() -> bool | None:
 def extras() -> dict:
     """Extra checklist facts for setup_state(); keys appear only when known, so older bars ignore them."""
     out: dict = {}
-    f = ffmpeg_ready()
-    if f is not None:
-        out["ffmpeg"] = f
-    v = voice_packages()
-    if v is not None:
-        out["voice_packages"] = v
+    if _win():  # Linux keeps its old checklist: these two steps are Windows-installer concerns
+        f = ffmpeg_ready()
+        if f is not None:
+            out["ffmpeg"] = f
+        v = voice_packages()
+        if v is not None:
+            out["voice_packages"] = v
     m = mic_state()
     if m:
         out["mic"] = m
