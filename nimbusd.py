@@ -253,7 +253,7 @@ class Bridge:
             pass
         first = not self.clients
         self.clients[c] = {"focus": 0.0, "windows": 1}
-        reader = bridge_fast.FrameReader(c)
+        reader = bridge_fast.FrameReader(c, self.MAX_FRAME)
         if first:
             emit("bridge", {"connected": True})
         buf = b""
@@ -4440,11 +4440,12 @@ class Task:
         except Exception:  # noqa: BLE001
             return None
 
-    def ask_brain(self, brain, model: str, note: dict, parts: list, img: str, on_action, first: list, text: str):
+    def ask_brain(self, brain, model: str, note: dict, img: str, on_action, first: list, text: str, parts: list | None = None):
         """One model turn. If the model process or connection died before it did anything, start a fresh one and ask
         again, once (a crashed `claude` used to end the task with an error the user could only retry by hand)."""
         try:
-            return brain.ask(parts, on_action), brain
+            return brain.ask(parts or [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img}},
+                                       {"type": "text", "text": turn_note.dumps(note)}], on_action), brain
         except Exception as e:  # noqa: BLE001
             if first or self.stopped or not reliability.brain_died(e):
                 raise
@@ -4542,7 +4543,7 @@ class Task:
                              {"type": "text", "text": turn_note.dumps(note)}]
                     last_sent = img
                     shot_stats = {**shot_stats, "sent": True}
-                reply, brain = self.ask_brain(brain, model, note, parts, img, on_action, first, text)
+                reply, brain = self.ask_brain(brain, model, note, img, on_action, first, text, parts)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
                                "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", ""), "shot": shot_stats})
                 if self.stopped:

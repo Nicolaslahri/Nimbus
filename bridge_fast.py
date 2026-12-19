@@ -21,8 +21,9 @@ class FrameReader:
     """Buffered websocket frame reader for one connection: one recv per burst of bytes instead of one per header
     field (the old reader made 3 to 4 recv calls for every frame)."""
 
-    def __init__(self, sock) -> None:
+    def __init__(self, sock, max_frame: int = 64 << 20) -> None:
         self.sock = sock
+        self.max_frame = max_frame  # a message bigger than this is a broken or hostile peer
         self.buf = bytearray()
         self.pos = 0
 
@@ -49,6 +50,8 @@ class FrameReader:
             n = struct.unpack(">H", self.take(2))[0]
         elif n == 127:
             n = struct.unpack(">Q", self.take(8))[0]
+        if n > self.max_frame:
+            raise ConnectionError("websocket frame too large")
         mask = self.take(4) if b1 & 0x80 else b"\0\0\0\0"
         return b0 & 0x0F, unmask(self.take(n), mask)
 
