@@ -19,7 +19,7 @@ import traceback
 _log_lock = threading.Lock()
 
 
-def append_log(path: str, line: str, max_bytes: int = 5_000_000, keep: int = 3) -> None:
+def append_log(path: str, line: str, max_bytes: int = 5_000_000, keep: int = 3, opener=None) -> None:
     """Append one dated line. Past max_bytes the file becomes path.1, path.1 becomes path.2... (keep files in all).
     Locked: many threads log at once, and an unlocked rotate could lose lines or rename a file in use."""
     try:
@@ -32,7 +32,7 @@ def append_log(path: str, line: str, max_bytes: int = 5_000_000, keep: int = 3) 
                     os.replace(path, path + ".1")
             except OSError:
                 pass
-            with open(path, "a", encoding="utf-8") as f:
+            with open(path, "a", encoding="utf-8", opener=opener) as f:
                 f.write(f"{time.strftime('%m-%d %H:%M:%S')} {line}\n")
     except OSError:
         pass

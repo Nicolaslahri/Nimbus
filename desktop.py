@@ -394,11 +394,13 @@ def open_command(target: str) -> str:
     low = t.lower().removesuffix(" folder").removeprefix("my ").strip()
     if "://" in t or re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t):
         url = t if "://" in t else "https://" + t
+        if "'" in url or "\n" in url:
+            raise ValueError("that link has characters that are not allowed")
         return f"xdg-open '{url}'"
     if low in FOLDERS:
         return f'xdg-open "$(xdg-user-dir {FOLDERS[low]})"'
     if t.startswith(("/", "~/")):
-        return f"xdg-open '{os.path.expanduser(t)}'"
+        return "xdg-open '" + os.path.expanduser(t).replace("'", "'\\''") + "'"
     want = {"files": "dolphin", "file manager": "dolphin", "browser": "google chrome", "chrome": "google chrome",
             "terminal": "kitty"}.get(low, low)
     apps = desktop_apps()
@@ -992,6 +994,8 @@ def _win_open_command(target: str) -> str:
     t = target.strip().strip('"')
     low = t.lower().removesuffix(" folder").removeprefix("my ").strip()
     if "://" in t or re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t):
+        if "'" in t or "\n" in t:
+            raise ValueError("that link has characters that are not allowed")
         return f"xdg-open '{t if '://' in t else 'https://' + t}'"
     key = FOLDERS.get(low)
     if key == "HOME":

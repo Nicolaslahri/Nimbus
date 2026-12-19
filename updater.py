@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,30 +31,71 @@ MANIFEST = ROOT / ".files"      # files the last update wrote, so files deleted 
 KEEP = ("windows/fonts/",)      # downloaded at install time, not in the repository
 SKIP = ("docs/", "design/", ".github/")  # web page images and build files: not needed by an installed copy
 UA = {"User-Agent": "nimbus-updater"}
+MAX_ZIP = 60 * 1024 * 1024        # the repository is a few MB; refuse anything wildly bigger
+MAX_UNPACKED = 250 * 1024 * 1024  # zip-bomb guard
+MAX_FILES = 5000
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+BRANCH_RE = re.compile(r"^[A-Za-z0-9_./-]{1,100}$")
 
 
-def version() -> str:
+class UpdateError(Exception):
+    pass
+
+
+def check_inputs(repo: str, branch: str, sha: str = "") -> None:
+    """The repo, branch and commit end up in URLs and paths: only plain characters, and a commit is 40 hex digits."""
+    if not REPO_RE.match(repo or "") or ".." in repo:
+        raise UpdateError(f"bad repository name {repo!r}")
+    if not BRANCH_RE.match(branch or "") or ".." in branch or branch.startswith("-"):
+        raise UpdateError(f"bad branch name {branch!r}")
+    if sha and not SHA_RE.match(sha):
+        raise UpdateError("GitHub did not answer with a commit id")
+
+
+def safe_member(name: str) -> bool:
+    """A zip entry may only land inside the folder it is unpacked to."""
+    n = name.replace("\\", "/")
+    return bool(n) and not n.startswith("/") and not re.match(r"^[A-Za-z]:", n) and ".." not in n.split("/") and "\0" not in n
+
+
+def inside(root: Path, p: Path) -> bool:
     try:
-        return VERSION_FILE.read_text().strip()
-    except OSError:
-        return ""
+        p.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
 
 
-def mode(cfg: dict) -> str:
-    """'copy' (installed), 'git' (a checkout that opted in) or '' (no updating)."""
-    setting = cfg.get("auto_update")
-    if setting is False:
-        return ""
-    if (ROOT / ".git").exists():
-        return "git" if setting is True else ""
-    return "copy" if version() else ""
+def verify_zip(z: zipfile.ZipFile, repo: str, sha: str) -> str:
+    """Check the archive is the one asked for and cannot write outside its folder. Returns the top folder name."""
+    infos = z.infolist()
+    if not infos or len(infos) > MAX_FILES:
+        raise UpdateError("the download is empty or has too many files")
+    if sum(i.file_size for i in infos) > MAX_UNPACKED:
+        raise UpdateError("the download unpacks to far too much data")
+    tops = set()
+    for i in infos:
+        if not safe_member(i.filename):
+            raise UpdateError(f"unsafe path in the download: {i.filename!r}")
+        if (i.external_attr >> 16) & 0o170000 == 0o120000:
+            raise UpdateError(f"the download contains a link: {i.filename!r}")
+        tops.add(i.filename.replace("\\", "/").split("/")[0])
+    if len(tops) != 1:
+        raise UpdateError("the download is not a single project folder")
+    top = tops.pop()
+    if top.lower() != f"{repo.split('/')[1]}-{sha}".lower():  # codeload names it <repo>-<full commit id>
+        raise UpdateError("the download is not the commit that was asked for")
+    return top
 
 
-def latest(repo: str = REPO, branch: str = BRANCH) -> str:
-    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/commits/{branch}",
-                                 headers={**UA, "Accept": "application/vnd.github.sha"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        return r.read().decode().strip()
+def compiles(root: Path) -> None:
+    """Never install Python that does not even parse: a broken update would leave the assistant dead."""
+    for f in root.rglob("*.py"):
+        try:
+            compile(f.read_bytes(), str(f), "exec")
+        except (SyntaxError, ValueError) as e:
+            raise UpdateError(f"the new code does not compile ({f.name}); update skipped") from e
 
 
 def _sha(p: Path) -> str:
@@ -82,29 +124,36 @@ def _sync_packages() -> None:
 
 
 def _apply_copy(sha: str, repo: str) -> None:
+    check_inputs(repo, BRANCH, sha)
     req = urllib.request.Request(f"https://codeload.github.com/{repo}/zip/{sha}", headers=UA)
     with urllib.request.urlopen(req, timeout=120) as r:
-        blob = r.read()
+        blob = r.read(MAX_ZIP + 1)
+    if len(blob) > MAX_ZIP:
+        raise UpdateError("the download is far bigger than Nimbus")
     reqs_before = {p: _sha(ROOT / p) for p in ("windows/requirements.txt", "windows/requirements-voice.txt")}
     old = set(MANIFEST.read_text().split("\n")) if MANIFEST.exists() else set()
     new: set[str] = set()
     with zipfile.ZipFile(io.BytesIO(blob)) as z, tempfile.TemporaryDirectory() as tmp:
+        top_name = verify_zip(z, repo, sha)
         z.extractall(tmp)
-        top = next(Path(tmp).iterdir())  # <repo>-<sha>/
+        top = Path(tmp) / top_name  # <repo>-<sha>/
+        compiles(top)
         for src in top.rglob("*"):
-            if not src.is_file():
+            if src.is_symlink() or not src.is_file():
                 continue
             rel = src.relative_to(top).as_posix()
             if rel.startswith(KEEP + SKIP):
                 continue
             dst = ROOT / rel
+            if not inside(ROOT, dst):
+                raise UpdateError(f"unsafe path {rel!r}")
             dst.parent.mkdir(parents=True, exist_ok=True)
             tmp_dst = dst.with_name(dst.name + ".new")
             shutil.copyfile(src, tmp_dst)
             os.replace(tmp_dst, dst)  # atomic per file: a running reader sees the old or the new file, never half
             new.add(rel)
     for rel in old - new:  # deleted upstream
-        if rel and not rel.startswith(KEEP):
+        if rel and not rel.startswith(KEEP) and safe_member(rel) and inside(ROOT, ROOT / rel):
             try:
                 (ROOT / rel).unlink()
             except OSError:
@@ -134,6 +183,7 @@ def check_and_apply(cfg: dict) -> str:
         return "git" if _apply_git(branch) else ""
     if m != "copy":
         return ""
+    check_inputs(repo, branch)
     sha = latest(repo, branch)
     if not sha or sha == version():
         return ""
