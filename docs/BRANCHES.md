@@ -225,3 +225,4 @@ Each line gives the branch and its latest commit.
 - `agents/arc-anim`: 6a0bad8 Finish the arc scenes: review fixes, nine mark overlays, palette and view tweaks
 - `agents/quiet-install`: 0bdd79e Document installing things and when Nimbus asks first in the README
 - `agents/drawing`: 637b5ab Finish drawing v2: callouts, spotlight, blur, measure, labels, pen mode, Windows overlay parity and tests (merged into main)
+- `agents/arc-anim-more`: eb224e9 Add 14 new arc scenes (countdown, alarm, notebook, loop, lens, doc scan, vault, pay, code, clone, learn, music, handoff, offline)
