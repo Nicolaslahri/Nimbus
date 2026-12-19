@@ -116,6 +116,7 @@ if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || have hyprctl; then
 hl.on("hyprland.start", function() hl.exec_cmd("$START") end)
 hl.bind("SUPER + ALT + Z", hl.dsp.global("nimbus:talk"))
 hl.bind("SUPER + ALT + X", hl.dsp.global("nimbus:toggle"))
+hl.bind("SUPER + ALT + A", hl.dsp.global("nimbus:actions"))
 hl.bind("Escape", hl.dsp.global("nimbus:esc"), { non_consuming = true, ignore_mods = true })
 hl.layer_rule({ match = { namespace = "^nimbus$" }, blur = true, ignore_alpha = 0.15 })
 LUAEOF
@@ -128,6 +129,7 @@ LUAEOF
 exec-once = $START
 bind = SUPER ALT, Z, global, nimbus:talk
 bind = SUPER ALT, X, global, nimbus:toggle
+bind = SUPER ALT, A, global, nimbus:actions
 bindn = , Escape, global, nimbus:esc
 layerrule = blur, ^nimbus$
 CONFEOF

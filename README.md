@@ -165,6 +165,37 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Actions on whatever you selected
+
+Select text, a link, or files in your file manager, then press **Super+Alt+A** (Linux) or **Ctrl+Alt+A** (Windows).
+Nimbus works out what it is and shows chips for what you can do with it:
+
+| Selection | Chips |
+|---|---|
+| Text | Search, Translate, Define, Add to to-do, Save note, Summarise, Ask AI |
+| Link | Open, Summarise page, QR code, Shorten, Send to phone |
+| Files | Open, Copy path, Compress, Move to Documents / Desktop, Send to phone |
+| Error trace | Explain error, Search error |
+| Number and unit ("5 km") | Convert |
+| JSON | Pretty-print, Minify |
+
+Chips that send something out or move files ask you to confirm first. You can also say "do translate on this" or
+"what can I do with this". Linux needs `wl-clipboard` or `xclip` (QR codes need `qrencode`, Send to phone needs KDE Connect);
+on Windows Nimbus presses Ctrl+C in the app you are in; macOS only reads the clipboard.
+
+Add your own in `~/.config/nimbus/actions.json` (`%APPDATA%\nimbus\actions.json` on Windows):
+
+```json
+{"actions": [
+  {"id": "wiki", "label": "Wikipedia", "for": ["text"], "run": "url", "url": "https://en.wikipedia.org/w/?search={q}"},
+  {"id": "ocr", "label": "Count lines", "for": ["file"], "run": "shell", "argv": ["wc", "-l", "{path}"]},
+  {"id": "eli5", "label": "Explain simply", "for": ["text"], "run": "ask", "prompt": "Explain like I am five:\n{text}"}
+], "disable": ["shorten"]}
+```
+
+`for` is any of `text url file trace json measure`; `run` is `url`, `shell` (an argument list, never a shell string),
+`ask`, or `builtin`. Add `"confirm": true` to make a chip ask first. An entry with a built-in's `id` replaces it.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.

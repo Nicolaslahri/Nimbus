@@ -14,7 +14,7 @@ It runs for as long as the bar does, so every task starts warm:
 
 Protocol (the bar): stdin JSON lines
   {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
-  {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
+  {"cmd":"actions_menu"} {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
 stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
 """
 from __future__ import annotations
@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import actions_menu  # noqa: E402  (the selection/URL/file action chips)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -804,6 +805,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
+    um = actions_menu.voice_match(t)  # "do translate on this", "what can I do with this"
+    if um:
+        return um[0], [{"do": "universal", "name": um[1]}]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -2484,7 +2488,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
-         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
+         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "universal": "bolt"}
 
 
 class Task:
@@ -2809,6 +2813,10 @@ class Task:
                 self.said = said
                 return "PREMIERE: " + said
             emit("say", said)
+            self.said = said
+            return said
+        if do == "universal":
+            said = actions_menu.voice_run(str(a.get("name", "")), emit, ask=self.d.ask_ai)
             self.said = said
             return said
         if do == "spotify":
@@ -4177,8 +4185,30 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    def ask_ai(self, prompt: str, title: str = "") -> None:
+        """A text-only question to the user's AI, shown as an answer card (the actions menu's Summarise, Explain...)."""
+        emit("status", "Thinking…")
+        brain = self.take_answerer(self.model)
+        try:
+            r = brain.ask([{"type": "text", "text": json.dumps({"question": prompt[:12000], "time": time.strftime("%A %d %B %Y, %H:%M")},
+                                                                  ensure_ascii=False)}])
+        except Exception:  # noqa: BLE001
+            log_error("actions ask")
+            emit("say", "The AI did not answer, try again")
+            return
+        finally:
+            brain.close()
+        if not r.get("answer"):
+            emit("say", "The AI had nothing to say about that")
+            return
+        emit("card", {"type": "answer", "q": title or "Answer", "text": r["answer"]})
+        emit("say", r["answer"])
+
     def _card_action(self, o: dict) -> None:
         try:
+            if o.get("what") == "act":  # a chip on the actions card
+                actions_menu.card_action(o.get("arg"), emit, ask=self.ask_ai)
+                return
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
@@ -4303,6 +4333,8 @@ class Daemon:
                         pass
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
+            elif cmd == "actions_menu":  # the hotkey: read the selection, show the chips
+                threading.Thread(target=lambda: actions_menu.show_menu(emit), daemon=True).start()
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":

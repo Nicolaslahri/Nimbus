@@ -142,6 +142,11 @@ ShellRoot {
         onPressed: root.pressEsc()
     }
     GlobalShortcut {
+        appid: "nimbus"; name: "actions"
+        description: "Nimbus: actions on the selected text, link or files"
+        onPressed: root.actionsMenu()
+    }
+    GlobalShortcut {
         appid: "nimbus"; name: "toggle"
         description: "Nimbus: show or hide the prompt bar"
         onPressed: root.toggle()
@@ -152,12 +157,19 @@ ShellRoot {
         function talk(): void { root.talkDown(); root.talkUp() }
         function stop(): void { root.stop() }
         function esc(): void { root.pressEsc() }
+        function actions(): void { root.actionsMenu() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
         function setMode(m: string): void { root.setMode(m) }
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
+    }
+
+    // Read the selection (the daemon does that) and show the action chips as a card.
+    function actionsMenu() {
+        root.expanded = true
+        client.write(JSON.stringify({ cmd: "actions_menu" }) + "\n")
     }
 
     function toggle() {
@@ -350,7 +362,7 @@ ShellRoot {
             dockTimer.stop()
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
+            cardFade.interval = d.type === "ring" ? 120000 : d.type === "actions" ? 30000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
