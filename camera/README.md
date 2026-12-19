@@ -20,3 +20,12 @@ Writing a feature: copy `camera/features/_example.py` to `camera/features/<id>.p
 Optional heavy libraries (opencv, mediapipe, onnxruntime, pytesseract) are imported lazily with an install hint.
 
 Config: `~/.config/nimbus/camera.json` (device, width, height, max_fps, ttl_s, hotkey). It cannot enable a feature.
+
+## Gestures (`camera/features/gesture_keys.py`, `camera/gesture_logic.py`)
+
+Hold-to-fire hand signs. Off until the user enables it; the only continuous loop (10 fps, CPU MediaPipe). Open palm for 1 s
+arms it for 8 s; then thumbs up (confirm, never a delete or money prompt), thumbs down (deny), open palm (stop speech),
+fist (mute), pointing up (next), peace (previous), each held 0.8 s with a 1.5 s cooldown. Stops after 15 idle minutes, on
+"gestures off" and on "camera off". Needs `pip install mediapipe` and `gesture_recognizer.task` in the config `models/`
+folder (neither is downloaded for you). The daemon never writes `gesture` events to its log. `FeatureSpec.open_phrases`
+lists phrases that may run without consent (turning off, explaining); they cannot open a camera.

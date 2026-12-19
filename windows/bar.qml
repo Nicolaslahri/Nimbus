@@ -63,6 +63,7 @@ Item {
         const t = String(id).replace(/[-_]+/g, " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
     }
+    property var gesture: ({ state: "off" })   // last "gesture" event (shell/GestureHud.qml); not stored anywhere
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
     property string connectMsg: ""
@@ -276,6 +277,10 @@ Item {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "camera") {
             root.camera = d; root.cameraSeen = Date.now()
+        } else if (o.ev === "gesture") {
+            root.gesture = d
+        } else if (o.ev === "confirm_done") {
+            if (root.confirm && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture
         } else if (o.ev === "camera_settings") {
             root.cameraSettings = d
         } else if (o.ev === "setup") {
@@ -575,6 +580,12 @@ Item {
             Layout.preferredWidth: 600
             Layout.preferredHeight: implicitHeight
             onDismissed: shown = false
+        }
+
+        GestureHud {
+            ui: root
+            pillHeight: 48
+            Layout.alignment: Qt.AlignHCenter
         }
 
         SetupCard { ui: root }

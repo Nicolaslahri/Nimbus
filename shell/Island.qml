@@ -18,7 +18,7 @@ PanelWindow {
     readonly property real sw: screen ? screen.width : 1920
     readonly property real sh: screen ? screen.height : 1080
 
-    visible: items.count > 0 || cameraPill.visible  // the camera pill alone can show the island
+    visible: items.count > 0 || cameraPill.visible || gestureHud.visible  // the camera pill alone can show the island
     anchors { top: !atBottom; bottom: atBottom; left: free; right: !free && align === "right" }
     margins {
         top: free ? Math.max(0, Math.min(ui.islandY, sh - 60)) : 10; bottom: 10
@@ -126,6 +126,12 @@ PanelWindow {
                 open: island.open === "__camera"
                 onActivated: island.open = open ? "" : "__camera"
                 onVisibleChanged: if (!visible && island.open === "__camera") island.open = ""
+            }
+            // Gestures: the armed pill, the hold ring and the caption after a sign fires (shell/GestureHud.qml).
+            GestureHud {
+                id: gestureHud
+                ui: island.ui
+                pillHeight: 44
             }
             Repeater {
                 model: island.items

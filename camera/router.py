@@ -130,7 +130,7 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
     if hit is None:
         return False
     spec, text = hit
-    if not consent.is_granted(spec.id):
+    if not consent.is_granted(spec.id) and not spec.is_open(text):
         _info(spec.title, f"{spec.title} needs the camera. Turn it on in Settings, Camera.")
         _finish(done, True)
         return True
