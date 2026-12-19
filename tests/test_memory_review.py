@@ -103,7 +103,9 @@ class Commands(Base):
         for rx, fn in quick.RULES:
             m = rx.match(text)
             if m:
-                return fn(m)
+                args = fn(m)
+                if args:  # like quick.match: a rule that declines lets the next one try
+                    return args
         return None
 
     def test_phrases_parse(self):

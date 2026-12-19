@@ -190,10 +190,13 @@ READ_TOOLS = {"screenshot", "list_windows", "read_clipboard", "browser_state"}
 SAFE_QUICK = {"say_time", "say_date", "timer", "remind_in", "remind_at", "cancel_timer", "list_timers", "weather", "calc",
               "convert", "screenshot", "brightness", "radio", "bluetooth", "audio_out", "mic", "dnd", "night", "settings",
               "system", "ip", "now_playing", "media_extra", "read_notes", "memory", "agenda", "next_event", "clipboard",
-              "last_download", "find_file", "set_place", "note"}
+              "last_download", "find_file", "set_place", "note", "meeting_ask", "meeting_brief"}
 CONFIRM_QUICK = {"lock": "lock the screen", "power": "shut down, restart or suspend", "compose": "start an email",
                  "add_event": "add a calendar event", "forget": "forget something Nimbus remembers",
-                 "remember": "save something to Nimbus's memory", "mail": "open the mail inbox"}
+                 "remember": "save something to Nimbus's memory", "mail": "open the mail inbox",
+                 "meeting": "start, stop or mark a meeting recording", "meeting_notes": "work on meeting notes",
+                 "inbox": "go through the inbox", "mem_review": "approve or reject what Nimbus learned",
+                 "game_mode": "switch game mode", "invoice": "create an invoice"}
 
 
 class Verdict:
