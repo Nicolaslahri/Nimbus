@@ -417,6 +417,8 @@ ShellRoot {
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
         } else if (o.ev === "draw2") {   // drawing v2 (shell/draw/DrawOverlay.qml): upsert / remove / clear / pen
             drawOverlay.handle(d)
+        } else if (o.ev === "draw") {   // voice click badges and grid (shell/VoiceClickOverlay.qml, click-through)
+            voiceClickOverlay.handle(d)
         } else if (o.ev === "debug") {
             root.showSettings = false
             root.expanded = true
@@ -544,6 +546,12 @@ ShellRoot {
         id: drawOverlay
         family: root.sans
         onToDaemon: (msg) => client.write(JSON.stringify(msg) + "\n")
+    }
+
+    // ---- voice click: numbered badges / mouse grid, never takes a click
+    VoiceClickOverlay {
+        id: voiceClickOverlay
+        family: root.sans
     }
 
     // ================================================================ pointer companion

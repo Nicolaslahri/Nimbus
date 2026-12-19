@@ -1769,6 +1769,13 @@ def _subs_dismiss(m):
     return {"do": "subs_dismiss", "merchant": m.group(1).strip()}
 
 
+try:  # voice click ("show numbers", "click 12", "show grid"): its phrases go first, and answer None unless an overlay is up
+    import voice_click
+    RULES[0:0] = [(re.compile(p, re.I), f) for p, f in voice_click.RULES]
+except ImportError:  # pragma: no cover
+    voice_click = None
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1795,7 +1802,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "skill_install": "Skill pack", "skill_confirm": "Skill pack", "breaks": "Breaks", "finance": "Money",
           "subs_list": "Subscriptions", "subs_remind": "Renewal reminders",
           "budget_set": "Budget", "budget_status": "Budgets", "budget_remove": "Budget", "category_rule": "Category",
-          "subs_dismiss": "Subscriptions"}
+          "subs_dismiss": "Subscriptions", "voice_click": "Voice click"}
 
 
 # ================================================================ doing it
@@ -1978,6 +1985,8 @@ def run(a: dict, emit) -> str:
     elif do == "rewrite":
         import rewrite
         return rewrite.handle(a, emit)
+    elif do == "voice_click":
+        r = voice_click.run(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
