@@ -1137,6 +1137,8 @@ workspace/window or open a new tab when the thing on screen can do it; if the ap
 elsewhere only when the user names a destination or says new tab/window.
 - first/second/third/left/top count in visual order of the element's box (top to bottom, left to right), not list or DOM order. \
 "play the second video" = web_click the second video-title element, not web_go to a search.
+- If the page has a field with typed text (a value in the page list: a form, a message being written) and the destination is a different page, \
+do not navigate it away: open it with "new_tab":true and say why in "say".
 - If still ambiguous, use the pointer and keyboard_focus, then ask ONE short question ("say" with "done": true); never web-search to disambiguate.
 - If the target is in the page list or screenshot, click or type it in place; use a URL only when it is not visible and the user wants it elsewhere.
 - Missing personal info (their location for weather, a name, a preference): check what_you_know_about_the_user first; ask only if it is not there.

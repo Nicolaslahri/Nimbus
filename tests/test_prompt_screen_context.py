@@ -45,7 +45,7 @@ class Rules(unittest.TestCase):
         s = render()
         start = s.index("The screen is the context.")
         end = s.index("Be fast;")
-        self.assertEqual(s[start:end].count("\n- "), 5)  # act in place, ordinals, ambiguity, in-place target, memory
+        self.assertEqual(s[start:end].count("\n- "), 6)  # act in place, ordinals, unsaved input, ambiguity, in-place target, memory
 
 
 class PageList(unittest.TestCase):
@@ -82,3 +82,9 @@ class FakeModelReplay(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnsavedInput(unittest.TestCase):
+    def test_prompt_protects_typed_text(self):
+        s = open("nimbusd.py", encoding="utf-8").read()
+        self.assertIn("do not navigate it away", s)
