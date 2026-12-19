@@ -97,7 +97,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions", "Review pause"]
+            model: ["Settings", "Models", "Quick actions", "Review pause", "Camera"]
             Action {
                 required property int index
                 required property string modelData
@@ -434,6 +434,104 @@ Rectangle {
                         panel.field.insert(panel.field.cursorPosition, modelData[2])
                         panel.close()
                     }
+                }
+            }
+        }
+        // ---- Camera: one toggle per feature. Off by default; nothing here is granted by a feature itself.
+        ColumnLayout {
+            id: cameraPage
+            visible: panel.ui.page === 4
+            Layout.fillWidth: true; spacing: 14
+            readonly property var st: panel.ui.cameraSettings || ({})
+            property string cloudAsk: ""     // feature id whose cloud notice is open
+            readonly property var asked: (st.features || []).find(f => f.id === cloudAsk) || null
+            onVisibleChanged: if (visible) panel.ui.toClient({ cmd: "camera", op: "state" })
+            Caption {
+                Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12; color: panel.ui.dim
+                text: cameraPage.st.killed ? "The camera is switched off. Nothing can use it until you turn it back on."
+                    : (cameraPage.st.features || []).length === 0 ? "No camera features are installed yet."
+                    : "The camera stays off until you turn a feature on. A dot shows whenever it is reading frames."
+            }
+            Repeater {
+                model: cameraPage.st.features || []
+                delegate: ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true; spacing: 10
+                    Preference {
+                        label: modelData.title
+                        description: modelData.description
+                        active: modelData.enabled
+                        onToggle: panel.ui.toClient({ cmd: "camera", op: active ? "revoke" : "grant", feature: modelData.id })
+                    }
+                    Preference {
+                        visible: modelData.enabled && modelData.cloud_capable
+                        Layout.leftMargin: 18
+                        label: "Send frames to cloud model"
+                        description: modelData.cloud && cameraPage.st.cloud_target
+                                     ? "Frames go to " + cameraPage.st.cloud_target.model + " on " + cameraPage.st.cloud_target.host
+                                     : cameraPage.st.cloud_target ? "Frames stay on this computer" : "No cloud model is set up"
+                        active: modelData.cloud
+                        onToggle: {
+                            if (active) panel.ui.toClient({ cmd: "camera", op: "cloud", feature: modelData.id, on: false })
+                            else if (cameraPage.st.cloud_target) cameraPage.cloudAsk = modelData.id
+                        }
+                    }
+                }
+            }
+            // The notice before cloud can turn on: same look as the permission card (amber, because data leaves).
+            Rectangle {
+                visible: cameraPage.asked !== null && cameraPage.st.cloud_target
+                Layout.fillWidth: true
+                implicitHeight: notice.implicitHeight + 28
+                radius: 18
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha("#ffcc91", 0.09)) }
+                    GradientStop { position: 1; color: "#171928" }
+                }
+                border.color: Qt.alpha("#ffcc91", 0.38)
+                ColumnLayout {
+                    id: notice
+                    x: 16; y: 14; width: parent.width - 32; spacing: 10
+                    Caption {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap
+                        text: cameraPage.asked && cameraPage.st.cloud_target
+                              ? "Each frame " + cameraPage.asked.title + " looks at will be sent to " + cameraPage.st.cloud_target.model
+                                + " on " + cameraPage.st.cloud_target.host + ". The camera dot turns amber while this is on."
+                              : ""
+                    }
+                    RowLayout {
+                        spacing: 8
+                        Item { Layout.fillWidth: true }
+                        Action { text: "Cancel"; onClicked: cameraPage.cloudAsk = "" }
+                        Action {
+                            text: "Send frames"; primary: true; accent: "#ffcc91"
+                            onClicked: {
+                                panel.ui.toClient({ cmd: "camera", op: "cloud", feature: cameraPage.cloudAsk, on: true, ack: true })
+                                cameraPage.cloudAsk = ""
+                            }
+                        }
+                    }
+                }
+            }
+            Caption {
+                visible: text !== ""; Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12; color: panel.ui.danger
+                text: cameraPage.st.error || ""
+            }
+            RowLayout {
+                spacing: 8
+                Action { text: "Forget my face"; symbol: "face_retouching_off"; fallback: "×"; onClicked: panel.ui.toClient({ cmd: "camera", op: "forget_face" }) }
+                Item { Layout.fillWidth: true }
+                Action {
+                    visible: cameraPage.st.killed === true
+                    text: "Turn camera back on"; symbol: "videocam"; fallback: "+"
+                    hint: "Features stay off until you enable them"
+                    onClicked: panel.ui.toClient({ cmd: "camera", op: "clear", confirmed: true })
+                }
+                Action {
+                    visible: cameraPage.st.killed !== true
+                    text: "Camera off"; symbol: "videocam_off"; fallback: "×"
+                    accent: panel.ui.danger; selected: true
+                    onClicked: panel.ui.toClient({ cmd: "camera", op: "kill" })
                 }
             }
         }

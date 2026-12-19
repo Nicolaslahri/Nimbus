@@ -1,0 +1,169 @@
+"""Camera commands, handled before any model is asked. route(text) returns True when the camera layer took it.
+
+Order: kill phrases, status questions, consent grants and "camera on", then feature phrases. A feature phrase for a
+feature the user has not enabled gets one sentence pointing at Settings and the camera stays shut.
+"""
+import re
+import threading
+
+from . import consent, kill
+from . import features as feat
+from .broker import get_broker
+from .errors import CameraError
+from .vision import Vision
+
+STATUS_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:camera\s+status|is\s+(?:the|my)\s+camera\s+(?:on|off|active|running)"
+                       r"|what(?:'s|\s+is)\s+(?:the\s+)?camera\s+doing)\W*$", re.I)
+CLEAR_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:camera\s+on|(?:turn|switch)\s+(?:the\s+|my\s+)?camera\s+on"
+                      r"|(?:turn|switch)\s+on\s+(?:the\s+|my\s+)?camera)\W*$", re.I)
+GRANT_RES = (re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:turn\s+on|enable|switch\s+on)\s+(?:the\s+)?camera\s+for\s+(?P<f>.+?)\W*$", re.I),
+             re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?allow\s+(?P<f>.+?)\s+to\s+use\s+(?:the\s+|my\s+)?camera\W*$", re.I))
+
+_env = {"emit": None, "confirm": None, "broker": None, "vision": None}
+
+
+def configure(emit=None, confirm=None, broker=None, vision=None) -> None:
+    """The daemon gives the router its output (emit(event, data)) and a yes/no asker. Both are optional."""
+    for k, v in (("emit", emit), ("confirm", confirm), ("broker", broker), ("vision", vision)):
+        if v is not None:
+            _env[k] = v
+
+
+def _out(ev: str, data) -> None:
+    fn = _env["emit"]
+    if fn is None:
+        from .indicator import default_emit  # noqa: PLC0415
+        fn = default_emit()
+    if fn is not None:
+        try:
+            fn(ev, data)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _say(text: str) -> None:
+    _out("say", text)
+
+
+def _info(title: str, text: str, icon: str = "videocam") -> None:
+    _out("card", {"type": "info", "icon": icon, "title": title, "text": text})
+    _out("say", text)
+
+
+def _find_feature(name: str):
+    key = re.sub(r"[^a-z0-9]+", "", name.lower())
+    for spec in feat.registry.values():
+        if key in (re.sub(r"[^a-z0-9]+", "", spec.id.lower()), re.sub(r"[^a-z0-9]+", "", spec.title.lower())):
+            return spec
+    return None
+
+
+def status_text() -> str:
+    b = _env["broker"] or get_broker()
+    if kill.is_tripped():
+        return "The camera is switched off. Say camera on to turn it back on."
+    leases = b.active_leases()
+    if not leases:
+        return "The camera is off. Nothing is reading it."
+    titles = sorted({(feat.registry[l["feature_id"]].title if l["feature_id"] in feat.registry else l["feature_id"]) for l in leases})
+    where = "to a cloud model" if any(l["cloud"] for l in leases) else "on this computer"
+    return f"The camera is on for {', '.join(titles)}. Frames are processed {where}."
+
+
+def make_context(spec) -> "feat.FeatureContext":
+    broker = _env["broker"] or get_broker()
+    status = lambda t: _out("status", t)  # noqa: E731
+    vision = _env["vision"] or Vision(broker=broker, status=status)
+    confirm = _env["confirm"] or (lambda q: False)
+    return feat.FeatureContext(broker=broker, vision=vision, say=_say, card=lambda c: _out("card", c),
+                               draw=lambda d: _out("draw", d), status=status, confirm=confirm,
+                               settings=lambda key, default=None: default)
+
+
+def _finish(done, ok: bool) -> None:
+    if done:
+        done(ok)
+
+
+def route(text: str, *, sync: bool = False, done=None) -> bool:
+    """True if the camera layer handled the text. done(ok) is called exactly once when it did."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    if kill.is_kill_phrase(t):
+        kill.trip("phrase")
+        _info("Camera off", "Camera off.", "videocam_off")
+        _finish(done, True)
+        return True
+    if STATUS_RE.match(t):
+        _info("Camera", status_text())
+        _finish(done, True)
+        return True
+    if CLEAR_RE.match(t):
+        if not kill.is_tripped():
+            _info("Camera", "The camera is not switched off. Each feature still needs its own toggle in Settings.")
+        else:
+            ok = False
+            try:
+                ok = bool(_env["confirm"] and _env["confirm"]("Turn the camera back on? Features stay off until you enable them in Settings."))
+            except Exception:  # noqa: BLE001
+                ok = False
+            if ok:
+                kill.clear(confirmed=True)
+                _info("Camera", "The camera is allowed again. Turn on each feature you want in Settings.")
+            else:
+                _info("Camera", "To turn the camera back on, use the Camera switch in Settings.")
+        _finish(done, True)
+        return True
+    for rx in GRANT_RES:
+        m = rx.match(t)
+        if m:
+            spec = _find_feature(m.group("f"))
+            if spec is None:
+                _info("Camera", f"I do not know a camera feature called {m.group('f')}.")
+            else:
+                consent.grant(spec.id)
+                _info(spec.title, f"Camera access is on for {spec.title}. Say camera off any time to stop it.")
+            _finish(done, True)
+            return True
+    hit = feat.match_phrase(t)
+    if hit is None:
+        return False
+    spec, text = hit
+    if not consent.is_granted(spec.id):
+        _info(spec.title, f"{spec.title} needs the camera. Turn it on in Settings, Camera.")
+        _finish(done, True)
+        return True
+
+    def run() -> None:
+        ok = False
+        try:
+            res = spec.run(make_context(spec), text)
+            ok = bool(getattr(res, "ok", True))
+        except CameraError as e:
+            msg = {"killed": "The camera is switched off.", "no consent": f"{spec.title} is not turned on in Settings."}.get(
+                str(e), f"The camera is not available: {e}.")
+            _info(spec.title, msg)
+        except Exception as e:  # noqa: BLE001
+            _info(spec.title, f"{spec.title} hit a problem: {type(e).__name__}.")
+        _finish(done, ok)
+
+    if sync:
+        run()
+    else:
+        threading.Thread(target=run, name=f"camera-{spec.id}", daemon=True).start()
+    return True
+
+
+def boot() -> list:
+    """Called once by the daemon at start. Finds the features and starts the loop of each one the user has already
+    enabled. With nothing granted this touches no camera and starts nothing."""
+    started = []
+    if not any(v["enabled"] for v in consent.all_features().values()):
+        return started
+    feat.discover()
+    for spec in list(feat.registry.values()):
+        if spec.start_loop and consent.is_granted(spec.id) and not kill.is_tripped():
+            threading.Thread(target=spec.start_loop, args=(make_context(spec),), name=f"camera-loop-{spec.id}", daemon=True).start()
+            started.append(spec.id)
+    return started

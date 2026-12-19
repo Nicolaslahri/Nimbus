@@ -1,0 +1,447 @@
+"""The camera broker: the only thing in Nimbus that ever opens a camera.
+
+Features take a lease (feature id, purpose, rate). The first lease opens the device and starts one capture thread;
+the last one gives it back and the device closes 1.0 s later. Before the first frame can reach anyone the broker has
+pushed the indicator event and waited for it to return; if that cannot be done it refuses to open the camera.
+
+Frames live only in small in-memory rings and expire by age. They are never written, logged or pickled.
+"""
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+
+from . import consent, devices, indicator, kill
+from .errors import CameraError
+
+MAX_FPS = 15        # the capture thread never runs faster than this
+GRACE_S = 1.0       # the device stays open this long after the last lease closes (a quick re-lease reuses it)
+HEARTBEAT_S = 1.0   # the indicator repeats at this rate while a lease is live
+RING = 4            # frames kept in memory
+LOST_AFTER = 30     # consecutive empty reads before the camera counts as lost
+MAX_HB_FAILS = 3    # indicator heartbeats that may fail in a row before every lease is dropped
+
+
+@dataclass(repr=False, eq=False)
+class Frame:
+    ts: float
+    w: int
+    h: int
+    data: object   # BGR uint8 ndarray (read-only)
+    seq: int
+
+    def __repr__(self) -> str:
+        return f"Frame(seq={self.seq}, {self.w}x{self.h}, pixels redacted)"
+
+    __str__ = __repr__
+
+    def __reduce__(self):
+        raise TypeError("camera frames are never pickled")
+
+
+class Lease:
+    """One feature's claim on the camera. Use as a context manager. frame()/frames() raise CameraError once the
+    lease has been closed, killed or revoked."""
+
+    def __init__(self, broker, lid, feature_id, purpose, fps, ttl_s, want):
+        self._b = broker
+        self.id, self.feature_id, self.purpose = lid, feature_id, purpose
+        self.fps, self.ttl_s, self.want = fps, ttl_s, want
+        self.cloud = False
+        self.received = 0           # frames delivered to this lease (a count, for tests and the ledger)
+        self._reason = None         # why it ended: 'killed', 'no consent', ...
+        self._closed = False
+        self._latest = None
+        self._buf = deque(maxlen=RING)
+        self._next_due = 0.0
+
+    def frame(self, timeout_s: float = 0.0):
+        """The latest frame, or None. With timeout_s the first call waits for the first frame to arrive."""
+        return self._b._lease_frame(self, timeout_s)
+
+    def frames(self, n: int = RING, timeout_s: float = 2.0) -> list:
+        return self._b._lease_frames(self, n, timeout_s)
+
+    def close(self) -> None:
+        self._b._release(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def __repr__(self) -> str:
+        return f"Lease({self.feature_id!r}, {self.purpose!r}, fps={self.fps})"
+
+
+class CameraBroker:
+    def __init__(self, capture_factory=None, clock=None, emit=None, *, config=None, threaded=True,
+                 use_default_emit=False) -> None:
+        self._cfg = dict(config) if config else {"device": None, "width": 640, "height": 480, "max_fps": MAX_FPS, "ttl_s": 2.0}
+        self._injected_factory = capture_factory
+        self._factory = capture_factory or self._real_factory
+        self._clock = clock or time.monotonic
+        self._ind = indicator.Indicator(emit, use_default=use_default_emit)
+        self._threaded = threaded
+        self._lock = threading.RLock()
+        self._cv = threading.Condition(self._lock)
+        self._read_lock = threading.Lock()
+        self._leases: list = []
+        self._ring = deque(maxlen=RING)
+        self._cap = None
+        self._idle_since = None
+        self._next_read = None
+        self._seq = 0
+        self._lid = 0
+        self._misses = 0
+        self._killed = False
+        self._dead = False
+        self._thread = None
+        self._hb_thread = None
+        self._hb_fails = 0
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._stats = {"leases_opened": 0, "device_opens": 0, "frames_captured": 0, "frames_delivered": 0,
+                       "read_misses": 0, "kills": 0}
+        kill.add_listener(self._on_kill)
+        consent.add_listener(self._on_consent)
+
+    # ---------------------------------------------------------------- configuration
+    def set_emit(self, emit) -> None:
+        self._ind.set_emit(emit)
+
+    def _real_factory(self, w, h, fps):
+        return devices.open_device(self._cfg.get("device"), w, h, fps)
+
+    def _device_available(self) -> bool:
+        return self._injected_factory is not None or bool(devices.list_devices())
+
+    # ---------------------------------------------------------------- leasing
+    def lease(self, feature_id: str, purpose: str, fps: float = 2, ttl_s: float = 2.0, want: str = "latest") -> Lease:
+        if want not in ("latest", "burst"):
+            raise CameraError("want must be 'latest' or 'burst'")
+        try:
+            fps = min(max(float(fps), 0.2), float(min(self._cfg.get("max_fps", MAX_FPS), MAX_FPS)))
+            ttl_s = max(0.1, float(ttl_s))
+        except (TypeError, ValueError):
+            raise CameraError("bad fps or ttl") from None
+        with self._lock:
+            if self._dead:
+                raise CameraError("camera shut down")
+            if kill.is_tripped():
+                raise CameraError("killed")
+            if not consent.is_granted(feature_id):
+                raise CameraError("no consent")
+            if not self._device_available():
+                raise CameraError("no camera")
+            if not self._ind.available():
+                raise CameraError("indicator unavailable")
+            self._lid += 1
+            ls = Lease(self, self._lid, feature_id, str(purpose), fps, ttl_s, want)
+            now = self._clock()
+            ls._next_due = now
+            self._leases.append(ls)
+            try:
+                self._publish(strict=True)   # the indicator goes out before the device opens
+            except CameraError:
+                self._leases.remove(ls)
+                raise
+            try:
+                self._ensure_open()
+            except Exception as e:  # noqa: BLE001
+                self._leases.remove(ls)
+                self._publish(strict=False)
+                if isinstance(e, CameraError):
+                    raise
+                raise CameraError(f"could not open the camera: {e}") from e
+            self._idle_since = None
+            self._stats["leases_opened"] += 1
+            if self._threaded:
+                self._start_threads()
+            self._wake.set()
+            return ls
+
+    def _ensure_open(self) -> None:
+        if self._cap is None:
+            self._cap = self._factory(int(self._cfg.get("width", 640)), int(self._cfg.get("height", 480)), MAX_FPS)
+            self._stats["device_opens"] += 1
+            self._misses = 0
+            self._next_read = None
+        elif self._idle_since is not None:
+            self._next_read = None
+
+    def _release(self, ls: Lease) -> None:
+        with self._lock:
+            ls._closed = True
+            if ls in self._leases:
+                self._leases.remove(ls)
+                self._after_leases_changed()
+
+    def _after_leases_changed(self) -> None:
+        if not self._leases:
+            self._idle_since = self._clock()
+            self._ring.clear()
+        self._publish(strict=False)
+        self._wake.set()
+
+    # ---------------------------------------------------------------- frames out
+    def _lease_frame(self, ls: Lease, timeout_s: float = 0.0):
+        with self._lock:
+            self._check(ls)
+            f = ls._latest
+            if f is None and timeout_s > 0:
+                got = self._lease_frames(ls, 1, timeout_s)
+                f = got[-1] if got else None
+            if f is None:
+                return None
+            if self._clock() - f.ts > ls.ttl_s:
+                ls._latest = None
+                return None
+            return f
+
+    def _lease_frames(self, ls: Lease, n: int, timeout_s: float) -> list:
+        n = max(1, min(int(n), RING))
+        end = time.monotonic() + max(0.0, timeout_s)
+        with self._cv:
+            while True:
+                self._check(ls)
+                now = self._clock()
+                fresh = [f for f in ls._buf if now - f.ts <= ls.ttl_s]
+                if len(fresh) >= n or time.monotonic() >= end:
+                    return fresh[-n:]
+                self._cv.wait(timeout=max(0.0, min(0.1, end - time.monotonic())))
+
+    def _check(self, ls: Lease) -> None:
+        if ls._reason:
+            raise CameraError(ls._reason)
+        if kill.is_tripped():
+            ls._reason = "killed"
+            raise CameraError("killed")
+        if ls._closed:
+            raise CameraError("lease closed")
+
+    # ---------------------------------------------------------------- the capture loop
+    def step(self) -> bool:
+        """One capture iteration (the thread calls this; tests call it by hand with a fake clock). Returns False
+        when there is nothing left to do (no leases and the device is closed)."""
+        with self._lock:
+            if self._dead:
+                return False
+            now = self._clock()
+            if not self._leases:
+                if self._cap is None:
+                    return False
+                if self._idle_since is not None and now - self._idle_since >= GRACE_S:
+                    self._close_device()
+                    return False
+                return True   # in the grace window: the device is held but nobody is reading it
+            cap = self._cap
+            rate = min(float(self._cfg.get("max_fps", MAX_FPS)), MAX_FPS, max(l.fps for l in self._leases))
+            if cap is None:
+                return False
+            if self._next_read is not None and now + 1e-9 < self._next_read:
+                return True
+            period = 1.0 / rate
+            self._next_read = (now if self._next_read is None or now - self._next_read > period
+                               else self._next_read) + period
+        with self._read_lock:
+            data = None if cap is not self._cap else cap.read()
+        with self._lock:
+            if self._dead or cap is not self._cap or not self._leases or self._killed:
+                return True
+            now = self._clock()
+            if data is None:
+                self._stats["read_misses"] += 1
+                self._misses += 1
+                if self._misses >= LOST_AFTER:
+                    self._drop_all("camera lost")
+                    return False
+                return True
+            self._misses = 0
+            self._seq += 1
+            shape = getattr(data, "shape", (0, 0))
+            try:
+                data.setflags(write=False)
+            except (AttributeError, ValueError):
+                pass
+            f = Frame(now, int(shape[1]) if len(shape) > 1 else 0, int(shape[0]), data, self._seq)
+            self._stats["frames_captured"] += 1
+            self._ring.append(f)
+            ttl = max(l.ttl_s for l in self._leases)
+            while self._ring and now - self._ring[0].ts > ttl:
+                self._ring.popleft()
+            for l in self._leases:
+                if now + 1e-9 >= l._next_due:
+                    period = 1.0 / l.fps
+                    l._next_due = l._next_due + period if now - l._next_due < period else now + period
+                    l._latest = f
+                    l._buf.append(f)
+                    l.received += 1
+                    self._stats["frames_delivered"] += 1
+                while l._buf and now - l._buf[0].ts > l.ttl_s:
+                    l._buf.popleft()
+            self._cv.notify_all()
+            return True
+
+    def _run(self) -> None:
+        while True:
+            alive = self.step()
+            with self._lock:
+                if not alive and (not self._leases or self._dead):
+                    self._thread = None
+                    return
+                if self._leases and self._next_read is not None:
+                    delay = max(0.0, min(self._next_read - self._clock(), 0.25))
+                else:
+                    delay = 0.05
+                self._wake.clear()
+            self._wake.wait(delay)
+
+    def _hb_run(self) -> None:
+        while not self._stop.wait(HEARTBEAT_S):
+            with self._lock:
+                if not self._leases or self._dead:
+                    self._hb_thread = None
+                    return
+                self.heartbeat()
+
+    def _start_threads(self) -> None:
+        if self._thread is None or not self._thread.is_alive():
+            self._thread = threading.Thread(target=self._run, name="camera-capture", daemon=True)
+            self._thread.start()
+        if self._hb_thread is None or not self._hb_thread.is_alive():
+            self._hb_thread = threading.Thread(target=self._hb_run, name="camera-indicator", daemon=True)
+            self._hb_thread.start()
+
+    def heartbeat(self) -> None:
+        """Repeat the indicator state. If the indicator cannot be delivered several times in a row, nobody can see
+        the camera is on, so every lease is dropped."""
+        with self._lock:
+            if not self._leases:
+                return
+            if self._publish(strict=False):
+                self._hb_fails = 0
+            else:
+                self._hb_fails += 1
+                if self._hb_fails >= MAX_HB_FAILS:
+                    self._drop_all("indicator failed")
+
+    # ---------------------------------------------------------------- the indicator
+    def _publish(self, strict: bool) -> bool:
+        payload = indicator.build([(l.feature_id, l.purpose, l.fps, l.cloud) for l in self._leases], killed=self._killed)
+        ok = self._ind.push(payload, strict=strict) is not False
+        return ok
+
+    def mark_cloud(self, feature_id: str, flag: bool = True) -> int:
+        """vision calls this just before a frame leaves the machine: the indicator turns amber first."""
+        with self._lock:
+            hit = [l for l in self._leases if l.feature_id == feature_id]
+            for l in hit:
+                l.cloud = flag
+            if hit:
+                self._publish(strict=False)
+            return len(hit)
+
+    # ---------------------------------------------------------------- stopping
+    def _close_cap(self, cap) -> None:
+        got = self._read_lock.acquire(timeout=1.0)
+        try:
+            cap.close()
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            if got:
+                self._read_lock.release()
+
+    def _close_device(self) -> None:
+        cap, self._cap = self._cap, None
+        self._idle_since = None
+        self._next_read = None
+        self._ring.clear()
+        if cap is not None:
+            self._close_cap(cap)
+
+    def _drop_all(self, reason: str, killed: bool = False) -> None:
+        for l in self._leases:
+            l._reason = reason
+            l._latest = None
+            l._buf.clear()
+        self._leases = []
+        if killed:
+            self._killed = True
+        self._close_device()
+        self._publish(strict=False)
+        self._wake.set()
+        self._cv.notify_all()
+
+    def _on_kill(self, tripped: bool) -> None:
+        with self._lock:
+            if tripped:
+                self._stats["kills"] += 1
+                self._drop_all("killed", killed=True)
+            else:
+                self._killed = False
+                self._publish(strict=False)
+
+    def _on_consent(self, feature_id) -> None:
+        with self._lock:
+            changed = False
+            for l in list(self._leases):
+                if not consent.is_granted(l.feature_id):
+                    l._reason, l._latest = "no consent", None
+                    l._buf.clear()
+                    self._leases.remove(l)
+                    changed = True
+                elif l.cloud and not consent.cloud_allowed(l.feature_id):
+                    l.cloud = False
+                    changed = True
+            if changed:
+                self._after_leases_changed()
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._dead = True
+            self._drop_all("shutdown")
+        self._stop.set()
+        self._wake.set()
+        kill.remove_listener(self._on_kill)
+        consent.remove_listener(self._on_consent)
+        for t in (self._thread, self._hb_thread):
+            if t is not None and t is not threading.current_thread():
+                t.join(timeout=1.0)
+
+    # ---------------------------------------------------------------- introspection (counts only, no content)
+    def active_leases(self) -> list:
+        with self._lock:
+            return [{"feature_id": l.feature_id, "purpose": l.purpose, "fps": l.fps, "cloud": l.cloud} for l in self._leases]
+
+    def is_active(self) -> bool:
+        with self._lock:
+            return bool(self._leases)
+
+    def stats(self) -> dict:
+        with self._lock:
+            return {**self._stats, "leases": len(self._leases), "device_open": self._cap is not None}
+
+
+_broker = None
+_broker_lock = threading.Lock()
+
+
+def get_broker() -> CameraBroker:
+    """The process-wide broker. Creating it opens nothing."""
+    global _broker
+    with _broker_lock:
+        if _broker is None or _broker._dead:
+            from . import config
+            _broker = CameraBroker(config=config.load(), use_default_emit=True)
+        return _broker
+
+
+def _reset_broker() -> None:
+    global _broker
+    with _broker_lock:
+        if _broker is not None:
+            _broker.shutdown()
+        _broker = None

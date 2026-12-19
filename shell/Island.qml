@@ -18,7 +18,7 @@ PanelWindow {
     readonly property real sw: screen ? screen.width : 1920
     readonly property real sh: screen ? screen.height : 1080
 
-    visible: items.count > 0
+    visible: items.count > 0 || cameraPill.visible  // the camera pill alone can show the island
     anchors { top: !atBottom; bottom: atBottom; left: free; right: !free && align === "right" }
     margins {
         top: free ? Math.max(0, Math.min(ui.islandY, sh - 60)) : 10; bottom: 10
@@ -32,7 +32,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "nimbus-island"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    mask: Region { item: pills; Region { item: openCard } }
+    mask: Region { item: pills; Region { item: openCard } Region { item: cameraCard } }
 
     property real now: Date.now() / 1000
     Timer { running: island.visible; interval: 250; repeat: true; onTriggered: island.now = Date.now() / 1000 }
@@ -51,7 +51,7 @@ PanelWindow {
     Connections {
         target: island.items
         function onCountChanged() {
-            if (island.open && !island.dataOf(island.open)) island.open = ""
+            if (island.open && island.open !== "__camera" && !island.dataOf(island.open)) island.open = ""
         }
     }
 
@@ -118,6 +118,15 @@ PanelWindow {
             y: 2; spacing: 8
             layoutDirection: island.align === "right" ? Qt.RightToLeft : Qt.LeftToRight
             move: Transition { NumberAnimation { properties: "x"; duration: 240; easing.type: Easing.OutCubic } }
+            // Camera on (a feature is reading frames): the dot, the feature and a Camera off button in its card.
+            CameraDot {
+                id: cameraPill
+                ui: island.ui
+                pillHeight: 44
+                open: island.open === "__camera"
+                onActivated: island.open = open ? "" : "__camera"
+                onVisibleChanged: if (!visible && island.open === "__camera") island.open = ""
+            }
             Repeater {
                 model: island.items
                 delegate: Rectangle {
@@ -216,6 +225,17 @@ PanelWindow {
                 }
             }
         }
+    }
+
+    // ---------------------------------------------------------------- the camera card
+    CameraCard {
+        id: cameraCard
+        ui: island.ui
+        visible: island.open === "__camera" && cameraPill.visible
+        x: island.align === "center" ? (parent.width - width) / 2 : island.align === "left" ? 0 : parent.width - width
+        y: island.atBottom ? pills.y - height - 10 : pills.height + 10
+        onDismissed: island.open = ""
+        transformOrigin: island.atBottom ? Item.Bottom : Item.Top
     }
 
     // ---------------------------------------------------------------- the open pill's full card

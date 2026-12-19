@@ -1,0 +1,60 @@
+"""What the Settings page (and the tray) can ask of the camera layer. One function, plain dicts in and out, so it can
+be tested without the daemon: handle({"op": ..., ...}) -> the state to show.
+
+Every change here is the user's own click; features cannot call this.
+"""
+from . import consent, enroll, kill
+from . import features as feat
+from . import vision
+
+
+def cloud_target():
+    """{model, host} of the cloud vision model frames would go to, or None when none is set up."""
+    ep = vision.default_endpoints(True)
+    return {"model": ep.model, "host": ep.host} if ep else None
+
+
+def state(error: str = "") -> dict:
+    feat.discover()
+    have = consent.all_features()
+    return {"killed": kill.is_tripped(), "cloud_target": cloud_target(), "error": error,
+            "features": [{"id": s.id, "title": s.title, "icon": s.icon, "description": s.description,
+                          "cloud_capable": s.cloud_capable, "enabled": have.get(s.id, {}).get("enabled", False),
+                          "cloud": have.get(s.id, {}).get("cloud_frames", False)} for s in feat.registry.values()]}
+
+
+def handle(o: dict) -> dict:
+    op, fid, err = o.get("op", "state"), str(o.get("feature", "")), ""
+    try:
+        if op in ("grant", "revoke", "cloud"):
+            feat.discover()
+            if fid not in feat.registry:
+                err = "Unknown camera feature."
+            elif op == "grant":
+                consent.grant(fid)
+            elif op == "revoke":
+                consent.revoke(fid)
+            elif not o.get("on"):
+                consent.set_cloud(fid, False)
+            else:
+                tgt = cloud_target()
+                if not feat.registry[fid].cloud_capable:
+                    err = "This feature cannot use a cloud model."
+                elif tgt is None:
+                    err = "No cloud vision model is set up."
+                elif o.get("ack") is not True:
+                    err = "Confirm the notice first."
+                else:
+                    consent.set_cloud(fid, True, ack=tgt)
+        elif op == "kill":
+            kill.trip("settings")
+        elif op == "clear":
+            kill.clear(confirmed=o.get("confirmed") is True)
+        elif op == "forget_face":
+            try:
+                enroll.forget()
+            except NotImplementedError:
+                err = "No face is stored: Nimbus does not keep one."
+    except Exception as e:  # noqa: BLE001  (CameraError and friends: show the message, keep the state)
+        err = str(e)
+    return state(err)
