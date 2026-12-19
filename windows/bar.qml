@@ -60,6 +60,7 @@ Item {
     // ---- live state
     property bool busy: false
     property bool listening: false
+    property bool dictating: false   // dictation mode: speech is typed into the focused field, not run as a task
     property bool voiceReady: false
     property bool transcribing: false
     property bool hearing: false
@@ -118,6 +119,7 @@ Item {
         function onVoice(line) { root.onVoice(line) }
         function onToggled() { root.toggle() }
         function onTalkPressed() { root.talkDown() }
+        function onDictatePressed() { root.toClient({ cmd: "dictation", action: "toggle" }) }
         function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
     }
 
@@ -252,6 +254,12 @@ Item {
             if (d.state !== root.converseState) {
                 root.converseState = d.state
                 toVoice(d.state === "speaking" && d.barge_in ? "tts on" : "tts off")   // the mic watches for talking-over only while Nimbus speaks
+            }
+        } else if (o.ev === "dictation") {
+            if (root.dictating !== (d.active === true)) {   // only on a change: every typed phrase reports too
+                root.dictating = d.active === true
+                root.status = root.dictating ? "Dictation on: speak, say “stop dictation” to end" : ""
+                toVoice(root.dictating || root.alwaysOn ? "auto on" : "auto off")
             }
         } else if (o.ev === "heard") {
             if (d.consumed) { root.status = ""; return }   // a skill took the answer ("yes", "the second one")
@@ -397,6 +405,7 @@ Item {
             const t = o.final.trim()
             root.partial = t
             if (t === "") { root.status = "Didn't catch that"; return }
+            if (root.dictating) { toClient({ cmd: "dictation", action: "text", text: t }); return }
             root.send(t)
         }
     }

@@ -187,6 +187,36 @@ stops and listens. Settings in `config.json` (all optional):
 `tts` reads answers aloud with speech-dispatcher or espeak (Linux), the built-in voice (Windows) or `say` (macOS). It is
 off by default; the window and ring work without it.
 
+## Dictation
+
+Speak and Nimbus types into whatever field has focus (a chat box, an email, a form, an editor). It is a separate mode
+from commands, so nothing you dictate is run as a task.
+
+- **Start:** Super+Alt+D on Hyprland (Ctrl+Alt+D on Windows), or say or type "start dictation". It keeps listening and
+  types each phrase until you say **stop dictation**. Super+Alt+S is push to dictate: hold, speak, release, and that
+  one phrase is typed.
+- **Cleanup:** a fast model removes "um" and "uh", fixes punctuation, and applies self-corrections ("Tuesday, no,
+  Wednesday" becomes "Wednesday"). Hinglish stays as you said it. The tone follows the app: casual in chat apps, formal
+  in mail, untouched in editors and terminals. If the model is slow or down, plain local rules do a lighter cleanup.
+- **Spoken editing, no AI:** "new line", "new paragraph", "scratch that" / "delete that" (takes back what was typed
+  last), "put that back", "select last sentence", "capitalize that", "spell out n i m b u s", and punctuation words
+  ("comma", "period", "question mark", "open quote", "open paren"...). Commands that delete only count when set off by a
+  pause ("see you at six, scratch that"), so "I will delete that file" is typed as written.
+- **Safe by design:** Nimbus never presses a bare Enter. "New line" is Shift+Enter in chat apps (Enter would send) and
+  does nothing in a terminal (Enter would run the command).
+
+Needs `wtype` (Wayland) or `ydotool`, which the installer adds; Windows uses SendInput. macOS has a best-effort
+adapter through System Events (needs the Accessibility permission). Settings go in `~/.config/nimbus/config.json`:
+
+```json
+"dictation": {"ai": true, "model": "claude-haiku-5-5", "tones": {"firefox": "casual", "Gmail": "formal"},
+              "punctuation_words": true, "spell_case": "upper", "model_timeout": 4,
+              "url": "http://localhost:8080/v1", "key_file": "~/.config/nimbus/dictation-key"}
+```
+
+`url` (an OpenAI-compatible server) replaces Claude for the cleanup pass; leave it out to use Claude Haiku. `"ai": false`
+uses the local cleanup only.
+
 ## Instant commands
 
 Everyday requests skip the model and finish in well under a second, with a card in the bar:

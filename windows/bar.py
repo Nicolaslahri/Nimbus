@@ -120,6 +120,7 @@ class Bridge(QObject):
     voice = Signal(str)        # a JSON line from voice/listen.py
     toggled = Signal()         # Ctrl+Space
     talkPressed = Signal()     # Ctrl+Alt+Space
+    dictatePressed = Signal()  # Ctrl+Alt+D: dictation mode on or off
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
 
@@ -261,7 +262,7 @@ class HotkeyFilter(QAbstractNativeEventFilter):
 
 
 def register_hotkeys() -> list[str]:
-    """Ctrl+Space (toggle) and Ctrl+Alt+Space (talk). Returns the ones another program already owns."""
+    """Ctrl+Space (toggle), Ctrl+Alt+Space (talk) and Ctrl+Alt+D (dictation). Returns the ones another program already owns."""
     import ctypes
     u = ctypes.windll.user32
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE, VK_R = 0x1, 0x2, 0x4000, 0x20, 0x52
@@ -272,6 +273,8 @@ def register_hotkeys() -> list[str]:
         failed.append("Ctrl+Alt+Space")
     if not u.RegisterHotKey(None, 3, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_R):  # circle-ask
         failed.append("Ctrl+Alt+R")
+    if not u.RegisterHotKey(None, 4, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x44):  # D
+        failed.append("Ctrl+Alt+D")
     return failed
 
 
@@ -483,7 +486,7 @@ def main() -> int:
     filt = None
     if WIN:
         failed = register_hotkeys()
-        filt = HotkeyFilter({1: hotkey_toggle, 2: talk, 3: region_ask})
+        filt = HotkeyFilter({1: hotkey_toggle, 2: talk, 3: region_ask, 4: bridge.dictatePressed.emit})
         app.installNativeEventFilter(filt)
         if failed:
             QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(
