@@ -184,10 +184,25 @@ class Adapters(unittest.TestCase):
             {"name": "Mic", "max_input_channels": 1, "hostapi": 0},
         ]
         sd.query_devices.side_effect = lambda idx=None, kind=None: table if idx is None and kind is None else table[idx if idx is not None else 1]
-        devs, default = mr.list_sounddevice(sd)
+        devs, default = mr.list_sounddevice(sd, reinit=True)
         self.assertEqual([d["id"] for d in devs], ["Microphone (Realtek)", "Headset (Jabra)", "Mic"])
         self.assertEqual(default, "Headset (Jabra)")
         sd._terminate.assert_called()  # refreshed so a new headset is seen
+
+    def test_default_listing_never_reinits_portaudio(self):
+        sd = mock.MagicMock()
+        sd.default.hostapi = 0
+        sd.default.device = (0, 1)
+        sd.query_devices.side_effect = lambda *a, **k: [{"name": "Mic", "max_input_channels": 1, "hostapi": 0}] if not a and not k else {"name": "Mic"}
+        mr.list_sounddevice(sd)
+        sd._terminate.assert_not_called()  # that would close the stream that is recording
+
+    def test_isolated_listing_reads_child_output_and_falls_back(self):
+        out = json.dumps([[{"id": "Mic", "name": "Mic"}], "Mic"])
+        self.assertEqual(mr.list_sounddevice_isolated(run=lambda cmd: "noise\n" + out), ([{"id": "Mic", "name": "Mic"}], "Mic"))
+        with mock.patch.object(mr, "list_sounddevice", return_value=([], "")) as inproc:
+            self.assertEqual(mr.list_sounddevice_isolated(run=lambda cmd: "garbage"), ([], ""))
+            inproc.assert_called_once()
 
     def test_sounddevice_no_input_device(self):
         sd = mock.Mock()
@@ -201,10 +216,10 @@ class Adapters(unittest.TestCase):
         self.assertEqual(mr.list_sounddevice(sd), ([], ""))
 
     def test_list_devices_picks_adapter_by_os(self):
-        with mock.patch.object(mr, "WIN", True), mock.patch.object(mr, "list_sounddevice", return_value=([BUILTIN], "builtin")) as w:
+        with mock.patch.object(mr, "WIN", True), mock.patch.object(mr, "list_sounddevice_isolated", return_value=([BUILTIN], "builtin")) as w:
             self.assertEqual(mr.list_devices(), ([BUILTIN], "builtin")); w.assert_called()
         with mock.patch.object(mr, "WIN", False), mock.patch.object(mr, "MAC", True), \
-                mock.patch.object(mr, "list_sounddevice", side_effect=ImportError("no sounddevice")):
+                mock.patch.object(mr, "list_sounddevice_isolated", side_effect=ImportError("no sounddevice")):
             self.assertEqual(mr.list_devices(), ([], ""))  # degrades, never raises
 
     def test_windows_config_dir(self):

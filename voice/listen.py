@@ -138,6 +138,11 @@ class SDProc:
         self.closed = False
         self.stdout = self
         dev = device or None  # a device name (or index) from sounddevice.query_devices(); None is the system default
+        if dev and not dev.isdigit():  # a bare name matches every host API (MME and WASAPI list it twice): pick one index
+            api = sd.default.hostapi
+            idx = [i for i, d in enumerate(sd.query_devices())
+                   if d["name"] == dev and d["max_input_channels"] > 0 and d["hostapi"] == api]
+            dev = str(idx[0]) if idx else dev
         self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", device=int(dev) if dev and dev.isdigit() else dev,
                                         blocksize=RATE * latency_ms // 1000, callback=self._cb)
         self.stream.start()
@@ -395,7 +400,7 @@ def mic_tick():
 def mic_watch():
     while True:
         mic_tick()
-        time.sleep(2)
+        time.sleep(5 if (WIN or sys.platform == "darwin") else 2)  # there each look starts a short-lived process
 
 
 def mic_command(arg):

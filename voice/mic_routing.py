@@ -86,15 +86,17 @@ def list_pulse(run=_run):
     return devices, default
 
 
-def list_sounddevice(sd=None):
-    """Inputs through sounddevice (Windows, macOS). Only the default host API: Windows lists every device once per API."""
+def list_sounddevice(sd=None, reinit=False):
+    """Inputs through sounddevice (Windows, macOS). Only the default host API: Windows lists every device once per API.
+    reinit refreshes PortAudio's cached list, but that closes every open stream: only use it with nothing recording."""
     if sd is None:
         import sounddevice as sd
-    try:  # PortAudio caches its device list; re-init so a headset plugged in later shows up
-        sd._terminate()
-        sd._initialize()
-    except Exception:  # noqa: BLE001
-        pass
+    if reinit:
+        try:
+            sd._terminate()
+            sd._initialize()
+        except Exception:  # noqa: BLE001
+            pass
     devices, seen = [], set()
     try:
         api = sd.default.hostapi
@@ -113,10 +115,30 @@ def list_sounddevice(sd=None):
     return devices, default
 
 
+_SD_SCRIPT = ("import json, sys; sys.path.insert(0, sys.argv[1]); import mic_routing; "
+              "print(json.dumps(mic_routing.list_sounddevice()))")
+
+
+def list_sounddevice_isolated(run=None):
+    """PortAudio only sees a headset plugged in later after a re-init, and a re-init kills the stream that is
+    recording. So ask a short-lived child process, whose PortAudio starts fresh, and leave ours alone."""
+    try:
+        cmd = [sys.executable, "-I", "-c", _SD_SCRIPT, os.path.dirname(os.path.abspath(__file__))]
+        if run is None:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=True,
+                                 creationflags=0x08000000 if WIN else 0).stdout  # CREATE_NO_WINDOW
+        else:
+            out = run(cmd)
+        devices, default = json.loads(out.strip().splitlines()[-1])
+        return [{"id": str(d["id"]), "name": str(d["name"])} for d in devices], str(default or "")
+    except Exception:  # noqa: BLE001  (no python to spawn, sounddevice missing there, junk output)
+        return list_sounddevice()
+
+
 def list_devices():
     """(devices, default_id) for this OS. Empty list when nothing can be asked (e.g. no pactl)."""
     try:
-        return list_sounddevice() if (WIN or MAC) else list_pulse()
+        return list_sounddevice_isolated() if (WIN or MAC) else list_pulse()
     except Exception:  # noqa: BLE001
         return [], ""
 
