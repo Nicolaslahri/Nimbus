@@ -3499,7 +3499,7 @@ class Task:
         Returns False when the model says it needs to see the screen or act, and the normal route takes over."""
         emit("status", "Thinking…")
         note = {"question": self.text, "time": time.strftime("%A %d %B %Y, %H:%M")}
-        mem = memory.for_model()
+        mem = memory.for_model(self.text)
         if mem:
             note["what_you_know_about_the_user"] = mem
         if re.search(r"\b(clipboard|copied|i copied|what i copied)\b", self.text, re.I):
@@ -3578,7 +3578,7 @@ class Task:
                             "(The task may continue one of these: \"then the wallpapers\", \"the second one\", \"do it again\".)"]
                     if DESKTOP_NOTES:
                         note["desktop_notes"] = DESKTOP_NOTES
-                    mem = memory.for_model()
+                    mem = memory.for_model(self.text)
                     if mem:
                         note["what_you_know_about_the_user"] = mem
                     if self.dry:
