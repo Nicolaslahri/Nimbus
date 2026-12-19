@@ -29,6 +29,7 @@ ShellRoot {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
     property bool askDeletes: false
+    property var prompts: []           // saved prompt shortcuts ("prompts" event), for the "/" picker
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
     property bool setupHidden: false
     // The monitor the bar lives on, bound to the live screen list: when a display sleeps or is unplugged, Quickshell
@@ -177,6 +178,7 @@ ShellRoot {
         function stop(): void { root.stop() }
         function esc(): void { root.pressEsc() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
+        function prompt(name: string): void { root.expanded = true; root.send("/" + name) }
         function setMode(m: string): void { root.setMode(m) }
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
@@ -419,6 +421,8 @@ ShellRoot {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "prompts") {
+            root.prompts = d
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {

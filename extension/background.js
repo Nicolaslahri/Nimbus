@@ -30,6 +30,11 @@ async function report() {
 chrome.windows.onFocusChanged.addListener((id) => { if (id !== chrome.windows.WINDOW_ID_NONE) tell({ focus: true }); });
 chrome.windows.onCreated.addListener(report);
 chrome.windows.onRemoved.addListener(report);
+// A page finished loading in the active tab: tell Nimbus its address and title (loopback only). Nimbus uses it only
+// to offer saved prompts that the user marked `auto: true` for that domain, and only if "prompt_auto" is on.
+chrome.tabs.onUpdated.addListener((id, info, tab) => {
+  if (info.status === "complete" && tab.active && /^https?:/.test(tab.url || "")) tell({ page: { url: tab.url, title: tab.title || "" } });
+});
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 chrome.alarms.create("nimbus-reconnect", { periodInMinutes: 0.5 });
@@ -92,6 +97,12 @@ async function handle(req) {
       return wins.map(w => ({ id: w.id, focused: w.focused, title: ((w.tabs || []).find(t => t.active) || {}).title || "" }));
     }
     case "meta": return { url: tab.url, title: tab.title, ...(await inPage(tab.id, pageMeta, [])) };
+
+    case "page_context": {   // for saved prompts: {url}, {title} and the text selected on the page
+      let selection = "";
+      try { selection = String(await inPage(tab.id, () => String(getSelection() || "").slice(0, 20000)) || ""); } catch (e) {}
+      return { url: tab.url || "", title: tab.title || "", selection };
+    }
     case "back": await chrome.tabs.goBack(tab.id); await waitLoaded(tab.id); return {};
     case "switch_tab": await chrome.tabs.update(req.tab, { active: true }); return {};   // does not raise the window
     case "close_tab": await chrome.tabs.remove(req.tab || tab.id); return {};

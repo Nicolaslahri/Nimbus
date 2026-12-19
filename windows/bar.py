@@ -120,6 +120,7 @@ class Bridge(QObject):
     voice = Signal(str)        # a JSON line from voice/listen.py
     toggled = Signal()         # Ctrl+Space
     talkPressed = Signal()     # Ctrl+Alt+Space
+    promptHotkey = Signal(str)  # a saved prompt's own hotkey ("prompt_hotkeys" in config.json)
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
 
@@ -270,6 +271,27 @@ def register_hotkeys() -> list[str]:
         failed.append("Ctrl+Space")
     if not u.RegisterHotKey(None, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE):
         failed.append("Ctrl+Alt+Space")
+    return failed
+
+
+def register_prompt_hotkeys(actions: dict, make) -> list[str]:
+    """config.json {"prompt_hotkeys": {"ctrl+alt+1": "standup"}}: one global hotkey per saved prompt shortcut."""
+    import ctypes
+    import json as _json
+    sys.path.insert(0, str(ROOT))
+    import prompts
+    try:
+        with open(os.path.join(prompts.config_dir(), "config.json"), encoding="utf-8") as f:
+            wanted = _json.load(f).get("prompt_hotkeys") or {}
+    except (OSError, ValueError):
+        return []
+    failed = []
+    for i, (spec, name) in enumerate(sorted(wanted.items())):
+        parsed = prompts.parse_hotkey(spec)
+        if parsed and ctypes.windll.user32.RegisterHotKey(None, 100 + i, parsed[0], parsed[1]):
+            actions[100 + i] = make(str(name))
+        else:
+            failed.append(spec)
     return failed
 
 
@@ -475,10 +497,19 @@ def main() -> int:
         bridge.toggled.emit()
         bridge.shown.emit()
 
+    def prompt_key(name: str):
+        def fire() -> None:
+            bring_to_front(view)
+            bridge.promptHotkey.emit(name)
+            bridge.shown.emit()
+        return fire
+
     filt = None
     if WIN:
         failed = register_hotkeys()
-        filt = HotkeyFilter({1: hotkey_toggle, 2: talk})
+        actions = {1: hotkey_toggle, 2: talk}
+        failed += register_prompt_hotkeys(actions, prompt_key)
+        filt = HotkeyFilter(actions)
         app.installNativeEventFilter(filt)
         if failed:
             QTimer.singleShot(1500, lambda: bridge.client.emit(json.dumps(

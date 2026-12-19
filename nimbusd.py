@@ -48,6 +48,8 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quiz  # noqa: E402  (voice oral-exam mode)
+
+import prompts  # noqa: E402
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import receivables  # noqa: E402
@@ -148,6 +150,7 @@ class Bridge:
         self.on_draw_event = None  # set by the daemon: called with {"draw_ev": "scroll"|"resize"|"layout"} from the page
         self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
         self.send_lock = threading.Lock()
+        self.on_page = None  # called with {url, title} when the active tab finishes loading (prompt auto-trigger)
         self.waiting: dict[int, tuple[threading.Event, list]] = {}
         self.n = 0
         threading.Thread(target=self._serve, daemon=True).start()
@@ -240,6 +243,10 @@ class Bridge:
                             info["focus"] = time.time()
                         if "windows" in msg:
                             info["windows"] = int(msg["windows"] or 0)
+                        continue
+                    if "page" in msg and "id" not in msg:
+                        if self.on_page and isinstance(msg["page"], dict):
+                            threading.Thread(target=self.on_page, args=(msg["page"],), daemon=True).start()
                         continue
                     w = self.waiting.get(msg.get("id"))
                     if w:
@@ -4676,7 +4683,58 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.shortcuts = prompts.Shortcuts(context=self._prompt_context)  # saved prompt shortcuts (prompts.py)
+        self._auto_seen: dict[str, float] = {}
+        self.bridge.on_page = self._page_loaded
         self.warm(self.model)
+
+    def _page_context(self) -> dict:
+        """The browser's current page and selection, or {} with no extension (saved prompts' {url} {selection})."""
+        return self.bridge.call("page_context", timeout=3) if self.bridge.up else {}
+
+    def _prompt_context(self) -> "prompts.Context":
+        return prompts.Context(page=self._page_context)
+
+    def shortcut(self, o: dict) -> dict | None:
+        """Saved prompt shortcuts ('/standup', 'run standup', 'save that as a shortcut'): the request to run in place
+        of what was typed, or None when it was answered here."""
+        text = str(o.get("text", ""))
+        if o.get("_expanded"):
+            return o
+        try:
+            r = self.shortcuts.handle(text)
+        except Exception:  # noqa: BLE001  (a broken prompt file must never block ordinary requests)
+            log_error("saved prompts")
+            return o
+        if r is None:
+            self.shortcuts.remember(text)
+            return o
+        if r.get("changed"):
+            emit("prompts", self.shortcuts.listing())
+        if "run" in r:
+            return {**o, "text": r["run"], "_expanded": True}
+        emit("say", r["say"])
+        emit("exit", {"ok": True, "ms": 0})
+        return None
+
+    def _page_loaded(self, page: dict) -> None:
+        """A page finished loading in the browser. With "prompt_auto": true in config.json, a saved prompt marked
+        `auto: true` for this domain runs once on it (per half hour) as a dry run, so it can read and answer but never
+        click or type. It never interrupts a task that is already running."""
+        if not self.cfg.get("prompt_auto") or (self.task and getattr(self.task, "_running", False)):
+            return
+        url = str(page.get("url", ""))
+        if not url.startswith(("http://", "https://")):
+            return
+        p = prompts.auto_for(url, self._auto_seen, time.time())
+        if not p:
+            return
+        try:
+            text = prompts.expand(p, "", prompts.Context(page=lambda: {"url": url, "title": page.get("title", "")}))
+        except prompts.PromptError:
+            return
+        emit("say", f"Running /{p.name} on this page")
+        self.start({"cmd": "run", "text": text, "mode": "dry-run", "_expanded": True})
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -4827,6 +4885,9 @@ class Daemon:
             brain.close()
 
     def start(self, o: dict) -> None:
+        o = self.shortcut(o)
+        if o is None:
+            return
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
@@ -5011,6 +5072,7 @@ class Daemon:
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
+        emit("prompts", self.shortcuts.listing())
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
@@ -5058,6 +5120,9 @@ class Daemon:
                         pass
             elif cmd == "dispatch" and getattr(self, "dispatch", None):  # pair|enable|disable|status|revoke
                 threading.Thread(target=self.dispatch.command, args=(o,), daemon=True).start()
+
+            elif cmd == "prompts":  # the bar's "/" picker
+                emit("prompts", self.shortcuts.listing())
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
             elif cmd == "card":
