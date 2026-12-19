@@ -111,6 +111,20 @@ def _allow_unsigned_panels() -> None:
                            capture_output=True, timeout=10)
 
 
+HOST_EXTRAS = os.path.join(PANEL_SRC, "src", "host", "nimbus")
+
+
+def host_source() -> str:
+    """premiere.jsx plus every editing skill's ExtendScript (src/host/nimbus/*.jsx, in name order)."""
+    with open(os.path.join(PANEL_SRC, "src", "host", "premiere.jsx"), encoding="utf-8") as f:
+        parts = [f.read()]
+    for name in sorted(os.listdir(HOST_EXTRAS)) if os.path.isdir(HOST_EXTRAS) else []:
+        if name.endswith(".jsx"):
+            with open(os.path.join(HOST_EXTRAS, name), encoding="utf-8") as f:
+                parts.append(f"\n// ---- nimbus/{name}\n" + f.read())
+    return "\n".join(parts)
+
+
 def install(force: bool = False) -> str:
     """Put the panel where Premiere finds it. 'installed' (Premiere must restart), 'current', or why it could not."""
     if not (WIN or MAC):
@@ -131,6 +145,8 @@ def install(force: bool = False) -> str:
     tmp = dest + ".new"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(PANEL_SRC, tmp)
+    with open(os.path.join(tmp, "src", "host", "premiere.jsx"), "w", encoding="utf-8") as f:
+        f.write(host_source())  # the editing skills' ExtendScript rides in the one file the loader evaluates
     with open(os.path.join(tmp, ".nimbus-stamp"), "w", encoding="utf-8") as f:
         f.write(want)
     try:

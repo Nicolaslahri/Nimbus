@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
+import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
@@ -788,6 +789,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     front = media_window() if (pq or VIDEO_WORDS.search(low) or re.search(r"\b(?:prox(?:y|ies)|sync|synchroni[sz]e|align)\b", low)) else None
     if pq and (pq[0] == "health" or premiere_front(front)):
         return pq[0], [{"do": "premiere_quick", "what": pq[0], "arg": pq[1]}]
+    sk = editing.match(t)
+    if sk and premiere_front(front if front is not None else media_window()):
+        return sk[0].name.replace("_", " ").capitalize(), [{"do": "premiere_cmd", "name": sk[0].name, "slots": sk[1]}]
     va = video_quick(t, premiere_front(front))
     if va and premiere_front(front) and va["op"] not in ("grade", "sequence_grade", "premiere_proxies", "premiere_sync", "install_tool"):
         va = None
@@ -2479,7 +2483,8 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
-         "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie"}
+         "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
+         "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
 
 
 class Task:
@@ -2595,6 +2600,8 @@ class Task:
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
             return f"Look up Premiere: {a.get('query', '')}"
+        if do in ("premiere_cmd", "premiere_skill"):
+            return "Premiere: " + str(a.get("name", "")).replace("_", " ")
         if do == "edit_video":
             extra = {"trim": f" {a.get('start', '')}–{a.get('end', '')}", "cut": f" {a.get('start', '')}–{a.get('end', '')}",
                      "target": f" for {a.get('platform', '')}", "reframe": f" to {a.get('aspect', '')}",
@@ -2718,7 +2725,9 @@ class Task:
                 return f"FAILED: {e}"
             return "ok: " + json.dumps(r, ensure_ascii=False, default=str)[:3000]
         if do == "premiere_find":
-            hits = premiere.find(str(a.get("query", "")))
+            q = str(a.get("query", ""))
+            skills = [f"skill {k['name']}{json.dumps(k['args'])}: {k['does']}" for k in editing.find_tools(q, 5)]
+            hits = skills + premiere.find(q)
             return "\n".join(hits) if hits else "no Premiere function matches those words; try other words"
         if do == "edit_video":
             focus = media_window() or {}
@@ -2758,6 +2767,39 @@ class Task:
             emit("say", said)
             self.said = said
             return "ok: " + json.dumps({k: v for k, v in r.items() if k != "ok"}, ensure_ascii=False)[:6000]
+        if do in ("premiere_cmd", "premiere_skill"):
+            def go(approved=False):
+                ctx = editing.Context(progress=lambda t: emit("status", t), stopped=lambda: self.stopped,
+                                      approved=approved, text=self.text)
+                if do == "premiere_cmd":
+                    cmd = next((c for c in editing.COMMANDS if c.name == a.get("name")), None)
+                    if not cmd:
+                        raise editing.SkillError(f"no instant command {a.get('name')!r}")
+                    return editing.run_command(cmd, dict(a.get("slots") or {}), ctx)
+                return editing.run_tool(str(a.get("name", "")), a.get("args") or {}, ctx)
+            try:
+                try:
+                    r = go()
+                except editing.NeedsApproval as q:
+                    if not self.confirm(q.summary + ("\n" + "\n".join(q.details[:8]) if q.details else "")):
+                        raise editing.SkillError("you said no") from q
+                    r = go(approved=True)
+            except (editing.SkillError, premiere.PremiereError) as e:
+                said = f"Couldn't do that in Premiere: {e}"
+                emit("say", said)
+                self.said = said
+                return "PREMIERE: " + said
+            if isinstance(r, dict):  # a tool's data for the model; it may carry what to say
+                said = str(r.get("say") or "")
+                if r.get("card"):
+                    emit("card", r["card"])
+                if said:
+                    emit("say", said)
+                    self.said = said
+                return "ok: " + json.dumps({k: v for k, v in r.items() if k not in ("card",)}, ensure_ascii=False, default=str)[:6000]
+            emit("say", str(r))
+            self.said = str(r)
+            return str(r)
         if do == "premiere_quick":
             try:
                 said = premiere.quick(str(a.get("what", "")), str(a.get("arg", "")))
@@ -3402,7 +3444,7 @@ class Task:
             say, actions = fp
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -3519,6 +3561,7 @@ class Task:
                 if not self.premiere_seen and (
                         premiere_front(focused) or premiere.is_premiere(text)):
                     note["premiere"] = premiere.context()  # once per task: the conversation keeps it
+                    note["premiere"]["editing_skills"] = {"how": editing.GUIDE, "skills": editing.find_tools(text)}
                     self.premiere_seen = True
                 web = self.page_note(windows)
                 if web:
