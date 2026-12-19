@@ -21,6 +21,8 @@ Hyprland. The timer at the top shows how long each command really took.
 
 https://github.com/user-attachments/assets/ff138ba1-58b3-4f2c-913f-45611d84bf36
 
+Also on YouTube: [Nimbus, 20 voice commands in one take](https://youtu.be/wttsndx-uRc)
+
 ## Fast. Really fast.
 
 Measured on Nimbus's own logs, 471 real tasks:
