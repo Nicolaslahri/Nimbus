@@ -63,6 +63,11 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Checks for scams:** say "is this a scam" on a message you selected or copied, or on what is on screen. Local rules
+  (gift cards, fake support, bank impersonation, lookalike links) run first, then your model; the answer is one plain
+  sentence on a red, amber or green card. A guard watches for AnyDesk, TeamViewer, Quick Assist and RustDesk opening and
+  shows a big warning with End session, and a drafted (never sent) note to a trusted contact. Set it up in
+  `config.json`: `"scamcheck": {"trusted_contact": {"name": "...", "email": "..."}, "allow": ["rustdesk"], "guard": true}`.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
