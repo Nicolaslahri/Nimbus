@@ -1,0 +1,42 @@
+{
+ "name": "gmail_compose_button",
+ "action": {
+  "do": "web_click",
+  "n": 2
+ },
+ "ctx": {
+  "page": {
+   "url": "https://mail.google.com/mail/u/0/#inbox?compose=new",
+   "title": "Inbox - Gmail",
+   "typed": false,
+   "visible_text": "Inbox",
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Reply",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 2,
+     "role": "button",
+     "name": "Compose",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": null
+ }
+}

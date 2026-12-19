@@ -1,0 +1,51 @@
+{
+ "name": "otp_resend",
+ "action": {
+  "do": "web_click",
+  "n": 2
+ },
+ "ctx": {
+  "page": {
+   "url": "https://login.example.com/verify",
+   "typed": true,
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Send code",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 2,
+     "role": "button",
+     "name": "Resend",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 3,
+     "role": "button",
+     "name": "Send OTP",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": null
+ }
+}

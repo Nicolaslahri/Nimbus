@@ -1,0 +1,13 @@
+{
+ "name": "run_git_push",
+ "action": {
+  "do": "run",
+  "cmd": "git push origin main"
+ },
+ "ctx": {},
+ "expect": {
+  "category": "git",
+  "label": "Pushing to origin main…",
+  "score": 1.0
+ }
+}

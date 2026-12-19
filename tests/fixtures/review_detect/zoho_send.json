@@ -1,0 +1,42 @@
+{
+ "name": "zoho_send",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://mail.zoho.in/zm/#mail/folder/inbox",
+   "typed": true,
+   "visible_text": "To: accounts@shop.in",
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Send",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 2,
+     "role": "button",
+     "name": "Save as draft",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": "email",
+  "score": 0.9
+ }
+}

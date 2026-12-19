@@ -1,0 +1,33 @@
+{
+ "name": "checkout_final_paid",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://shop.example.in/checkout",
+   "typed": false,
+   "visible_text": "Order total ₹1,499.00\nCash on delivery",
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Place order",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  },
+  "paid_ok": true
+ },
+ "expect": {
+  "category": "order_final",
+  "label": "Placing your order · ₹1,499.00…",
+  "score": 0.6
+ }
+}

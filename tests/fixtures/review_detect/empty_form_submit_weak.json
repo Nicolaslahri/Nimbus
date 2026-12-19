@@ -1,0 +1,29 @@
+{
+ "name": "empty_form_submit_weak",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://acme.com/contact",
+   "typed": false,
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Submit",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": null
+ }
+}

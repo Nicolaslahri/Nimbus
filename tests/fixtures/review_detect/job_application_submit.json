@@ -1,0 +1,56 @@
+{
+ "name": "job_application_submit",
+ "action": {
+  "do": "web_click",
+  "n": 3
+ },
+ "ctx": {
+  "page": {
+   "url": "https://careers.acme.com/jobs/42/apply",
+   "typed": true,
+   "elements": [
+    {
+     "n": 1,
+     "role": "textbox",
+     "name": "Full name",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ],
+     "value": "Nicolas"
+    },
+    {
+     "n": 2,
+     "role": "textbox",
+     "name": "Email",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ],
+     "value": "n@x.com"
+    },
+    {
+     "n": 3,
+     "role": "button",
+     "name": "Submit application",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ],
+     "type": "submit"
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": "submit",
+  "label": "Submitting your application…",
+  "score": 1.0
+ }
+}

@@ -1,0 +1,80 @@
+{
+ "name": "gmail_compose_send",
+ "action": {
+  "do": "web_click",
+  "n": 3
+ },
+ "ctx": {
+  "page": {
+   "url": "https://mail.google.com/mail/u/0/#inbox?compose=new",
+   "title": "Inbox - Gmail",
+   "typed": true,
+   "visible_text": "New Message\nTo: rahul@example.com\nSubject: Invoice\nHi Rahul, attached.",
+   "elements": [
+    {
+     "n": 1,
+     "role": "combobox",
+     "name": "To recipients",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ],
+     "value": "Rahul Sharma"
+    },
+    {
+     "n": 2,
+     "role": "textbox",
+     "name": "Subject",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ],
+     "value": "Invoice"
+    },
+    {
+     "n": 3,
+     "role": "button",
+     "name": "Send (Ctrl-Enter)",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 4,
+     "role": "button",
+     "name": "Discard draft",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 5,
+     "role": "button",
+     "name": "Compose",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  },
+  "user_text": "email Rahul the invoice"
+ },
+ "expect": {
+  "category": "email",
+  "label": "Sending to Rahul Sharma…",
+  "score": 0.9
+ }
+}
