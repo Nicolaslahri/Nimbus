@@ -25,6 +25,7 @@ import urllib.parse
 import urllib.request
 
 import integrations
+import mailcal
 import memory
 
 HOME = os.path.expanduser("~")
@@ -1589,6 +1590,14 @@ def _next_event(m):
     return {"do": "next_event"}
 
 
+@rule(r"^(?:add|schedule|set up|book|create|put)\s+(?:an? |my )?(meeting|call|appointment|event|lunch|dinner|catch ?up|standup)"
+      r"(?:\s+(with|about|for)\s+(.+?))?\s+" + DAYWORD + r"\s+(?:at\s+)?([\d:.]+\s*(?:am|pm)?|noon)(?:\s+(?:to|on|in) (?:my |the )?calendar)?$")
+def _add_meeting(m):
+    kind, prep, what, day, at = m.groups()
+    title = kind.capitalize() + (f" {prep.lower()} {what}" if what else "")
+    return {"do": "add_event", "title": title.strip(), "day": day.replace("on ", ""), "at": at}
+
+
 @rule(r"^(?:add|put|schedule|create)\s+(?:an? (?:event|meeting|reminder) (?:called |for )?)?(.+?)\s+"
       r"(?:to|on|in) (?:my |the )?calendar(?:\s+(?:for\s+)?" + DAYWORD + r")?(?:\s+at\s+([\d:.]+\s*(?:am|pm)?|noon))?$"
       r"|^(?:schedule|add an event|create an event)\s+(.+?)\s+" + DAYWORD + r"(?:\s+at\s+([\d:.]+\s*(?:am|pm)?|noon))?$")
@@ -1603,6 +1612,26 @@ def _add_event(m):
       r"|^(?:did i get|have i got) (?:any )?(?:new )?(?:e-?mails?|mail)(?: from ([a-z0-9 .@'-]+?))?\??$")
 def _mail(m):
     return {"do": "mail", "from": next((x for x in m.groups() if x), "").strip()}
+
+
+@rule(r"^(?:draft |write |send )?(?:a )?repl(?:y|ies) to\s+([a-z0-9 .@'-]+?)(?:'s (?:last |latest )?(?:e-?mail|mail|message))?"
+      r"\s+(?:saying|that says|and say|with)\s+(.+)$")
+def _mail_reply(m):
+    return {"do": "mail_reply", "to": m.group(1).strip(), "text": m.group(2).strip()}
+
+
+@rule(r"^(?:yes[ ,]*)?(?:please )?(?:send|add|create|confirm|go ahead(?: and (?:send|add))?)(?: it| that| the (?:reply|e-?mail|mail|draft|event|meeting))?(?: now)?$|^(?:yes|yep|yeah|sure)(?: please)?$")
+def _confirm_pending(m):
+    if not mailcal.pending():  # a bare "yes" belongs to other flows unless a draft is waiting
+        return None
+    return {"do": "confirm_pending"}
+
+
+@rule(r"^(?:cancel|discard|scrap|forget|never ?mind|no)(?: it| that| the (?:reply|e-?mail|mail|draft|event|meeting))?$")
+def _cancel_pending(m):
+    if not mailcal.pending():
+        return None
+    return {"do": "cancel_pending"}
 
 
 @rule(r"^(?:e-?mail|write an? e-?mail to|send an? e-?mail to|compose an? e-?mail to|mail)\s+([a-z0-9 .@'-]+?)"
@@ -1688,7 +1717,8 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "mail_reply": "Drafting reply",
+          "confirm_pending": "Confirming", "cancel_pending": "Cancelling"}
 
 
 # ================================================================ doing it
@@ -1814,13 +1844,28 @@ def run(a: dict, emit) -> str:
     elif do in ("agenda", "next_event", "mail"):
         try:
             r = (integrations.agenda(a["day"]) if do == "agenda" else integrations.next_event() if do == "next_event"
-                 else integrations.unread(a.get("from", "")))
+                 else mailcal.mail_from(a.get("from", "")) if mailcal.connected() else integrations.unread(a.get("from", "")))
+        except mailcal.NotConnected as e:
+            r = {"say": str(e), "card": {"type": "info", "icon": "settings", "title": "Account needs setup", "text": str(e)}}
         except integrations.NotSetUp as e:
             if e.args[0] == "calendar":
                 raise NeedInfo("Paste your calendar's secret iCal address. " + integrations.SETUP["calendar"][1],
                                "calendar_url", a)
             title, text = integrations.SETUP[e.args[0]]
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "mail_reply":
+        try:
+            r = mailcal.draft_reply(a["to"], a["text"])
+        except mailcal.NotConnected as e:
+            r = {"say": str(e)}
+    elif do == "confirm_pending":
+        r = mailcal.confirm()
+    elif do == "cancel_pending":
+        r = {"say": "Cancelled, nothing was sent" if mailcal.cancel() else "Nothing was waiting"}
+    elif do == "add_event" and mailcal.can_write_calendar() and (a.get("day") or a.get("at")):
+        s0, _, _ = integrations.day_bounds(a.get("day") or "today")
+        tm = clock_of(a["at"]) if a.get("at") else None
+        r = mailcal.draft_event(a["title"][0].upper() + a["title"][1:], s0.replace(hour=tm.hour, minute=tm.minute) if tm else s0.replace(hour=9))
     elif do == "add_event":
         start = None
         if a.get("day") or a.get("at"):

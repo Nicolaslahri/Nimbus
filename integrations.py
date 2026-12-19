@@ -121,43 +121,51 @@ def calendar_urls() -> list[str]:
 
 
 def events(start: dt.datetime, end: dt.datetime) -> list[dict]:
+    import mailcal  # native accounts (CalDAV, Outlook); lazy because mailcal imports this module
     urls = calendar_urls()
-    if not urls:
+    if not urls and not mailcal.can_read_calendar():
         raise NotSetUp("calendar")
-    out: list[dict] = []
+    out: list[dict] = mailcal.events(start, end) if mailcal.can_read_calendar() else []
     for url in urls:
-        cur: dict | None = None
-        for line in _unfold(_fetch_ics(url)):
-            if line == "BEGIN:VEVENT":
-                cur = {"exdates": set()}
-            elif line == "END:VEVENT" and cur is not None:
-                if "start" in cur and cur.get("status") != "CANCELLED":
-                    cur.setdefault("dur", (cur.pop("end", None) or cur["start"] + dt.timedelta(hours=1)) - cur["start"])
-                    cur.pop("end", None)
-                    for t in _occurrences(cur, start, end):
-                        out.append({"title": cur.get("title", "(no title)"), "start": t, "end": t + cur["dur"],
-                                    "all_day": cur.get("all_day", False), "where": cur.get("where", "")})
-                cur = None
-            elif cur is not None and ":" in line:
-                key, val = line.split(":", 1)
-                name, _, params = key.partition(";")
-                if name == "SUMMARY":
-                    cur["title"] = val.replace("\\,", ",").replace("\\;", ";").strip()
-                elif name == "LOCATION":
-                    cur["where"] = val.replace("\\,", ",").strip()
-                elif name == "DTSTART":
-                    cur["start"], cur["all_day"] = _parse_dt(val, params)
-                elif name == "DTEND":
-                    cur["end"] = _parse_dt(val, params)[0]
-                elif name == "RRULE":
-                    cur["rrule"] = val
-                elif name == "EXDATE":
-                    for v in val.split(","):
-                        cur["exdates"].add(_parse_dt(v, params)[0])
-                elif name == "STATUS":
-                    cur["status"] = val.strip()
-                elif name == "RECURRENCE-ID":
-                    cur["rrule"] = None  # a moved single occurrence: treated as its own event
+        out += parse_ics(_fetch_ics(url), start, end)
+    return sorted(out, key=lambda e: (not e["all_day"], e["start"]))
+
+
+def parse_ics(text: str, start: dt.datetime, end: dt.datetime) -> list[dict]:
+    """Events (recurrences expanded) between start and end in one iCal text; also used for CalDAV and mailcal."""
+    out: list[dict] = []
+    cur: dict | None = None
+    for line in _unfold(text):
+        if line == "BEGIN:VEVENT":
+            cur = {"exdates": set()}
+        elif line == "END:VEVENT" and cur is not None:
+            if "start" in cur and cur.get("status") != "CANCELLED":
+                cur.setdefault("dur", (cur.pop("end", None) or cur["start"] + dt.timedelta(hours=1)) - cur["start"])
+                cur.pop("end", None)
+                for t in _occurrences(cur, start, end):
+                    out.append({"title": cur.get("title", "(no title)"), "start": t, "end": t + cur["dur"],
+                                "all_day": cur.get("all_day", False), "where": cur.get("where", "")})
+            cur = None
+        elif cur is not None and ":" in line:
+            key, val = line.split(":", 1)
+            name, _, params = key.partition(";")
+            if name == "SUMMARY":
+                cur["title"] = val.replace("\\,", ",").replace("\\;", ";").strip()
+            elif name == "LOCATION":
+                cur["where"] = val.replace("\\,", ",").strip()
+            elif name == "DTSTART":
+                cur["start"], cur["all_day"] = _parse_dt(val, params)
+            elif name == "DTEND":
+                cur["end"] = _parse_dt(val, params)[0]
+            elif name == "RRULE":
+                cur["rrule"] = val
+            elif name == "EXDATE":
+                for v in val.split(","):
+                    cur["exdates"].add(_parse_dt(v, params)[0])
+            elif name == "STATUS":
+                cur["status"] = val.strip()
+            elif name == "RECURRENCE-ID":
+                cur["rrule"] = None  # a moved single occurrence: treated as its own event
     return sorted(out, key=lambda e: (not e["all_day"], e["start"]))
 
 
@@ -185,8 +193,8 @@ def day_bounds(day: str) -> tuple[dt.datetime, dt.datetime, str]:
 
 
 def _when(e: dict, with_day: bool = False) -> str:
-    day = e["start"].strftime("%a %-d · ") if with_day else ""
-    return day + ("All day" if e["all_day"] else e["start"].strftime("%-I:%M %p").replace(":00 ", " "))
+    day = f"{e['start']:%a} {e['start'].day} · " if with_day else ""  # no %-d: Windows spells that %#d
+    return day + ("All day" if e["all_day"] else f"{e['start'].hour % 12 or 12}:{e['start']:%M %p}".replace(":00 ", " "))
 
 
 def agenda(day: str = "today") -> dict:
