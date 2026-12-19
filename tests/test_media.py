@@ -98,8 +98,14 @@ class Media(unittest.TestCase):
         subprocess.run(["ffmpeg","-loglevel","error","-f","lavfi","-i","testsrc2=s=320x180:r=24:d=3",
                         "-f","lavfi","-i","sine=duration=3","-c:v","libx264","-c:a","aac",self.src],check=True)
         self.events = []
-        self.jobs = media_jobs.Jobs(lambda _, d: self.events.append(d))
+        self.changed = threading.Condition()  # signalled by every job event: waits end on the state change, not on a clock
+        self.jobs = media_jobs.Jobs(self.on_event)
         self.addCleanup(self.cleanup_jobs)
+
+    def on_event(self, _name, data):
+        with self.changed:
+            self.events.append(data)
+            self.changed.notify_all()
 
     def cleanup_jobs(self):
         for job in list(self.jobs.items.values()):
@@ -107,9 +113,13 @@ class Media(unittest.TestCase):
             job.action("dismiss")
 
     def wait(self, job, expected="done"):
-        end = time.monotonic()+15
-        while job.data["state"] in ("queued","running") and time.monotonic()<end:
-            time.sleep(.02)
+        # Wait for the job to leave queued/running. How long ffmpeg takes (a loaded machine, parallel test runs) must not
+        # decide the result, so there is no speed limit here: only a watchdog for a job that never finishes.
+        watchdog = time.monotonic()+600
+        with self.changed:
+            while job.data["state"] in ("queued","running"):
+                self.assertLess(time.monotonic(),watchdog,f"job never finished: {job.data}")
+                self.changed.wait(.25)  # woken by the next event; the timeout only re-checks state set without one
         self.assertEqual(job.data["state"],expected,job.data)
         return job
 
