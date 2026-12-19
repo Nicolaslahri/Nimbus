@@ -624,6 +624,9 @@ def _win_top_users(what: str, n: int) -> list[tuple[str, str]]:
 
 def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
     """The processes using the most GPU memory, CPU or RAM: [(name, amount)]."""
+    if WIN:
+        import win_sysinfo
+        return win_sysinfo.gpu_users(n) if what == "gpu" else _win_top_users(what, n)  # gpu_users: any vendor, not just NVIDIA
     if what == "gpu":
         exe = win_models.nvidia_smi()
         if not exe:
@@ -639,8 +642,6 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
                 seen[k] = seen.get(k, 0) + int(m.group(3))
         return [(k, f"{v / 1024:.1f} GB" if v >= 1024 else f"{v} MB")
                 for k, v in sorted(seen.items(), key=lambda kv: -kv[1])[:n]]
-    if WIN:
-        return _win_top_users(what, n)
     key = "%cpu" if what == "cpu" else "rss"
     out = subprocess.run(["ps", "-eo", f"comm,{key}", f"--sort=-{key}", "--no-headers"], capture_output=True,
                          text=True, timeout=3).stdout
