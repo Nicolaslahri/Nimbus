@@ -13,7 +13,6 @@ Item {
     id: root
 
     // ---- settings (persisted by the bridge)
-    property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)
     property bool driveConsent: false
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
@@ -212,8 +211,6 @@ Item {
         } catch (e) {}
         try {
             const s = JSON.parse(bridge.loadSettings())
-            root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
-            root.driveConsent = s.driveConsent === true
             if (s.model) root.model = s.model
             // Settings saved before always-listening became the default (no "v") start with it on once.
             root.alwaysOn = s.v >= 2 ? s.alwaysOn === true : true
@@ -229,7 +226,7 @@ Item {
         try { root.hotkeyFailures = JSON.parse(bridge.hotkeyState()).failed || [] } catch (e) {}
     }
     function saveSettings() {
-        bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, driveConsent: root.driveConsent, model: root.model,
+        bridge.saveSettings(JSON.stringify({ v: 2, model: root.model,
                                             alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotion,
                                             setupHidden: root.setupHidden, micConsent: root.micConsent }))
     }
@@ -337,24 +334,16 @@ Item {
         if (root.busy) { toClient({ cmd: "stop" }); root.status = "Stopping…" }
     }
 
-    function setMode(m) {
-        if (root.busy) return
-        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.expanded = true; return }
-        root.mode = m
-        saveSettings()
-    }
-
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
-        if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         root.stepArr = []
         root.card = null
         root.sayText = ""; root.errorText = ""; root.partial = t
         root.status = "Thinking…"
         root.busy = true
         input.text = ""
-        toClient({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes })
+        toClient({ cmd: "run", text: t, model: root.model, ask_deletes: root.askDeletes })
     }
 
     function finishRun(st) {
@@ -895,13 +884,11 @@ Item {
             level: root.level
             heard: root.listening || root.transcribing ? root.partial : ""
             reply: root.sayText
-            mode: root.mode === "drive" ? "drive" : "dry"
             request: root.busy ? root.partial : ""
             dock: "bottom"
             panelOpen: settingsCard.enabled
             onRun: text => root.send(text)
             onStop: root.pressEsc()
-            onToggleMode: root.setMode(root.mode === "drive" ? "dry-run" : "drive")
             onToggleListen: root.talkDown()
             onOpenSettings: root.showSettings = true
             onFolded: f => { if (f) root.expanded = false }
@@ -944,16 +931,15 @@ Item {
         promptId: root.confirm ? root.confirm.id : "consent"
         risk: root.confirm ? (root.confirm.risk || "medium") : "medium"
         title: root.confirm ? qsTr("Allow this action?") : qsTr("Let Nimbus control this computer?")
-        summary: root.confirm ? root.confirm.summary : qsTr("In Drive mode Nimbus clicks, types and opens things for you. Dry run only shows what it would do.")
+        summary: root.confirm ? root.confirm.summary : qsTr("Nimbus clicks, types and opens things for you. Risky steps still ask first.")
         countdownS: root.confirm ? root.confirm.countdown : 0
-        verb: root.confirm ? "" : qsTr("Allow Drive")
+        verb: root.confirm ? "" : qsTr("Allow")
         shown: root.confirm !== null || root.askConsent   // last: the sheet reads the fields above when it opens
         onDecide: (id, allow, scope) => {
             if (root.confirm) { root.answer(allow); return }
             const pending = root.pendingText
             root.pendingText = ""
             root.askConsent = false
-            if (allow) { root.driveConsent = true; root.mode = "drive"; root.saveSettings() }
             if (allow && pending) root.send(pending)
         }
     }

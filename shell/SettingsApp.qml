@@ -39,16 +39,12 @@ FloatingWindow {
     // Page wiring: called once per page right after it loads.
     function attach(id, p) {
         if (id === "general") {
-            p.mode = Qt.binding(() => ui.mode === "dry-run" ? "dry" : "drive")
             p.dock = Qt.binding(() => ui.dockPos)
             p.alwaysOn = Qt.binding(() => ui.alwaysOn)
-            p.driveConsent = Qt.binding(() => ui.driveConsent)
             p.error = Qt.binding(() => ui.errorText)
             p.setValue.connect(function (key, value) {
-                if (key === "mode") ui.setMode(value === "dry" ? "dry-run" : "drive")
-                else if (key === "alwaysOn") ui.setAlwaysOn(value === true)
+                if (key === "alwaysOn") ui.setAlwaysOn(value === true)
                 else if (key === "dock") { ui.dockPos = value; ui.saveSettings() }
-                else if (key === "driveConsent") { ui.driveConsent = value === true; ui.saveSettings() }
             })
             p.quit.connect(function () { ui.toClient({ cmd: "quit" }) })
             p.dismissError.connect(function () { ui.errorText = "" })

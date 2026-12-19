@@ -13,7 +13,7 @@ It runs for as long as the bar does, so every task starts warm:
     elsewhere by screenshot + Hyprland's pointer + ydotool.
 
 Protocol (the bar): stdin JSON lines
-  {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
+  {"cmd":"run","text":"...","model":"claude-sonnet-5-5"}
   {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
 stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
 """
@@ -4971,7 +4971,7 @@ class Daemon:
     def start(self, o: dict) -> None:
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
-        if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
+        if (export or phrase in ("go","render it","render grade")):
             if self.jobs.approve_only("export" if export else "render"):
                 emit("exit", {"ok": True, "ms": 0})
                 return
@@ -4985,7 +4985,7 @@ class Daemon:
                 return
             emit("exit", {"ok": False, "error": "already busy"})
             return
-        if SETUP_BROWSER.search(str(o.get("text", ""))) and o.get("mode") != "dry-run":
+        if SETUP_BROWSER.search(str(o.get("text", ""))):
             o = self.setup_browser(o)
             if o is None:
                 return
@@ -4996,7 +4996,7 @@ class Daemon:
         model = o.get("model") or self.model
         if model != self.model:
             self.model = model
-        t = Task(self, str(o.get("text", "")), o.get("mode") == "dry-run", o.get("ask_deletes") is True)
+        t = Task(self, str(o.get("text", "")), False, o.get("ask_deletes") is True)
         t._running = True
         self.task = t
 
@@ -5260,11 +5260,11 @@ class Daemon:
 
 
 if __name__ == "__main__":
-    if "--once" in sys.argv:  # terminal test: nimbusd.py --once [--dry] "text"
+    if "--once" in sys.argv:  # terminal test: nimbusd.py --once "text"
         args = [a for a in sys.argv[1:] if not a.startswith("--")]
         d = Daemon()
         time.sleep(1.5)
-        d.start({"cmd": "run", "text": " ".join(args), "mode": "dry-run" if "--dry" in sys.argv else "drive"})
+        d.start({"cmd": "run", "text": " ".join(args), "mode": "drive"})
         while d.task and getattr(d.task, "_running", False):
             time.sleep(0.1)
         sys.exit(0)

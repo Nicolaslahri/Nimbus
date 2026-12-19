@@ -36,7 +36,7 @@ a missing one degrades to "no pause" or "no learning", never to a crash.
 nimbusd.py hooks:
 
 1. `review_pause.EMIT` / `ACTIVE_WINDOW` set after `emit` and `active_window_address` exist.
-2. `Task.act`: `review_pause.before(self, a, windows)` after the `ask_deletes` block. A dry run returns "would pause 5 s before ...".
+2. `Task.act`: `review_pause.before(self, a, windows)` after the `ask_deletes` block.
 3. `discord_message`, `whatsapp_message`, `type_in(send=True)`: `review_pause.keyboard_pause(...)` right before the final Enter (and `before` skips these actions so they are not paused twice).
 4. `Task.__init__` (`instant`, `pause`, `url`), `Task.hear(text, typed)`, `Task.answer_review`, `Task.esc` (one Esc cancels).
 5. `Daemon.heard` and `Daemon.start` pass words spoken or typed while a pause is up to `Task.hear`.
@@ -50,4 +50,4 @@ category noun ("send"); `now_label` is the button text ("Send now").
 
 State machine: ARMED -> HOVERING (pointer parks, countdown has not started) -> COUNTING (50 ms ticks: stop, cancel
 signals, mouse, target check every 0.5 s) -> FIRING (last `verify()`; a moved button ends as `target_lost`). Never
-paused: trivial actions, anything the detector returns None for, dry runs (they only describe the pause).
+paused: trivial actions, anything the detector returns None for.

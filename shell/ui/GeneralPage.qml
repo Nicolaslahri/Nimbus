@@ -7,12 +7,11 @@ import "GeneralPage"
 
 // Settings > General. Instant apply: every control emits set(key, value) the moment it changes.
 // The host owns the truth; it echoes the new value back through the properties below.
-// Keys sent: mode, alwaysOn, idleHide, language, launchAtLogin, timersDock, dock, driveConsent, explainerSeen.
+// Keys sent: alwaysOn, idleHide, language, launchAtLogin, timersDock, dock.
 Item {
     id: root
 
     // ---- in ----
-    property string mode: "dry"                // dry | drive
     property string dock: "top"                // top | top-right | bottom-right
     property bool alwaysOn: false
     property bool idleHide: false
@@ -20,8 +19,6 @@ Item {
     property bool launchAtLogin: false
     property bool timersDock: true
     property string version: ""
-    property bool driveConsent: false          // true once the user has agreed to Drive
-    property bool explainerSeen: false         // first-time Dry run / Drive explainer dismissed
     property bool embedded: false              // inside the Settings window: no own title, no outer margin
     property bool loading: false               // settings not loaded yet
     property string error: ""                  // "Couldn't save ..." from the daemon
@@ -45,11 +42,6 @@ Item {
         for (var k in fixture) if (k in root) root[k] = fixture[k]
     }
 
-    function _pickMode(m) {
-        if (loading || m === mode) return
-        if (m === "drive" && !driveConsent) consent.open()
-        else { mode = m; setValue("mode", m) }
-    }
     function _langIndex() {
         for (var i = 0; i < languages.length; ++i) if (languages[i].value === language) return i
         return -1
@@ -90,56 +82,6 @@ Item {
                 text: root.error
                 dismissible: true
                 onDismissed: root.dismissError()
-            }
-
-            // ------------------------------------------------ mode
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Theme.sp.md
-                SectionHeader {
-                    Layout.fillWidth: true
-                    title: qsTr("Mode")
-                    description: qsTr("Choose what Nimbus is allowed to do on this computer.")
-                }
-                Banner {
-                    visible: !root.explainerSeen && !root.driveConsent
-                    Layout.fillWidth: true
-                    severity: "info"
-                    title: qsTr("New here? Start with Dry run")
-                    text: qsTr("Dry run shows each step Nimbus would take, without touching your files or apps. Switch to Drive when you trust what you see.")
-                    actionText: qsTr("Got it")
-                    onAction: root.setValue("explainerSeen", true)
-                }
-                GridLayout {
-                    id: modes
-                    Layout.fillWidth: true
-                    columns: root.narrow ? 1 : 2
-                    columnSpacing: Theme.sp.lg; rowSpacing: Theme.sp.lg
-                    ModeCard {
-                        id: dryCard
-                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-                        Layout.fillHeight: true
-                        title: qsTr("Dry run"); iconName: "visibility"
-                        description: qsTr("Nimbus plans and shows the steps, but does not act.")
-                        points: [qsTr("Safe to try anything"), qsTr("Steps listed, nothing clicked or typed"), qsTr("Good for learning Nimbus")]
-                        selected: root.mode === "dry"
-                        badgeText: qsTr("Safe"); badgeTone: "success"
-                        KeyNavigation.right: driveCard
-                        onChosen: root._pickMode("dry")
-                    }
-                    ModeCard {
-                        id: driveCard
-                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop
-                        Layout.fillHeight: true
-                        title: qsTr("Drive"); iconName: "bolt"
-                        description: qsTr("Nimbus takes control of the mouse and keyboard and does the work for real.")
-                        points: [qsTr("Opens, clicks, types and edits for you"), qsTr("Risky steps still ask first"), qsTr("Stop any time with the take-over key")]
-                        selected: root.mode === "drive"
-                        badgeText: root.mode === "drive" ? qsTr("Acting for real") : qsTr("Needs your OK once"); badgeTone: "warning"
-                        KeyNavigation.left: dryCard
-                        onChosen: root._pickMode("drive")
-                    }
-                }
             }
 
             // ------------------------------------------------ startup and listening
@@ -275,16 +217,5 @@ Item {
                 }
             }
         }
-    }
-
-    // ------------------------------------------------ one-time Drive consent
-    // Placeholder for ConfirmSheet (other surface). Same contract: Cancel focused first, Return never approves.
-    Dialog {
-        id: consent
-        title: qsTr("Let Nimbus take control?")
-        body: qsTr("In Drive mode Nimbus moves the mouse, types and opens things on your behalf. Risky steps still ask first, and you can stop it any time with the take-over key.")
-        confirmText: qsTr("Turn on Drive")
-        cancelText: qsTr("Stay in Dry run")
-        onAccepted: { root.setValue("driveConsent", true); root.driveConsent = true; root.mode = "drive"; root.setValue("mode", "drive") }
     }
 }

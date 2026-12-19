@@ -1,7 +1,6 @@
 {
-  "mode": "dry", "dock": "top-right", "alwaysOn": true, "idleHide": false,
+  "dock": "top-right", "alwaysOn": true, "idleHide": false,
   "language": "hi", "launchAtLogin": true, "timersDock": true, "version": "0.9.3",
-  "driveConsent": false, "explainerSeen": false,
   "languages": [
     {"value": "en", "label": "English"},
     {"value": "hi", "label": "हिन्दी (Hindi)"},

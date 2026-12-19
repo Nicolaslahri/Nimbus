@@ -8,7 +8,6 @@ Rectangle {
     property alias field: editor
     readonly property bool recording: ui.listening || ui.transcribing
     readonly property bool working: recording || ui.busy
-    readonly property bool driving: ui.mode === "drive"
     readonly property bool drafted: editor.text.trim() !== ""
     readonly property bool blocked: ui.askConsent || ui.confirm !== null
     implicitHeight: 116
@@ -121,16 +120,6 @@ Rectangle {
     RowLayout {
         x: 14; y: 76; width: parent.width - 28; spacing: 5
         enabled: !bar.blocked
-        NimbusButton {
-            ui: bar.ui
-            symbol: bar.driving ? "mouse" : "visibility"
-            text: bar.driving ? "Drive" : "Dry run"
-            accent: bar.driving ? "#ffca89" : ui.cyan
-            selected: true
-            hint: "Change control mode"
-            enabled: !bar.working
-            onClicked: bar.openPage(0)
-        }
         NimbusButton {
             ui: bar.ui
             symbol: "auto_awesome"

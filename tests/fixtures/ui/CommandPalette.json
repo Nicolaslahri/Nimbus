@@ -5,7 +5,6 @@
     {"id": "cmd.screenshot", "kind": "command", "title": "Take a screenshot and explain it", "subtitle": "Screen", "icon": "visibility", "keys": [], "section": "commands"},
     {"id": "cmd.mic.mute", "kind": "command", "title": "Mute the microphone", "subtitle": "Audio", "icon": "mic_off", "keys": ["Super", "M"], "section": "commands"},
     {"id": "cmd.weather", "kind": "command", "title": "आज का मौसम बताओ", "subtitle": "Hinglish", "icon": "language", "keys": [], "section": "commands"},
-    {"id": "cmd.dry", "kind": "command", "title": "Switch to Dry run mode", "subtitle": "Mode", "icon": "shield", "keys": [], "section": "commands"},
     {"id": "set.hotkeys", "kind": "setting", "title": "Hotkeys", "subtitle": "Settings", "icon": "keyboard", "deepLink": "hotkeys", "section": "settings"},
     {"id": "set.models", "kind": "setting", "title": "Models and keys", "subtitle": "Settings", "icon": "key", "deepLink": "models", "section": "settings"},
     {"id": "set.voice", "kind": "setting", "title": "Voice and talkback", "subtitle": "Settings", "icon": "volume_up", "deepLink": "voice", "section": "settings"},
@@ -25,7 +24,6 @@
   "frecency": ["cmd.timer", "cmd.premiere.open", "cmd.mic.mute"],
   "actionItems": [
     {"id": "act.run", "title": "Run", "icon": "play_arrow", "keys": ["Enter"]},
-    {"id": "act.dry", "title": "Run as dry run", "icon": "shield", "keys": ["Shift", "Enter"]},
     {"id": "act.copy", "title": "Copy phrase", "icon": "content_copy", "keys": []},
     {"id": "act.hotkey", "title": "Assign a hotkey", "icon": "keyboard", "keys": []},
     {"id": "act.forget", "title": "Remove from history", "icon": "delete", "keys": []}

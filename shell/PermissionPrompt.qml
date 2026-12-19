@@ -43,7 +43,6 @@ Rectangle {
         ui.askConsent = false
         if (allow) {
             ui.driveConsent = true
-            ui.mode = "drive"
             ui.saveSettings()
         }
         if (allow && pending) ui.send(pending)
@@ -88,7 +87,7 @@ Rectangle {
                 width: parent.width - 12; wrapMode: Text.Wrap; textFormat: Text.PlainText
                 font.family: prompt.ui.sans; font.pixelSize: 15; color: prompt.ui.ink; lineHeight: 1.22
                 text: prompt.review ? prompt.ui.confirm.summary :
-                    "In Drive mode, Nimbus can move the pointer, click, scroll and type in any app. It sends screenshots to " + prompt.ui.modelLabel() + ". Press Esc twice to stop."
+                    "Nimbus can move the pointer, click, scroll and type in any app. It sends screenshots to " + prompt.ui.modelLabel() + ". Press Esc twice to stop."
             }
         }
         Rectangle {
@@ -114,7 +113,7 @@ Rectangle {
             }
             NimbusButton {
                 ui: prompt.ui; primary: true; accent: prompt.tint; implicitHeight: 38
-                text: prompt.review ? "Allow  ↵" : "Enable Drive"
+                text: prompt.review ? "Allow  ↵" : "Allow"
                 onClicked: prompt.decide(true)
             }
         }

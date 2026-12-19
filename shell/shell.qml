@@ -26,7 +26,6 @@ ShellRoot {
     readonly property string stateDir: home + "/.local/state/nimbus"
 
     // ---- settings (persisted)
-    property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)
     property bool driveConsent: false
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
@@ -132,8 +131,6 @@ ShellRoot {
         onLoaded: {
             try {
                 const s = JSON.parse(text())
-                root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
-                root.driveConsent = s.driveConsent === true
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
                 root.askDeletes = s.askDeletes === true
@@ -151,7 +148,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
     }
     Process { id: mkdir }
 
@@ -204,7 +201,6 @@ ShellRoot {
         function stop(): void { root.stop() }
         function esc(): void { root.pressEsc() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
-        function setMode(m: string): void { root.setMode(m) }
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
@@ -235,13 +231,6 @@ ShellRoot {
     function stop() {
         if (root.listening) { voice.write("cancel\n"); return }
         if (root.busy) { client.write(JSON.stringify({ cmd: "stop" }) + "\n"); root.status = "Stopping…" }
-    }
-
-    function setMode(m) {
-        if (root.busy) return
-        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.expanded = true; return }
-        root.mode = m
-        saveSettings()
     }
 
     // ---------------------------------------------------------------- voice
@@ -334,7 +323,6 @@ ShellRoot {
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
-        if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         steps.clear()
         root.card = null
         root.sayText = ""; root.errorText = ""; root.partial = t
@@ -342,7 +330,7 @@ ShellRoot {
         root.busy = true
         input.text = ""
         if (!client.running) { root.busy = false; root.errorText = "The agent is starting, try again"; client.running = true; return }
-        client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes }) + "\n")
+        client.write(JSON.stringify({ cmd: "run", text: t, model: root.model, ask_deletes: root.askDeletes }) + "\n")
     }
 
     function stepFor(line) {

@@ -28,7 +28,7 @@ Item {
                         var m = modelData, it = item
                         it.status = m.status || "idle"; it.level = m.level || 0
                         it.heard = m.heard || ""; it.reply = m.reply || ""
-                        it.mode = m.mode || "dry"; it.profile = m.profile || ""
+                        it.profile = m.profile || ""
                         it.usage = m.usage === undefined ? -1 : m.usage
                         it.offline = m.offline === true; it.ptt = m.ptt === true; it.paused = m.paused === true
                         it.dock = m.dock || "top"; it.hintsMode = m.hints || "on"

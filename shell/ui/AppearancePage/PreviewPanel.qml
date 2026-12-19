@@ -91,7 +91,7 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: Theme.sp.sm
                     Badge { text: qsTr("Done"); icon: "check"; tone: "success"; Accessible.ignored: true }
-                    Badge { text: qsTr("Drive"); icon: "bolt"; tone: "warning"; Accessible.ignored: true }
+                    Badge { text: qsTr("Running"); icon: "bolt"; tone: "warning"; Accessible.ignored: true }
                     Badge { text: qsTr("Failed"); icon: "error"; tone: "danger"; Accessible.ignored: true }
                     Badge { text: qsTr("Live"); tone: "accent"; Accessible.ignored: true }
                 }
@@ -99,7 +99,7 @@ Rectangle {
                 Flow {
                     Layout.fillWidth: true
                     spacing: Theme.sp.sm
-                    Chip { text: qsTr("Dry run"); checked: true; focusPolicy: Qt.NoFocus; Accessible.ignored: true }
+                    Chip { text: qsTr("Spotify"); checked: true; focusPolicy: Qt.NoFocus; Accessible.ignored: true }
                     Chip { text: qsTr("Premiere"); focusPolicy: Qt.NoFocus; Accessible.ignored: true }
                 }
 

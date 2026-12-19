@@ -119,22 +119,6 @@ Rectangle {
         ColumnLayout {
             visible: panel.ui.page === 0
             Layout.fillWidth: true; spacing: 16
-            RowLayout {
-                spacing: 10
-                Repeater {
-                    model: [["dry-run", "Dry run", "Preview actions", "visibility"], ["drive", "Drive", "Control your desktop", "mouse"]]
-                    Action {
-                        required property var modelData
-                        Layout.fillWidth: true; Layout.preferredWidth: 1; implicitHeight: 44
-                        text: modelData[1] + "  ·  " + modelData[2]
-                        symbol: modelData[3]
-                        selected: ui.mode === modelData[0]
-                        accent: modelData[0] === "drive" ? "#ffca89" : ui.cyan
-                        onClicked: ui.setMode(modelData[0])
-                        Rectangle { anchors.fill: parent; radius: 10; border.color: panel.ui.hairline; color: "transparent" }
-                    }
-                }
-            }
             Preference {
                 label: "Always listening"
                 description: "Listen for requests addressed to Nimbus"

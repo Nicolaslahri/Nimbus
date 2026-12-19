@@ -51,7 +51,7 @@ How:
 | Doing a task | **Acts while the AI is still writing** | Waits for the full reply, then one step at a time |
 | Cost | **The plan you already have**: Claude, ChatGPT, MiniMax, or a free local model | Another subscription, or pay per use |
 | Voice | **Always listening, on your PC**, wake word "Nimbus" | Push to talk, speech sent to a cloud |
-| See before it acts | **Dry run** points at what it would click | Trust it blind |
+| Before a send | **Review pause**: a short hold before anything is sent or posted, with a chance to stop it | Sends straight away |
 | Platforms | **Windows and Linux** (Wayland) | Usually one OS |
 | Install | **One click**, updates itself | Setup guides, API keys |
 | Source | **Open source (MIT)** | Closed |

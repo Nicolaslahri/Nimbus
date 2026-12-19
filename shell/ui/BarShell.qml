@@ -16,7 +16,6 @@ FocusScope {
     property real level: 0                  // 0..1 mic or speech level
     property string heard: ""               // event heard (live caption, filled while hearing)
     property string reply: ""               // event say (latest reply line)
-    property string mode: "dry"             // dry | drive
     property string profile: ""
     property real usage: -1                 // 0..1 of budget, <0 unknown (hidden)
     property bool offline: false
@@ -34,7 +33,6 @@ FocusScope {
     signal run(string text)
     signal stop()
     signal togglePalette()
-    signal toggleMode()
     signal openSettings(string page)
     signal folded(bool folded)
     signal toggleListen()                   // orb or mic button when nothing is running
@@ -307,13 +305,6 @@ FocusScope {
                 iconName: "person"; text: root.profile; maxTextWidth: 88
                 spoken: qsTr("Profile %1. Open profiles").arg(root.profile)
                 onClicked: root.openSettings("profiles")
-            }
-            StatusPill {
-                iconName: root.mode === "drive" ? "bolt" : "visibility"
-                text: root.mode === "drive" ? qsTr("Drive") : qsTr("Dry run")
-                tone: root.mode === "drive" ? "accent" : "neutral"
-                spoken: root.mode === "drive" ? qsTr("Mode: Drive. Switch to dry run") : qsTr("Mode: Dry run. Switch to drive")
-                onClicked: root.toggleMode()
             }
             IconButton {
                 iconName: root.capturing || root.busy ? "stop" : "mic"
