@@ -137,7 +137,7 @@ def _job():
 
         class _Basic(ctypes.Structure):
             _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", w.DWORD), ("c", ctypes.c_size_t),
-                        ("d", ctypes.c_size_t), ("e", w.DWORD), ("f", ctypes.c_size_t), ("g", w.DWORD)]
+                        ("d", ctypes.c_size_t), ("e", w.DWORD), ("f", ctypes.c_size_t), ("g", w.DWORD), ("h", w.DWORD)]
 
         class _IO(ctypes.Structure):
             _fields_ = [(n, ctypes.c_uint64) for n in "abcdef"]

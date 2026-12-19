@@ -1270,7 +1270,7 @@ class Brain:
         # Through cmd.exe a command line holds 8191 characters: a long system prompt goes in a file instead.
         self._sysfile = None
         sysarg = ["--system-prompt", sysprompt]
-        if WIN and len(sysprompt) > win_proc.arg_limit(cmdline) - 2500:
+        if WIN and (win_proc.via_cmd(cmdline) or len(sysprompt) > win_proc.arg_limit(cmdline) - 2500):  # cmd.exe also mangles its quotes
             fd, self._sysfile = tempfile.mkstemp(prefix="nimbus-sys-", suffix=".txt")
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(sysprompt)
