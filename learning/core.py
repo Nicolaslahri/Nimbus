@@ -24,6 +24,7 @@ import builtins
 import collections
 import contextlib
 import copy
+import functools
 import dataclasses
 import difflib
 import enum
@@ -481,6 +482,12 @@ def _row_item(r: sqlite3.Row | tuple) -> Item | None:
 
 def _item_json(i: Item | None) -> str | None:
     return None if i is None else json.dumps(i.to_dict(), ensure_ascii=False, sort_keys=True)
+
+
+@functools.lru_cache(maxsize=8192)
+def _ratio(a: str, b: str) -> float:
+    """difflib similarity of two phrases (pure, and the same few phrases come up again and again)."""
+    return difflib.SequenceMatcher(None, a, b).ratio()
 
 
 class Store:
@@ -1241,7 +1248,7 @@ class Learner:
         for ph, toks, it in ix["fuzzy"]:
             if not (qt & toks) or self._scope_ok(it, ctx) < 0 or abs(len(ph) - len(q)) > max(6, len(q) // 3):
                 continue
-            r = difflib.SequenceMatcher(None, q, ph).ratio()
+            r = _ratio(q, ph)
             if r >= 0.88 and (top is None or (r, self._rank(it, ctx)) > (top[0], self._rank(top[1], ctx))):
                 top = (r, it)
         if top:
