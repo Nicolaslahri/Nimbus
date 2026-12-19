@@ -39,6 +39,11 @@ async function report() {
 chrome.windows.onFocusChanged.addListener((id) => { if (id !== chrome.windows.WINDOW_ID_NONE) tell({ focus: true }); });
 chrome.windows.onCreated.addListener(report);
 chrome.windows.onRemoved.addListener(report);
+// A page finished loading in the active tab: tell Nimbus its address and title (loopback only). Nimbus uses it only
+// to offer saved prompts that the user marked `auto: true` for that domain, and only if "prompt_auto" is on.
+chrome.tabs.onUpdated.addListener((id, info, tab) => {
+  if (info.status === "complete" && tab.active && /^https?:/.test(tab.url || "")) tell({ page: { url: tab.url, title: tab.title || "" } });
+});
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 chrome.alarms.create("nimbus-reconnect", { periodInMinutes: 0.5 });
@@ -112,6 +117,17 @@ async function handle(req) {
     }
     case "text": return await inPage(tab.id, () => ({ title: document.title, url: location.href,
       selection: String(getSelection() || "").slice(0, 20000), text: (document.body ? document.body.innerText : "").slice(0, 60000) }));
+    case "tabs_all": return await listAllTabs();
+    case "tabs_read": return await readTabs(req.tabs || [], req.max || 6000);
+    case "tabs_close": return await closeTabs(req.tabs || []);
+    case "selection": return { text: String(await inPage(tab.id, () => String(getSelection() || "")).catch(() => "") || "").slice(0, 20000) };
+    case "meta": return { url: tab.url, title: tab.title, ...(await inPage(tab.id, pageMeta, [])) };
+
+    case "page_context": {   // for saved prompts: {url}, {title} and the text selected on the page
+      let selection = "";
+      try { selection = String(await inPage(tab.id, () => String(getSelection() || "").slice(0, 20000)) || ""); } catch (e) {}
+      return { url: tab.url || "", title: tab.title || "", selection };
+    }
     case "back": await chrome.tabs.goBack(tab.id); await waitLoaded(tab.id); return {};
     case "switch_tab": await chrome.tabs.update(req.tab, { active: true }); return {};   // does not raise the window
     case "close_tab": await chrome.tabs.remove(req.tab || tab.id); return {};
@@ -146,6 +162,36 @@ async function handle(req) {
     case "draw_anchor": case "draw_rects": case "draw_watch": return await handleDrawOp(req, tab.id, inPage);
     default: throw new Error("unknown op " + req.op);
   }
+}
+
+// ---- tabs_ask: several tabs in one request. Every tab is read in the background (never switched to).
+
+async function listAllTabs() {
+  const tabs = await chrome.tabs.query({ windowType: "normal" });
+  const [cur] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return tabs.map(t => ({
+    id: t.id, windowId: t.windowId, title: (t.title || "").slice(0, 120), url: (t.url || "").slice(0, 300),
+    active: !!t.active, highlighted: !!t.highlighted, current: !!cur && t.windowId === cur.windowId,
+    accessed: t.lastAccessed || 0, index: t.index, audible: !!t.audible, pinned: !!t.pinned,
+  }));
+}
+
+async function readTabs(ids, max) {
+  ids = ids.slice(0, 12);
+  return await Promise.all(ids.map(async (id) => {
+    try {
+      const tab = await chrome.tabs.get(id);
+      if (!/^https?:|^file:/.test(tab.url || "")) return { id, title: tab.title || "", url: tab.url || "", error: "this page cannot be read" };
+      const r = await inPage(id, pageExtract, [max]);
+      return { id, title: tab.title || "", url: tab.url || "", ...(r || {}) };
+    } catch (e) { return { id, error: String((e && e.message) || e) }; }
+  }));
+}
+
+async function closeTabs(ids) {
+  ids = ids.filter(n => Number.isInteger(n)).slice(0, 30);
+  await chrome.tabs.remove(ids);
+  return { closed: ids.length };
 }
 
 // ---- functions run inside the page (they must be self-contained)
@@ -471,4 +517,61 @@ function pageProbe(n, selector) {
     el.value || "").slice(0, 70);
   return { exists: true, name, rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
            disabled: !!(el.disabled || el.getAttribute("aria-disabled") === "true"), url: location.href };
+}
+
+// Readable text plus the structured facts that make tabs comparable (price, rating, JSON-LD). Self-contained.
+function pageExtract(max) {
+  const root = document.querySelector("main, article, [role=main]") || document.body;
+  const clone = root.cloneNode(true);
+  clone.querySelectorAll("script, style, noscript, nav, footer, header, aside, form, svg, iframe, [aria-hidden=true]").forEach(e => e.remove());
+  let text = (clone.innerText || clone.textContent || "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  if (text.length < 400 && root !== document.body) text = (document.body.innerText || "").replace(/\s+/g, " ").trim();
+  const facts = [];
+  for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      const walk = (o) => {
+        if (!o || typeof o !== "object") return;
+        if (Array.isArray(o)) { o.forEach(walk); return; }
+        const t = [].concat(o["@type"] || []).join(",");
+        if (/Product|Offer|Recipe|Hotel|Event|SoftwareApplication|LocalBusiness/.test(t)) {
+          const f = {}; for (const k of ["name", "price", "priceCurrency", "lowPrice", "highPrice", "ratingValue", "reviewCount", "availability", "brand", "datePublished"]) if (o[k] != null && typeof o[k] !== "object") f[k] = o[k];
+          if (o.offers) walk(o.offers); if (o.aggregateRating) walk(o.aggregateRating); if (o.brand && o.brand.name) f.brand = o.brand.name;
+          if (Object.keys(f).length) facts.push(f);
+        }
+        if (o["@graph"]) walk(o["@graph"]);
+      };
+      walk(JSON.parse(s.textContent));
+    } catch (e) {}
+  }
+  const meta = (n) => { const m = document.querySelector(`meta[property="${n}"], meta[name="${n}"], meta[itemprop="${n}"]`); return m ? m.content : ""; };
+  const price = meta("product:price:amount") || meta("og:price:amount") || meta("price");
+  if (price) facts.push({ price, priceCurrency: meta("product:price:currency") || meta("og:price:currency") || "" });
+  return { text: text.slice(0, max), facts: facts.slice(0, 6), description: meta("og:description").slice(0, 300) };
+}
+// Research clipper: the selection plus citation data (Highwire citation_* tags, Dublin Core, JSON-LD, OpenGraph, DOI).
+function pageMeta() {
+  const m = (...names) => { for (const n of names) { const e = document.querySelector(`meta[name="${n}" i],meta[property="${n}" i]`); if (e && e.content) return e.content.trim(); } return ""; };
+  const all = (n) => [...document.querySelectorAll(`meta[name="${n}" i]`)].map(e => e.content.trim()).filter(Boolean);
+  let authors = all("citation_author"); if (!authors.length) authors = all("dc.creator");
+  if (!authors.length && m("author")) authors = [m("author")];
+  let ld = {};
+  for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try { let j = JSON.parse(s.textContent); j = Array.isArray(j) ? j[0] : (j["@graph"] ? j["@graph"][0] : j);
+      if (j && (j.headline || j.name)) { ld = j; break; } } catch (e) {}
+  }
+  if (!authors.length && ld.author) authors = [].concat(ld.author).map(a => typeof a === "string" ? a : a.name).filter(Boolean);
+  const pages = m("citation_firstpage") ? m("citation_firstpage") + (m("citation_lastpage") ? "-" + m("citation_lastpage") : "") : "";
+  const doi = m("citation_doi", "dc.identifier.doi", "prism.doi").replace(/^doi:/i, "");
+  return {
+    selection: String(getSelection() || ""),
+    pdf: document.contentType === "application/pdf",
+    meta: {
+      title: m("citation_title", "dc.title", "og:title") || ld.headline || ld.name || document.title,
+      authors, doi, url: m("citation_abstract_html_url", "og:url") || location.href,
+      date: m("citation_publication_date", "citation_date", "dc.date", "article:published_time") || ld.datePublished || "",
+      site: m("og:site_name") || (ld.publisher && ld.publisher.name) || "",
+      journal: m("citation_journal_title", "prism.publicationName"), volume: m("citation_volume"),
+      issue: m("citation_issue"), pages, pdf: document.contentType === "application/pdf",
+    },
+  };
 }

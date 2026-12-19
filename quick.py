@@ -24,9 +24,15 @@ import time
 import urllib.parse
 import urllib.request
 
+import imageprep
+import inbox
 import integrations
 import journal
 import memory
+import memory_review
+import scamcheck
+
+import schedule_prompts
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -1389,6 +1395,26 @@ def _trigger_voice(m):  # event triggers: "when I plug in the monitor, move Chro
     return triggers.voice_rule(m.string)
 
 
+def _inbox_rule(m):
+    """Inbox triage owns its phrases ("next", "archive", "reply: ...") only while a triage walk is running."""
+    return {"do": "inbox", "text": m.group(0)} if inbox.handles(m.group(0)) else None
+
+
+RULES.insert(0, (re.compile(r"^.+$", re.I | re.S), _inbox_rule))  # first, so "next" means the next email, not the next track
+_THING = r"(?:message|email|e-mail|mail|text|sms|call|link|site|website|page|offer|pop-?up|notification|letter|whatsapp|dm|invoice|screen|one|number)"
+_SCAMMY = r"(?:a\s+)?(?:scam|scams|scammy|phishing|fraud|fraudulent|con)"
+_REAL = r"(?:legit|legitimate|real|fake|genuine|safe|suspicious|trustworthy)"
+
+
+@rule(r"^(?:is|does|do|could|can you tell if|check (?:if|whether))\s+(?:this|that|it|the|my)?\s*(?:\w+\s+){0,2}?" + _SCAMMY + r"\b.*$"
+      r"|^(?:is|are)\s+(?:this|that|these|the|my)\s+(?:\w+\s+)?" + _THING + r"\s+(?:a\s+|really\s+)?" + _REAL + r"\b.*$"
+      r"|^(?:scam|phishing)\s*check\b.*$"
+      r"|^check\s+(?:this|that|it|the\s+\w+)\s+(?:for|if|is)\s+.*(?:scam|phishing|fraud|fake|legit).*$"
+      r"|^(?:am i|is someone)\s+(?:being\s+)?(?:scammed|scamming me).*$")
+def _scam(m):
+    return {"do": "scam_check", "source": scamcheck.source_of(m.group(0))}
+
+
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
 def _time(m):
     return {"do": "say_time"}
@@ -1473,6 +1499,12 @@ def _convert2(m):
     return {"do": "convert", "amount": m.group(2) or "1", "a": m.group(3), "b": m.group(1)}
 
 
+@rule(r"(?i)^(?!.*(?:song|music|playlist|video|album)).*(?:colou?r|eye ?dropper|palette|contrast|swatch|\bpick$|#[0-9a-f]{3,6}\b)")
+def _palette(m):
+    import palette  # eyedropper, palette and contrast check (numpy + Pillow, loaded only when asked)
+    return palette.parse(m.string)
+
+
 @rule(r"^(?:take|grab|capture|make)\s+(?:a\s+)?(?:screen ?shot|screen capture|snapshot)(?:\s+of\s+(?:the\s+|this\s+|an\s+|a\s+)?(window|area|region|part|selection|screen|whole screen))?$"
       r"|^screen ?shot(?:\s+(?:the|this)\s+(window|area|region|screen))?$")
 def _shot(m):
@@ -1515,6 +1547,17 @@ def _audio(m):
 def _mic(m):
     g = next(x for x in m.groups() if x).lower()
     return {"do": "mic", "state": {"mute": "on", "unmute": "off", "off": "on", "on": "off"}[g]}
+
+
+@rule(r"^(?:turn|switch|put|set|start|stop|enable|disable)\s+(on|off)?\s*(?:my\s+|the\s+)?(?:game|gaming)\s+mode\s*(on|off)?$"
+      r"|^(?:game|gaming)\s+mode\s*(on|off)?$|^(?:enter|exit|leave|start|stop|end)\s+(?:game|gaming)\s+mode$")
+def _game_mode(m):
+    t = m.group(0).lower()
+    g = next((x for x in m.groups() if x), "").lower()
+    on = {"on": True, "off": False}.get(g)
+    if on is None:
+        on = True if re.match(r"(?:turn|switch|put|set|start|enable|enter)\b", t) else False if re.match(r"(?:stop|disable|exit|leave|end)\b", t) else None
+    return {"do": "game_mode", "on": on}
 
 
 @rule(r"^(?:turn\s+|switch\s+)?(on|off|enable|disable|toggle)\s+(?:do not disturb|dnd|notifications)$"
@@ -1610,6 +1653,85 @@ def _forget(m):
     return {"do": "forget", "text": m.group(1).strip()}
 
 
+@rule(r"^(?:show|list|what(?:'s| is)) (?:my |the )?(?:pending|unapproved) (?:memor(?:y|ies)|lessons|facts)\??$|^pending memor(?:y|ies)$")
+def _mem_pending(m):
+    return {"do": "mem_review", "op": "show"}
+
+
+@rule(r"^(?:yes,? )?(approve|reject) (?:the |that |this )?(?:pending )?memory(?: (\d+|all))?$|^(approve|reject) all (?:pending )?memories$")
+def _mem_resolve(m):
+    op, ref = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), "all")
+    return {"do": "mem_review", "op": op.lower(), "ref": ref}
+
+
+@rule(r"^edit (?:the |that |this )?(?:pending )?memory(?: (\d+))? to (.+)$")
+def _mem_edit(m):
+    return {"do": "mem_review", "op": "edit", "ref": m.group(1), "text": m.group(2).strip()}
+
+
+@rule(r"^delete (?:pending )?memory (\d+)$")
+def _mem_delete(m):
+    return {"do": "mem_review", "op": "reject", "ref": m.group(1)}
+
+
+@rule(r"^wipe (?:all )?(?:pending )?memor(?:y|ies)$")
+def _mem_wipe(m):
+    return {"do": "mem_review", "op": "wipe"}
+
+
+@rule(r"^confirm wipe(?: memor(?:y|ies))?$")
+def _mem_wipe_ok(m):
+    return {"do": "mem_review", "op": "wipe_confirm"}
+
+
+@rule(r"^export (?:my )?memor(?:y|ies)$")
+def _mem_export(m):
+    return {"do": "mem_review", "op": "export"}
+
+
+@rule(r"^(?:turn |switch )?(on|off) auto[- ]?approve(?: for)?(?: memory| memories)?$")
+def _mem_auto(m):
+    return {"do": "mem_review", "op": "auto", "on": m.group(1).lower() == "on"}
+
+
+def memory_review_action(a: dict):
+    """Run a memory-review command; returns the usual {"say", "card"} reply."""
+    op, ref = a["op"], a.get("ref")
+    notes = lambda title, items: {"type": "notes", "title": title, "items": items}  # noqa: E731
+    if op == "show":
+        items = memory_review.pending()
+        lines = [f"{n}. {i['text']} ({i['at'][:16]}, task {i.get('task') or '-'})" for n, i in enumerate(items, 1)]
+        return {"say": f"{len(items)} waiting for your approval" if items else "Nothing is waiting for approval",
+                "card": notes("Pending memories", lines[::-1][:8])} if items else "Nothing is waiting for approval"
+    if op == "approve" and ref == "all":
+        saved = memory_review.approve_all()
+        return f"Remembered {len(saved)} thing{'s' if len(saved) != 1 else ''}" if saved else "Nothing is waiting"
+    if op == "reject" and ref == "all":
+        n = 0
+        while memory_review.reject():
+            n += 1
+        return f"Dropped {n}" if n else "Nothing is waiting"
+    if op in ("approve", "edit"):
+        saved = memory_review.approve(ref, a.get("text", ""))
+        return {"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
+                                                           "text": saved}} if saved else "Nothing is waiting"
+    if op == "reject":
+        gone = memory_review.reject(ref)
+        return f"Dropped: {gone}" if gone else "Nothing is waiting"
+    if op == "wipe":
+        n = memory_review.request_wipe()
+        return (f"This deletes {n} pending memories. Say \"confirm wipe\" within a minute" if n else "Nothing is waiting")
+    if op == "wipe_confirm":
+        n = memory_review.confirm_wipe()
+        return "Say \"wipe memories\" first" if n < 0 else f"Wiped {n} pending memories"
+    if op == "export":
+        return f"Saved your memories to {memory_review.export()}"
+    if op == "auto":
+        memory_review.set_auto_approve(a["on"])
+        return "New lessons are remembered without asking" if a["on"] else "New lessons wait for your approval"
+    return "Not sure what to do with memories"
+
+
 @rule(r"^what (?:do you know|have you learned|have you learnt|do you remember) about me\??$|^what have you (?:learned|learnt|remembered)\??$|^(?:show )?(?:your|my) memory$")
 def _memory(m):
     return {"do": "memory"}
@@ -1647,6 +1769,15 @@ def _add_event(m):
     return {"do": "add_event", "title": title.strip(), "day": (day or "").replace("on ", ""), "at": at or ""}
 
 
+@rule(r"^.+$")
+def _meeting_archive(m):
+    import meeting_archive  # answers from the user's own meeting notes; None lets everything else fall through
+    q = meeting_archive.parse_question(m.group(0))
+    if not q or not meeting_archive.has_meetings() and q["kind"] != "brief":
+        return None
+    return {"do": "meeting_brief"} if q["kind"] == "brief" else {"do": "meeting_ask", "q": m.group(0)}
+
+
 @rule(r"^(?:do i have |are there |any )?(?:any )?(?:new |unread )?(?:e-?mails?|mails?|messages in my inbox)(?: from ([a-z0-9 .@'-]+?))?\??$"
       r"|^check (?:my )?(?:e-?mails?|mail|inbox)(?: for (?:mail |emails? )?from ([a-z0-9 .@'-]+))?$"
       r"|^(?:did i get|have i got) (?:any )?(?:new )?(?:e-?mails?|mail)(?: from ([a-z0-9 .@'-]+?))?\??$")
@@ -1676,12 +1807,50 @@ def _unsub_no(m):
     return {"do": "unsub", "step": "cancel"}
 
 
+@rule(r"^(?:summari[sz]e|write (?:up )?(?:the )?notes (?:for|of|from)|take notes (?:of|on|for)|give me (?:the )?notes (?:for|of|from))\s+(?:the |my |this )?(?:last |current )?(?:meeting|call)(?: notes)?$"
+      r"|^(?:meeting|call) (?:notes|summary)$|^(?:summari[sz]e|stop) (?:the )?(?:meeting|call) and (?:write|take|make) (?:the )?notes$")
+def _meeting_notes(m):
+    return {"do": "meeting_notes", "what": "notes"}
+
+
+@rule(r"^what did i miss(?: (?:in|over) the (?:last|past) (\d+|a|an|one|five|ten|fifteen|twenty|thirty) (?:min(?:ute)?s?|hours?))?(?: in the (?:meeting|call))?$|^catch me up$")
+def _meeting_missed(m):
+    n = (m.group(1) or "").lower() if m.lastindex else ""
+    words = {"a": 1, "an": 1, "one": 1, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30}
+    mins = int(n) if n.isdigit() else words.get(n, 0)
+    if mins and re.search(r"hour", m.group(0), re.I):
+        mins *= 60
+    return {"do": "meeting_notes", "what": "missed", "minutes": mins or 0}
+
+
+@rule(r"^(?:list|show|what are) (?:my |the )?meeting recipes$|^meeting recipes$")
+def _meeting_recipes(m):
+    return {"do": "meeting_notes", "what": "recipes"}
+
+
+@rule(r"^(?:run|use|apply|do)\s+(?:the\s+)?([\w :-]+?)\s+recipe(?:\s+(?:on|for)\s+(?:the |this |my )?(?:meeting|call))?$")
+def _meeting_recipe(m):
+    return {"do": "meeting_notes", "what": "recipe", "name": m.group(1)}
+
+
+@rule(r"^(?:draft|write) (?:a |the )?follow-?up(?: e-?mail)?(?: for| after| from)? ?(?:the |this |my )?(?:meeting|call)?$")
+def _meeting_draft(m):
+    return {"do": "meeting_notes", "what": "draft"}
+
+
 @rule(r"^(?:e-?mail|write an? e-?mail to|send an? e-?mail to|compose an? e-?mail to|mail)\s+([a-z0-9 .@'-]+?)"
       r"(?:\s+(?:about|regarding|re)\s+(.+?))?(?:\s+(?:saying|that says|and say|telling (?:him|her|them))\s+(.+))?$")
 def _compose(m):
     if not (m.group(2) or m.group(3)):
         return None
     return {"do": "compose", "to": m.group(1).strip(), "subject": (m.group(2) or "").strip(), "body": (m.group(3) or "").strip()}
+
+@rule(r"^(?:(?:create|make|generate|raise|new|send)\s+)?(?:a\s+|an\s+)?(?:gst\s+|tax\s+)?invoice\s+.+$")
+def _invoice(m):
+    import invoices
+    req = invoices.parse_request(m.group(0))
+    return {"do": "invoice", "req": req} if req else None
+
 
 @rule(r"^(?:take a note|make a note|note|write down|jot down)\s*(?:that\s+|:\s*)?(.+)$")
 def _note(m):
@@ -1787,7 +1956,97 @@ def _clip_buffer(m):
 
 @rule(r"^mark\s+(?:that|this)(?:\s+(?:as|:)\s*(.+))?$")
 def _clip_mark(m):
+    import meeting_capture
+    if meeting_capture.active():
+        return None  # while a meeting is recording "mark this" drops a meeting bookmark instead
     return {"do": "clip_that", "what": "marker", "label": (m.group(1) or "Marker").strip()}
+
+
+@rule(r"^(?:start|begin|take|record|capture|start recording)\s+(?:recording\s+)?(?:the\s+|a\s+|my\s+|this\s+|some\s+)?(meeting|lecture|class|standup)(?:\s+(?:notes|audio|recording))?"
+      r"(?:\s+(?:called|named|titled|about|for)\s+(.+))?$")
+def _meeting_start(m):
+    return {"do": "meeting", "what": "start", "kind": m.group(1).lower(), "title": (m.group(2) or "").strip()}
+
+
+@rule(r"^record\s+(?:this\s+|the\s+|my\s+|a\s+)?(?:call|zoom call|video call|meeting call)$")
+def _meeting_call(m):
+    return {"do": "meeting", "what": "start", "kind": "call", "title": ""}
+
+
+@rule(r"^(?:stop|end|finish|finished with|done with)\s+(?:the\s+|this\s+|my\s+)?(?:recording|(?:meeting|lecture|class|standup|call)(?:\s+(?:notes|recording))?)$"
+      r"|^stop recording(?:\s+(?:the\s+|this\s+)?(?:meeting|lecture|class|call))?$")
+def _meeting_stop(m):
+    import meeting_capture
+    return {"do": "meeting", "what": "stop"} if meeting_capture.active() else None
+
+
+@rule(r"^(?:mark (?:this|that|it)|bookmark(?: this| that| it)?|mark the moment|flag (?:this|that))\b(?:\s+moment)?(?:\s*[:,-]\s*|\s+as\s+)?(.*)$")
+def _meeting_mark(m):
+    import meeting_capture  # only while recording: "mark this" means other things otherwise
+    return {"do": "meeting", "what": "mark", "note": m.group(1).strip()} if meeting_capture.active() else None
+
+
+@rule(r"^(?:are you recording|(?:meeting|recording) status|how long (?:have we|have you) been recording)\??$")
+def _meeting_status(m):
+    return {"do": "meeting", "what": "status"}
+
+
+@rule(r"^(?:remind me|ping me|tell me|let me know|nudge me|alert me|snooze|follow[- ]?up|remind me to follow up|chase|nudge|"
+      r"bring|resurface|unsnooze|wake|cancel|stop|forget|drop|remove|what|which|list|show)\b.*$")
+def _followup(m):  # mail follow-ups and snooze; mail_followup decides if the sentence is really one of its own
+    import mail_followup
+    return mail_followup.match(m.group(0))
+# ---- screen timeline (opt-in, local; see timeline.py)
+@rule(r"^(?:turn on|enable|start|switch on)\s+(?:the\s+|my\s+)?(?:screen\s+(?:timeline|history|memory)|timeline)$"
+      r"|^(?:start|begin)\s+(?:remembering|recording|keeping)\s+(?:my\s+|what(?:'s| is) on my\s+)?screen(?:\s+history)?$")
+def _tl_on(m):
+    return {"do": "timeline", "what": "enable"}
+
+
+@rule(r"^(?:turn off|disable|stop|switch off)\s+(?:the\s+|my\s+)?(?:screen\s+(?:timeline|history|memory)|timeline)$"
+      r"|^stop\s+(?:remembering|recording|keeping)\s+(?:my\s+)?screen(?:\s+history)?$")
+def _tl_off(m):
+    return {"do": "timeline", "what": "disable"}
+
+
+@rule(r"^pause\s+(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|history)$|^(?:pause|stop)\s+(?:recording|capturing)\s+(?:my\s+)?screen$")
+def _tl_pause(m):
+    return {"do": "timeline", "what": "pause"}
+
+
+@rule(r"^(?:resume|unpause|continue)\s+(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|history)$")
+def _tl_resume(m):
+    return {"do": "timeline", "what": "resume"}
+
+
+@rule(r"^(?:screen\s+)?timeline\s+status$|^(?:is\s+)?(?:the\s+)?screen timeline\s+(?:on|running)\??$")
+def _tl_status(m):
+    return {"do": "timeline", "what": "status"}
+
+
+@rule(r"^(?:keep|remember)\s+(?:my\s+)?(?:screen\s+)?(?:timeline|history)\s+(?:for\s+)?(\d+)\s+days?$")
+def _tl_retention(m):
+    return {"do": "timeline", "what": "retention", "days": int(m.group(1))}
+
+
+@rule(r"^(?:never|don'?t|do not)\s+(?:capture|record|remember|save)\s+(?:my\s+)?(?:screen\s+)?(?:when\s+)?(?:in\s+)?(.+?)(?:\s+in the (?:screen )?timeline)?$")
+def _tl_exclude(m):
+    name = m.group(1).strip()
+    return {"do": "timeline", "what": "exclude", "name": name} if len(name.split()) <= 3 else None
+
+
+@rule(r"^(?:delete|clear|purge|erase|wipe|forget)\s+(?:all\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:screen\s+)?(?:timeline|screen history)$")
+def _tl_purge(m):
+    return {"do": "timeline", "what": "purge"}
+
+
+@rule(r"^(?:search|look through|look in|check|find\s+\w+\s+in)\s+(?:the\s+|my\s+)?(?:screen\s+)?timeline(?:\s+for)?\s*(.*)$"
+      r"|^(?:what was (?:that|the)|what did i see|where was (?:that|the))\s+(.+?\b(?:saw|seen|looking at|read|reading|had open|opened|on (?:my )?screen)\b.*)$"
+      r"|^(?:find|show me|get me)\s+(?:that|the|a)\s+(.+?\b(?:i|we)\s+(?:saw|was (?:looking at|reading)|read|had open|opened)\b.*)$"
+      r"|^what was i (?:looking at|doing|reading)\s*(.*)$")
+def _tl_search(m):
+    q = next((x for x in m.groups() if x is not None), "")
+    return {"do": "timeline", "what": "search", "query": q}
 
 
 def match(text: str) -> tuple[str, dict] | None:
@@ -1804,28 +2063,46 @@ def match(text: str) -> tuple[str, dict] | None:
             return hit
     except Exception:  # noqa: BLE001
         sentences = None
+    ip = imageprep.parse(t)
+    if ip:
+        return "Image", ip
+    sp = schedule_prompts.match(t)  # "every weekday at 9am check my inbox", "list my schedules"
+    if sp:
+        return sp
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
             args = fn(m)
             if args:
                 return LABELS.get(args["do"], args["do"]), args
+    # Trailing rule modules run after every rule above, in order; a module that fails to load is skipped.
+    for modname, label_fn in (("obs", None), ("orders", "Orders")):
+        try:
+            mod = __import__(modname)
+            args = mod.match(t)
+        except Exception:  # noqa: BLE001
+            continue
+        if args:
+            return (mod.LABELS[args["do"]] if label_fn is None else label_fn), args
     try:
         return sentences.match_links(t) if sentences else None
     except Exception:  # noqa: BLE001
         return None
 
 
-LABELS = {"schedule": "Scheduling", "say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
+LABELS = {"schedule": "Scheduling", "schedule_prompt": "Schedule", "say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
           "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
-          "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
+          "night": "Night light", "game_mode": "Game mode", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
-          "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
+          "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory", "mem_review": "Memory review",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", "unsub": "Newsletters", "undo": "Undo", "journal": "Changes", "clip_that": "Clip that", "trigger": "Trigger"}
+          "mail": "Mail", "compose": "New email", "unsub": "Newsletters", "undo": "Undo", "journal": "Changes", "clip_that": "Clip that", "trigger": "Trigger",
+          "followup": "Mail follow-up", "invoice": "Invoice", "inbox": "Inbox",
+          "meeting_ask": "Meetings", "meeting_brief": "Briefing", "meeting": "Meeting notes", "meeting_notes": "Meeting notes",
+          "orders": "Orders", "palette": "Colour", "scam_check": "Checking for a scam", "timeline": "Screen timeline"}
 
 
 # ================================================================ doing it
@@ -1852,6 +2129,9 @@ def _run(a: dict, emit) -> str:
     elif do == "trigger":
         import triggers
         r = triggers.voice_run(a)
+    elif do.startswith("obs_"):
+        import obs
+        r = obs.run(a, emit)
     elif do == "say_date":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("%A, %-d %B %Y")), "card": {"type": "info", "icon": "calendar_today",
@@ -1904,6 +2184,9 @@ def _run(a: dict, emit) -> str:
         r = convert(amount, a["a"], a["b"])
     elif do == "screenshot":
         r = screenshot(a.get("kind", "screen"))
+    elif do == "palette":
+        import palette
+        r = palette.run(a, emit)
     elif do == "brightness":
         journal.note_brightness_change("Changed the brightness")
         r = set_brightness(a["arg"])
@@ -1917,6 +2200,9 @@ def _run(a: dict, emit) -> str:
         r = mic_mute(a["state"])
     elif do == "dnd":
         r = dnd(a["on"])
+    elif do == "game_mode":
+        import gamemode
+        r = gamemode.command(a["on"])
     elif do == "night":
         r = night_light(a["on"])
     elif do == "lock":
@@ -1955,6 +2241,8 @@ def _run(a: dict, emit) -> str:
         gone = memory.forget(a["text"])
         r = {"say": f"Forgot {len(gone)} thing{'s' if len(gone) != 1 else ''}" if gone else "I didn't know that anyway",
              "card": {"type": "notes", "title": "Forgotten", "items": gone}} if gone else "I didn't know that anyway"
+    elif do == "mem_review":
+        r = memory_review_action(a)
     elif do == "memory":
         items = memory.summary()
         r = {"say": f"I know {len(items)} things about you" if items else "Nothing yet. Say \"remember that ...\"",
@@ -1963,10 +2251,15 @@ def _run(a: dict, emit) -> str:
         place = answer_slot("weather_place", a["text"])
         r = {"say": f"Home city set to {place}", "card": {"type": "info", "icon": "home_pin", "title": place,
                                                          "text": "Used for weather from now on"}}
-    elif do in ("agenda", "next_event", "mail"):
+    elif do == "meeting_ask":
+        import meeting_archive
+        r = meeting_archive.ask(a["q"])
+    elif do in ("agenda", "next_event", "mail", "meeting_brief"):
         try:
+            if do == "meeting_brief":
+                import meeting_archive
             r = (integrations.agenda(a["day"]) if do == "agenda" else integrations.next_event() if do == "next_event"
-                 else integrations.unread(a.get("from", "")))
+                 else meeting_archive.brief_next() if do == "meeting_brief" else integrations.unread(a.get("from", "")))
         except integrations.NotSetUp as e:
             if e.args[0] == "calendar":
                 raise NeedInfo("Paste your calendar's secret iCal address. " + integrations.SETUP["calendar"][1],
@@ -2009,6 +2302,34 @@ def _run(a: dict, emit) -> str:
         r = {"say": f"Email to {to} is ready; check it and press Send",
              "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
+    elif do == "followup":
+        import mail_followup
+        try:
+            r = mail_followup.run_command(a)
+        except (mail_followup.NotSetUp, integrations.NotSetUp):
+            title, text = integrations.SETUP["mail"]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "invoice":
+        import invoices
+        res = invoices.create_invoice(a["req"])
+        copy_text(res["path"])
+        r = {"say": f"Invoice {res['number']} for rupees {invoices.inr(res['total_paise'])} saved, path copied",
+             "card": {"type": "info", "icon": "receipt_long", "title": f"{res['number']} · Rs. {invoices.inr(res['total_paise'])}",
+                      "text": f"{res['customer']} · PDF with UPI QR saved: {res['path']}"}}
+        open_path(res["path"])
+    elif do == "image_prep":
+        r = imageprep.run(a, emit)
+    elif do == "inbox":
+        try:
+            r = inbox.handle(a["text"], {"add_note": add_note, "open_url": open_path})
+        except integrations.NotSetUp as e:
+            title, text = integrations.SETUP[e.args[0]]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+        except Exception as e:  # noqa: BLE001 - network or server trouble must not break the bar
+            r = {"say": f"Mail trouble: {e}"[:160], "card": {"type": "info", "icon": "mail", "title": "Mail trouble", "text": str(e)[:200]}}
+    elif do == "meeting_notes":
+        import meeting_notes
+        r = meeting_notes.run_action(a, emit)
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     elif do == "undo":
@@ -2019,6 +2340,24 @@ def _run(a: dict, emit) -> str:
     elif do == "custom":  # your sentences and quicklinks (sentences.py)
         import sentences
         r = sentences.perform(a, emit)
+    elif do == "meeting":
+        import meeting_capture
+        r = meeting_capture.run(a, emit)
+    elif do == "orders":
+        import orders
+        try:
+            r = orders.run(a, emit)
+        except integrations.NotSetUp:
+            title, text = integrations.SETUP["mail"]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+    elif do == "scam_check":
+        r = scamcheck.run_check(a.get("source", "auto"))
+
+    elif do == "schedule_prompt":
+        r = schedule_prompts.run(a, emit)
+    elif do == "timeline":
+        import timeline
+        r = timeline.command(a["what"], a)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -2030,9 +2369,27 @@ def _run(a: dict, emit) -> str:
     return r.get("say") or "ok"
 
 
+def copy_text(text: str) -> None:
+    """Put text on the clipboard (Windows, Wayland or X11); silently does nothing when no tool exists."""
+    if WIN:
+        import winsys
+        winsys.clipboard_set(text)
+    elif have("wl-copy"):
+        subprocess.run(["wl-copy", text], timeout=3)
+    elif have("xclip"):
+        subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+
+
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
-    if what == "cancel_timer":
+    if what.startswith("meeting_"):
+        import meeting_capture
+        meeting_capture.card_action(what, arg, emit)
+    elif what.startswith("scam_"):  # the remote-access warning: End session / Not now / Tell my contact (draft only)
+        scamcheck.card_action(what, arg, emit,
+                              copy=lambda t: card_action("copy", t, lambda *_a: None),
+                              compose=lambda to, su, body: open_path(integrations.compose_url(to, su, body)))
+    elif what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()
@@ -2044,21 +2401,17 @@ def card_action(what: str, arg, emit) -> None:
     elif journal.card_action(what, arg, emit):
         pass
     elif what == "copy":
-        text = str(arg)
         journal.note_clipboard_change(desc="Copied a note to the clipboard")
-        if WIN:
-            import winsys
-            winsys.clipboard_set(text)
-        elif have("wl-copy"):
-            subprocess.run(["wl-copy", text], timeout=3)
-        elif have("xclip"):
-            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+        copy_text(str(arg))
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
     elif what in ("clip_delete", "clip_premiere"):
         import clipthat
         clipthat.card_action(what, arg, emit)
+    elif what.startswith("timeline_"):
+        import timeline
+        timeline.card_action(what, arg, emit)
     elif what == "media_poll":
         try:
             emit_media(emit, now_playing()["card"])

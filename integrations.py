@@ -129,14 +129,15 @@ def events(start: dt.datetime, end: dt.datetime) -> list[dict]:
         cur: dict | None = None
         for line in _unfold(_fetch_ics(url)):
             if line == "BEGIN:VEVENT":
-                cur = {"exdates": set()}
+                cur = {"exdates": set(), "attendees": []}
             elif line == "END:VEVENT" and cur is not None:
                 if "start" in cur and cur.get("status") != "CANCELLED":
                     cur.setdefault("dur", (cur.pop("end", None) or cur["start"] + dt.timedelta(hours=1)) - cur["start"])
                     cur.pop("end", None)
                     for t in _occurrences(cur, start, end):
                         out.append({"title": cur.get("title", "(no title)"), "start": t, "end": t + cur["dur"],
-                                    "all_day": cur.get("all_day", False), "where": cur.get("where", "")})
+                                    "all_day": cur.get("all_day", False), "where": cur.get("where", ""),
+                                    "attendees": cur.get("attendees", []), "description": cur.get("description", "")})
                 cur = None
             elif cur is not None and ":" in line:
                 key, val = line.split(":", 1)
@@ -145,6 +146,14 @@ def events(start: dt.datetime, end: dt.datetime) -> list[dict]:
                     cur["title"] = val.replace("\\,", ",").replace("\\;", ";").strip()
                 elif name == "LOCATION":
                     cur["where"] = val.replace("\\,", ",").strip()
+                elif name in ("ATTENDEE", "ORGANIZER"):
+                    cn = re.search(r'CN=("[^"]*"|[^;:]*)', params)
+                    mail = re.sub(r"(?i)^mailto:", "", val).strip()
+                    who = (cn.group(1).strip('"') if cn else "") or mail.split("@")[0]
+                    if who and not any(x["email"] == mail and mail for x in cur["attendees"]):
+                        cur["attendees"].append({"name": who, "email": mail})
+                elif name == "DESCRIPTION":
+                    cur["description"] = val.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";")
                 elif name == "DTSTART":
                     cur["start"], cur["all_day"] = _parse_dt(val, params)
                 elif name == "DTEND":

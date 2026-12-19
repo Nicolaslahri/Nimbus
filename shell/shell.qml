@@ -31,6 +31,7 @@ ShellRoot {
     property bool askDeletes: false
     property var grants: null          // folder access state from nimbusd ("grants" event)
     property bool showGrants: false
+    property var prompts: []           // saved prompt shortcuts ("prompts" event), for the "/" picker
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
     property bool setupHidden: false
     // The monitor the bar lives on, bound to the live screen list: when a display sleeps or is unplugged, Quickshell
@@ -261,9 +262,12 @@ ShellRoot {
         function stop(): void { root.stop() }
         function esc(): void { root.pressEsc() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
+        function prompt(name: string): void { root.expanded = true; root.send("/" + name) }
         function setMode(m: string): void { root.setMode(m) }
         function debug(): void { client.write(JSON.stringify({ cmd: "debug" }) + "\n") }
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
+        function meeting(): void { client.write(JSON.stringify({ cmd: "meeting", what: "toggle" }) + "\n") }
+        function meetingMark(): void { client.write(JSON.stringify({ cmd: "meeting", what: "mark" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
         function jobs(): void { root.toggleJobs() }
@@ -462,6 +466,21 @@ ShellRoot {
         if (root.queued !== "") { const q = root.queued; root.queued = ""; Qt.callLater(() => root.send(q)) }
     }
 
+    // @mentions: the daemon completes what is being typed (@tab, @tabs, @clipboard, @selection, @file:path)
+    property var mentionItems: []
+    function mentionQuery(t) {
+        if (/(^|\s)@[^\s@]*$/.test(t || "")) client.write(JSON.stringify({ cmd: "mention", text: t }) + "\n")
+        else if (mentionItems.length) mentionItems = []
+    }
+    function applyMention(ins) {
+        const t = input.text.replace(/@[^\s@]*$/, ins)
+        const open = /[:\/]$/.test(ins)
+        input.text = open ? t : t + " "
+        input.cursorPosition = input.text.length
+        mentionItems = []
+        input.forceActiveFocus()
+        if (open) mentionQuery(input.text)
+    }
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
@@ -474,6 +493,7 @@ ShellRoot {
         root.busy = true
         feedback.startRun(t)   // "Thinking…" is on screen at once; the daemon's ack confirms it
         input.text = ""
+        mentionItems = []
         if (!client.running) { root.busy = false; feedback.clientExited(); client.running = true; return }
         client.write(JSON.stringify({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes }) + "\n")
     }
@@ -550,7 +570,7 @@ ShellRoot {
             dockTimer.stop()
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
+            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "ring" || d.type === "scamguard" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "jobs") {
             // scheduler snapshot (scheduler/ui.py): rows for the Scheduled panel, optional open flag
@@ -661,6 +681,8 @@ ShellRoot {
         } else if (o.ev === "grants") {
             root.grants = d
             if (d.show === true) root.showGrants = true
+        } else if (o.ev === "prompts") {
+            root.prompts = d
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
@@ -675,6 +697,8 @@ ShellRoot {
             if (o.event) root.loopEvent = o.event
         } else if (o.ev === "goal" || o.ev === "goal_ask" || o.ev === "goal_end") {
             goalPill.feed(o.ev, d)
+        } else if (o.ev === "mentions") {
+            root.mentionItems = (d && d.items && /(^|\s)@[^\s@]*$/.test(input.text) && input.text.endsWith(d.token)) ? d.items : []
         } else if (o.ev === "confirm") {
             // intent: the plain sentence the `intent` event gave (the reducer has it already); summary stays the technical line
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.timeout_s || d.countdown_s || 60)), t0: Date.now(),

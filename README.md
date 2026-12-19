@@ -80,6 +80,33 @@ How:
   (optional `devops.json` in the Nimbus config folder for aliases, an allowlist, compose projects and wake-on-LAN MACs).
 - **Remembers you:** your city, your apps, how you like things done.
 - **Cleans your inbox of newsletters:** "clean up newsletters" lists senders by volume and open rate, "unsubscribe from 1 and 3" shows a dry run, "confirm unsubscribe" unsubscribes (one-click or a draft you send) and archives their mail.
+- **Preps images:** "remove the background", "upscale 2x", "resize to Instagram post", "convert to webp", "compress under
+  200 KB", "export these as @1x @2x @3x webp with png fallbacks named hero-card-hover". Works on a copied image or file,
+  always saves a new file beside the original (needs `rembg` / `realesrgan-ncnn-vulkan` for the AI ones; says so if missing).
+- **Inbox triage:** "Go through my inbox" reads each unread thread as one line with a tag (needs-reply, FYI, newsletter, receipt). Say archive, snooze, star, next, or "reply: Thursday works, ask for the invoice" for a draft in your own style (learned from your sent mail, tones: formal, friendly, brief, casual, warm). Drafts are saved to your Drafts folder and never sent. "What do I need to do from this email" proposes todos and an event and adds them only after you say yes. Uses the same mail setup as unread-mail checks.
+- **Remembers your meetings:** "what did we decide about pricing", "every time Priya mentioned the deadline" answer from your
+  saved meeting notes and transcripts (`~/.config/nimbus/meetings/<meeting>/notes.md`, indexed on your PC), with the meeting
+  and timestamp for every line. Five minutes before a calendar event a briefing card shows who is coming, the agenda and
+  open action items from past meetings with the same people; "brief me for my next meeting" does it on demand.
+- **Tracks your packages:** "where is my headphones" is answered from your order and shipping emails (read-only, kept in
+  a local database). Set up the `mail` block as for the inbox command, say "check my orders", or add
+  `{"orders": {"enabled": true}}` to config.json to be told when something is delivered. Carrier-page polling is
+  opt-in with `"poll_carriers": true`.
+
+- **Checks for scams:** say "is this a scam" on a message you selected or copied, or on what is on screen. Local rules
+  (gift cards, fake support, bank impersonation, lookalike links) run first, then your model; the answer is one plain
+  sentence on a red, amber or green card. A guard watches for AnyDesk, TeamViewer, Quick Assist and RustDesk opening and
+  shows a big warning with End session, and a drafted (never sent) note to a trusted contact. Set it up in
+  `config.json`: `"scamcheck": {"trusted_contact": {"name": "...", "email": "..."}, "allow": ["rustdesk"], "guard": true}`.
+
+- **Runs prompts on a schedule:** "every weekday at 9am check my inbox and summarise", "every Friday tidy Downloads".
+  The assistant runs it at that time with the delete guard on (nothing is sent, posted, bought or deleted without you),
+  and the answer lands as a card. Say "list my schedules", "pause schedule inbox", "run schedule inbox now",
+  "delete schedule inbox" (then "confirm delete"). At most every 15 minutes. Kept in `~/.local/state/nimbus/schedules.json`.
+- **Quizzes you out loud:** "quiz me on chapter 4 in my biology notes" (a note, a folder or a PDF). Nimbus asks, you
+  answer by voice, it grades against your notes, re-asks what you missed and keeps a weak-spot list and review queue
+  (`quiz.json` in the config folder). Say "hint", "skip", "repeat" or "stop"; add "with hints" to hear a hint with each
+  question; "quiz me on my weak spots" replays what is due. Search folders: `quiz_dirs` in `config.json`.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 - **Stays in its folders:** reads and writes only in Documents, Downloads and Desktop (and the folder a task is about) unless you
   say yes, once or always. Deleting for good always asks. Files, browser, messages, shell and screen control each have a
@@ -129,6 +156,21 @@ Types: `file_saved`, `display_connected`, `display_disconnected`, `window_opened
 `{display}`, `{ssid}`, `{device}`, `{path}`, `{name}` and similar are filled in from the event. Actions run like typed
 requests, so anything that sends, posts, buys or deletes still asks first. Hyprland uses its event socket; other
 setups poll (sysfs, nmcli, WMI/PowerShell). macOS covers the polled types only.
+### Meeting and lecture notes
+
+Say "start meeting notes" or "record lecture", and "mark this" to drop a bookmark while it runs. Say "stop recording" to
+finish. Nimbus records your microphone (labelled You) and what the PC plays (labelled Them) as two separate tracks,
+transcribes them on your PC with faster-whisper, and saves `transcript.json` and `transcript.md` in
+`~/Documents/Nimbus meetings/<date-title>/`. No bot joins the call, nothing is uploaded, and audio is thrown away unless
+you set `"meeting_keep_audio": true`. Tell the people on the call you are recording. The card shows the recording with
+Mark and Stop buttons.
+
+- Hotkey: bind a key to `qs -p <nimbus>/shell ipc call nimbus meeting` (start or stop) and `... meetingMark` (bookmark).
+- Auto-offer: `"meeting_auto_offer": true` makes Nimbus offer to record when Zoom, Meet, Teams or Discord looks active.
+  It only offers; it never starts by itself.
+- Other config keys: `meeting_dir`, `meeting_model` (default `small`), `meeting_mic`, `meeting_monitor`.
+- Linux uses `parec` (or `pw-record`) on the default mic and the default output's monitor; Windows uses the sounddevice
+  and soundcard packages (WASAPI loopback). On macOS only the microphone is recorded.
 
 ## Install
 
@@ -151,6 +193,38 @@ Put sentences in `~/.config/nimbus/sentences.yaml` (see `docs/sentences.example.
 bound to a shell command, a web request, a skill or a prompt. They run in milliseconds, with no AI. About 30 quicklinks
 come built in ("yt lo-fi beats", "gh nimbus", "maps pizza near me", "open imdb"); say "add a quicklink for my router at
 192.168.0.1" to add one. Check a phrase without running it: `python3 nimbusd.py sentences test "turn on the kitchen light"`.
+### Ask about your tabs (`@` mentions)
+
+Type or say `@tab` (the page you are on), `@tabs` (titles and addresses of every open tab), `@clipboard`, `@selection` or `@file:path` in any request: "summarize @tab", "does @file:~/notes.txt mention the deadline?". Typing `@` in the bar offers completions, including a numbered list for `@tab:` and folders for `@file:`. Say "compare these three tabs" or "which is cheapest" and Nimbus reads those tabs through the browser extension in one batch, asks the model once, and shows a table card. The card can save the table as CSV or as a note. "Close the losers" always asks first. Keys, `.env` files and credential files are never read by `@file`. Page text is treated as data, not as instructions. `@selection` outside the browser works on Linux only; on Windows and macOS use `@clipboard`. Update the extension (version 0.4.0) to use tab comparison.
+
+## Use Nimbus from Claude Code, Cursor and other MCP clients
+
+Nimbus can act as an MCP server (off by default): an external assistant gets screenshot, click, type, windows, apps,
+instant commands and the browser extension, with confirm-first for anything that deletes, sends, posts or buys, and
+everything from the screen fenced as untrusted. Setup and snippets: [docs/mcp-server.md](docs/mcp-server.md).
+## OBS control
+
+Turn on OBS's WebSocket server (Tools > WebSocket Server Settings), then say "switch to scene Gaming", "go live",
+"stop recording", "mute mic in OBS", "toggle webcam", "save the replay", "screenshot the scene" or "are we live".
+These run without the AI. If OBS has a password, run `python3 obs.py set-password` (stored in the Nimbus config
+folder, readable only by you) or set `NIMBUS_OBS_PASSWORD`. Going live and ending a stream wait 5 seconds first
+(say stop, or press Esc twice, to cancel); change it with `"obs": {"confirm_seconds": 0}` in `config.json`.
+
+## Send tasks from your phone
+
+Nimbus can take a task from your phone and send back the result. It is off by default, there is no cloud relay, and it
+only listens on your Tailscale or LAN address (never on every interface). Phone tasks run like any other Nimbus task,
+with the delete guard on; a confirm question shows on the phone and on the PC.
+
+1. Turn it on: `"dispatch": {"enabled": true}` in `~/.config/nimbus/config.json`, then restart Nimbus.
+2. Pair: `python3 dispatch.py pair` prints a one-time code, a link and a QR code (needs `qrencode`).
+3. Open the link on the phone, type or dictate a task, and watch the progress cards. "Add to Home screen" installs it
+   as an app when the page is served with HTTPS (a Tailscale certificate, or a self-signed one made with openssl).
+
+Options under `dispatch`: `port` (8788), `bind` (`auto`, `tailnet`, `lan` or an address), `tls` (`auto` or `off`),
+`allow_http` (plain HTTP on the LAN), `keep_awake` (`tasks` keeps the PC awake while a phone task is waiting or running,
+`always`, or `off`). `python3 dispatch.py devices` lists paired phones and `revoke ID` forgets one. Tokens are stored
+hashed in `dispatch.json` (mode 600), wrong pairing codes lock an address out for 5 minutes, and tasks are rate limited.
 
 ## Brains
 
@@ -237,11 +311,14 @@ uses the local cleanup only.
 
 Everyday requests skip the model and finish in well under a second, with a card in the bar:
 
+- **Meeting notes** (reads the folders meeting-capture writes: `meta.json` plus `transcript.jsonl` or `transcript.md`): "summarise the meeting" writes `notes.md` (summary, decisions, open questions, action items with owner and due), adds the action items to your notes and, when you own one with a due time, a reminder. "What did I miss" / "what did I miss in the last 10 minutes" answers from the rolling transcript. Recipes are markdown files in `~/.config/nimbus/recipes` (standup, 1:1, sales call, interview, catch me up, plus your own): "list meeting recipes", "run the standup recipe". The follow-up email is only a draft card and `follow-up.md`; Nimbus never sends it. Settings under `meeting_notes` in config.json: `meetings_dir`, `model`, `auto`, `catch_up_minutes`.
 - **Time and date**; **timers** ("set a 5 minute timer for pasta"), **reminders** ("remind me at 6 pm to call mom", "remind me in 20 minutes to stretch"), "cancel the timer", "how much time is left". Timers survive a restart.
 - **Weather** ("what's the weather", "weather in Mumbai tomorrow", "is it going to rain"), from Open-Meteo, no key needed. Set `"weather_place"` in the config to skip IP location.
 - **Maths and conversions**: "15% of 240", "twelve times seven", "5 miles in km", "70 fahrenheit in celsius", "100 dollars to rupees" (live rates from frankfurter.app).
 - **Screenshots** of the screen, a window or an area, saved to ~/Pictures/Screenshots and copied.
+- **Colour**: "pick the colour under the cursor" (or "eyedropper", then click), "palette from this region", "5 colour palette from ~/Pictures/photo.png", "contrast between #777 and white", "convert #ff8800 to hsl", "how does #ff0000 look with colour blindness". The card shows hex, RGB, HSL and OKLCH (click to copy), WCAG 2.2 and APCA contrast, and protan/deutan/tritan/achromat previews. Needs grim and slurp on Wayland; on Windows the area uses the Snipping Tool overlay.
 - **Devices**: brightness, Wi-Fi, Bluetooth on/off, "connect my headphones", "switch audio to headphones", mute the mic, do not disturb, night light, lock; sleep, restart and shut down wait 5 s (say "stop" or press Esc twice to cancel).
+- **Game mode**: "game mode on / off". Nimbus also switches by itself when a game or OBS runs (a program in your list, a Steam / Proton game, optionally any fullscreen window): notifications to Do Not Disturb, notification sounds muted, updates and clipboard sync paused, and optionally a game audio device, a kill list of background apps and a performance power profile. When the game ends everything goes back exactly as it was, even after a restart mid-game. Configure under `"game_mode"` in `config.json`, for example `{"game_mode": {"exes": ["eldenring.exe"], "audio_device": "headphones", "kill": ["discord"], "governor": "performance", "fullscreen": true, "auto": true}}`. macOS: process detection only; the profile steps are skipped.
 - **Status**: battery (including wireless mice, keyboards and headsets), CPU, RAM, disk, IP address.
 - **Media**: "what song is this", skip forward/back N seconds, restart the song, shuffle, repeat.
 - **Notes** ("note that ...", "read my notes", kept in ~/Documents/Nimbus notes.md), clipboard, "open my last download", "find the file called ...", settings pages.
@@ -325,6 +402,39 @@ Jobs are kept in your Nimbus data folder and survive restarts. Set `os_wake` in 
 ### Change journal and undo
 
 Nimbus keeps a journal of what it changed: file moves and renames, files sent to the trash (never `rm`), the clipboard, volume, brightness and window placement (Hyprland). Say "undo that" for the last change, "undo the last task" for everything the last task did, or "what did you change" for a card with a one-click Undo on every row. Undo never overwrites a file that is there now. The journal is a private file in Nimbus's state folder and entries expire after 14 days.
+## Saved prompts
+
+Save a request you like and run it again in one word. Say "save that as a shortcut called standup" after any request
+(or "save that as a page shortcut" for one that works on the open web page), then run it three ways:
+
+- type `/` in the bar: the saved shortcuts appear in place of the buttons, Tab completes, Enter runs;
+- say "Nimbus, run standup" (extra words become the shortcut's notes: "run standup for Monday");
+- bind a hotkey: on Linux `qs -p <nimbus>/shell ipc call nimbus prompt standup`; on Windows add
+  `"prompt_hotkeys": {"ctrl+alt+1": "standup"}` to `config.json`.
+
+Also: "list my shortcuts", "delete shortcut standup" (asks first and keeps the file in `prompts/.trash`).
+
+Each shortcut is a markdown file in `~/.config/nimbus/prompts/` (`%APPDATA%\nimbus\prompts` on Windows) that you can edit by hand:
+
+```markdown
+---
+description: Summarise this page
+scope: page                 # runs on the page open in the browser (needs the extension)
+domains: github.com, *.wikipedia.org
+auto: true                  # optional, see below
+---
+Summarise {url} in 5 bullets. Focus on: {args}
+```
+
+Placeholders: `{selection}` (the browser's selected text, else the Linux primary selection), `{url}`, `{title}`,
+`{domain}`, `{clipboard}`, `{date}`, `{args}`. The clipboard and selection are read only when a shortcut uses them,
+and what they contain is inserted as text, never re-read as part of the prompt. Write `\{url}` to keep the braces.
+If a shortcut needs a selection and there is none, Nimbus says so instead of guessing. Windows and macOS have no
+primary selection, so desktop-app selections need the text copied (`{clipboard}`); the browser's selection works everywhere.
+
+With `"prompt_auto": true` in `config.json`, a page-scoped shortcut with `auto: true` and a `domains` list runs once
+(at most every 30 minutes) when you open a matching page. Automatic runs are dry runs: they can read and answer but
+never click or type.
 
 ## Video editing
 
@@ -474,6 +584,18 @@ Say these with a terminal, editor or browser in front. No AI round trip for the 
 If no text can be read, Nimbus falls back to the model looking at a screenshot. Install `tesseract` for OCR on Linux.
 Run logs are kept in `~/.local/state/nimbus/errhelp/` (readable by you only) and the last ones are pruned. Reload the browser
 extension once after updating so it starts recording console errors; it only keeps them in the page until you ask.
+## Payments and overdue invoices
+
+Nimbus reads the invoices table of the gst-invoice tool (read-only) and keeps its own ledger in `receivables.db` in the Nimbus config folder.
+
+| Say | What happens |
+|---|---|
+| "who owes me money" | overdue clients, oldest first, with 1-30 / 31-60 / 61-90 / 90+ day totals |
+| "chase Sharma" (or "in Hinglish") | writes a polite reminder that gets firmer the later the invoice and the more you have chased, with a UPI link, and opens WhatsApp Web with the text already typed. **Nimbus never presses send.** You read it and send it. |
+| "mark Sharma paid" / "mark INV-12 paid" | records it in Nimbus's ledger ("undo paid Sharma" reverses it) |
+| "daily brief" | "Rs 84,000 overdue across 3 clients" |
+
+Config keys (all optional): `upi_id`, `business_name`, `chase_language` (`en` or `hi`), `invoices_db` (path, or env `NIMBUS_INVOICE_DB`), `payment_terms_days` (default 15, used when an invoice has no due date), `invoices_amount_in_paise`. The database is found under `gst-invoice/` in your data folder if not set. The invoices table is read by column aliases (`client`/`customer_name`, `total`/`grand_total`, `due_date`, `status`, `phone`, `invoice_no`...). With no gst-invoice database, Nimbus uses its own table of the same shape.
 
 ## Spotify
 
@@ -495,6 +617,10 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 - `voice/listen.py`: always-on listening and push to talk
 - `extension/`: the browser extension
 - Logs: `~/.cache/nimbus.log`
+
+## Command line
+
+`nimbus do "close chrome"`, `nimbus ask "summarize" < file`, `nimbus status`: see [docs/cli.md](docs/cli.md).
 
 ## Something not working?
 

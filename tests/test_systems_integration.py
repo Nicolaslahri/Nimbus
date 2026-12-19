@@ -10,7 +10,8 @@ import nimbusd
 class LoopsAndScheduler(unittest.TestCase):
     def test_hourly_refresh_is_left_to_the_scheduler(self):
         b = types.SimpleNamespace(up=False, has_window=False)
-        self.assertIsNone(nimbusd.fast_path("every hour refresh this page", b, False, ""))   # a job, not a loop
+        got = nimbusd.fast_path("every hour refresh this page", b, False, "")   # a job (a scheduled prompt), never a loop
+        self.assertTrue(got is None or all(a["do"] != "loop" for a in got[1]))
         got = nimbusd.fast_path("every 10 minutes refresh the page", b, False, "")           # a loop until "stop"
         self.assertEqual([a["do"] for a in got[1]], ["loop"])
 

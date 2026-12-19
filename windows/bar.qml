@@ -21,6 +21,7 @@ Item {
     property bool askDeletes: false
     property var grants: null
     property bool showGrants: false
+    property var prompts: []
     property var setup: null
     property bool setupHidden: false
     property string feedbackLevel: "normal"      // Quiet | Normal | Detailed (settings: Feedback)
@@ -194,6 +195,7 @@ Item {
         function onToggled() { root.toggle() }
         function onTalkPressed() { root.talkDown() }
         function onDictatePressed() { root.toClient({ cmd: "dictation", action: "toggle" }) }
+        function onPromptHotkey(name) { root.expanded = true; root.send("/" + name) }
         function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
     }
 
@@ -375,7 +377,7 @@ Item {
             dockTimer.stop()
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "ring" ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
+            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "ring" || d.type === "scamguard" ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "jobs") {
             // scheduler snapshot (scheduler/ui.py): rows for the Scheduled panel, optional open flag
@@ -463,6 +465,8 @@ Item {
         } else if (o.ev === "grants") {
             root.grants = d
             if (d.show === true) root.showGrants = true
+        } else if (o.ev === "prompts") {
+            root.prompts = d
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "bridge") {

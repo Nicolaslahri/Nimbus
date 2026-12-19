@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101220">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<title>Nimbus</title>
+</head>
+<body>
+<main id="app">
+  <header><img src="/icon.svg" alt="" width="28" height="28"><h1>Nimbus</h1><span id="busy" hidden>busy</span></header>
+
+  <section id="pair" hidden>
+    <h2>Pair this phone</h2>
+    <p>On your PC run <code>python3 dispatch.py pair</code>, or ask the Nimbus bar to pair a phone, then enter the code.</p>
+    <form id="pairForm">
+      <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" maxlength="12" aria-label="Pairing code">
+      <button type="submit">Pair</button>
+    </form>
+    <p id="pairMsg" class="msg" role="status"></p>
+  </section>
+
+  <section id="main" hidden>
+    <form id="taskForm">
+      <textarea id="text" rows="3" maxlength="2000" placeholder="Tell Nimbus what to do on your PC" aria-label="Task"></textarea>
+      <div class="row">
+        <button type="button" id="mic" class="ghost" hidden aria-label="Dictate">Dictate</button>
+        <button type="submit" id="send">Send</button>
+      </div>
+    </form>
+    <p id="msg" class="msg" role="status"></p>
+    <div id="tasks"></div>
+    <footer><button type="button" id="logout" class="ghost">Forget this phone</button></footer>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

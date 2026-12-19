@@ -46,12 +46,21 @@ def _words(s: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", s.lower()) if len(w) > 2}
 
 
+def _ok(f: dict) -> bool:
+    return f.get("approved") is not False  # older facts have no flag and count as approved
+
+
 def facts() -> list[str]:
-    return [f["text"] for f in _load()["facts"]]
+    return [f["text"] for f in _load()["facts"] if _ok(f)]
 
 
-def remember(text: str, source: str = "user") -> str:
-    """Save a fact; a fact that mostly repeats an old one replaces it (newer wins). Returns the saved text."""
+def remember(text: str, source: str = "user", task_id: str = "") -> str:
+    """Save a fact; a fact that mostly repeats an old one replaces it (newer wins). Returns the saved text.
+    Facts the model learned on its own (source "learned") wait in memory_review until the user approves them."""
+    if source == "learned":
+        import memory_review  # late: memory_review imports this module
+        res = memory_review.submit(text, task_id)
+        return res["item"]["text"] if res["item"] else ""
     text = re.sub(r"\s+", " ", text).strip().rstrip(".")
     if not text:
         return ""
@@ -112,15 +121,16 @@ def summary() -> list[str]:
     d = _load()
     out = [f"{SLOT_NAMES.get(k, k.replace('_', ' ').capitalize())}: " + ("connected" if str(v).startswith(("http", "webcal")) else str(v))
            for k, v in d["slots"].items()]
-    return out + [f["text"] for f in d["facts"]]
+    return out + [f["text"] for f in d["facts"] if _ok(f)]
 
 
 def for_model() -> dict:
     """What goes into a request so the model can use it."""
     d = _load()
     out: dict = {}
-    if d["facts"]:
-        out["facts"] = [("The user said: " + f["text"]) if f.get("source") == "user" else f["text"] for f in d["facts"]]
+    ok = [f for f in d["facts"] if _ok(f)]
+    if ok:
+        out["facts"] = [("The user said: " + f["text"]) if f.get("source") == "user" else f["text"] for f in ok]
     slots = {k: v for k, v in d["slots"].items() if not str(v).startswith(("http", "webcal"))}  # secret addresses stay out
     if slots:
         out["settings"] = slots
