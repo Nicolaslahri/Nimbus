@@ -265,5 +265,33 @@ class QuickHook(unittest.TestCase):
         self.assertEqual(quick.match("set a timer for 5 minutes")[0], "Timer")
 
 
+
+
+class ReviewFixes(unittest.TestCase):
+    NOW = dt.datetime(2026, 12, 19, 14, 30)
+
+    def test_bare_number_snooze_is_minutes(self):
+        self.assertEqual(R.parse_command("remind me again in 5", self.NOW), {"do": "rem_snooze", "secs": 300.0})
+
+    def test_every_hour_without_number(self):
+        spec = R.parse_command("remind me to stand up every hour", self.NOW)["spec"]
+        self.assertEqual(spec["trigger"]["rep"], {"kind": "interval", "secs": 3600.0})
+        self.assertEqual(spec["text"], "Stand up")
+
+    def test_unsupported_dates_are_refused_not_dropped(self):
+        for s in ("remind me to call John at 5 on the 3rd", "remind me on 25 december to x", "remind me every other day at 9"):
+            self.assertIsNone(R.parse_command(s, self.NOW), s)
+
+    def test_plural_cancel_means_all(self):
+        self.assertTrue(R.parse_command("delete my alarms", self.NOW)["all"])
+        self.assertFalse(R.parse_command("cancel the reminder about the oven", self.NOW)["all"])
+
+    def test_short_app_names_need_a_whole_word(self):
+        self.assertTrue(R.app_matches("code", "Code main.py - Visual Studio Code"))
+        self.assertFalse(R.app_matches("code", "firefox Passcode manager"))
+        self.assertFalse(R.app_matches("word", "firefox Keyword planner"))
+        self.assertTrue(R.app_matches("spotify", "spotify Spotify Premium"))
+
+
 if __name__ == "__main__":
     unittest.main()

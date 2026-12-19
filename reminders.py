@@ -230,6 +230,12 @@ def parse(text: str, now: dt.datetime | None = None) -> dict | None:
         return {"text": label or f"You opened {app}", "alarm": alarm,
                 "trigger": {"type": "app", "app": app, "every": lead in ("every time", "each time", "whenever", "any time", "anytime")}}
 
+    # things the parser cannot honour are refused (so the old rules or Claude get them) instead of silently dropped
+    if re.search(r"\bevery other\b|\b(?:on\s+)?the\s+\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}(?:st|nd|rd|th)\b"
+                 r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b", rest, re.I):
+        return None
+    rest = re.sub(r"\b(?:every|each)\s+(hour|minute|half hour|half an hour)\b", lambda m: "every " + {"hour": "1 hour", "minute": "1 minute"}.get(m.group(1).lower(), "30 minutes"), rest, flags=re.I)
+
     # --- repeating
     rm = RECUR_CLAUSE.search(rest)
     if rm:
@@ -307,9 +313,10 @@ def parse_command(text: str, now: dt.datetime | None = None) -> dict | None:
     sn = re.match(rf"^snooze(?:\s+(?:it|that|the (?:reminder|alarm)))?(?:\s+(?:for|by))?(?:\s+(?P<dur>{DUR_RX}))?$", low)
     if sn:
         return {"do": "rem_snooze", "secs": parse_duration(sn.group("dur")) if sn.group("dur") else None}
-    sn = re.match(rf"^(?:remind me|ring|alert me|ping me) again(?:\s+(?:in|after))?\s+(?P<dur>{DUR_RX})$", low)
+    sn = re.match(rf"^(?:remind me|ring|alert me|ping me) again(?:\s+(?:in|after))?\s+(?P<dur>{DUR_RX}|\d+)$", low)
     if sn:
-        return {"do": "rem_snooze", "secs": parse_duration(sn.group("dur"))}
+        dur = sn.group("dur")
+        return {"do": "rem_snooze", "secs": parse_duration(dur) or (float(dur) * 60 if dur.isdigit() else None)}  # a bare "5" is minutes
     sn = re.match(rf"^(?:snooze|remind me again|ring again|try again)\s+(?:until|till|at)\s+(?P<t>{TIME_RX}|tomorrow)$", low)
     if sn:
         nowd = now or dt.datetime.now()
@@ -322,7 +329,7 @@ def parse_command(text: str, now: dt.datetime | None = None) -> dict | None:
     cm = re.match(r"^(?:cancel|delete|remove|clear|forget|stop)\s+(?:all\s+(?:of\s+)?)?(?:the\s+|my\s+|that\s+)?(?:(?P<all>all)\s+)?(?:(?:reminders?|alarms?))"
                   r"(?:\s+(?:about|for|called|named|to)\s+(?P<what>.+))?$", low)
     if cm:
-        return {"do": "rem_cancel", "which": (cm.group("what") or "").strip(), "all": bool(cm.group("all")) or " all " in f" {low} "}
+        return {"do": "rem_cancel", "which": (cm.group("what") or "").strip(), "all": bool(cm.group("all")) or " all " in f" {low} " or bool(re.search(r"(?:reminders|alarms)$", low.split(" about ")[0].split(" for ")[0]))}
     spec = parse(t, now)
     if spec:
         return {"do": "rem_add", "spec": spec}
@@ -581,9 +588,10 @@ def app_matches(wanted: str, front: str | None) -> bool:
     w, f = _norm(wanted), _norm(front)
     if not w:
         return False
-    if w in f:
-        return True
-    return any(_norm(a) in f for a in ALIASES.get(wanted.lower().strip(), ()))
+    toks = set(re.findall(r"[a-z0-9]+", front.lower()))
+    names = [w] + [_norm(a) for a in ALIASES.get(wanted.lower().strip(), ())]
+    # short names ("code", "word", "edge") must be a whole word of the class / exe / title, longer ones may sit inside it ("spotify")
+    return any((n in toks) if len(n) < 5 else (n in f) for n in names)
 
 
 def foreground_app() -> str | None:
@@ -630,7 +638,7 @@ def notify_os(title: str, body: str = "") -> None:
             esc = lambda s: s.replace("\\", "\\\\").replace('"', '\\"')  # noqa: E731
             subprocess.Popen(["osascript", "-e", f'display notification "{esc(body)}" with title "{esc(title)}"'])
         elif shutil.which("notify-send"):
-            subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", title, body])
+            subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", "--", title, body])
     except Exception:
         pass
 

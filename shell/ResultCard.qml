@@ -306,7 +306,7 @@ Item {
             }
             ColumnLayout {
                 spacing: 5; Layout.fillWidth: true
-                Label { text: card.d.kind === "timer" ? "Time’s up" : "Reminder"; color: card.tone; bold: true }
+                Label { text: card.d.kind === "timer" ? "Time’s up" : (card.d.kind === "alarm" ? "Alarm" : "Reminder"); color: card.tone; bold: true }
                 Label { text: card.d.label || "Timer complete"; size: 24; bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 3 }
             }
             Action { visible: !!card.d.snooze; symbol: "snooze"; text: "Snooze 10 min"; onClicked: card.action("rem_snooze", card.d.id) }

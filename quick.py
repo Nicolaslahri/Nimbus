@@ -196,7 +196,7 @@ REMINDERS.notify, REMINDERS.sound = reminders.notify_os, reminders.sound_os
 
 def notify(title: str, body: str = "") -> None:
     if have("notify-send"):
-        subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", title, body])
+        subprocess.Popen(["notify-send", "-a", "Nimbus", "-u", "critical", "--", title, body])
     elif WIN:
         import winsys
         winsys.toast(title, body)
@@ -1732,6 +1732,8 @@ def run(a: dict, emit) -> str:
     elif do == "rem_list":
         items = REMINDERS.active()
         if not items:
+            if TIMERS.items:  # plain timers made before reminders existed
+                return run({"do": "list_timers"}, emit)
             r = "No reminders set"
         else:
             r = {"say": "; ".join(REMINDERS.summary(x) for x in items[:6]) + (f"; and {len(items) - 6} more" if len(items) > 6 else ""),
