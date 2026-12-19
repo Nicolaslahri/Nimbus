@@ -73,6 +73,11 @@ How:
   sentence on a red, amber or green card. A guard watches for AnyDesk, TeamViewer, Quick Assist and RustDesk opening and
   shows a big warning with End session, and a drafted (never sent) note to a trusted contact. Set it up in
   `config.json`: `"scamcheck": {"trusted_contact": {"name": "...", "email": "..."}, "allow": ["rustdesk"], "guard": true}`.
+
+- **Runs prompts on a schedule:** "every weekday at 9am check my inbox and summarise", "every Friday tidy Downloads".
+  The assistant runs it at that time with the delete guard on (nothing is sent, posted, bought or deleted without you),
+  and the answer lands as a card. Say "list my schedules", "pause schedule inbox", "run schedule inbox now",
+  "delete schedule inbox" (then "confirm delete"). At most every 15 minutes. Kept in `~/.local/state/nimbus/schedules.json`.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Quizzes you out loud:** "quiz me on chapter 4 in my biology notes" (a note, a folder or a PDF). Nimbus asks, you
   answer by voice, it grades against your notes, re-asks what you missed and keeps a weak-spot list and review queue

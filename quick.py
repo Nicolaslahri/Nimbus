@@ -28,6 +28,8 @@ import integrations
 import memory
 import scamcheck
 
+import schedule_prompts
+
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
 if WIN:  # config (and memory) in %APPDATA%\\nimbus, state in %LOCALAPPDATA%\\nimbus\\state
@@ -1691,6 +1693,9 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    sp = schedule_prompts.match(t)  # "every weekday at 9am check my inbox", "list my schedules"
+    if sp:
+        return sp
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1895,6 +1900,9 @@ def run(a: dict, emit) -> str:
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
     elif do == "scam_check":
         r = scamcheck.run_check(a.get("source", "auto"))
+
+    elif do == "schedule":
+        r = schedule_prompts.run(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
