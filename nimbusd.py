@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import replies  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -3435,6 +3436,8 @@ class Task:
         t0 = time.time()
         if self.answer_pending(t0):
             return
+        if self.reply_request(model, t0):
+            return
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "")
         if not fp and self.d.overlay_until and not re.search(r"\b(?:it|that|there|this|here|them|those)\b", self.text, re.I):
@@ -3463,6 +3466,23 @@ class Task:
             if self.answer(model, t0):
                 return
         self.claude(model, self.text)
+
+    def reply_request(self, model: str, t0: float) -> bool:
+        """"Reply to this" drafts an answer on a card (never sent by itself); "send it" / "shorter" act on the draft."""
+        brain = lambda: make_brain(self.d.cfg, model, None, replies.PROMPT)  # noqa: E731
+        task = lambda: Task(self.d, "", self.dry)  # noqa: E731
+        try:
+            fu = replies.follow_up(self.text)
+            if fu:
+                return replies.handle_follow_up(self, model, t0, fu[0], fu[1], brain, emit, task)
+            ask = replies.match(self.text)
+            if ask is not None:
+                return replies.handle(self, model, t0, ask, brain, emit)
+        except Exception:  # noqa: BLE001
+            log_error("reply")
+            emit("exit", {"ok": False, "error": "The reply did not work"})
+            return True
+        return False
 
     def answer_pending(self, t0: float) -> bool:
         """The last instant command asked something ("Which city are you in?"): this request may be the answer."""
@@ -4179,6 +4199,9 @@ class Daemon:
 
     def _card_action(self, o: dict) -> None:
         try:
+            if str(o.get("what", "")).startswith("reply_"):
+                replies.card_action(self, str(o["what"]), o.get("arg"), emit, lambda: Task(self, "", False))
+                return
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
