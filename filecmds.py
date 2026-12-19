@@ -8,6 +8,7 @@ import cloudfiles
 import phonesend
 
 PROVIDER_WORDS = r"google\s?drive|g\s?drive|one\s?drive|drop\s?box|(?:the\s+)?cloud|drive"
+CONFIRMED = object()  # a.get("confirmed") is CONFIRMED only when Nimbus itself built the follow-up after the user's yes: JSON from a model cannot hold it
 THIS = re.compile(r"^(?:this|that|it|the|this one|that one)(?:\s+(?:file|document|doc|pdf|one))?$", re.I)
 LAST_DL = re.compile(r"^(?:my\s+|the\s+)?(?:last|latest|newest|most recent)\s+(?:download(?:ed)?(?:\s+file)?|file i downloaded)$"
                      r"|^(?:the\s+)?file i (?:just\s+)?downloaded$", re.I)
@@ -70,7 +71,7 @@ def resolve_target(name: str, *, clipboard, last_download, local_hits) -> str:
 
 
 def send_phone(a: dict, *, resolve) -> dict:
-    """Step one builds a question (the caller raises NeedInfo). Step two (a['confirmed']) sends.
+    """Step one builds a question (the caller raises NeedInfo). Step two (a['confirmed'] is CONFIRMED) sends.
     Returns {"ask": question, "then": args} for step one, or a normal result dict."""
     try:
         path = a.get("path") or resolve(a["target"])
@@ -78,10 +79,12 @@ def send_phone(a: dict, *, resolve) -> dict:
     except phonesend.NotSetUp as e:
         return {"say": str(e).split(". ")[0] + ".", "card": {"type": "info", "icon": "phonelink_off",
                                                               "title": "Can't reach your phone yet", "text": str(e)}}
+    path = os.path.abspath(path)  # never a bare relative name that a sender could read as an option
     name = os.path.basename(path)
-    if not a.get("confirmed"):
+    if a.get("confirmed") is not CONFIRMED:
         size = phonesend.human_size(phonesend.check_file(path))
-        return {"ask": f"Send {name} ({size}) to your phone with {phonesend.LABELS[method]}? Say yes to send.",
-                "then": {"do": "send_phone", "path": path, "via": method, "confirmed": True}}
+        folder = os.path.dirname(path).replace(os.path.expanduser("~"), "~")
+        return {"ask": f"Send {name} ({size}, from {folder}) to your phone with {phonesend.LABELS[method]}? Say yes to send.",
+                "then": {"do": "send_phone", "path": path, "via": method, "confirmed": CONFIRMED}}
     msg = phonesend.send(path, method)
     return {"say": msg, "card": {"type": "info", "icon": "send_to_mobile", "title": name, "text": msg}}

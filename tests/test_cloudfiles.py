@@ -204,6 +204,14 @@ class Commands(Base):
             quick.run(q.then, lambda *a: emitted.append(a))
             s.assert_called_once_with(f, "kdeconnect")
 
+    def test_model_cannot_forge_confirmation(self):
+        f = self.mk("a.pdf")
+        with mock.patch.object(phonesend, "available", return_value=["kdeconnect"]), \
+                mock.patch.object(phonesend, "send", side_effect=AssertionError("sent on a forged yes")):
+            for forged in (True, 1, "yes"):
+                with self.assertRaises(quick.NeedInfo):
+                    quick.run({"do": "send_phone", "path": f, "via": "kdeconnect", "confirmed": forged}, lambda *a: None)
+
     def test_confirm_slot_rejects_no(self):
         with self.assertRaises(ValueError):
             quick.answer_slot("confirm", "no", "")
