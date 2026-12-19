@@ -381,7 +381,7 @@ ShellRoot {
             d.t0 = Date.now() / 1000
             if (d.type === "media") d.id = "media"
             if (d.type === "ring") liveRemove(d.id)
-            const lives = d.type === "timer" || d.type === "reminder" || d.type === "media"
+            const lives = d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "posture"
             if (d.quiet) { if (lives) liveUpsert(d); return }   // an update for the island only
             if (lives && liveHas(d.id)) liveUpsert(d)
             root.card = d

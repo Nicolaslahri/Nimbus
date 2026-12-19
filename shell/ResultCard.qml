@@ -21,7 +21,8 @@ Item {
     readonly property color tone: (d && d.tone === "violet") ? ui.violet : ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet
+        shot: "#91e7c0", answer: ui.violet,
+        break: "#9debd0", posture: "#9debd0"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -69,7 +70,7 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC, break: breakC, posture: infoC,
                             job: jobC, ring: ringC })[card.kind] || infoC
     }
 
@@ -547,6 +548,29 @@ Item {
                 Meter { visible: card.power; value: card.power ? info.remaining / card.d.countdown : 0 }
             }
             Action { visible: card.power; symbol: "stop"; text: "Cancel"; primary: true; onClicked: card.action("cancel_power", null) }
+        }
+    }
+
+    // The posture coach's break card: a quiet nudge with two buttons. Mint, like calc: calm, not a warning.
+    Component {
+        id: breakC
+        ColumnLayout {
+            spacing: 12
+            RowLayout {
+                spacing: 18
+                Medallion { glyph: card.d ? card.d.icon || "self_improvement" : "self_improvement" }
+                ColumnLayout {
+                    spacing: 5; Layout.fillWidth: true
+                    Label { text: card.d ? card.d.title || "Time for a break" : ""; size: 23; bold: true; Layout.fillWidth: true }
+                    Label { text: card.d ? card.d.text || "" : ""; size: 14; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.2; Layout.fillWidth: true }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Item { Layout.fillWidth: true }
+                Action { text: "Snooze 30 min"; selected: false; hint: "Hold breaks back for 30 minutes"; onClicked: card.action("posture_snooze", null) }
+                Action { text: "Done"; primary: true; hint: "I took a break"; onClicked: { card.action("posture_done", null); card.action("dismiss", null) } }
+            }
         }
     }
 
