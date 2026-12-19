@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import mail_followup  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -4259,6 +4260,7 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        mail_followup.start(emit, quick.notify)  # nudges and snoozed mail coming back (idle until mail is set up)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})

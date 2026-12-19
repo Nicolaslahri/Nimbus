@@ -1639,6 +1639,13 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+@rule(r"^(?:remind me|ping me|tell me|let me know|nudge me|alert me|snooze|follow[- ]?up|remind me to follow up|chase|nudge|"
+      r"bring|resurface|unsnooze|wake|cancel|stop|forget|drop|remove|what|which|list|show)\b.*$")
+def _followup(m):  # mail follow-ups and snooze; mail_followup decides if the sentence is really one of its own
+    import mail_followup
+    return mail_followup.match(m.group(0))
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1661,7 +1668,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "followup": "Mail follow-up"}
 
 
 # ================================================================ doing it
@@ -1821,6 +1828,13 @@ def run(a: dict, emit) -> str:
         r = {"say": f"Email to {to} is ready; check it and press Send",
              "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
+    elif do == "followup":
+        import mail_followup
+        try:
+            r = mail_followup.run_command(a)
+        except (mail_followup.NotSetUp, integrations.NotSetUp):
+            title, text = integrations.SETUP["mail"]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:
