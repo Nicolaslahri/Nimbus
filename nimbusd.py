@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import receivables  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -804,6 +805,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
+    rm = receivables.match(text.strip())  # who owes me / mark paid / chase X: a WhatsApp draft, never sent
+    if rm:
+        return rm[0], [{"do": "receivables", "args": rm[1]}]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -2813,6 +2817,10 @@ class Task:
             return said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
+        if do == "receivables":
+            said = receivables.run(a["args"], emit, bridge=self.d.bridge, opener=quick.open_path)
+            self.said = said.split("\n")[0]
+            return said
         if do == "quick":
             try:
                 return quick.run(a["args"], emit)
