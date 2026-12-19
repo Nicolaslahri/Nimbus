@@ -148,6 +148,11 @@ def _db() -> sqlite3.Connection:
             CREATE INDEX IF NOT EXISTS steps_run ON steps(run_id);
         """)
         _conn.execute("PRAGMA foreign_keys=ON")
+        try:  # observe() commits per step from the daemon's emit(): WAL keeps that to one cheap append instead of a full sync
+            _conn.execute("PRAGMA journal_mode=WAL")
+            _conn.execute("PRAGMA synchronous=NORMAL")
+        except sqlite3.Error:
+            pass
         _conn.commit()
         return _conn
 

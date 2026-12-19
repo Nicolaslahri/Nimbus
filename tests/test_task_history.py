@@ -87,10 +87,14 @@ class Recording(Base):
     def test_secret_never_reaches_disk(self):
         self.run_task("log in, my password is hunter2", [("Type “hunter2”", True), ("Open https://x.test/?token=abcdefghijklmnopqrstuvwxyz123456", True)],
                       said="used api key sk-abcdefghijklmnop1234")
-        raw = open(th.DB_PATH, "rb").read()
+        raw = b"".join(open(f, "rb").read() for f in (th.DB_PATH, th.DB_PATH + "-wal") if os.path.exists(f))  # WAL holds recent rows
         self.assertEqual(th.steps(th.runs()[0]["id"])[0]["label"], "Type “***”")
         for leak in (b"hunter2", b"abcdefghijklmnopqrstuvwxyz123456", b"abcdefghijklmnop1234"):
             self.assertNotIn(leak, raw)
+
+    def test_wal_mode_keeps_per_step_commits_cheap(self):
+        self.run_task("open the calculator", [("Open calc", True)])
+        self.assertEqual(th._db().execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
 
     def test_requests_only(self):
         c = {"history_privacy": "requests"}

@@ -359,7 +359,9 @@ Rectangle {
                     Action {
                         id: again
                         anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
-                        symbol: "replay"; fallback: "↻"; hint: "Run again"
+                        symbol: "replay"; fallback: "↻"
+                        enabled: row.modelData.request.indexOf("***") < 0     // a request with a blanked secret cannot run as written
+                        hint: enabled ? "Run again" : "Part of this request was hidden, so it cannot be repeated"
                         onClicked: { panel.ui.showSettings = false; panel.ui.send(row.modelData.request) }
                     }
                 }
