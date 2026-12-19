@@ -757,7 +757,8 @@ def _http(method: str, url: str, headers: dict, data: bytes | None, timeout: int
             e.close() if e.code in (301, 302, 303, 307, 308) else None
             if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location") and hops < 3 and method in ("GET", "HEAD"):
                 nxt = urllib.parse.urljoin(url, e.headers["Location"])
-                if urllib.parse.urlparse(nxt).netloc != urllib.parse.urlparse(url).netloc:
+                a_, b_ = urllib.parse.urlparse(nxt), urllib.parse.urlparse(url)
+                if (a_.scheme, a_.netloc) != (b_.scheme, b_.netloc):  # another site, or https -> http on the same one
                     return e.code, dict(e.headers), f"redirects to another site: {nxt}".encode()
                 url, hops = nxt, hops + 1
                 continue
