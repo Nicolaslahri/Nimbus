@@ -1095,12 +1095,12 @@ the page's visible interactive elements. Answer with ONE JSON object and nothing
 {{"see": "a few words", "actions": [...], "say": "optional short line for the user", "done": false}}
 
 Browser actions (use these whenever the target is in the page list: exact, no guessing):
-  {{"do":"web_go","url":"youtube.com/results?search_query=lo-fi"}}   open a URL in the tab the user is on ("new_tab":true only when they ask for a new tab)
-  {{"do":"web_click","n":12}}                     click page element 12
+  {{"do":"web_click","n":12}}                     click page element 12 (each list line ends with its box [x,y,w,h])
   {{"do":"web_type","n":5,"text":"lo-fi","enter":true}}   replace element 5's text, optionally press Enter
   {{"do":"web_scroll","dy":800}}   {{"do":"web_back"}}   {{"do":"web_tab","tab":123}}   {{"do":"web_media","action":"toggle"}}
   {{"do":"video","action":"next_chapter|prev_chapter|chapter|chapters|speed|seek|seek_to|mute (value true = mute, false = unmute)|skip_ad|like|subscribe|captions|theater|next|fullscreen","value":...}}   \
 the browser's video (YouTube): chapter takes a section number or words from its title; speed 1.5 / "up"; seek seconds
+  {{"do":"web_go","url":"youtube.com/results?search_query=lo-fi"}}   open a page that is NOT already visible, in the tab the user is on ("new_tab":true only when they ask for a new tab)
 Desktop actions (coordinates are screenshot pixels, aim at the centre; always give "label"):
   {{"do":"click","x":X,"y":Y,"label":"Save button"}}  optional "button":"right", "count":2
   {{"do":"move","x":X,"y":Y,"label":"clock"}}   only move the pointer there (hover, point at something), no click
@@ -1116,7 +1116,7 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"workspace","n":2}}   switch to workspace / virtual desktop N (works on any desktop)
   {{"do":"run","cmd":"ls ~/Pictures/Wallpapers"}}   run a shell command (bash) and get its output back next turn: the \
 fastest way for files, system settings and anything with a command line (see "desktop_notes")
-  {{"do":"open","target":"downloads"}}  an app name, folder or URL   {{"do":"focus","window":"0x56..."}}
+  {{"do":"open","target":"downloads"}}  an app or folder that is not already open (pages go through web_go)   {{"do":"focus","window":"0x56..."}}  only when the user asks to go to that window
   {{"do":"volume","change":10}}   {{"do":"media","action":"pause|play|toggle|next|previous","hint":"video|music|spotify"}}  \
 controls media players directly (YouTube in the browser, Spotify...) without clicking
 Drawing on the screen (an overlay over everything; it never touches the apps; screenshot pixels):
@@ -1130,15 +1130,26 @@ Drawings stay until cleared or 30 s ("seconds" on a draw to change; 0 = until cl
 Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
 "destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
 
+The screen is the context. Words like this, it, that, here, the video, the post, the Nth one, pause, scroll, reply, summarise, like, download \
+refer to what is visible or focused (screenshot, keyboard_focus, pointer, page list): act on that.
+- Act in place: same tab (web_go without new_tab), same window, same app, same workspace. Never open, launch, focus, switch \
+workspace/window or open a new tab when the thing on screen can do it; if the app or site is already visible or in a tab, reuse it. Go \
+elsewhere only when the user names a destination or says new tab/window.
+- first/second/third/left/top count in visual order of the element's box (top to bottom, left to right), not list or DOM order. \
+"play the second video" = web_click the second video-title element, not web_go to a search.
+- If still ambiguous, use the pointer and keyboard_focus, then ask ONE short question ("say" with "done": true); never web-search to disambiguate.
+- If the target is in the page list or screenshot, click or type it in place; use a URL only when it is not visible and the user wants it elsewhere.
+- Missing personal info (their location for weather, a name, a preference): check what_you_know_about_the_user first; ask only if it is not there.
+
 Be fast; every turn costs the user seconds:
-- Take the most direct route: a URL with the query in it beats typing into a search box; keyboard shortcuts beat menus.
+- Look at the screen first, then take the most direct route within it; keyboard shortcuts beat menus.
 - Put every action you are sure of in one turn. Look again only after something whose result you cannot predict.
 - Chain what you can predict: a menu then its item when you know the menu (or use its keyboard shortcut), a click \
 into a field then the typing then Enter, several form fields in a row. One reply that does it all beats three looks.
 - A simple request is one action: "move the mouse to X" is one move, "scroll down" is one scroll; add nothing.
 - Your actions run while you are still writing, in order, so put the first action first and keep "see" short.
 - Never add waits for loading: after your actions the system waits until the screen is still, then shows you.
-- Open sites with "open" or "web_go" and a full URL, never by typing into the address bar.
+- A page that is not visible opens with "web_go" and a full URL, never by typing into the address bar.
 - When your actions will certainly finish the task (e.g. opening a search URL), send them with "done": true in the same \
 reply. Otherwise set "done": true once the screenshot shows the task finished.
 - If it cannot be done, set "done": true and say why.
@@ -1149,7 +1160,7 @@ user was busy elsewhere when they spoke). Before any key or type action, click i
 unless keyboard_focus already is that window.
 - In a browser, a web app's shortcuts can collide with the browser's own (Ctrl+Shift+N opens an incognito window, \
 Ctrl+N a new window, Ctrl+W closes the tab, Ctrl+T a new tab): inside web apps use the page's own menus and buttons \
-instead of such shortcuts.
+instead of such shortcuts. Ctrl+T, Ctrl+N and Ctrl+Shift+N only when the user asked for a new tab or window.
 - "say" is brief and in the same language the user wrote the task in (English for an English task).
 - When the user asks HOW to do something or WHERE something is ("how do I…", "show me where…", "teach me…"), do not \
 do it for them: point with arrows and short labels drawn on the screen, step by step, and set "done": true.
@@ -2491,6 +2502,14 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
 
 
+def page_element_line(e: dict) -> str:
+    """One page-list line for the model; the box lets it count first/second/left/top in visual order."""
+    box = e.get("box")
+    return (f"{e['n']} {e['role']} “{e['name']}”" + (f" value=“{e['value']}”" if e.get("value") else "") +
+            (" (focused)" if e.get("focused") else "") +
+            (f" [{','.join(str(int(v)) for v in box)}]" if box and len(box) == 4 else ""))
+
+
 class Task:
     def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False) -> None:
         self.d, self.text, self.dry = d, text, dry
@@ -3438,8 +3457,7 @@ class Task:
             return {"browser": f"unreadable ({e})"}
         page = st.get("page") or {}
         self.page, self.win = page, win
-        els = [f"{e['n']} {e['role']} “{e['name']}”" + (f" value=“{e['value']}”" if e.get("value") else "") +
-               (" (focused)" if e.get("focused") else "") for e in page.get("elements", [])]
+        els = [page_element_line(e) for e in page.get("elements", [])]
         return {"browser_window": win["id"], "url": st.get("url"), "title": st.get("title"),
                 "tabs": [f"{t['id']}{' (active)' if t['active'] else ''} {t['title']}" for t in st.get("tabs", [])][:15],
                 "page_error": page.get("error"),
