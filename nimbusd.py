@@ -4154,6 +4154,17 @@ class Task:
         if looks_like_command(self.text, self.d.bridge):  # a new request instead of an answer
             self.d.pending = None
             return False
+        if p["slot"] == "confirm":  # "send it to my phone?": only a yes goes ahead
+            self.d.pending = None
+            if quick.YES.match(self.text):
+                try:
+                    self.said = quick.run(p["then"], emit)
+                except Exception as e:  # noqa: BLE001
+                    emit("say", f"That failed: {e}")
+            else:
+                emit("say", "Cancelled, nothing sent")
+            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            return True
         try:
             value = quick.answer_slot(p["slot"], self.text, p.get("hint", ""))
         except ValueError as e:

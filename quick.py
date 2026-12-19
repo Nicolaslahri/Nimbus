@@ -25,6 +25,7 @@ import urllib.parse
 import urllib.request
 
 import devtools
+import filecmds
 import integrations
 import mailcal
 import memory
@@ -286,6 +287,10 @@ def answer_slot(slot: str, text: str, hint: str = "") -> str:
     t = t.strip(" .!?,")
     if YES.match(text) and hint:
         t = hint
+    if slot == "confirm":  # a yes/no before something that sends or deletes; never saved
+        if not YES.match(text):
+            raise ValueError("Cancelled")
+        return "yes"
     if slot == "weather_place":
         p = place_of(t)  # raises ValueError when there is no such place
         t = p["name"]
@@ -1210,7 +1215,8 @@ def last_download() -> dict:
                                                             "title": os.path.basename(f), "text": "Opened"}}
 
 
-def find_file(name: str) -> dict:
+def file_hits(name: str) -> list[str]:
+    """Paths of files in the user's folders whose name matches, best first."""
     name = name.strip().strip('"')
     hits: list[str] = []
     if WIN:
@@ -1220,13 +1226,32 @@ def find_file(name: str) -> dict:
         hits = sh("fd", "-i", "--max-results", "8", "-t", "f", name, HOME, timeout=8).splitlines()
     if not hits and have("locate"):
         hits = [h for h in sh("locate", "-i", "-l", "8", name, timeout=8).splitlines() if h.startswith(HOME)]
+    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), "/." in p, len(p)))
+    return hits
+
+
+def find_file(name: str) -> dict:
+    name = name.strip().strip('"')
+    hits = file_hits(name)
     if not hits:
         raise RuntimeError(f"no file called {name}")
-    hits.sort(key=lambda p: (os.path.basename(p).lower() != name.lower(), "/." in p, len(p)))
     open_path(hits[0])
     return {"say": f"Opened {os.path.basename(hits[0])}",
             "card": {"type": "info", "icon": "description", "title": os.path.basename(hits[0]),
                      "text": hits[0].replace(HOME, "~")}}
+
+
+def newest_download() -> str:
+    if WIN:
+        import winsys
+        d = winsys.known_folder("downloads")
+    else:
+        d = os.path.join(HOME, "Downloads")
+    files = [os.path.join(d, f) for f in os.listdir(d)
+             if not f.startswith(".") and not f.endswith((".part", ".crdownload")) and os.path.isfile(os.path.join(d, f))]
+    if not files:
+        raise RuntimeError("Downloads is empty")
+    return max(files, key=os.path.getmtime)
 
 
 def _win_window_cmd(what: str, target: str, ws: str) -> str:
@@ -1669,6 +1694,29 @@ def _lastdl(m):
     return {"do": "last_download"}
 
 
+_CLOUD = filecmds.PROVIDER_WORDS
+
+
+@rule(rf"^(?:find|open|search|search for|look for|locate|get|show)\s+(?:me\s+)?(?:the\s+|my\s+)?(?:file\s+|document\s+|doc\s+|pdf\s+)?(?:called\s+|named\s+)?(.+?)\s+(?:in|on|from|inside)\s+(?:my\s+|the\s+)?({_CLOUD})$")
+def _cloud_find(m):
+    return {"do": "cloud_find", "name": m.group(1), "where": m.group(2)}
+
+
+@rule(rf"^(?:search|look in|look through|find in)\s+(?:my\s+|the\s+)?({_CLOUD})\s+for\s+(?:the\s+|my\s+)?(?:file\s+)?(.+)$")
+def _cloud_find2(m):
+    return {"do": "cloud_find", "name": m.group(2), "where": m.group(1)}
+
+
+@rule(r"^(?:send|share|push|beam)\s+(.+?)\s+to\s+(?:my\s+)?(?:phone|mobile|android|cell(?:phone)?)(?:\s+(?:via|using|through|with|on|over)\s+(kde ?connect|phone ?link|telegram))?$")
+def _to_phone(m):
+    return {"do": "send_phone", "target": m.group(1), "how": m.group(2) or ""}
+
+
+@rule(r"^(?:send|share|push|save|put)\s+(.+?)\s+(?:to|in|into|on)\s+(?:my\s+)?telegram(?:\s+saved\s+messages)?$|^(?:send|share|save|put)\s+(.+?)\s+(?:to|in|into)\s+(?:my\s+)?saved\s+messages$")
+def _to_telegram(m):
+    return {"do": "send_phone", "target": m.group(1) or m.group(2), "how": "telegram"}
+
+
 @rule(r"^(?:find|open|search for|locate)\s+(?:the\s+|my\s+)?(?:file|document|pdf)\s+(?:called\s+|named\s+)?(.+)$")
 def _find(m):
     return {"do": "find_file", "name": m.group(1)}
@@ -1723,7 +1771,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
-          "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
+          "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file", "cloud_find": "Cloud files", "send_phone": "Send to phone",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "mail_reply": "Drafting reply",
@@ -1834,6 +1882,13 @@ def run(a: dict, emit) -> str:
         r = last_download()
     elif do == "find_file":
         r = find_file(a["name"])
+    elif do == "cloud_find":
+        r = filecmds.cloud_find(a, open_path)
+    elif do == "send_phone":
+        r = filecmds.send_phone(a, resolve=lambda t: filecmds.resolve_target(
+            t, clipboard=clipboard, last_download=newest_download, local_hits=file_hits))
+        if r.get("ask"):
+            raise NeedInfo(r["ask"], "confirm", r["then"])
     elif do == "remember":
         saved = memory.remember(a["text"])
         r = {"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
