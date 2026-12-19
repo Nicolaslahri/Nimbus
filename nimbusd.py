@@ -4011,7 +4011,8 @@ class Daemon:
 
         try:
             reg = loops_pkg.install(emit=send, bridge=self.bridge, active_window=active_window_address,
-                                    pointer=lambda: (lambda c: (c["x"], c["y"]))(hypr("cursorpos")))
+                                    pointer=lambda: (lambda c: (c["x"], c["y"]))(hypr("cursorpos")),
+                                    notify=lambda t: emit("say", t))
             wd = loops_pkg.part("webdrv")
             self.bridge.on_loop = lambda msg: wd.on_event(reg, msg)
             reg.on_event(lambda e: emit("say", e["say"]) if e.get("type") == "warn" else None)

@@ -273,6 +273,18 @@ Beyond the basics above, Nimbus has about 40 editing skills (`editing/`), each a
 
 **Status, honestly:** these skills are tested against a simulated Premiere (fake object models in Python and Node, about 1,650 tests), not yet on a real Windows Premiere. Premiere's scripting behaves differently across versions: keyframe time base, interpolation codes, audio level scale and undo counts are assumptions that every skill reads back and reports as unverified instead of claiming success. Expect to find small things on first real use, and report them.
 
+## Continuous tasks
+
+Say "keep scrolling slowly" and Nimbus keeps doing it until you say stop. No model turns while it runs: the model (or a built-in phrase) plans it once, then a local loop takes over.
+
+- **What you can say:** "keep scrolling slowly", "keep skipping ads", "keep refreshing this page every 30 seconds until the price drops", "keep clicking next every 10 seconds", "read this article aloud and scroll along", "tell me when the build finishes", "tell me when ffmpeg finishes", "keep my PC awake", "keep the volume low while I'm on a call", "sleep timer 30 minutes".
+- **Control it while it runs, instantly:** "stop", "pause", "resume", "faster", "slower", "reverse", "a bit more", "stop all". These never wait on the model. The Stop button and Esc end loops too.
+- **Always visible:** a pill shows what is running, with pause and stop. With several loops it shows a count and a list, each loop named so you can stop just one.
+- **Smooth:** in a browser the page itself scrolls in small steps every frame (through the extension); in other apps Nimbus sends a smooth stream of small wheel steps.
+- **Safe:** every loop has a time limit, and ends when you move the mouse or type, switch away, the page ends, or the window closes. A full-screen game pauses input loops. Idle loops sleep instead of spinning the CPU.
+- **Code:** `loops/` (runtime, phrases, controller, drivers), `extension/loops/` (in-page engine), `shell/LoopPill.qml`, `LoopPanel.qml`, `LoopFeedback.qml`. Tests: `python -m unittest discover -s tests -p 'test_loops*.py'` and `node tests/loops_*.cjs`.
+- Read-along needs a system voice (espeak-ng or speech-dispatcher on Linux; built in on Windows and macOS).
+
 ## Spotify
 
 "play bohemian rhapsody by queen" plays it in the Spotify app directly. For reliable lookups add a free Spotify

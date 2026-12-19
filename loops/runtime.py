@@ -22,7 +22,11 @@ SPEED_WORDS = {"crawl": 0.25, "very slow": 0.25, "very slowly": 0.25, "slow": 0.
                "very fast": 4.0, "very quickly": 4.0, "rapid": 4.0}
 MAX_LOOPS = 6
 MIN_DELAY = 0.005          # 200 Hz hard cap
+MAX_DELAY = 30.0           # a driver asking for longer still wakes to re-check guards (stop is instant anyway)
 DEFAULT_MAX_S = 1800
+HARD_MAX_S = 24 * 3600     # no loop outlives a day, whatever the spec says
+MAX_PAUSE_S = 1800         # a loop paused this long is forgotten about: stop it
+STOP_WAIT_S = 0.15         # stop() never waits longer than this for a driver's own cleanup
 OPPOSITE = {"faster": "slower", "slower": "faster", "more": "less", "less": "more"}
 
 
@@ -56,6 +60,17 @@ def ladder_step(value: float, direction: int, half: bool = False) -> float:
         if s < value / 1.001:
             return s
     return lo
+
+
+def _clamp_s(v, default: float, hi: float) -> float:
+    """A positive, finite number of seconds no larger than hi (a bad value falls back to the default)."""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return float(default)
+    if x != x or x <= 0:
+        return float(default)
+    return min(x, float(hi))
 
 
 class LoopError(Exception):
@@ -118,6 +133,8 @@ class Loop:
         self.params = dict(params)
         self.limits = {"max_s": DEFAULT_MAX_S, "stop_on": [], **limits}
         self.limits["stop_on"] = list(self.limits.get("stop_on") or [])
+        self.limits["max_s"] = _clamp_s(self.limits.get("max_s"), DEFAULT_MAX_S, HARD_MAX_S)
+        self.limits["max_pause_s"] = _clamp_s(self.limits.get("max_pause_s"), MAX_PAUSE_S, HARD_MAX_S)
         self.state = "running"
         self.why = ""
         self.driver = driver
@@ -285,15 +302,33 @@ class LoopRegistry:
             driver = factory()
             loop = Loop(lid, name, kind, spec.get("params") or {}, limits, driver, self.clock,
                         tab=spec.get("tab"), window=str(spec.get("window") or ""))
-            driver.start(loop)  # may raise LoopError; nothing registered yet
+            # Registered before driver.start so the slot and name are reserved, but start() itself (which may wait
+            # on the browser) runs OUTSIDE the lock: a 'stop' must never queue behind a slow start.
             self._loops[lid] = loop
             self._order.append(lid)
+        try:
+            driver.start(loop)
+        except BaseException:
+            self._drop(loop)
+            raise
+        if loop._finished:      # stopped by the user while it was still starting
+            try:
+                driver.stop(loop, loop.why or "stopped")
+            except Exception:  # noqa: BLE001
+                pass
+            raise LoopError("stopped before it started")
         loop.thread = threading.Thread(target=self._run, args=(loop,), daemon=True, name=f"loop-{loop.name}")
         loop.thread.start()
         self._ensure_watchdog()
         self._event("started", loop)
         self.note(f"Started {loop.label}", loop.id)
         return loop
+
+    def _drop(self, loop: Loop) -> None:
+        with self._lock:
+            self._loops.pop(loop.id, None)
+            if loop.id in self._order:
+                self._order.remove(loop.id)
 
     # ---- the per-loop thread
     def _run(self, loop: Loop) -> None:
@@ -312,7 +347,7 @@ class LoopRegistry:
                     loop._wake.wait()
                     loop._wake.clear()
                     continue
-                loop._wake.wait(max(MIN_DELAY, float(delay)))
+                loop._wake.wait(_delay(delay))
                 loop._wake.clear()
         except Exception as e:  # noqa: BLE001
             self._finish(loop, f"error: {e}")
@@ -339,6 +374,9 @@ class LoopRegistry:
                 return r
         if loop.state == "running" and loop.elapsed_s >= float(loop.limits["max_s"]):
             return "time limit"
+        pa = loop._paused_at
+        if loop.state == "paused" and pa is not None and self.clock() - pa >= float(loop.limits["max_pause_s"]):
+            return "paused too long"
         return None
 
     def _guard_action(self, loop: Loop, why: str) -> None:
@@ -351,7 +389,7 @@ class LoopRegistry:
     # ---- the watchdog: one thread for all loops
     def _ensure_watchdog(self) -> None:
         with self._lock:
-            if self._watch and self._watch.is_alive():
+            if self._watch is not None:
                 return
             self._watch = threading.Thread(target=self._watchdog, daemon=True, name="loops-watchdog")
             self._watch.start()
@@ -360,10 +398,14 @@ class LoopRegistry:
         ev = threading.Event()
         while True:
             ev.wait(self._watch_period)
-            loops = self.list()
-            if not loops:
-                return
-            self.poll()
+            with self._lock:          # decide to exit under the lock so a concurrent start() can't be missed
+                if not self._loops:
+                    self._watch = None
+                    return
+            try:
+                self.poll()
+            except Exception:  # noqa: BLE001  one bad probe must not end the watchdog for every loop
+                pass
 
     def poll(self) -> None:
         """Guards, the 90% warning and the 1 Hz snapshot (the watchdog calls this 4x a second; tests call it)."""
@@ -405,10 +447,7 @@ class LoopRegistry:
         loop.state, loop.why = "stopping", why
         loop._stop.set()
         loop._wake.set()
-        try:
-            loop.driver.stop(loop, why)
-        except Exception:  # noqa: BLE001
-            pass
+        self._stop_driver(loop, why)
         loop.state = "done"
         with self._lock:
             self._loops.pop(loop.id, None)
@@ -419,14 +458,27 @@ class LoopRegistry:
         self._push()
         return True
 
+    def _stop_driver(self, loop: Loop, why: str) -> None:
+        """driver.stop on a helper thread, waited for at most STOP_WAIT_S: a driver that blocks (a browser that does
+        not answer) must not delay the user's 'stop' or the watchdog."""
+        def run() -> None:
+            try:
+                loop.driver.stop(loop, why)
+            except Exception:  # noqa: BLE001
+                pass
+        t = threading.Thread(target=run, daemon=True, name=f"loop-stop-{loop.name}")
+        t.start()
+        t.join(STOP_WAIT_S)
+
     def pause(self, sel=None, why: str = "paused") -> list[Loop]:
         out = []
         for l in self._targets(sel):
-            if l.state != "running":
-                continue
-            l._paused_at = self.clock()
-            l.state = "paused"
-            l.why = why
+            with self._lock:
+                if l.state != "running":
+                    continue
+                l._paused_at = self.clock()
+                l.state = "paused"
+                l.why = why
             try:
                 l.driver.pause(l)
             except Exception:  # noqa: BLE001
@@ -448,12 +500,13 @@ class LoopRegistry:
     def resume(self, sel=None) -> list[Loop]:
         out = []
         for l in self._targets(sel):
-            if l.state != "paused":
-                continue
-            if l._paused_at is not None:
-                l._paused_total += self.clock() - l._paused_at
-                l._paused_at = None
-            l.state, l.why = "running", ""
+            with self._lock:
+                if l.state != "paused":
+                    continue
+                if l._paused_at is not None:
+                    l._paused_total += self.clock() - l._paused_at
+                    l._paused_at = None
+                l.state, l.why = "running", ""
             try:
                 l.driver.resume(l)
             except Exception:  # noqa: BLE001
@@ -497,6 +550,16 @@ class LoopRegistry:
         self._event("adjusted", loop, op=op, patch=patch)
         self.note(f"{loop.name}: {_describe(real, patch)}", loop.id)
         return loop
+
+
+def _delay(d) -> float:
+    try:
+        d = float(d)
+    except (TypeError, ValueError):
+        return MIN_DELAY
+    if d != d:
+        return MIN_DELAY
+    return min(MAX_DELAY, max(MIN_DELAY, d))
 
 
 def _describe(op: str, patch: dict) -> str:

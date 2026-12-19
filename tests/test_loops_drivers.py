@@ -156,6 +156,7 @@ class Safe(unittest.TestCase):
         reg.poll()
         self.assertEqual((l.state, l.why), ("paused", "game mode"))
         game["v"] = False
+        clock.advance(1.1)                       # the game probe is cached for 1 s
         reg.poll()
         self.assertEqual(l.state, "running")
         reg.stop_all("x")
@@ -169,6 +170,7 @@ class Safe(unittest.TestCase):
         reg.poll()
         self.assertTrue(reg.active())
         cur["w"] = "0xb"
+        clock.advance(0.3)                       # the focus probe is cached for 0.25 s
         reg.poll()
         self.assertTrue(reg.active())            # flicker grace
         clock.advance(1.0)
@@ -176,6 +178,7 @@ class Safe(unittest.TestCase):
         self.assertEqual(l.why, "you switched away")
         l2 = reg.start({"kind": "scroll", "window": "0xa"})
         cur["alive"] = False
+        clock.advance(0.6)                       # the window-alive probe is cached for 0.5 s
         reg.poll()
         self.assertEqual(l2.why, "the window closed")
 

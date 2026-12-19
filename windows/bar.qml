@@ -73,6 +73,10 @@ Item {
     property real islandX: -1                // shared panel code reads these (the Linux island's position)
     property real islandY: -1
     property var confirm: null               // {id, summary, countdown, t0}
+    property var loopList: []   // running continuous loops (LoopPill.qml)
+    property var loopNote: null
+    property var loopEvent: null
+    function loopCmd(op, id) { toClient({ cmd: "loop", op: op, id: id || "" }) }
     property var card: null
     property bool trayShown: true
     property real lastEsc: 0
@@ -248,6 +252,10 @@ Item {
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) { root.setup = d.setup; root.bridgeUp = d.bridge === true }
             if (d && d.keys) root.keys = d.keys
+        } else if (o.ev === "loops") {   // continuous loops: the pill's feed
+            root.loopList = o.loops || []
+            if (o.note) root.loopNote = o.note
+            if (o.event) root.loopEvent = o.event
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
@@ -334,7 +342,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, composer]) {
+            for (const it of [orbOnly, permission, jobStrip, cardSlot, loopSlot, bubble, settingsCard, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -466,6 +474,32 @@ Item {
                 d: root.card
                 onAction: (what, arg) => root.cardAction(what, arg)
             }
+        }
+
+        Item {   // what is running (keep scrolling, skipping ads...) with a stop button
+            id: loopSlot
+            Layout.alignment: Qt.AlignHCenter
+            visible: root.loopList.length > 0
+            implicitWidth: loopPill.implicitWidth
+            implicitHeight: loopPill.implicitHeight
+            LoopPill {
+                id: loopPill
+                loops: root.loopList
+                theme: ({ glassHi: root.glassHi, hairline: root.hairline, cyan: root.cyan, violet: root.violet,
+                          ink: root.ink, dim: root.dim, danger: root.danger })
+                onStopRequested: id => root.loopCmd("stop", id)
+                onPauseRequested: id => root.loopCmd("pause", id)
+                onResumeRequested: id => root.loopCmd("resume", id)
+                onStopAllRequested: root.loopCmd("stop_all")
+            }
+        }
+
+        LoopFeedback {
+            note: root.loopNote
+            event: root.loopEvent
+            running: root.loopList.length > 0
+            theme: ({ cyan: root.cyan, violet: root.violet, ink: root.ink, dim: root.dim, danger: root.danger })
+            Layout.alignment: Qt.AlignHCenter
         }
 
         TaskTray {

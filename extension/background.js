@@ -64,6 +64,16 @@ async function inPage(tabId, func, args = []) {
   return r && r.result;
 }
 
+function pageParagraphs() {
+  const root = document.querySelector("article, main, [role=main]") || document.body;
+  const els = [...root.querySelectorAll("h1,h2,h3,p,li,blockquote")].filter(e => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && (e.innerText || "").trim().length > 1;
+  });
+  window.__nimbusParas = els;
+  return { paragraphs: els.map(e => e.innerText.replace(/\s+/g, " ").trim()).slice(0, 400) };
+}
+
 async function handle(req) {
   const tab = await activeTab();
   switch (req.op) {
@@ -92,6 +102,12 @@ async function handle(req) {
     case "click": { const r = await inPage(tab.id, pageClick, [req.n]); await waitLoaded(tab.id, 3000); return r; }
     case "type": { const r = await inPage(tab.id, pageType, [req.n, req.text || "", !!req.enter]); if (req.enter) await waitLoaded(tab.id, 5000); return r; }
     case "scroll": return await inPage(tab.id, (dy) => { window.scrollBy(0, dy); return { y: window.scrollY }; }, [req.dy || 600]);
+    case "page_paragraphs": return await inPage(tab.id, pageParagraphs, []);   // read-along: the readable blocks, in order
+    case "scroll_paragraph": return await inPage(tab.id, (i) => {
+      const el = (window.__nimbusParas || [])[i];
+      if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+      return { ok: !!el };
+    }, [req.index | 0]);
     case "click_selector": { const r = await inPage(tab.id, pageClickSelector, [req.selector]); await waitLoaded(tab.id, 3000); return r; }
     case "media": return await inPage(tab.id, pageMedia, [req.action || "toggle"]);
     case "video": return await inPage(tab.id, pageVideo, [req.action || "", req.value === undefined ? null : req.value]);
