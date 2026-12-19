@@ -451,6 +451,8 @@ ShellRoot {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "profile") {
             root.applyProfile(d)
+        } else if (o.ev === "appearance") {
+            root.onAppearance(d)
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
@@ -637,14 +639,48 @@ ShellRoot {
     }
     function toClient(message) { client.write(JSON.stringify(message) + "\n") }
     // Nimbus palette: deep navy glass, cyan to violet accent.
-    readonly property color glass: "#f51b1d30"
-    readonly property color glassHi: "#1b1d30"
-    readonly property color hairline: "#24ffffff"
-    readonly property color cyan: "#83e4fa"
-    readonly property color violet: "#bdaaff"
-    readonly property color ink: "#f5f5ff"
-    readonly property color dim: "#b0b4ce"
-    readonly property color danger: "#ff899c"
+    // The look comes from the daemon (themes.py): accent colours, light/dark, size. These are the dark defaults.
+    property var look: ({})
+    readonly property bool canTop: true       // Windows keeps its bar at the bottom of a tall window
+    function lk(k, d) { return root.look[k] !== undefined ? root.look[k] : d }
+    readonly property color glass: lk("glass", "#f51b1d30")
+    readonly property color glassHi: lk("glassHi", "#1b1d30")
+    readonly property color hairline: lk("hairline", "#24ffffff")
+    readonly property color cyan: lk("accent", "#83e4fa")
+    readonly property color violet: lk("accent2", "#bdaaff")
+    readonly property color ink: lk("ink", "#f5f5ff")
+    readonly property color dim: lk("dim", "#b0b4ce")
+    readonly property color danger: lk("danger", "#ff899c")
+    readonly property color panelTop: lk("panelTop", "#22243a")
+    readonly property color panelBot: lk("panelBot", "#171927")
+    readonly property color barTop: lk("barTop", "#272940")
+    readonly property color barBot: lk("barBot", "#161725")
+    readonly property color well: lk("well", "#24263c")
+    readonly property color field: lk("field", "#101220")
+    readonly property color edge: lk("edge", "#43455d")
+    readonly property color toggleOff: lk("toggleOff", "#46495d")
+    readonly property color onAccent: lk("onAccent", "#121929")
+    readonly property int barWidth: Math.round(640 * lk("scale", 1))
+    readonly property string assistantName: lk("name", "Nimbus")
+    readonly property string wakeName: lk("wake", "Nimbus")
+    property var appearance: ({ settings: {}, presets: [] })   // the saved choices and the colour presets (settings page)
+    property string appearanceError: ""
+    function onAppearance(d) {
+        if (!d || !d.look) return
+        root.look = d.look; root.appearance = d; root.appearanceError = d.error || ""
+        const p = d.look.position
+        if (p !== root.lastPosition) { const first = root.lastPosition === ""; root.lastPosition = p; if (!first) root.applyPosition(p) }
+    }
+    property string lastPosition: ""
+    // A named spot puts the orb there (the same arithmetic as themes.place_for); "custom" leaves it where it was dragged.
+    function applyPosition(p) {
+        if (p === "custom" || !barWin.screen) return
+        const side = p.split("-").pop(), sw = barWin.sw, sh = barWin.sh
+        root.orbCX = side === "left" ? 120 : side === "right" ? sw - 120 : sw / 2
+        root.orbCY = p.startsWith("top") ? 76 : sh - 76
+        saveSettings()
+    }
+    function appearanceSend(op, settings) { toClient({ cmd: "appearance", op: op, settings: settings || {} }) }
 
     // Steps and replies fade away a few seconds after a task ends; the bar folds back to the orb when idle.
     property bool trayShown: true
@@ -760,7 +796,7 @@ ShellRoot {
             anchors.bottomMargin: 24
             anchors.topMargin: 24
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 640
+            width: root.barWidth
             columns: 1
             rowSpacing: 10
 
@@ -864,7 +900,7 @@ ShellRoot {
                 Item {
                     id: capsule
                     anchors.centerIn: parent
-                    width: root.expanded ? 640 : 60
+                    width: root.expanded ? root.barWidth : 60
                     height: parent.height
                     opacity: root.idleHidden ? 0 : 1
                     scale: root.idleHidden ? 0.7 : 1
@@ -883,7 +919,7 @@ ShellRoot {
                         ui: root
                         visible: root.expanded
                         anchors.centerIn: parent
-                        width: 640
+                        width: root.barWidth
                         transformOrigin: panel.down ? Item.Top : Item.Bottom
                     }
                     CloudOrb {
@@ -1023,7 +1059,7 @@ ShellRoot {
                 opacity: co.arcOn ? 0 : 1
                 Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 anchors.fill: parent
-                source: Qt.resolvedUrl("assets/avatar.png")
+                source: root.lk("avatarUrl", "") !== "" ? root.lk("avatarUrl", "") : Qt.resolvedUrl("assets/avatar.png")
                 fillMode: Image.PreserveAspectCrop
                 smooth: true; mipmap: true
                 sourceSize: Qt.size(256, 256)

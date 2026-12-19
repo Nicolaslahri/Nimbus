@@ -54,6 +54,7 @@ import review_pause  # noqa: E402  (the short hold before a send / post / submit
 import widgets  # noqa: E402  (desktop widget runtime)
 import profiles  # noqa: E402  (modes: Work, Gaming, Streaming, Focus)
 import screenshots  # noqa: E402
+import themes  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -4752,12 +4753,12 @@ class Daemon:
         if not b or b.model != model or not b.alive():
             if b:
                 b.close()
-            b = make_brain(self.cfg, model, None, ANSWER_PROMPT)
+            b = make_brain(self.cfg, model, None, themes.answer_prompt(ANSWER_PROMPT))
         threading.Thread(target=self._warm_answerer, args=(model,), daemon=True).start()
         return b
 
     def _warm_answerer(self, model: str) -> None:
-        b = make_brain(self.cfg, model, None, ANSWER_PROMPT)
+        b = make_brain(self.cfg, model, None, themes.answer_prompt(ANSWER_PROMPT))
         if isinstance(b, Brain):
             try:
                 b.ask([{"type": "text", "text": '{"question": "warmup: reply {\\"answer\\": \\"ok\\"}"}'}])
@@ -4950,6 +4951,44 @@ class Daemon:
             palette.on_run(o, emit)
         except Exception:  # noqa: BLE001
             log_error("palette run")
+    def _watch_system_theme(self, every: float = 30.0) -> None:
+        """"Auto" follows the desktop: when the system goes dark or light, send the bar its new look."""
+        last = None
+        while True:
+            try:
+                s = themes.load()
+                d = themes.detect_system_dark() if s["mode"] == "auto" else None
+                if s["mode"] == "auto" and last is not None and d != last:
+                    emit("appearance", themes.payload(s, d, probe=False))
+                last = d if s["mode"] == "auto" else None
+            except Exception:  # noqa: BLE001  (a theme glitch must never touch the daemon)
+                pass
+            time.sleep(every)
+
+    def _appearance(self, o: dict) -> None:
+        """Settings page: op get | preview (compute only) | set (save) | reset | avatar (import a picture)."""
+        op = str(o.get("op", "get"))
+        try:
+            cur = themes.load()
+            if op == "preview":
+                emit("appearance", themes.payload({**cur, **(o.get("settings") or {})}))
+                return
+            if op == "reset":
+                cur = themes.normalize({})
+            elif op == "avatar":
+                path = str(o.get("path", ""))
+                cur["avatar"] = themes.import_avatar(path) if path else ""
+            elif op == "set":
+                cur = {**cur, **(o.get("settings") or {})}
+            if op in ("set", "reset", "avatar"):
+                cur = themes.save(cur)
+                with self.spare_lock:  # the warm answer brain still has the old persona
+                    old, self.spare_answer = getattr(self, "spare_answer", None), None
+                if old:
+                    old.close()
+            emit("appearance", themes.payload(cur))
+        except (ValueError, OSError) as e:
+            emit("appearance", {**themes.payload(), "error": str(e)})
 
     def _card_action(self, o: dict) -> None:
         try:
@@ -5037,6 +5076,8 @@ class Daemon:
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
+        emit("appearance", themes.payload())
+        threading.Thread(target=self._watch_system_theme, daemon=True, name="theme-watch").start()
         try:  # pinned sticky notes come back after a restart
             pinned = quick.stickies.pinned_card()
             if pinned:
@@ -5098,6 +5139,8 @@ class Daemon:
                 threading.Thread(target=self._palette, args=(o,), daemon=True).start()
             elif cmd == "palette_run":
                 threading.Thread(target=self._palette_run, args=(o,), daemon=True).start()
+            elif cmd == "appearance":  # settings page: look, name, persona, avatar (preview or save)
+                self._appearance(o)
             elif cmd == "bar":
                 desktop.OWN_RECTS = [r for r in o.get("rects", []) if r.get("w", 0) > 0 and r.get("h", 0) > 0]
             elif cmd == "debug":

@@ -24,8 +24,8 @@ Rectangle {
     visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings
     radius: 24
     gradient: Gradient {
-        GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
-        GradientStop { position: 1; color: "#171928" }
+        GradientStop { position: 0; color: Qt.tint(card.ui.glassHi, Qt.alpha(card.ui.cyan, 0.06)) }
+        GradientStop { position: 1; color: card.ui.panelBot }
     }
     border.color: Qt.alpha(card.ui.cyan, 0.28)
     onVisibleChanged: if (visible) arrive.restart()

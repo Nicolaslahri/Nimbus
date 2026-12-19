@@ -110,14 +110,42 @@ Item {
 
     // ---- look (same palette as the Linux bar); ResultCard reads these through `ui`
     readonly property string sans: "Segoe UI"
-    readonly property color glass: "#f51b1d30"
-    readonly property color glassHi: "#1b1d30"
-    readonly property color hairline: "#24ffffff"
-    readonly property color cyan: "#83e4fa"
-    readonly property color violet: "#bdaaff"
-    readonly property color ink: "#f5f5ff"
-    readonly property color dim: "#b0b4ce"
-    readonly property color danger: "#ff899c"
+    // The look comes from the daemon (themes.py): accent colours, light/dark, size. These are the dark defaults.
+    property var look: ({})
+    readonly property bool canTop: false      // the bar sits at the bottom of a tall window here
+    function lk(k, d) { return root.look[k] !== undefined ? root.look[k] : d }
+    readonly property color glass: lk("glass", "#f51b1d30")
+    readonly property color glassHi: lk("glassHi", "#1b1d30")
+    readonly property color hairline: lk("hairline", "#24ffffff")
+    readonly property color cyan: lk("accent", "#83e4fa")
+    readonly property color violet: lk("accent2", "#bdaaff")
+    readonly property color ink: lk("ink", "#f5f5ff")
+    readonly property color dim: lk("dim", "#b0b4ce")
+    readonly property color danger: lk("danger", "#ff899c")
+    readonly property color panelTop: lk("panelTop", "#22243a")
+    readonly property color panelBot: lk("panelBot", "#171927")
+    readonly property color barTop: lk("barTop", "#272940")
+    readonly property color barBot: lk("barBot", "#161725")
+    readonly property color well: lk("well", "#24263c")
+    readonly property color field: lk("field", "#101220")
+    readonly property color edge: lk("edge", "#43455d")
+    readonly property color toggleOff: lk("toggleOff", "#46495d")
+    readonly property color onAccent: lk("onAccent", "#121929")
+    readonly property int barWidth: Math.round(640 * lk("scale", 1))
+    readonly property string assistantName: lk("name", "Nimbus")
+    readonly property string wakeName: lk("wake", "Nimbus")
+    property var appearance: ({ settings: {}, presets: [] })   // the saved choices and the colour presets (settings page)
+    property string appearanceError: ""
+    function onAppearance(d) {
+        if (!d || !d.look) return
+        root.look = d.look; root.appearance = d; root.appearanceError = d.error || ""
+        const p = d.look.position
+        if (p !== root.lastPosition) { const first = root.lastPosition === ""; root.lastPosition = p; if (!first && p !== "custom") bridge.placeBar(p) }
+    }
+    property string lastPosition: ""
+    readonly property string avatarUrl: lk("avatarUrl", "") !== "" ? lk("avatarUrl", "") : bridge.avatarUrl
+    onAvatarUrlChanged: avatarCanvas.loadImage(avatarUrl)
+    function appearanceSend(op, settings) { toClient({ cmd: "appearance", op: op, settings: settings || {} }) }
 
     ListModel { id: steps }   // {cid, label, st: queued|running|ok|fail|skip, detail}
     // arc animation (shared with the Linux shell): the controller reads the same state names
@@ -295,6 +323,8 @@ Item {
             root.applyProfile(d)
         } else if (o.ev === "setup") {
             root.setup = d
+        } else if (o.ev === "appearance") {
+            root.onAppearance(d)
         } else if (o.ev === "bridge") {
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ready") {
@@ -410,7 +440,7 @@ Item {
         if (o.ready) {
             root.voiceReady = true
             if (root.alwaysOn && !root.profilePtt) toVoice("auto on")
-            root.status = root.alwaysOn && !root.profilePtt ? "Ready: just say “Nimbus, …”" : "Ready: Ctrl+Alt+Space to talk"
+            root.status = root.alwaysOn && !root.profilePtt ? "Ready: just say “" + root.wakeName + ", …”" : "Ready: Ctrl+Alt+Space to talk"
             heardClear.interval = 6000; heardClear.restart()
         }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
@@ -506,18 +536,19 @@ Item {
                 border.color: root.listening ? root.cyan : Qt.rgba(1, 1, 1, 0.18); border.width: 1 }
             // Clip once at high resolution, including on Qt's software renderer.
             Canvas {
+                id: avatarCanvas
                 anchors.centerIn: parent
                 width: 128; height: 128; scale: co.size / 128
-                Component.onCompleted: loadImage(bridge.avatarUrl)
+                Component.onCompleted: loadImage(root.avatarUrl)
                 onImageLoaded: requestPaint()
                 onPaint: {
-                    if (!isImageLoaded(bridge.avatarUrl)) return
+                    if (!isImageLoaded(root.avatarUrl)) return
                     const c = getContext("2d")
                     c.reset()
                     c.beginPath()
                     c.arc(64, 64, 64, 0, Math.PI * 2)
                     c.clip()
-                    c.drawImage(bridge.avatarUrl, 0, 0, 128, 128)
+                    c.drawImage(root.avatarUrl, 0, 0, 128, 128)
                 }
                 opacity: co.arcOn ? 0 : 1
                 Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
@@ -573,7 +604,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 8
         anchors.horizontalCenter: parent.horizontalCenter
-        width: 640
+        width: root.barWidth
         spacing: 10
 
         PermissionPrompt {

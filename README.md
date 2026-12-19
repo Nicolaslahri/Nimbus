@@ -124,6 +124,22 @@ edits get a `.bak-nimbus` copy.
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
 
+## Make it yours
+
+Open the bar's settings and pick the **Look** tab. Changes preview live; **Save** keeps them, closing the panel without
+saving puts the saved look back.
+
+- **Accent colour:** seven presets, or any `#rrggbb`. **Theme:** dark, light or match the system (Linux gsettings,
+  the Windows registry, macOS `defaults`; unknown means dark).
+- **Size** (small, medium, large) and **Compact** change the bar's width. **Position:** where you put it, or bottom,
+  bottom left and right (plus top, top left and right on Linux; Windows keeps its bar at the bottom).
+- **Name** and **wake word shown** change what the bar says ("Ask Cumulus anything…", "just say Cumulus"). The name
+  is for display: speech is still recognised for the wake word "Nimbus".
+- **Persona** is a few lines about how it should talk. It only shapes the tone of quick answers and never changes the
+  rules. **Picture** swaps the avatar (PNG, JPG or WebP, up to 2 MB, copied into the config folder).
+
+Choices live in `appearance.json` in the Nimbus config folder (readable by you only).
+
 ## Brains
 
 - **Claude** (Sonnet, Opus, Haiku) through Claude Code and your Claude plan: install Claude Code and log in once.

@@ -21,10 +21,10 @@ Rectangle {
         NumberAnimation { target: bar; property: "opacity"; from: 0; to: 1; duration: 150 }
     }
     gradient: Gradient {
-        GradientStop { position: 0; color: "#272940" }
-        GradientStop { position: 1; color: "#161725" }
+        GradientStop { position: 0; color: bar.ui.barTop }
+        GradientStop { position: 1; color: bar.ui.barBot }
     }
-    border.color: recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? "#77789f" : "#43455d"
+    border.color: recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? bar.ui.dim : bar.ui.edge
     Behavior on border.color { ColorAnimation { duration: 160 } }
 
     function openPage(page) {
@@ -42,7 +42,7 @@ Rectangle {
             GradientStop { position: 0; color: bar.ui.cyan }
             GradientStop { position: 1; color: bar.ui.violet }
         }
-        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 24; color: "#24263c" }
+        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 24; color: bar.ui.well }
     }
     SignalWave {
         id: wave
@@ -70,8 +70,8 @@ Rectangle {
             selectedTextColor: "#131527"
             placeholderTextColor: bar.ui.dim
             placeholderText: bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady
-                             || bar.ui.status === "Didn't catch that" ? bar.ui.status : "Ask Nimbus anything…"
-            Accessible.name: "Ask Nimbus"
+                             || bar.ui.status === "Didn't catch that" ? bar.ui.status : "Ask " + bar.ui.assistantName + " anything…"
+            Accessible.name: "Ask " + bar.ui.assistantName
             onAccepted: bar.ui.palette.open && bar.ui.palette.hasItems ? bar.ui.palette.runSelected() : bar.ui.send(text)
             onTextEdited: {
                 if (bar.ui.palette.open) bar.ui.palette.search(text)
@@ -178,7 +178,7 @@ Rectangle {
         }
         NimbusButton {
             ui: bar.ui
-            symbol: "remove"; fallback: "−"; hint: "Collapse Nimbus"
+            symbol: "remove"; fallback: "−"; hint: "Collapse " + bar.ui.assistantName
             onClicked: ui.expanded = false
         }
     }
