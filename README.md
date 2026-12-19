@@ -63,6 +63,11 @@ How:
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
+- **Solves data tasks by script:** "convert this CSV to JSON", "sum the column". Nimbus writes a small Python or bash
+  script, shows you the code, and runs it only after you allow it, in a sandbox (bubblewrap or Docker/Podman on Linux,
+  a Job Object jail on Windows): read-only system, scratch folder, no network unless that run asks for it and you
+  allow it, a time limit and a memory limit. Windows cannot block the network per process, so the prompt warns you
+  there. Settings go under `"sandbox"` in the config (`timeout_s`, `memory_mb`, `allow_network`, `enabled`).
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
