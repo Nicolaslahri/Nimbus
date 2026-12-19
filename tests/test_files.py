@@ -36,6 +36,7 @@ class Env(unittest.TestCase):
             p.start()
 
     def tearDown(self):
+        ff.LAST = []  # the list of the last search must not leak into other test modules
         for p in self.patches:
             p.stop()
         self.tmp.cleanup()
@@ -99,7 +100,7 @@ class Parse(unittest.TestCase):
 class Finding(Env):
     def test_search_by_kind_time_and_name(self):
         now = time.time()
-        touch(os.path.join(self.dl, "Amazon Invoice 123.pdf"), age_s=3600, now=now)
+        touch(os.path.join(self.dl, "Amazon Invoice 123.pdf"), age_s=5, now=now)  # seconds, not an hour: "from today" must hold just after midnight
         touch(os.path.join(self.dl, "old.pdf"), age_s=5 * 86400, now=now)
         touch(os.path.join(self.dl, "notes.txt"), age_s=60, now=now)
         touch(os.path.join(self.home, "Pictures", "Screenshot_2026-12-19.png"), age_s=30, now=now)

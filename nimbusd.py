@@ -1326,7 +1326,7 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     vid = video_command(low) if bridge.up else None
     if vid:
         return vid
-    fm = filefinder.match(t)
+    fm = filefinder.match(t)  # richer than quick's find_file / last_download, which it replaces for those phrasings
     if fm:
         return fm[0], [fm[1]]
     qm = quick.match(fix_names(text.strip()))

@@ -1499,8 +1499,26 @@
  },
  "find all pdfs bigger than 50 megabytes": {
   "command": true,
-  "fast_down": null,
-  "fast_up": null,
+  "fast_down": [
+   "Finding files",
+   [
+    {
+     "do": "files",
+     "op": "find",
+     "text": "find all pdfs bigger than 50 megabytes"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Finding files",
+   [
+    {
+     "do": "files",
+     "op": "find",
+     "text": "find all pdfs bigger than 50 megabytes"
+    }
+   ]
+  ],
   "quick": null
  },
  "find react tutorial on youtube and play it": {
@@ -1543,26 +1561,22 @@
  "find the file budget": {
   "command": true,
   "fast_down": [
-   "Find file",
+   "Finding files",
    [
     {
-     "args": {
-      "do": "find_file",
-      "name": "budget"
-     },
-     "do": "quick"
+     "do": "files",
+     "op": "find",
+     "text": "find the file budget"
     }
    ]
   ],
   "fast_up": [
-   "Find file",
+   "Finding files",
    [
     {
-     "args": {
-      "do": "find_file",
-      "name": "budget"
-     },
-     "do": "quick"
+     "do": "files",
+     "op": "find",
+     "text": "find the file budget"
     }
    ]
   ],
@@ -2997,24 +3011,22 @@
  "open my last download": {
   "command": true,
   "fast_down": [
-   "Last download",
+   "Opening file",
    [
     {
-     "args": {
-      "do": "last_download"
-     },
-     "do": "quick"
+     "do": "files",
+     "op": "find",
+     "text": "open my last download"
     }
    ]
   ],
   "fast_up": [
-   "Last download",
+   "Opening file",
    [
     {
-     "args": {
-      "do": "last_download"
-     },
-     "do": "quick"
+     "do": "files",
+     "op": "find",
+     "text": "open my last download"
     }
    ]
   ],
@@ -3128,26 +3140,22 @@
  "open the file I was editing": {
   "command": true,
   "fast_down": [
-   "Find file",
+   "Opening file",
    [
     {
-     "args": {
-      "do": "find_file",
-      "name": "I was editing"
-     },
-     "do": "quick"
+     "do": "files",
+     "op": "find",
+     "text": "open the file I was editing"
     }
    ]
   ],
   "fast_up": [
-   "Find file",
+   "Opening file",
    [
     {
-     "args": {
-      "do": "find_file",
-      "name": "I was editing"
-     },
-     "do": "quick"
+     "do": "files",
+     "op": "find",
+     "text": "open the file I was editing"
     }
    ]
   ],

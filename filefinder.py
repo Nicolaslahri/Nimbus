@@ -353,6 +353,10 @@ def parse(text: str, now: dt.datetime | None = None) -> Query | None:
     if re.search(r"\b(?:youtube|google|spotify|website|online|web|tab|window|app|application|email|e-mail|mail|chat|message|"
                  r"on (?:the )?(?:web|internet)|in (?:premiere|chrome|firefox|discord|whatsapp))\b", rest):
         return None
+    if re.match(r"^(?:that|this|it|these|those|the selected(?: one| file)?|the one i(?: just)? (?:opened|clicked))(?: file| one| ones| files)?$", rest.strip()):
+        return None  # points at the screen ("open that file"): not a search
+    if re.match(r"^(?:the\s+|my\s+)?(?:files|file|file explorer|file browser)(?:\s+(?:app|application))?$", rest.strip()):
+        return None  # "open files" opens the Files app
     since, until, rest = parse_time(rest, now)
     q.since, q.until = since, until
     # folders
@@ -722,6 +726,8 @@ def undo_last() -> tuple[int, int]:
 # ---------------------------------------------------------------- what the daemon calls
 
 LAST: list[str] = []      # paths of the last list shown, for "open the second one"
+LAST_AT = 0.0             # when it was shown: an old list is stale, and "open the second one" then means the screen
+LAST_TTL = 600
 
 
 def match(text: str) -> tuple[str, dict] | None:
@@ -736,7 +742,7 @@ def match(text: str) -> tuple[str, dict] | None:
         return "Undoing the cleanup", {"do": "files", "op": "undo"}
     m = re.match(r"^(?:open|show|reveal)\s+(?:me\s+)?(?:the\s+)?(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|\d)(?:\s+(?:one|file|result)|(?:st|nd|rd|th))?"
                  r"(?:\s+(?:one|file|result))?$|^open\s+(?:result|number|file)\s+(\d)$", low)
-    if m and LAST:
+    if m and LAST and time.time() - LAST_AT < LAST_TTL:
         w = (m.group(1) or m.group(2))
         n = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "1st": 1, "2nd": 2, "3rd": 3, "4th": 4, "5th": 5}.get(w) or int(w)
         return "Opening file", {"do": "files", "op": "nth", "n": n, "reveal": low.startswith("reveal")}
@@ -754,7 +760,7 @@ def _card_items(hits: list[dict]) -> list[str]:
 
 def run(a: dict, emit, confirm) -> str:
     """Do a files action. confirm(summary) -> bool is the daemon's ask-the-user flow."""
-    global LAST
+    global LAST, LAST_AT
     op = a.get("op")
     if op == "find":
         q = parse(a["text"])
@@ -770,6 +776,7 @@ def run(a: dict, emit, confirm) -> str:
             emit("say", say)
             return say
         LAST = [h["path"] for h in hits]
+        LAST_AT = time.time()
         if q.verb in ("open", "reveal") and (len(hits) == 1 or q.count == 1):
             top = hits[0]
             (reveal if q.verb == "reveal" else open_path)(top["path"])
