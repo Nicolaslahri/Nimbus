@@ -145,8 +145,9 @@ def _app_path(name: str) -> str | None:
         try:
             with winreg.OpenKey(root, r"Software\Microsoft\Windows\CurrentVersion\App Paths" + "\\" + leaf) as k:
                 val = winreg.QueryValueEx(k, None)[0]
-                if val and os.path.exists(val.strip('"')):
-                    return val.strip('"')
+                val = os.path.expandvars((val or "").strip().strip('"'))
+                if val and os.path.exists(val):
+                    return val
         except OSError:
             continue
     return None
@@ -193,6 +194,9 @@ def trash(path: str) -> str:
 
 
 def _win_trash(path: str) -> None:
+    if len(path) >= 260:
+        # SHFileOperation cannot recycle long paths (a \\?\ path would be deleted outright), so refuse
+        raise RuntimeError("that path is too long to move to the Recycle Bin")
     from ctypes import wintypes as w
     pack = 1 if ctypes.sizeof(ctypes.c_void_p) == 4 else 0  # the struct is packed on 32-bit only
 
@@ -202,11 +206,12 @@ def _win_trash(path: str) -> None:
                     ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", w.BOOL),
                     ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", w.LPCWSTR)]
 
-    FO_DELETE, FOF_SILENT, FOF_NOCONFIRMATION, FOF_ALLOWUNDO, FOF_NOERRORUI = 3, 0x4, 0x10, 0x40, 0x400
+    FO_DELETE, FOF_SILENT, FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_WANTNUKEWARNING = 3, 0x4, 0x40, 0x400, 0x4000
     op = SHFILEOPSTRUCTW()
     op.wFunc = FO_DELETE
-    op.pFrom = "\\\\?\\" + path + "\0" if len(path) > 240 and not path.startswith("\\\\") else path + "\0"  # double-NUL end
-    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI
+    op.pFrom = path + "\0"  # ctypes adds the second NUL: the list must end with a double NUL
+    # WANTNUKEWARNING: if the bin cannot take it (too big), ask instead of deleting outright
+    op.fFlags = FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOF_SILENT | FOF_NOERRORUI
     sh = ctypes.WinDLL("shell32", use_last_error=True)
     sh.SHFileOperationW.argtypes = [ctypes.POINTER(SHFILEOPSTRUCTW)]
     sh.SHFileOperationW.restype = ctypes.c_int
@@ -265,6 +270,17 @@ def recent_dir() -> str:
                         "Microsoft", "Windows", "Recent")
 
 
+def _utf16z(d: bytes, start: int) -> str:
+    end = start
+    while end + 1 < len(d) and d[end:end + 2] != b"\0\0":
+        end += 2  # stay on 2-byte boundaries
+    return d[start:end].decode("utf-16-le", "replace")
+
+
+def _cstr(d: bytes, start: int) -> str:
+    return _ansi(d[start:d.index(b"\0", start)])
+
+
 def lnk_target(path: str) -> str | None:
     """The local target path stored in a .lnk shortcut (MS-SHLLINK), or None. Pure parsing: no COM, no PowerShell."""
     try:
@@ -284,13 +300,16 @@ def lnk_target(path: str) -> str | None:
             return None
         uni = struct.unpack_from("<I", d, pos + 28)[0] if hsize >= 0x24 else 0
         if uni:
-            end = pos + uni
-            while end + 1 < len(d) and d[end:end + 2] != b"\0\0":
-                end += 2  # stay on 2-byte boundaries
-            return d[pos + uni:end].decode("utf-16-le", "replace") or None
+            base = _utf16z(d, pos + uni)
+            soff = struct.unpack_from("<I", d, pos + 32)[0]
+            suf = _utf16z(d, pos + soff) if soff else ""
+            if base:
+                return base + suf
         off = struct.unpack_from("<I", d, pos + 16)[0]
-        end = d.index(b"\0", pos + off)
-        return _ansi(d[pos + off:end]) or None
+        base = _cstr(d, pos + off)
+        suf_off = struct.unpack_from("<I", d, pos + 24)[0]
+        # the target is LocalBasePath + CommonPathSuffix (the suffix is usually empty for files)
+        return (base + (_cstr(d, pos + suf_off) if suf_off else "")) or None
     except (OSError, struct.error, ValueError):
         return None
 

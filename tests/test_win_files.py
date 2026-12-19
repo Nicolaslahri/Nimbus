@@ -50,6 +50,28 @@ class WinFilesTests(unittest.TestCase):
             self.assertIsNone(win_files.lnk_target(junk))
             self.assertIsNone(win_files.lnk_target(os.path.join(d, "missing.lnk")))
 
+    def test_lnk_base_plus_suffix(self):
+        hsize = 0x1C
+        info = bytearray(hsize)
+        base, suf = b"C:\\Docs\\\0", b"report.pdf\0"
+        struct.pack_into("<III", info, 0, 0, hsize, 1)
+        struct.pack_into("<I", info, 16, hsize)
+        struct.pack_into("<I", info, 24, hsize + len(base))
+        body = bytearray(bytes(info) + base + suf)
+        struct.pack_into("<I", body, 0, len(body))
+        hdr = bytearray(0x4C)
+        struct.pack_into("<I", hdr, 0, 0x4C)
+        struct.pack_into("<I", hdr, 0x14, 2)
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "s.lnk")
+            open(p, "wb").write(bytes(hdr) + bytes(body))
+            self.assertEqual(win_files.lnk_target(p), "C:\\Docs\\report.pdf")
+
+    def test_trash_long_path_refused(self):
+        with mock.patch.object(win_files, "WIN", True):
+            with self.assertRaises(RuntimeError):
+                win_files._win_trash("C:\\" + "a" * 300)
+
     def test_recent_files_windows(self):
         with tempfile.TemporaryDirectory() as d:
             real = os.path.join(d, "real.txt")
