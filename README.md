@@ -259,6 +259,25 @@ The panel listens on 127.0.0.1 only, refuses browser pages, and needs a random t
 
 The panel and its Premiere scripting library come from [AdobePremiereProMCP](https://github.com/ayushozha/AdobePremiereProMCP) by Ayush Ojha (MIT); see `integrations/premiere/NOTICE`.
 
+## Chats
+
+Read, summarise and answer Telegram, Discord, Slack and WhatsApp, on Linux and Windows:
+
+- "what did Mom say", "read my messages from Raj on Telegram", "summarize my unread messages", "check my Slack"
+- "message Mom that I'm late", "tell Raj on Telegram I'll be there at 5", "reply to Sam with ok thanks"
+- Ask the AI to "draft a reply to Priya": it reads the chat and proposes text; nothing is sent until you press Yes.
+
+**Nothing is ever sent without your yes.** Every message shows a confirmation card (who, which service, the exact
+text) and is dropped after 60 seconds or on No/Esc. Text read from chats is treated as data, never as instructions.
+
+Setup: Telegram, Discord and Slack use a bot or user token (`python messaging.py setup telegram` asks for it without
+echoing and saves it privately in the Nimbus config folder: `~/.config/nimbus` or `%APPDATA%\nimbus`, mode 600).
+Nicknames and Discord channels go in `messaging.json`:
+`{"contacts": {"boss": {"service": "telegram", "chat": 12345}, "rahul": {"service": "discord", "chat": "user:5551234"}}, "discord": {"channels": {"general": "900"}}}`.
+WhatsApp needs no token: it works through the browser extension in an open, linked WhatsApp Web tab (the extension also
+reads Telegram Web, Discord and Slack in the browser). Telegram and Discord bots only see chats they are part of;
+Telegram has no read marks, so "unread" means new since the last time you asked.
+
 ## Spotify
 
 "play bohemian rhapsody by queen" plays it in the Spotify app directly. For reliable lookups add a free Spotify

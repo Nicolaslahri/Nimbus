@@ -57,6 +57,7 @@ async function inPage(tabId, func, args = []) {
 }
 
 async function handle(req) {
+  if (req.op && req.op.startsWith("chat_")) return await chatOp(req);   // messaging helpers (chat.js-style, below)
   const tab = await activeTab();
   switch (req.op) {
     case "state": {
@@ -293,4 +294,102 @@ function pageMedia(action) {
   if (!v) throw new Error("no video or audio on this page");
   if (action === "play" || (action === "toggle" && v.paused)) v.play(); else v.pause();
   return { paused: v.paused };
+}
+
+// ---- chat sites: read and write the web versions of WhatsApp, Telegram, Discord and Slack in the tab the user has open.
+// Nimbus asks to send only after the user pressed Yes on its confirmation card. These selectors follow the sites'
+// current pages; when a site changes them the op says so instead of guessing.
+
+const CHAT_SITES = {
+  whatsapp: ["https://web.whatsapp.com/*"],
+  telegram: ["https://web.telegram.org/*"],
+  discord: ["https://discord.com/channels/*", "https://discord.com/app"],
+  slack: ["https://app.slack.com/*"],
+};
+
+async function chatOp(req) {
+  const pats = CHAT_SITES[req.site];
+  if (!pats) throw new Error("unknown chat site " + req.site);
+  const tabs = await chrome.tabs.query({ url: pats });
+  const tab = tabs.find(t => t.active) || tabs[0];
+  if (!tab) throw new Error("Open " + req.site + " in the browser first, signed in");
+  if (!/^chat_(list|read|send)$/.test(req.op)) throw new Error("unknown op " + req.op);
+  return await inPage(tab.id, chatPage, [req.op, req.site, req.chat || "", req.limit || 5, req.text || ""]);
+}
+
+// One self-contained function: it is serialised into the page, so its helpers live inside it.
+function chatPage(op, site, chat, limit, text) {
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  async function openWhatsAppChat(chat) {   // search by name, open the first hit, and check the header really is that person
+    const box = document.querySelector('div[contenteditable="true"][data-tab="3"]');
+    if (!box) throw new Error("WhatsApp Web's search box wasn't found");
+    box.focus(); document.execCommand("selectAll"); document.execCommand("insertText", false, chat);
+    await wait(900);
+    const hit = document.querySelector('#pane-side [role="listitem"], #pane-side [role="row"]');
+    if (!hit) throw new Error("no WhatsApp chat called " + chat);
+    hit.click(); await wait(700);
+    const head = document.querySelector("#main header span[title], #main header span[dir=auto]");
+    const title = ((head && (head.getAttribute("title") || head.innerText)) || "").toLowerCase();
+    if (!title.includes(chat.toLowerCase().split(/\s+/)[0])) throw new Error("the chat that opened was \"" + title + "\", not " + chat);
+  }
+
+  function chatList() {
+    if (site !== "whatsapp") throw new Error("unread lists are only read from WhatsApp Web");
+    const rows = [...document.querySelectorAll('#pane-side [role="listitem"], #pane-side [role="row"]')];
+    if (!rows.length) throw new Error("WhatsApp Web shows no chat list (is it linked and loaded?)");
+    const chats = rows.slice(0, 40).map(r => {
+      const spans = [...r.querySelectorAll("span[title], span[dir=auto]")];
+      const name = (spans[0] && (spans[0].getAttribute("title") || spans[0].innerText) || "").trim();
+      const badge = r.querySelector('span[aria-label*="unread" i]');
+      const unread = badge ? parseInt((badge.getAttribute("aria-label") || badge.innerText).replace(/\D+/g, ""), 10) || 1 : 0;
+      const last = ((spans[spans.length - 1] || {}).innerText || "").trim();
+      return { name, unread, last };
+    }).filter(c => c.name);
+    return { chats };
+  }
+
+  async function chatRead() {
+    if (site === "whatsapp" && chat) await openWhatsAppChat(chat);
+    const out = [];
+    if (site === "whatsapp") {
+      for (const el of [...document.querySelectorAll("div[data-pre-plain-text]")].slice(-limit)) {
+        const pre = el.getAttribute("data-pre-plain-text") || "";   // "[10:15, 19/12/2026] Mom: "
+        const m = pre.match(/^\[([^\]]*)\]\s*(.*?):\s*$/);
+        out.push({ from: m ? m[2] : "", text: (el.innerText || "").trim(), time: m ? m[1] : "", ts: 0, out: !!el.closest(".message-out") });
+      }
+    } else if (site === "discord") {
+      for (const li of [...document.querySelectorAll('li[id^="chat-messages-"]')].slice(-limit)) {
+        const t = li.querySelector('[id^="message-content-"]');
+        const who = li.querySelector('h3 [class*="username"]');
+        out.push({ from: who ? who.innerText : "", text: t ? t.innerText.trim() : "", ts: 0, out: false });
+      }
+    } else if (site === "slack") {
+      for (const el of [...document.querySelectorAll('[data-qa="virtual-list-item"]')].slice(-limit)) {
+        const t = el.querySelector('[data-qa="message-text"], .c-message_kit__blocks');
+        const who = el.querySelector('[data-qa="message_sender_name"]');
+        if (t) out.push({ from: who ? who.innerText : "", text: t.innerText.trim(), ts: 0, out: false });
+      }
+    } else if (site === "telegram") {
+      for (const el of [...document.querySelectorAll(".message .text-content, .bubble .message")].slice(-limit)) {
+        out.push({ from: "", text: (el.innerText || "").trim(), ts: 0, out: !!el.closest(".is-out, .own") });
+      }
+    }
+    if (!out.length) throw new Error("no messages found on the " + site + " page (open the chat first)");
+    return { messages: out };
+  }
+
+  async function chatSend() {
+    if (site === "whatsapp" && chat) await openWhatsAppChat(chat);
+    const sel = { whatsapp: 'footer div[contenteditable="true"]', telegram: ".input-message-input, .composer-wrapper [contenteditable=true]",
+                  discord: 'div[role="textbox"][contenteditable="true"]', slack: '[data-qa="message_input"] [contenteditable="true"]' }[site];
+    const input = document.querySelector(sel);
+    if (!input) throw new Error("the " + site + " message box wasn't found (open the chat first)");
+    input.focus(); document.execCommand("insertText", false, text);
+    await wait(250);
+    const send = document.querySelector('button[aria-label="Send" i], span[data-icon="send"], [data-qa="texty_send_button"], .btn-send');
+    if (send) (send.closest("button") || send).click();
+    else input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+    return { sent: true };
+  }
+  return { chat_list: chatList, chat_read: chatRead, chat_send: chatSend }[op]();
 }
