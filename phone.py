@@ -143,6 +143,8 @@ class KdeConnect:
 
     def __init__(self, cli: str) -> None:
         self.cli = cli
+        if not _which("busctl", "gdbus"):  # battery and notifications are D-Bus only: Windows and macOS have none
+            self.caps = self.caps - {"battery", "notifications"}
 
     # -- devices
     def devices(self) -> list[dict]:
@@ -232,6 +234,12 @@ class KdeConnect:
 
 # ================================================================ GSConnect (GNOME)
 
+def gv_str(s: str) -> str:
+    """A GVariant text-format string literal: quotes, backslashes and newlines escaped so clipboard text cannot break out."""
+    s = s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r")
+    return "'" + s + "'"
+
+
 GS_DEST, GS_PATH = "org.gnome.Shell.Extensions.GSConnect", "/org/gnome/Shell/Extensions/GSConnect"
 
 
@@ -254,7 +262,7 @@ class GSConnect:
         return found
 
     def _action(self, dev: dict, name: str, *params: str) -> None:
-        arg = "[" + ", ".join(f"<'{p}'>" for p in params) + "]"
+        arg = "[" + ", ".join(f"<{gv_str(p)}>" for p in params) + "]"
         rc, out = run(["gdbus", "call", "--session", "--dest", GS_DEST, "--object-path", f"{GS_PATH}/Device/{dev['id']}",
                        "--method", "org.gtk.Actions.Activate", name, arg, "{}"])
         if rc:
@@ -365,6 +373,7 @@ def pick(cap: str, bks: list | None = None):
     names = " and ".join(b.name for b in bks)
     raise PhoneError(f"{names} cannot do that. " + {
         "ring": "Find my phone needs KDE Connect.", "battery": "Phone battery needs KDE Connect on Linux.",
+        "notifications": "Reading phone notifications needs KDE Connect on Linux or Phone Link on Windows.",
         "sms_send": "Sending texts from the PC needs KDE Connect."}.get(cap, setup_hint()))
 
 
@@ -433,6 +442,8 @@ def _notifs() -> list[dict]:
     if not bks:
         raise PhoneError(setup_hint())
     if not done and not out:
+        if not any("notifications" in b.caps for b in bks):
+            pick("notifications", bks)  # raises: says what is needed
         raise PhoneError("No phone is reachable right now")
     return out
 
@@ -475,7 +486,7 @@ def resolve_number(to: str) -> str:
         return n
     first = to.split()[0].lower() if to.split() else ""
     for f in memory.facts():
-        if first and first in f.lower():
+        if first and re.search(r"\b" + re.escape(first) + r"\b", f.lower()):
             m = re.search(r"\+?\d[\d\s().-]{5,}\d", f)
             if m and clean_number(m.group(0)):
                 return clean_number(m.group(0)) or ""
@@ -648,7 +659,7 @@ def _notifs_rule(m):
     return {"do": "phone_notifs"}
 
 
-@_p(r"^(?:text|sms|message)\s+(.+?)\s+(?:saying|that says|and say|to say|with)\s+(.+)$"
+@_p(r"^(?:text|sms|message)\s+(.+?)\s+(?:saying|that says|and say|to say)\s+(.+)$"
     r"|^(?:send (?:a |an )?(?:text|sms)(?: message)? to)\s+(.+?)\s*(?:saying|that says|:|with)\s+(.+)$")
 def _draft(m):
     g = [x for x in m.groups() if x]

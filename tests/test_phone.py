@@ -36,7 +36,8 @@ class Base(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         phone.DRAFT = None
-        self.kde = phone.KdeConnect("kdeconnect-cli")
+        with mock.patch.object(phone, "_which", return_value="/bin/busctl"):  # same caps on every OS
+            self.kde = phone.KdeConnect("kdeconnect-cli")
         for t, v in (("backends", lambda: [self.kde]),):
             q = mock.patch.object(phone, t, v)
             q.start()
@@ -250,6 +251,34 @@ class PhoneLink(unittest.TestCase):
         with mock.patch.object(phone, "backends", return_value=[]):
             with self.assertRaises(phone.PhoneError):
                 phone.run_args({"do": "phone_find"})
+
+
+class Hardening(Base):
+    def test_gsconnect_text_cannot_break_out_of_the_variant(self):
+        f = self.fake({})
+        phone.GSConnect().share_text({"id": "d1"}, "it's \\ a\ntest'] evil")
+        arg = f.calls[0][-2]
+        self.assertEqual(arg, "[<'it\\'s \\\\ a\\ntest\\'] evil'>]")
+
+    def test_kde_on_windows_has_no_dbus_jobs(self):
+        with mock.patch.object(phone, "_which", return_value=None):
+            k = phone.KdeConnect("kdeconnect-cli.exe")
+        self.assertNotIn("battery", k.caps)
+        self.assertNotIn("notifications", k.caps)
+        self.assertIn("ring", k.caps)
+        with mock.patch.object(phone, "backends", return_value=[k]):
+            with self.assertRaises(phone.PhoneError) as e:
+                phone.run_args({"do": "phone_notifs"})
+            self.assertIn("Phone Link", str(e.exception))
+
+    def test_name_match_is_whole_word(self):
+        with mock.patch.object(phone.memory, "facts", return_value=["Rahul's phone number is +91 98765 43210"]):
+            with self.assertRaises(phone.PhoneError):
+                phone.resolve_number("ra")
+            self.assertEqual(phone.resolve_number("Rahul"), "+919876543210")
+
+    def test_with_is_not_a_text_command(self):
+        self.assertIsNone(phone.parse("message about dinner with mum"))
 
 
 class Cli(unittest.TestCase):
