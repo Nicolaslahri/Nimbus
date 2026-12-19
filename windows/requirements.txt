@@ -15,3 +15,5 @@ winrt-Windows.Media.Control
 winrt-Windows.Storage.Streams
 winrt-Windows.Devices.Radios
 imageio-ffmpeg     # a bundled ffmpeg for video editing, when ffmpeg itself is not installed
+tzdata
+python-dateutil
