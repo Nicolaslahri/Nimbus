@@ -165,6 +165,25 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Watch a price, a restock or a page
+
+Open a product page and say it: "watch this price, tell me under 5000", "tell me when this is back in stock", "tell me
+when this page changes". Nimbus reads the page now (the baseline), then checks it every 30 minutes (say "every 2
+hours" to change that; never faster than once a minute) and raises a card and a desktop notification when your
+condition is met.
+
+- **Price**: finds the price from the page's structured data, meta tags or price elements, or from a CSS selector you
+  give ("... using selector .buy .amount"). With no number it tells you on any drop. A price drawn only by JavaScript
+  is not found; Nimbus says so instead of watching nothing.
+- **Restock**: reads the stock text or the page's availability data.
+- **Change**: compares the page's text; a model decides whether the change matters, so clocks and banners stay quiet.
+- **"show my wishlist"** lists everything watched, each with a sparkline of the prices seen. **"price history"** (or
+  "price history of the lamp") draws the full line with the lowest and highest. **"stop watching the lamp"** stops
+  polling and keeps the history. **"check my wishlist now"** checks everything immediately.
+- Pages are fetched through the browser extension (your cookies and region) when it is connected, else plain HTTP.
+  Nimbus only ever reads: it never clicks, adds to a cart or buys anything.
+- Everything is in `webwatch.db` in the state folder, owner-readable only. `python3 webwatch.py list` prints it.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.

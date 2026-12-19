@@ -21,7 +21,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet
+        shot: "#91e7c0", answer: ui.violet, watch: card.d && card.d.alert ? "#ffca82" : "#9ad9a6"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -70,7 +70,7 @@ Item {
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            job: jobC, ring: ringC, watch: watchC })[card.kind] || infoC
     }
 
     Component {
@@ -559,6 +559,94 @@ Item {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
             ScrollText { value: card.d.text; limit: 255 }
+        }
+    }
+
+    // Web watcher: wishlist rows, price alerts and price history, each with a sparkline of the prices seen.
+    Component {
+        id: watchC
+        ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Heading { icon: card.d.icon || "visibility"; caption: card.d.title || "Wishlist" }
+                Label { text: card.d.items.length + (card.d.items.length === 1 ? " page" : " pages"); color: card.ui.dim; size: 13; visible: !card.d.history }
+            }
+            Label {
+                visible: !!card.d.note; Layout.fillWidth: true; text: card.d.note || ""
+                size: 15; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+            }
+            ListView {
+                id: rows
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, card.d.history ? 190 : 270)
+                clip: true; spacing: 6; model: card.d.items || []
+                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                delegate: Rectangle {
+                    id: row
+                    required property var modelData
+                    readonly property bool big: card.d.history
+                    width: rows.width - 10; height: big ? 178 : 64; radius: 12
+                    color: modelData.state === "hit" ? Qt.alpha(card.tone, 0.12) : card.tile
+                    Label {
+                        x: 12; y: 8; width: parent.width - 330; text: row.modelData.label; bold: true; size: 14
+                    }
+                    Label {
+                        x: 12; y: 30; width: parent.width - 330; size: 12; color: card.ui.dim
+                        text: row.modelData.host + " · " + (row.modelData.state === "error" ? "can’t read it right now"
+                              : row.modelData.state === "hit" ? "done: " + row.modelData.target : row.modelData.state === "stopped" ? "stopped"
+                              : "tell me on " + row.modelData.target)
+                    }
+                    Label {
+                        visible: row.big && !!row.modelData.low; x: 12; y: 52; size: 12; color: card.ui.dim
+                        text: "Lowest " + row.modelData.low + " · highest " + row.modelData.high
+                    }
+                    Canvas {
+                        id: spark
+                        readonly property var pts: row.modelData.spark || []
+                        x: row.big ? 12 : parent.width - 316
+                        y: row.big ? 76 : 10
+                        width: row.big ? parent.width - 24 : 150
+                        height: row.big ? 90 : 44
+                        onPtsChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+                        onPaint: {
+                            const c = getContext("2d")
+                            c.reset()
+                            const p = pts
+                            if (p.length < 2) return
+                            let lo = Math.min.apply(null, p), hi = Math.max.apply(null, p)
+                            if (hi - lo < 1e-9) { lo -= 1; hi += 1 }
+                            const pad = 4
+                            const px = i => pad + (width - 2 * pad) * i / (p.length - 1)
+                            const py = v => height - pad - (height - 2 * pad) * (v - lo) / (hi - lo)
+                            const down = p[p.length - 1] <= p[0]
+                            const col = down ? "#7fe0a4" : "#ffb085"
+                            c.beginPath(); c.moveTo(px(0), py(p[0]))
+                            for (let i = 1; i < p.length; i++) c.lineTo(px(i), py(p[i]))
+                            c.lineWidth = 2; c.lineJoin = "round"; c.strokeStyle = col; c.stroke()
+                            c.lineTo(px(p.length - 1), height); c.lineTo(px(0), height); c.closePath()
+                            c.fillStyle = Qt.rgba(down ? 0.5 : 1, down ? 0.88 : 0.69, down ? 0.64 : 0.52, 0.14); c.fill()
+                            c.beginPath(); c.arc(px(p.length - 1), py(p[p.length - 1]), 3.2, 0, 2 * Math.PI)
+                            c.fillStyle = col; c.fill()
+                        }
+                    }
+                    Label {
+                        visible: !row.big; anchors.right: parent.right; anchors.rightMargin: 118; y: 14
+                        width: 150; horizontalAlignment: Text.AlignRight; text: row.modelData.value
+                        bold: true; size: 17; color: row.modelData.trend === "down" ? "#7fe0a4" : row.modelData.trend === "up" ? "#ffb085" : card.ui.ink
+                    }
+                    Row {
+                        visible: !row.big; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Action { symbol: "open_in_new"; fallback: "↗"; hint: "Open page"; selected: false; onClicked: card.action("watch_open", row.modelData.id) }
+                        Action {
+                            visible: row.modelData.state !== "stopped"
+                            symbol: "visibility_off"; fallback: "✕"; hint: "Stop watching"; selected: false
+                            onClicked: card.action("watch_stop", row.modelData.id)
+                        }
+                    }
+                }
+            }
         }
     }
 }
