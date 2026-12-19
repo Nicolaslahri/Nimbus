@@ -21,7 +21,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", sticky: "#ffe27a",
-        shot: "#91e7c0", answer: ui.violet, widget: "#83e4fa"
+        shot: "#91e7c0", answer: ui.violet, widget: "#83e4fa", translation: "#9ad7ff"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -69,7 +69,7 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, sticky: stickyC, info: infoC, answer: answerC,
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, sticky: stickyC, info: infoC, answer: answerC, translation: translationC,
                             job: jobC, ring: ringC, widget: widgetC })[card.kind] || infoC
     }
 
@@ -593,6 +593,41 @@ Item {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
             ScrollText { value: card.d.text; limit: 255 }
+        }
+    }
+
+    // Translation: the result big, the original small under it; conversation mode adds the last few turns.
+    Component {
+        id: translationC
+        ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Heading {
+                    icon: card.d.mode === "conversation" ? "record_voice_over" : "translate"
+                    caption: (card.d.mode === "conversation" ? "Interpreter  ·  " : "")
+                             + (card.d.srcName || "Auto") + "  →  " + (card.d.dstName || "")
+                }
+                Copy { value: card.d.text }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
+            Repeater {
+                model: card.d.turns || []
+                delegate: ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true; spacing: 0
+                    Label { Layout.fillWidth: true; text: modelData.original; size: 12; color: card.ui.dim; elide: Text.ElideRight }
+                    Label { Layout.fillWidth: true; text: modelData.text; size: 14; color: card.ui.dim; elide: Text.ElideRight }
+                }
+            }
+            ScrollText { value: card.d.text; limit: 200 }
+            Label {
+                Layout.fillWidth: true; visible: !!card.d.original
+                text: card.d.original; size: 12; color: card.ui.dim; elide: Text.ElideRight
+            }
+            Label {
+                Layout.fillWidth: true; visible: !!card.d.note
+                text: card.d.note || ""; size: 12; color: card.ui.danger
+            }
         }
     }
 }

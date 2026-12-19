@@ -29,7 +29,7 @@ Item {
     readonly property color violet: "#bdaaff"
     readonly property bool badgeOn: review !== null && review.rect !== null
 
-    readonly property bool active: (busy && pointerOn) || (pointerShown && pointerOn) || drawings.count > 0 || badgeOn
+    readonly property bool active: (busy && pointerOn) || (pointerShown && pointerOn) || drawings.count > 0 || badgeOn || subtitles.visible
     onActiveChanged: ov.setActive(active)
 
     ListModel { id: drawings }   // {did, json} for drawings whose anchor is on this monitor
@@ -77,6 +77,8 @@ Item {
                 root.startReview(d)
             } else if (o.ev === "review_end") {
                 if (root.review && (!d.id || d.id === root.review.id)) { root.review = null; reviewGuard.stop() }
+            } else if (o.ev === "subtitle") {
+                subtitles.show(d)
             } else if (o.ev === "exit") {
                 root.busy = false
                 root.review = null
@@ -122,6 +124,7 @@ Item {
     Nimbus.ReviewBadge {
         ui: root
     }
+    Nimbus.Subtitles { id: subtitles; family: "Segoe UI" }
 
     Nimbus.CursorGuide {
         ui: root

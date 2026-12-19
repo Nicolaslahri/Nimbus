@@ -1732,6 +1732,11 @@ def match(text: str) -> tuple[str, dict] | None:
     extra = screenshots.match(t)
     if extra:
         return LABELS.get(extra["do"], extra["do"]), extra
+    if re.search(r"translat|interpret|subtitle|caption|\bsubs\b|\bsay\b", t, re.I):
+        import translate  # live translation: its own grammar (translate.py)
+        tr = translate.match(t)
+        if tr:
+            return tr
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1752,7 +1757,7 @@ LABELS = {"rem_add": "Reminder", "rem_snooze": "Snooze", "rem_list": "Reminders"
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", "sticky": "Sticky note", "widget": "Widget", "profile": "Mode"}
+          "mail": "Mail", "compose": "New email", "sticky": "Sticky note", "widget": "Widget", "profile": "Mode", "translate": "Translating"}
 
 
 import notifications  # noqa: E402
@@ -1977,6 +1982,9 @@ def run(a: dict, emit, confirm=None) -> str:
         return r
     elif do.startswith("notif_"):
         r = notifications.run(a, emit)
+    elif do == "translate":
+        import translate
+        return translate.run(a, emit)  # emits its own card and answer
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):

@@ -427,6 +427,8 @@ ShellRoot {
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
+        } else if (o.ev === "subtitle") {
+            subtitles.show(d)
         } else if (o.ev === "draw2") {   // drawing v2 (shell/draw/DrawOverlay.qml): upsert / remove / clear / pen
             drawOverlay.handle(d)
         } else if (o.ev === "debug") {
@@ -593,12 +595,14 @@ ShellRoot {
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
         }
-        visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost || root.reviewBadge !== null
+        visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost || root.reviewBadge !== null || subtitles.visible
 
         ReviewBadge {
             ui: root
             info: root.reviewBadge
         }
+
+        Subtitles { id: subtitles; family: root.sans }
 
         CursorGuide {
             ui: root

@@ -55,6 +55,7 @@ import widgets  # noqa: E402  (desktop widget runtime)
 import profiles  # noqa: E402  (modes: Work, Gaming, Streaming, Focus)
 import screenshots  # noqa: E402
 import themes  # noqa: E402
+import translate  # noqa: E402  (live translation: translate.py)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -4680,6 +4681,8 @@ class Daemon:
         self.spare_lock = threading.Lock()
         self.model = self.cfg["model"]
         self.intent = Intent(self.cfg)
+        self._tr = {"brain": None, "uses": 0, "lock": threading.Lock()}
+        translate.set_backend(self._translate_brain)
         self.last_task_end = 0.0
         self.history: list[dict] = []  # recent requests and what came of them, so follow-ups make sense
         self.armed_until = 0.0    # after a bare "Nimbus", the next thing said is for Nimbus until then
@@ -4745,6 +4748,20 @@ class Daemon:
             if old:
                 old.close()
         threading.Thread(target=go, daemon=True).start()
+
+    def _translate_brain(self, system: str, user: str) -> str:
+        """translate.py's fallback when no translation endpoint is configured: the model Nimbus already uses. A small
+        Claude is enough for translation; the brain is renewed every 20 uses so its history stays short."""
+        model = "claude-haiku-5-5" if self.model.startswith("claude") else self.model
+        with self._tr["lock"]:
+            b = self._tr["brain"]
+            if not b or not b.alive() or self._tr["uses"] >= 20 or b.model != model:
+                if b:
+                    b.close()
+                b = self._tr["brain"] = make_brain(self.cfg, model, None, system)
+                self._tr["uses"] = 0
+            self._tr["uses"] += 1
+            return json.dumps(b.ask([{"type": "text", "text": user}]), ensure_ascii=False)
 
     def take_answerer(self, model: str):
         """A brain for quick text answers (its own system prompt); a warm one is kept ready like the task brain."""
@@ -4917,6 +4934,8 @@ class Daemon:
             return
         if running and STOP_WORDS.match(text):
             t.stop("you said stop")
+            return
+        if translate.CONVO.active and translate.CONVO.intercept(text, emit):  # interpreter mode: translate, don't command
             return
         # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
         words = re.findall(r"[a-z]+", text.lower())
