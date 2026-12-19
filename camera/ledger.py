@@ -351,7 +351,9 @@ def run_selftest(broker_cls=None, capture_cls=None, config_dir: str | None = Non
     add("No image files in the Nimbus config folder", not imgs, f"{len(imgs)} found" if imgs else "checked headers only")
 
     # --- checks on a throwaway broker
-    with _SELFTEST_LOCK, tempfile.TemporaryDirectory() as tmp:
+    # consent._lock is held for the whole swap: a real 'camera off' or consent change that arrives meanwhile waits for it
+    # and then lands on the real files and the real listeners, instead of being written to the throwaway ones and lost.
+    with _SELFTEST_LOCK, consent._lock, tempfile.TemporaryDirectory() as tmp:
         old_env = os.environ.get("NIMBUS_CAMERA_CONSENT")
         old_kl, old_cl = list(kill._listeners), list(consent._listeners)
         os.environ["NIMBUS_CAMERA_CONSENT"] = os.path.join(tmp, "consent.json")

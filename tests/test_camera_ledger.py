@@ -392,6 +392,24 @@ class SelfTest(LedgerCase):
     def failed(self, res):
         return [c["label"] for c in res["checks"] if not c["ok"]]
 
+    def test_a_real_camera_off_during_the_self_test_is_not_lost(self):
+        import threading
+
+        class Tripper(FakeCapture):
+            started = None
+
+            def read(self):
+                if Tripper.started is None:
+                    Tripper.started = threading.Thread(target=kill.trip, args=("real",))
+                    Tripper.started.start()
+                return super().read()
+
+        res = self.run_test(capture_cls=Tripper)
+        Tripper.started.join(timeout=5)
+        self.assertFalse(Tripper.started.is_alive())
+        self.assertTrue(kill.is_tripped(), "the user's kill switch must land on the real consent file")
+        self.assertTrue(res["checks"])
+
     def test_passes_on_a_healthy_fake_setup(self):
         res = self.run_test()
         self.assertEqual(self.failed(res), [])
