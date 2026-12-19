@@ -453,9 +453,11 @@ class ReviewUiTests(unittest.TestCase):
     def test_shell_wiring(self):
         src = (SHELL / "shell.qml").read_text()
         for needle in ('o.ev === "review"', 'o.ev === "review_end"', 'o.ev === "review_settings"', 'o.ev === "review_suggest"',
-                       "ReviewPill {", "ReviewBadge {", "function reviewAnswer(", "function setReviewSettings(",
+                       "ReviewBadge {", "function reviewAnswer(", "function setReviewSettings(",
                        "function forgetReviewLearning(", "function answerReviewSuggest("):
             self.assertIn(needle, src, needle)
+        # the pill lives in CardStack (the cards anchor to the orb)
+        self.assertIn("ReviewPill {", (SHELL / "CardStack.qml").read_text())
         # the pill must not request keyboard focus: Exclusive stays tied to the confirm card and the consent card only
         m = re.search(r"keyboardFocus:\s*\(([^)]*)\)\s*\?\s*WlrKeyboardFocus\.Exclusive", src)
         self.assertIsNotNone(m)

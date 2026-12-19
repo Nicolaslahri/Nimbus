@@ -15,6 +15,8 @@ Rectangle {
     readonly property bool showSteps: !ui.card && entries.count > 0
     readonly property bool showMessage: message !== "" && (!ui.card || failed || receipt)
     readonly property bool showStatus: includeStatus && !ui.busy && !ui.card && !showMessage && ui.status !== ""
+    // The little status arc is skipped when the big hero orb already shows the state (it would be a second orb next to it).
+    readonly property bool miniArc: ui.arcCtl !== undefined && ui.arcCtl !== null && ui.heroOrb !== true
     readonly property bool hovered: hover.hovered
     HoverHandler { id: hover }
     TapHandler {  // a click on the message dismisses it (buttons inside keep their own clicks)
@@ -37,7 +39,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true; spacing: 9
             ArcView {                              // the orb-size arc animation replaces the status dot when the host has one
-                visible: tray.ui.arcCtl !== undefined && tray.ui.arcCtl !== null
+                visible: tray.miniArc
                 Layout.preferredWidth: 26; Layout.preferredHeight: 26
                 preset: "orb"; showFace: true
                 animate: tray.visible
@@ -50,7 +52,7 @@ Rectangle {
                 aimY: visible ? tray.ui.arcCtl.aimY : 0.5
             }
             Rectangle {
-                visible: tray.ui.arcCtl === undefined || tray.ui.arcCtl === null
+                visible: !tray.miniArc
                 implicitWidth: 8; implicitHeight: 8; radius: 4
                 color: tray.failed ? tray.ui.danger : tray.ui.busy ? tray.ui.violet : tray.ui.cyan
                 SequentialAnimation on scale {

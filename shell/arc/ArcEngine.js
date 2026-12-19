@@ -535,7 +535,7 @@ function create(opts) {
         var bk = bucketOf(wp, hk, aq), n = bk.n
         if (n + 4 > bk.pts.length) { var np = new Float32Array(bk.pts.length * 2); np.set(bk.pts); bk.pts = np }
         var sc = view.sc, pts = bk.pts
-        pts[n] = x0 * sc; pts[n + 1] = y0 * sc; pts[n + 2] = x1 * sc; pts[n + 3] = y1 * sc
+        var ox = view.ox || 0; pts[n] = x0 * sc + ox; pts[n + 1] = y0 * sc + ox; pts[n + 2] = x1 * sc + ox; pts[n + 3] = y1 * sc + ox
         bk.n = n + 4
         D.lines++
     }
@@ -547,7 +547,7 @@ function create(opts) {
         if (m < 3) return
         var hk = (Math.round(r / Math.max(r, g, b) * 15) << 8) | (Math.round(g / Math.max(r, g, b) * 15) << 4) | Math.round(b / Math.max(r, g, b) * 15)
         var k = D.nd++
-        D.dx[k] = x * view.sc; D.dy[k] = y * view.sc; D.dr[k] = Rpx; D.da[k] = m / 255
+        D.dx[k] = x * view.sc + (view.ox || 0); D.dy[k] = y * view.sc + (view.ox || 0); D.dr[k] = Rpx; D.da[k] = m / 255
         D.dkind[k] = kind; D.dhue[k] = hk
         D.discs++
     }

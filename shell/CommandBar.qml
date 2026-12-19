@@ -14,11 +14,27 @@ Rectangle {
     implicitHeight: 116
     radius: 25
     transformOrigin: Item.Bottom
-    onVisibleChanged: if (visible) arrive.restart()
-    ParallelAnimation {
+    // [orb-hero] In the orb-only look the avatar is the hero orb itself: it flies into `avatarSlot`, so no ring is drawn here.
+    readonly property bool heroMode: ui.heroOrb === true && ui.alwaysShowBar !== true
+    readonly property Item avatarSlot: avatarSlotItem
+    function fold() { if (visible) leave.restart() }          // [orb-hero] the bar fades and shrinks as the orb flies home
+    function reopen() { leave.stop(); arrive.restart() }       // [orb-hero] opened again while folding
+    onVisibleChanged: if (visible) { leave.stop(); arrive.restart() }
+    SequentialAnimation {
         id: arrive
-        NumberAnimation { target: bar; property: "scale"; from: 0.91; to: 1; duration: 320; easing.type: Easing.OutQuint }
-        NumberAnimation { target: bar; property: "opacity"; from: 0; to: 1; duration: 150 }
+        // [orb-hero] starts 60 ms after the orb leaves, so the orb is moving first
+        PropertyAction { target: bar; property: "opacity"; value: 0 }
+        PropertyAction { target: bar; property: "scale"; value: 0.91 }
+        PauseAnimation { duration: bar.heroMode ? 60 : 0 }
+        ParallelAnimation {
+            NumberAnimation { target: bar; property: "scale"; from: 0.91; to: 1; duration: 320; easing.type: Easing.OutQuint }
+            NumberAnimation { target: bar; property: "opacity"; from: 0; to: 1; duration: 150 }
+        }
+    }
+    ParallelAnimation {                                        // [orb-hero] collapse, 220 ms InCubic
+        id: leave
+        NumberAnimation { target: bar; property: "scale"; to: 0.96; duration: 220; easing.type: Easing.InCubic }
+        NumberAnimation { target: bar; property: "opacity"; to: 0; duration: 220; easing.type: Easing.InCubic }
     }
     gradient: Gradient {
         GradientStop { position: 0; color: "#272940" }
@@ -34,8 +50,11 @@ Rectangle {
         if (closing) editor.forceActiveFocus()
     }
 
+    // [orb-hero] where the orb lands: a 50 px square, nothing drawn
+    Item { id: avatarSlotItem; x: 14; y: 9; width: 50; height: 50 }
     // Soft light behind the avatar, with a stronger edge while listening.
     Rectangle {
+        visible: !bar.heroMode   // [orb-hero] the orb-only look has no ring
         x: 14; y: 9; width: 50; height: 50; radius: 25
         gradient: Gradient {
             orientation: Gradient.Horizontal

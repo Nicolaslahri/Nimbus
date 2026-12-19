@@ -7,6 +7,7 @@ import QtQuick
 import "ArcEngine.js" as Engine
 import "ArcScenes.js" as Scenes
 import "ArcPalette.js" as Pal
+import "ArcHero.js" as Hero
 
 Item {
     id: root
@@ -39,9 +40,20 @@ Item {
     property color textDim: "#b0b4ce"
     property string titleFont: ""
 
+    // ---- hero mode (the borderless home orb): no clip, no disc, bloom + vignette, scene signatures
+    property bool hero: false              // true: orb is orbD px, canvas is 1.75x so light bleeds past the beads
+    property real orbD: 112                // hero diameter in logical px
+    property real glow: 1                  // 0..1 bloom intensity
+    property real glowRadius: 1            // bloom radius multiplier (ease to ~0.6 while the bar is open)
+    property real shade: 0.4               // 0..1 faint dark vignette strength (see Hero.shadeForLuma), 0 = none
+    property real hover: 0                 // 0..1 pointer hover boost
+    property int idleFps: 12               // paint rate of the resting scenes (ready, dormant, paired, muted, offline)
+
     // ---- outputs
-    readonly property string effectivePreset: preset !== "auto" ? preset
-                                              : (Math.min(width, height) <= 64 ? "orb" : (Math.min(width, height) <= 200 ? "card" : "full"))
+    readonly property string effectivePreset: hero ? "hero" : (preset !== "auto" ? preset
+                                              : (Math.min(width, height) <= 64 ? "orb" : (Math.min(width, height) <= 200 ? "card" : "full")))
+    readonly property real canvasSize: hero ? Math.round(orbD * Hero.CANVAS_K) : Math.min(width, height)
+    readonly property int targetFps: Hero.fpsFor(scene, hover > 0.01, idleFps, reducedMotion)
     readonly property var entry: Scenes.get(scene)
     readonly property string title: entry.title
     readonly property string subtitle: entry.subtitle
@@ -56,7 +68,7 @@ Item {
     property int _lines: 0
     property int _discs: 0
 
-    implicitWidth: effectivePreset === "orb" ? 44 : (effectivePreset === "card" ? 160 : 360)
+    implicitWidth: hero ? orbD : (effectivePreset === "orb" ? 44 : (effectivePreset === "card" ? 160 : 360))
     implicitHeight: implicitWidth
 
     function signalAck() { if (_eng) _eng.inp.ackAt = _eng.S.t }
@@ -68,6 +80,8 @@ Item {
     property int _good: 0
     property int _frameNo: 0
     property real _lastMs: 0
+    property real _lastPaintMs: 0
+    property real _t: 0                    // hero clock (seconds, advances with the painted dt)
     property var _grads: ({})
     property int _gradCount: 0
 
@@ -87,14 +101,14 @@ Item {
     Rectangle {
         anchors.centerIn: parent
         width: Math.min(root.width, root.height); height: width; radius: width / 2
-        visible: root.showFace
+        visible: root.showFace && !root.hero
         color: root.faceColor
     }
 
     Canvas {
         id: cv
         anchors.centerIn: parent
-        width: Math.min(root.width, root.height); height: width
+        width: root.canvasSize; height: width
         renderTarget: root.forceImage ? Canvas.Image : Canvas.FramebufferObject
         renderStrategy: root.forceImage ? Canvas.Cooperative : Canvas.Threaded
         antialiasing: true
@@ -124,7 +138,7 @@ Item {
             var g = getContext("2d")
             var size = width
             var now = t0 / 1000
-            var dt = root.fixedDt > 0 ? root.fixedDt : (root._lastMs > 0 ? Math.min(0.1, now - root._lastMs) : 0.016)
+            var dt = root.fixedDt > 0 ? root.fixedDt : (root._lastMs > 0 ? Math.min(root.hero ? 0.16 : 0.1, now - root._lastMs) : 0.016)
             root._lastMs = now
             var p = root.effectivePreset, q = root._quality
             var inp = eng.inp
@@ -137,10 +151,12 @@ Item {
                           mid: root.midLevel >= 0 ? root.midLevel : sl * (0.75 + 0.25 * Math.sin(now * 7.3)),
                           high: root.highLevel >= 0 ? root.highLevel : sl * (0.55 + 0.35 * Math.sin(now * 11.1 + 1)) }
             eng.step(dt, audio)
-            var view = { sc: size / 360, ink: root.lit ? 1 : 0.42, ps: 1, bias: 0,
+            var hero = p === "hero"
+            var view = { sc: hero ? root.orbD * Hero.FILL / 360 : size / 360, ox: hero ? (size - root.orbD * Hero.FILL) / 2 : 0, ink: root.lit ? 1 : 0.42, ps: 1, bias: 0,
                          halo: 1, drawEvery: 1, edges: true, spokes: true, trails: true, sparks: true,
                          extraArc: true, rays: true, streak: true, fullDetail: true, curves: true, maxEdges: 192,
                          lineBoost: 1, dotBoost: 1, minW: 0.6, haloOn: true }
+            if (hero) { view.halo = 1.5; view.dotBoost = 1.6 * 0.7; view.lineBoost = 1.7; view.minW = 1.0; view.maxEdges = 120; view.ps = 1.15 }
             if (p === "orb") {
                 view.halo = 0.3; view.drawEvery = 5; view.edges = false; view.spokes = false; view.trails = false
                 view.sparks = false; view.rays = false; view.streak = false; view.fullDetail = false; view.curves = false
@@ -157,6 +173,19 @@ Item {
 
             g.clearRect(0, 0, size, size)
             g.save()
+            var ho = null
+            if (hero) {
+                root._t += root.reducedMotion ? 0 : dt
+                var acc = root.entry.accent
+                var tl = eng.S.tl
+                ho = { id: root.scene, t: root._t, tl: tl, mic: root.micLevel, speak: root.speakLevel, aimX: root.aimX, aimY: root.aimY,
+                       dir: root.scrollDir, extra: root.extra, accent: acc, glow: root.glow, hover: root.hover, radius: root.glowRadius,
+                       reduced: root.reducedMotion, cycle: function (period) { return tl % period } }
+                var c0 = size / 2, R0 = root.orbD / 2
+                Hero.paintVignette(g, c0, R0, root.shade)
+                g.globalCompositeOperation = "lighter"
+                Hero.paintGlow(g, c0, R0, ho, Hero.bloomFor(ho))
+            }
             if (p === "full") { g.beginPath(); g.arc(size / 2, size / 2, 174 * view.sc, 0, Math.PI * 2); g.clip() }
             g.globalCompositeOperation = "lighter"
             g.lineCap = "round"
@@ -184,6 +213,7 @@ Item {
             }
             g.setTransform(1, 0, 0, 1, 0, 0)
             g.globalAlpha = 1
+            if (hero) { g.globalCompositeOperation = "lighter"; Hero.paintSignature(g, size / 2, root.orbD / 2, ho) }
             g.restore()
 
             // adaptive quality from the JS cost of the frame
@@ -202,6 +232,12 @@ Item {
         running: root.visible && root.animate && !root.reducedMotion && root.opacity > 0 && root.width > 0
         onTriggered: {
             root._frameNo++
+            if (root.hero) {
+                // time based so a 144 Hz display does not change the rate; idle scenes drop to idleFps
+                var nowMs = Date.now(), gap = 1000 / Math.max(1, root.targetFps)
+                if (nowMs - root._lastPaintMs >= gap - 4) { root._lastPaintMs = nowMs; cv.requestPaint() }
+                return
+            }
             var stride = root.scene === "dormant" ? 4 : (root.effectivePreset === "orb" ? 2 : 1)
             if (root._frameNo % stride === 0) cv.requestPaint()
         }

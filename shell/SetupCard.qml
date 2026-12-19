@@ -21,7 +21,7 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 36
-    visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings
+    visible: (ui.expanded || ui.heroCollapsed === true) && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings
     radius: 24
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
@@ -29,7 +29,12 @@ Rectangle {
     }
     border.color: Qt.alpha(card.ui.cyan, 0.28)
     onVisibleChanged: if (visible) arrive.restart()
-    NumberAnimation { id: arrive; target: card; property: "opacity"; from: 0; to: 1; duration: 160 }
+    property real popFrom: 0.95
+    ParallelAnimation {
+        id: arrive
+        NumberAnimation { target: card; property: "opacity"; from: 0; to: 1; duration: 160 }
+        NumberAnimation { target: card; property: "scale"; from: card.popFrom; to: 1; duration: 300; easing.type: Easing.OutCubic }
+    }
 
     readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
 

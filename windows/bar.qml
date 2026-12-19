@@ -5,6 +5,7 @@
 import QtQuick
 import QtQuick.Layouts
 import "../shell/arc"
+import "../shell/HeroLogic.js" as HL
 
 
 Item {
@@ -22,10 +23,21 @@ Item {
     // [id, icon, name]; the daemon sends the full list when it starts
     property var models: [["claude-sonnet-5-5", "", "Sonnet 5.5"], ["claude-opus-5-5", "", "Opus 5.5"], ["claude-haiku-5-5", "", "Haiku 5.5"]]
     property bool expanded: false
+    // ---- look: the big orb alone until it is clicked (shared with the Linux shell; see shell/HeroOrb.qml).
+    // heroOrb off, or alwaysShowBar on, is the old look: the small orb, and the bar when it is open.
+    property bool heroOrb: true
+    property bool alwaysShowBar: false
+    property int orbSize: 112                // logical px, 80..160; Qt scales it with the screen's DPI
+    property bool orbAdaptiveShade: true     // sample the wallpaper under the orb for the faint vignette
+    property real orbLuma: -1                // wallpaper luminance under the orb, 0..1; -1 = not known (bar.py samples it)
+    readonly property bool heroActive: heroOrb && !alwaysShowBar
+    readonly property bool heroCollapsed: heroActive && !expanded    // the cards read this: they show beside a lone orb
+    readonly property real orbShade: orbAdaptiveShade && orbLuma >= 0 ? HL.shadeFromLuma(orbLuma) : 0.40
+    readonly property real orbInset: HL.orbInset(orbSize)   // orb centre, in from the bottom window edge (84 at 112 px)
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !reviewLive
+    readonly property bool showResults: !stack.settings.visible && !askConsent && !confirm && !reviewLive
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
@@ -131,15 +143,25 @@ Item {
             root.quiet = s.quiet === true
             root.reducedMotion = s.reducedMotion === true
             root.setupHidden = s.setupHidden === true
+            root.heroOrb = s.heroOrb !== false
+            root.alwaysShowBar = s.alwaysShowBar === true
+            root.orbSize = HL.snapOrbSize(s.orbSize)
+            root.orbAdaptiveShade = s.orbAdaptiveShade !== false
         } catch (e) {}
     }
     function saveSettings() {
         bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, driveConsent: root.driveConsent, model: root.model,
-                                            alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotion, setupHidden: root.setupHidden }))
+                                            alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotion, setupHidden: root.setupHidden,
+                                            heroOrb: root.heroOrb, alwaysShowBar: root.alwaysShowBar, orbSize: root.orbSize,
+                                            orbAdaptiveShade: root.orbAdaptiveShade }))
     }
 
     function toClient(o) { bridge.send(JSON.stringify(o)) }
     function toVoice(s) { bridge.voiceSend(s) }
+
+    // Something wants the bar. With the big orb it does not open it: cards, questions and the review pause show beside
+    // the orb, and a voice request runs from the orb (a click opens the bar).
+    function openBar() { if (!root.heroActive) root.expanded = true }
 
     function toggle() {
         root.expanded = !root.expanded
@@ -148,7 +170,7 @@ Item {
 
     function pressEsc() {
         if (root.reviewLive) { root.reviewAnswer("cancel"); return }     // one Esc ends the pause; two still stop the task
-        if (settingsCard.enabled) { settingsCard.close(); return }
+        if (stack.settings.enabled) { stack.settings.close(); return }
         if (!root.busy && !root.listening) {
             if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
             return
@@ -167,7 +189,7 @@ Item {
 
     function setMode(m) {
         if (root.busy) return
-        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.expanded = true; return }
+        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.openBar(); return }
         root.mode = m
         saveSettings()
     }
@@ -225,7 +247,7 @@ Item {
             if (current || fresh || approving || (!root.card && !root.busy && ["preview","failed","done"].includes(d.state))) {
                 root.card = d
                 cardFade.stop()
-                if (fresh || d.state === "preview") root.expanded = true
+                if (fresh || d.state === "preview") root.openBar()
             }
         } else if (o.ev === "card") {
             if (d.type === "cancelled") { if (root.card && (!d.id || root.card.id === d.id)) root.card = null; return }
@@ -233,7 +255,7 @@ Item {
             d.t0 = Date.now() / 1000
             if (d.type === "media") d.id = "media"
             root.card = d
-            root.expanded = true; root.trayShown = true
+            root.openBar(); root.trayShown = true
             cardFade.interval = d.type === "ring" ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
@@ -246,13 +268,13 @@ Item {
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
         } else if (o.ev === "heard") {
-            if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
+            if (d.how === "wake") { root.openBar(); root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }
-            else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
+            else if (d.addressed && d.request) { root.openBar(); root.send(d.request) }
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
         } else if (o.ev === "debug") {
             root.showSettings = false
-            root.expanded = true
+            root.expanded = true                 // the debug report path needs the tray, so this opens the bar either way
             root.sayText = d.error ? "Debug report failed: " + d.error : "Debug report saved: " + d.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
@@ -273,7 +295,7 @@ Item {
             if (d && d.keys) root.keys = d.keys
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
-            root.expanded = true
+            root.openBar()
         } else if (o.ev === "review") {
             root.startReview(d)
         } else if (o.ev === "review_end") {
@@ -285,6 +307,12 @@ Item {
         } else if (o.ev === "exit") {
             if (!d.ok && d.error) root.errorText = d.error
             root.finishRun(d.ok ? "Done" + (d.ms ? " · " + (d.ms / 1000).toFixed(1) + " s" : "") : "")
+            // An answer or an error is text: the lone orb has nowhere to show it, so the bar opens for it (and folds
+            // back by itself once it has been read).
+            if (root.heroActive && !root.expanded && (root.sayText !== "" || root.errorText !== "")) {
+                root.trayShown = true
+                root.expanded = true
+            }
         }
         // draw, bridge, snap: nothing to show on Windows yet
     }
@@ -311,7 +339,7 @@ Item {
             detail: d.detail || "", ended: ""
         }
         reviewClear.stop()
-        root.expanded = true
+        root.openBar()
         reviewGuard.interval = Math.round(secs * 1000) + 4000
         reviewGuard.restart()
     }
@@ -393,7 +421,7 @@ Item {
 
     // Tap to start, tap again to send.
     function talkDown() {
-        root.expanded = true
+        root.openBar()
         if (root.transcribing) return
         if (root.listening) { toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"; return }
         if (root.busy) return
@@ -406,18 +434,50 @@ Item {
     Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…") root.status = "" }
     Timer {
         id: cardFade; interval: 14000
-        onTriggered: if (resultCard.hovered) restart(); else root.card = null
+        onTriggered: if (stack.resultCard.hovered) restart(); else root.card = null
     }
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
-    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000
-        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
-    onBusyChanged: {
-        if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() }
-        else { fadeTray(); foldTimer.restart(); if (expanded) Qt.callLater(() => input.forceActiveFocus()) }
+    Timer { id: trayFade; interval: 6000; onTriggered: if (stack.tray.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
+    // May the open bar fold back to the orb right now? (the same rule the Linux shell uses: shell/HeroLogic.js)
+    function canFold() {
+        return HL.mayCollapse({ expanded: root.expanded, busy: root.busy, listening: root.listening, transcribing: root.transcribing,
+            inputFocus: input.activeFocus, inputDrafted: input.text !== "", settingsOpen: root.showSettings, card: root.card,
+            confirm: root.confirm, askConsent: root.askConsent, review: root.reviewLive, reviewSuggest: root.reviewSuggest,
+            trayHasText: root.trayShown && (root.sayText !== "" || root.errorText !== "") })
     }
+    function fold() { root.expanded = false; root.showSettings = false }
+    // 9 s idle as before; with the big orb, 4 s after a task ends.
+    property bool taskEnded: false
+    Timer { id: foldTimer; objectName: "foldTimer"; interval: root.heroActive && root.taskEnded ? 4000 : 9000
+        onTriggered: if (root.canFold()) root.fold() }
+    onBusyChanged: {
+        if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop(); taskEnded = false }
+        else { taskEnded = true; fadeTray(); foldTimer.restart(); if (expanded) Qt.callLater(() => input.forceActiveFocus()) }
+    }
+    // Click-away: the bar had the keyboard, lost it, and the pointer has been outside it for 0.6 s: fold back to the orb.
+    Timer {
+        id: awayTimer
+        interval: 150; repeat: true
+        running: root.heroActive && root.expanded
+        property real since: 0
+        property bool hadFocus: false
+        onRunningChanged: if (!running) { since = 0; hadFocus = false }
+        onTriggered: {
+            if (input.activeFocus) hadFocus = true
+            const r = HL.clickAway({ hadFocus: hadFocus, inputFocus: input.activeFocus, since: since,
+                pointerInside: barHover.hovered || stack.resultCard.hovered || stack.tray.hovered }, Date.now())
+            since = r.since
+            if (r.away && root.canFold()) root.fold()
+        }
+    }
+    // The wallpaper under the orb sets how dark the faint vignette is (bar.py samples it; a bright wallpaper needs more).
+    function sampleLuma() {
+        if (!root.heroActive || !root.orbAdaptiveShade || root.expanded || !bridge.orbLuma) return
+        root.orbLuma = bridge.orbLuma(orbHero.x + orbHero.width / 2, orbHero.y + orbHero.height / 2, root.orbSize)
+    }
+    Timer { interval: 4000; repeat: true; running: root.heroActive && root.orbAdaptiveShade; triggeredOnStart: true; onTriggered: root.sampleLuma() }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
     onExpandedChanged: { if (!expanded) showSettings = false; else if (!busy) foldTimer.restart() }
@@ -429,11 +489,22 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, reviewPill, suggestCard, composer]) {
-                if (!it.visible || it.width <= 0 || it.height <= 0) continue
+            // [x, y, w, h] for a rectangle, [x, y, w, h, "e"] for an ellipse (the round orb and stop chip)
+            const add = (it, round) => {
+                if (!it || !it.visible || it.width <= 0 || it.height <= 0) return
                 const p = it.mapToItem(root, 0, 0)
-                rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
+                const r = [Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)]
+                if (round) r.push("e")
+                rects.push(r)
             }
+            if (root.heroActive) {
+                add(orbHero.hit, true)        // the bloom and the vignette around the orb are click-through
+                add(orbHero.stopChip, true)
+            }
+            add(orbOnly, false)
+            for (const it of stack.hitItems) add(it, false)
+            add(jobStrip, false)
+            add(composer, false)
             const s = JSON.stringify(rects)
             if (s !== last) { last = s; bridge.setMask(s) }
         }
@@ -530,22 +601,29 @@ Item {
     }
 
     // ---------------------------------------------------------------- layout
-    ColumnLayout {
-        id: panel
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 8
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: 640
-        spacing: 10
+    // The cards and the command bar are one stack, the same CardStack.qml as the Linux shell: it fills the (fixed size)
+    // window, grows upward from the bottom, and with the lone orb it starts above the orb and its caption.
+    CardStack {
+        id: stack
+        anchors.fill: parent
+        ui: root
+        down: false
+        orbInset: root.orbInset
+        gap: HL.cardGap(root.orbSize)            // the caption sits under the orb here, so it never pushes the cards
+        edgeMargin: 8
+        composerField: composer.field
 
-        PermissionPrompt {
-            id: permission
-            ui: root
-        }
+        // Windows-only bits of the shared pieces, set from outside: the settings card has a Quit row, and the review
+        // pill and suggestion card are found by name (the host tests do).
+        Binding { target: stack.settings; property: "windows"; value: true }
+        Connections { target: stack.settings; function onQuitRequested() { bridge.quit() } }
+        Binding { target: stack.reviewPill; property: "objectName"; value: "reviewPill" }
+        Binding { target: stack.suggestCard; property: "objectName"; value: "suggestCard" }
 
-        SetupCard { ui: root }
+        // the jobs strip (Windows only): background jobs as buttons above the cards
         ListView {
             id: jobStrip
+            Layout.row: 4
             visible: root.expanded && root.showResults && count > 0
             Layout.fillWidth: true; implicitHeight: 34; orientation: ListView.Horizontal
             clip: true; spacing: 6
@@ -565,76 +643,11 @@ Item {
             }
         }
 
-        // ---- result card (weather, timer, now playing, maths ...), the same ResultCard.qml as the Linux bar
-        Item {
-            id: cardSlot
-            visible: root.expanded && root.showResults && root.card !== null
-            Layout.fillWidth: true
-            implicitHeight: resultCard.implicitHeight
-            ResultCard {
-                id: resultCard
-                width: parent.width
-                ui: root
-                d: root.card
-                onAction: (what, arg) => root.cardAction(what, arg)
-            }
-        }
-
-        TaskTray {
-            id: bubble
-            ui: root
-            entries: steps
-            includeStatus: true
-        }
-
-        AssistantPanel {
-            id: settingsCard
-            ui: root
-            field: composer.field
-            windows: true
-            onQuitRequested: bridge.quit()
-        }
-
-        // ---- review pause: the countdown card (same ReviewPill.qml as the Linux bar), then the learning offer
-        ReviewPill {
-            id: reviewPill
-            objectName: "reviewPill"
-            ui: root
-        }
-
-        Rectangle {
-            id: suggestCard
-            objectName: "suggestCard"
-            visible: root.expanded && root.reviewSuggest !== null && !root.reviewLive
-            Layout.fillWidth: true
-            implicitHeight: suggestRow.implicitHeight + 28
-            radius: 20; color: root.glassHi; border.color: root.hairline
-            onVisibleChanged: if (visible) suggestArrive.restart()
-            NumberAnimation { id: suggestArrive; target: suggestCard; property: "opacity"; from: 0; to: 1; duration: 170 }
-            RowLayout {
-                id: suggestRow
-                x: 16; y: 14; width: parent.width - 32; spacing: 10
-                Text {
-                    Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                    text: root.reviewSuggest ? root.reviewSuggest.text : ""
-                    color: root.ink; font.family: root.sans; font.pixelSize: 14; lineHeight: 1.2
-                }
-                NimbusButton {
-                    ui: root; text: "No thanks"; implicitHeight: 36; selected: true; accent: root.dim
-                    onClicked: root.answerReviewSuggest(false)
-                }
-                NimbusButton {
-                    ui: root; primary: true; implicitHeight: 36
-                    text: root.reviewSuggest && root.reviewSuggest.seconds === 0 ? "Turn off" : "Shorten"
-                    onClicked: root.answerReviewSuggest(true)
-                }
-            }
-        }
-
-        // ---- collapsed: just the orb
+        // ---- the old look (hero orb off, or "always show the bar"): just the small orb while collapsed
         Item {
             id: orbOnly
-            visible: !root.expanded
+            visible: !root.expanded && !root.heroActive
+            Layout.row: 101
             Layout.alignment: Qt.AlignHCenter
             implicitWidth: lone.width; implicitHeight: lone.height
             Orb { id: lone }
@@ -645,9 +658,38 @@ Item {
             objectName: "composer"
             ui: root
             visible: root.expanded
+            Layout.row: 100
             Layout.fillWidth: true
-            Orb { x: 11; y: 6; size: 44 }
+            HoverHandler { id: barHover }
+            // where the big orb lands when the bar opens (the same 50 px square the Linux bar publishes)
+            Item { id: avatarSlot; x: 14; y: 9; width: 50; height: 50 }
+            Orb { x: 11; y: 6; size: 44; visible: !root.heroActive }
         }
+    }
+
+    // ---- the big orb: the arc animation itself, no disc, no ring, no card. It floats over the stack; click opens the
+    // bar (it flies into the bar's avatar slot), and while the bar is open it is the avatar. The window never moves for
+    // this: the orb's home is fixed in it, 84 px (more for big orbs) up from the bottom edge, centred.
+    HeroOrb {
+        id: orbHero
+        visible: root.heroActive
+        ui: root; arc: arc
+        orbSize: root.orbSize
+        expanded: root.expanded
+        avatarSlot: avatarSlot
+        cardsDown: false
+        shade: root.orbShade
+        x: Math.round((root.width - width) / 2)
+        y: Math.round(root.height - root.orbInset - height / 2)
+        // The orb sees the button come up over itself after a drag (the window moved under the cursor), which is also a
+        // click for it: the drag flag swallows that one.
+        property bool dragged: false
+        onClicked: { if (!dragged) { root.expanded ? root.talkDown() : root.toggle() } }
+        onStopRequested: root.stop()
+        // Windows moves the window itself and follows the cursor exactly (Python polls it), so the ghost is not needed
+        onDragStarted: { dragged = true; bridge.startMove() }
+        onDragReleased: Qt.callLater(() => { orbHero.dragged = false })
+        onResetRequested: bridge.resetPosition()
     }
 
     // Esc anywhere in the bar that no field took (the cards, the panel)

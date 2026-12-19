@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractNativeEventFilter, Property, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication, QIcon, QRegion
+from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication, QIcon, QImage, QRegion
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -25,6 +25,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
+# Hero orb: the big orb is centred in the window, ORB_CY_FROM_BOTTOM in from the bottom edge (bar.qml's orbInset keeps
+# the same number, and pushes the orb up for the largest sizes so the caption still fits under it).
+ORB_CY_FROM_BOTTOM = 84
+HERO_ORB_PX = 112
+HERO_HIT = 0.92  # the clickable disc is 92 % of the orb diameter: the bloom around it is not clickable
 
 
 def find_python() -> str:
@@ -114,6 +119,58 @@ class Child:
                 p.kill()
 
 
+def mask_region(rects) -> QRegion:
+    """The click mask for a list of [x, y, w, h] or [x, y, w, h, shape] rectangles (window coordinates).
+
+    shape "e" (or 1 / true) makes that entry an ellipse inscribed in the rectangle: the hero orb is round, and the
+    bloom and corners around it must stay click-through. Anything malformed or empty is skipped, never raised.
+    """
+    region = QRegion()
+    for r in rects if isinstance(rects, (list, tuple)) else []:
+        try:
+            x, y, w, h = (int(round(float(v))) for v in r[:4])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if w <= 0 or h <= 0:
+            continue
+        round_ = len(r) > 4 and r[4] in ("e", 1, True)
+        region = region.united(QRegion(QRect(x, y, w, h), QRegion.Ellipse) if round_ else QRegion(QRect(x, y, w, h)))
+    return region
+
+
+def fill_to_image(sw: float, sh: float, iw: float, ih: float, rx: float, ry: float, rw: float, rh: float):
+    """A screen rectangle -> the same rectangle in wallpaper-image pixels, for a wallpaper shown as "Fill" (scaled to
+    cover the screen, centred, the overflow cropped): Windows' default. Returns (x, y, w, h), clipped to the image."""
+    if min(sw, sh, iw, ih) <= 0:
+        return None
+    k = max(sw / iw, sh / ih)
+    ox, oy = (sw - iw * k) / 2, (sh - ih * k) / 2
+    x0, y0 = max(0.0, (rx - ox) / k), max(0.0, (ry - oy) / k)
+    x1, y1 = min(float(iw), (rx + rw - ox) / k), min(float(ih), (ry + rh - oy) / k)
+    if x1 - x0 < 1 or y1 - y0 < 1:
+        return None
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def mean_luma(img) -> float:
+    """Mean Rec.709 luminance 0..1 of a QImage (sampled on a 16 x 16 grid); -1 for a null image."""
+    if img is None or img.isNull():
+        return -1.0
+    small = img.scaled(16, 16, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_RGB32)
+    tot = 0.0
+    for y in range(16):
+        for x in range(16):
+            c = small.pixelColor(x, y)
+            tot += 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF()
+    return tot / 256.0
+
+
+def orb_rect(d: float = HERO_ORB_PX) -> list:
+    """The default hero orb hit ellipse, as a mask entry: used until bar.qml reports the real shape."""
+    hit = d * HERO_HIT
+    return [WIN_W / 2 - hit / 2, WIN_H - ORB_CY_FROM_BOTTOM - hit / 2, hit, hit, "e"]
+
+
 class Bridge(QObject):
     """What bar.qml sees as `bridge`."""
     client = Signal(str)       # a JSON line from nimbusd.py
@@ -163,6 +220,55 @@ class Bridge(QObject):
         except OSError:
             return "{}"
 
+    @Slot(float, float, float, result=float)
+    def orbLuma(self, cx: float, cy: float, d: float) -> float:
+        """Luminance 0..1 of the desktop wallpaper behind the orb (centre cx, cy in window pixels, orb diameter d), or
+        -1 when it cannot be known (not Windows, a slideshow mid-change, a wallpaper that is not a file). The QML turns
+        it into how dark the faint vignette is: a bright wallpaper needs more."""
+        try:
+            return self._orb_luma(cx, cy, d)
+        except Exception:  # noqa: BLE001  (a probe must never hurt the bar)
+            return -1.0
+
+    def _wallpaper(self):
+        """The wallpaper as a QImage (cached by path and mtime), a flat colour image, or None."""
+        import ctypes
+        from PySide6.QtGui import QColor
+        buf = ctypes.create_unicode_buffer(520)
+        ctypes.windll.user32.SystemParametersInfoW(0x73, 520, buf, 0)   # SPI_GETDESKWALLPAPER
+        path = buf.value
+        if path and os.path.exists(path):
+            key = (path, os.path.getmtime(path))
+            if getattr(self, "_wp_key", None) != key:
+                img = QImage(path)
+                if not img.isNull() and img.width() > 640:   # keep it small: only its mean colour under the orb matters
+                    img = img.scaledToWidth(640, Qt.SmoothTransformation)
+                self._wp_key, self._wp_img = key, img
+            return self._wp_img
+        import winreg  # a solid colour desktop: HKCU\Control Panel\Colors, "Background" = "r g b"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Colors") as k:
+            r, g, b = (int(v) for v in winreg.QueryValueEx(k, "Background")[0].split()[:3])
+        img = QImage(4, 4, QImage.Format_RGB32)
+        img.fill(QColor(r, g, b))
+        return img
+
+    def _orb_luma(self, cx: float, cy: float, d: float) -> float:
+        if not WIN:
+            return -1.0
+        v = self.view
+        sc = v.screen()
+        g = sc.geometry()
+        img = self._wallpaper()
+        if img is None or img.isNull():
+            return -1.0
+        r = d * 1.75 / 2   # the canvas the bloom is drawn on
+        gx, gy = v.x() + cx - r - g.x(), v.y() + cy - r - g.y()
+        box = fill_to_image(g.width(), g.height(), img.width(), img.height(), gx, gy, 2 * r, 2 * r)
+        if box is None:
+            return -1.0
+        x, y, w, h = (int(round(t)) for t in box)
+        return mean_luma(img.copy(x, y, max(1, w), max(1, h)))
+
     @Slot()
     def startMove(self) -> None:
         """Follow the cursor until the left button is let go. Not startSystemMove: Windows keeps a dragged window's
@@ -205,10 +311,7 @@ class Bridge(QObject):
             rects = json.loads(rects_json)
         except ValueError:
             return
-        region = QRegion()
-        for x, y, w, h in rects:
-            region = region.united(QRegion(QRect(int(x), int(y), int(w), int(h))))
-        self.view.setMask(region)
+        self.view.setMask(mask_region(rects))
 
     @Slot()
     def quit(self) -> None:
@@ -222,6 +325,12 @@ class Bridge(QObject):
 
 # ---------------------------------------------------------------- ResultCard
 
+# The shared Qt Quick files bar.qml loads from the folder beside it (one copy of each lives in shell/).
+QML_FILES = ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
+             "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
+             "ReviewPill.qml", "ReviewBadge.qml", "HeroOrb.qml", "CardStack.qml", "HeroLogic.js")
+
+
 def build_qml(dest: Path) -> Path:
     """Place the Windows host and shared Qt Quick controls in one component directory."""
     dest.mkdir(parents=True, exist_ok=True)
@@ -231,10 +340,9 @@ def build_qml(dest: Path) -> Path:
     shutil.copytree(ROOT / "shell" / "arc", dest / "arc", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("__pycache__"))
     bar = (HERE / "bar.qml").read_text(encoding="utf-8")
-    (dest / "bar.qml").write_text(bar.replace('import "../shell/arc"', 'import "arc"'), encoding="utf-8")
-    for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
-                 "ReviewPill.qml", "ReviewBadge.qml"):
+    bar = bar.replace('import "../shell/arc"', 'import "arc"').replace('import "../shell/HeroLogic.js"', 'import "HeroLogic.js"')
+    (dest / "bar.qml").write_text(bar, encoding="utf-8")
+    for name in QML_FILES:
         (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
     return dest / "bar.qml"
 
@@ -377,10 +485,10 @@ def place(view: QQuickView, pos) -> None:
     app = QGuiApplication.instance()
     if pos:
         x, y = pos
-        # keep the bar row (the bottom 90 px of the window) on some screen, so it can always be grabbed again
+        # keep the orb / bar row (the bottom 90 px of the window) on some screen, so it can always be grabbed again
         for sc in app.screens():
             g = sc.availableGeometry()
-            if g.contains(int(x + WIN_W / 2), int(y + WIN_H - 50)):
+            if g.contains(int(x + WIN_W / 2), int(y + WIN_H - ORB_CY_FROM_BOTTOM)):
                 view.setPosition(int(x), int(y))
                 return
     scr = app.primaryScreen().availableGeometry()
@@ -458,7 +566,7 @@ def main() -> int:
         return 1
 
     overlay = Overlay(app, bridge)  # noqa: F841  (kept alive for the app's lifetime)
-    view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
+    view.setMask(mask_region([orb_rect()]))  # until the bar reports its real shape: the orb, round
     view.show()
     if WIN:
         exclude_from_capture(view)
