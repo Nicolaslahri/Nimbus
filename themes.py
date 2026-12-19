@@ -43,15 +43,13 @@ _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 # ------------------------------------------------------------------ storage
 
 def config_dir() -> str:
-    """The Nimbus config folder: %APPDATA%\\nimbus on Windows, $XDG_CONFIG_HOME/nimbus elsewhere."""
+    """The Nimbus config folder, the same one nimbusd.py and quick.py use: %APPDATA%\\nimbus on Windows, $XDG_CONFIG_HOME/nimbus elsewhere (macOS too)."""
     env = os.environ.get("NIMBUS_CONFIG_DIR")
     if env:
         return env
     home = os.path.expanduser("~")
     if sys.platform == "win32":
         return os.path.join(os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming"), "nimbus")
-    if sys.platform == "darwin":
-        return os.path.join(home, "Library", "Application Support", "nimbus")
     return os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(home, ".config")), "nimbus")
 
 

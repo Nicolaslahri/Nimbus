@@ -4178,6 +4178,20 @@ class Daemon:
         emit("heard", {"text": text, "addressed": yes, "running": running, "request": request,
                        "how": how, "ms": round((time.time() - t0) * 1000)})
 
+    def _watch_system_theme(self, every: float = 30.0) -> None:
+        """"Auto" follows the desktop: when the system goes dark or light, send the bar its new look."""
+        last = None
+        while True:
+            try:
+                s = themes.load()
+                d = themes.detect_system_dark() if s["mode"] == "auto" else None
+                if s["mode"] == "auto" and last is not None and d != last:
+                    emit("appearance", themes.payload(s, d, probe=False))
+                last = d if s["mode"] == "auto" else None
+            except Exception:  # noqa: BLE001  (a theme glitch must never touch the daemon)
+                pass
+            time.sleep(every)
+
     def _appearance(self, o: dict) -> None:
         """Settings page: op get | preview (compute only) | set (save) | reset | avatar (import a picture)."""
         op = str(o.get("op", "get"))
@@ -4290,6 +4304,7 @@ class Daemon:
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
         emit("appearance", themes.payload())
+        threading.Thread(target=self._watch_system_theme, daemon=True, name="theme-watch").start()
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
