@@ -754,7 +754,7 @@ SITES = {"youtube": "www.youtube.com", "you tube": "www.youtube.com", "youtube m
 SITE_REQUEST = re.compile(
     r"(?:(?:hey|ok(?:ay)?)[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?"
     r"(?:open(?: up)?|visit|go to|launch) (?:(?:a|the|my) )?(?:new )?"
-    r"(?P<site>[\w.-]+(?: \w+){0,2}?)(?P<tab> (?:in (?:a )?(?:new )?)?(?:browser )?tab)?(?: for me)?(?:,? please)?")
+    r"(?P<site>[\w.-]+(?: \w+){0,2}?)(?P<tab> (?:in (?:a )?(?:(?:new|na(?:ya|ye|yi)) )?)?(?:browser )?tab)?(?: for me)?(?:,? please)?")
 
 
 def site_url(low: str) -> str | None:
@@ -1354,7 +1354,7 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         amt = {"lot": 15, "little": 3, "bit": 3}.get(m.group(2) or "", int(m.group(2)) if (m.group(2) or "").isdigit() else 6)
         return f"Scroll {m.group(1)}", [{"do": "wheel", "notches": amt if m.group(1) == "down" else -amt}]
     keys = {
-        r"(?:open\s+)?(?:a\s+)?new tab": "ctrl+t", r"close(?:\s+(?:this|the))?\s+tab": "ctrl+w",
+        r"(?:open\s+)?(?:a\s+)?new tab|na(?:ya|ye|yi)\s+tab(?:\s+(?:kholo|khol\s+do|open))?": "ctrl+t", r"close(?:\s+(?:this|the))?\s+tab": "ctrl+w",
         r"(?:reopen|restore)(?:\s+(?:the\s+)?(?:last|closed))?\s+tab": "ctrl+shift+t",
         r"(?:next|switch)\s+tab": "ctrl+tab", r"(?:previous|prev|last)\s+tab": "ctrl+shift+tab",
         r"go\s+back|back": "alt+left", r"go\s+forward|forward": "alt+right",
@@ -2980,7 +2980,7 @@ class Task:
         if len(self.escs) >= 2:
             self.stop("Esc pressed twice")
 
-    def answer(self, cid: str, ok: bool) -> None:
+    def answer_confirm(self, cid: str, ok: bool) -> None:
         with self.cv:
             self.answers[cid] = ok
             self.cv.notify_all()
@@ -4977,7 +4977,7 @@ class Daemon:
             elif cmd == "esc" and t and getattr(t, "_running", False):
                 t.esc()
             elif cmd == "confirm" and t:
-                t.answer(str(o.get("id", "")), o.get("ok") is True)
+                t.answer_confirm(str(o.get("id", "")), o.get("ok") is True)
             elif cmd == "ext_reload":  # after the extension's files changed on disk
                 for c in list(self.bridge.clients):  # every Chrome profile that runs it
                     try:
