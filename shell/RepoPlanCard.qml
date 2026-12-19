@@ -70,7 +70,7 @@ RepoCard {
         signal toggled()
         implicitWidth: 20; implicitHeight: 20; radius: 7
         color: on ? Qt.alpha(accent, locked ? 0.10 : 0.20) : "transparent"
-        border.color: on ? Qt.alpha(accent, locked ? 0.35 : 0.9) : "#6a6d86"
+        border.color: on ? Qt.alpha(accent, locked ? 0.35 : 0.9) : "#77789f"
         Accessible.role: Accessible.CheckBox
         Accessible.checked: on
         Text {

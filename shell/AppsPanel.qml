@@ -72,7 +72,7 @@ RepoCard {
                             Layout.fillWidth: true; spacing: 10
                             Rectangle {
                                 implicitWidth: 10; implicitHeight: 10; radius: 5
-                                color: item.modelData.running ? card.ui.cyan : item.modelData.status === "broken" ? card.ui.danger : "#6a6d86"
+                                color: item.modelData.running ? card.ui.cyan : item.modelData.status === "broken" ? card.ui.danger : "#77789f"
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 2

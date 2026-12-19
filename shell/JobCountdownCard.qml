@@ -29,7 +29,7 @@ RowLayout {
             onPaint: {
                 const c = getContext("2d"); c.reset()
                 c.lineWidth = 6; c.lineCap = "round"
-                c.strokeStyle = "#26ffffff"
+                c.strokeStyle = "#24ffffff"
                 c.beginPath(); c.arc(width / 2, height / 2, width / 2 - 6, 0, Math.PI * 2); c.stroke()
                 c.strokeStyle = cd.accent
                 c.beginPath()

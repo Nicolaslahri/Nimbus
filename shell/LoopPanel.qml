@@ -399,7 +399,7 @@ Rectangle {
                                     Text {
                                         text: panel.fmt(d.remaining_s)
                                         font.family: panel.sans; font.pixelSize: 13; font.features: { "tnum": 1 }
-                                        color: Number(d.remaining_s) < 60 ? "#ffc986" : panel.cInk
+                                        color: Number(d.remaining_s) < 60 ? "#ffca89" : panel.cInk
                                     }
                                     Text {
                                         text: "left"

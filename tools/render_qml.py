@@ -29,7 +29,8 @@ UI_DIR = REPO / "shell" / "ui"
 
 HOST = """
 import QtQuick
-import "file://%(ui)s"
+// Written next to Theme.qml (see render): a host that imports the folder by URL gets its own
+// Theme singleton, so the scheme it sets never reaches the components under test.
 Item {
     id: host
     property int loaderStatus: loader.status
@@ -67,14 +68,19 @@ def render(app, target: Path, scheme: str, out: Path, args, fixture) -> bool:
                 ok = False
 
     view.engine().warnings.connect(on_warn)
-    with tempfile.NamedTemporaryFile("w", suffix=".qml", delete=False, dir=tempfile.gettempdir()) as f:
-        f.write(HOST % {"ui": UI_DIR.as_posix(), "target": target.as_uri()})
+    with tempfile.NamedTemporaryFile("w", prefix="_render_host_", suffix=".qml", delete=False, dir=UI_DIR) as f:
+        try:
+            src = target.resolve().relative_to(UI_DIR).as_posix()   # relative: shares the host's Theme singleton
+        except ValueError:
+            src = target.as_uri()
+        f.write(HOST % {"ui": UI_DIR.as_posix(), "target": src})
         host_path = f.name
     view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
     view.setSource(QUrl.fromLocalFile(host_path))
     if view.status() != QQuickView.Status.Ready:
         for e in view.errors():
             print("QML error:", e.toString(), file=sys.stderr)
+        os.unlink(host_path)
         return False
     root = view.rootObject()
     view.setWidth(args.width or 800)
