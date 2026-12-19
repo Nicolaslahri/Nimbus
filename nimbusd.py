@@ -15,6 +15,7 @@ It runs for as long as the bar does, so every task starts warm:
 Protocol (the bar): stdin JSON lines
   {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
   {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
+  {"cmd":"fast_model","model":"..."|""}   cheap model for simple one-step tasks and short answers ("" = off)
 stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
 """
 from __future__ import annotations
@@ -47,6 +48,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import routing  # noqa: E402  (which path a request takes: instant, text, fast model, full model)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -2506,6 +2508,8 @@ class Task:
         self.video_seen = False         # the video tools' guide was sent this task
         self.win: dict | None = None    # the browser window it belongs to
         self.n = 0
+        self.spec = None                # a screenshot started before the route was known (routing.Speculative)
+        self.route = None
 
     # ---- control from the bar
     def stop(self, why: str) -> None:
@@ -3435,8 +3439,16 @@ class Task:
         t0 = time.time()
         if self.answer_pending(t0):
             return
+        route = self.route = routing.classify(self.text, quick_match=quick.match) if routing.enabled(self.d.cfg) else None
+        if route and route.tier in (routing.FAST, routing.FULL) and time.time() >= self.d.overlay_until:
+            # a screen task: grab the screenshot now, while the instant-command check and the brain hand-over run
+            self.spec = routing.Speculative(self.screen.shot, self.screen)
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "")
+        if fp:
+            self.spec = None  # the screen is about to change under it
+        if route:
+            log_line(f"route {route} text={self.text[:60]!r} instant_hit={bool(fp)}")
         if not fp and self.d.overlay_until and not re.search(r"\b(?:it|that|there|this|here|them|those)\b", self.text, re.I):
             emit("draw", {"clear": True})  # a new request that does not point at the highlight: it is done with
             self.d.overlay_until, self.d.overlay = 0.0, []
@@ -3459,9 +3471,13 @@ class Task:
             else:
                 emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return
-        if QUESTION.match(self.text) and not SCREENISH.search(self.text):
-            if self.answer(model, t0):
+        if (route and route.tier == routing.TEXT) or (QUESTION.match(self.text) and not SCREENISH.search(self.text)):
+            self.spec = None
+            if self.answer(routing.pick_model(route, model, self.d.cfg) if route else model, t0):
                 return
+        fast = routing.pick_model(route, model, self.d.cfg) if route and route.tier == routing.FAST else model
+        if fast != model:  # one simple step: the cheap model first, the full one if it does not get there quickly
+            return self.claude(fast, self.text, fast=True, max_turns=routing.FAST_MAX_TURNS, escalate=model)
         self.claude(model, self.text)
 
     def answer_pending(self, t0: float) -> bool:
@@ -3525,19 +3541,22 @@ class Task:
         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
         return True
 
-    def claude(self, model: str, text: str) -> None:
+    def claude(self, model: str, text: str, fast: bool = False, max_turns: int | None = None,
+               escalate: str = "") -> None:
         t0 = time.time()
-        brain = self.brain = self.d.take_brain(model)
+        brain = self.brain = self.d.take_fast_brain(model) if fast else self.d.take_brain(model)
         results: list[str] = []
         verified = False
         try:
-            for turn in range(self.d.cfg["max_turns"]):
+            for turn in range(max_turns or self.d.cfg["max_turns"]):
                 if self.stopped:
                     break
                 moved = self.follow_monitor(turn)
                 t_look = time.time()
                 shot_box: list = []   # the screenshot is taken while the windows and the page are read
-                shooter = threading.Thread(target=lambda: shot_box.append(self.screen.shot()), daemon=True)
+                spec, self.spec = (self.spec, None) if turn == 0 else (None, None)  # first look: maybe already taken
+                shooter = threading.Thread(
+                    target=lambda: shot_box.append((spec.take(self.screen) if spec else None) or self.screen.shot()), daemon=True)
                 shooter.start()
                 windows = self.windows()
                 cur = hypr("cursorpos")
@@ -3632,7 +3651,12 @@ class Task:
                     return
                 if results:
                     self.settle()
-            emit("exit", {"ok": False, "error": self.why or f"gave up after {self.d.cfg['max_turns']} turns"})
+            if escalate and not self.stopped:  # the cheap model did not finish: hand over to the full one
+                emit("status", "Asking a stronger model…")
+                log_line(f"route escalate {model} -> {escalate}")
+                return self.claude(escalate, f"{text}\n(A faster model already tried and did not finish; look at the "
+                                             f"screen first, some steps may be done.)")
+            emit("exit", {"ok": False, "error": self.why or f"gave up after {max_turns or self.d.cfg['max_turns']} turns"})
         except Exception as e:  # noqa: BLE001
             log_error("task")
             emit("exit", {"ok": False, "error": self.why or str(e)})
@@ -3958,6 +3982,8 @@ class Daemon:
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
+        if routing.enabled(self.cfg) and self.cfg.get("fast_model"):
+            threading.Thread(target=self._warm_fast, args=(str(self.cfg["fast_model"]),), daemon=True).start()
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -4021,6 +4047,30 @@ class Daemon:
                 pass
         with self.spare_lock:
             old, self.spare_answer = getattr(self, "spare_answer", None), b
+        if old:
+            old.close()
+
+    def take_fast_brain(self, model: str):
+        """A brain for the cheap model (routing's fast tier): its own warm spare, so the full model's stays untouched."""
+        with self.spare_lock:
+            b, self.spare_fast = getattr(self, "spare_fast", None), None
+        if not b or b.model != model or not b.alive():
+            if b:
+                b.close()
+            b = make_brain(self.cfg, model, self.screen)
+        threading.Thread(target=self._warm_fast, args=(model,), daemon=True).start()
+        return b
+
+    def _warm_fast(self, model: str) -> None:
+        b = make_brain(self.cfg, model, self.screen)
+        if isinstance(b, Brain):
+            try:
+                b.ask([{"type": "text", "text": '{"warmup": true, "task": "nothing yet: answer {\\"see\\":\\"ready\\",\\"actions\\":[],\\"done\\":true}"}'}])
+            except Exception:  # noqa: BLE001
+                pass
+            b.ready.set()
+        with self.spare_lock:
+            old, self.spare_fast = getattr(self, "spare_fast", None), b
         if old:
             old.close()
 
@@ -4322,6 +4372,12 @@ class Daemon:
             elif cmd == "model":
                 self.model = o.get("model") or self.model
                 self.warm(self.model)
+            elif cmd == "fast_model":  # settings: a cheap model for simple tasks ("" turns it off)
+                fm = str(o.get("model") or "").strip()
+                self.cfg["fast_model"] = fm
+                save_config_value("fast_model", fm)
+                if fm:
+                    threading.Thread(target=self._warm_fast, args=(fm,), daemon=True).start()
             elif cmd == "setup":  # first-run checklist: current state
                 emit("setup", setup_state(self.cfg, self.bridge.up))
             elif cmd == "signin":  # first-run checklist: open Claude's sign-in, report when it is done

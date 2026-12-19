@@ -150,6 +150,21 @@ To change the MiniMax model or turn on vision for a model that has it:
 {"presets": {"minimax": {"model": "MiniMax-M3", "vision": false}}}
 ```
 
+## Routing
+
+Every request takes the fastest path that can still do it: an instant command, a text-only answer (no screenshot),
+the optional fast model for one simple step, or the full model with a screenshot. A tiny classifier on your PC
+(`routing.py`, about 20 microseconds, no network) picks the path; when it is unsure the full model is used, a text
+answer that needs the screen falls through to the full model, and a fast model that has not finished in 8 turns
+hands the task over. The screenshot for a screen task is captured while the instant-command check runs.
+
+```json
+{"fast_model": "claude-haiku-5-5", "routing": true}
+```
+
+`fast_model` is empty by default (everything runs on your model). `"routing": false` restores the old behaviour.
+`python3 tests/test_routing.py --report` prints accuracy on the 200-request corpus and the expected latency saving.
+
 ## Instant commands
 
 Everyday requests skip the model and finish in well under a second, with a card in the bar:
