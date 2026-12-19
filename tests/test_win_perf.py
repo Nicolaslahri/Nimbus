@@ -281,7 +281,7 @@ class FindCliTests(unittest.TestCase):
 
 class BarTests(unittest.TestCase):
     def test_qml_files_keep_their_modified_time_across_starts(self):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
         spec = importlib.util.spec_from_file_location("nimbus_bar", os.path.join(ROOT, "windows", "bar.py"))
         try:
             bar = importlib.util.module_from_spec(spec)
