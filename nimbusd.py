@@ -4323,6 +4323,9 @@ class Task:
                     if not first:
                         first.append(time.time())
                         emit("status", "Working…")
+                    if not quick.model_may_run(a):   # the model may not change memory through the quick-command door
+                        results.append("quick: FAILED that command is only for the user to say")
+                        return
                     results.extend(self.run_actions([a], windows))
 
                 content = [{"type": "text", "text": json.dumps(note, ensure_ascii=False)}]
