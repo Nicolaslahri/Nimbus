@@ -14,6 +14,7 @@ It runs for as long as the bar does, so every task starts warm:
 
 Protocol (the bar): stdin JSON lines
   {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
+  {"cmd":"rewrite","preset":"proofread"|"instruction":"..."|"undo":true}
   {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
 stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
 """
@@ -4303,6 +4304,9 @@ class Daemon:
                         pass
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
+            elif cmd == "rewrite":  # {"cmd":"rewrite","preset":"proofread"} or {"cmd":"rewrite","undo":true}
+                import rewrite
+                threading.Thread(target=rewrite.handle, args=(o, emit), daemon=True).start()
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":

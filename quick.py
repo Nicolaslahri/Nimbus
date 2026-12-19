@@ -1639,6 +1639,15 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+@rule(r"^(.{4,120})$")
+def _rewrite(m):  # "make this shorter", "proofread this", "undo the rewrite": the selection, rewritten in place
+    import rewrite
+    if rewrite.is_undo_request(m.group(1)):
+        return {"do": "rewrite", "undo": True}
+    q = rewrite.parse_request(m.group(1))
+    return {"do": "rewrite", **q} if q else None
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
@@ -1661,7 +1670,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "rewrite": "Rewriting"}
 
 
 # ================================================================ doing it
@@ -1823,6 +1832,9 @@ def run(a: dict, emit) -> str:
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "rewrite":
+        import rewrite
+        return rewrite.handle(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
