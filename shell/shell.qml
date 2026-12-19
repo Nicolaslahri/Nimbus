@@ -166,6 +166,7 @@ ShellRoot {
     }
 
     function pressEsc() {
+        if (paletteModel.open) { paletteModel.close(); return }
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
             if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
@@ -370,6 +371,8 @@ ShellRoot {
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
             pointerHide.restart()
+        } else if (o.ev === "palette") {
+            paletteModel.onResults(d)
         } else if (o.ev === "heard") {
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
@@ -540,13 +543,16 @@ ShellRoot {
     readonly property string sans: sansFont.status === FontLoader.Ready ? sansFont.font.family : "Rubik"
     property bool showSettings: false
     property int page: 0
+    readonly property var palette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
+    PaletteModel { id: paletteModel; ui: root }
+    function toClient(o) { client.write(JSON.stringify(o) + "\n") }
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
+    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !askConsent && !confirm
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
     }
-    onListeningChanged: if (listening) showSettings = false
+    onListeningChanged: if (listening) { showSettings = false; paletteModel.close() }
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
     property bool settingsLoaded: false
@@ -621,7 +627,7 @@ ShellRoot {
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
@@ -701,6 +707,13 @@ ShellRoot {
                 ui: root
                 entries: steps
                 Layout.row: panel.down ? 50 : 3
+            }
+
+            QuickPalette {
+                id: paletteCard
+                Layout.row: panel.down ? 48 : 98
+                transformOrigin: panel.down ? Item.Top : Item.Bottom
+                ui: root
             }
 
             AssistantPanel {

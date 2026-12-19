@@ -72,9 +72,21 @@ Rectangle {
             placeholderText: bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady
                              || bar.ui.status === "Didn't catch that" ? bar.ui.status : "Ask Nimbus anything…"
             Accessible.name: "Ask Nimbus"
-            onAccepted: bar.ui.send(text)
-            onTextEdited: if (bar.ui.showSettings) bar.ui.showSettings = false
+            onAccepted: bar.ui.palette.open && bar.ui.palette.hasItems ? bar.ui.palette.runSelected() : bar.ui.send(text)
+            onTextEdited: {
+                if (bar.ui.palette.open) bar.ui.palette.search(text)
+                else if (bar.ui.showSettings) bar.ui.showSettings = false
+            }
             Keys.onEscapePressed: bar.ui.pressEsc()
+            Keys.onPressed: (e) => {
+                const p = bar.ui.palette, ctrl = e.modifiers & Qt.ControlModifier
+                if (ctrl && e.key === Qt.Key_K) { p.toggle(); e.accepted = true; return }
+                if (!p.open) return
+                if (e.key === Qt.Key_Down || (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier)) || (ctrl && (e.key === Qt.Key_N || e.key === Qt.Key_J))) { p.move(1); e.accepted = true }
+                else if (e.key === Qt.Key_Up || e.key === Qt.Key_Backtab || (ctrl && (e.key === Qt.Key_P))) { p.move(-1); e.accepted = true }
+                else if (e.key === Qt.Key_PageDown) { p.move(5); e.accepted = true }
+                else if (e.key === Qt.Key_PageUp) { p.move(-5); e.accepted = true }
+            }
         }
         Column {
             visible: bar.working
@@ -147,8 +159,9 @@ Rectangle {
             visible: !bar.working
             clip: true && !bar.drafted
             symbol: "bolt"; text: "Quick actions"
-            selected: ui.showSettings && ui.page === 2
-            onClicked: bar.openPage(2)
+            hint: "Search commands, apps, files and routines (Ctrl+K)"
+            selected: ui.palette.open
+            onClicked: ui.palette.toggle()
         }
         NimbusButton {
             ui: bar.ui
