@@ -21,7 +21,8 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet
+        shot: "#91e7c0", answer: ui.violet, job_scheduled: ui.cyan, job_countdown: ui.cyan, job_result: "#80e3bc",
+        job_held: "#ffca89", job_missed: "#ffca89"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -34,7 +35,7 @@ Item {
     readonly property color tile: Qt.rgba(1, 1, 1, 0.06)
     readonly property color tileLine: Qt.rgba(1, 1, 1, 0.07)
     property real now: Date.now() / 1000
-    Timer { running: card.visible && (card.kind === "timer" || card.kind === "reminder" || card.kind === "media" || card.kind === "info"); interval: 250; repeat: true; onTriggered: card.now = Date.now() / 1000 }
+    Timer { running: card.visible && (card.kind === "job_countdown" || card.kind === "timer" || card.kind === "reminder" || card.kind === "media" || card.kind === "info"); interval: 250; repeat: true; onTriggered: card.now = Date.now() / 1000 }
 
     function clock(s) {
         s = Math.max(0, Math.round(s))
@@ -63,14 +64,15 @@ Item {
         border.color: card.ui.hairline
     }
     // Keep power cancellation separate from an ordinary card dismissal.
-    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job"; onClicked: card.action("dismiss", null) }
+    MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job" && card.kind !== "job_countdown"; onClicked: card.action("dismiss", null) }
 
     Loader {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            job: jobC, ring: ringC, job_countdown: schedCountdownC, job_scheduled: schedNoticeC,
+                            job_result: schedNoticeC, job_held: schedNoticeC, job_missed: schedNoticeC })[card.kind] || infoC
     }
 
     Component {
@@ -79,6 +81,22 @@ Item {
             ui: card.ui
             payload: card.d
             onAction: (what, arg) => card.ui.toClient({cmd: "job", what: what, id: arg})
+        }
+    }
+
+    // Scheduler cards (scheduler/ui.py): the buttons go out as {cmd:"card", what:"job_*", arg:<job id>}.
+    Component {
+        id: schedCountdownC
+        JobCountdownCard {
+            ui: card.ui; payload: card.d; now: card.now; tone: card.tone
+            onAction: (what, arg) => card.action(what, arg)
+        }
+    }
+    Component {
+        id: schedNoticeC
+        JobNoticeCard {
+            ui: card.ui; payload: card.d; tone: card.tone
+            onAction: (what, arg) => card.action(what, arg)
         }
     }
 

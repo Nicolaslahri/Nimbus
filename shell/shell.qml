@@ -241,6 +241,7 @@ ShellRoot {
         function snap(): void { root.reportBar(); client.write(JSON.stringify({ cmd: "snap" }) + "\n") }
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
+        function jobs(): void { root.toggleJobs() }
     }
 
     function toggle() {
@@ -450,6 +451,7 @@ ShellRoot {
                 liveRemove(d.id || ""); return
             }
             d.t0 = Date.now() / 1000
+            if (d.type === "job_countdown") { root.showJobs = false; root.showSettings = false }
             if (d.type === "media") d.id = "media"
             if (d.type === "ring") liveRemove(d.id)
             const lives = d.type === "timer" || d.type === "reminder" || d.type === "media"
@@ -459,8 +461,12 @@ ShellRoot {
             dockTimer.stop()
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
+            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "ring" ? 120000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
+        } else if (o.ev === "jobs") {
+            // scheduler snapshot (scheduler/ui.py): rows for the Scheduled panel, optional open flag
+            root.schedJobs = d.jobs || []; root.schedCount = d.count || 0
+            if (d.open) { root.expanded = true; root.showSettings = false; root.showJobs = true }
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
             steps.append({ cid: d.id, label: d.label, icon: d.icon, st: "running", detail: d.detail || "", plain: "",
@@ -728,10 +734,16 @@ ShellRoot {
     FontLoader { id: sansFont; source: "file:///etc/xdg/quickshell/caelestia/assets/google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf" }
     readonly property string sans: sansFont.status === FontLoader.Ready ? sansFont.font.family : "Rubik"
     property bool showSettings: false
+    property var schedJobs: []       // scheduler rows for JobsPanel
+    property int schedCount: 0
+    property bool showJobs: false    // the Scheduled panel
+    onShowJobsChanged: if (showJobs) showSettings = false; else foldTimer.restart()
+    function toggleJobs() { root.expanded = true; root.showJobs = !root.showJobs }
+    function jobCmd(op, id, when) { toClient({ cmd: "job", op: op, id: id, when: when || undefined }) }
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !reviewLive
-    onShowSettingsChanged: if (!showSettings) foldTimer.restart()
+    readonly property bool showResults: !settingsCard.visible && !jobsPanel.visible && !askConsent && !confirm && !reviewLive
+    onShowSettingsChanged: if (showSettings) showJobs = false; else foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
     }
@@ -831,6 +843,8 @@ ShellRoot {
     }
     function cardAction(what, arg) {
         if (what === "dismiss") { root.card = null; return }
+        if (what === "job_dismiss") { root.card = null; return }
+        if (what === "job_edit") { root.card = null; root.expanded = true; root.showJobs = true; return }
         client.write(JSON.stringify({ cmd: "card", what: what, arg: arg }) + "\n")
         cardFade.restart()
     }
@@ -838,14 +852,14 @@ ShellRoot {
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "" && !root.feedbackBusy) { root.expanded = false; root.showSettings = false } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.showJobs && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "" && !root.feedbackBusy) { root.expanded = false; root.showSettings = false } }
     // something from the feedback layer is still on screen: a failure, a receipt, a notice, a run state: the bar stays
     readonly property bool feedbackBusy: feedback.failure !== null || notice.visible || (receiptSlot.visible && receiptCard.relevant && !receiptCard.parked)
                                          || ["stopped", "finished-verified", "finished-unverified", "queued", "heard-miss", "heard-ignored"].indexOf(feedback.runState) >= 0
     onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
-    onExpandedChanged: { if (!expanded) showSettings = false; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
+    onExpandedChanged: { if (!expanded) { showSettings = false; showJobs = false }; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
 
     PanelWindow {
         id: barWin
@@ -1061,6 +1075,16 @@ ShellRoot {
                 transformOrigin: panel.down ? Item.Top : Item.Bottom
                 ui: root
                 field: composer.field
+            }
+
+            JobsPanel {
+                id: jobsPanel
+                Layout.row: panel.down ? 3 : 96
+                ui: root
+                open: root.showJobs && root.expanded
+                jobs: root.schedJobs
+                onJob: (op, id, when) => root.jobCmd(op, id, when)
+                onCloseRequested: root.showJobs = false
             }
 
             Item {
