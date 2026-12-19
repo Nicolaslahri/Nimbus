@@ -37,7 +37,7 @@ Item {
     property real glow: 1.0                    // 0..1 bloom intensity
     property real shade: (ui && ui.orbShade !== undefined) ? ui.orbShade : 0.4   // faint dark vignette, 0..1 (adaptive input)
     readonly property bool brightBack: shade > 0.45      // a bright wallpaper behind: the caption turns to dark ink with a pale halo
-    property int idleFps: 12
+    property int idleFps: 60
     // offline rendering (tools and tests): software canvas, fixed time step, no vsync clock
     property bool forceImage: false
     property real fixedDt: 0
