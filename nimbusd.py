@@ -25,6 +25,7 @@ import hashlib
 import functools
 import glob
 import io
+import itertools
 import json
 from dataclasses import dataclass
 import os
@@ -51,6 +52,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import apihttp  # noqa: E402  (pooled keep-alive HTTP for the model servers)
+import bridge_fast  # noqa: E402
 import desktop  # noqa: E402
 import memory  # noqa: E402
 import premiere  # noqa: E402
@@ -151,7 +153,11 @@ class Bridge:
         self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
         self.send_lock = threading.Lock()
         self.waiting: dict[int, tuple[threading.Event, list]] = {}
-        self.n = 0
+        self._ids = itertools.count(1)  # request ids (a counter, so two threads never share one)
+        self.cv = threading.Condition()  # woken when a browser reports focus or its window count
+        self.pages = bridge_fast.PageCache()  # the last full page state, reused while the page is unchanged
+        self.dirty = True  # something acted on the page since the last state read: let it settle before reading
+        self.timings: list[tuple[str, float]] = []  # (op, round trip in ms) of the last 200 calls
         threading.Thread(target=self._serve, daemon=True).start()
 
     @property
@@ -209,14 +215,19 @@ class Bridge:
         except Exception:  # noqa: BLE001
             c.close()
             return
+        try:
+            c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # small request/reply frames: no Nagle delay
+        except OSError:
+            pass
         first = not self.clients
         self.clients[c] = {"focus": 0.0, "windows": 1}
+        reader = bridge_fast.FrameReader(c)
         if first:
             emit("bridge", {"connected": True})
         buf = b""
         try:
             while True:
-                op, payload = self._frame(c)
+                op, payload = reader.frame()
                 if op == 8:
                     break
                 if op == 9:
@@ -235,6 +246,9 @@ class Bridge:
                             info["focus"] = time.time()
                         if "windows" in msg:
                             info["windows"] = int(msg["windows"] or 0)
+                            info["changed"] = time.time()
+                        with self.cv:
+                            self.cv.notify_all()
                         continue
                     w = self.waiting.get(msg.get("id"))
                     if w:
@@ -242,6 +256,7 @@ class Bridge:
                         w[0].set()
         except Exception:  # noqa: BLE001
             pass
+        self.pages.drop(c)
         if self.clients.pop(c, None) is not None and not self.clients:
             emit("bridge", {"connected": False})
         try:
@@ -284,10 +299,12 @@ class Bridge:
         c = self.sock
         if not c:
             raise RuntimeError("the browser extension is not connected")
-        self.n += 1
-        rid = self.n
+        rid = next(self._ids)
         ev, box = threading.Event(), []
         self.waiting[rid] = (ev, box)
+        t0 = time.perf_counter()
+        if op != "state":
+            self.dirty = True
         try:
             self._send(c, json.dumps({"id": rid, "op": op, **kw}).encode())
             if not ev.wait(timeout):
@@ -295,9 +312,42 @@ class Bridge:
             msg = box[0]
         finally:
             self.waiting.pop(rid, None)
+            self.timings.append((op, (time.perf_counter() - t0) * 1000))
+            del self.timings[:-200]
         if not msg.get("ok"):
             raise RuntimeError(msg.get("error") or f"{op} failed")
         return msg.get("data")
+
+    def state(self, max: int = 150, timeout: float = 4) -> dict:
+        """The active tab's page state: {url, title, tabs, page}. Cheap when nothing changed: the extension is told
+        which snapshot we hold and answers "unchanged", and we reuse our element map. After an action it first
+        waits for the page to go quiet (event-driven) instead of a fixed pause."""
+        for _ in range(2):
+            c = self.sock
+            since = self.pages.since(c, max)
+            settle = 40 if self.dirty else 0
+            self.dirty = False
+            st = self.call("state", timeout=timeout, max=max, since=since, settle=settle)
+            page = self.pages.merge(c, max, (st or {}).get("page"))
+            if not (isinstance(page, dict) and page.get("_stale")):
+                st["page"] = page
+                return st
+        raise RuntimeError("the page state kept changing")
+
+    def batch(self, ops: list[dict], timeout: float = 12) -> list[dict]:
+        """Several ops in ONE round trip. Each op is {"op": ..., **args}. Runs in order and stops at the first
+        failure. Returns one {"ok", "data" | "error"} per op that ran."""
+        self.dirty = True
+        return self.call("batch", timeout=timeout, ops=ops) or []
+
+    def wait_focus(self, since: float, timeout: float = 0.3) -> bool:
+        """Block until some browser reports it got focus (or its window count changed) after `since`
+        (a time.time() reading), at most `timeout` seconds. Replaces fixed pauses that waited for the extension to hear
+        a focus change; returns at once when it already has."""
+        def heard() -> bool:
+            return any(i.get("focus", 0.0) > since or i.get("changed", 0.0) > since for i in list(self.clients.values()))
+        with self.cv:
+            return self.cv.wait_for(heard, timeout)
 
 
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
@@ -3485,12 +3535,13 @@ class Task:
             exe = next((x for x in ("google-chrome-stable", "google-chrome", "chromium", "brave-browser", "brave")
                         if shutil.which(x)), None)
             if exe:
+                t_focus = time.time()
                 hypr_exec(f"{exe} --new-window about:blank")
                 for _ in range(40):
                     time.sleep(0.1)
                     if self.browser_window_here():
                         break
-                time.sleep(0.3)  # the extension hears the new window's focus
+                br.wait_focus(t_focus, 0.3)  # the extension hears the new window's focus
                 br.call("navigate", url=a["url"], newTab=False, focus=False, timeout=15)
                 return "ok"
         if do == "web_go" and a.get("new_tab") and not br.has_window:
@@ -3537,11 +3588,11 @@ class Task:
                 time.sleep(0.15)
                 self.hands.keys("f")
                 return "ok"
-            for _ in range(12 if act == "track" else 1):  # a playlist's panel shows a moment after the page
+            for _ in range(30 if act == "track" else 1):  # a playlist's panel shows a moment after the page (4.5 s at most)
                 r = br.call("video", action=act, value=a.get("value")) or {"error": "the page did not answer"}
                 if not r.get("error"):
                     break
-                time.sleep(0.4)
+                time.sleep(0.15)
             if r.get("error"):
                 raise RuntimeError(r["error"])
             if act in ("next_chapter", "prev_chapter", "chapter"):
@@ -4138,7 +4189,7 @@ class Task:
         if not win:
             return focus_note or None
         try:
-            st = self.d.bridge.call("state", timeout=4, max=150)
+            st = self.d.bridge.state(max=150, timeout=4)
         except Exception as e:  # noqa: BLE001
             return {**focus_note, "browser": f"unreadable ({e})"}
         page = st.get("page") or {}

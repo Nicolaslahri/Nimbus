@@ -43,6 +43,9 @@ class PageNote(unittest.TestCase):
             def call(self, op, **kw):
                 return {"url": "u", "title": "t", "tabs": [{"id": 1, "active": True, "title": "t"}], "page": page}
 
+            def state(self, max=150, timeout=4):
+                return self.call("state", max=max, timeout=timeout)
+
         t = nimbusd.Task.__new__(nimbusd.Task)
         t.d = type("D", (), {"bridge": Bridge()})()
         win = {"id": "w", "app": "chromium", "recent": 0}
@@ -58,7 +61,7 @@ class PageNote(unittest.TestCase):
 JS = r"""
 const fs = require("fs");
 const src = fs.readFileSync(process.argv[1], "utf8");
-const a = src.indexOf("function pageState"), b = src.indexOf("function pageClick");
+const a = src.indexOf("async function pageState"), b = src.indexOf("function pageClick");
 const mk = (top, left, text, extra = {}) => {
   const attrs = {};
   return Object.assign({
@@ -71,7 +74,9 @@ const mk = (top, left, text, extra = {}) => {
 const els = [mk(300, 10, "low"), mk(50, 200, "right"), mk(50, 10, "left"), mk(5000, 10, "offscreen"), mk(100, 10, "mid")];
 const video = { paused: true, currentTime: 42.4, duration: 100, getBoundingClientRect: () => ({ width: 640, height: 360, top: 0, bottom: 360 }) };
 global.innerWidth = 1000; global.innerHeight = 800; global.outerWidth = 1000; global.outerHeight = 900;
-global.scrollY = 0; global.devicePixelRatio = 1;
+global.scrollY = 0; global.scrollX = 0; global.devicePixelRatio = 1; global.location = { href: "https://x.test/" };
+global.MutationObserver = class { observe() {} takeRecords() { return []; } };
+global.addEventListener = () => {};
 global.getComputedStyle = () => ({ visibility: "visible", display: "block", opacity: "1" });
 global.getSelection = () => ({ toString: () => "picked words" });
 global.NodeFilter = { SHOW_TEXT: 4 };
@@ -84,8 +89,7 @@ global.document = {
     { nodeValue: "below fold", parentElement: mk(9000, 10, "", { tagName: "P" }) }]; return { nextNode: () => nodes[i++] || null }; },
 };
 eval(src.slice(a, b) + "; globalThis.pageState = pageState;");
-const r = pageState(3);
-console.log(JSON.stringify(r));
+pageState(3).then(r => console.log(JSON.stringify(r)));
 """
 
 

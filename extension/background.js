@@ -58,13 +58,26 @@ async function inPage(tabId, func, args = []) {
 }
 
 async function handle(req) {
+  if (req.op === "batch") {   // several ops in one round trip; stops at the first failure
+    const out = [];
+    for (const sub of req.ops || []) {
+      try { out.push({ ok: true, data: await handle(sub) }); }
+      catch (e) { out.push({ ok: false, error: String(e && e.message || e) }); break; }
+    }
+    return out;
+  }
   const tab = await activeTab(req.windowId);
   switch (req.op) {
     case "state": {
-      const tabs = (await chrome.tabs.query(req.windowId ? { windowId: req.windowId } : { lastFocusedWindow: true }))
-        .map(t => ({ id: t.id, title: (t.title || "").slice(0, 60), url: (t.url || "").slice(0, 120), active: t.active }));
-      let page = null;
-      try { page = await inPage(tab.id, pageState, [req.max || 120]); } catch (e) { page = { error: String(e.message || e) }; }
+      // One round trip, and the two reads (the window's tabs, the page) run side by side. `since` is the key of the
+      // snapshot Nimbus already holds: if the page has not changed since (no DOM mutation, scroll, input or focus
+      // change) only {unchanged:true} comes back and the element map is not rebuilt or sent again.
+      if (req.settle && tab.status === "loading") await waitLoaded(tab.id, 3000);
+      const tabsP = chrome.tabs.query(req.windowId ? { windowId: req.windowId } : { lastFocusedWindow: true });
+      const pageP = inPage(tab.id, pageState, [req.max || 120, req.since || null, Math.min(+req.settle || 0, 500)])
+        .catch(e => ({ error: String(e.message || e) }));
+      const [all, page] = await Promise.all([tabsP, pageP]);
+      const tabs = all.map(t => ({ id: t.id, title: (t.title || "").slice(0, 60), url: (t.url || "").slice(0, 120), active: t.active }));
       return { url: tab.url, title: tab.title, windowId: tab.windowId, tabs, page };
     }
     case "navigate": {
@@ -104,7 +117,28 @@ async function handle(req) {
 
 // ---- functions run inside the page (they must be self-contained)
 
-function pageState(max) {
+async function pageState(max, since, settle) {   // injected alone into the page: no helpers outside this function
+  // A tracker lives in this page (this extension's isolated world) for as long as the document does. It bumps a
+  // counter on every DOM mutation, scroll, resize, input and focus change, so an unchanged page is known without
+  // scanning it, and so "has the page settled yet" is a clock reading instead of a fixed sleep.
+  let T = globalThis.__nimbusTracker;
+  if (!T) {
+    T = globalThis.__nimbusTracker = { id: Math.random().toString(36).slice(2, 8), gen: 0, last: performance.now() };
+    const bump = () => { T.gen++; T.last = performance.now(); };
+    T.obs = new MutationObserver(bump);
+    T.obs.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true,
+      attributeFilter: ["class", "style", "hidden", "disabled", "aria-hidden", "aria-label", "aria-expanded", "value",
+                        "href", "src", "title", "placeholder", "open", "role", "contenteditable"] });
+    for (const ev of ["scroll", "resize", "input", "change", "focusin", "focusout", "transitionend", "animationend"])
+      addEventListener(ev, bump, { capture: true, passive: true });
+  }
+  const keyOf = () => `${T.id}.${T.gen}|${Math.round(scrollX)},${Math.round(scrollY)}|${innerWidth}x${innerHeight}|${location.href}|${max}`;
+  if (settle) {   // wait for a quiet DOM (nothing changed for `settle` ms), at most ~6x that
+    const stop = performance.now() + Math.max(settle * 6, 300);
+    while (performance.now() - T.last < settle && performance.now() < stop)
+      await new Promise(r => setTimeout(r, Math.max(10, settle - (performance.now() - T.last))));
+  }
+  if (since && since === keyOf()) return { unchanged: true, key: since };
   const sel = 'a[href], button, input, textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem],' +
     '[role=checkbox], [role=option], [role=searchbox], [role=textbox], [role=combobox], [role=switch], [contenteditable=""],' +
     '[contenteditable=true], [onclick], ytd-video-renderer a#video-title, [tabindex]:not([tabindex="-1"])';
@@ -186,8 +220,9 @@ function pageState(max) {
                 currentTime: Math.round(v.currentTime || 0), duration: Math.round(v.duration || 0), paused: !!v.paused };
     }
   } catch (e) { /* none */ }
+  T.obs.takeRecords();   // our own data-ffn marks are not page changes
   return {
-    typed, elements: out, scrollY: Math.round(scrollY), height: document.documentElement.scrollHeight,
+    key: keyOf(), typed, elements: out, scrollY: Math.round(scrollY), height: document.documentElement.scrollHeight,
     viewport: [innerWidth, innerHeight], chrome: [outerWidth - innerWidth, outerHeight - innerHeight], zoom: devicePixelRatio,
     selection, visible_text: visible, video,
   };
@@ -209,10 +244,18 @@ function pageClick(n) {
 }
 
 async function pageClickSelector(selector, nth) {
-  let el = null;
-  for (let i = 0; i < 40 && !el; i++) {   // the page may still be filling in (search results): wait up to 4 s
-    el = [...document.querySelectorAll(selector)].filter(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; })[Math.max(0, (nth || 1) - 1)];
-    if (!el) await new Promise(r => setTimeout(r, 100));
+  const find = () => [...document.querySelectorAll(selector)].filter(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; })[Math.max(0, (nth || 1) - 1)];
+  let el = find();
+  if (!el) {   // the page may still be filling in (search results): wake on DOM changes (and, for layout-only changes, every 250 ms), at most 4 s
+    el = await new Promise(resolve => {
+      let obs, tick;
+      const done = (e) => { obs.disconnect(); clearInterval(tick); clearTimeout(t); resolve(e); };
+      const check = () => { const e = find(); if (e) done(e); };
+      obs = new MutationObserver(check);
+      obs.observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+      tick = setInterval(check, 250);
+      const t = setTimeout(() => done(null), 4000);
+    });
   }
   if (!el) throw new Error("nothing matches " + selector);
   el.scrollIntoView({ block: "center" });

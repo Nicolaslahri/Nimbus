@@ -24,6 +24,9 @@ class FakeBridge:
         return {"url": "https://x", "title": "X", "tabs": [{"id": 1, "active": True, "title": "X"}],
                 "page": {"elements": [{"n": 1, "role": "button", "name": "Play"}]}}
 
+    def state(self, max=150, timeout=4):
+        return self.call("state", max=max, timeout=timeout)
+
 
 def task(bridge):
     t = nimbusd.Task.__new__(nimbusd.Task)

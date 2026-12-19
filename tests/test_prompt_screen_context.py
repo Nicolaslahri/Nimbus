@@ -69,6 +69,7 @@ class FakeModelReplay(unittest.TestCase):
         bridge.call.return_value = dict(url="https://www.youtube.com/results?search_query=x", title="x",
                                         tabs=[dict(id=1, active=True, title="x")], page=page)
         task = nimbusd.Task.__new__(nimbusd.Task)
+        bridge.state.side_effect = lambda max=150, timeout=4: bridge.call("state")
         task.d = mock.Mock(bridge=bridge)
         win = dict(id="0x1", app="google-chrome", recent=0, focused=True)
         with mock.patch.object(nimbusd, "browser_window", return_value=win):
