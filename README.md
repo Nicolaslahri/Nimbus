@@ -154,6 +154,7 @@ To change the MiniMax model or turn on vision for a model that has it:
 
 Everyday requests skip the model and finish in well under a second, with a card in the bar:
 
+- **Meeting notes** (reads the folders meeting-capture writes: `meta.json` plus `transcript.jsonl` or `transcript.md`): "summarise the meeting" writes `notes.md` (summary, decisions, open questions, action items with owner and due), adds the action items to your notes and, when you own one with a due time, a reminder. "What did I miss" / "what did I miss in the last 10 minutes" answers from the rolling transcript. Recipes are markdown files in `~/.config/nimbus/recipes` (standup, 1:1, sales call, interview, catch me up, plus your own): "list meeting recipes", "run the standup recipe". The follow-up email is only a draft card and `follow-up.md`; Nimbus never sends it. Settings under `meeting_notes` in config.json: `meetings_dir`, `model`, `auto`, `catch_up_minutes`.
 - **Time and date**; **timers** ("set a 5 minute timer for pasta"), **reminders** ("remind me at 6 pm to call mom", "remind me in 20 minutes to stretch"), "cancel the timer", "how much time is left". Timers survive a restart.
 - **Weather** ("what's the weather", "weather in Mumbai tomorrow", "is it going to rain"), from Open-Meteo, no key needed. Set `"weather_place"` in the config to skip IP location.
 - **Maths and conversions**: "15% of 240", "twelve times seven", "5 miles in km", "70 fahrenheit in celsius", "100 dollars to rupees" (live rates from frankfurter.app).

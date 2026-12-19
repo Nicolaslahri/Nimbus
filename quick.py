@@ -1578,6 +1578,37 @@ def _mail(m):
     return {"do": "mail", "from": next((x for x in m.groups() if x), "").strip()}
 
 
+@rule(r"^(?:summari[sz]e|write (?:up )?(?:the )?notes (?:for|of|from)|take notes (?:of|on|for)|give me (?:the )?notes (?:for|of|from))\s+(?:the |my |this )?(?:last |current )?(?:meeting|call)(?: notes)?$"
+      r"|^(?:meeting|call) (?:notes|summary)$|^(?:summari[sz]e|stop) (?:the )?(?:meeting|call) and (?:write|take|make) (?:the )?notes$")
+def _meeting_notes(m):
+    return {"do": "meeting_notes", "what": "notes"}
+
+
+@rule(r"^what did i miss(?: (?:in|over) the (?:last|past) (\d+|a|an|one|five|ten|fifteen|twenty|thirty) (?:min(?:ute)?s?|hours?))?(?: in the (?:meeting|call))?$|^catch me up$")
+def _meeting_missed(m):
+    n = (m.group(1) or "").lower() if m.lastindex else ""
+    words = {"a": 1, "an": 1, "one": 1, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30}
+    mins = int(n) if n.isdigit() else words.get(n, 0)
+    if mins and re.search(r"hour", m.group(0), re.I):
+        mins *= 60
+    return {"do": "meeting_notes", "what": "missed", "minutes": mins or 0}
+
+
+@rule(r"^(?:list|show|what are) (?:my |the )?meeting recipes$|^meeting recipes$")
+def _meeting_recipes(m):
+    return {"do": "meeting_notes", "what": "recipes"}
+
+
+@rule(r"^(?:run|use|apply|do)\s+(?:the\s+)?([\w :-]+?)\s+recipe(?:\s+(?:on|for)\s+(?:the |this |my )?(?:meeting|call))?$")
+def _meeting_recipe(m):
+    return {"do": "meeting_notes", "what": "recipe", "name": m.group(1)}
+
+
+@rule(r"^(?:draft|write) (?:a |the )?follow-?up(?: e-?mail)?(?: for| after| from)? ?(?:the |this |my )?(?:meeting|call)?$")
+def _meeting_draft(m):
+    return {"do": "meeting_notes", "what": "draft"}
+
+
 @rule(r"^(?:e-?mail|write an? e-?mail to|send an? e-?mail to|compose an? e-?mail to|mail)\s+([a-z0-9 .@'-]+?)"
       r"(?:\s+(?:about|regarding|re)\s+(.+?))?(?:\s+(?:saying|that says|and say|telling (?:him|her|them))\s+(.+))?$")
 def _compose(m):
@@ -1661,7 +1692,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "meeting_notes": "Meeting notes"}
 
 
 # ================================================================ doing it
@@ -1821,6 +1852,9 @@ def run(a: dict, emit) -> str:
         r = {"say": f"Email to {to} is ready; check it and press Send",
              "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
+    elif do == "meeting_notes":
+        import meeting_notes
+        r = meeting_notes.run_action(a, emit)
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:
