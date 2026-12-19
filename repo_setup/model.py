@@ -152,9 +152,10 @@ class Step(_Json):
         return self.shell if self.shell else " ".join(self.argv)
 
     def sha(self) -> str:
-        """What an approval binds to: the command, where it runs, its environment and elevation."""
+        """What an approval binds to: the command, where it runs, its environment, elevation and the check that
+        runs afterwards (a verify command is a command too)."""
         body = json.dumps([self.argv, self.shell, self.cwd, sorted(self.env.items()), int(self.tier),
-                           self.needs_elevation], sort_keys=True)
+                           self.needs_elevation, _jsonable(self.verify)], sort_keys=True)
         return hashlib.sha256(body.encode()).hexdigest()
 
 

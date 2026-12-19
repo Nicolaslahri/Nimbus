@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -11,6 +12,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
@@ -20,6 +22,13 @@ from . import safety
 from .model import Check, Step, Tier
 
 WIN = sys.platform.startswith("win")
+
+
+# environment names that make a program load someone else's code; no step may set them
+BAD_ENV = re.compile(r"^(?:LD_[A-Z_]+|DYLD_[A-Z_]+|BASH_ENV|ENV|PROMPT_COMMAND|PYTHONSTARTUP|PERL5OPT|RUBYOPT|GIT_SSH_COMMAND|"
+                     r"GIT_ASKPASS|GIT_EXEC_PATH|GIT_CONFIG_\w+|SSL_CERT_FILE|SSL_CERT_DIR|CURL_CA_BUNDLE|REQUESTS_CA_BUNDLE|"
+                     r"NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|PIP_TRUSTED_HOST|PIP_INDEX_URL|PIP_EXTRA_INDEX_URL)$", re.I)
+LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
 
 
 class StepError(Exception):
@@ -95,6 +104,10 @@ class Executor:
         self.started = clock()
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(self.log_path, "a", encoding="utf-8")
+        try:
+            os.chmod(self.log_path, 0o600)  # logs can hold lines a pattern did not catch
+        except OSError:
+            pass
 
     def close(self) -> None:
         try:
@@ -127,6 +140,8 @@ class Executor:
             raise LimitReached(f"{self.s.max_cmds} commands")
         if self.clock() - self.started > self.s.total_timeout_s:
             raise LimitReached("time")
+        if bad := [k for k in step.env if BAD_ENV.match(str(k))]:
+            raise Blocked(f"a step may not set {bad[0]}")
         cwd = (self.root / step.cwd).resolve()
         if not safety.inside(self.root, cwd) or not cwd.is_dir():
             raise Blocked("working folder is outside the project")
@@ -194,9 +209,14 @@ class Executor:
         sp = chk.spec
         try:
             if chk.kind == "port":
+                if str(sp.get("host", "127.0.0.1")).lower() not in LOOPBACK:
+                    return False, "a port check only looks at this PC"
                 with socket.create_connection((sp.get("host", "127.0.0.1"), int(sp["port"])), timeout=2):
                     return True, f"port {sp['port']} open"
             if chk.kind == "http":
+                u = urllib.parse.urlparse(str(sp["url"]))
+                if u.scheme not in ("http", "https") or (u.hostname or "").lower() not in LOOPBACK:
+                    return False, "an http check only looks at this PC"
                 with urllib.request.urlopen(sp["url"], timeout=3) as r:
                     return (r.status < 500), f"HTTP {r.status}"
             if chk.kind == "file":
@@ -219,6 +239,15 @@ class Executor:
         except (OSError, ValueError, KeyError, urllib.error.URLError, subprocess.SubprocessError) as e:
             return False, str(e)[:160]
         return False, f"unknown check {chk.kind}"
+
+
+def proc_start(pid: int) -> str:
+    """When this process started, as the OS counts it ('' when unknown). A pid number alone can be a different
+    program after a reboot; the pair (pid, start) cannot."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return ""
 
 
 def pid_alive(pid: int) -> bool:
@@ -264,6 +293,8 @@ class Supervisor:
         except (OSError, ValueError):
             return {"running": False}
         alive = pid_alive(int(info.get("pid", 0)))
+        if alive and info.get("ptime") and proc_start(int(info["pid"])) != info["ptime"]:
+            alive = False  # the number was reused by some other program: it is not ours, so never signal it
         return {"running": alive, **{k: info.get(k) for k in ("pid", "port", "url", "started")}}
 
     def start(self, rec, clone: Path, env_extra: dict | None = None) -> dict:
@@ -277,13 +308,15 @@ class Supervisor:
             raise Blocked("start folder is outside the project")
         if safety.check(safety.quote(launch.argv), tainted=False)[0] == safety.DENY:
             raise Blocked("start command refused")
+        if bad := [k for k in {**dict(launch.env or {}), **(env_extra or {})} if BAD_ENV.match(str(k))]:
+            raise Blocked(f"the start command may not set {bad[0]}")
         app = self.data_dir / rec.slug
         (app / "logs").mkdir(parents=True, exist_ok=True)
         env = safety.scrubbed_env(str(app / "home"), dict(launch.env, **(env_extra or {})))
         env["HOME"] = os.environ.get("HOME", env["HOME"])  # a running app uses the user's own home for its data
         with open(app / "logs" / "run.log", "ab") as log:
             proc = self.spawn(list(launch.argv), str(cwd), env, log)
-        info = {"pid": proc.pid, "port": launch.port, "url": launch.url, "started": time.time()}
+        info = {"pid": proc.pid, "port": launch.port, "url": launch.url, "started": time.time(), "ptime": proc_start(proc.pid)}
         self._pidfile(rec.slug).write_text(json.dumps(info))
         return {"running": True, **info}
 

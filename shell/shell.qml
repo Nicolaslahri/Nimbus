@@ -168,7 +168,7 @@ ShellRoot {
     function pressEsc() {
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
-            if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
+            if (root.expanded && !root.confirm && !root.askConsent && !repoStack.modal) root.expanded = false
             return
         }
         if (root.listening) { voice.write("cancel\n"); root.partial = ""; return }
@@ -317,6 +317,7 @@ ShellRoot {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         const d = o.data
+        if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
         if (o.ev === "status") {
             root.status = d
         } else if (o.ev === "think") {
@@ -541,7 +542,8 @@ ShellRoot {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
+    readonly property var repo: repoStack   // the "set up a repo" cards; RepoJobCard reads results through this
+    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !repoStack.modal
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
@@ -621,7 +623,7 @@ ShellRoot {
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !repoStack.modal && !repoStack.showApps && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
@@ -651,7 +653,7 @@ ShellRoot {
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus"
-        WlrLayershell.keyboardFocus: (root.confirm || root.askConsent) ? WlrKeyboardFocus.Exclusive
+        WlrLayershell.keyboardFocus: (root.confirm || root.askConsent || repoStack.wantsKeys) ? WlrKeyboardFocus.Exclusive
                                    : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region { item: root.expanded ? panel : capsule }
 
@@ -672,17 +674,23 @@ ShellRoot {
             PermissionPrompt {
                 id: permission
                 ui: root
-                Layout.row: panel.down ? 53 : 0
+                Layout.row: panel.down ? 54 : 0
+            }
+
+            RepoStack {
+                id: repoStack
+                ui: root
+                Layout.row: panel.down ? 53 : 1
             }
 
             SetupCard {
                 ui: root
-                Layout.row: panel.down ? 52 : 1
+                Layout.row: panel.down ? 52 : 2
             }
 
             // ---- result card (weather, timer, now playing, system, maths...)
             Item {
-                Layout.row: panel.down ? 51 : 2
+                Layout.row: panel.down ? 51 : 3
                 id: cardSlot
                 visible: root.expanded && root.showResults && root.card !== null
                 Layout.fillWidth: true
@@ -700,7 +708,7 @@ ShellRoot {
                 id: bubble
                 ui: root
                 entries: steps
-                Layout.row: panel.down ? 50 : 3
+                Layout.row: panel.down ? 50 : 4
             }
 
             AssistantPanel {

@@ -227,7 +227,9 @@ def build_qml(dest: Path) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "bar.qml").write_bytes((HERE / "bar.qml").read_bytes())
     for name in ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml"):
+                 "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml",
+                 "RepoStack.qml", "RepoCard.qml", "RepoHead.qml", "RepoMono.qml", "RepoPlanCard.qml", "RepoPickCard.qml",
+                 "SecretPrompt.qml", "ElevatePrompt.qml", "AppsPanel.qml", "RepoJobCard.qml"):
         (dest / name).write_bytes((ROOT / "shell" / name).read_bytes())
     return dest / "bar.qml"
 

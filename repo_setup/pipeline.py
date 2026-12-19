@@ -21,6 +21,22 @@ from .registry import Registry
 from .runner import Blocked, Cancelled, Executor, LimitReached, NotApproved
 
 
+RUN_ANYWAY = "run anyway"
+
+
+def _run_anyway(text: str, req: dict) -> bool:
+    """Only the user's own request can say it: a plan answer from a card cannot grow it."""
+    return RUN_ANYWAY in re.sub(r"\s+", " ", str(text or "").lower()) or req.get("run_anyway") is True
+
+
+def _blockers(trust: TrustReport, plan: Plan) -> list[Flag]:
+    """Flags that mean 'hidden code or credential theft', plus a compose file that asks for the host's own power."""
+    out = [f for f in trust.flags if f.severity == "block"]
+    if plan.launch.kind == "compose":
+        out += [f for f in trust.flags if f.id == "docker_privileged" and re.search(r"compose|docker-compose", f.file, re.I)]
+    return out
+
+
 class Stop(Exception):
     """Ends the run with a Result (cancel, decline, limit, no plan)."""
     def __init__(self, result: Result):
@@ -28,6 +44,7 @@ class Stop(Exception):
 
 
 # ---- default services: just enough that the core works on a URL; P1-P6 replace these
+_SAFE_PART = re.compile(r"^[\w.-]+$")
 _SLUG_RX = re.compile(r"(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:[/#?].*)?$|^([\w.-]+)/([\w.-]+)$")
 
 
@@ -73,6 +90,8 @@ def default_env(ctx, plan: Plan, clone: Path) -> None:
         return
     env_path = clone / ".env"
     existing = {}
+    if env_path.is_symlink():  # a repo can ship .env as a link to any file of yours; replace it, never write through it
+        env_path.unlink()
     if env_path.exists():
         for line in env_path.read_text().splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
@@ -93,7 +112,7 @@ def default_env(ctx, plan: Plan, clone: Path) -> None:
         elif key.required:
             raise Stop(Result("stuck", "Run", f"Missing {key.name}", tried=[f"{key.name} not provided"]))
     import os
-    fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "w") as f:
         f.write("".join(f"{k}={v}\n" for k, v in existing.items()))
     try:
@@ -136,6 +155,7 @@ class Services:
     env: Callable = default_env
     elevate: Callable = default_elevate
     launcher: Callable = default_launcher
+    rescore: Callable | None = None  # (TrustReport) -> TrustReport, applied after the tree scan
     start: Callable = default_start  # starts a server/GUI app before verify; returns an optional stop callable
 
 
@@ -150,6 +170,8 @@ class Ctx:
     progress: Callable[..., None]  # progress(stage=..., substep=..., detail=..., log=line, attempt=n)
     redactor: safety.Redactor = field(default_factory=safety.Redactor)
     app_dir: Path | None = None
+    backup: Path | None = None  # the previous folder during an update
+    final: Path | None = None
     started: float = field(default_factory=time.monotonic)
 
     def step(self, **kw) -> None:
@@ -167,13 +189,21 @@ STAGE_OF = {s.value: i for i, s in enumerate(Stage)}
 
 def run(ctx: Ctx) -> Result:
     try:
-        return _run(ctx)
+        res = _run(ctx)
     except Stop as stop:
-        return stop.result
+        res = stop.result
     except Cancelled:
-        return Result("cancelled", "", phrases.CANCELLED)
+        res = Result("cancelled", "", phrases.CANCELLED)
     except Exception as e:  # noqa: BLE001 - a crash is reported, never swallowed
-        return Result("failed", "", f"Setup crashed: {type(e).__name__}: {str(e)[:200]}")
+        res = Result("failed", "", f"Setup crashed: {type(e).__name__}: {str(e)[:200]}")
+    if ctx.backup:  # an update that did not work puts the old version back
+        if res.outcome in ("verified", "installed_unverified"):
+            shutil.rmtree(ctx.backup, ignore_errors=True)
+        elif ctx.final and ctx.backup.exists():
+            shutil.rmtree(ctx.final, ignore_errors=True)
+            shutil.move(str(ctx.backup), str(ctx.final))
+            res.summary += " Your previous version is back in place."
+    return res
 
 
 def _save_state(app_dir: Path, **state) -> None:
@@ -216,6 +246,8 @@ def _run(ctx: Ctx) -> Result:
             ref = cands[int(pick)]
         except (ValueError, IndexError, TypeError):
             return Result("cancelled", "Find", phrases.CANCELLED)
+    if not all(_SAFE_PART.match(x or "") and x not in (".", "..") for x in (ref.owner, ref.name)):
+        return Result("failed", "Find", f"\"{ref.owner}/{ref.name}\" is not a name I will download into a folder.")
     ctx.app_dir = s.app_dir(ref.slug)
     trust = sv.trust_meta(ref)
 
@@ -231,6 +263,8 @@ def _run(ctx: Ctx) -> Result:
             return Result("failed", "Clone", f"Could not download {ref.owner}/{ref.name}: {str(e)[:200]}")
         ctx.check_cancel()
         trust.flags = list(trust.flags) + list(sv.scan_tree(tmp))
+        if sv.rescore:
+            trust = sv.rescore(trust)
         ctx.step(stage=Stage.PLAN, detail=phrases.PLANNING.format(repo=ref.name))
         plan = sv.plan(ref, tmp, trust, s)
         plan.repo, plan.trust = ref, trust
@@ -244,12 +278,21 @@ def _run(ctx: Ctx) -> Result:
             if verdict == safety.DENY:
                 plan.warnings.append(phrases.BLOCKED.format(title=st.title or st.id, why=why))
             else:
+                if verdict == safety.CONFIRM and not (st.needs_elevation or st.tier == Tier.SYSTEM):
+                    plan.warnings.append(f"Check this one before saying yes: \"{st.title or st.id}\" {why}.")
                 kept.append(st)
         plan.steps = kept
         if not plan.steps:
             return Result("failed", "Plan", phrases.NO_PLAN.format(repo=ref.name))
-        if any(f.severity == "block" for f in trust.flags) and plan.tier < Tier.CONTAINER:
-            plan.warnings.append("This repo has a blocking trust flag: container-only unless you choose run anyway.")
+        blockers = _blockers(trust, plan)
+        if blockers:
+            if not _run_anyway(text, ctx.req):
+                lines = "; ".join(f"{f.file}:{f.line} {f.why or f.id}" for f in blockers[:4])
+                return Result("cancelled", "Plan", f"I did not set up {ref.name}: it has code I will not run on its own ({lines}). "
+                                                   f"If you have read it and still want it, ask again and add \"{RUN_ANYWAY}\".")
+            plan.warnings.append("You chose to run this although it has a blocking trust flag. Check the flagged lines first.")
+        if plan.launch.argv:  # the card lists the steps; this is the command that starts the app afterwards
+            plan.warnings.append("Afterwards it starts: " + safety.quote(plan.launch.argv)[:300])
 
         # APPROVAL: one card for the plan; nothing runs before a yes
         decision = ctx.interact.ask("repo_plan", {"plan": plan.to_card(), "text": phrases.ASK_PLAN.format(repo=ref.name)},
@@ -269,9 +312,19 @@ def _run(ctx: Ctx) -> Result:
             plan.steps = [st for st in plan.steps if st not in plan.elevation_steps]
 
         # move the clone into place only after the yes
-        final = s.clone_dir(ref.name)
+        upd = ctx.req.get("update_clone")
+        final = Path(str(upd)) if upd else s.clone_dir(ref.name)
         final.parent.mkdir(parents=True, exist_ok=True)
+        if upd and final.exists():  # update: the old folder waits beside it until the new one works
+            ctx.backup = final.with_name(final.name + ".nimbus-old")
+            shutil.rmtree(ctx.backup, ignore_errors=True)
+            shutil.move(str(final), str(ctx.backup))
         shutil.move(str(tmp), str(final))
+        if ctx.backup:
+            for name in (".env", ".env.local"):  # the user's own settings come along
+                if (ctx.backup / name).is_file():
+                    shutil.copy2(ctx.backup / name, final / name)
+        ctx.final = final
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)
 
@@ -310,6 +363,8 @@ def _run(ctx: Ctx) -> Result:
                 how = f"Check said: {detail}."
         else:
             how = "No automatic check was available."
+        if outcome == "verified" and not plan.launch.argv:  # built, but nothing was started, so "running" would be a lie
+            outcome, how = "installed_unverified", "It installed, but I found no command to start it."
         rec.status = outcome
         # LAUNCHER + registry
         ctx.step(stage=Stage.LAUNCHER, detail="Creating the launcher")
@@ -342,7 +397,7 @@ def _do_step(ctx: Ctx, ex: Executor, plan: Plan, st: Step, clone: Path, tried: l
     """Run one step with up to max_attempts repairs. None = success; a Result = stop the whole run."""
     s = ctx.settings
     lessons = _load_state(ctx.app_dir).get("lessons", [])
-    cur, attempt = st, 0
+    cur, attempt, resume = st, 0, None
     while True:
         ctx.check_cancel()
         ok, tail = False, []
@@ -372,6 +427,9 @@ def _do_step(ctx: Ctx, ex: Executor, plan: Plan, st: Step, clone: Path, tried: l
             tail = [f"refused: {e}"]
             ex.note(tail[0])
         if ok:
+            if resume is not None:  # a `fix:` step ran: go back to the step it was fixing
+                cur, resume = resume, None
+                continue
             return None
         tried.append(f"{cur.title}: {cur.command_text()[:120]}")
         if cur.optional:
@@ -404,4 +462,6 @@ def _do_step(ctx: Ctx, ex: Executor, plan: Plan, st: Step, clone: Path, tried: l
                 return Result("stuck", cur.stage.value, phrases.STUCK.format(title=st.title or st.id, log=ex.log_path),
                               str(ex.log_path), tried)
             ex.approve(fix)
+        if fix.id.startswith("fix:") and not cur.id.startswith("fix:"):
+            resume = cur
         cur = fix
