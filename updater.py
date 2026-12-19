@@ -15,9 +15,11 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -30,29 +32,14 @@ MANIFEST = ROOT / ".files"      # files the last update wrote, so files deleted 
 KEEP = ("windows/fonts/",)      # downloaded at install time, not in the repository
 SKIP = ("docs/", "design/", ".github/")  # web page images and build files: not needed by an installed copy
 UA = {"User-Agent": "nimbus-updater"}
-
-
-NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flashing up from pythonw
-
-
-def _read(p: Path) -> str:
-    """Text of a small state file. utf-8-sig: get.ps1 (Windows PowerShell 5) may have written a byte-order mark."""
-    return p.read_text(encoding="utf-8-sig")
-
-
-def config_path() -> Path:
-    """Where nimbusd keeps config.json: %APPDATA%\\nimbus on Windows, $XDG_CONFIG_HOME/nimbus elsewhere."""
-    if os.name == "nt":
-        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
-    else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "nimbus" / "config.json"
+WIN = os.name == "nt"
+BACKUP = ".update-backup"      # originals of the files an update is replacing; restored if it fails half way
 
 
 def version() -> str:
     try:
-        return _read(VERSION_FILE).strip()
-    except (OSError, ValueError):
+        return VERSION_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
         return ""
 
 
@@ -80,39 +67,148 @@ def _sha(p: Path) -> str:
         return ""
 
 
-def _sync_packages() -> None:
-    """Windows: install what windows/requirements*.txt now lists into the venv the installer made."""
-    if os.name != "nt":
-        return
+def _sync_packages() -> bool:
+    """Windows: install what windows/requirements*.txt now lists into the venv the installer made.
+    False when pip failed, so the caller can roll the update back instead of running new code on old packages."""
+    if not WIN:
+        return True
     data = Path(os.environ.get("LOCALAPPDATA", "")) / "nimbus"
     uv, py = data / "uv" / "uv.exe", data / "venv" / "Scripts" / "python.exe"
     if not (uv.exists() and py.exists()):
-        return
+        return True
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     files = [ROOT / "windows" / "requirements.txt"]
-    try:
-        voice = subprocess.run([str(py), "-c", "import faster_whisper"], capture_output=True, timeout=120,
-                               creationflags=NO_WINDOW).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        voice = False
+    voice = subprocess.run([str(py), "-c", "import faster_whisper"], capture_output=True, creationflags=flags).returncode == 0
     if voice:
         files.append(ROOT / "windows" / "requirements-voice.txt")
     for f in files:
         if f.exists():
-            subprocess.run([str(uv), "pip", "install", "--python", str(py), "-r", str(f)],
-                           capture_output=True, timeout=1800, creationflags=NO_WINDOW)
+            try:
+                r = subprocess.run([str(uv), "pip", "install", "--python", str(py), "-r", str(f)],
+                                   capture_output=True, timeout=1800, creationflags=flags)
+            except (OSError, subprocess.TimeoutExpired):
+                return False
+            if r.returncode != 0:
+                return False
+    return True
+
+
+def _writable(p: Path) -> None:
+    try:
+        os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
+    except OSError:
+        pass
+
+
+def _replace(src: Path, dst: Path, tries: int = 6) -> None:
+    """os.replace that copes with Windows: a file that is open (antivirus, indexer, a running Python) or read-only
+    refuses to be overwritten. Retry a few times; as a last resort move the old file aside (a loaded DLL or exe
+    can be renamed even when it cannot be overwritten) and put the new one in its place."""
+    for i in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if not WIN:
+                raise
+            if i == 0:
+                _writable(dst)
+            time.sleep(0.2 * (i + 1))
+    aside = dst.with_name(dst.name + ".old")
+    try:
+        aside.unlink()
+    except OSError:
+        pass
+    os.replace(dst, aside)  # may raise: the caller rolls back
+    os.replace(src, dst)
+
+
+def _write_text(p: Path, text: str) -> None:
+    tmp = p.with_name(p.name + ".new")
+    tmp.write_text(text, encoding="utf-8")
+    _replace(tmp, p)
+
+
+def _manifest_files() -> set[str]:
+    try:
+        return {x for x in MANIFEST.read_text(encoding="utf-8").split("\n") if x}
+    except (OSError, ValueError):  # ValueError: a manifest an older build wrote in the Windows ANSI code page
+        return set()
+
+
+def _restore(backup: Path) -> None:
+    """Put every file saved in the backup folder back, then delete it. Also repairs an update that was killed
+    half way (power cut, daemon killed): the next run finds the folder and undoes the half-done swap."""
+    for src in sorted(backup.rglob("*")):
+        if not src.is_file():
+            continue
+        rel = src.relative_to(backup).as_posix()
+        if rel == ".created":
+            continue
+        dst = ROOT / rel
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_name(dst.name + ".new")
+            shutil.copyfile(src, tmp)
+            _replace(tmp, dst)
+        except OSError:
+            pass
+    try:  # files the failed update created that did not exist before
+        for rel in (backup / ".created").read_text(encoding="utf-8").split("\n"):
+            if rel:
+                try:
+                    (ROOT / rel).unlink()
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    shutil.rmtree(backup, ignore_errors=True)
+
+
+def _cleanup() -> None:
+    """Undo a half-finished earlier update and remove leftovers (.new staging files, .old files moved aside)."""
+    backup = ROOT / BACKUP
+    if backup.exists():
+        _restore(backup)
+    for rel in _manifest_files():
+        for suffix in (".old", ".new"):
+            try:
+                (ROOT / (rel + suffix)).unlink()
+            except OSError:
+                pass
+
+
+def _check_python(path: Path) -> None:
+    """A downloaded .py file that does not even compile (truncated download, bad commit) must never go live."""
+    if path.suffix == ".py":
+        compile(path.read_bytes(), str(path), "exec")
+
+
+def _config_path() -> Path:
+    """Where the daemon keeps config.json: %APPDATA%\\nimbus on Windows, $XDG_CONFIG_HOME/nimbus elsewhere."""
+    if sys.platform.startswith("win"):
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "nimbus" / "config.json"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nimbus" / "config.json"
 
 
 def _apply_copy(sha: str, repo: str) -> None:
+    """Download the commit and swap it in. Two phases so a failure never leaves a mix of old and new:
+    1. everything is downloaded, unpacked and checked in a temp folder (nothing live is touched);
+    2. each file is copied next to its target and moved over it; originals are saved first, and any failure
+       (a locked file, a failed package install) puts them all back and re-raises, leaving .version unchanged."""
+    _cleanup()
     req = urllib.request.Request(f"https://codeload.github.com/{repo}/zip/{sha}", headers=UA)
     with urllib.request.urlopen(req, timeout=120) as r:
         blob = r.read()
     reqs_before = {p: _sha(ROOT / p) for p in ("windows/requirements.txt", "windows/requirements-voice.txt")}
-    try:
-        old = {x.strip() for x in _read(MANIFEST).split("\n")} if MANIFEST.exists() else set()
-    except (OSError, ValueError):
-        old = set()
+    old = _manifest_files()
     new: set[str] = set()
+    backup = ROOT / BACKUP
+    created: list[str] = []
+    staged: list[tuple[Path, Path, str]] = []
     with zipfile.ZipFile(io.BytesIO(blob)) as z, tempfile.TemporaryDirectory() as tmp:
+        if z.testzip() is not None:
+            raise OSError("the downloaded update is damaged")
         z.extractall(tmp)
         top = next(Path(tmp).iterdir())  # <repo>-<sha>/
         for src in top.rglob("*"):
@@ -121,32 +217,37 @@ def _apply_copy(sha: str, repo: str) -> None:
             rel = src.relative_to(top).as_posix()
             if rel.startswith(KEEP + SKIP):
                 continue
-            dst = ROOT / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            tmp_dst = dst.with_name(dst.name + ".new")
-            try:
+            _check_python(src)
+            staged.append((src, ROOT / rel, rel))
+        try:
+            for src, dst, rel in staged:
+                existed = dst.exists()
+                if existed:
+                    (backup / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(dst, backup / rel)
+                else:
+                    created.append(rel)
+                    backup.mkdir(exist_ok=True)
+                    (backup / ".created").write_text("\n".join(created), encoding="utf-8")
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                tmp_dst = dst.with_name(dst.name + ".new")
                 shutil.copyfile(src, tmp_dst)
-                os.replace(tmp_dst, dst)  # atomic per file: a running reader sees the old or the new file, never half
-            except OSError:
-                try:
-                    tmp_dst.unlink()  # do not leave a half-written .new file behind (Windows: a file in use is refused)
-                except OSError:
-                    pass
-                raise
-            new.add(rel)
+                _replace(tmp_dst, dst)  # atomic per file: a running reader sees the old or the new file, never half
+                new.add(rel)
+            if any(_sha(ROOT / p) != h for p, h in reqs_before.items()) and not _sync_packages():
+                raise OSError("the new packages could not be installed")
+        except BaseException:
+            _restore(backup)
+            raise
+    shutil.rmtree(backup, ignore_errors=True)
     for rel in old - new:  # deleted upstream
         if rel and not rel.startswith(KEEP):
             try:
                 (ROOT / rel).unlink()
             except OSError:
                 pass
-    MANIFEST.write_text("\n".join(sorted(new)), encoding="utf-8")
-    VERSION_FILE.write_text(sha + "\n", encoding="utf-8")
-    if any(_sha(ROOT / p) != h for p, h in reqs_before.items()):
-        try:
-            _sync_packages()
-        except (OSError, subprocess.SubprocessError):
-            pass  # the files are in place; a package that did not install shows up as an import error, not a lost update
+    _write_text(MANIFEST, "\n".join(sorted(new)))
+    _write_text(VERSION_FILE, sha + "\n")  # last: until it is written the next check simply tries again
 
 
 def _apply_git(branch: str) -> bool:
@@ -178,7 +279,7 @@ def check_and_apply(cfg: dict) -> str:
 if __name__ == "__main__":  # python updater.py [--check]
     cfg = {}
     try:
-        cfg = json.loads(config_path().read_text(encoding="utf-8"))
+        cfg = json.loads(_config_path().read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         pass
     if "--check" in sys.argv:

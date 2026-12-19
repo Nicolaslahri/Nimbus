@@ -38,7 +38,8 @@ PORT = int(os.environ.get("NIMBUS_PREMIERE_PORT", "9811"))
 TOKEN_PATH = os.path.join(os.path.expanduser("~"), ".nimbus", "premiere-token")  # the panel reads the same file
 WIN = sys.platform.startswith("win")
 MAC = sys.platform == "darwin"
-CSXS_VERSIONS = range(9, 14)  # CEP 9 (Premiere 2019) .. 13; unknown ones are harmless
+CSXS_VERSIONS = range(9, 17)  # CEP 9 (Premiere 2019) .. 16; keys for versions Adobe has not shipped are harmless
+PREMIERE_EXE = "Adobe Premiere Pro.exe"
 
 
 # ================================================================ setup
@@ -51,10 +52,28 @@ def app_path() -> str:
             hits = sorted(glob.glob(os.path.join(root, "Adobe", "Adobe Premiere Pro*", "Adobe Premiere Pro.exe")))
             if hits:
                 return hits[-1]
+        return _registered_app_path()  # a non-default install folder
     elif MAC:
         hits = sorted(glob.glob("/Applications/Adobe Premiere Pro*/Adobe Premiere Pro*.app"))
         if hits:
             return hits[-1]
+    return ""
+
+
+def _registered_app_path() -> str:
+    """Windows 'App Paths' entry for Premiere (covers installs outside Program Files)."""
+    try:
+        import winreg
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(hive, r"Software\Microsoft\Windows\CurrentVersion\App Paths" "\\" + PREMIERE_EXE) as k:
+                    path = winreg.QueryValueEx(k, "")[0]
+                    if path and os.path.isfile(path):
+                        return path
+            except OSError:
+                continue
+    except Exception:  # noqa: BLE001
+        pass
     return ""
 
 
@@ -94,21 +113,42 @@ def token() -> str:
         f.write(t + "\n")
     if not WIN:
         os.chmod(TOKEN_PATH, 0o600)
+    else:
+        _harden_windows_acl(os.path.dirname(TOKEN_PATH))
     return t
 
 
-def _allow_unsigned_panels() -> None:
+def _harden_windows_acl(path: str) -> None:
+    """Best effort: only this user (plus SYSTEM) may read the token folder. Never raises."""
+    try:
+        import subprocess
+        user = os.environ.get("USERNAME", "")
+        if not user:
+            return
+        subprocess.run(["icacls", path, "/inheritance:r", "/grant:r", f"{user}:(OI)(CI)F", "SYSTEM:(OI)(CI)F"],
+                       capture_output=True, timeout=10, creationflags=0x08000000)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _allow_unsigned_panels() -> list:
     """CEP only loads panels that are not signed by Adobe's store when PlayerDebugMode is 1 (per user, per CEP version)."""
     if WIN:
         import winreg
+        failed = []
         for v in CSXS_VERSIONS:
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Adobe\CSXS.{v}") as k:
-                winreg.SetValueEx(k, "PlayerDebugMode", 0, winreg.REG_SZ, "1")
+            try:  # a locked-down policy must not abort the install
+                with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Adobe\CSXS.{v}") as k:
+                    winreg.SetValueEx(k, "PlayerDebugMode", 0, winreg.REG_SZ, "1")
+            except OSError:
+                failed.append(v)
+        return failed
     elif MAC:
         import subprocess
         for v in CSXS_VERSIONS:
             subprocess.run(["defaults", "write", f"com.adobe.CSXS.{v}", "PlayerDebugMode", "1"],
                            capture_output=True, timeout=10)
+    return []
 
 
 HOST_EXTRAS = os.path.join(PANEL_SRC, "src", "host", "nimbus")
@@ -123,6 +163,17 @@ def host_source() -> str:
             with open(os.path.join(HOST_EXTRAS, name), encoding="utf-8") as f:
                 parts.append(f"\n// ---- nimbus/{name}\n" + f.read())
     return "\n".join(parts)
+
+
+def _retry(fn, tries: int = 5, delay: float = 0.3):
+    """Windows scanners and indexers briefly lock freshly written files; retry a rename a few times."""
+    for i in range(tries):
+        try:
+            return fn()
+        except PermissionError:
+            if not WIN or i == tries - 1:
+                raise
+            time.sleep(delay)
 
 
 def install(force: bool = False) -> str:
@@ -149,11 +200,19 @@ def install(force: bool = False) -> str:
         f.write(host_source())  # the editing skills' ExtendScript rides in the one file the loader evaluates
     with open(os.path.join(tmp, ".nimbus-stamp"), "w", encoding="utf-8") as f:
         f.write(want)
+    old = dest + ".old"
     try:
+        shutil.rmtree(old, ignore_errors=True)
         if os.path.isdir(dest):
-            shutil.rmtree(dest)
-        os.replace(tmp, dest)
-    except OSError as e:  # Windows: a running Premiere can hold a file open; the next start retries
+            _retry(lambda: os.replace(dest, old))  # move aside first: a failed swap can be rolled back
+        try:
+            _retry(lambda: os.replace(tmp, dest))
+        except OSError:
+            if os.path.isdir(old) and not os.path.isdir(dest):
+                os.replace(old, dest)
+            raise
+        shutil.rmtree(old, ignore_errors=True)
+    except OSError as e:  # Windows: a running Premiere or a virus scanner can hold a file open; the next start retries
         shutil.rmtree(tmp, ignore_errors=True)
         return f"could not update the panel while Premiere is open ({e.__class__.__name__}); close Premiere and try again"
     _allow_unsigned_panels()
@@ -561,6 +620,22 @@ def context() -> dict:
 
 def is_premiere(app: str) -> bool:
     return bool(re.search(r"(?i)premiere", app or ""))
+
+
+def window_is_premiere(w: dict | None) -> bool:
+    """Is this window Premiere Pro's own? On Windows a window's class says nothing about the program (and an Explorer
+    window titled 'Premiere projects' must not count), so ask which executable owns it."""
+    if not w:
+        return False
+    if WIN:
+        try:
+            import winsys
+            exe = winsys.window_exe(int(w.get("address")))
+            if exe:
+                return exe.lower() == PREMIERE_EXE.lower()
+        except Exception:  # noqa: BLE001
+            pass
+    return is_premiere(str(w.get("app") or w.get("class") or "") + " " + str(w.get("title", "")))
 
 
 # ================================================================ instant commands (no AI) while Premiere is in front
