@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import win_proc  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -104,7 +105,10 @@ def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping one old file."""
     try:
         if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
-            os.replace(LOG, LOG + ".1")
+            try:
+                os.replace(LOG, LOG + ".1")
+            except OSError:  # Windows: the old copy is open in an editor or viewer; keep appending, try again later
+                pass
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%m-%d %H:%M:%S')} {line}\n")
     except OSError:
@@ -649,7 +653,13 @@ def site_url(low: str) -> str | None:
 
 def active_window_address() -> str:
     """The focused window on Hyprland ("" elsewhere or when it cannot be told)."""
-    if WIN or not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+    if WIN:  # the foreground window's handle, the same "address" the window list uses
+        try:
+            w = desktop.active_window()
+            return str(w["address"]) if w and w.get("recent") == 0 else ""  # 0: really the foreground one
+        except Exception:  # noqa: BLE001
+            return ""
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return ""
     try:
         return json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True,
@@ -1172,21 +1182,23 @@ _CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
 
 def _end_children(*_a) -> None:
     for c in _CHILDREN:
-        try:
-            c.terminate()
-        except Exception:  # noqa: BLE001
-            pass
+        win_proc.kill_tree(c)  # the whole tree on Windows (a cmd.exe wrapper's child too); terminate() elsewhere
     if _a:  # called as a signal handler
         os._exit(0)
 
 
 import atexit, signal  # noqa: E401,E402
 atexit.register(_end_children)
-for _sig in (signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)):
+for _sig in (signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM), getattr(signal, "SIGBREAK", signal.SIGTERM)):
     try:
         signal.signal(_sig, _end_children)
     except Exception:  # noqa: BLE001
         pass
+if WIN:
+    # A console close, logoff or shutdown is not a signal on Windows; and a hard kill runs no handler at all, so
+    # every child also lives in a job object that ends with this process.
+    win_proc.install_console_handler(lambda: _end_children(1))
+    win_proc.adopt_kill_on_close_job()
 
 
 class ActionStream:
@@ -1270,7 +1282,7 @@ class Brain:
              "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
             cwd=tempfile.gettempdir() if WIN else os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
-            **({"creationflags": 0x08000000} if WIN else {}),  # CREATE_NO_WINDOW: no console flashing up
+            **(win_proc.popen_flags()),  # CREATE_NO_WINDOW: no console flashing up
             env={**os.environ, "MAX_THINKING_TOKENS": "0"})  # answer straight away, no extended thinking
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
         self.lines: queue.Queue = queue.Queue()
@@ -1362,10 +1374,7 @@ class Brain:
 
     def close(self) -> None:
         # End the process first: closing stdin while another thread is stuck writing to it could block too.
-        try:
-            self.p.terminate()
-        except Exception:  # noqa: BLE001
-            pass
+        win_proc.kill_tree(self.p)
         try:
             self.p.stdin.close()
         except Exception:  # noqa: BLE001
@@ -1640,7 +1649,7 @@ class AcpAgent:
         pre = ["cmd.exe", "/c"] if WIN and exe.lower().endswith((".cmd", ".bat")) else []
         self.p = subprocess.Popen(pre + [exe, "acp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                  cwd=acp_workdir(), creationflags=0x08000000 if WIN else 0,
+                                  cwd=acp_workdir(), creationflags=win_proc.NO_WINDOW if WIN else 0,
                                   env={**os.environ, "MCODE_DISABLE_TELEMETRY": "1"})
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
         self.n = 0
@@ -1922,7 +1931,7 @@ class CliBrain:
         self.closed = True
         p = self.proc
         if p and p.poll() is None:
-            p.kill()
+            win_proc.kill_tree(p)
 
     _variant: dict = {}  # tool -> index of the call shape that worked
     _session: dict = {}  # tool -> the chat (session id) Nimbus keeps using, instead of a new chat per message
@@ -2019,10 +2028,11 @@ class CliBrain:
                 argv, stdin = shapes[i]
                 self.proc = subprocess.Popen(self.pre + argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                              text=True, encoding="utf-8", errors="replace", cwd=tmp,
-                                             creationflags=0x08000000 if WIN else 0)
+                                             creationflags=win_proc.NO_WINDOW if WIN else 0)
                 try:
                     out, err = self.proc.communicate(stdin, timeout=TURN_TIMEOUT * 2)
                 except subprocess.TimeoutExpired:
+                    win_proc.kill_tree(self.proc)
                     self.proc.kill()
                     raise TimeoutError(f"{self.TOOLS[self.tool]['name']} did not answer in {TURN_TIMEOUT * 2} s")
                 bad_call = self.proc.returncode == 2 or re.search(
@@ -2402,7 +2412,7 @@ def _cli_models(tool: str) -> list[tuple[str, str]]:
             for args in (["provider", "list", "--json"], ["exec", "--help"]):
                 try:
                     r = subprocess.run(pre + [exe, *args], capture_output=True, text=True, timeout=6, encoding="utf-8",
-                                       errors="replace", **({"creationflags": 0x08000000} if WIN else {}))
+                                       errors="replace", **(win_proc.popen_flags()))
                     text += r.stdout + r.stderr
                 except (OSError, subprocess.SubprocessError):
                     pass
@@ -2842,9 +2852,9 @@ class Task:
             return self.type_in(str(a.get("app", "")), str(a.get("text", "")), a.get("send", True))
         if do == "run":
             cmd = str(a.get("cmd", "")).strip()
-            shell = ["powershell", "-NoProfile", "-Command", cmd] if sys.platform.startswith("win") else ["bash", "-lc", cmd]
-            p = subprocess.run(shell, capture_output=True, text=True, timeout=20,
-                               cwd=HOME, stdin=subprocess.DEVNULL)
+            shell = win_proc.powershell_argv(cmd) if WIN else ["bash", "-lc", cmd]
+            p = subprocess.run(shell, capture_output=True, text=True, timeout=20, encoding="utf-8", errors="replace",
+                               cwd=HOME, stdin=subprocess.DEVNULL, **win_proc.popen_flags())
             out = (p.stdout + ("\n[stderr] " + p.stderr if p.stderr.strip() else "")).strip()
             if p.returncode != 0:
                 return f"FAILED (exit {p.returncode}): {out[:1500] or '(no output)'}"
@@ -4049,7 +4059,7 @@ class Daemon:
         page = "edge://extensions" if "edge" in os.path.basename(exe).lower() else "chrome://extensions"
         try:
             subprocess.Popen([exe, "--new-window", page], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             creationflags=0x08000000 if WIN else 0)
+                             creationflags=win_proc.NO_WINDOW if WIN else 0)
         except OSError as e:
             emit("exit", {"ok": False, "error": f"Could not open the browser: {e}"})
             return None
@@ -4227,6 +4237,7 @@ class Daemon:
                 while self.jobs.active() or (self.task and not self.task.stopped and getattr(self.task, "_running", False)):
                     time.sleep(5)
                 time.sleep(2)
+                _end_children()  # os._exit skips atexit: end the Claude children first
                 os._exit(0)
             time.sleep(3600)
 
@@ -4376,5 +4387,8 @@ if __name__ == "__main__":
         d.start({"cmd": "run", "text": " ".join(args), "mode": "dry-run" if "--dry" in sys.argv else "drive"})
         while d.task and getattr(d.task, "_running", False):
             time.sleep(0.1)
+        sys.exit(0)
+    if not win_proc.acquire_single_instance():  # a second daemon would fight the first over the bar's pipe and the mic
+        log_line("another nimbusd is already running; exiting")
         sys.exit(0)
     Daemon().loop()
