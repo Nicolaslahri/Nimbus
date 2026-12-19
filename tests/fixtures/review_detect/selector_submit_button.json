@@ -1,0 +1,55 @@
+{
+ "name": "selector_submit_button",
+ "action": {
+  "do": "web_click_selector",
+  "selector": "form button[type=submit]",
+  "label": "Submit"
+ },
+ "ctx": {
+  "page": {
+   "url": "https://acme.com/contact",
+   "typed": true,
+   "elements": [
+    {
+     "n": 1,
+     "role": "textbox",
+     "name": "Name",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ],
+     "value": "Ni"
+    },
+    {
+     "n": 2,
+     "role": "textarea",
+     "name": "Message",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ],
+     "value": "Hello there"
+    },
+    {
+     "n": 3,
+     "role": "button",
+     "name": "Submit",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": "submit",
+  "score": 1.0
+ }
+}

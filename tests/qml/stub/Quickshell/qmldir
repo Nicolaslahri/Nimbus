@@ -1,0 +1,4 @@
+module Quickshell
+Region 1.0 Region.qml
+Scope 1.0 Scope.qml
+Variants 1.0 Variants.qml

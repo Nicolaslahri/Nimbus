@@ -243,14 +243,20 @@ class Bridge(QObject):
 # ---------------------------------------------------------------- ResultCard
 
 QML_SHARED = ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-              "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml", "DiagnoseCard.qml")
+              "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "SetupCard.qml", "DiagnoseCard.qml",
+              "ReviewPill.qml", "ReviewBadge.qml")
 
 def build_qml(dest: Path) -> Path:
     """Place the Windows host and shared Qt Quick controls in one component directory."""
     dest.mkdir(parents=True, exist_ok=True)
-    pairs = [(HERE / "bar.qml", dest / "bar.qml")] + [(ROOT / "shell" / n, dest / n) for n in QML_SHARED]
-    for src, dst in pairs:
-        data = src.read_bytes()
+    # The arc animations (shell/arc) are imported as "arc" by the shared files and as "../shell/arc" by bar.qml.
+    # Copy the folder beside the others so both resolve, and point bar.qml at the copy.
+    import shutil
+    shutil.copytree(ROOT / "shell" / "arc", dest / "arc", dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"').encode("utf-8")
+    pairs = [(bar, dest / "bar.qml")] + [((ROOT / "shell" / n).read_bytes(), dest / n) for n in QML_SHARED]
+    for data, dst in pairs:
         try:
             if dst.stat().st_size == len(data) and dst.read_bytes() == data:
                 continue  # unchanged: leave the file (and its mtime, which Qt's compiled-QML cache goes by) alone
@@ -368,6 +374,7 @@ class Overlay:
     def __init__(self, app, bridge) -> None:
         rects = _monitor_rects() if WIN else {}
         self.screens = []
+        self.draw_screens = []
         for sc in app.screens():
             g, dpr = sc.geometry(), sc.devicePixelRatio() or 1.0
             rect = rects.get(sc.name()) or (round(g.x() * dpr), round(g.y() * dpr),
@@ -380,6 +387,13 @@ class Overlay:
             for e in o.view.errors():
                 print("overlay:", e.toString(), file=sys.stderr)
             self.screens.append(o)
+            # ---- drawing v2 (windows/draw_hits.py, windows/draw_overlay.qml): one masked window per monitor ----
+            try:
+                from draw_hits import DrawScreen
+                self.draw_screens.append(DrawScreen(sc, rect, sc.name(), HERE / "draw_overlay.qml", bridge,
+                                                    lambda obj: bridge.send(json.dumps(obj))))
+            except Exception as e:  # noqa: BLE001  (drawings still work through the v1 overlay if this fails)
+                print("draw overlay:", e, file=sys.stderr)
 
 
 POSITION = DATA / "position.json"

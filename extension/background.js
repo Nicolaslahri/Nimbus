@@ -1,5 +1,6 @@
 // Nimbus Hands: a local bridge between the Nimbus assistant (ws://127.0.0.1:8777) and the browser.
 // The agent asks for the page's interactive elements and clicks or types into them by number.
+if (typeof importScripts === "function") importScripts("draw_bridge.js");   // drawing v2: stable element ids and live boxes so drawings follow the page
 const URL_ = "ws://127.0.0.1:8777/hands";
 let ws = null;
 
@@ -41,6 +42,9 @@ async function activeTab(windowId) {
   if (!tab) throw new Error("no active tab");
   return tab;
 }
+
+// the page's scroll / resize / layout pushes (draw_bridge.js) go on to nimbusd, which moves the drawings
+if (chrome.runtime.onMessage) chrome.runtime.onMessage.addListener((m) => { if (m && m.draw_ev) tell({ draw_ev: m.draw_ev }); });
 
 function waitLoaded(tabId, ms = 8000) {
   return new Promise((resolve) => {
@@ -110,8 +114,13 @@ async function handle(req) {
     case "click_selector": { const r = await inPage(tab.id, pageClickSelector, [req.selector, req.nth || 1]); await waitLoaded(tab.id, 3000); return r; }
     case "media": return await inPage(tab.id, pageMedia, [req.action || "toggle"]);
     case "video": return await inPage(tab.id, pageVideo, [req.action || "", req.value === undefined ? null : req.value]);
+    // Review pause (a short hold before a final click): look, never act. None of these dispatch an event to the page.
+    case "highlight": return await inPage(tab.id, pageHighlight, [req.n || 0, req.selector || "", req.label || "", Number(req.seconds) || 5]);
+    case "unhighlight": return await inPage(tab.id, pageUnhighlight, []);
+    case "probe": return await inPage(tab.id, pageProbe, [req.n || 0, req.selector || ""]);
     case "reload": setTimeout(() => chrome.runtime.reload(), 100); return {};   // after an update on disk
     case "wait_load": await waitLoaded(tab.id, req.ms || 8000); return {};
+    case "draw_anchor": case "draw_rects": case "draw_watch": return await handleDrawOp(req, tab.id, inPage);
     default: throw new Error("unknown op " + req.op);
   }
 }
@@ -431,4 +440,67 @@ function pageMedia(action) {
   if (action === "status") return { paused: v.paused };   // look only: is there media on this tab, and is it paused
   if (action === "play" || (action === "toggle" && v.paused)) v.play(); else v.pause();
   return { paused: v.paused };
+}
+
+// ---- review pause (injected alone into the page: no helpers outside these functions, and no events dispatched)
+
+// Draw a ring around the control Nimbus is about to click. The only thing added to the page is one fixed overlay.
+function pageHighlight(n, selector, label, seconds) {
+  const ID = "__nimbus_review";
+  const find = () => selector
+    ? [...document.querySelectorAll(selector)].find(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; })
+    : n ? document.querySelector(`[data-ffn="${n}"]`) : null;
+  const el = find();
+  if (!el) return { exists: false };
+  const old = document.getElementById(ID);
+  if (old) old.remove();
+  el.scrollIntoView({ block: "center", inline: "center" });
+  const nameOf = e => String(e.getAttribute("aria-label") || e.getAttribute("title") || (e.innerText || "").replace(/\s+/g, " ").trim() ||
+    e.value || "").slice(0, 70);
+  const box = document.createElement("div");
+  box.id = ID;
+  box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #83e4fa;" +
+    "border-radius:10px;box-shadow:0 0 0 6px rgba(131,228,250,.18);margin:0;padding:0;background:transparent;";
+  const cap = document.createElement("div");
+  cap.textContent = label || "Nimbus is about to click this";
+  cap.style.cssText = "position:absolute;left:50%;transform:translateX(-50%);top:calc(100% + 12px);white-space:nowrap;pointer-events:none;" +
+    "font:500 13px/1 system-ui,sans-serif;color:#e8f9fd;background:rgba(14,18,22,.92);border:1px solid rgba(131,228,250,.45);" +
+    "border-radius:999px;padding:6px 12px;";
+  box.appendChild(cap);
+  document.documentElement.appendChild(box);
+  const place = () => {
+    const r = el.getBoundingClientRect();
+    const pad = 4;
+    box.style.left = (r.left - pad) + "px"; box.style.top = (r.top - pad) + "px";
+    box.style.width = (r.width + pad * 2) + "px"; box.style.height = (r.height + pad * 2) + "px";
+    if (r.top + r.height + 60 > innerHeight) { cap.style.top = "auto"; cap.style.bottom = "calc(100% + 12px)"; }   // no room below: caption above
+    else { cap.style.bottom = "auto"; cap.style.top = "calc(100% + 12px)"; }
+    return r;
+  };
+  const r0 = place();
+  const loop = () => { if (document.getElementById(ID) !== box || !el.isConnected) return; place(); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+  // a crash on Nimbus's side must never leave the ring stuck on the page
+  setTimeout(() => { if (box.isConnected) box.remove(); }, (Math.max(0.5, seconds) + 2) * 1000);
+  return { exists: true, rect: [Math.round(r0.left), Math.round(r0.top), Math.round(r0.width), Math.round(r0.height)],
+           name: nameOf(el), viewport: [innerWidth, innerHeight] };
+}
+
+function pageUnhighlight() {
+  const old = document.getElementById("__nimbus_review");
+  if (old) old.remove();
+  return { removed: !!old };
+}
+
+// Is the control still there, with the same name? Pure reading (no scrolling, no marks), for the last check before a click.
+function pageProbe(n, selector) {
+  const el = selector
+    ? [...document.querySelectorAll(selector)].find(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; })
+    : n ? document.querySelector(`[data-ffn="${n}"]`) : null;
+  if (!el || !el.isConnected) return { exists: false, url: location.href };
+  const r = el.getBoundingClientRect();
+  const name = String(el.getAttribute("aria-label") || el.getAttribute("title") || (el.innerText || "").replace(/\s+/g, " ").trim() ||
+    el.value || "").slice(0, 70);
+  return { exists: true, name, rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+           disabled: !!(el.disabled || el.getAttribute("aria-disabled") === "true"), url: location.href };
 }

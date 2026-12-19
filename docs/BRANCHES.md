@@ -221,3 +221,11 @@ Each line gives the branch and its latest commit.
 - `agents/windows`: 20af73f Force offscreen Qt in UI tests so no real windows open
 - `agents/extension`: 4fafb54 Rewrite the browser extension (Nimbus Hands 0.4.0) and move the bridge into its own module
 - `agents/universal-checkout`: 8a52c77 Add universal checkout: orders on any site
+- `agents/repo-setup`: d4a52c0 Set up a GitHub repo from a request
+- `agents/arc-anim`: 6a0bad8 Finish the arc scenes: review fixes, nine mark overlays, palette and view tweaks
+- `agents/quiet-install`: 0bdd79e Document installing things and when Nimbus asks first in the README
+- `agents/drawing`: 637b5ab Finish drawing v2: callouts, spotlight, blur, measure, labels, pen mode, Windows overlay parity and tests (merged into main)
+- `agents/arc-anim-more`: eb224e9 Add 14 new arc scenes (countdown, alarm, notebook, loop, lens, doc scan, vault, pay, code, clone, learn, music, handoff, offline)
+- `agents/listening`: a9b4541 Finish the listening v2 pipeline: capture, VAD, wake word, speaker and addressee checks, supervisor, shell chip and tests
+- `agents/wallet`: 0eaf9a9 Add the wallet-backed ordering flow: saved logins, cards, UPI IDs and addresses, and "order milk from Blinkit"
+- `agents/onboarding`: e38c1f0 Add guided onboarding: first-run wizard, detection, first wins, Windows setup

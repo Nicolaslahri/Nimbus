@@ -1,0 +1,32 @@
+{
+ "name": "gmail_reply_all_with_text",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://mail.google.com/mail/u/0/#inbox?compose=new",
+   "title": "Inbox - Gmail",
+   "typed": true,
+   "visible_text": "New Message\nTo: rahul@example.com\nSubject: Invoice\nHi Rahul, attached.",
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Reply all",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": "email",
+  "score": 0.9
+ }
+}

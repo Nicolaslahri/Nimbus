@@ -8,11 +8,13 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Widgets
+import "draw" as Draw
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Shapes
 import QtQuick.Effects
+import "arc"
 
 ShellRoot {
     id: root
@@ -50,7 +52,7 @@ ShellRoot {
     // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
     property bool orbHovered: false
     property bool idleHidden: false
-    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || askConsent || orbHovered || dragGhost
+    readonly property bool orbActive: expanded || busy || listening || hearing || confirm !== null || reviewLive || askConsent || orbHovered || dragGhost
     onOrbActiveChanged: { wake(); if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
     // The orb breathes (a one-pixel swell) for a few seconds after something happens, then keeps still: while it
     // animates the shell draws 60 frames a second, and a quiet bar should draw none.
@@ -89,6 +91,14 @@ ShellRoot {
     property string pauseReason: ""
     property var stepWait: null               // {id, label}: step mode is waiting for Next / Skip / Stop
     property bool stepMode: false
+    // Review pause (a short hold before the final send/post/submit; ReviewPill.qml, ReviewBadge.qml, settings page 3).
+    // review: {id, category, label, short, seconds, t0 (ms), kind: pixel|web|keyboard|command, rect [x,y,w,h] in layout
+    //          points | null, pointer [x,y] | null, canMouseCancel, instantHint, detail, ended: "" | outcome, source}
+    // The pill answers through reviewAnswer("cancel"|"now"); the daemon ends the pause with review_end.
+    property var review: null
+    property var reviewSuggest: null          // {id, category, text, seconds}: the learning offer, shown as a small card
+    property var reviewSettings: ({ enabled: true, seconds: 5, categories: ({}), hover: true, learn: true })
+    readonly property bool reviewLive: review !== null && !(review.ended)
     property real talkDownAt: 0
     property real lastEsc: 0
 
@@ -106,6 +116,18 @@ ShellRoot {
     function col(name, fallback) { return root.palette[name] || fallback }
 
     ListModel { id: steps }   // {cid, label, icon, st: queued|running|ok|fail, detail}
+
+    // ---- arc animation (shell/arc, ported from jarvis-arc): the orb shows what Nimbus is doing
+    property alias stepsModel: steps
+    property bool quiet: false                  // settings "Quiet": the arc shows the muted scene
+    property bool arcOpen: false                // the large round arc view (middle-click the orb)
+    property bool reducedMotionSetting: false
+    readonly property bool reducedMotion: reducedMotionSetting || Quickshell.env("NIMBUS_REDUCED_MOTION") === "1"
+    readonly property bool reconnecting: restartClient.running
+    readonly property real screenW: homeScreen ? homeScreen.width : 1920
+    readonly property real screenH: homeScreen ? homeScreen.height : 1080
+    ArcController { id: arc; ui: root }
+    readonly property var arcCtl: arc          // shared panels (TaskTray) read the scene from here
 
     FileView {
         path: root.home + "/.local/state/caelestia/scheme.json"
@@ -126,6 +148,8 @@ ShellRoot {
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
                 root.askDeletes = s.askDeletes === true
+                root.quiet = s.quiet === true
+                root.reducedMotionSetting = s.reducedMotion === true
                 root.setupHidden = s.setupHidden === true
                 if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
                 if (typeof s.islandX === "number") { root.islandX = s.islandX; root.islandY = s.islandY }
@@ -138,7 +162,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
     }
     Process { id: mkdir }
 
@@ -186,6 +210,7 @@ ShellRoot {
         }
         if (root.listening) { voice.write("cancel\n"); root.partial = ""; return }
         client.write(JSON.stringify({ cmd: "esc" }) + "\n")
+        if (root.reviewLive) { root.lastEsc = Date.now(); return }   // one Esc ends the pause; a second within a second still stops the task
         const now = Date.now()
         root.status = (now - root.lastEsc < 1000) ? "Stopping…" : "Press Esc again to stop"
         root.lastEsc = now
@@ -279,7 +304,7 @@ ShellRoot {
         {
             root.busy = false
             root.confirm = null
-            root.paused = false; root.stepWait = null
+            root.paused = false; root.stepWait = null; root.review = null
             pointerHide.restart()
             root.status = st
             if (root.queued !== "") { const q = root.queued; root.queued = ""; Qt.callLater(() => root.send(q)) }
@@ -389,6 +414,8 @@ ShellRoot {
             root.stepWait = { id: d.id, label: d.label }; root.expanded = true; root.trayShown = true
             const pts = d.points || []
             if (pts.length > 0) { root.pointerLabel = d.label; root.pointerShown = true; pointerHide.stop(); root.px = pts[0][0]; root.py = pts[0][1] }
+        } else if (o.ev === "screenshot") {
+            arc.noteScreenshot()
         } else if (o.ev === "result") {
             const i = findStep(d.id)
             if (i >= 0) {
@@ -401,9 +428,8 @@ ShellRoot {
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
             else if (!root.busy) { root.status = "Heard “" + d.text + "”, not for me"; heardClear.interval = 3500; heardClear.restart() }
-        } else if (o.ev === "draw") {
-            if (d.clear) drawings.clear()
-            else drawings.append({ did: d.id, json: JSON.stringify(d) })
+        } else if (o.ev === "draw2") {   // drawing v2 (shell/draw/DrawOverlay.qml): upsert / remove / clear / pen
+            drawOverlay.handle(d)
         } else if (o.ev === "debug") {
             root.showSettings = false
             root.expanded = true
@@ -431,6 +457,14 @@ ShellRoot {
         } else if (o.ev === "confirm") {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.countdown_s || 60)), t0: Date.now() }
             root.expanded = true
+        } else if (o.ev === "review") {
+            root.startReview(d)
+        } else if (o.ev === "review_end") {
+            root.endReview(d)
+        } else if (o.ev === "review_settings") {
+            root.reviewSettings = root.cleanReviewSettings(d)
+        } else if (o.ev === "review_suggest") {
+            if (d && d.id && d.text) { root.reviewSuggest = d; root.expanded = true; suggestFade.restart() }
         } else if (o.ev === "exit") {
             if (!d.ok && d.error) root.errorText = d.error
             root.finishRun(d.ok ? "Done" + (d.ms ? " · " + (d.ms / 1000).toFixed(1) + " s" : "") : "")
@@ -443,17 +477,88 @@ ShellRoot {
         root.confirm = null
     }
 
+    // ---------------------------------------------------------------- review pause
+    function startReview(d) {
+        if (!d || !d.id) return
+        const now = Date.now()
+        const secs = Math.max(0, Math.min(10, Number(d.seconds) || 0))
+        // The UI counts from the daemon's wall clock when it is close to ours (same machine), else from arrival.
+        const t0 = d.t0_ms && Math.abs(d.t0_ms - now) < 2000 ? d.t0_ms : now
+        root.reviewSuggest = null
+        root.review = {
+            id: d.id, category: d.category || "", label: d.label || "", short: d.short || "",
+            seconds: secs, t0: t0, kind: d.kind || "keyboard", detail: d.detail || "",
+            rect: d.rect && d.rect.length === 4 ? d.rect : null,
+            pointer: d.pointer && d.pointer.length === 2 ? d.pointer : null,
+            canMouseCancel: d.can_mouse_cancel === true, instantHint: d.instant_hint === true,
+            ended: "", source: ""
+        }
+        root.expanded = true
+        reviewClear.stop()
+        reviewGuard.interval = Math.round(secs * 1000) + 4000
+        reviewGuard.restart()
+    }
+    function endReview(d) {
+        if (!root.review || (d && d.id && d.id !== root.review.id)) return
+        const outcome = d && d.outcome ? d.outcome : "fired"
+        root.review = Object.assign({}, root.review, { ended: outcome, source: d && d.source ? d.source : "" })
+        reviewGuard.stop()
+        reviewClear.interval = outcome === "fired" ? 420 : 220      // the check shows a moment, then the card fades
+        reviewClear.restart()
+        if (outcome === "cancelled" && !(d && d.source === "stop")) {
+            root.errorText = ""; root.sayText = "Cancelled"; root.trayShown = true; root.fadeTray()
+        } else if (outcome === "target_lost") {
+            root.sayText = ""; root.errorText = "The button moved, so I stopped."
+        }
+    }
+    function reviewAnswer(what) {            // "cancel" | "now"
+        if (!root.reviewLive) return
+        client.write(JSON.stringify({ cmd: "review", id: root.review.id, "do": what }) + "\n")
+        // The daemon answers with review_end; the guard clears a pill that never gets one.
+        reviewGuard.interval = 2500; reviewGuard.restart()
+    }
+    // Keep only what the settings page knows how to show; unknown keys and wrong types fall back to defaults.
+    function cleanReviewSettings(d) {
+        d = d || {}
+        const cats = {}
+        for (const k of Object.keys(d.categories || {})) cats[k] = d.categories[k] !== false
+        return { enabled: d.enabled !== false, seconds: Math.max(0, Math.min(10, Number(d.seconds) || 0)),
+                 categories: cats, hover: d.hover !== false, learn: d.learn !== false }
+    }
+    function setReviewSettings(patch) {      // optimistic; the daemon echoes review_settings
+        const next = Object.assign({}, root.reviewSettings, patch || {})
+        root.reviewSettings = root.cleanReviewSettings(next)
+        client.write(JSON.stringify({ cmd: "review_settings", settings: patch }) + "\n")
+    }
+    function forgetReviewLearning() { client.write(JSON.stringify({ cmd: "review_settings", settings: { forget: true } }) + "\n") }
+    function answerReviewSuggest(accept) {
+        if (!root.reviewSuggest) return
+        client.write(JSON.stringify({ cmd: "review_suggest_answer", id: root.reviewSuggest.id, accept: accept }) + "\n")
+        root.reviewSuggest = null
+        suggestFade.stop()
+    }
+    Timer { id: reviewGuard; interval: 9000; onTriggered: root.review = null }
+    Timer { id: reviewClear; interval: 300; onTriggered: root.review = null }
+    Timer { id: suggestFade; interval: 20000; onTriggered: root.reviewSuggest = null }
+
     Timer { id: rippleTimer; interval: 480; onTriggered: root.ripple++ }
     Timer { id: pointerHide; interval: 1600; onTriggered: root.pointerShown = false }
 
-    ListModel { id: drawings }
-    property int drawRev: 0
-    function dismissDrawing(id) {
-        removeDrawing(id)
-        if (drawings.count === 0) client.write(JSON.stringify({ cmd: "draw_cleared" }) + "\n")
+    // The review pause in the pointer window's own coordinates (layout points minus this screen's origin); null when
+    // there is no button to rest on or it is on another screen.
+    readonly property var reviewBadge: {
+        const r = root.review
+        if (!r || !r.rect || r.ended || !pointerWin.screen) return null
+        const sx = pointerWin.screen.x, sy = pointerWin.screen.y
+        const x = r.rect[0] - sx, y = r.rect[1] - sy
+        if (x + r.rect[2] < 0 || y + r.rect[3] < 0 || x > pointerWin.screen.width || y > pointerWin.screen.height) return null
+        return Object.assign({}, r, { rect: [x, y, r.rect[2], r.rect[3]], screenWidth: pointerWin.screen.width, screenHeight: pointerWin.screen.height })
     }
-    function removeDrawing(id) {
-        for (let i = 0; i < drawings.count; i++) if (drawings.get(i).did === id) { drawings.remove(i); return }
+    // ---- drawing v2: one click-through overlay window per monitor; takes clicks only on a drawing's own hit regions
+    Draw.DrawOverlay {
+        id: drawOverlay
+        family: root.sans
+        onToDaemon: (msg) => client.write(JSON.stringify(msg) + "\n")
     }
 
     // ================================================================ pointer companion
@@ -466,67 +571,7 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus-pointer"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        // takes clicks only on Nimbus's drawings: a click on one dismisses it
-        mask: Region {
-            Region { item: hit0 } Region { item: hit1 } Region { item: hit2 } Region { item: hit3 }
-            Region { item: hit4 } Region { item: hit5 } Region { item: hit6 } Region { item: hit7 }
-        }
-        MouseArea {  // a click on drawing 0 dismisses it
-            id: hit0
-            readonly property var a: { root.drawRev; return 0 < drawings.count ? annos.itemAt(0) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 1 dismisses it
-            id: hit1
-            readonly property var a: { root.drawRev; return 1 < drawings.count ? annos.itemAt(1) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 2 dismisses it
-            id: hit2
-            readonly property var a: { root.drawRev; return 2 < drawings.count ? annos.itemAt(2) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 3 dismisses it
-            id: hit3
-            readonly property var a: { root.drawRev; return 3 < drawings.count ? annos.itemAt(3) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 4 dismisses it
-            id: hit4
-            readonly property var a: { root.drawRev; return 4 < drawings.count ? annos.itemAt(4) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 5 dismisses it
-            id: hit5
-            readonly property var a: { root.drawRev; return 5 < drawings.count ? annos.itemAt(5) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 6 dismisses it
-            id: hit6
-            readonly property var a: { root.drawRev; return 6 < drawings.count ? annos.itemAt(6) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
-        MouseArea {  // a click on drawing 7 dismisses it
-            id: hit7
-            readonly property var a: { root.drawRev; return 7 < drawings.count ? annos.itemAt(7) : null }
-            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0; width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
-            enabled: a !== null; cursorShape: Qt.PointingHandCursor
-            onClicked: if (a) root.dismissDrawing(a.d.id)
-        }
+        mask: Region {}   // the pointer window never takes clicks; drawings have their own windows (Draw.DrawOverlay)
         Rectangle {
             visible: root.islandGhost
             x: root.islandGX; y: root.islandGY
@@ -538,20 +583,11 @@ ShellRoot {
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
         }
-        visible: root.busy || root.pointerShown || drawings.count > 0 || root.dragGhost || root.islandGhost
+        visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost || root.reviewBadge !== null
 
-        // ---- drawings (text, arrows, circles, boxes) the agent puts over the screen
-        Repeater {
-            id: annos
-            model: drawings
-            onItemAdded: root.drawRev++
-            onItemRemoved: root.drawRev++
-            delegate: Annotation {
-                required property string json
-                d: JSON.parse(json)
-                family: root.sans
-                onExpired: root.removeDrawing(d.id)
-            }
+        ReviewBadge {
+            ui: root
+            info: root.reviewBadge
         }
 
         CursorGuide {
@@ -569,7 +605,7 @@ ShellRoot {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm
+    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !reviewLive
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
     onAskConsentChanged: if (askConsent) {
         showSettings = false
@@ -637,6 +673,26 @@ ShellRoot {
         }
     }
     Island { ui: root; items: live }
+    // The big round arc view, opened with a middle-click on the orb; click it to close.
+    PanelWindow {
+        id: arcWin
+        screen: root.homeScreen
+        visible: root.arcOpen
+        implicitWidth: 384; implicitHeight: 384
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "nimbus-arc"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        mask: Region { item: arcFull }
+        ArcFullView {
+            id: arcFull
+            anchors.centerIn: parent
+            controller: arc
+            reducedMotion: root.reducedMotion
+            onClosed: root.arcOpen = false
+        }
+    }
     Timer {
         id: cardFade; interval: 14000
         onTriggered: if (resultCard.hovered) restart(); else root.card = null
@@ -649,8 +705,8 @@ ShellRoot {
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
-    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
@@ -725,6 +781,45 @@ ShellRoot {
                     ui: root
                     d: root.card
                     onAction: (what, arg) => root.cardAction(what, arg)
+                }
+            }
+
+            // ---- review pause: the countdown card right above the command bar, then the learning offer. Neither
+            // takes keyboard focus (Exclusive above is tied to the confirm and consent cards only).
+            ReviewPill {
+                id: reviewPill
+                ui: root
+                Layout.row: panel.down ? 1 : 98
+            }
+
+            Rectangle {
+                id: suggestCard
+                Layout.row: panel.down ? 2 : 97
+                visible: root.expanded && root.reviewSuggest !== null && !root.review
+                Layout.fillWidth: true
+                implicitHeight: suggestRow.implicitHeight + 28
+                radius: 20; color: root.glassHi; border.color: root.hairline
+                onVisibleChanged: if (visible) suggestArrive.restart()
+                NumberAnimation { id: suggestArrive; target: suggestCard; property: "opacity"; from: 0; to: 1; duration: 170 }
+                RowLayout {
+                    id: suggestRow
+                    x: 16; y: 14; width: parent.width - 32; spacing: 10
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                        text: root.reviewSuggest ? root.reviewSuggest.text : ""
+                        color: root.ink; font.family: root.sans; font.pixelSize: 14; lineHeight: 1.2
+                    }
+                    NimbusButton {
+                        ui: root; text: "No thanks"; implicitHeight: 36; selected: true; accent: root.dim
+                        focusPolicy: Qt.NoFocus
+                        onClicked: root.answerReviewSuggest(false)
+                    }
+                    NimbusButton {
+                        ui: root; primary: true; implicitHeight: 36
+                        focusPolicy: Qt.NoFocus
+                        text: root.reviewSuggest && root.reviewSuggest.seconds === 0 ? "Turn off" : "Shorten"
+                        onClicked: root.answerReviewSuggest(true)
+                    }
                 }
             }
 
@@ -807,8 +902,9 @@ ShellRoot {
                                 root.dragGhost = false
                                 saveSettings()
                             }
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                             onClicked: m => {
+                                if (m.button === Qt.MiddleButton) { root.arcOpen = !root.arcOpen; return }
                                 if (m.button === Qt.RightButton) { root.orbCX = -1; root.orbCY = -1; saveSettings(); return }
                                 if (!dragging) root.expanded ? root.talkDown() : root.toggle()
                             }
@@ -876,6 +972,8 @@ ShellRoot {
             Behavior on opacity { NumberAnimation { duration: 120 } }
             Behavior on width { NumberAnimation { duration: 90 } }
         }
+        // the arc animation takes over the disc while Nimbus is doing something; the face returns when idle
+        readonly property bool arcOn: arc.scene !== "ready" && arc.scene !== "paired" && arc.scene !== "dormant"
         ClippingRectangle {
             id: face
             anchors.centerIn: parent
@@ -887,7 +985,24 @@ ShellRoot {
                 SequentialAnimation on v { loops: Animation.Infinite; running: co.visible && !root.calm && !root.idleHidden
                     NumberAnimation { from: 0; to: 0.025; duration: 1800; easing.type: Easing.InOutSine }
                     NumberAnimation { from: 0.025; to: 0; duration: 1800; easing.type: Easing.InOutSine } } }
+            ArcView {
+                anchors.fill: parent
+                z: 1
+                preset: "orb"
+                visible: opacity > 0.01
+                opacity: co.arcOn ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                animate: co.arcOn
+                showFace: true
+                reducedMotion: root.reducedMotion
+                scene: arc.scene; seq: arc.seq
+                micLevel: arc.micLevel; speakLevel: arc.speakLevel
+                aimX: arc.aimX; aimY: arc.aimY; scrollDir: arc.scrollDir; keyCount: arc.keyCount
+                progress: arc.progress; muted: arc.muted
+            }
             Image {
+                opacity: co.arcOn ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 anchors.fill: parent
                 source: Qt.resolvedUrl("assets/avatar.png")
                 fillMode: Image.PreserveAspectCrop
@@ -897,7 +1012,7 @@ ShellRoot {
         }
         // working: a violet arc spinning around her
         Shape {
-            visible: root.busy
+            visible: root.busy && !co.arcOn
             anchors.centerIn: parent
             width: co.size + 8; height: width
             layer.enabled: root.busy; layer.samples: 4

@@ -39,22 +39,39 @@ Rectangle {
     component Caption: Text {
         font.family: panel.ui.sans; font.pixelSize: 14; color: panel.ui.ink
     }
+    // ---- review pause settings (ui.reviewSettings comes from the daemon; every change goes back through the host)
+    readonly property var review: ui.reviewSettings || ({})
+    readonly property bool reviewOn: review.enabled !== false
+    readonly property real reviewSeconds: review.seconds === undefined ? 5 : Number(review.seconds)
+    readonly property var reviewCategories: [["message", "Messages"], ["email", "Emails"], ["post", "Posts"], ["submit", "Forms"],
+        ["calendar", "Calendar"], ["git", "Git"], ["bulk_delete", "Bulk deletes"], ["command", "Commands"], ["order_final", "Final order"]]
+    function categoryOn(key) { return (review.categories || {})[key] !== false }
+    function toggleCategory(key) {
+        const next = {}
+        for (const c of reviewCategories) next[c[0]] = categoryOn(c[0])
+        next[key] = !next[key]
+        ui.setReviewSettings({ categories: next })
+    }
+    property bool forgotten: false
     component Preference: Item {
         id: pref
         required property string label
         required property string description
         required property bool active
+        property string buttonName: ""      // objectName of the toggle (tests and accessibility tooling find it by this)
+        property real reserve: 0            // room kept free left of the toggle for an extra control
         signal toggle()
         Layout.fillWidth: true
         implicitHeight: labels.implicitHeight
         ColumnLayout {
             id: labels
-            anchors.left: parent.left; anchors.right: toggleButton.left; spacing: 2
+            anchors.left: parent.left; anchors.right: toggleButton.left; anchors.rightMargin: pref.reserve; spacing: 2
             Caption { text: pref.label; font.weight: Font.Medium }
             Caption { text: pref.description; font.pixelSize: 12; color: panel.ui.dim }
         }
         Action {
             id: toggleButton
+            objectName: pref.buttonName
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             width: 46; height: 32
             hint: pref.label + (pref.active ? " · On" : " · Off")
@@ -80,7 +97,7 @@ Rectangle {
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions"]
+            model: ["Settings", "Models", "Quick actions", "Review pause"]
             Action {
                 required property int index
                 required property string modelData
@@ -129,6 +146,26 @@ Rectangle {
                 description: "Require confirmation for delete actions"
                 active: panel.ui.askDeletes
                 onToggle: { panel.ui.askDeletes = !active; panel.ui.saveSettings() }
+            }
+            Preference {
+                label: "Quiet"
+                description: "Show Nimbus as muted while you work"
+                active: panel.ui.quiet
+                onToggle: { panel.ui.quiet = !active; panel.ui.saveSettings() }
+            }
+            Preference {
+                buttonName: "reviewMaster"
+                label: "Review pause"
+                description: "A short hold before Nimbus sends, posts or submits."
+                active: panel.reviewOn
+                reserve: 120
+                onToggle: panel.ui.setReviewSettings({ enabled: !active })
+                Action {
+                    objectName: "reviewCustomize"
+                    anchors.right: parent.right; anchors.rightMargin: 58; anchors.verticalCenter: parent.verticalCenter
+                    text: "Customize"; hint: "Review pause options"
+                    onClicked: panel.ui.page = 3
+                }
             }
             RowLayout {
                 visible: !panel.windows
@@ -275,6 +312,99 @@ Rectangle {
                       : (k && k.help ? "Get a key at " + k.help : ""))
                 Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+            }
+        }
+        ColumnLayout {
+            id: reviewPage
+            visible: panel.ui.page === 3
+            Layout.fillWidth: true; spacing: 14
+            Caption {
+                Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12; color: panel.ui.dim
+                text: panel.reviewOn ? "Nimbus holds for a few seconds before the final click. Say “just send it” to skip the hold, or “wait” to stop it."
+                                     : "Review pause is off. Turn it on from the Settings page."
+            }
+            ColumnLayout {
+                objectName: "reviewOptions"
+                Layout.fillWidth: true; spacing: 14
+                enabled: panel.reviewOn
+                opacity: panel.reviewOn ? 1 : 0.45
+                Behavior on opacity { NumberAnimation { duration: 160 } }
+                RowLayout {
+                    spacing: 6
+                    Caption { text: "Hold for"; Layout.fillWidth: true }
+                    Repeater {
+                        model: [["Off", 0], ["2 s", 2], ["3 s", 3], ["5 s", 5], ["8 s", 8], ["10 s", 10]]
+                        Action {
+                            required property var modelData
+                            text: modelData[0]
+                            selected: Math.abs(panel.reviewSeconds - modelData[1]) < 0.05
+                            hint: modelData[1] === 0 ? "No hold" : "Hold for " + modelData[1] + " seconds"
+                            onClicked: panel.ui.setReviewSettings({ seconds: modelData[1] })
+                        }
+                    }
+                }
+                Caption {
+                    visible: !chipsMatch
+                    readonly property bool chipsMatch: [0, 2, 3, 5, 8, 10].some(v => Math.abs(panel.reviewSeconds - v) < 0.05)
+                    Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                    text: "Custom hold: " + panel.reviewSeconds + " s (set in the config file)"
+                }
+                Caption { text: "Pause before" }
+                Flow {
+                    Layout.fillWidth: true; spacing: 6
+                    Repeater {
+                        model: panel.reviewCategories
+                        delegate: Rectangle {
+                            id: catChip
+                            required property var modelData
+                            objectName: "reviewCat_" + modelData[0]
+                            signal toggle()
+                            readonly property bool picked: panel.categoryOn(modelData[0])
+                            implicitWidth: catText.implicitWidth + 22; implicitHeight: 28; radius: 14
+                            color: picked ? Qt.alpha(panel.ui.cyan, 0.22) : Qt.rgba(1, 1, 1, 0.06)
+                            border.color: picked ? panel.ui.cyan : "transparent"
+                            Accessible.role: Accessible.CheckBox
+                            Accessible.name: modelData[1]
+                            Accessible.checked: picked
+                            Text {
+                                id: catText; anchors.centerIn: parent
+                                text: (catChip.picked ? "✓ " : "") + catChip.modelData[1]
+                                font.family: panel.ui.sans; font.pixelSize: 12; color: panel.ui.ink
+                            }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: catChip.toggle()
+                            }
+                            onToggle: panel.toggleCategory(modelData[0])
+                        }
+                    }
+                }
+                Preference {
+                    buttonName: "reviewHover"
+                    label: "Move the pointer to the button"
+                    description: "Rest the pointer on the button while it counts down."
+                    active: panel.review.hover !== false
+                    onToggle: panel.ui.setReviewSettings({ hover: !active })
+                }
+                Preference {
+                    buttonName: "reviewLearn"
+                    label: "Learn from my choices"
+                    description: "Offer a shorter hold if you often skip it."
+                    active: panel.review.learn !== false
+                    onToggle: panel.ui.setReviewSettings({ learn: !active })
+                }
+                RowLayout {
+                    spacing: 10
+                    Action {
+                        objectName: "reviewForget"
+                        symbol: "delete_history"; fallback: "↺"; text: "Forget what it learned"
+                        onClicked: { panel.ui.forgetReviewLearning(); panel.forgotten = true }
+                    }
+                    Caption {
+                        visible: panel.forgotten; text: "Forgotten."
+                        font.pixelSize: 12; color: panel.ui.dim
+                    }
+                }
             }
         }
         GridLayout {

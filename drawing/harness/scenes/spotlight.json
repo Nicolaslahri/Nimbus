@@ -1,0 +1,6 @@
+{"actions": [
+ {"do":"draw","shapes":[
+  {"shape":"spotlight","at":{"mark":"m1"}},
+  {"shape":"arrow","at":{"px":[600,500]},"to":{"mark":"m1"},"curve":-0.3,"text":"Save when you are ready","color":"ink"}
+ ]}
+]}

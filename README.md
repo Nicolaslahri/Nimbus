@@ -225,6 +225,17 @@ Layouts live in `config.json` under `layouts`. On Hyprland, floating windows ret
 
 Teach Nimbus a phrase that runs several steps. Say "when I say start work, open Spotify and turn on do not disturb", or do the things once and say "save what you just did as morning" (or "save the last three things as standup"). Then "start work" runs every step in order. When every step is an instant command it runs with no model at all; otherwise the model gets the numbered steps. Manage them by voice: "list my routines", "what does start work do", "add open Slack to start work routine", "remove step 2 from start work routine", "rename start work routine to workday", "delete start work routine". Sending a message or powering off inside a routine always asks first, every run. Routines live in `~/.config/nimbus/routines.json`.
 
+## Review pause
+
+Before the final, hard-to-undo step of something you asked for, Nimbus parks the pointer on the button and counts down (5 s by default) in a small pill above the bar. It covers sending an email or message, posting, submitting a form, accepting an invite, merging or pushing, deleting many files and destructive-looking shell commands. Notes to yourself, chats with an AI, search boxes, plain terminal input and a final "Place order" do not pause.
+
+- **Stop it:** say "wait", "stop", "cancel" or "ruko", press Esc, click Cancel, or move the mouse. One Esc cancels the pause; a second Esc within a second stops the whole task.
+- **Skip it for one request:** put it in the request ("just send it", "send it now", "seedha bhej do").
+- **Skip it while counting:** say "send now" or "bhej do", or press the Send now button. A bare "yes" or "ok" heard by the microphone does not skip it.
+- **Settings:** the Review page in the bar's settings, or `review_pause` in `config.json` (length, categories, pointer hover, learning). Set the length to 0 to turn it off.
+
+Once the countdown ends and the button is re-checked, the click is final and a late "wait" is not taken. Details are in [docs/review-pause.md](docs/review-pause.md).
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.

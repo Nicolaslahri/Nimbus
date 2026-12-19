@@ -1,0 +1,51 @@
+{
+ "name": "settings_apply_filters",
+ "action": {
+  "do": "web_click",
+  "n": 3
+ },
+ "ctx": {
+  "page": {
+   "url": "https://app.example.com/settings",
+   "typed": true,
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Apply",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 2,
+     "role": "button",
+     "name": "Apply changes",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    },
+    {
+     "n": 3,
+     "role": "button",
+     "name": "Apply filters",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": null
+ }
+}

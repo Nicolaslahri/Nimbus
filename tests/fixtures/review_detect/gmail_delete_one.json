@@ -1,0 +1,30 @@
+{
+ "name": "gmail_delete_one",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://mail.google.com/mail/u/0/#inbox",
+   "typed": false,
+   "visible_text": "1 selected",
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Delete",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": null
+ }
+}

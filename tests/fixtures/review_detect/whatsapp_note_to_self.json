@@ -1,0 +1,31 @@
+{
+ "name": "whatsapp_note_to_self",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://web.whatsapp.com/",
+   "title": "Message yourself - WhatsApp",
+   "typed": true,
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Send",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  },
+  "user_text": "note to self buy milk"
+ },
+ "expect": {
+  "category": null
+ }
+}

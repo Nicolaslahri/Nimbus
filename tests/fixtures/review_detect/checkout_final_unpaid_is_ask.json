@@ -1,0 +1,31 @@
+{
+ "name": "checkout_final_unpaid_is_ask",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://shop.example.in/checkout",
+   "typed": false,
+   "visible_text": "Order total ₹1,499.00\nCash on delivery",
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Place order",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  },
+  "paid_ok": false
+ },
+ "expect": {
+  "category": null
+ }
+}

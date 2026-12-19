@@ -1,0 +1,23 @@
+singleton DrawTokens 1.0 DrawTokens.qml
+StrokeShape 1.0 StrokeShape.qml
+Arrow 1.0 Arrow.qml
+Ellipse 1.0 Ellipse.qml
+Box 1.0 Box.qml
+Underline 1.0 Underline.qml
+Highlighter 1.0 Highlighter.qml
+Freehand 1.0 Freehand.qml
+Measure 1.0 Measure.qml
+Badge 1.0 Badge.qml
+BlurPatch 1.0 BlurPatch.qml
+CalloutLeader 1.0 CalloutLeader.qml
+Callout 1.0 Callout.qml
+DrawMask 1.0 DrawMask.qml
+DrawOverlay 1.0 DrawOverlay.qml
+DrawShape 1.0 DrawShape.qml
+DrawText 1.0 DrawText.qml
+HoverLabel 1.0 HoverLabel.qml
+InkLayer 1.0 InkLayer.qml
+Label 1.0 Label.qml
+PenToolbar 1.0 PenToolbar.qml
+Spotlight 1.0 Spotlight.qml
+StepChip 1.0 StepChip.qml

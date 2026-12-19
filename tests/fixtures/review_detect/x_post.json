@@ -1,0 +1,31 @@
+{
+ "name": "x_post",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://x.com/home",
+   "typed": true,
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Post",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": "post",
+  "label": "Posting to X…",
+  "score": 0.9
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "name": "x_post_opener_empty",
+ "action": {
+  "do": "web_click",
+  "n": 1
+ },
+ "ctx": {
+  "page": {
+   "url": "https://x.com/home",
+   "typed": false,
+   "elements": [
+    {
+     "n": 1,
+     "role": "button",
+     "name": "Post",
+     "box": [
+      10,
+      10,
+      80,
+      30
+     ]
+    }
+   ]
+  }
+ },
+ "expect": {
+  "category": null
+ }
+}
