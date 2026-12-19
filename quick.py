@@ -561,7 +561,71 @@ def cpu_percent() -> int:
     return round(100 * (1 - (i2 - i1) / max(1, t2 - t1)))
 
 
-def system_card(focus: str = "") -> dict:
+def gpu_info() -> dict | None:
+    """NVIDIA load and memory from nvidia-smi (~50 ms), or None without one."""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total",
+                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3).stdout
+        name, util, used, total = [x.strip() for x in out.splitlines()[0].split(",")]
+        return {"name": name.replace("NVIDIA GeForce ", ""), "util": int(util), "used": int(used), "total": int(total)}
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def _proc_name(pid: int, fallback: str) -> str:
+    try:
+        return open(f"/proc/{pid}/comm").read().strip() or os.path.basename(fallback.split()[0])
+    except (OSError, IndexError):
+        return os.path.basename(fallback.split()[0]) if fallback.split() else fallback
+
+
+def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
+    """The processes using the most GPU memory, CPU or RAM: [(name, amount)]."""
+    if what == "gpu":
+        exe = shutil.which("nvidia-smi")
+        if not exe:
+            return []
+        seen: dict[str, int] = {}
+        for q in ("--query-compute-apps=pid,process_name,used_memory",):
+            out = subprocess.run([exe, q, "--format=csv,noheader,nounits"], capture_output=True, text=True,
+                                 timeout=3).stdout
+            for line in out.splitlines():
+                try:
+                    pid, name, mem = [x.strip() for x in line.split(",")]
+                    k = _proc_name(int(pid), name)
+                    seen[k] = seen.get(k, 0) + int(mem)
+                except ValueError:
+                    continue
+        if not seen and not WIN:  # graphics-only processes: the full table lists them with their memory
+            out = subprocess.run([exe], capture_output=True, text=True, timeout=3).stdout
+            for m in re.finditer(r"^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[CG+]+\s+(\S+)\s+(\d+)MiB", out, re.M):
+                k = _proc_name(int(m.group(1)), m.group(2))
+                seen[k] = seen.get(k, 0) + int(m.group(3))
+        return [(k, f"{v / 1024:.1f} GB" if v >= 1024 else f"{v} MB")
+                for k, v in sorted(seen.items(), key=lambda kv: -kv[1])[:n]]
+    if WIN:
+        return []
+    key = "%cpu" if what == "cpu" else "rss"
+    out = subprocess.run(["ps", "-eo", f"comm,{key}", f"--sort=-{key}", "--no-headers"], capture_output=True,
+                         text=True, timeout=3).stdout
+    agg: dict[str, float] = {}
+    for line in out.splitlines():
+        parts = line.rsplit(None, 1)
+        if len(parts) == 2:
+            try:
+                agg[parts[0]] = agg.get(parts[0], 0) + float(parts[1])
+            except ValueError:
+                pass
+    best = sorted(agg.items(), key=lambda kv: -kv[1])[:n]
+    if what == "cpu":
+        return [(k, f"{v:.0f}%") for k, v in best]
+    return [(k, f"{v / 1048576:.1f} GB" if v >= 1048576 else f"{v / 1024:.0f} MB") for k, v in best]
+
+
+def system_card(focus: str = "", top: bool = False) -> dict:
     rows = []
     bats = batteries()
     for b in bats:
@@ -569,6 +633,10 @@ def system_card(focus: str = "") -> dict:
             icon = "battery_charging_full" if b["charging"] else "battery_full" if not b["device"] else "bolt"
             rows.append({"label": b["name"], "icon": icon, "pct": b["pct"], "text": f"{b['pct']}%", "battery": True})
     rows.append({"label": "CPU", "icon": "memory", "pct": cpu_percent(), "text": ""})
+    g = gpu_info()
+    if g:
+        rows.append({"label": "GPU", "icon": "developer_board", "pct": g["util"],
+                     "text": f"{g['util']}%  ·  {g['used'] * 1.048576 / 1000:.1f} / {g['total'] * 1.048576 / 1000:.0f} GB"})
     if WIN:
         import winsys
         used, total = winsys.memory()
@@ -584,7 +652,17 @@ def system_card(focus: str = "") -> dict:
     for r in rows:
         r["text"] = r["text"] or f"{r['pct']}%"
     pick = {"battery": "Battery", "cpu": "CPU", "ram": "RAM", "memory": "RAM", "disk": "Disk", "storage": "Disk",
-            "space": "Disk"}.get(focus)
+            "space": "Disk", "gpu": "GPU"}.get(focus)
+    if top and focus in ("gpu", "cpu", "ram", "memory"):
+        users = top_users("ram" if focus == "memory" else focus)
+        r = next((r for r in rows if r["label"] == pick), None)
+        head = f"{r['label']} {r['text']}" if r else focus.upper()
+        if not users:
+            return {"say": head, "card": {"type": "system", "rows": rows}}
+        say = f"{head}. Most of it: " + ", ".join(f"{k} {v}" for k, v in users)
+        rows = [x for x in rows if x["label"] == pick] + [
+            {"label": k, "icon": "bolt", "pct": 0, "text": v} for k, v in users]
+        return {"say": say, "card": {"type": "system", "rows": rows, "title": f"What's using your {pick or focus}"}}
     r = next((r for r in rows if pick and r["label"].startswith(pick)), None)
     if pick == "Battery":
         if not bats:
@@ -1224,7 +1302,7 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
 
 # ================================================================ the words
 
-ASKS = r"(?:what(?:'s| is)|tell me|show me|how(?:'s| is)|check|give me)?\s*(?:the\s+|my\s+)?"
+ASKS = r"(?:what(?:'s|s| is)|tell me|show me|how(?:'s| is)|check|give me)?\s*(?:the\s+|my\s+)?"
 RULES: list[tuple[str, callable]] = []
 
 
@@ -1290,7 +1368,7 @@ def _timers(m):
     return {"do": "list_timers"}
 
 
-@rule(r"^" + ASKS + r"(?:weather|forecast|temperature)(?:\s+(?:like\s+)?(?:today|now|outside))?(?:\s+(?:in|for|at)\s+([a-z .'-]+?))?(?:\s+(today|tomorrow))?\??$"
+@rule(r"^" + ASKS + r"(?:weather|forecast|temperature)(?:\s+like)?(?:\s+(?:today|now|outside|out there))?(?:\s+(?:in|for|at)\s+([a-z .'-]+?))?(?:\s+(today|tomorrow))?\??$"
       r"|^(?:is it (?:going to )?(?:rain|snow|cold|hot|sunny))(?:ing)?(?:\s+(?:in|at)\s+([a-z .'-]+?))?(?:\s+(today|tomorrow))?\??$"
       r"|^(?:do i need an umbrella)(?:\s+(today|tomorrow))?\??$")
 def _weather(m):
@@ -1396,6 +1474,12 @@ def _power(m):
 def _settings(m):
     g = (m.group(1) or "settings").lower()
     return {"do": "settings", "page": {"wi-fi": "wifi", "audio": "sound", "screen": "display", "battery": "power"}.get(g, g)}
+
+
+@rule(r"^(?:what(?:'s|s| is)|who(?:'s|s| is))\s+(?:eating|using|hogging|hammering|maxing(?: out)?|killing|taking)\s+(?:up\s+)?(?:all\s+)?(?:of\s+)?(?:my|the)\s+(gpu|cpu|ram|memory)\??$"
+      r"|^(?:what(?:'s| is)\s+)?(?:using|eating)\s+(?:my|the)\s+(gpu|cpu|ram|memory)\??$|^top\s+(gpu|cpu|ram|memory)\s+(?:users|processes|apps)$")
+def _top(m):
+    return {"do": "system", "focus": next(x for x in m.groups() if x).lower(), "top": True}
 
 
 @rule(r"^" + ASKS + r"(battery|cpu|ram|memory|disk|storage|disk space|system|computer|pc|gpu)(?:\s+(?:usage|status|level|left|space|stats|info|information|specs|details))?(?:\s+(?:is\s+)?(?:left|free|used))?\??$"
@@ -1663,7 +1747,7 @@ def run(a: dict, emit) -> str:
     elif do == "settings":
         r = open_settings(a["page"])
     elif do == "system":
-        r = system_card(a.get("focus", ""))
+        r = system_card(a.get("focus", ""), a.get("top", False))
     elif do == "ip":
         r = ip_card()
     elif do == "now_playing":

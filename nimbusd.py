@@ -362,7 +362,7 @@ def spotify_api_find(query: str) -> str | None:
     try:
         if _sp_token.get("until", 0) < time.time():
             spotify_token(c, timeout=6)
-        low = query.lower()
+        low = re.sub(r"^(?:my|the|some)\s+", "", query.lower().strip())
         kind = next((k for k in ("playlist", "album", "artist") if re.search(rf"\b{k}\b", low)), "track")
         qq = re.sub(r"\b(playlist|album|artist|song|track)\b", "", low).strip()
         m = re.match(r"^(.+?)\s+by\s+(.+)$", qq)
@@ -370,7 +370,7 @@ def spotify_api_find(query: str) -> str | None:
             qq = f'{kind}:"{m.group(1).strip()}" artist:"{m.group(2).strip()}"'
         qq = re.sub(r"\s+", " ", qq)
         r = json.load(urllib.request.urlopen(urllib.request.Request(
-            "https://api.spotify.com/v1/search?" + urllib.parse.urlencode({"q": qq, "type": kind, "limit": 1}),
+            "https://api.spotify.com/v1/search?" + urllib.parse.urlencode({"q": qq, "type": kind, "limit": 5}),
             headers={"Authorization": f"Bearer {_sp_token['token']}"}), timeout=4))
         items = (r.get(kind + "s") or {}).get("items") or []
         items = [i for i in items if i]
@@ -594,10 +594,13 @@ VIDEO_RULES = [  # (pattern, action, value or group number) for the video in the
     (r"^(?:go|skip|jump|take me) to (?:the )?(?:section|chapter|part|bit) (?:about|on|called|named|with|where (?:they|he|she) (?:talks? about|explains?|shows?))\s+(.+)$"
      r"|^(?:skip|go|jump) to (?:where|when) (?:they|he|she) (?:talk|talks|explain|explains|show|shows|start|starts)(?: about)?\s+(.+)$", "chapter", 1),
     (r"^(?:list|show|what are) (?:the |this video'?s )?(?:sections|chapters)$", "chapters", None),
+    (r"^(?:skip|jump) (?:ahead )?to (?!(?:the )?(?:next|previous|last|end|start|beginning|\d)\b)(?:the )?(.+?)(?: part| section| chapter| bit)?$",
+     "chapter", 1),
     (r"^(?:speed up|faster)(?: the video)?$", "speed", "up"),
     (r"^(?:slow down|slower)(?: the video)?$", "speed", "down"),
     (r"^(?:normal speed|reset (?:the )?speed|speed (?:to )?normal|1x speed)$", "speed", "1"),
-    (r"^(?:play |set |change )?(?:the )?(?:video )?(?:at |to )?(?:speed (?:to |at )?)?(\d(?:\.\d+)?)\s*x(?: speed)?$"
+    (r"^(?:play |set |change |speed )?(?:it |this |the )?(?:video )?(?:up )?(?:at |to )?(?:speed (?:to |at )?)?(\d(?:\.\d+)?)\s*(?:x|times)(?: speed)?$"
+     r"|^speed (?:it |this |the video )?up to (\d(?:\.\d+)?)\s*(?:x|times)?$"
      r"|^(?:set |change )?(?:the )?(?:playback )?speed (?:to |at )?(\d(?:\.\d+)?)\s*x?$", "speed", 1),
     (r"^(?:make |put )?(?:the |this )?video (?:full ?screen|big)$|^full ?screen (?:the |this )?video$|^watch (?:it|this) full ?screen$",
      "fullscreen", None),
@@ -641,9 +644,58 @@ def site_url(low: str) -> str | None:
     return "https://" + host if host else None
 
 
-def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "") -> tuple[str, list[dict]] | None:
-    t = text.strip().rstrip(".!?").strip()
+def active_window_address() -> str:
+    """The focused window on Hyprland ("" elsewhere or when it cannot be told)."""
+    if WIN or not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return ""
+    try:
+        return json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True,
+                                         timeout=2).stdout or "{}").get("address", "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+
+
+def quiet_others() -> None:
+    """Pause every player that is playing (Linux MPRIS), so a new song or video is the only sound."""
+    if WIN:
+        return
+    for p in mpris_players():
+        if p["status"] == "Playing":
+            run("dbus-send", "--session", "--type=method_call", f"--dest={p['bus']}", "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2.Player.Pause", check=False)
+
+
+def yt_first(query: str) -> dict:
+    """The click that starts a YouTube search's result: an album or playlist asked for plays as a playlist
+    (so "next" is its next song), not YouTube's own mixes; anything else plays the first video."""
+    if re.search(r"\b(?:album|playlist|ep|mixtape|discography)\b", query, re.I):
+        return {"do": "web_click_selector", "label": "First playlist",
+                "selector": 'ytd-section-list-renderer a[href*="/watch"][href*="list="]:not([href*="list=RD"])'}
+    return {"do": "web_click_selector", "selector": "ytd-video-renderer a#video-title, a#video-title", "label": "First video"}
+
+
+CLAUSE_SPLIT = r"(?:[.;!?]\s+|\s*,?\s+and then\s+|\s*,?\s+then\s+|\s*,\s+and\s+|\s+and\s+(?=(?:turn|put|play|pause|set|open|do not|dnd|mute|unmute|remind|show|what|volume)\b))"
+
+
+def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
+              whole: bool = True) -> tuple[str, list[dict]] | None:
+    text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
+    t = text.rstrip(".!?").strip()
     low = t.lower()
+    m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube"
+                 r"\s*,?\s+and\s+(?:play|watch|start)\s+(?:it|that|the first (?:one|video|result))$", low)
+    if m and bridge.up:  # straight to the video page: the model would click around the home feed's previews
+        return f"Playing {m.group(1)}", [{"do": "quiet"},
+            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(m.group(1))}",
+             "new_tab": True},
+            yt_first(m.group(1))]
+    if whole:  # "Pause. What's eating my GPU?" / "DND on and put X on Spotify": every part known, so no model
+        parts = [p.strip() for p in re.split(CLAUSE_SPLIT, re.sub(r"^(?:hey\s+)?nimbus[, ]+", "", t, flags=re.I),
+                                              flags=re.I) if p and p.strip()]
+        if len(parts) > 1:
+            got = [fast_path(p, bridge, overlay, last_app, whole=False) for p in parts]
+            if all(got):
+                return "; ".join(g[0] for g in got), [a for g in got for a in g[1]]
     url = site_url(re.sub(r"\s+", " ", low))
     if url:
         action = {"do": "web_go", "url": url, "new_tab": True} if bridge.up else {"do": "open", "target": url}
@@ -753,19 +805,23 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         act = "next" if m.group(1) in ("next", "skip") else "previous"
         return act.capitalize(), [{"do": "media", "action": act, "hint": m.group(2) or ""}]
 
-    m = (re.match(r"^(?:play|put on)\s+(.+?)\s+(?:on|in|from)\s+spotify$", low)
+    m = (re.match(r"^(?:play|put on|put)\s+(.+?)\s+(?:on|in|from)\s+spotify$", low)
          or re.match(r"^spotify\s+play\s+(.+)$", low)
          or re.match(r"^(?:play|put on)\s+(?:the\s+)?(?:song|track|album|playlist|artist)\s+(.+)$", low)
          or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|music\b|video\b|my\b)(.+?\s+by\s+.+)$", low))
     if m and spotify_installed():
         return f"Playing {m.group(1)} on Spotify", [{"do": "spotify", "query": m.group(1)}]
 
+    m = re.match(r"^play\s+(.+?)\s+(?:from|off)\s+(?:the\s+)?(.+?\s+album)(?:\s+on\s+youtube)?$", low)
+    if m and bridge.up:  # a song inside its album, so "next" goes on through the album
+        return f"Playing {m.group(1)} from {m.group(2)}", [{"do": "quiet"},
+            {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(2))}", "new_tab": True},
+            yt_first(m.group(2)), {"do": "video", "action": "track", "value": m.group(1)}]
     m = re.match(r"^play\s+(.+?)\s+on\s+youtube$", low) or re.match(r"^(?:play|put on)\s+(?!the\b|it\b|music\b|video\b|spotify\b|my\b)(.+)$", low)
     if m and bridge.up:
-        return f"Playing {m.group(1)}", [
+        return f"Playing {m.group(1)}", [{"do": "quiet"},
             {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(1))}", "new_tab": True},
-            {"do": "web_click_selector", "selector": "ytd-video-renderer a#video-title, a#video-title",
-             "label": "First video"}]
+            yt_first(m.group(1))]
 
     m = re.match(r"^(?:google|search(?:\s+google)?(?:\s+for)?)\s+(.+)$", low)
     if m and "youtube" not in low:
@@ -965,7 +1021,7 @@ Drawing on the screen (an overlay over everything; it never touches the apps; sc
   {{"do":"draw","shape":"box","x":X,"y":Y,"w":W,"h":H,"color":"#4da6ff"}}   x,y = top left; "fill":true for a highlight
   {{"do":"draw","shape":"line","x":X1,"y":Y1,"x2":X2,"y2":Y2}}   optional "width":6 on any shape
   {{"do":"clear_drawing"}}
-Drawings stay until cleared or 30 s ("seconds" on a draw to change; 0 = until cleared). Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. Follow the user's wishes on size, colour, position and wording exactly.
+Drawings stay until cleared or 30 s ("seconds" on a draw to change; 0 = until cleared). Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. For "where is X?" when X is on screen: one turn, a box on it plus an arrow and a short label, no clicks and no navigating. Follow the user's wishes on size, colour, position and wording exactly.
 Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
 "destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
 
@@ -1001,7 +1057,8 @@ something about their setup worth knowing next time, save ONE short line with {{
 (third person: "Prefers the Claude desktop app over claude.ai"). Not for one-off details of this task. What you \
 learned before comes back as "what_you_know_about_the_user": follow it.
 - To draw a NEW picture, start on a blank canvas: if the canvas already has a drawing, make a new file first (File > New; choose not to save) unless the user says to add to it, or draw it next to the old one when asked.
-- To draw a picture in an app or site: open it, pick the brush/colour, then plan the whole picture on the canvas and send it as many strokes (outline first, then details, then fills with the bucket tool), several dozen strokes per turn, then look and add more. Keep every point inside the canvas.
+- To draw a picture in an app or site: open it, pick the brush/colour, then plan the whole picture on the canvas and send it as many strokes (outline first, then details, then fills with the bucket tool), several dozen strokes per turn, then look and add more. A quick "sketch" or "doodle" is simpler and fast: pick the brush and draw it in ONE turn with at most 14 strokes of at most 10 points each, then done.
+- When asking another AI (Claude, ChatGPT...) about something on screen, type one or two short sentences: the exact error or line and the question. It can read the files itself. Keep every point inside the canvas.
 - Nimbus's own browser extension is NOT in any web store. If asked to install Nimbus or its extension in a browser, never search a store: reply done with no actions and say that it can do it itself when they say "install your browser extension".
 """
 
@@ -2154,7 +2211,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser"}
+         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause"}
 
 
 class Task:
@@ -2241,11 +2298,14 @@ class Task:
                 (f" {a['hint']}" if a.get("hint") else "")
         if do == "video":
             return {"skip_ad": "Skip ad", "next_chapter": "Next section", "prev_chapter": "Previous section",
-                    "chapter": f"Go to section {a.get('value') or ''}".strip()}.get(a.get("action"), "Video: " + str(a.get("action")))
+                    "chapter": f"Go to section {a.get('value') or ''}".strip(),
+                    "track": f"Play {a.get('value') or ''}".strip(), "next": "Next video"}.get(a.get("action"), "Video: " + str(a.get("action")))
         if do == "web_media":
             return "Play / pause"
         if do == "draw":
             return "Draw " + (f"“{a.get('text', '')}”" if a.get("shape", "text") == "text" else a.get("shape", ""))
+        if do == "quiet":
+            return "Pause what's playing"
         if do == "clear_drawing":
             return "Clear drawing"
         if do == "note":
@@ -2322,6 +2382,7 @@ class Task:
             emit("draw", d)
             self.d.overlay_until = max(self.d.overlay_until, time.time() + (d["seconds"] or 3600))
             self.d.overlay.append(d.get("text") or d["shape"])
+            self.d.overlay_win = active_window_address()
             return "drawn"
         if do == "clear_drawing":
             emit("draw", {"clear": True})
@@ -2355,6 +2416,9 @@ class Task:
             return "ok"
         if do == "workspace":
             return desktop.switch_workspace(int(a.get("n", 1)))
+        if do == "quiet":
+            quiet_others()
+            return "ok"
         if do == "spotify":
             return spotify_play(str(a.get("query", "")))
         if do == "quick":
@@ -2476,11 +2540,39 @@ class Task:
                 run("wpctl", "set-volume", "-l", "1.0", sink, f"{abs(c)}%{'+' if c > 0 else '-'}")
             return "ok"
         if do == "media":
-            return media_control(str(a.get("action", "toggle")), str(a.get("hint", "") or a.get("player", "")))
+            act, hint = str(a.get("action", "toggle")), str(a.get("hint", "") or a.get("player", ""))
+            if act == "next" and br.up and not re.search(r"music|song|spotify|track|podcast", hint, re.I):
+                # A browser's media "next" does nothing on a lone YouTube video: press the player's own
+                # Next button (the next song of a playlist, else Up next).
+                players = mpris_players()
+                playing = [p for p in players if p["status"] == "Playing"]
+                if (playing and BROWSER_BUS.search(playing[0]["bus"])) or (not playing and re.search(r"video|youtube", hint, re.I)):
+                    r = br.call("video", action="next", value=None) or {}
+                    if not r.get("error"):
+                        return "next video"
+            return media_control(act, hint)
 
         # ---- browser, by element
         if not do.startswith("web_") and do != "video":
             raise ValueError(f"unknown action {do!r}")
+        here = self.browser_window_here() if do == "web_go" and a.get("new_tab") and br.up else None
+        if here:  # the browser window on this workspace gets the tab, not whichever Chrome window was used last
+            dispatch(f'hl.dsp.focus({{window="address:{here}"}})')
+            time.sleep(0.3)  # the extension hears the focus
+        if here == "":
+            # Hyprland: no browser window on this workspace. A tab in the one elsewhere would pull the user over
+            # there; open a window here instead and load the page in it.
+            exe = next((x for x in ("google-chrome-stable", "google-chrome", "chromium", "brave-browser", "brave")
+                        if shutil.which(x)), None)
+            if exe:
+                hypr_exec(f"{exe} --new-window about:blank")
+                for _ in range(40):
+                    time.sleep(0.1)
+                    if self.browser_window_here():
+                        break
+                time.sleep(0.3)  # the extension hears the new window's focus
+                br.call("navigate", url=a["url"], newTab=False, timeout=15)
+                return "ok"
         if do == "web_go" and a.get("new_tab") and not br.has_window:
             # The extension's Chrome profile has no window: a tab there would open a new window in a profile the user
             # is not using. Let the system open the link in the browser window they used last.
@@ -2489,7 +2581,8 @@ class Task:
             return "ok"
         if do == "web_go":
             br.call("navigate", url=a["url"], newTab=bool(a.get("new_tab")), timeout=15)
-            self.raise_browser(windows)
+            if not here:  # (that window is already up)
+                self.raise_browser(windows)
             return "ok"
         if do == "web_click":
             r = br.call("click", n=a["n"])
@@ -2522,7 +2615,11 @@ class Task:
                 time.sleep(0.15)
                 self.hands.keys("f")
                 return "ok"
-            r = br.call("video", action=act, value=a.get("value")) or {"error": "the page did not answer"}
+            for _ in range(12 if act == "track" else 1):  # a playlist's panel shows a moment after the page
+                r = br.call("video", action=act, value=a.get("value")) or {"error": "the page did not answer"}
+                if not r.get("error"):
+                    break
+                time.sleep(0.4)
             if r.get("error"):
                 raise RuntimeError(r["error"])
             if act in ("next_chapter", "prev_chapter", "chapter"):
@@ -2793,6 +2890,27 @@ class Task:
         h.keys("enter")
         return "ok (check the screenshot that it went to the right chat)"
 
+    @staticmethod
+    def browser_window_here() -> str | None:
+        """The address of a browser window on the active Hyprland workspace ("" if none; None where that cannot be
+        told). A special workspace shown on top (a scratchpad like Spotify's) is put away first: pages belong on the
+        workspace under it."""
+        if WIN or not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+            return None
+        try:
+            mon = next(m for m in json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True,
+                                                            text=True, timeout=2).stdout) if m.get("focused"))
+            sp = (mon.get("specialWorkspace") or {}).get("name", "")
+            if sp.startswith("special:"):
+                dispatch(f'hl.dsp.workspace.toggle_special("{sp[8:]}")')
+                time.sleep(0.15)
+            ws = mon["activeWorkspace"]["name"]
+        except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError):
+            return None
+        here = [w for w in desktop.list_windows()
+                if w.get("workspace") == ws and re.search(r"chrom|brave|vivaldi|edge", w.get("class", ""), re.I)]
+        return min(here, key=lambda w: w.get("recent", 99))["address"] if here else ""
+
     def type_in(self, app: str, text: str, send=True) -> str:
         """Type into an app's message box: bring its window up, click the box (chat apps keep it at the bottom
         centre), type, send. Checks that the text showed up; if not, the model takes over."""
@@ -2927,9 +3045,14 @@ class Task:
             return
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "")
+        if not fp and self.d.overlay_until and not re.search(r"\b(?:it|that|there|this|here|them|those)\b", self.text, re.I):
+            emit("draw", {"clear": True})  # a new request that does not point at the highlight: it is done with
+            self.d.overlay_until, self.d.overlay = 0.0, []
         if fp:
             say, actions = fp
-            if actions[0].get("do") != "quick":  # quick commands say their own result
+            if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
+                actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") != "quick":  # quick commands say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -3423,6 +3546,7 @@ class Daemon:
         self.armed_until = 0.0    # after a bare "Nimbus", the next thing said is for Nimbus until then
         self.overlay_until = 0.0  # Nimbus's own drawings stay on screen until then
         self.overlay: list[str] = []
+        self.overlay_win = ""   # the window a drawing was made over; switching away clears it
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
@@ -3652,9 +3776,25 @@ class Daemon:
                 os._exit(0)
             time.sleep(3600)
 
+    def _overlay_watch(self) -> None:
+        """A highlight belongs to the window it was drawn over: once the user moves to another window
+        (between tasks, not while Nimbus itself is working), take it down."""
+        while True:
+            time.sleep(0.25)
+            if not (self.overlay_until and self.overlay_win):
+                continue
+            t = self.task
+            if t and not t.stopped and getattr(t, "_running", False):
+                continue
+            now = active_window_address()
+            if now and now != self.overlay_win:
+                emit("draw", {"clear": True})
+                self.overlay_until, self.overlay, self.overlay_win = 0.0, [], ""
+
     def loop(self) -> None:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
+        threading.Thread(target=self._overlay_watch, daemon=True).start()
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
         threading.Thread(target=spotify_token_keeper, daemon=True).start()

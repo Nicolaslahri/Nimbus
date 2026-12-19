@@ -291,7 +291,7 @@ class Hands:
         try:
             last = pts[0]
             for p in pts[1:]:
-                steps = max(1, int(max(abs(p[0] - last[0]), abs(p[1] - last[1])) // 12))
+                steps = max(1, int(max(abs(p[0] - last[0]), abs(p[1] - last[1])) // 24))
                 for i in range(1, steps + 1):
                     x = round(last[0] + (p[0] - last[0]) * i / steps)
                     y = round(last[1] + (p[1] - last[1]) * i / steps)

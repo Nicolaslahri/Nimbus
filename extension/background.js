@@ -265,7 +265,23 @@ function pageVideo(action, value) {   // injected alone into the page: no helper
     case "subscribe": return click(["ytd-watch-metadata #subscribe-button button", "#subscribe-button button"], "subscribe");
     case "captions": return click([".ytp-subtitles-button"], "captions");
     case "theater": return click([".ytp-size-button"], "theater mode");
-    case "next": return click([".ytp-next-button"], "next video");
+    case "next": {  // YouTube hides the button on a lone video, but it still goes to Up next
+      const b = document.querySelector(".ytp-next-button");
+      if (!b) throw new Error("no next video here");
+      b.click(); return { ok: true, what: "next video" };
+    }
+    case "track": {  // play a song by name from the playlist beside the video
+      const want = String(value || "").toLowerCase(), words = want.split(/\W+/).filter(w => w.length > 1);
+      let best = null, bs = 0;
+      for (const it of document.querySelectorAll("ytd-playlist-panel-video-renderer")) {
+        const t = (it.querySelector("#video-title")?.textContent || "").toLowerCase();
+        const sc = words.reduce((a, w) => a + (t.includes(w) ? 1 : 0), 0) + (t.includes(want) ? 3 : 0);
+        if (sc > bs) { bs = sc; best = it; }
+      }
+      if (!best || bs < Math.max(1, Math.ceil(words.length / 2))) throw new Error("no song like that in this playlist");
+      (best.querySelector("a#wc-endpoint") || best.querySelector("a")).click();
+      return { ok: true, title: best.querySelector("#video-title")?.textContent.trim() };
+    }
     case "miniplayer": return click([".ytp-miniplayer-button"], "miniplayer");
   }
   throw new Error("unknown video action " + action);
