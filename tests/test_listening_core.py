@@ -61,7 +61,7 @@ class Types(unittest.TestCase):
         C.Reason("wake_hit", "wakeword")
         with self.assertRaises(ValueError):
             C.Reason("wake-hit", "x")
-        self.assertEqual(len(C.REASONS), 27)
+        self.assertEqual(len(C.REASONS), 28)
         self.assertTrue(all(r == r.lower() and " " not in r for r in C.REASONS))
 
     def test_decision_json_roundtrip(self):

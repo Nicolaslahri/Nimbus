@@ -61,7 +61,7 @@ class PackageLoading(unittest.TestCase):
             self.assertTrue(hasattr(listening, n), n)
 
     def test_modules_listed_and_state_is_consistent(self):
-        self.assertEqual(len(listening.MODULES), 28)
+        self.assertEqual(len(listening.MODULES), 29)
         seen = set(listening.LOADED) | set(listening.MISSING) | set(listening.LOAD_ERRORS)
         self.assertEqual(seen, set(listening.MODULES))
 

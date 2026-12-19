@@ -49,7 +49,7 @@ FAULT_POINTS = (
     "capture.read", "capture.open", "aec.process", "vad.process",
     "endpoint.feed", "asr.decode", "asr.spawn", "decide.run",
     "protocol.write", "wake.process", "speaker.embed", "context.poll",
-    "intentgate.query", "bus.handler",
+    "intentgate.query", "bus.handler", "barge.decode",
 )
 
 # Shared feature vocabulary. All 0..1 unless noted; absent means unknown.
@@ -86,12 +86,14 @@ REASONS = frozenset({
     "other_addressee", "incomplete", "hallucination", "hint_echo", "tts_echo",
     "play_corr", "spk_low", "spk_high", "call_mode", "media_mode", "low_conf",
     "too_short", "empty", "stale", "barge_word", "ptt", "llm_yes", "llm_no",
-    "user_corrected", "queue_drop", "decode_timeout", "forced_idle",
+    "user_corrected", "queue_drop", "decode_timeout", "forced_idle", "enrolling",
 })
 
 BUS_TOPICS = (
     "tts.start", "tts.end", "task.state", "mode.changed", "device.changed",
     "wake.hit", "phase.changed", "job.state", "feedback", "mute", "fault",
+    "status", "level", "vad.bias", "tts.pcm", "tts.interrupt", "aec.erle", "aec.delay",
+    "aec.chirp", "protocol.event", "barge.decision", "conv.state", "listen.state",
 )
 
 # --------------------------------------------------------------------------
@@ -483,6 +485,7 @@ class SpeakerCfg:
     enabled: bool = True
     model: str = "wespeaker"
     soft_thr: float = 0.40
+    required: bool = False      # "listen to me only": a clearly different voice is not addressed to us
 
 
 @dataclass
@@ -568,6 +571,24 @@ class TestCfg:
 
 
 @dataclass
+class IntentCfg:
+    enabled: bool = True
+    url: str = "http://192.168.0.62:8090"
+    model: str = "qwen3.8-27b"
+    key_file: str = "~/AI/qwen/api-key.txt"
+    timeout_s: float = 1.5
+    max_tokens: int = 8
+    think: bool = False
+    band_lo: float = 0.30
+    band_hi: float = 0.75
+    cache_size: int = 200
+    breaker_fails: int = 3
+    breaker_open_s: float = 60.0
+    resolve_s: float = 0.6
+    max_text: int = 240
+
+
+@dataclass
 class Config:
     audio: AudioCfg = field(default_factory=AudioCfg)
     aec: AecCfg = field(default_factory=AecCfg)
@@ -580,6 +601,7 @@ class Config:
     addressee: AddrCfg = field(default_factory=AddrCfg)
     followup: FollowCfg = field(default_factory=FollowCfg)
     barge: BargeCfg = field(default_factory=BargeCfg)
+    intent: IntentCfg = field(default_factory=IntentCfg)
     context: ContextCfg = field(default_factory=ContextCfg)
     timeouts: TimeoutsCfg = field(default_factory=TimeoutsCfg)
     log: LogCfg = field(default_factory=LogCfg)
@@ -1509,7 +1531,7 @@ __all__ = [
     "ConvState", "Evidence", "FeatureSet", "Decision", "log_line", "make_decision",
     # config
     "Config", "AudioCfg", "AecCfg", "VadCfg", "EndpointCfg", "WakeCfg", "SpeakerCfg",
-    "AsrCfg", "FilterCfg", "AddrCfg", "FollowCfg", "BargeCfg", "ContextCfg",
+    "AsrCfg", "FilterCfg", "AddrCfg", "IntentCfg", "FollowCfg", "BargeCfg", "ContextCfg",
     "TimeoutsCfg", "LogCfg", "TestCfg", "config_problems", "Dirs",
     # infrastructure
     "InjectedFault", "FaultHook", "Sink", "NullSink", "RingSink", "MultiSink",

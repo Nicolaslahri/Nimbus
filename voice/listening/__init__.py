@@ -17,7 +17,7 @@ MODULES = (
     "config", "capture_linux", "capture_win", "capture", "aec", "selfvoice", "vad",
     "endpoint", "speaker", "wakeword", "context", "asr_worker", "asr_pool", "textnorm",
     "hallucination", "lexical", "barge", "intentgate", "addressee", "followup",
-    "protocol", "ptt", "eventlog", "adapt", "pipeline", "supervisor", "harness", "corpus",
+    "protocol", "ptt", "eventlog", "adapt", "peek", "pipeline", "supervisor", "harness", "corpus",
 )
 
 LOAD_ERRORS: dict[str, str] = {}

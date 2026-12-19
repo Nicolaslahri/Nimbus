@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+from voice import listen_commands  # noqa: E402  (spoken commands about the listener itself)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -89,6 +90,64 @@ def emit(ev: str, data) -> None:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    if ev == "say" and isinstance(data, str) and data.strip():
+        if SPEAKING.aloud:
+            SPEAKING.begin(data)
+        else:   # shown, not spoken: still a reply, so a follow-up needs no wake word (and a question expects its answer)
+            listen_cmd("reply " + " ".join(data.split())[:300])
+
+
+# ---------------------------------------------------------------- what the listener must know (voice/listen.py)
+def listen_cmd(line: str) -> None:
+    """A line for the listener's stdin; the bar relays it (`voice` event). Never raises."""
+    try:
+        emit("voice", {"line": line})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+class Speaking:
+    """Tells the listener when Nimbus makes sound, so it can tell its own voice from the user's and so that
+    "stop" can interrupt it. A TTS engine calls begin(text, secs) / end(); with NIMBUS_SPEAK=1 every `say`
+    counts as spoken for its estimated length. Overlapping calls extend the same stretch; a lost end() is
+    covered by the timer, so the listener can never be left thinking Nimbus talks for ever."""
+
+    MAX_S = 60.0
+
+    def __init__(self) -> None:
+        self.aloud = os.environ.get("NIMBUS_SPEAK", "").lower() in ("1", "true", "yes")
+        self._lock = threading.Lock()
+        self._timer: threading.Timer | None = None
+        self._on = False
+
+    @staticmethod
+    def estimate(text: str) -> float:
+        return min(Speaking.MAX_S, max(0.8, len(text.split()) / 2.6 + 0.4))   # about 155 words a minute
+
+    def begin(self, text: str = "", secs: float | None = None) -> None:
+        secs = min(self.MAX_S, secs if secs is not None else self.estimate(text))
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+            first = not self._on
+            self._on = True
+            self._timer = threading.Timer(secs + 0.3, self.end)
+            self._timer.daemon = True
+            self._timer.start()
+        if first:
+            listen_cmd("tts_start " + " ".join(text.split())[:300])
+
+    def end(self) -> None:
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            was, self._on = self._on, False
+        if was:
+            listen_cmd("tts_end")
+
+
+SPEAKING = Speaking()
 
 
 def _key_path(path: str) -> str:
@@ -4124,9 +4183,11 @@ class Daemon:
         self.task = t
 
         def go():
+            listen_cmd("task running")
             try:
                 t.go(model)
             finally:
+                listen_cmd("task idle")
                 self.history = (self.history + [{"at": time.time(), "request": t.text, "said": t.said,
                                                  "result": t.why or ("done" if not t.stopped else "stopped")}])[-12:]
                 t._running = False
@@ -4140,8 +4201,31 @@ class Daemon:
                     pass
         threading.Thread(target=go, daemon=True).start()
 
+    def listener_command(self, o: dict, request: str) -> bool:
+        """Spoken commands about the listener: stop listening for N minutes, why did you ignore that, listen to me
+        only. True when `request` was one (and was handled)."""
+        c = listen_commands.parse(request)
+        if not c:
+            return False
+        cmd = c["cmd"]
+        if cmd == "mute":
+            listen_cmd(f"mute {c['secs']:.0f}")
+        elif cmd == "unmute":
+            listen_cmd("unmute")
+        elif cmd == "why":
+            listen_cmd(f"why {c.get('n', 1)}")     # the listener answers with a `why` line the bar shows
+        elif cmd == "listen_only":
+            listen_cmd("listen_only on" if c.get("on") else "listen_only off")
+        if c.get("say"):
+            emit("say", c["say"])
+        emit("heard", {"text": str(o.get("text", "")), "addressed": True, "running": False, "request": request,
+                       "how": "listener command", "ms": 0, "listener": cmd})
+        return True
+
     def heard(self, o: dict) -> None:
-        """Always-on listening: run what was said if it was said to Nimbus."""
+        """Always-on listening: run what was said if it was said to Nimbus. The listener (voice/listen.py) has
+        already weighed the audio (TV, own voice, other people, speaker, follow-up window): o["pre"] means it is
+        sure this was for Nimbus; o["maybe"] means it is not, and the text check below decides."""
         text = str(o.get("text", "")).strip()
         t = self.task
         running = bool(t and getattr(t, "_running", False))
@@ -4155,6 +4239,9 @@ class Daemon:
         if running and STOP_WORDS.match(text):
             t.stop("you said stop")
             return
+        if o.get("barge") and STOP_WORDS.match(text):  # an interruption of Nimbus's own speech: nothing else to do
+            emit("say", "Okay")
+            return
         # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
         words = re.findall(r"[a-z]+", text.lower())
         if words and len(words) >= 2 and all(w in HINT_WORDS for w in words):
@@ -4163,7 +4250,12 @@ class Daemon:
         PRESENCE.start(self)
         windows = PRESENCE.windows
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
-        if time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
+        sure = o.get("pre") is True and not o.get("maybe")
+        if o.get("verdict") == "wake_only" or (sure and not re.sub(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)[,!.\s]+)?nimbus\W*", "", text, flags=re.I).strip()):
+            yes, request, how = True, "", "wake word"
+        elif sure:  # the listener's own decision (wake word, open follow-up window, speaker match...)
+            yes, request, how = True, WAKE.sub("", text) or text, "listener"
+        elif time.time() < self.armed_until:  # they said just "Nimbus" a moment ago: this is the request
             yes, request, how = True, text, "after wake word"
         elif self.pending and time.time() < self.pending["until"] and len(text.split()) <= 8 \
                 and not looks_like_command(text, self.bridge):
@@ -4171,6 +4263,8 @@ class Daemon:
         else:
             yes, request, how = self.intent.check(text, windows, since)
         self.armed_until = 0.0
+        if yes and request and self.listener_command(o, request):
+            return
         if how == "wake word" and not request:  # "Nimbus" alone: listen for what comes next
             self.armed_until = time.time() + 10
             how = "wake"
@@ -4259,6 +4353,7 @@ class Daemon:
         global MODELS_CHANGED
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
+        quick.ON_SOUND = lambda name: SPEAKING.begin("", 2.5)   # noqa: E731  (a chime is not speech, but it is sound the mic hears)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
