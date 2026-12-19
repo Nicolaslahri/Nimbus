@@ -105,7 +105,8 @@ def set_slot(name: str, value: str) -> None:
         _save(d)
 
 
-SLOT_NAMES = {"weather_place": "Home city", "calendar_url": "Calendar"}
+SLOT_NAMES = {"weather_place": "Home city", "calendar_url": "Calendar", "ha_url": "Home Assistant address",
+              "ha_token": "Home Assistant token", "ha_confirm": "Confirmed", "ha_pick": "Device"}
 
 
 def summary() -> list[str]:

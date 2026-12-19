@@ -21,7 +21,7 @@ Item {
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet
+        shot: "#91e7c0", answer: ui.violet, home: "#ffd18c"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -70,7 +70,7 @@ Item {
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
                             calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC })[card.kind] || infoC
+                            job: jobC, ring: ringC, home: homeC })[card.kind] || infoC
     }
 
     Component {
@@ -546,6 +546,25 @@ Item {
                 Meter { visible: card.power; value: card.power ? info.remaining / card.d.countdown : 0 }
             }
             Action { visible: card.power; symbol: "stop"; text: "Cancel"; primary: true; onClicked: card.action("cancel_power", null) }
+        }
+    }
+
+    Component {
+        id: homeC
+        RowLayout {
+            spacing: 18
+            Medallion { glyph: card.d.icon || "home" }
+            ColumnLayout {
+                spacing: 5; Layout.fillWidth: true
+                Heading { icon: "home"; caption: "Home" }
+                Label { text: card.d.title || ""; size: 23; bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2 }
+                Label { text: card.d.text || ""; size: 15; color: card.ui.dim; Layout.fillWidth: true }
+            }
+            Action {
+                visible: !!card.d.toggle
+                symbol: "power_settings_new"; text: card.d.on ? "Turn off" : "Turn on"; primary: true
+                onClicked: card.action("ha_toggle", card.d.entity)
+            }
         }
     }
 

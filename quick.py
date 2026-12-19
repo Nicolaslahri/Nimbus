@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import homeassistant
 import integrations
 import memory
 
@@ -36,6 +37,10 @@ else:
     CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus")
     STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "nimbus")
 UA = {"User-Agent": "Nimbus desktop assistant"}
+
+
+class Declined(ValueError):
+    """The user said no to a question Nimbus asked before doing something; nothing is done and the question is dropped."""
 
 
 class NeedInfo(Exception):
@@ -275,6 +280,18 @@ def answer_slot(slot: str, text: str, hint: str = "") -> str:
     """Check and save the user's answer to a NeedInfo question; returns the saved value (raises ValueError)."""
     t = re.sub(r"^\W*(?:i(?:'m| am) in|i live in|it'?s|in|my city is|the city is)\s+", "", text.strip(), flags=re.I)
     t = t.strip(" .!?,")
+    if slot == "ha_url":       # Home Assistant: kept in its own private file, never in memory.json
+        homeassistant.save_config(url=YES_HINT(text, hint))
+        return homeassistant.load_config()["url"]
+    if slot == "ha_token":
+        homeassistant.save_config(token=text)
+        return "saved"
+    if slot == "ha_confirm":
+        if not YES.match(text):
+            raise Declined("Okay, I won't")
+        return "yes"
+    if slot == "ha_pick":
+        return homeassistant.set_pick(text)
     if YES.match(text) and hint:
         t = hint
     if slot == "weather_place":
@@ -284,6 +301,10 @@ def answer_slot(slot: str, text: str, hint: str = "") -> str:
         t = integrations.check_calendar_url(text)
     memory.set_slot(slot, t)
     return t
+
+
+def YES_HINT(text: str, hint: str) -> str:
+    return hint if hint and YES.match(text) else text
 
 
 _wx_cache: dict = {}
@@ -1639,11 +1660,148 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+# ================================================================ Home Assistant
+# These run before the other rules (see match) but only fire when the words name a device Home Assistant told us
+# about, so "close Chrome" or "turn off wifi" still mean the desktop for everyone else.
+
+HA_RULES: list[tuple[re.Pattern, callable]] = []
+
+
+def ha_rule(pattern: str):
+    def deco(fn):
+        HA_RULES.append((re.compile(pattern, re.I), fn))
+        return fn
+    return deco
+
+
+HA_THIS = r"(?!(?:this|that|it|these|those)\b|(?:the\s+)?(?:window|tab|app|screen|pc|computer|laptop)\b)"
+HA_ALL = homeassistant.CONTROLLABLE
+HA_NUM = {"light": "brightness"}
+
+
+def _ha(op: str, target: str, domains=None, **kw):
+    target = re.sub(r"^(?:the|my|all the|all of the|all)\s+", "", target.strip(" ?.!"), flags=re.I)
+    if not target or not homeassistant.known(target, domains or HA_ALL):
+        return None
+    if domains and set(domains) != set(HA_ALL):
+        kw["domains"] = sorted(domains)
+    return {"do": "ha", "op": op, "target": target, **kw}
+
+
+@ha_rule(r"^(?:connect|set ?up|link|pair|add)\s+(?:to\s+)?(?:my\s+)?home\s*assistant(?:\s+to nimbus)?$|^(?:connect|link) (?:my )?smart home$")
+def _ha_setup(m):
+    return {"do": "ha", "op": "setup", "stage": "url"}
+
+
+@ha_rule(r"^(?:disconnect|unlink|remove|forget)\s+(?:my\s+)?home\s*assistant$")
+def _ha_disconnect(m):
+    return {"do": "ha", "op": "disconnect"}
+
+
+@ha_rule(r"^(?:refresh|reload|rescan|find|discover|scan for|update)\s+(?:my\s+)?(?:home\s*assistant|smart home|home)\s*(?:devices|entities|things)?$"
+         r"|^what (?:can you|do i) (?:control|have) (?:in|at) (?:my )?(?:home|house)\??$")
+def _ha_refresh(m):
+    return {"do": "ha", "op": "refresh"} if homeassistant.ready() else None
+
+
+@ha_rule(r"^(?:turn|switch)\s+(on|off)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+)$")
+def _ha_onoff1(m):
+    return _ha(m.group(1).lower(), m.group(2))
+
+
+@ha_rule(r"^(?:turn|switch)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+(on|off)$")
+def _ha_onoff2(m):
+    return _ha(m.group(2).lower(), m.group(1))
+
+
+@ha_rule(r"^toggle\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+)$")
+def _ha_toggle(m):
+    return _ha("toggle", m.group(1))
+
+
+@ha_rule(r"^(open|close|shut|raise|lower)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+)$")
+def _ha_cover(m):
+    op = {"open": "open", "raise": "open", "close": "close", "shut": "close", "lower": "close"}[m.group(1).lower()]
+    return _ha(op, m.group(2), {"cover", "lock"})
+
+
+@ha_rule(r"^(lock|unlock)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+)$")
+def _ha_lock(m):
+    return _ha(m.group(1).lower(), m.group(2), {"lock"})
+
+
+SET_DOMAINS = {"light", "climate", "cover", "fan", "media_player", "humidifier"}
+
+
+@ha_rule(r"^(?:set|change|put|make|turn)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+(?:to|at|up to|down to)\s+(\d+(?:\.\d+)?)\s*"
+         r"(?:degrees?|°|percent|%)?\s*(?:c|f|celsius|fahrenheit)?$")
+def _ha_set(m):
+    v = float(m.group(2))
+    r = _ha("set", m.group(1), SET_DOMAINS, value=v)
+    if not r and homeassistant.ready():
+        t = homeassistant.climate_target(m.group(1))
+        r = {"do": "ha", "op": "set", "target": t, "value": v} if t else None
+    return r
+
+
+@ha_rule(r"^(?:set|change|put|switch)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+(?:to|on)\s+(cool|cooling|heat|heating|auto|dry|fan)(?:\s+mode)?$")
+def _ha_mode(m):
+    return _ha("set", m.group(1), {"climate"}, value=m.group(2).lower())
+
+
+@ha_rule(r"^(dim|brighten)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+to\s+(\d+)\s*(?:%|percent)?$")
+def _ha_dim(m):
+    return _ha("set", m.group(2), {"light"}, value=float(m.group(3)))
+
+
+@ha_rule(r"^(?:activate|run|start|trigger|launch|play|set|turn on|switch to|enable)\s+(?:the\s+|my\s+)?(.+?)\s+(?:scene|mode|routine)$"
+         r"|^(?:activate|trigger)\s+(?:the\s+|my\s+)?(.+)$")
+def _ha_scene(m):
+    return _ha("on", next(x for x in m.groups() if x), {"scene", "script"})
+
+
+@ha_rule(r"^(?:is|are)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+(on|off|open|closed|locked|unlocked|running|home|working)\??$")
+def _ha_is(m):
+    locked = m.group(2).lower() in ("locked", "unlocked")
+    return _ha("ask", m.group(1), {"lock"} if locked else homeassistant.READABLE)
+
+
+@ha_rule(r"^what(?:'s| is)\s+(?:the\s+|my\s+)?" + HA_THIS + r"(.+?)\s+set\s+(?:to|at)\??$|^what(?:'s| is) (?:the\s+)?(?:setting|state|status) of (?:the\s+|my\s+)?(.+?)\??$")
+def _ha_set_q(m):
+    return _ha("ask", next(x for x in m.groups() if x), homeassistant.READABLE)
+
+
+@ha_rule(r"^what(?:'s| is)\s+(?:the\s+)?(temperature|humidity)\s+(?:in|at|of)\s+(?:the\s+|my\s+)?(.+?)\??$"
+         r"|^what(?:'s| is)\s+(?:the\s+|my\s+)?(.+?)\s+(temperature|humidity)\??$"
+         r"|^how\s+(?:hot|warm|cold)\s+is\s+(?:it\s+)?(?:in|at)\s+(?:the\s+|my\s+)?(.+?)\??$")
+def _ha_sensor(m):
+    g = m.groups()
+    if g[0]:
+        want, where = g[0], g[1]
+    elif g[2]:
+        want, where = g[3], g[2]
+    else:
+        want, where = "temperature", g[4]
+    want, where = want.lower(), re.sub(r"^(?:the|my)\s+", "", where.strip(), flags=re.I)
+    if not (homeassistant.ready() and homeassistant.cached() and homeassistant.sensor_pick(where, want)):
+        return None
+    return {"do": "ha", "op": "ask", "target": where, "want": want}
+
+
+@ha_rule(r"^(?:which|what)\s+(lights|switches|fans|plugs|devices|lamps|speakers|blinds)\s+(?:are\s+)?(?:on|open|running)(?:\s+(?:right now|at home|in the house))?\??$"
+         r"|^are\s+(?:any|all)\s+(?:of\s+)?(?:the\s+|my\s+)?(lights|fans|lamps|plugs)\s+(?:on|off)\??$"
+         r"|^what(?:'s| is)\s+(?:on|running)\s+(?:in|around)\s+(?:the\s+|my\s+)?(?:house|home|apartment)\??$")
+def _ha_whats_on(m):
+    if not (homeassistant.ready() and homeassistant.cached()):
+        return None
+    return {"do": "ha", "op": "whats_on", "kind": (m.group(1) or m.group(2) or "devices").lower()}
+
+
 def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
-    for rx, fn in RULES:
+    for rx, fn in HA_RULES + RULES:
         m = rx.match(t)
         if m:
             args = fn(m)
@@ -1661,7 +1819,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "ha": "Home"}
 
 
 # ================================================================ doing it
@@ -1821,6 +1979,8 @@ def run(a: dict, emit) -> str:
         r = {"say": f"Email to {to} is ready; check it and press Send",
              "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
+    elif do == "ha":
+        r = ha_run(a)
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:
@@ -1834,9 +1994,74 @@ def run(a: dict, emit) -> str:
     return r.get("say") or "ok"
 
 
+def ha_run(a: dict) -> dict | str:
+    """Home Assistant commands. Asks (NeedInfo) for setup details, for a yes before unlocking or opening a door,
+    and for which device when several fit; raises ValueError with a sentence for anything else that goes wrong."""
+    ha = homeassistant
+    op = a["op"]
+    pick = ha.take_pick()
+    if pick:   # the answer to "Which one: ..." narrows the target
+        if re.search(r"\b(both|all|every|each|everything|all of them)\b", pick, re.I) and a.get("names"):
+            a = dict(a, multi=a["names"])
+        else:
+            a = dict(a, target=f"{a.get('target', '')} {pick}".strip())
+    try:
+        if op == "setup":
+            stage = a.get("stage", "url")
+            if stage == "url":
+                cur = ha.load_config().get("url", "")
+                raise NeedInfo("What is the address of Home Assistant? For example http://homeassistant.local:8123"
+                               + (f" (say yes to keep {cur})" if cur else ""), "ha_url", dict(a, stage="token"), cur)
+            if stage == "token":
+                raise NeedInfo("Paste a long-lived access token. " + ha.SETUP_HELP + " It is saved only on this PC.",
+                               "ha_token", dict(a, stage="finish"))
+            name = ha.test_connection()
+            ents = ha.discover(force=True)
+            r = ha.overview()
+            r["say"] = f"Connected to {name}. " + r["say"]
+            return r
+        if op == "disconnect":
+            if not a.get("confirmed"):
+                raise NeedInfo("Remove the saved Home Assistant address and token from this PC?", "ha_confirm",
+                               dict(a, confirmed=True))
+            gone = ha.disconnect()
+            return {"say": "Home Assistant disconnected" if gone else "Home Assistant was not connected",
+                    "card": {"type": "info", "icon": "home", "title": "Disconnected", "text": "Address and token removed"}}
+        if not ha.configured():
+            return {"say": "Connect Home Assistant first", "card": {"type": "info", "icon": "home", "title": "Home Assistant",
+                    "text": "Say \"connect Home Assistant\", then give its address and a long-lived access token"}}
+        if op == "refresh":
+            return ha.overview()
+        if op == "whats_on":
+            return ha.whats_on(a.get("kind", "devices"))
+        if not ha.cached():
+            ha.discover()
+        if op == "ask":
+            return ha.ask(a["target"], a.get("want", ""), set(a.get("domains") or ()) or None)
+        doms = set(a.get("domains") or ())
+        if a.get("multi"):
+            parts = [ha.act(op, n, a.get("value"), True, domains=doms) for n in a["multi"]]
+            say = parts[0]["say"] if len(parts) == 1 else f"Done, {len(parts)} devices"
+            return {"say": say, "card": {"type": "notes", "title": say, "icon": "home", "items": [p["say"] for p in parts]}}
+        return ha.act(op, a["target"], a.get("value"), bool(a.get("confirmed")), domains=doms)
+    except ha.Confirm as c:
+        raise NeedInfo(c.question + " Say yes to confirm.", "ha_confirm", dict(a, confirmed=True)) from None
+    except ha.Ambiguous as c:
+        raise NeedInfo(c.question, "ha_pick", dict(a, names=c.names)) from None
+    except ha.NotConfigured:
+        return "Home Assistant is not connected. Say \"connect Home Assistant\""
+    except ha.HAError as e:
+        raise ValueError(ha.redact(str(e))) from None
+
+
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
-    if what == "cancel_timer":
+    if what == "ha_toggle":
+        try:
+            emit("card", homeassistant.toggle_entity(str(arg)))
+        except homeassistant.HAError as e:
+            emit("say", homeassistant.redact(str(e)))
+    elif what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()

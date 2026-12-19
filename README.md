@@ -165,6 +165,23 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Home Assistant
+
+Say "connect Home Assistant", then give Nimbus the address of your Home Assistant (for example
+`http://homeassistant.local:8123`) and a long-lived access token (Home Assistant: your profile, Security, Long-lived
+access tokens). Both are kept only on your PC, in `homeassistant.json` next to `config.json`, readable only by you.
+
+Then the home answers like any other instant command, in milliseconds and without an AI call:
+
+- "turn off the bedroom light", "toggle the desk strip", "turn off the kitchen lights"
+- "set AC to 24", "set the AC to cool", "dim the desk strip to 30%", "close the blinds"
+- "activate movie night", "run the goodnight routine"
+- "is the front door locked", "what's the AC set to", "what's the temperature in the bedroom", "which lights are on"
+
+Names are matched loosely (rooms, typos, "lamp" for "light"). If two devices fit equally, Nimbus asks which one.
+Unlocking a door or opening a garage door or gate always asks first. The answer comes as a card with a button to
+flip the device. "Refresh Home Assistant devices" re-reads the home; "disconnect Home Assistant" removes the token.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.
