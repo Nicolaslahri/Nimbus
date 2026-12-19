@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import inbox
 import integrations
 import memory
 
@@ -1313,6 +1314,14 @@ def rule(pattern: str):
     return deco
 
 
+def _inbox_rule(m):
+    """Inbox triage owns its phrases ("next", "archive", "reply: ...") only while a triage walk is running."""
+    return {"do": "inbox", "text": m.group(0)} if inbox.handles(m.group(0)) else None
+
+
+RULES.insert(0, (re.compile(r"^.+$", re.I | re.S), _inbox_rule))  # first, so "next" means the next email, not the next track
+
+
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$")
 def _time(m):
     return {"do": "say_time"}
@@ -1661,7 +1670,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "read_notes": "Notes", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email"}
+          "mail": "Mail", "compose": "New email", "inbox": "Inbox"}
 
 
 # ================================================================ doing it
@@ -1821,6 +1830,14 @@ def run(a: dict, emit) -> str:
         r = {"say": f"Email to {to} is ready; check it and press Send",
              "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
+    elif do == "inbox":
+        try:
+            r = inbox.handle(a["text"], {"add_note": add_note, "open_url": open_path})
+        except integrations.NotSetUp as e:
+            title, text = integrations.SETUP[e.args[0]]
+            r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}
+        except Exception as e:  # noqa: BLE001 - network or server trouble must not break the bar
+            r = {"say": f"Mail trouble: {e}"[:160], "card": {"type": "info", "icon": "mail", "title": "Mail trouble", "text": str(e)[:200]}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:
