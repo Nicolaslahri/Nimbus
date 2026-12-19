@@ -1,0 +1,56 @@
+# Tests on every push and pull request: the Python suite (wallet, shop, daemon, end-to-end) on Linux and Windows,
+# and the browser-extension suite on Linux. Nothing here touches a real shop, vault, card or account: the end-to-end
+# tests use a saved mock shop, a fake vault and a fake extension.
+name: Tests
+on:
+  push:
+    branches: [main, 'agents/**']
+    paths-ignore: ['**.md', 'design/**', 'docs/**', '.gitignore']
+  pull_request:
+    paths-ignore: ['**.md', 'design/**', 'docs/**', '.gitignore']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: wallet/requirements.txt
+      - run: python -m pip install -r wallet/requirements.txt pytest pillow
+      - name: Unit, integration and end-to-end tests
+        run: python -m pytest tests -q -p no:cacheprovider
+        env:
+          NIMBUS_CI: '1'
+
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The pairing test speaks to the real bridge_auth.py through extension/tests/tools/bridge_peer.py.
+      - name: Extension tests (browser-driven cases skip when Chrome is missing)
+        run: node extension/tests/run_all.cjs
+        env:
+          NIMBUS_REQUIRE_CHROME: '0'

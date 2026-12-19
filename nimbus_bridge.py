@@ -258,6 +258,16 @@ def save_token(token: str, path: str | None = None) -> str:
     return p
 
 
+def session_key(token, nonce: str, install_id: str) -> bytes | None:
+    """The per-connection key both sides derive from the pairing code and the welcome's nonce (HMAC-SHA256). Nothing secret
+    is sent for it. It signs pay tokens (the wallet's final-pay click is only accepted with a token made under this key), so
+    a token cannot be replayed on another connection and only the paired daemon can make one."""
+    t = normalise_token(token)
+    if not t or not nonce:
+        return None
+    return hmac.new(t.encode("ascii", "ignore"), f"session1|{nonce}|{install_id or ''}".encode(), hashlib.sha256).digest()
+
+
 def tokens_match(given, wanted) -> bool:
     if not isinstance(given, str) or not wanted:
         return False
@@ -816,8 +826,10 @@ class Bridge:
         was_authed = info["authed"]
         with self.lock:
             old = [o for o, i in self.clients.items() if o is not c and iid_of(i) and iid_of(i) == info["id"]]
+        nonce = secrets.token_hex(16)
+        info["key"] = session_key(self.token, nonce, info["id"] or "")
         self._send(c, safe_dumps({"type": "welcome", "v": min(PROTO, max(info["v"], 1)), "daemon": self.version,
-                                  "server_nonce": secrets.token_hex(8), "replaced": bool(old)}).encode())
+                                  "server_nonce": secrets.token_hex(8), "session_nonce": nonce, "replaced": bool(old)}).encode())
         info["authed"] = True  # live only after the welcome, so no request can overtake it
         c.settimeout(self.read_timeout)
         if not was_authed:
@@ -882,21 +894,21 @@ class Bridge:
             raise BridgeError("the browser extension is not connected", "not_connected", op=op)
         return c
 
-    def call(self, op: str, timeout: float = 12, **kw):
+    def call(self, op: str, timeout: float = 12, client=None, **kw):
         """Send one op to the extension and return its result. Raises BridgeError (a RuntimeError) with .code/.hint/
         .retryable; BridgeTimeout (also a TimeoutError) when it does not answer. Ops that only read are retried once when the
         connection drops mid-call."""
         tries = 2 if op in SAFE_RETRY else 1
         for i in range(tries):
             try:
-                return self._call_once(op, timeout, kw)
+                return self._call_once(op, timeout, kw, client)
             except BridgeError as e:
                 if i + 1 < tries and e.code in ("disconnected", "replaced"):
                     continue
                 raise
 
-    def _call_once(self, op: str, timeout: float, kw: dict):
-        c = self._pick(op)
+    def _call_once(self, op: str, timeout: float, kw: dict, client=None):
+        c = client if client is not None and client in self.clients else self._pick(op)
         rid = self._next_id()
         p = _Pending(c, op)
         with self._plock:
@@ -929,6 +941,40 @@ class Bridge:
             self.timings.append((op, ms))
             del self.timings[:-200]
             self._log("bridge_op", {"op": op, "ms": round(ms, 1), "code": code})
+
+    # ---- what the wallet and the shop flow need from the bridge
+
+    def send_obj(self, c: socket.socket, obj: dict) -> None:
+        """One message to one client, outside the request/reply bookkeeping (for example {"op": "reload"})."""
+        self._send(c, safe_dumps(obj).encode())
+
+    def pay_token(self, client, **payload) -> str:
+        """A signed pay token for `client` (the connection the pay click will go to), or ''. The extension's wallet checks it
+        under the same per-connection key before it presses a pay control (bridge_auth.mint_pay_token / NimbusWallet.pair)."""
+        import bridge_auth
+        info = self.clients.get(client) or {}
+        key = info.get("key")
+        return bridge_auth.mint_pay_token(key, **payload) if key else ""
+
+    def start_pairing(self) -> str:
+        """The pairing code for the bar to show; the user types it into the extension once. It is the stored code (made if none)."""
+        t = self.token or load_token()
+        if not t:
+            t = new_token()
+            save_token(t)
+            self.token = t
+        return t
+
+    def forget_pairing(self) -> None:
+        """Make a new pairing code and drop every live connection: each extension has to pair again."""
+        t = new_token()
+        try:
+            save_token(t)
+        except OSError:
+            pass
+        self.token = t
+        for c in list(self.clients):
+            self._drop(c, "pairing forgotten", code="disconnected")
 
     def state(self, max: int = 150, timeout: float = 4) -> dict:
         """The active tab's page state. Cheap when nothing changed: the extension is told which snapshot we hold and

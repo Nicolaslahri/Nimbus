@@ -381,6 +381,10 @@
       if (role === "link") { const h = hrefOf(el); if (h) item.href = h; }
       if (lower(el) === "input" && !/^(text|button|submit|reset|image|checkbox|radio)$/.test(el.type)) item.type = el.type;
       if (A.isSecret(el)) item.secret = true;
+      try {   // facts the guard and the risk gate read (never a value): autocomplete, form action, safe href
+        const NW = globalThis.NimbusWallet;
+        if (NW && NW.mask) { const f = NW.mask.describe(el); if (f.autocomplete) item.autocomplete = f.autocomplete; if (f.formAction) item.formAction = f.formAction; }
+      } catch (e) { /* none */ }
       const d = attr(el, "aria-describedby") ? A.descriptionOf(el) : "";
       if (d) item.desc = cut(d, 80);
       const lm = landmarkOf(el);

@@ -67,7 +67,7 @@ test("click: retries once when something covers the target, gives up with blocke
   // the dialog goes away during the retry delay
   s.page.window.setTimeout(() => s.page.document.getElementById("cookie").remove(), 80);
   const r = await s.call("click", { selector: "#buy" });
-  assert.equal(r.clicked, "Buy now");
+  assert.equal(r.clicked, "View item");
   s.close();
 });
 

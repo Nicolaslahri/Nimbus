@@ -8,7 +8,8 @@ import { readFilePayload } from "../profile/files.js";
 import { resolveRef } from "./state.js";
 
 const DIR = "src/content/actions/";
-export const FILES = ["util.js", "pointer.js", "keys.js", "form.js", "wait.js", "review.js", "index.js"].map((f) => DIR + f);
+export const WALLET_FILES = ["wallet/origin.js", "wallet/mask.js", "wallet/frames.js", "wallet/cart.js"];   // page helpers: masking and the pay-control classifier
+export const FILES = [...WALLET_FILES, ...["util.js", "pointer.js", "keys.js", "form.js", "wait.js", "review.js", "wallet_guard.js", "index.js"].map((f) => DIR + f)];
 export const NET_FILE = DIR + "net-main.js";
 
 const C = () => globalThis.chrome;

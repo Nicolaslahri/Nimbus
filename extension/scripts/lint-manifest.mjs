@@ -115,6 +115,7 @@ export function lint(dirArg) {
   const optPerms = m.optional_permissions || [];
   for (const p of [...perms, ...optPerms]) {
     if (p === 'debugger' && optPerms.includes(p) && !perms.includes(p)) warn('optional permission "debugger" is declared: it draws extra store review, keep the justification specific');
+    else if (p === 'nativeMessaging' && optPerms.includes(p) && !perms.includes(p)) warn('optional permission "nativeMessaging" is declared (the opt-in wallet): never required at install, keep the justification specific');
     else if (DISALLOWED.includes(p)) err(`permission "${p}" is not allowed for this extension`);
     else if (!KNOWN.has(p)) warn(`unknown permission "${p}"`);
   }

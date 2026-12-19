@@ -1789,6 +1789,11 @@ def run(a: dict, emit) -> str:
              "card": {"type": "notes", "items": items}}
     elif do == "clipboard":
         c = clipboard()
+        try:  # a copied password is not read aloud, shown on a card, written to the log or sent to the phone
+            from wallet import redact as _redact
+            c = _redact.guard_clipboard(c)
+        except ImportError:
+            pass
         r = {"say": c[:200] or "The clipboard is empty",
              "card": {"type": "info", "icon": "content_paste", "title": "Clipboard", "text": c[:400] or "Empty"}}
     elif do == "last_download":
@@ -1797,7 +1802,9 @@ def run(a: dict, emit) -> str:
         r = find_file(a["name"])
     elif do == "remember":
         saved = memory.remember(a["text"])
-        r = {"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
+        r = {"say": "I can't remember passwords, card numbers or codes. Put them in the wallet instead.", "card": {
+            "type": "info", "icon": "lock", "title": "Not saved", "text": "It looks like a secret."}} if not saved else {
+            "say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
                                                            "text": saved}}
     elif do == "forget":
         gone = memory.forget(a["text"])

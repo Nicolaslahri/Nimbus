@@ -1,7 +1,8 @@
 // Shared setup for the page-actions tests: a fixture page with the content scripts injected.
 import { loadFixture, loadHTML, FIXTURES, sleep } from "../harness/index.js";
 export { sleep };
-export const SCRIPTS = ["util", "pointer", "keys", "form", "wait", "review", "index"].map((f) => `src/content/actions/${f}.js`);
+export const WALLET = ["origin", "mask", "frames", "cart"].map((f) => `wallet/${f}.js`);   // masking and the pay-control classifier (always injected with the page scripts)
+export const SCRIPTS = [...WALLET, ...["util", "pointer", "keys", "form", "wait", "review", "wallet_guard", "index"].map((f) => `src/content/actions/${f}.js`)];
 
 export async function open(fixture, opts = {}) {
   const page = opts.html ? await loadHTML(opts.html, opts) : await loadFixture(FIXTURES[fixture] || fixture, opts);

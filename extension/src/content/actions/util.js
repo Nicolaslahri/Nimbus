@@ -303,6 +303,7 @@
 
   // Scroll el into view, make sure it can receive a click, return {point, hit}. throws not_visible / blocked_by_overlay.
   async function ready(el, a, what) {
+    if (what === "click" || what === "drag") guard(what, el);   // policy guards (wallet: no pay control by number)
     const why = hiddenReason(el);
     if (why) fail("not_visible", "the target is not visible (" + why + ")", "Scroll to it, open the menu or tab that holds it, or pick another element.", { reason: why });
     const places = ["center", "end", "start", "nearest"];

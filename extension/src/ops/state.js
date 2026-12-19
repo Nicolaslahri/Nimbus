@@ -15,6 +15,7 @@ import { make, fromChrome } from "../core/errors.js";
 import { classifyUrl, restrictedMessage, tabUrl } from "../core/restricted.js";
 
 export const CONTENT_FILES = [
+  "wallet/origin.js", "wallet/mask.js", "wallet/frames.js", "wallet/cart.js",   // masking of secret fields in what the model sees
   "src/content/snapshot/a11y.js",
   "src/content/snapshot/extract.js",
   "src/content/snapshot/snapshot.js",

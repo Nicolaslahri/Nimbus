@@ -8,6 +8,7 @@ import * as act from "./ops/act.js";
 import * as read from "./ops/read.js";
 import * as downloads from "./ops/downloads.js";
 import * as forms from "./ops/forms.js";
+import * as wallet from "./wallet/index.js";
 import * as bridge from "./bridge/index.js";
 import * as uiCommands from "./ui/commands.js";
 
@@ -15,7 +16,7 @@ import * as uiCommands from "./ui/commands.js";
 // (and listed in the hello caps) before the first connection.
 export const MODULES = [
   ["safety", safety], ["tabs", tabs], ["state", state], ["act", act], ["read", read],
-  ["downloads", downloads], ["forms", forms], ["bridge", bridge], ["ui", uiCommands],
+  ["downloads", downloads], ["forms", forms], ["wallet", wallet], ["bridge", bridge], ["ui", uiCommands],
 ];
 
 export const core = createCore();

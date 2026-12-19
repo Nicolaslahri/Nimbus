@@ -174,7 +174,7 @@ async function opNavigate(args, ctx) {
   let w = null;
   if (wait !== "none") w = await waitForLoad(tab.id, ms, { expectNav: true });
   const fresh = w ? await C().tabs.get(tab.id).catch(() => tab) : tab;
-  return { ...pageInfo(fresh, w), requested: url, ...(local ? { local: true } : {}) };
+  return { ...pageInfo(fresh, w), tab: fresh.id, requested: url, ...(local ? { local: true } : {}) };
 }
 
 async function opHistory(dir, args, ctx) {

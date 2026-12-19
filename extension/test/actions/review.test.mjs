@@ -74,3 +74,35 @@ test("draw_anchor tags a stable id and draw_rects finds it again, null once it i
   assert.ok(Array.isArray(r.viewport) && Array.isArray(r.chrome));
   t.close();
 });
+
+// ---- wallet guards (content/actions/wallet_guard.js): no pay control by number or selector, no typing into secrets
+test("click on a pay control is refused (the user confirms it on the Nimbus card); an ordinary button works", async () => {
+  const t = await open(null, { html: `<body><button id="pay" data-rect="10,10,120,40">Pay now</button><button id="more" data-rect="10,80,120,40">Show more</button></body>` });
+  t.win.__clicks = [];
+  for (const id of ["pay", "more"]) t.doc.getElementById(id).addEventListener("click", () => t.win.__clicks.push(id));
+  const r = await t.run("click", { selector: "#pay" });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, "blocked_by_policy");
+  assert.match(r.error.message, /pay control/);
+  ok(await t.run("click", { selector: "#more" }));
+  assert.deepEqual([...t.win.__clicks], ["more"]);
+  t.close();
+});
+
+test("typing into a card number field is refused, and the page state shows it as a secret with no value", async () => {
+  const t = await open(null, { html: `<body><input id="cc" autocomplete="cc-number" value="4111111111111111" data-rect="10,10,200,30"><input id="note" aria-label="Note" data-rect="10,60,200,30"></body>` });
+  const r = await t.run("type", { selector: "#cc", text: "4242" });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, "blocked_by_policy");
+  ok(await t.run("type", { selector: "#note", text: "hello" }));
+  t.close();
+});
+
+test("without the wallet helpers nothing that acts is allowed (fails closed)", async () => {
+  const t = await open(null, { html: `<body><button id="more" data-rect="10,80,120,40">Show more</button></body>` });
+  t.win.NimbusWallet = undefined;
+  const r = await t.run("click", { selector: "#more" });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, "blocked_by_policy");
+  t.close();
+});

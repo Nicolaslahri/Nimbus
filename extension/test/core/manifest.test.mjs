@@ -19,7 +19,7 @@ test("manifest is MV3 with a module service worker that exists", () => {
 
 test("permissions are minimal", () => {
   assert.deepEqual([...m.permissions].sort(), ["activeTab", "alarms", "scripting", "storage"]);
-  assert.deepEqual([...m.optional_permissions].sort(), ["debugger", "downloads"]);
+  assert.deepEqual([...m.optional_permissions].sort(), ["debugger", "downloads", "nativeMessaging"]);   // nativeMessaging: the opt-in wallet, asked for in Options
   assert.deepEqual(m.optional_host_permissions, ["<all_urls>"]);
   assert.equal(m.host_permissions, undefined, "no host access at install time");
   assert.equal(m.content_scripts, undefined, "nothing runs on a page until the daemon asks");

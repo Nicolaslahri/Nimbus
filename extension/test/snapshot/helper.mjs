@@ -1,7 +1,7 @@
 // Shared setup for the page-snapshot tests: a jsdom page (with the harness layout stubs) with the three content scripts injected.
 import { loadFixture, loadHTML, sleep } from "../harness/index.js";
 export { sleep };
-export const SCRIPTS = ["a11y", "extract", "snapshot"].map((f) => `src/content/snapshot/${f}.js`);
+export const SCRIPTS = [...["origin", "mask", "frames", "cart"].map((f) => `wallet/${f}.js`), ...["a11y", "extract", "snapshot"].map((f) => `src/content/snapshot/${f}.js`)];
 
 export async function open(html, opts = {}) {
   const page = opts.fixture ? await loadFixture(opts.fixture, opts) : await loadHTML(html, opts);

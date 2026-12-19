@@ -21,7 +21,7 @@ test("registers the five ops as read ops that need a tab and frames", async () =
   const b = await boot(SIMPLE);
   assert.deepEqual(Object.keys(b.ops).sort(), ["element_info", "extract_text", "find", "read_table", "state"]);
   for (const o of Object.values(b.ops)) { assert.equal(o.m.kind, "read"); assert.equal(o.m.needsTab, true); assert.equal(o.m.frames, true); }
-  assert.ok(CONTENT_FILES.every((f) => f.startsWith("src/content/snapshot/")));
+  assert.ok(CONTENT_FILES.every((f) => f.startsWith("src/content/snapshot/") || f.startsWith("wallet/")));   // the wallet helpers (masking) ride along
   b.close();
 });
 

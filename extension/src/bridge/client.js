@@ -198,6 +198,7 @@ export class BridgeClient {
 
   _onClosed(gen, e) {
     if (gen !== this.gen) return;
+    this.sessionNonce = null; this._sessionKey = null;
     const wasReady = this.state === "connected";
     this.ws = null;
     this.mode = null;
@@ -242,6 +243,8 @@ export class BridgeClient {
     switch (classify(msg)) {
       case "welcome":
         this.daemon = { version: msg.daemon ?? null };
+        this.sessionNonce = typeof msg.session_nonce === "string" ? msg.session_nonce.slice(0, 64) : null;
+        this._sessionKey = null;
         this._ready(2);
         break;
       case "reject": this._onReject(msg); break;
@@ -255,6 +258,25 @@ export class BridgeClient {
         break;
       default: break;
     }
+  }
+
+  /**
+   * The key this connection shares with the daemon: HMAC-SHA256(pairing code, "session1|<nonce>|<install id>"), the nonce
+   * coming in the daemon's welcome. Nothing extra is sent for it. The wallet checks pay tokens (made under the same key by
+   * the daemon) with it before it presses a pay control. null when unpaired, v1 daemon, or not connected.
+   * @returns {Promise<Uint8Array|null>}
+   */
+  async sessionKey() {
+    if (this.state !== "connected" || !this.sessionNonce || !this.cfg.token) return null;
+    if (this._sessionKey) return this._sessionKey;
+    const subtle = (this.d.subtle) || (globalThis.crypto && globalThis.crypto.subtle);
+    if (!subtle) return null;
+    const token = String(this.cfg.token).replace(/[\s-]+/g, "").toUpperCase();
+    if (!token) return null;
+    const enc = new TextEncoder();
+    const k = await subtle.importKey("raw", enc.encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const mac = await subtle.sign("HMAC", k, enc.encode(`session1|${this.sessionNonce}|${this.cfg.installId || ""}`));
+    return (this._sessionKey = new Uint8Array(mac));
   }
 
   _onReject(msg) {

@@ -7,6 +7,25 @@ import { MSG_EVENT, EVT } from './messages.js';
 const $id = (id) => document.getElementById(id);
 function note(id, msg, tone = 'ok') { const b = $id(id); b.className = 'banner ' + tone; b.textContent = msg || ''; b.hidden = !msg; }
 
+// The wallet is opt-in: it needs the optional "nativeMessaging" permission, which Chrome only grants on a click here.
+const WALLET_PERM = { permissions: ['nativeMessaging'] };
+async function renderWallet() {
+  let on = false;
+  try { on = !!(chrome.permissions && await chrome.permissions.contains(WALLET_PERM)); } catch (e) { on = false; }
+  $id('wallet-state').textContent = on ? 'On: Nimbus can ask your wallet app to fill a shop you sent it to.' : 'Off';
+  $id('btn-wallet').textContent = on ? 'Turn off wallet' : 'Turn on wallet';
+  $id('btn-wallet').className = 'btn ' + (on ? 'danger selected' : 'primary');
+  return on;
+}
+async function toggleWallet() {
+  try {
+    const on = await chrome.permissions.contains(WALLET_PERM);
+    const ok = on ? !(await chrome.permissions.remove(WALLET_PERM)) : await chrome.permissions.request(WALLET_PERM);
+    note('wallet-msg', ok ? '' : on ? 'Could not turn it off.' : 'Chrome did not grant the permission.', ok ? 'ok' : 'err');
+  } catch (e) { note('wallet-msg', String((e && e.message) || e), 'err'); }
+  await renderWallet();
+}
+
 function renderProfile(values) {
   const box = clear($id('profile-fields'));
   for (const f of PROFILE_FIELDS) {
@@ -79,6 +98,8 @@ function wire() {
     if (r.ok) renderProfile({});
     note('profile-msg', r.ok ? 'Profile cleared.' : r.error.message, r.ok ? 'ok' : 'err');
   });
+  $id('btn-wallet').addEventListener('click', toggleWallet);
+  renderWallet();
   $id('file-input').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';

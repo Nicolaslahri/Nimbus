@@ -262,6 +262,7 @@
   function isSecret(el) {
     const t = lower(el);
     if (t !== "input" && t !== "textarea") return false;
+    try { const NW = globalThis.NimbusWallet; if (NW && NW.mask && NW.mask.isMasked(el)) return true; } catch (e) { /* helper missing: the checks below still apply */ }   // also anything the wallet filled
     if ((el.type || "") === "password") return true;
     const ac = (attr(el, "autocomplete") || "").toLowerCase();
     if (/(^|\s)(cc-|one-time-code|new-password|current-password)/.test(ac)) return true;

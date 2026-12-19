@@ -39,6 +39,6 @@ Answer: No, I am not using remote code. All code is in the package.
 
 ## Where data goes
 
-- To the desktop app: over a WebSocket to ws://127.0.0.1 only, authenticated with a pairing code the user pastes once. Never over the network.
+- To the desktop app: over a WebSocket to ws://127.0.0.1 only, authenticated with a pairing code the user pastes once. Never over the network. With the optional wallet on (an opt-in permission), also to the Nimbus wallet app on the same computer through Chrome native messaging, to fetch one value at a time to fill a page; the extension does not store it.
 - To the developer: nothing. There is no analytics, telemetry, crash reporting or account.
 - Stored on the device: settings, pairing code, per-site list, optional form-fill profile, all in chrome.storage.local. Not synced.
