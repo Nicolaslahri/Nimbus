@@ -56,6 +56,11 @@ import tutor  # noqa: E402  (guided 'show me how' walkthroughs)
 import vocab  # noqa: E402
 import actions_menu  # noqa: E402  (the selection/URL/file action chips)
 import vgit  # noqa: E402
+try:  # the camera layer is optional: if it is missing or broken the daemon runs without it
+    import camera  # noqa: E402
+    from camera import router as camera_router, settings_api as camera_settings  # noqa: E402
+except Exception:  # noqa: BLE001
+    camera = camera_router = camera_settings = None
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -99,7 +104,11 @@ def emit(ev: str, data) -> None:
     with _out:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
-    log_line(line)
+    if camera:  # camera events never leave a diary or a picture in the log (camera/logsafe.py)
+        from camera import logsafe  # noqa: PLC0415
+        line = logsafe.line_for_log(ev, line)
+    if line is not None:
+        log_line(line)
 
 
 def _key_path(path: str) -> str:
@@ -573,6 +582,15 @@ def find_app_window(app: str, strict: bool = False) -> dict | None:
         if not best or (score, -c.get("recent", 99)) > best[0]:
             best = ((score, -c.get("recent", 99)), c)
     return best[1] if best else None
+
+
+def toggle_sink_mute() -> str:
+    """Mute or unmute the speakers (a hand gesture uses this)."""
+    if WIN:
+        winsys.volume_mute(None)
+        return "toggled mute"
+    run("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle")
+    return "toggled mute"
 
 
 def hypr_view() -> tuple[int, str, set[int]] | None:
@@ -3026,9 +3044,11 @@ class Task:
         """Words said while this task runs: True when a live review pause took them ("wait", "send now")."""
         return review_pause.hear(self, text, typed)
 
-    def confirm(self, summary: str) -> bool:
+    def confirm(self, summary: str, destructive: bool = False) -> bool:
         cid = f"c{time.time_ns()}"
         self.open_cid = cid  # a spoken yes or no while this is open answers it (see Daemon.start)
+        # Hand gestures may answer this prompt, but never confirm one that deletes or spends money (see camera/gesture_logic).
+        self.d.pending_confirm = {"id": cid, "summary": summary, "destructive": destructive}
         emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
         try:
             with self.cv:
@@ -3036,6 +3056,8 @@ class Task:
                 return self.answers.get(cid, False) and not self.stopped
         finally:
             self.open_cid = ""
+            if (self.d.pending_confirm or {}).get("id") == cid:
+                self.d.pending_confirm = None
 
     # ---- labels and pointer targets
     def element(self, n) -> dict | None:
@@ -3213,7 +3235,7 @@ class Task:
                                  or re.search(r"shift\+del", str(a.get("keys", "")), re.I)):
             if self.dry:
                 return "would ask you first (deletes something)"
-            if not self.confirm(self.label(a)):
+            if not self.confirm(self.label(a), destructive=True):
                 raise PermissionError("you said no")
         rp = review_pause.before(self, a, windows)  # the short hold before a send / post / submit
         if rp is not None and getattr(rp, "note", ""):
@@ -4743,6 +4765,23 @@ class Daemon:
         self.draw = drawing_host.make(self, emit, hypr, active_window_address)
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
+        self.pending_confirm: dict | None = None  # the permission prompt waiting for a yes or no (gestures read this)
+        if camera:  # opens nothing: the camera only opens when the user has turned a feature on and asks for it
+            try:
+                def camera_emit(ev, data):   # Air draw still speaks the old 'draw' event; the overlay speaks draw2
+                    try:
+                        from camera import airdraw_v2  # noqa: PLC0415
+                        out = airdraw_v2.convert(ev, data, self.draw.monitors())
+                    except Exception:  # noqa: BLE001
+                        out = [(ev, data)]
+                    for e, dd in out:
+                        emit(e, dd)
+                camera.configure(emit=camera_emit)
+                from camera.features import gesture_keys  # noqa: PLC0415
+                gesture_keys.set_actions(gesture_keys.daemon_actions(self, emit, media_control, toggle_sink_mute))
+                camera_router.boot()
+            except Exception:  # noqa: BLE001
+                log_error("camera boot")
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.warm(self.model)
 
@@ -4903,6 +4942,13 @@ class Daemon:
     def start(self, o: dict) -> None:
         if tutor.route(self, o, emit, Task):  # 'show me how to...' or next/back/repeat/do it for me/stop
             return
+
+        if camera_router:  # camera off / status / consent / camera features: before any model, even while busy
+            try:
+                if camera_router.route(str(o.get("text", "")), done=lambda ok: emit("exit", {"ok": ok, "ms": 0})):
+                    return
+            except Exception:  # noqa: BLE001
+                log_error("camera route")
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
@@ -5021,11 +5067,26 @@ class Daemon:
         emit("card", {"type": "answer", "q": title or "Answer", "text": r["answer"]})
         emit("say", r["answer"])
 
+    MAKER_ACTIONS = {"maker_check": "is this done", "maker_next": "next step", "maker_end": "end session"}
+
     def _card_action(self, o: dict) -> None:
+        phrase = self.MAKER_ACTIONS.get(str(o.get("what", "")))
+        if phrase and camera_router:  # the maker helper card's buttons say the same phrases (consent, kill switch and all)
+            try:
+                camera_router.route(phrase)
+            except Exception:  # noqa: BLE001
+                log_error("maker card action")
+            return
         try:
             if o.get("what") == "act":  # a chip on the actions card
                 actions_menu.card_action(o.get("arg"), emit, ask=self.ask_ai)
                 return
+            if str(o.get("what", "")).startswith("posture_") and camera:  # the posture coach's break card buttons
+                from camera.features import posture_coach  # noqa: PLC0415
+                posture_coach.card_action(str(o["what"]))
+                return
+            if camera_router and camera_router.card_action(str(o.get("what", "")), o.get("arg")):
+                return  # a button on a camera feature's card
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
@@ -5215,7 +5276,11 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go, daemon=True).start()
+            elif cmd == "camera" and camera_settings:  # settings: a camera toggle, "Camera off", ...
+                emit("camera_settings", camera_settings.handle(o))
             elif cmd == "status":
+                if camera_settings:
+                    emit("camera_settings", camera_settings.state())
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
             elif cmd == "quit":
@@ -5224,6 +5289,8 @@ class Daemon:
             self.task.stop("the bar closed")
         if self.spare:
             self.spare.close()
+        if camera:
+            camera.shutdown()
 
 
 if __name__ == "__main__":

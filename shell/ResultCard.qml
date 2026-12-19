@@ -17,11 +17,13 @@ Item {
     onVisibleChanged: if (visible && d) appear.restart()
     onKindChanged: if (visible && kind) appear.restart()
     onDChanged: now = Date.now() / 1000
-    readonly property bool power: !!(d && d.countdown)
-    readonly property color tone: ({
+    readonly property bool counting: !!(d && d.countdown)
+    readonly property bool power: counting && !d.lens   // a power countdown is red; the phone-lens one is cyan
+    readonly property color tone: (d && d.tone === "violet") ? ui.violet : (d && d.tone) ? d.tone : ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
-        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet, actions: ui.cyan, watch: card.d && card.d.alert ? "#ffca82" : "#9ad9a6"
+        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", maker: "#ffd18c",
+        shot: "#91e7c0", answer: ui.violet, actions: ui.cyan, watch: card.d && card.d.alert ? "#ffca82" : "#9ad9a6",
+        camcheck: ui.cyan, sketch: "#c1a6ff", reframe: "#91e7c0", break: "#9debd0", posture: "#9debd0"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
         id: appear
@@ -69,8 +71,17 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
-                            job: jobC, ring: ringC, actions: actionsC, watch: watchC })[card.kind] || infoC
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, translate: translateC, answer: answerC, break: breakC, posture: infoC,
+                            job: jobC, ring: ringC, actions: actionsC, watch: watchC, camcheck: camcheckC, sketch: sketchC, maker: makerC, reframe: reframeC, camera_ledger: ledgerC })[card.kind === "info" && card.d && card.d.original !== undefined ? "translate" : card.kind] || infoC
+    }
+
+    Component {
+        id: ledgerC
+        CameraLedger {
+            ui: card.ui
+            payload: card.d
+            tone: card.tone
+        }
     }
 
     Component {
@@ -528,24 +539,232 @@ Item {
         }
     }
 
+    // Face track from camera/features/reframe_track.py: keyframe count and span as a mini timeline, a sketch (or a still) of
+    // the crop path, and the buttons. Numbers only: the sketch is drawn from the keyframes, no frame is shown unless the
+    // user pressed Preview path.
+    Component {
+        id: reframeC
+        ColumnLayout {
+            id: rf
+            readonly property var pts: card.d.path || []
+            readonly property real span: Math.max(0.001, card.d.duration || card.d.end || 1)
+            readonly property string folder: (card.d.json_path || "").substring(0, (card.d.json_path || "").lastIndexOf("/"))
+            spacing: 12
+            Heading { icon: card.d.icon || "crop_portrait"; caption: "Face track  \u00b7  " + card.d.aspect + "  \u00b7  " + card.d.name }
+            RowLayout {
+                spacing: 18
+                Rectangle {
+                    implicitWidth: 226; implicitHeight: 130; radius: 14; color: "#10121c"; border.color: card.tileLine; clip: true
+                    Image {
+                        id: still; anchors.fill: parent; anchors.margins: 6
+                        visible: !!card.d.preview && status === Image.Ready
+                        source: card.d.preview ? "file://" + encodeURI(card.d.preview) : ""
+                        fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 480; cache: false
+                    }
+                    Canvas {
+                        id: sketch
+                        anchors.fill: parent; anchors.margins: 6
+                        visible: !still.visible
+                        onPaint: {
+                            const g = getContext("2d"); g.reset()
+                            const W = width, H = height, c = card.d.crop || { w: 0.3, h: 1 }
+                            g.strokeStyle = Qt.rgba(1, 1, 1, 0.14); g.lineWidth = 1; g.strokeRect(0.5, 0.5, W - 1, H - 1)
+                            const P = rf.pts
+                            if (!P.length) return
+                            const box = i => ({ x: (P[i][1] - c.w / 2) * W, y: (P[i][2] - c.h / 2) * H, w: c.w * W, h: c.h * H })
+                            const b = box(0), e = box(P.length - 1)
+                            g.fillStyle = Qt.alpha(card.tone, 0.12); g.fillRect(b.x, b.y, b.w, b.h)
+                            g.strokeStyle = Qt.alpha(card.tone, 0.5); g.strokeRect(e.x, e.y, e.w, e.h)
+                            g.strokeStyle = card.tone; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath()
+                            for (let i = 0; i < P.length; i++) { const x = P[i][1] * W, y = P[i][2] * H; if (i) g.lineTo(x, y); else g.moveTo(x, y) }
+                            g.stroke()
+                        }
+                        Connections { target: card; function onDChanged() { sketch.requestPaint() } }
+                        Component.onCompleted: requestPaint()
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    Rectangle {
+                        Layout.fillWidth: true; implicitHeight: 52; radius: 12; color: card.tile; border.color: card.tileLine
+                        Label { x: 12; y: 8; text: card.d.keys + (card.d.keys === 1 ? " keyframe" : " keyframes"); size: 14; bold: true }
+                        Label {
+                            anchors.right: parent.right; anchors.rightMargin: 12; y: 9
+                            text: card.clock(card.d.start) + " to " + card.clock(card.d.end); size: 13; color: card.ui.dim
+                        }
+                        Rectangle { x: 12; y: 36; width: parent.width - 24; height: 2; radius: 1; color: "#20ffffff" }
+                        Repeater {
+                            model: rf.pts
+                            Rectangle {
+                                required property var modelData
+                                x: 12 + (parent.width - 24) * Math.min(1, modelData[0] / rf.span) - 2; y: 33; width: 4; height: 8; radius: 2
+                                color: card.tone
+                            }
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true; text: card.d.text || ""; size: 13; color: card.ui.dim
+                        wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; visible: text !== ""
+                    }
+                    RowLayout {
+                        spacing: 8
+                        Action { visible: card.d.state === "ready" || card.d.state === "applied"; symbol: "timeline"; text: "Apply to timeline"; primary: true; onClicked: card.action("reframe_apply", card.d.id) }
+                        Action { visible: card.d.state === "ready" || card.d.state === "applied"; symbol: "route"; text: "Preview path"; onClicked: card.action("reframe_preview", card.d.id) }
+                        Action { visible: card.d.state === "confirm_save"; symbol: "save"; text: "Save JSON"; primary: true; onClicked: card.action("reframe_save", card.d.id) }
+                        Action { visible: card.d.state === "confirm_save"; symbol: "close"; text: "Cancel"; onClicked: card.action("dismiss", null) }
+                        Action { visible: card.d.state === "saved"; symbol: "folder"; text: "Show folder"; primary: true; onClicked: card.action("open", rf.folder) }
+                    }
+                }
+            }
+        }
+    }
+
     Component {
         id: infoC
         RowLayout {
             id: info
-            readonly property real remaining: card.power ? Math.max(0, card.d.countdown - (card.now - card.d.t0)) : 0
+            readonly property real remaining: card.counting ? Math.max(0, card.d.countdown - (card.now - card.d.t0)) : 0
             spacing: 18
             Medallion { glyph: card.d ? card.d.icon || "info" : "info" }
             ColumnLayout {
                 spacing: 5; Layout.fillWidth: true
                 Label {
-                    text: !card.d ? "" : card.power ? card.d.title.replace(/\d+ s$/, Math.ceil(info.remaining) + " s") : card.d.title || ""
+                    text: !card.d ? "" : card.counting ? card.d.title.replace(/\d+[ \u00a0]s$/, Math.ceil(info.remaining) + "\u00a0s") : card.d.title || ""
                     size: card.d && card.d.icon === "schedule" ? 38 : 23; bold: true; Layout.fillWidth: true
                     wrapMode: Text.Wrap; maximumLineCount: 2
                 }
                 ScrollText { value: card.d ? card.d.text || "" : ""; limit: 160 }
-                Meter { visible: card.power; value: card.power ? info.remaining / card.d.countdown : 0 }
+                Label { visible: !!(card.d && card.d.footer); text: card.d ? card.d.footer || "" : ""; size: 12; color: card.ui.dim; Layout.fillWidth: true }
+                // Scan preview: a data URI held in memory by the camera feature, never a file.
+                Image {
+                    visible: !!(card.d && card.d.preview)
+                    source: card.d && card.d.preview ? card.d.preview : ""
+                    Layout.preferredWidth: 160; Layout.preferredHeight: 110
+                    fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 320
+                }
+                // Buttons a feature put on the card: [{label, icon, what, arg}], sent back through card.action.
+                Flow {
+                    visible: !!(card.d && card.d.actions && card.d.actions.length)
+                    Layout.fillWidth: true; spacing: 8
+                    Repeater {
+                        model: card.d && card.d.actions ? card.d.actions : []
+                        Action {
+                            required property var modelData
+                            text: modelData.label; symbol: modelData.icon || ""
+                            onClicked: card.action(modelData.what, modelData.arg)
+                        }
+                    }
+                }
+                Meter { visible: card.counting; value: card.counting ? info.remaining / card.d.countdown : 0 }
             }
-            Action { visible: card.power; symbol: "stop"; text: "Cancel"; primary: true; onClicked: card.action("cancel_power", null) }
+            Action { visible: card.counting; symbol: "stop"; text: "Cancel"; primary: true; onClicked: card.action(card.d.lens ? "cancel_lens" : "cancel_power", null) }
+        }
+    }
+
+    // The posture coach's break card: a quiet nudge with two buttons. Mint, like calc: calm, not a warning.
+    Component {
+        id: breakC
+        ColumnLayout {
+            spacing: 12
+            RowLayout {
+                spacing: 18
+                Medallion { glyph: card.d ? card.d.icon || "self_improvement" : "self_improvement" }
+                ColumnLayout {
+                    spacing: 5; Layout.fillWidth: true
+                    Label { text: card.d ? card.d.title || "Time for a break" : ""; size: 23; bold: true; Layout.fillWidth: true }
+                    Label { text: card.d ? card.d.text || "" : ""; size: 14; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.2; Layout.fillWidth: true }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Item { Layout.fillWidth: true }
+                Action { text: "Snooze 30 min"; selected: false; hint: "Hold breaks back for 30 minutes"; onClicked: card.action("posture_snooze", null) }
+                Action { text: "Done"; primary: true; hint: "I took a break"; onClicked: { card.action("posture_done", null); card.action("dismiss", null) } }
+            }
+        }
+    }
+
+    // Lines of text where a TAB splits the item from its price: item left, price in a right-hand column.
+    component Rows: ColumnLayout {
+        id: rows
+        required property string value
+        property real size: 15
+        property color tint: card.ui.ink
+        property int maxLines: 12
+        Layout.fillWidth: true
+        spacing: 3
+        Repeater {
+            model: rows.value.split("\n").slice(0, rows.maxLines)
+            RowLayout {
+                id: rowItem
+                required property string modelData
+                readonly property var parts: modelData.split("\t")
+                Layout.fillWidth: true; spacing: 12
+                Label { Layout.fillWidth: true; text: rowItem.parts[0]; size: rows.size; color: rows.tint; wrapMode: Text.Wrap; elide: Text.ElideNone }
+                Label { visible: rowItem.parts.length > 1; text: rowItem.parts.slice(1).join(" "); size: rows.size; color: rows.tint
+                        Layout.alignment: Qt.AlignRight | Qt.AlignTop; font.features: { "tnum": 1 } }
+            }
+        }
+    }
+
+    Component {
+        id: translateC
+        ColumnLayout {
+            spacing: 10
+            Heading { icon: card.d.icon || "translate"; caption: (card.d.title || "Translation") + (card.d.lang ? " to " + card.d.lang : "") }
+            Rectangle {
+                Layout.fillWidth: true; implicitHeight: orig.implicitHeight + 16; radius: 10
+                color: card.tile; border.color: card.tileLine
+                Rows { id: orig; x: 10; y: 8; width: parent.width - 20; value: card.d.original || ""; size: 12; tint: card.ui.dim; maxLines: 6 }
+            }
+            Rows { value: card.d.translation || ""; size: 15 }
+            RowLayout {
+                spacing: 8
+                Copy { value: card.d.translation || "" }
+                Action { text: "Read aloud"; symbol: "volume_up"; onClicked: card.action("read_aloud", card.d.translation || "") }
+            }
+            Label { text: card.d.footnote || ""; size: 12; color: card.ui.dim; Layout.fillWidth: true }
+        }
+    }
+
+    Component {
+        id: makerC
+        ColumnLayout {
+            spacing: 12
+            Heading { icon: card.d.icon || "build"; caption: card.d.heading || "Maker helper" }
+            Label {
+                text: card.d.title || ""; size: 23; bold: true; Layout.fillWidth: true
+                wrapMode: Text.Wrap; maximumLineCount: 2
+            }
+            ScrollText { value: card.d.text || ""; limit: 150 }
+            Rectangle {
+                visible: !!card.d.note
+                Layout.fillWidth: true
+                implicitHeight: noteText.implicitHeight + 24; radius: 14
+                color: card.tile; border.color: card.tileLine
+                ScrollText { id: noteText; x: 12; y: 12; width: parent.width - 24; value: card.d.note || ""; limit: 110 }
+            }
+            RowLayout {
+                spacing: 8
+                NimbusButton {
+                    ui: card.ui; text: "Check"; symbol: "photo_camera"; fallback: "●"
+                    accent: card.tone; primary: true; implicitHeight: 36
+                    hint: "Take one picture and look at this step"
+                    onClicked: card.action("maker_check", null)
+                }
+                NimbusButton {
+                    ui: card.ui; text: "Next"; symbol: "skip_next"; fallback: "›"
+                    accent: card.tone; implicitHeight: 36
+                    onClicked: card.action("maker_next", null)
+                }
+                NimbusButton {
+                    ui: card.ui; text: "End"; symbol: "stop"; fallback: "×"
+                    accent: card.tone; implicitHeight: 36
+                    hint: "End the session. Nothing is saved"
+                    onClicked: card.action("maker_end", null)
+                }
+                Item { Layout.fillWidth: true }
+            }
         }
     }
 
@@ -682,6 +901,153 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // The pre-call camera check (camera/features/call_check.py): tips, one tile per measurement, an optional self-view.
+    Component {
+        id: camcheckC
+        ColumnLayout {
+            id: cam
+            readonly property var rows: card.d && card.d.rows ? card.d.rows : []
+            readonly property var tips: card.d && card.d.tips ? card.d.tips : []
+            readonly property bool previewing: !!(card.d && card.d.previewing)
+            spacing: 12
+            Heading { icon: card.d.icon || "videocam"; caption: card.d.title || "Camera check" }
+            Label {
+                text: card.d.headline || ""; size: 23; bold: true; Layout.fillWidth: true
+                wrapMode: Text.Wrap; maximumLineCount: 2
+            }
+            Repeater {
+                model: cam.tips
+                delegate: Label {
+                    required property var modelData
+                    text: modelData.text; size: 15; Layout.fillWidth: true
+                    wrapMode: Text.Wrap; maximumLineCount: 2
+                }
+            }
+            Rectangle {
+                visible: cam.previewing || (!!card.d && !!card.d.preview)
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 240; implicitHeight: 180; radius: 14; clip: true
+                color: card.tile; border.color: card.tileLine
+                Image {
+                    anchors.fill: parent; anchors.margins: 1
+                    source: card.d && card.d.preview ? card.d.preview : ""
+                    fillMode: Image.PreserveAspectCrop; cache: false; asynchronous: false
+                }
+                Rectangle {   // the red dot says the camera is live while this tile is showing
+                    x: 10; y: 10; width: 10; height: 10; radius: 5; color: card.ui.danger
+                }
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2; rowSpacing: 8; columnSpacing: 8
+                Repeater {
+                    model: cam.rows
+                    delegate: Rectangle {
+                        required property var modelData
+                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                        implicitHeight: 44; radius: 14
+                        color: card.tile; border.color: card.tileLine
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 9
+                            Sym {
+                                text: modelData.ok ? "check_circle" : "warning"; size: 20
+                                color: modelData.ok ? "#80e3bc" : card.ui.danger
+                            }
+                            ColumnLayout {
+                                spacing: 0; Layout.fillWidth: true
+                                Label { text: modelData.label; size: 13; bold: true; Layout.fillWidth: true }
+                                Label { text: modelData.value; size: 12; color: card.ui.dim; Layout.fillWidth: true }
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Item { Layout.fillWidth: true }
+                NimbusButton {
+                    ui: card.ui; text: "Show me"; symbol: "visibility"; fallback: "o"
+                    visible: !cam.previewing
+                    hint: "Show a live self-view for up to 15 seconds"
+                    onClicked: card.ui.send("show me")
+                }
+                NimbusButton {
+                    ui: card.ui; text: cam.previewing ? "Stop" : "Check again"
+                    symbol: cam.previewing ? "stop" : "refresh"; fallback: "x"
+                    hint: cam.previewing ? "Stop the self-view and turn the camera off" : "Look at the camera again"
+                    onClicked: card.ui.send(cam.previewing ? "stop the preview" : "check my camera")
+                }
+            }
+        }
+    }
+
+    Component {
+        id: sketchC
+        ColumnLayout {
+            id: sketch
+            readonly property var regions: card.d.regions || []
+            readonly property bool asking: !!card.d.confirm
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                Heading { icon: card.d.icon || "web"; caption: card.d.title || "Sketch to page" }
+                Label { text: card.d.style_label || ""; color: card.ui.dim; size: 13 }
+            }
+            // what Nimbus understood: the regions it found, top to bottom
+            Rectangle {
+                Layout.fillWidth: true; implicitHeight: found.implicitHeight + 20; radius: 12
+                color: card.tile; border.color: card.tileLine
+                Flow {
+                    id: found
+                    x: 10; y: 10; width: parent.width - 20; spacing: 6
+                    Repeater {
+                        model: sketch.regions
+                        delegate: Rectangle {
+                            required property string modelData
+                            implicitWidth: chip.implicitWidth + 18; implicitHeight: 26; radius: 13
+                            color: Qt.alpha(card.tone, 0.14); border.color: Qt.alpha(card.tone, 0.3)
+                            Label { id: chip; anchors.centerIn: parent; text: parent.modelData; size: 13; color: card.tone }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true; implicitHeight: 128; radius: 12; color: "#101220"; border.color: card.tileLine
+                visible: !sketch.asking
+                Flickable {
+                    id: codeView
+                    anchors.fill: parent; anchors.margins: 10
+                    contentWidth: codeText.implicitWidth; contentHeight: codeText.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds; clip: true
+                    Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                    Text {
+                        id: codeText
+                        text: card.d.code || ""; textFormat: Text.PlainText
+                        font.family: "monospace"; font.pixelSize: 12; color: card.ui.dim
+                    }
+                }
+            }
+            Label {
+                visible: sketch.asking; Layout.fillWidth: true; wrapMode: Text.Wrap; size: 15
+                text: sketch.asking ? "Save this page to " + card.d.confirm.path + "?" : ""
+            }
+            RowLayout {
+                spacing: 8
+                visible: !sketch.asking
+                Copy { value: card.d.code || "" }
+                Action { symbol: "save"; text: "Save as\u2026"; onClicked: card.action("sketch_save", card.d.id) }
+                Action { symbol: "open_in_new"; text: "Open preview"; onClicked: card.action("sketch_preview", card.d.id) }
+            }
+            RowLayout {
+                spacing: 8
+                visible: sketch.asking
+                Action { symbol: "check"; text: "Save"; primary: true; onClicked: card.action("sketch_save_ok", card.d.id) }
+                Action { symbol: "close"; text: "Cancel"; onClicked: card.action("sketch_save_cancel", card.d.id) }
+            }
+            Label { text: card.d.footnote || ""; color: card.ui.dim; size: 12; Layout.fillWidth: true }
         }
     }
 }

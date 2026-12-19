@@ -38,6 +38,21 @@ ShellRoot {
     property string homeName: Quickshell.screens.length ? Quickshell.screens[0].name : ""
     // Where the orb sits (its centre, in screen points), set by dragging it; -1 = bottom middle. In the top half of
     // the screen the bar hangs from the top and opens downward.
+    // Camera layer (nimbusd "camera" and "camera_settings" events): the indicator state, when it last arrived (the pill hides
+    // itself after 3 s of silence), and the settings page's feature list.
+    property var camera: ({ active: false, level: "off", features: [], purposes: [], fps: 0, killed: false })
+    property real cameraSeen: 0
+    // Presence feature (nimbusd "presence" event, repeated once a second while it watches): the pill and its toast card.
+    property var presence: ({ active: false, state: "off", toast: false })
+    property real presenceSeen: 0
+    property var cameraSettings: ({ features: [], killed: false, cloud_target: null, error: "" })
+    function cameraTitle(id) {
+        const f = (cameraSettings.features || []).find(x => x.id === id)
+        if (f) return f.title
+        const t = String(id).replace(/[-_]+/g, " ")
+        return t.charAt(0).toUpperCase() + t.slice(1)
+    }
+    property var gesture: ({ state: "off" })   // last "gesture" event (shell/GestureHud.qml); not stored anywhere
     property var keys: []            // API-key providers for settings: [{id, name, has, hint, help, env}]
     property string keyMsg: ""
     property string connectMsg: ""   // result of "Connect a server" in settings
@@ -93,6 +108,7 @@ ShellRoot {
     property real px: 0
     property real py: 0
     property bool pointerShown: false
+    property bool airLive: false   // Air draw is steering the pointer: follow it without easing
     property string pointerLabel: ""
     property int ripple: 0
 
@@ -374,6 +390,10 @@ ShellRoot {
                 if (fresh || d.state === "preview") root.expanded = true
             }
         } else if (o.ev === "card") {
+            if (d.type === "airdraw") {   // the Air draw pill on the island; no card
+                if (d.state === "removed") liveRemove("airdraw"); else liveUpsert(d)
+                return
+            }
             if (d.type === "cancelled") {
                 if (root.card && (!d.id || root.card.id === d.id)) root.card = null
                 liveRemove(d.id || ""); return
@@ -381,14 +401,14 @@ ShellRoot {
             d.t0 = Date.now() / 1000
             if (d.type === "media") d.id = "media"
             if (d.type === "ring") liveRemove(d.id)
-            const lives = d.type === "timer" || d.type === "reminder" || d.type === "media"
+            const lives = d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "posture" || d.type === "maker"
             if (d.quiet) { if (lives) liveUpsert(d); return }   // an update for the island only
             if (lives && liveHas(d.id)) liveUpsert(d)
             root.card = d
             dockTimer.stop()
             if (lives) dockTimer.restart()
             root.expanded = true; root.trayShown = true
-            cardFade.interval = d.type === "ring" ? 120000 : d.type === "actions" ? 30000 : d.type === "timer" || d.type === "reminder" || d.type === "media" ? 20000 : 14000
+            cardFade.interval = d.type === "ring" ? 120000 : d.type === "actions" ? 30000 : d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "maker" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "step") {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
@@ -419,6 +439,12 @@ ShellRoot {
             drawOverlay.handle(d)
         } else if (o.ev === "draw") {   // voice click badges and grid (shell/VoiceClickOverlay.qml, click-through)
             voiceClickOverlay.handle(d)
+        } else if (o.ev === "airpointer") {   // Air draw: the live fingertip, shown with the pointer ring
+            if (d.on) {
+                root.airLive = true; root.pointerLabel = d.down ? "Drawing" : ""
+                root.pointerShown = true; pointerHide.restart()
+                root.px = d.x + (pointerWin.screen ? pointerWin.screen.x : 0); root.py = d.y + (pointerWin.screen ? pointerWin.screen.y : 0)
+            } else { root.airLive = false; root.pointerShown = false; root.pointerLabel = "" }
         } else if (o.ev === "debug") {
             root.showSettings = false
             root.expanded = true
@@ -433,6 +459,16 @@ ShellRoot {
                                : d.error
         } else if (o.ev === "models") {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
+        } else if (o.ev === "camera") {
+            root.camera = d; root.cameraSeen = Date.now()
+        } else if (o.ev === "gesture") {
+            root.gesture = d
+        } else if (o.ev === "confirm_done") {
+            if (root.confirm && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture
+        } else if (o.ev === "presence") {
+            root.presence = d; root.presenceSeen = Date.now()
+        } else if (o.ev === "camera_settings") {
+            root.cameraSettings = d
         } else if (o.ev === "setup") {
             root.setup = d
         } else if (o.ev === "ready" || o.ev === "bridge") {
@@ -529,7 +565,7 @@ ShellRoot {
     Timer { id: suggestFade; interval: 20000; onTriggered: root.reviewSuggest = null }
 
     Timer { id: rippleTimer; interval: 480; onTriggered: root.ripple++ }
-    Timer { id: pointerHide; interval: 1600; onTriggered: root.pointerShown = false }
+    Timer { id: pointerHide; interval: 1600; onTriggered: { root.pointerShown = false; root.airLive = false } }
 
     // The review pause in the pointer window's own coordinates (layout points minus this screen's origin); null when
     // there is no button to rest on or it is on another screen.
@@ -587,6 +623,7 @@ ShellRoot {
             ui: root
             family: root.sans
             shown: root.pointerShown
+            live: root.airLive
             x: root.px - (pointerWin.screen ? pointerWin.screen.x : 0)
             y: root.py - (pointerWin.screen ? pointerWin.screen.y : 0)
         }
@@ -646,7 +683,7 @@ ShellRoot {
     }
     Timer {
         id: dockTimer; interval: 3000
-        onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media")) {
+        onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media" || root.card.type === "maker")) {
             if (resultCard.hovered) { restart(); return }
             liveUpsert(root.card); root.card = null
         }

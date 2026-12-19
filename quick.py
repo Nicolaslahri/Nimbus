@@ -2037,6 +2037,13 @@ def run(a: dict, emit) -> str:
 
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
+    if what.startswith("sketch_"):  # the camera's sketch-to-page card: Save as..., Open preview
+        try:
+            from camera.features import sketch_to_ui
+        except Exception:  # noqa: BLE001  (the camera layer is optional)
+            return
+        sketch_to_ui.handle_card_action(what, arg, emit)
+        return
     if what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
@@ -2049,6 +2056,12 @@ def card_action(what: str, arg, emit) -> None:
         if cancel_power():
             emit("card", {"type": "cancelled", "id": ""})
             emit("say", "Cancelled")
+    elif what == "cancel_lens":  # the "Waiting for a photo from your phone" card
+        try:
+            from camera import phone_lens  # noqa: PLC0415
+            phone_lens.get_lens().cancel()
+        except Exception:  # noqa: BLE001
+            pass
     elif what == "copy":
         text = str(arg)
         if WIN:
@@ -2059,8 +2072,13 @@ def card_action(what: str, arg, emit) -> None:
         elif have("xclip"):
             subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
         emit("say", "Copied")
+    elif what == "read_aloud":  # a card's Read aloud button: say its text through the normal voice path
+        emit("say", str(arg))
     elif what == "open":
         open_path(str(arg))
+    elif what in ("doc_add_note", "doc_invoice"):
+        from camera.features import doc_scan  # the document scanner's card buttons
+        doc_scan.handle_action(what, arg, emit)
     elif what == "media_poll":
         try:
             c = now_playing()["card"]
