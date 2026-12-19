@@ -407,9 +407,10 @@ class WiringStatic(unittest.TestCase):
 
     def test_windows_copies_new_components(self):
         s = self.read("windows/bar.py")
+        self.assertIn("shared_components()", s)   # every shell/*.qml that does not need Quickshell is copied
         for name in ("JobsPanel.qml", "JobCountdownCard.qml", "JobNoticeCard.qml"):
-            self.assertIn(name, s)
             self.assertTrue((ROOT / "shell" / name).exists())
+            self.assertNotIn("import Quickshell", (ROOT / "shell" / name).read_text(encoding="utf-8"))
 
     def test_commandbar_button(self):
         self.assertIn("Scheduled jobs", self.read("shell/CommandBar.qml"))

@@ -1,10 +1,10 @@
 // Nimbus Hands: a local bridge between the Nimbus assistant (ws://127.0.0.1:8777) and the browser.
 // The agent asks for the page's interactive elements and clicks or types into them by number.
 if (typeof importScripts === "function") importScripts("draw_bridge.js");   // drawing v2: stable element ids and live boxes so drawings follow the page
-importScripts("readers/chess.js");   // nimbusReadChess, injected into the page for the chess goal
+if (typeof importScripts === "function") importScripts("readers/chess.js");   // nimbusReadChess, injected into the page for the chess goal
 const URL_ = "ws://127.0.0.1:8777/hands";
 let ws = null;
-importScripts("loops/router.js");   // continuous loops (scroll, skip ads, refresh...): in-page engine + router
+if (typeof importScripts === "function") importScripts("loops/router.js");   // continuous loops (scroll, skip ads, refresh...): in-page engine + router
 
 function connect() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;

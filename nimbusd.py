@@ -108,6 +108,7 @@ def load_config() -> dict:
     return cfg
 
 
+_REAL_LOG = LOG  # the user's log; tests that point LOG somewhere else may write there
 FB = feedback.Feedback()  # the run id and sequence number every event carries; beat() while a request is live
 
 
@@ -164,8 +165,8 @@ def _key_path(path: str) -> str:
 
 def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping one old file."""
-    if "unittest" in sys.modules or "pytest" in sys.modules:
-        return  # tests drive fake tasks: their steps must not land in the user's real log
+    if LOG == _REAL_LOG and ("unittest" in sys.modules or "pytest" in sys.modules):
+        return  # tests drive fake tasks: their steps must not land in the user's real log (a test's own LOG is fine)
     try:
         if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
             os.replace(LOG, LOG + ".1")
@@ -1191,6 +1192,8 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     if m and is_deictic(m.group(1)):
         return None  # "find this on youtube and play it": the screen says what "this" is
     la = loops_pkg.part("phrases").match(t) if loops_pkg and loops_pkg.part("phrases") else None
+    if la and scheduler is not None and float((la.get("params") or {}).get("every_s") or 0) >= 3600:
+        la = None  # "every hour refresh this page" is a recurring job, not a loop that dies with the app: the scheduler owns it
     if la:  # "keep scrolling slowly": a loop that runs on its own until the user says stop
         return la.pop("say", "") or "Starting a loop", [la]
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube"
@@ -3054,6 +3057,9 @@ def page_element_line(e: dict) -> str:
 
 
 class Task:
+    lctx = None  # the learning turn context; a class default so a Task built without __init__ (tests) still works
+    source = ""
+
     def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False) -> None:
         self.d, self.text, self.dry = d, text, dry
         self.ask_deletes = ask_deletes  # the user's choice; off by default: they asked not to be asked
@@ -3214,7 +3220,7 @@ class Task:
         self.control = state
         emit("control", {"state": state})
 
-    def pause(self, mode: str = "step") -> None:
+    def pause_run(self, mode: str = "step") -> None:  # (self.pause is the live review pause, see review_pause)
         """Pause after this step (mode step) or as soon as possible (now: also before the next model turn)."""
         with self.cv:
             if self.stopped or self.user_paused:
@@ -5159,6 +5165,10 @@ LOGGED_CMDS = {"run", "heard", "confirm", "stop", "esc", "fix", "undo", "pause",
 
 
 class Daemon:
+    loops = None   # continuous loops and smart goals: set in __init__; class defaults so a Daemon built without it still works
+    goals = None
+    task = None
+
     def __init__(self) -> None:
         self.cfg = load_config()
         self.state_path = os.path.join(os.path.dirname(LOG), "nimbus-daemon.json")
@@ -5502,7 +5512,8 @@ class Daemon:
     def start(self, o: dict) -> None:
         if SCHED_SAFETY is not None:
             SCHED_SAFETY.touch()  # scheduler: someone is here
-        busy = bool(self.task and not self.task.stopped and getattr(self.task, "_running", False))
+        cur = getattr(self, "task", None)
+        busy = bool(cur and not cur.stopped and getattr(cur, "_running", False))
         run = FB.new_id() if busy else FB.begin()   # a turned-away request gets its own id: the live run is not touched
         emit("ack", {"run": run})                    # the bar knows Nimbus has it, within milliseconds
         if o.get("text"):
@@ -5529,7 +5540,7 @@ class Daemon:
                 self.end_run(run, "done")
                 return
         if busy:
-            if self.task.hear(str(o.get("text", "")), typed=True):  # "wait" / "send now" typed while a review pause is up
+            if getattr(cur, "hear", None) and cur.hear(str(o.get("text", "")), typed=True):  # "wait" / "send now" typed while a review pause is up
                 self.end_run(run, "done", verified=True)
                 return
             self.end_run(run, "failed", raw="already busy")
@@ -5745,7 +5756,7 @@ class Daemon:
         text = str(o.get("text", "")).strip()
         if SCHED_SAFETY is not None:
             SCHED_SAFETY.touch()  # scheduler: someone is here
-        if self.goals.active:  # live commands for a running goal come before everything else (stop, pause, slower, yes)
+        if self.goals is not None and self.goals.active:  # live commands for a running goal come before everything else (stop, pause, slower, yes)
             handled, line = self.goals.handle_phrase(text)
             if handled:
                 self.goal_say(line)
@@ -6062,10 +6073,11 @@ class Daemon:
                 self.start(o)
             elif cmd == "learn":  # what Nimbus learned: list, edit, forget, undo, review
                 emit("learned", lh.command(o))
-            elif cmd == "ctl":  # {"cmd":"ctl","op":"pause|resume|stop|set|status","params":{}}
+            elif cmd == "ctl" and self.goals is not None:  # {"cmd":"ctl","op":"pause|resume|stop|set|status","params":{}}
                 self.goal_say(self.goals.control(str(o.get("op", "")), o.get("params") or {}))
-            elif cmd == "stop" and (t or self.goals.active):
-                self.goals.stop("stopped")
+            elif cmd == "stop" and (t or (self.goals is not None and self.goals.active)):
+                if self.goals is not None:
+                    self.goals.stop("stopped")
                 if t:
                     t.stop("stopped")
             elif cmd == "loop" and self.loops is not None:  # the pill's buttons
@@ -6079,7 +6091,7 @@ class Daemon:
             elif cmd == "undo":
                 threading.Thread(target=self.undo, args=(o,), daemon=True).start()
             elif cmd == "pause" and live:
-                t.pause("now" if o.get("mode") == "now" else "step")
+                t.pause_run("now" if o.get("mode") == "now" else "step")
             elif cmd == "resume" and live:
                 t.resume()
             elif cmd == "takeover" and live:

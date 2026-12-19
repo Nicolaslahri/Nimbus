@@ -496,10 +496,16 @@ class Store:
         self._batch: str | None = None
         self._batch_depth = 0
         self._label = ""
+        self._kv: dict[str, str | None] = {}  # settings as stored JSON text (None: no such key); read without the store lock
         self.fts = True
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
+        # A second, read-only connection for the hot read path (matching a turn). In WAL mode it reads the last committed
+        # state while a background write holds the store lock, so a turn never waits for a whole propose + reconcile batch.
+        self.rdb: sqlite3.Connection | None = None
+        self._rlock = threading.Lock()
+        self._batch_owner = 0                 # thread id inside a batch: it must read its own uncommitted writes on self.db
         with self.lock:
             self.db.executescript(_SCHEMA)
             try:
@@ -509,6 +515,23 @@ class Store:
                 self.fts = False
             if self.kv_get("schema_version") is None:
                 self.kv_set("schema_version", SCHEMA_VERSION)
+        try:
+            if not path.startswith(":") and "mode=memory" not in path:
+                self.rdb = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+                self.rdb.execute("PRAGMA query_only=1")
+        except sqlite3.Error:
+            self.rdb = None
+
+    def read(self, sql: str, args: Any = ()) -> list:
+        """Rows for a read query. Off the writer's thread this uses the read connection and never waits for the store
+        lock; inside a batch (this thread's own uncommitted writes) it uses the main connection."""
+        if self.rdb is not None and self._batch_owner != threading.get_ident():
+            with self._rlock:
+                rdb = self.rdb
+                if rdb is not None:
+                    return rdb.execute(sql, args).fetchall()
+        with self.lock:
+            return self.db.execute(sql, args).fetchall()
 
     @classmethod
     def open(cls, config_dir: str, clock: Callable[[], float] = time.time) -> "Store":
@@ -526,7 +549,7 @@ class Store:
                 if not new:
                     ok = s.db.execute("PRAGMA quick_check(1)").fetchone()
                     if not ok or ok[0] != "ok":
-                        s.db.close()
+                        s.close()
                         raise sqlite3.DatabaseError("quick_check failed")
                 break
             except (sqlite3.DatabaseError, sqlite3.OperationalError, OSError):
@@ -544,30 +567,41 @@ class Store:
 
     def close(self) -> None:
         with self.lock:
+            with self._rlock:                 # no reader may be inside the read connection while it closes
+                rdb, self.rdb = self.rdb, None
+                if rdb is not None:
+                    with contextlib.suppress(Exception):
+                        rdb.close()
             with contextlib.suppress(Exception):
                 self.db.close()
 
     # ---- settings
     def kv_get(self, k: str, default: Any = None) -> Any:
-        with self.lock:
-            r = self.db.execute("SELECT v FROM settings WHERE k=?", (k,)).fetchone()
-        if r is None:
+        # Every turn reads a handful of settings (mode, incognito, pending...). They must not wait behind the store lock,
+        # which a background write (a whole propose + reconcile batch) can hold for tens of milliseconds.
+        try:
+            raw = self._kv[k]
+        except KeyError:
+            with self.lock:
+                r = self.db.execute("SELECT v FROM settings WHERE k=?", (k,)).fetchone()
+                raw = self._kv[k] = (r[0] if r is not None else None)
+        if raw is None:
             return default
         try:
-            return json.loads(r[0])
+            return json.loads(raw)
         except (ValueError, TypeError):
             return default
 
     def kv_set(self, k: str, v: Any) -> None:
         with self.lock:
-            self.db.execute("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
-                            (k, json.dumps(v)))
+            raw = json.dumps(v)
+            self.db.execute("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, raw))
+            self._kv[k] = raw
 
     # ---- items
     def get(self, id: str) -> Item | None:
-        with self.lock:
-            r = self.db.execute(f"SELECT {','.join(_COLS)} FROM items WHERE id=?", (id,)).fetchone()
-        return _row_item(r) if r else None
+        rows = self.read(f"SELECT {','.join(_COLS)} FROM items WHERE id=?", (id,))
+        return _row_item(rows[0]) if rows else None
 
     def find(self, kind: Kind | str | None = None, scope: str | None = None, status: Status | str | list | None = None,
              q: str | None = None, limit: int = 50, include_dead: bool = False) -> list[Item]:
@@ -581,16 +615,24 @@ class Store:
             where.append(f"status IN ({','.join('?' * len(sts))})"); args += [Status(s).value for s in sts]
         elif not include_dead:
             where.append("status NOT IN ('tombstone','archived')")
-        with self.lock:
-            if q and q.strip():
+        if q and q.strip():
+            with self.lock:
                 ids = self._fts_ids(q, 200)
-                if not ids:
-                    return []
-                where.append(f"id IN ({','.join('?' * len(ids))})"); args += ids
-            sql = f"SELECT {','.join(_COLS)} FROM items" + (" WHERE " + " AND ".join(where) if where else "")
-            rows = self.db.execute(sql + " ORDER BY pinned DESC, last_used DESC, created DESC LIMIT ?",
-                                   args + [max(1, int(limit))]).fetchall()
+            if not ids:
+                return []
+            where.append(f"id IN ({','.join('?' * len(ids))})"); args += ids
+        sql = f"SELECT {','.join(_COLS)} FROM items" + (" WHERE " + " AND ".join(where) if where else "")
+        rows = self.read(sql + " ORDER BY pinned DESC, last_used DESC, created DESC LIMIT ?", args + [max(1, int(limit))])
         return [i for i in (_row_item(r) for r in rows) if i is not None]
+
+    def trigger_texts(self, kinds: list, statuses: list, limit: int = 3000) -> list[str]:
+        """Just the trigger phrases of live items of these kinds, newest-used first: one cheap query, no Item objects
+        (find() builds a full Item per row, which on a few thousand rows is tens of milliseconds)."""
+        ks, ss = [Kind(k).value for k in kinds], [Status(x).value for x in statuses]
+        rows = self.read(
+            f"SELECT trigger_norm FROM items WHERE kind IN ({','.join('?' * len(ks))}) AND status IN ({','.join('?' * len(ss))})"
+            " ORDER BY pinned DESC, last_used DESC, created DESC LIMIT ?", ks + ss + [max(1, int(limit))])
+        return [r[0] for r in rows if r[0]]
 
     def _fts_ids(self, q: str, limit: int) -> list[str]:
         toks = [t for t in re.findall(r"[a-z0-9]+", q.lower()) if len(t) > 1][:12]
@@ -652,6 +694,7 @@ class Store:
             if self._batch_depth == 0:
                 self._batch, self._label = new_id(self.clock()), label
                 self.db.execute("BEGIN IMMEDIATE")
+                self._batch_owner = threading.get_ident()
             self._batch_depth += 1
             try:
                 yield self._batch
@@ -660,6 +703,8 @@ class Store:
                 if self._batch_depth == 0:
                     self.db.execute("ROLLBACK")
                     self._batch = None
+                    self._batch_owner = 0
+                    self._kv.clear()   # a rolled-back kv_set must not linger in the read cache
                     self.version += 1
                 raise
             else:
@@ -667,16 +712,17 @@ class Store:
                 if self._batch_depth == 0:
                     self.db.execute("COMMIT")
                     self._batch = None
+                    self._batch_owner = 0
 
     def ix_changes_since(self, ver: int) -> set | None:
         """Ids of rules/skills/concepts whose trigger, scope or status changed after `ver`; None when the log no longer
-        reaches back that far (the caller rebuilds from scratch)."""
-        with self.lock:
-            if ver == self.ix_version:
-                return set()
-            if ver > self.ix_version or not self._ix_log or self._ix_log[0][0] > ver + 1:
-                return None
-            return {i for v, i in self._ix_log if v > ver}
+        reaches back that far (the caller rebuilds from scratch). Reads a snapshot without the store lock."""
+        cur, log = self.ix_version, list(self._ix_log)
+        if ver == cur:
+            return set()
+        if ver > cur or not log or log[0][0] > ver + 1:
+            return None
+        return {i for v, i in log if v > ver}
 
     def put(self, item: Item, actor: str = "system", reason: str = "") -> Item:
         """Insert or update; rev increments; changelog row written in the same transaction."""
@@ -827,17 +873,15 @@ class Store:
                     self.db.execute("DELETE FROM steps WHERE episode_id=?", (i,))
 
     def get_episode(self, id: str) -> Episode | None:
-        with self.lock:
-            r = self.db.execute("SELECT id,request,app,started,outcome,tainted,skill_used,feedback,meta FROM episodes "
-                                "WHERE id=?", (id,)).fetchone()
-            if not r:
-                return None
-            steps = [json.loads(x[0]) for x in self.db.execute("SELECT data FROM steps WHERE episode_id=? ORDER BY idx", (id,))]
+        rows = self.read("SELECT id,request,app,started,outcome,tainted,skill_used,feedback,meta FROM episodes WHERE id=?", (id,))
+        if not rows:
+            return None
+        r = rows[0]
+        steps = [json.loads(x[0]) for x in self.read("SELECT data FROM steps WHERE episode_id=? ORDER BY idx", (id,))]
         return Episode(r[0], r[1], r[2], r[3], steps, r[4], bool(r[5]), r[6], json.loads(r[7] or "[]"), json.loads(r[8] or "{}"))
 
     def recent_episodes(self, limit: int = 20) -> list[Episode]:
-        with self.lock:
-            ids = [r[0] for r in self.db.execute("SELECT id FROM episodes ORDER BY started DESC, rowid DESC LIMIT ?", (limit,))]
+        ids = [r[0] for r in self.read("SELECT id FROM episodes ORDER BY started DESC, rowid DESC LIMIT ?", (limit,))]
         return [e for e in (self.get_episode(i) for i in ids) if e]
 
     def update_episode_feedback(self, id: str, entry: dict) -> None:

@@ -3,6 +3,7 @@ import io
 import json
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -32,7 +33,9 @@ class Out:
         return [json.loads(l) for l in self.buf.getvalue().splitlines() if l.strip()]
 
     def of(self, ev):
-        return [e["data"] for e in self.events if e["ev"] == ev]
+        """What the bar got for `ev`; every line also carries run and seq (the feedback layer stamps them), dropped here."""
+        return [{k: v for k, v in e["data"].items() if k not in ("run", "seq")} if isinstance(e["data"], dict) else e["data"]
+                for e in self.events if e["ev"] == ev]
 
 
 def daemon():
@@ -164,6 +167,10 @@ class TaskSafety(unittest.TestCase):
     def mk(self, **kw):
         t = nimbusd.Task.__new__(nimbusd.Task)
         t.scheduled, t.unattended, t.job_confirmed, t.dry, t.held = "j", False, False, False, None
+        # what Task.__init__ gives the feedback layer (run controls, steps), for a Task built without it
+        t.user_paused, t.pause_req, t.control, t.open_steps, t.steps, t.did = False, "", "running", {}, [], []
+        t.cur_step, t.total, t.finished, t.last_confirm, t.phase = "", None, False, "", ("ask", "")
+        t.target_shown, t.last_progress, t.model_name, t.t_start, t.run = False, 0.0, "", time.time(), ""
         t.__dict__.update(kw)
         return t
 

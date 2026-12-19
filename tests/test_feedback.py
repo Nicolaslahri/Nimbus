@@ -60,10 +60,19 @@ class FakeBrain:
         pass
 
 
+def fake_draw_engine():
+    """Drawing v2's engine over a plain 1920x1080 screen (the model's circle goes through it)."""
+    from drawing.anchors import Sources
+    from drawing.engine import DrawEngine
+    from drawing.geometry import Monitor, ShotMap
+    src = Sources(shot=ShotMap.plain("DP-1", 0, 0, 1920, 1080, 1280, 720), marks=lambda i: None)
+    return DrawEngine(lambda e, d: None, lambda: src, lambda: [Monitor("DP-1", 0, 0, 1920, 1080)])
+
+
 def fake_daemon(brain):
     return SimpleNamespace(cfg={"max_turns": 30, "port": 8777}, screen=FakeScreen(), bridge=SimpleNamespace(up=False, has_window=False),
                            history=[], overlay_until=0.0, overlay=[], overlay_win="", pending=None, last_app="",
-                           last_task_end=0.0, last_window="", take_brain=lambda m: brain, take_answerer=lambda m: brain)
+                           last_task_end=0.0, last_window="", draw=fake_draw_engine(), take_brain=lambda m: brain, take_answerer=lambda m: brain)
 
 
 class Harness(unittest.TestCase):
@@ -387,7 +396,7 @@ class Events(Harness):
         def setup(t):
             def act(a, w):
                 if t.n == 1:
-                    t.pause("step")        # the user asks while step 1 runs
+                    t.pause_run("step")        # the user asks while step 1 runs
                     threading.Timer(0.3, t.resume).start()
                 return "ok"
             t.act = act

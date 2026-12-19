@@ -511,8 +511,12 @@ class Matcher:
         return rows
 
     def _phrases_of(self, item_id: str, it: Item) -> list[str]:
-        with self.store.lock:
-            rows = self.store.db.execute("SELECT phrase_norm FROM triggers WHERE item_id=?", (item_id,)).fetchall()
+        reader = getattr(self.store, "read", None)
+        if reader is not None:
+            rows = reader("SELECT phrase_norm FROM triggers WHERE item_id=?", (item_id,))
+        else:
+            with self.store.lock:
+                rows = self.store.db.execute("SELECT phrase_norm FROM triggers WHERE item_id=?", (item_id,)).fetchall()
         got = [r[0] for r in rows]
         return got or [p for p in (it.trigger_norm or "").split("\n") if p]
 

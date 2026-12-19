@@ -360,9 +360,14 @@ class ConceptsService:
         if c is not None and c[0] == ver:
             return c[1]
         out: list[str] = []
-        for it in self.L.store.find(limit=3000, status=[Status.active, Status.probation]):
-            if it.kind in (Kind.rule, Kind.skill):
-                out += _rule_text(it)
+        store = self.L.store
+        if hasattr(store, "trigger_texts"):   # one light query: building an Item per row made this rebuild take tens of ms
+            for t in store.trigger_texts([Kind.rule, Kind.skill], [Status.active, Status.probation], 3000):
+                out += _rule_text({"trigger_norm": t})
+        else:
+            for it in store.find(limit=3000, status=[Status.active, Status.probation]):
+                if it.kind in (Kind.rule, Kind.skill):
+                    out += _rule_text(it)
         out = _Rules(out)
         self._rules_cache = (ver, out)
         return out

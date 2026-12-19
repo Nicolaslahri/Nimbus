@@ -25,7 +25,7 @@ Rectangle {
     property string hairline: "#33ffffff"; property string ink: "#eef0ff"; property string dim: "#9aa0bd"
     property string cyan: "#7be0ff"; property string violet: "#b9a4ff"; property string sans: "sans"
     property var models: []; property var keys: []; property string model: ""; property string mode: "drive"
-    property bool alwaysOn: false; property bool askDeletes: true; property string dockPos: "top"; property int islandX: -1; property int islandY: -1
+    property bool alwaysOn: false; property bool askDeletes: true; property bool quiet: false; property var reviewSettings: ({enabled: true, seconds: 5, categories: ({}), hover: true, learn: true}); property string dockPos: "top"; property int islandX: -1; property int islandY: -1
     property string connectMsg: ""; property string keyMsg: ""
     property var learnedItems: [
       {id: "1", kind: "rule", text: "When I say standup: open slack", status: "active", trust: 4},
@@ -40,7 +40,7 @@ Rectangle {
     ColumnLayout { anchors.fill: parent; anchors.margins: 12
         AssistantPanel { id: panel; ui: root; field: null; Layout.fillWidth: true }
         Item { Layout.fillHeight: true } }
-    Component.onCompleted: root.page = 3
+    Component.onCompleted: root.page = 4
 }
 """
 
