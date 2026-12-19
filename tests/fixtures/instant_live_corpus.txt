@@ -1,0 +1,57 @@
+# phrase | expected   (set:N = volume N, get = volume read, get-mute, clear = clear_drawing (overlay open),
+# nothing = "Nothing drawn" (no overlay), none = not an instant command here)
+set volume to 30 percent | set:30
+set the volume to 30 percent | set:30
+set volume to 30 | set:30
+set volume to thirty percent | set:30
+volume 30 | set:30
+volume 45% | set:45
+30% volume | set:30
+30 percent volume | set:30
+volume at 70 | set:70
+make the volume 30 | set:30
+make the volume 30 percent | set:30
+make it 40 percent | set:40
+set it to 25% | set:25
+put the volume at half | set:50
+turn the volume to max | set:100
+set volume to fifty five | set:55
+volume to zero | set:0
+set the sound to 20 percent | set:20
+awaaz 30 karo | set:30
+awaaz 30 kar do | set:30
+awaaz ko 50 percent pe kar do | set:50
+volume 80 kar do | set:80
+awaaz 20 pe rakho | set:20
+what's my volume | get
+what is my volume | get
+what's the volume | get
+what is the volume right now | get
+what's the current volume | get
+how loud is it | get
+how loud is the volume | get
+current volume | get
+tell me the volume | get
+awaaz kitni hai | get
+volume kitna hai | get
+is it muted | get-mute
+is the sound muted | get-mute
+are we on mute | get-mute
+clear drawings | clear
+clear the drawings | clear
+clear all drawings | clear
+remove the highlights | clear
+erase the circle | clear
+get rid of the arrows | clear
+hide the overlay | clear
+wipe the annotations | clear
+clean up the drawings | clear
+clear drawings please | clear
+set it to 30 | none
+what is the volume of a sphere | none
+volume of a cylinder | none
+set the brightness to 30 | none
+turn the volume up | none
+clear the clipboard | none
+clear the terminal | none
+open the settings | none

@@ -48,6 +48,10 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import instant_cmds  # noqa: E402  # speed-live: volume set/read, missing app, clear drawings
+import screen_gate  # noqa: E402  # speed-live: screenshot gate, draw label, silent clear
+import where_is  # noqa: E402  # speed-live: 'show me where X is' without the model
+import vision_answer  # noqa: E402  # speed-live: describe-only requests (short prompt, small picture, streamed first sentence)
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 from voice import listen_commands  # noqa: E402  (spoken commands about the listener itself)
 from safety import risk as safety_risk, settings as safety_settings  # noqa: E402
@@ -73,6 +77,8 @@ if WIN:
 else:
     CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus", "config.json")
     LOG = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "nimbus.log")
+LOG_DEFAULT = LOG  # speed-live: the real log; NIMBUS_LOG may point elsewhere (tests and benchmarks use a temp file)
+LOG = os.environ.get("NIMBUS_LOG") or LOG  # speed-live
 DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30}
 FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
@@ -166,8 +172,8 @@ def _key_path(path: str) -> str:
 
 def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping one old file."""
-    if "unittest" in sys.modules or "pytest" in sys.modules:
-        return  # tests drive fake tasks: their steps must not land in the user's real log
+    if LOG == LOG_DEFAULT and (os.environ.get("NIMBUS_TEST") == "1" or any(m in sys.modules for m in ("unittest", "pytest"))):
+        return  # speed-live: tests drive fake tasks: their steps must not land in the user's real log (a NIMBUS_LOG override is fine)
     try:
         if os.path.exists(LOG) and os.path.getsize(LOG) > 5_000_000:
             os.replace(LOG, LOG + ".1")
@@ -1210,6 +1216,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     dm = deictic_media(low, ctx)
     if dm is not False:
         return dm
+    ic = instant_cmds.match(low, overlay)  # speed-live: volume set / read, clear drawings (no model, ~1 ms)
+    if ic:
+        return ic
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube\s*,?\s+and\s+(?:play|watch|start)", low)
     if m and is_deictic(m.group(1)):
         return None  # "find this on youtube and play it": the screen says what "this" is
@@ -1451,6 +1460,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
             open_command(m.group(1))
             return f"Opening {m.group(1)}", [{"do": "open", "target": m.group(1)}]
         except ValueError:
+            # speed-live: a plain program name that is nowhere on this machine: say so now, the model would only search
+            if not is_deictic(m.group(1)) and not site_url(low) and instant_cmds.app_missing(m.group(1)):
+                return instant_cmds.missing_say(m.group(1)), []
             return None
 
     if shutil.which("caelestia") and re.match(r"^(?:(?:change|switch|shuffle|randomi[sz]e)\s+(?:the\s+|my\s+)?(?:desktop\s+)?(?:wallpaper|background)|(?:next|random|new)\s+wallpaper)$", low):
@@ -1787,6 +1799,7 @@ def claude_command() -> list[str]:
 
 class Brain:
     """One Claude conversation (one task), started ahead of time so the first answer is quick."""
+    _on_partial = None  # speed-live: optional callback(text_piece) for each streamed piece of the reply
 
     def __init__(self, model: str, screen: Screen | None, system: str | None = None) -> None:
         self.model = model
@@ -1870,10 +1883,12 @@ class Brain:
                 o = json.loads(line)
             except ValueError:
                 continue
-            if o.get("type") == "stream_event" and on_action:
+            if o.get("type") == "stream_event" and (on_action or self._on_partial):
                 d = o["event"].get("delta") or {}
                 if d.get("type") == "text_delta":
-                    for a in stream.feed(d.get("text", "")):
+                    if self._on_partial:  # speed-live: the text as it streams in (vision_answer says the first sentence early)
+                        self._on_partial(d.get("text", ""))
+                    for a in stream.feed(d.get("text", "")) if on_action else ():
                         on_action(a)
                 continue
             if o.get("type") == "result":
@@ -1905,6 +1920,7 @@ class Brain:
 class ApiBrain:
     """The same job as Brain, on any OpenAI-compatible server: a local model (llama.cpp, Ollama, LM Studio, vLLM),
     OpenRouter, OpenAI, Groq, Gemini's OpenAI endpoint... The provider comes from the config's "providers" list."""
+    _on_partial = None  # speed-live: optional callback(text_piece) for each streamed piece of the reply
 
     def __init__(self, prov: dict, screen: Screen | None, system: str | None = None) -> None:
         self.model, self.prov = prov["id"], prov
@@ -1995,6 +2011,8 @@ class ApiBrain:
                             thinking, piece = False, piece.split("</think>", 1)[1]
                         else:
                             continue
+                    if piece and self._on_partial:  # speed-live
+                        self._on_partial(piece)
                     if piece and on_action:
                         for a in stream.feed(piece):
                             on_action(a)
@@ -2427,6 +2445,7 @@ class CliBrain:
     system prompt, the conversation so far and the screenshot as a file; the reply's actions are handed over when
     the answer is complete."""
 
+    _on_partial = None  # speed-live: see Brain
     TOOLS = {
         "mcode": {"name": "MiniMax (your plan)", "login": "mcode login --region global",
                   "site": "https://code.minimax.io"},
@@ -2593,6 +2612,8 @@ class CliBrain:
         if not isinstance(r, dict):
             raise ValueError(f"{self.TOOLS[self.tool]['name']} did not answer with an action plan, try again")
         self.history.append((user, json.dumps(r, ensure_ascii=False)))
+        if self._on_partial:  # speed-live: no streaming from a one-shot CLI: hand over the whole reply at once
+            self._on_partial(json.dumps(r, ensure_ascii=False))
         if on_action:
             for a in r.get("actions") or []:
                 on_action(a)
@@ -3007,7 +3028,7 @@ def text_only_question(text: str, context: bool) -> bool:
     (it, she, this article, the first one, which is cheaper) goes the screen route. While a browser or a focused window
     is there, a bare question is screen-related unless it names its own subject (quoted, the clipboard, or at least one
     content word: "what is the capital of France")."""
-    if not QUESTION.match(text) or SCREENISH.search(text):
+    if not QUESTION.match(text) or SCREENISH.search(text) or instant_cmds.is_device_state(text):  # speed-live: the machine's own state is no knowledge question
         return False
     if not context:
         return True
@@ -3189,7 +3210,7 @@ class Task:
             e = self.element(a.get("n"))
             return f"Click {e['name'] if e else '#' + str(a.get('n'))}"
         if do == "volume":
-            return "Volume " + (f"{a['set']}%" if "set" in a else "mute" if "mute" in a else
+            return "Volume " + ("level" if a.get("get") else f"{a['set']}%" if "set" in a else "mute" if "mute" in a else
                                 ("+" if a.get("change", 0) > 0 else "") + f"{a.get('change', 0)}%")
         if do == "media":
             return {"pause": "Pause", "play": "Play", "next": "Next", "previous": "Previous"}.get(a.get("action"), "Play / pause") + \
@@ -3201,7 +3222,7 @@ class Task:
         if do == "web_media":
             return "Play / pause"
         if do == "draw":
-            return "Draw " + (f"“{a.get('text', '')}”" if a.get("shape", "text") == "text" else a.get("shape", ""))
+            return screen_gate.draw_label(a)  # speed-live: never `Draw “”`
         if do == "quiet":
             return "Pause what's playing"
         if do == "clear_drawing":
@@ -3550,6 +3571,13 @@ class Task:
             time.sleep(min(300, int(a.get("ms", 300))) / 1000)  # the screen-settle after each turn does the real waiting
             return "ok"
         if do == "volume":
+            if a.get("get"):  # speed-live: read it back (no step noise: the answer is the say)
+                v = instant_cmds.read_volume()
+                if not v:
+                    raise RuntimeError("could not read the volume")
+                emit("say", instant_cmds.volume_say(v))
+                self.said = instant_cmds.volume_say(v)
+                return instant_cmds.volume_say(v)
             if WIN:
                 if "set" in a:
                     winsys.volume_set(int(a["set"]))
@@ -4253,6 +4281,8 @@ class Task:
         t0 = time.time()
         if self.answer_pending(t0):
             return
+        if where_is.handle(self, t0, emit, lambda: drawing_host.ShotMap.of(self.screen)):  # speed-live: "show me where X is"
+            return
         fp = fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
@@ -4267,8 +4297,8 @@ class Task:
                 emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                 return
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
-                actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "install"):  # these say their own result
+                screen_gate.silent_clear(self.d)  # speed-live: a highlight belongs to the view it was drawn on; no visible step
+            if actions[0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "install"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -4291,6 +4321,8 @@ class Task:
         if text_only_question(self.text, context):
             if self.answer(model, t0):
                 return
+        if vision_answer.describe_only(self.text) and self.describe(model, t0):  # speed-live: "what's on my screen"
+            return
         self.claude(model, self.text + (NO_LAUNCH_NOTE if DEICTIC_OPEN.match(self.text.strip().rstrip(".!?").strip()) else ""))
 
     def answer_pending(self, t0: float) -> bool:
@@ -4354,6 +4386,10 @@ class Task:
         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
         return True
 
+    def describe(self, model: str, t0: float) -> bool:
+        """speed-live: a describe-only request (one look, one short answer) on the light route; False = not done here."""
+        return vision_answer.describe(self, model, t0, sys.modules[__name__])
+
     def claude(self, model: str, text: str, prior: list[str] | None = None) -> None:
         t0 = time.time()
         brain = self.brain = self.d.take_brain(model)
@@ -4366,9 +4402,12 @@ class Task:
                 moved = self.follow_monitor(turn)
                 t_look = time.time()
                 shot_box: list = []   # the screenshot is taken while the windows and the page are read
-                emit("screenshot", {})   # hint for the bar's arc animation
+                want_shot = screen_gate.needs_screen(text, turn, results)  # speed-live: no picture for volume, battery, ...
+                if want_shot:
+                    emit("screenshot", {})   # hint for the bar's arc animation
                 shooter = threading.Thread(target=lambda: shot_box.append(self.screen.shot()), daemon=True)
-                shooter.start()
+                if want_shot:
+                    shooter.start()
                 windows = self.windows()
                 self.focus_dirty = False
                 cur = hypr("cursorpos")
@@ -4402,6 +4441,8 @@ class Task:
                         "(an overlay only you made: edit it with draw_edit, remove it with clear_drawing, never by clicking)"]
                 if turn == 0:
                     note["task"] = text
+                    if getattr(self, "where_hint", ""):  # speed-live: the local lookup missed; one turn
+                        note["hint"] = self.where_hint
                     if SCREENISH.search(text):
                         sel = primary_selection()
                         if sel:
@@ -4439,12 +4480,18 @@ class Task:
                         emit("status", "Working…")
                     results.extend(self.run_actions([a], windows))
 
-                reply = brain.ask([
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                                 "data": shooter.join(5) or (shot_box[0] if shot_box else self.screen.shot())}},
-                    {"type": "text", "text": json.dumps(note, ensure_ascii=False)}], on_action)
+                content = [{"type": "text", "text": json.dumps(note, ensure_ascii=False)}]
+                if want_shot:  # speed-live: a gated turn sends the note alone
+                    shooter.join(5)
+                    content.insert(0, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                                   "data": (shot_box[0] if shot_box else self.screen.shot())}})
+                else:
+                    note["screen"] = "not attached: this request is about system state, not what is on screen"
+                    content[0]["text"] = json.dumps(note, ensure_ascii=False)
+                reply = brain.ask(content, on_action)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
-                               "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", "")})
+                               "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", ""),
+                               "shot": "taken" if want_shot else "skipped"})
                 if self.stopped:
                     break
                 if self.queued_media:
@@ -5126,6 +5173,8 @@ class Daemon:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
         threading.Thread(target=self._overlay_watch, daemon=True).start()
+        quick.prefetch_weather()  # speed-live: forecast cached on disk, refreshed hourly
+        instant_cmds.warm()  # speed-live: flatpak/snap names, for "X is not installed"
         self._announce_version()
         PRESENCE.start(self)  # also shows the music widget when music starts
         threading.Thread(target=spotify_token_keeper, daemon=True).start()
