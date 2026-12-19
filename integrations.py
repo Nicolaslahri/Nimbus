@@ -17,12 +17,12 @@ import imaplib
 import json
 import os
 import re
-import sys
 import time
 import urllib.parse
 import urllib.request
 
 import memory
+import win_store
 
 UA = {"User-Agent": "Nimbus desktop assistant"}
 _cache: dict = {}
@@ -185,10 +185,7 @@ def day_bounds(day: str) -> tuple[dt.datetime, dt.datetime, str]:
     return today, today + dt.timedelta(days=1), "Today"
 
 
-def _tf(fmt: str) -> str:
-    """strftime format that also works on Windows, which spells "no leading zero" %# instead of %- (same as quick.tf,
-    which this module cannot import: quick imports it)."""
-    return fmt.replace("%-", "%#") if sys.platform.startswith("win") else fmt
+_tf = win_store.tf  # not quick.tf: quick imports this module
 
 
 def _when(e: dict, with_day: bool = False) -> str:

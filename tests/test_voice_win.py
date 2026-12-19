@@ -1,5 +1,6 @@
 import os, sys, types, unittest, tempfile, queue
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "voice"))
+from unittest import mock
 import numpy as np
 import win_mic as wa
 
@@ -83,6 +84,15 @@ class T(unittest.TestCase):
             d = os.path.join(t, "Lib", "site-packages", "nvidia", "cublas", "bin")
             os.makedirs(d)
             self.assertEqual(wa.cuda_dll_dirs([t, ""], t), [d])
+
+    def test_cuda_dirs_lib_and_Lib_are_one_folder_on_windows(self):
+        # Windows ignores case, so the "Lib" and "lib" patterns find one folder twice, spelled differently (seen on
+        # Windows). Fake that: glob answers each spelling, and normcase folds case like ntpath does.
+        by_spelling = {"Lib": ["/v/Lib/site-packages/nvidia/cublas/bin"], "lib": ["/v/lib/site-packages/nvidia/cublas/bin"]}
+        with mock.patch.object(wa.glob, "glob", side_effect=lambda pat: by_spelling["Lib" if "/Lib/" in pat.replace(os.sep, "/") else "lib"]), \
+                mock.patch.object(wa.os.path, "normcase", side_effect=str.lower), \
+                mock.patch.object(wa.os.path, "realpath", side_effect=lambda x: x):
+            self.assertEqual(wa.cuda_dll_dirs(["/v"]), by_spelling["Lib"])
 
 
 if __name__ == "__main__":

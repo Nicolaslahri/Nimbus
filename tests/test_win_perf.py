@@ -101,7 +101,11 @@ class WhichTests(unittest.TestCase):
             self.assertEqual(shutil.which("x", path=other), exe)
 
     def test_install_is_windows_only(self):
+<<<<<<< HEAD
         self.addCleanup(win_perf.uninstall)  # shutil.which must not stay patched whatever the assertions do
+=======
+        win_perf.uninstall()  # a clean start, whatever OS the suite runs on
+>>>>>>> agents/win-ci-tests
         with mock.patch.object(sys, "platform", "linux"):
             self.assertFalse(win_perf.install())
             self.assertIsNot(shutil.which, win_perf.which)

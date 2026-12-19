@@ -22,7 +22,11 @@ class Store(unittest.TestCase):
 
     def test_linux_dirs(self):
         with mock.patch.object(win_store, "WIN", False), mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/x"}):
+<<<<<<< HEAD
             self.assertEqual(win_store.config_dir(), os.path.join("/x", "nimbus"))
+=======
+            self.assertEqual(win_store.config_dir(), os.path.join("/x", "nimbus"))  # os.sep differs on Windows
+>>>>>>> agents/win-ci-tests
 
     def test_bom_json(self):
         p = os.path.join(self.d, "a.json")

@@ -29,6 +29,7 @@ import integrations
 import memory
 import win_models
 import win_store
+import win_store
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -54,7 +55,7 @@ class NeedInfo(Exception):
 
 def tf(fmt: str) -> str:
     """strftime format that also works on Windows, which spells "no leading zero" %# instead of %-."""
-    return fmt.replace("%-", "%#") if WIN else fmt
+    return win_store.tf(fmt)
 
 
 def have(tool: str) -> bool:
