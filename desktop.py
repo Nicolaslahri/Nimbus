@@ -23,8 +23,12 @@ IMG_W = 1568  # Claude's long-edge limit: wider images are scaled down and its c
 WIN = sys.platform == "win32"
 
 
-def run(*cmd: str, input: bytes | None = None, check: bool = True) -> str:
-    p = subprocess.run(cmd, input=input, capture_output=True)
+def run(*cmd: str, input: bytes | None = None, check: bool = True, timeout: float = 20) -> str:
+    """Run a helper program. A hung helper (a frozen compositor socket, a stuck ydotoold) must not freeze a task."""
+    try:
+        p = subprocess.run(cmd, input=input, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{cmd[0]} did not answer in {timeout:g} s") from None
     if check and p.returncode != 0:
         raise RuntimeError(f"{cmd[0]}: {p.stderr.decode(errors='replace').strip()}")
     return p.stdout.decode(errors="replace")
@@ -140,7 +144,7 @@ class Screen:
             # all_screens: without it only the primary monitor can be captured, whatever the bbox says.
             full = ImageGrab.grab(bbox=(self.x, self.y, self.x + self.w, self.y + self.h), all_screens=True).convert("RGB")
         else:
-            raw = subprocess.run(["grim", "-o", self.name, "-t", "ppm", "-"], capture_output=True, check=True).stdout
+            raw = subprocess.run(["grim", "-o", self.name, "-t", "ppm", "-"], capture_output=True, check=True, timeout=15).stdout
             layers = [(l["x"], l["y"], l["w"], l["h"]) for l in own_layers(self.name)]
             sig = vision.signature(raw, (layers, keep, self.iw, self.ih))
             hit = self.cache.get(sig)
@@ -212,7 +216,7 @@ def grab_region(geo: str) -> Image.Image:
             raise ValueError(f"bad region {geo!r}")
         x, y, w, h = map(int, m.groups())
         return ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True).convert("RGB")
-    raw = subprocess.run(["grim", "-g", geo, "-t", "ppm", "-"], capture_output=True, check=True).stdout
+    raw = subprocess.run(["grim", "-g", geo, "-t", "ppm", "-"], capture_output=True, check=True, timeout=15).stdout
     return Image.open(io.BytesIO(raw)).convert("RGB")
 
 
@@ -308,7 +312,7 @@ class Hands:
         if self.dry:
             return
         if all(c in KEYCODES or c.isascii() and c.isprintable() or c in "\n\t" for c in text):
-            run("ydotool", "type", "-d", "4", "-H", "4", "--", text)
+            run("ydotool", "type", "-d", "4", "-H", "4", "--", text, timeout=20 + len(text) * 0.03)
         else:  # Hindi, emoji: paste
             subprocess.run(["wl-copy"], input=text.encode(), check=True)
             time.sleep(0.08)
