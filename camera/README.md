@@ -53,3 +53,12 @@ Phone lens (`camera/phone_lens.py`, docs/phone-lens-integration.md): the paired 
 asks, the phone taps "Take photo" (its own camera app), and the photo arrives as a one-shot external source on the broker
 (`register_external_source`, then `with broker.use_external(src):`). A feature uses it with the same `lease()` and `frame()`
 calls; `frame()` works once. Nothing is saved, metadata is stripped, and the kill switch ends it.
+
+## Presence (`camera/features/presence_pause.py`)
+
+"pause when I leave" / "watch for me leaving" starts it, "lock when I leave" adds the lock option, "stop watching" ends it.
+One look per second, faces counted (MediaPipe, else OpenCV Haar; neither installed gives an install hint and nothing is
+installed for you). Away 20 s (setting `away_s`, 10 to 120) pauses media and mutes speech through `tts_mute` events; lock
+after 120 s only if asked. Resumes only what it paused, after 3 s of you staying. It never unlocks, stores nothing and has
+no network code. The Island pill and toast are `shell/PresencePill.qml` and `shell/PresenceCard.qml` (Linux Island only so far;
+`windows/bar.py` copies the files but `windows/bar.qml` does not host them yet).

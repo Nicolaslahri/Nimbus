@@ -42,6 +42,9 @@ ShellRoot {
     // itself after 3 s of silence), and the settings page's feature list.
     property var camera: ({ active: false, level: "off", features: [], purposes: [], fps: 0, killed: false })
     property real cameraSeen: 0
+    // Presence feature (nimbusd "presence" event, repeated once a second while it watches): the pill and its toast card.
+    property var presence: ({ active: false, state: "off", toast: false })
+    property real presenceSeen: 0
     property var cameraSettings: ({ features: [], killed: false, cloud_target: null, error: "" })
     function cameraTitle(id) {
         const f = (cameraSettings.features || []).find(x => x.id === id)
@@ -448,6 +451,8 @@ ShellRoot {
             root.gesture = d
         } else if (o.ev === "confirm_done") {
             if (root.confirm && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture
+        } else if (o.ev === "presence") {
+            root.presence = d; root.presenceSeen = Date.now()
         } else if (o.ev === "camera_settings") {
             root.cameraSettings = d
         } else if (o.ev === "setup") {

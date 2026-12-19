@@ -18,7 +18,7 @@ PanelWindow {
     readonly property real sw: screen ? screen.width : 1920
     readonly property real sh: screen ? screen.height : 1080
 
-    visible: items.count > 0 || cameraPill.visible || gestureHud.visible  // the camera pill alone can show the island
+    visible: items.count > 0 || cameraPill.visible || gestureHud.visible || presencePill.visible  // the camera, gesture or presence pill alone can show the island
     anchors { top: !atBottom; bottom: atBottom; left: free; right: !free && align === "right" }
     margins {
         top: free ? Math.max(0, Math.min(ui.islandY, sh - 60)) : 10; bottom: 10
@@ -32,7 +32,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "nimbus-island"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    mask: Region { item: pills; Region { item: openCard } Region { item: cameraCard } }
+    mask: Region { item: pills; Region { item: openCard } Region { item: cameraCard } Region { item: presenceCard } }
 
     property real now: Date.now() / 1000
     Timer { running: island.visible; interval: 250; repeat: true; onTriggered: island.now = Date.now() / 1000 }
@@ -51,7 +51,7 @@ PanelWindow {
     Connections {
         target: island.items
         function onCountChanged() {
-            if (island.open && island.open !== "__camera" && !island.dataOf(island.open)) island.open = ""
+            if (island.open && island.open !== "__camera" && island.open !== "__presence" && !island.dataOf(island.open)) island.open = ""
         }
     }
 
@@ -132,6 +132,17 @@ PanelWindow {
                 id: gestureHud
                 ui: island.ui
                 pillHeight: 44
+            }
+            // Presence: Nimbus is watching for you to step away. The toast card opens by itself when it pauses something.
+            PresencePill {
+                id: presencePill
+                ui: island.ui
+                pillHeight: 44
+                open: island.open === "__presence"
+                onActivated: island.open = open ? "" : "__presence"
+                onVisibleChanged: if (!visible && island.open === "__presence") island.open = ""
+                readonly property bool toast: island.ui.presence.toast === true && visible
+                onToastChanged: if (toast) island.open = "__presence"
             }
             Repeater {
                 model: island.items
@@ -260,6 +271,17 @@ PanelWindow {
         id: cameraCard
         ui: island.ui
         visible: island.open === "__camera" && cameraPill.visible
+        x: island.align === "center" ? (parent.width - width) / 2 : island.align === "left" ? 0 : parent.width - width
+        y: island.atBottom ? pills.y - height - 10 : pills.height + 10
+        onDismissed: island.open = ""
+        transformOrigin: island.atBottom ? Item.Bottom : Item.Top
+    }
+
+    // ---------------------------------------------------------------- the presence card (and its toast)
+    PresenceCard {
+        id: presenceCard
+        ui: island.ui
+        visible: island.open === "__presence" && presencePill.visible
         x: island.align === "center" ? (parent.width - width) / 2 : island.align === "left" ? 0 : parent.width - width
         y: island.atBottom ? pills.y - height - 10 : pills.height + 10
         onDismissed: island.open = ""
