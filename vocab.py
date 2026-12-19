@@ -37,7 +37,8 @@ know last late let light like list live look made make many mail map mean menu m
 need new next nice not note now off old one only open other our out over page paste pick play please pop put read red ready
 right run said same save say see send set show side some stop take tell text than that the their them then there these they
 this time tool turn type under until use very video voice volume want was way web well went were what when where which while
-who why will window with work would write yes you your set up""".split())
+who why will window with work would write yes you your set up number numbers label labels badge badges grid digit digits
+scroll click double right hide cancel undo""".split())
 
 _lock = threading.Lock()
 _state = {"entities": [], "hot": "", "at": 0.0, "index": None, "started": False}
