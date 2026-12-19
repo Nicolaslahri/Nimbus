@@ -114,6 +114,13 @@ async function handle(req) {
 // ---- functions run inside the page (they must be self-contained)
 
 function pageState(max) {
+  // What the person typed into a password, card, one-time-code or PIN field is never reported: this state goes to the AI
+  // (and to any MCP client), and a field with no label used to be named by its own value.
+  const secretField = el => {
+    if (!el || !/^(input|textarea)$/i.test(el.tagName || "")) return false;
+    const hint = [el.type, el.getAttribute("autocomplete"), el.name, el.id, el.getAttribute("aria-label"), el.getAttribute("inputmode")].join(" ");
+    return /password|passwd|pwd|passcode|cc-|card.?(num|no|cvc|cvv|exp)|cvv|cvc|one-time-code|\botp\b|\bpin\b|secret|token/i.test(hint) || el.type === "password";
+  };
   const sel = 'a[href], button, input, textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem],' +
     '[role=checkbox], [role=option], [role=searchbox], [role=textbox], [role=combobox], [role=switch], [contenteditable=""],' +
     '[contenteditable=true], [onclick], ytd-video-renderer a#video-title, [tabindex]:not([tabindex="-1"])';
@@ -131,11 +138,12 @@ function pageState(max) {
     if (el.disabled) continue;
     const tag = el.tagName.toLowerCase();
     const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "input" ? (el.type || "text") : tag);
+    const secret = secretField(el);
     let name = el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") ||
-      (el.innerText || "").replace(/\s+/g, " ").trim() || el.getAttribute("alt") || el.value || "";
+      (el.innerText || "").replace(/\s+/g, " ").trim() || el.getAttribute("alt") || (secret ? "secret field" : el.value) || "";
     name = String(name).slice(0, 70);
     if (!name && !["text", "search", "textarea", "textbox", "searchbox", "combobox"].includes(role)) continue;
-    cand.push({ el, r, tag, role, name });
+    cand.push({ el, r, tag, role, name, secret });
   }
   cand.sort((a, b) => (Math.round(a.r.top / 8) - Math.round(b.r.top / 8)) || (a.r.left - b.r.left));
   const out = [];
@@ -143,7 +151,7 @@ function pageState(max) {
   const cards = "ytd-video-renderer, ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, li.g, .g, article";
   for (const c of cand) {
     if (out.length >= max) break;
-    const { el, r, tag, role, name } = c;
+    const { el, r, tag, role, name, secret } = c;
     const n = out.length + 1;
     el.setAttribute("data-ffn", String(n));
     const item = { n, role, name, box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] };
@@ -153,7 +161,8 @@ function pageState(max) {
       if (!results.has(card)) results.set(card, results.size + 1);
       item.result = results.get(card);
     }
-    if (tag === "input" || tag === "textarea") item.value = String(el.value || "").slice(0, 40);
+    if (tag === "input" || tag === "textarea") item.value = secret ? "" : String(el.value || "").slice(0, 40);
+    if (secret) item.secret = true;
     if (el === document.activeElement) item.focused = true;
     out.push(item);
   }

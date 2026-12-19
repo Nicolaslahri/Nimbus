@@ -664,7 +664,7 @@ class Tools:
     def _secret_field(e: dict) -> bool:
         """A password, card, one-time-code or masked field: its content is not for an outside assistant."""
         kind = f"{e.get('role', '')} {e.get('type', '')} {e.get('autocomplete', '')}".lower()
-        return bool(e.get("masked")) or bool(re.search(r"password|passwd|cc-|one-time-code|\bpin\b|\botp\b|\bcvv|\bcvc|card", kind))
+        return bool(e.get("masked")) or bool(e.get("secret")) or bool(re.search(r"password|passwd|cc-|one-time-code|\bpin\b|\botp\b|\bcvv|\bcvc|card", kind))
 
     def _element_line(self, e: dict) -> str:
         if self._secret_field(e):  # the extension's name for a field with no label can be what is typed in it
