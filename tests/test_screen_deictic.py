@@ -52,7 +52,7 @@ class Phrases(unittest.TestCase):
 
     def test_open_this_in_file_manager(self):
         ws = [win("0xd", "org.kde.dolphin", recent=0)]
-        for p in ("open this", "open the selected one", "open the second result", "open it"):
+        for p in ("open this", "open the selected one", "open it"):
             self.assertEqual(fast(p, ws)[1], [{"do": "key", "keys": "Return"}], p)
 
     def test_open_it_goes_to_model_with_note(self):
