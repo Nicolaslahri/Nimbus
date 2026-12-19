@@ -975,7 +975,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
 
     if DEICTIC_OPEN.match(low):  # the file or item on screen, not an app called "this"
         w = target_window()
-        if w and FILE_MANAGERS.search(w.get("class", "")):
+        # Return opens only what is already selected; "the second result" is not selected, so the model clicks it.
+        if (w and FILE_MANAGERS.search(w.get("class", "")) and not re.search(r"\b(?:first|second|third|\d+(?:st|nd|rd|th))\b", low)
+                and low.split()[0] != "show"):
             return "Opening the selection", [{"do": "key", "keys": "Return"}]
         return None  # the model gets it with the no-launch note (Task.go)
     m = re.match(r"^(?:open|launch|start|show)(?:\s+(?:the|my))?\s+(.+?)(?:\s+app)?$", low)

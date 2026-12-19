@@ -119,3 +119,10 @@ class QuickWindowCmd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OrdinalNotSelected(unittest.TestCase):
+    def test_ordinal_in_file_manager_goes_to_model(self):
+        ws = [win("0xf", "org.gnome.Nautilus", recent=0)]
+        self.assertIsNone(fast("open the second result", ws))
+        self.assertEqual(fast("open this", ws)[1], [{"do": "key", "keys": "Return"}])
