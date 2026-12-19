@@ -20,7 +20,7 @@ def webgos(actions):
 
 
 def task(text, br):
-    d = mock.Mock(bridge=br)
+    d = mock.Mock(bridge=br, cfg={"guard": {"mode": "off"}})  # these tests are about tabs, not the action guard
     t = nimbusd.Task(d, text, False)
     t.hands = mock.Mock()
     t.probe_window = mock.Mock()

@@ -53,8 +53,9 @@ class PageNote(unittest.TestCase):
             note = t.page_note([win])
         self.assertIn("[10,20,100,30]", note["elements"][0])
         self.assertIn("result#1", note["elements"][0])
-        self.assertEqual(note["selection"], "hello")
-        self.assertEqual(note["visible_text"], "some text")
+        # page text reaches the model fenced as data (action_guard.fence), with the text itself unchanged inside
+        self.assertEqual(note["selection"], '<untrusted source="page selection">hello</untrusted>')
+        self.assertEqual(note["visible_text"], '<untrusted source="page visible_text">some text</untrusted>')
         self.assertTrue(note["video"]["paused"])
 
 

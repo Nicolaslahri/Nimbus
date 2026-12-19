@@ -54,7 +54,7 @@ class World:
         got = fast_path(text, page, ctx=self.ctx) if plan is None else ("plan", plan)
         self.fast = got
         self.actions = got[1] if got else []
-        d = mock.Mock(bridge=page)
+        d = mock.Mock(bridge=page, cfg={"guard": {"mode": "off"}})
         self.task = nimbusd.Task(d, text, False)
         self.task.hands = self.hands
         with mock.patch.object(nimbusd, "hypr_exec", self.hypr_exec), mock.patch.object(nimbusd, "dispatch", self.dispatch), \

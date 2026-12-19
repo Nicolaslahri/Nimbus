@@ -3247,6 +3247,12 @@ def page_element_line(e: dict) -> str:
             (f" [{','.join(str(int(v)) for v in box)}]" if box and len(box) == 4 else ""))
 
 
+# Action-guard rules that ask before a send or post: while the review pause is on it counts down before that same click
+# or Enter (and can be cancelled), so these do not ask a second time. Purchases, deletes and shell commands still ask.
+REVIEW_COVERED_RULES = frozenset({"send-app", "send-chat", "send-button", "enter-in-message-field",
+                                  "enter-key-in-message-field"})
+
+
 class Task:
     def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False) -> None:
         self.d, self.text, self.dry = d, text, dry
@@ -3324,7 +3330,8 @@ class Task:
         return review_pause.hear(self, text, typed)
 
     def guard_cfg(self) -> dict:
-        return aguard.settings(self.d.cfg)
+        cfg = getattr(self.d, "cfg", None)
+        return aguard.settings(cfg if isinstance(cfg, dict) else {})
 
     def guard_gate(self, a: dict, windows: list[dict]) -> str | None:
         """Run the confirmation policy on one action. Returns a result string to stop (dry run), raises
@@ -3335,16 +3342,28 @@ class Task:
         do = a.get("do")
         el = self.element(a.get("n")) if do in ("web_click", "web_type") else None
         page = self.page or {}
-        win = next((w for w in (windows or self.last_windows) if w.get("focused")), None) or {}
-        ctx = {"request": self.text, "url": page.get("url") or (self.page or {}).get("href") or getattr(self, "page_url", ""),
-               "seen_domains": self.seen_domains, "element": el, "window": win, "config": self.d.cfg,
-               "allowed": self.guard_allowed,
+        win = next((w for w in (windows or getattr(self, "last_windows", [])) if w.get("focused")), None) or {}
+        ctx = {"request": getattr(self, "text", ""), "url": page.get("url") or (self.page or {}).get("href") or getattr(self, "page_url", ""),
+               "seen_domains": getattr(self, "seen_domains", set()), "element": el, "window": win,
+               "config": getattr(self.d, "cfg", None) if isinstance(getattr(self.d, "cfg", None), dict) else {},
+               "allowed": getattr(self, "guard_allowed", set()),
                "focused_element": next((e for e in page.get("elements", []) if e.get("focused")), None),
                "visible": " ".join([str(page.get("title") or "")] + [str(e.get("name", "")) for e in page.get("elements", [])]
                                    + [str(w.get("title", "")) for w in windows or []])}
+        cur = ctx["url"] or getattr(self, "url", "")
+        ctx["url"] = cur
+        if cur:  # the site already open is not a new one
+            ctx["seen_domains"] = set(ctx["seen_domains"]) | {aguard.registrable(aguard.host_of(cur))}
         dec = aguard.evaluate(a, ctx)
         if dec.verdict == "allow":
             return None
+        if dec.verdict == "confirm" and dec.rule in REVIEW_COVERED_RULES:
+            try:  # the review pause counts down before this send, with Cancel / Esc / "wait": no second question
+                rs = review_pause.settings_of(self)
+                if rs.enabled and rs.seconds > 0:
+                    return None
+            except Exception:  # noqa: BLE001
+                pass
         emit("guard", {"verdict": dec.verdict, "rule": dec.rule, "why": dec.why, "action": self.label(a)})
         if dec.verdict == "deny":
             raise PermissionError(f"blocked: {dec.why}")
@@ -3352,7 +3371,7 @@ class Task:
             return f"would ask you first ({dec.why})"
         if not self.confirm(f"{self.label(a)}\n{dec.why[:1].upper() + dec.why[1:]}"):
             raise PermissionError("you said no")
-        self.guard_allowed.add(dec.sig)  # 'allow once': this exact thing is not asked again in this session
+        self.__dict__.setdefault("guard_allowed", set()).add(dec.sig)  # 'allow once': this exact thing is not asked again in this session
         return None
 
     def confirm(self, summary: str) -> bool:
@@ -4569,7 +4588,7 @@ class Task:
         aguard.note_page(win["id"], st.get("url"))
         if aguard.blacked_out({**win, "url": st.get("url")}):
             return {"browser": "a private page (password manager or banking) is open; it is hidden from you"}
-        self.seen_domains |= {aguard.registrable(h) for h in
+        self.seen_domains = getattr(self, "seen_domains", set()) | {aguard.registrable(h) for h in
                               (aguard.host_of(st.get("url") or ""), *(aguard.host_of(t.get("url") or "") for t in st.get("tabs", [])))
                               if h}
         self.page, self.win, self.url = page, win, str(st.get("url") or "")
