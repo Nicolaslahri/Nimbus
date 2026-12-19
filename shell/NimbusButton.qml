@@ -17,7 +17,14 @@ Button {
     implicitWidth: Math.max(32, contentItem.implicitWidth + 20)
     implicitHeight: 32
     padding: 6
+    // Reachable with Tab (not by mouse, so clicking never pulls focus out of the text field); Enter/Return press it
+    // like Space does. Esc is left to the parent card or bar.
+    focusPolicy: Qt.TabFocus
+    Accessible.role: Accessible.Button
     Accessible.name: hint || text
+    Accessible.description: hint && text && hint !== text ? hint : ""
+    Keys.onReturnPressed: if (enabled) clicked()
+    Keys.onEnterPressed: if (enabled) clicked()
     ToolTip.visible: hovered && hint !== "" && !down
     ToolTip.delay: 550
     ToolTip.text: hint
@@ -29,8 +36,10 @@ Button {
         color: control.primary ? (control.hovered ? Qt.lighter(control.accent, 1.1) : control.accent)
              : control.selected ? Qt.alpha(control.accent, control.hovered ? 0.22 : 0.13)
              : control.hovered ? "#19ffffff" : "transparent"
+        border.width: control.visualFocus ? 2 : 1
         border.color: control.visualFocus ? control.ui.ink : "transparent"
         Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on border.color { ColorAnimation { duration: 120 } }
     }
     contentItem: Item {
         implicitWidth: row.implicitWidth

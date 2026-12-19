@@ -13,6 +13,10 @@ Rectangle {
     readonly property bool blocked: ui.askConsent || ui.confirm !== null
     implicitHeight: 116
     radius: 25
+    // Esc from anywhere inside the bar (a focused button, the field) means the same as the global Esc.
+    Keys.onEscapePressed: ui.pressEsc()
+    Accessible.role: Accessible.Pane
+    Accessible.name: "Nimbus command bar"
     transformOrigin: Item.Bottom
     onVisibleChanged: if (visible) arrive.restart()
     ParallelAnimation {
@@ -20,10 +24,8 @@ Rectangle {
         NumberAnimation { target: bar; property: "scale"; from: 0.91; to: 1; duration: 320; easing.type: Easing.OutQuint }
         NumberAnimation { target: bar; property: "opacity"; from: 0; to: 1; duration: 150 }
     }
-    gradient: Gradient {
-        GradientStop { position: 0; color: "#272940" }
-        GradientStop { position: 1; color: "#161725" }
-    }
+    color: "#1d1f33"
+    border.width: 1
     border.color: recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? "#77789f" : "#43455d"
     Behavior on border.color { ColorAnimation { duration: 160 } }
 
@@ -37,11 +39,9 @@ Rectangle {
     // Soft light behind the avatar, with a stronger edge while listening.
     Rectangle {
         x: 14; y: 9; width: 50; height: 50; radius: 25
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: bar.ui.cyan }
-            GradientStop { position: 1; color: bar.ui.violet }
-        }
+        Accessible.ignored: true
+        color: bar.recording ? bar.ui.cyan : bar.ui.busy ? bar.ui.violet : "#6d6f98"
+        Behavior on color { ColorAnimation { duration: 160 } }
         Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 24; color: "#24263c" }
     }
     SignalWave {
@@ -72,6 +72,7 @@ Rectangle {
             placeholderText: bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady
                              || bar.ui.status === "Didn't catch that" ? bar.ui.status : "Ask Nimbus anything…"
             Accessible.name: "Ask Nimbus"
+            Accessible.description: placeholderText
             onAccepted: bar.ui.send(text)
             onTextEdited: if (bar.ui.showSettings) bar.ui.showSettings = false
             Keys.onEscapePressed: bar.ui.pressEsc()
@@ -85,6 +86,7 @@ Rectangle {
                 width: parent.width; elide: Text.ElideLeft; textFormat: Text.PlainText
                 text: bar.ui.partial || (bar.ui.transcribing ? "Transcribing…" : bar.recording ? "Listening…" : bar.ui.status)
                 font.family: bar.ui.sans; font.pixelSize: 17; color: bar.ui.ink
+                Accessible.role: Accessible.StaticText
             }
             Text {
                 visible: bar.ui.partial !== ""
@@ -99,6 +101,7 @@ Rectangle {
         anchors.right: parent.right; anchors.rightMargin: 15
         y: 13; width: 42; height: 42; iconSize: 23
         id: submit
+        objectName: "submit"
         primary: true
         onSymbolChanged: pop.restart()
         SequentialAnimation {

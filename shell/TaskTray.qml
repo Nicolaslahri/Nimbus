@@ -21,6 +21,10 @@ Rectangle {
         cursorShape: Qt.PointingHandCursor
         onTapped: tray.ui.trayShown = false
     }
+    // Esc dismisses the tray while it is idle (a running task keeps Esc for "stop"); the screen reader hears new messages.
+    Keys.onEscapePressed: event => { if (!ui.busy) ui.trayShown = false; else event.accepted = false }
+    Accessible.role: failed ? Accessible.AlertMessage : Accessible.Pane
+    Accessible.name: failed ? "Error: " + message : message !== "" ? message : ui.busy ? "In progress" : "Nimbus activity"
     visible: ui.expanded && ui.showResults && ui.trayShown && !ui.listening && !ui.transcribing
              && (showSteps || showMessage || showStatus)
     Layout.fillWidth: true
@@ -29,13 +33,19 @@ Rectangle {
     color: ui.glassHi
     border.color: failed ? Qt.alpha(ui.danger, 0.5) : ui.hairline
     onVisibleChanged: if (visible) enter.restart()
-    NumberAnimation { id: enter; target: tray; property: "opacity"; from: 0; to: 1; duration: 170 }
+    transformOrigin: Item.Bottom
+    ParallelAnimation {
+        id: enter
+        NumberAnimation { target: tray; property: "opacity"; from: 0; to: 1; duration: 170 }
+        NumberAnimation { target: tray; property: "scale"; from: 0.97; to: 1; duration: 240; easing.type: Easing.OutCubic }
+    }
     ColumnLayout {
         id: body
         x: 16; y: 14; width: parent.width - 32; spacing: 10
         RowLayout {
             Layout.fillWidth: true; spacing: 9
             Rectangle {
+                Accessible.ignored: true
                 implicitWidth: 8; implicitHeight: 8; radius: 4
                 color: tray.failed ? tray.ui.danger : tray.ui.busy ? tray.ui.violet : tray.ui.cyan
                 SequentialAnimation on scale {
@@ -67,9 +77,13 @@ Rectangle {
                 required property string st
                 visible: index >= tray.entries.count - 4
                 Layout.fillWidth: true; spacing: 10
+                Accessible.role: Accessible.ListItem
+                Accessible.name: step.label + (step.detail ? ", " + step.detail : "") + ", "
+                                 + (step.st === "ok" ? "done" : step.st === "fail" ? "failed" : step.st === "running" ? "running" : "waiting")
                 NumberAnimation on opacity { from: 0; to: 1; duration: 180 }
                 Text {
                     Layout.preferredWidth: 16; horizontalAlignment: Text.AlignHCenter
+                    Accessible.ignored: true
                     text: step.st === "ok" ? "✓" : step.st === "fail" ? "×" : step.st === "running" ? "◌" : "–"
                     color: step.st === "fail" ? tray.ui.danger : step.st === "running" ? tray.ui.violet : tray.ui.cyan
                     font.pixelSize: 16; font.weight: Font.Bold
@@ -82,7 +96,8 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
                     text: step.label + (step.detail ? "  ·  " + step.detail : "")
-                    font.family: tray.ui.sans; font.pixelSize: 13
+                    font.family: tray.ui.sans; font.pixelSize: 14
+                    Accessible.ignored: true
                     color: step.st === "running" ? tray.ui.ink : tray.ui.dim
                 }
             }
