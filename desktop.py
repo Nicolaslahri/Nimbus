@@ -173,6 +173,7 @@ def grab_region(geo: str) -> Image.Image:
         if not m:
             raise ValueError(f"bad region {geo!r}")
         x, y, w, h = map(int, m.groups())
+        _win_dpi_aware()  # physical pixels, the same units as the monitor rects and SendInput
         return ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True).convert("RGB")
     raw = subprocess.run(["grim", "-g", geo, "-t", "ppm", "-"], capture_output=True, check=True).stdout
     return Image.open(io.BytesIO(raw)).convert("RGB")
@@ -456,6 +457,7 @@ def list_windows() -> list[dict]:
     if SESSION == "windows":
         import ctypes
         from ctypes import wintypes
+        _win_dpi_aware()  # before the first rectangle is read, or they come back scaled
         u = ctypes.windll.user32
         fg, out = u.GetForegroundWindow(), []
         cloaked = ctypes.c_int(0)
@@ -476,7 +478,9 @@ def list_windows() -> list[dict]:
             c = ctypes.create_unicode_buffer(256)
             u.GetClassNameW(hwnd, c, 256)
             r = wintypes.RECT()
-            u.GetWindowRect(hwnd, ctypes.byref(r))
+            # The visible frame: GetWindowRect includes the invisible resize border (about 7 px a side on Windows 10/11).
+            if ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(r), ctypes.sizeof(r)) != 0:
+                u.GetWindowRect(hwnd, ctypes.byref(r))
             # EnumWindows walks top to bottom, so the order is a usable "how recently in front".
             out.append({"address": str(hwnd), "class": c.value, "title": t.value, "at": [r.left, r.top],
                         "size": [r.right - r.left, r.bottom - r.top], "workspace": "",
@@ -496,6 +500,7 @@ def focus_window(address: str) -> None:
         subprocess.run(["wmctrl", "-ia", address], capture_output=True)
     elif SESSION == "windows":
         import ctypes
+        _win_dpi_aware()
         u = ctypes.windll.user32
         u.ShowWindow(int(address), 9)  # SW_RESTORE
         u.SetForegroundWindow(int(address))
@@ -511,6 +516,13 @@ def active_window() -> dict | None:
 # importing this module on Linux never touches them. Not tested on a real Windows machine yet.
 
 _W = None
+
+
+def _win_dpi_aware() -> str:
+    """Per-monitor DPI awareness for the whole process, set before the first window, screen or input call: without it
+    Windows virtualises every size on scaled displays and boxes, screenshots and clicks land off target."""
+    import win_dpi
+    return win_dpi.ensure_process_dpi_aware()
 
 
 def _win():
@@ -560,15 +572,7 @@ def _win():
                                      wintypes.LPARAM)
     u.EnumDisplayMonitors.argtypes = (wintypes.HDC, ctypes.POINTER(wintypes.RECT), MonEnumProc, wintypes.LPARAM)
 
-    # Per-monitor DPI awareness: without it Windows lies about sizes on scaled displays and clicks land off target.
-    try:
-        u.SetProcessDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
-        u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
-    except (AttributeError, OSError):
-        try:
-            u.SetProcessDPIAware()
-        except (AttributeError, OSError):
-            pass
+    _win_dpi_aware()
 
     _W = types.SimpleNamespace(ctypes=ctypes, wintypes=wintypes, u=u, INPUT=INPUT, MONITORINFOEX=MONITORINFOEX,
                                MonEnumProc=MonEnumProc)
@@ -616,10 +620,9 @@ def _win_focused_monitor() -> tuple[str, int, int, int, int]:
             cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
     except Exception:  # noqa: BLE001
         pass
-    for m in mons:
-        if m[1] <= cx < m[1] + m[3] and m[2] <= cy < m[2] + m[4]:
-            return m[:5]
-    return next((m for m in mons if m[5]), mons[0])[:5]
+    import win_dpi
+    m = win_dpi.monitor_at(mons, cx, cy)  # a point in a gap (monitors of different heights) goes to the nearest one
+    return (m or next((m for m in mons if m[5]), mons[0]))[:5]
 
 
 def _win_hypr(*args: str):
@@ -730,11 +733,10 @@ def _win_mouse_item(flags: int, dx: int = 0, dy: int = 0, data: int = 0):
 def _win_send_mouse(x: int, y: int) -> None:
     """Absolute move to a point of the virtual desktop (all monitors), in physical pixels."""
     W = _win()
+    import win_dpi
     vx, vy = W.u.GetSystemMetrics(76), W.u.GetSystemMetrics(77)
-    vw, vh = max(1, W.u.GetSystemMetrics(78)), max(1, W.u.GetSystemMetrics(79))
-    # SendInput wants 0..65535 across the whole virtual desktop; aim at the middle of the target pixel.
-    nx = min(65535, max(0, int((x - vx + 0.5) * 65536 / vw)))
-    ny = min(65535, max(0, int((y - vy + 0.5) * 65536 / vh)))
+    vw, vh = W.u.GetSystemMetrics(78), W.u.GetSystemMetrics(79)
+    nx, ny = win_dpi.to_abs(x, y, vx, vy, vw, vh)  # 0..65535 over the virtual desktop, negative origins included
     _win_input(_win_mouse_item(_MOUSE["move"] | _MOUSE["abs"] | _MOUSE["vdesk"], nx, ny))
 
 
