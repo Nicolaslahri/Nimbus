@@ -417,7 +417,7 @@ class BarRender(unittest.TestCase):
             import PySide6  # noqa: F401
         except ImportError:
             self.skipTest("PySide6 not installed")
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
         sys.path.insert(0, str(ROOT / "tests"))
         import render_offline_bar
         out = os.path.join(tempfile.mkdtemp(), "bar.png")
