@@ -55,6 +55,7 @@ import script_commands  # noqa: E402  (drop-in scripts: ~/.config/nimbus/scripts
 import tutor  # noqa: E402  (guided 'show me how' walkthroughs)
 import vocab  # noqa: E402
 import actions_menu  # noqa: E402  (the selection/URL/file action chips)
+import vgit  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
@@ -1173,6 +1174,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     um = actions_menu.voice_match(t)  # "do translate on this", "what can I do with this"
     if um:
         return um[0], [{"do": "universal", "name": um[1]}]
+    vg = vgit.match(fix_names(text.strip()))
+    if vg:
+        return vg[0], [{"do": "vgit", "args": vg[1]}]
     qm = quick.match(fix_names(text.strip()))
     if not qm and text.rstrip().endswith("?"):
         qm = quick.match(fix_names(t))
@@ -3024,10 +3028,14 @@ class Task:
 
     def confirm(self, summary: str) -> bool:
         cid = f"c{time.time_ns()}"
+        self.open_cid = cid  # a spoken yes or no while this is open answers it (see Daemon.start)
         emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
-        with self.cv:
-            self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=60)
-            return self.answers.get(cid, False) and not self.stopped
+        try:
+            with self.cv:
+                self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=60)
+                return self.answers.get(cid, False) and not self.stopped
+        finally:
+            self.open_cid = ""
 
     # ---- labels and pointer targets
     def element(self, n) -> dict | None:
@@ -3093,6 +3101,8 @@ class Task:
             return f"Spotify: {a.get('query', '')}"
         if do == "quick":
             return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
+        if do == "vgit":
+            return vgit.label(a["args"])
         if do == "premiere":
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
@@ -3350,6 +3360,20 @@ class Task:
             return said
         if do == "spotify":
             return spotify_play(str(a.get("query", "")), bool(a.get("launch", True)))
+        if do == "vgit":
+            cfg = load_config()
+            ctx = vgit.Ctx(window=desktop.active_window(), confirm=self.confirm, config=cfg.get("vgit") or {},
+                           notify=quick.notify,
+                           draft=lambda p: vgit.model_draft(p, cfg, claude_command()))
+            try:
+                said = vgit.run(a["args"], emit, ctx)
+            except vgit.VGitError as e:
+                said = str(e)
+                emit("say", said)
+                self.said = said
+                return "GIT: " + said
+            self.said = said
+            return said
         if do == "quick":
             try:
                 return quick.run(a["args"], emit)
@@ -4868,6 +4892,12 @@ class Daemon:
                 return
             if self.jobs.waiting():
                 emit("say", "Choose an action on the preview you want.")
+                emit("exit", {"ok": True, "ms": 0})
+                return
+        if self.task and getattr(self.task, "open_cid", "") and o.get("mode") != "dry-run":
+            yn = re.match(r"^(yes|yeah|yep|confirm|do it|go ahead|commit it|push it|merge it|ok(?:ay)?)$|^(no|nope|cancel|don'?t|never mind)$", phrase)
+            if yn:  # "yes" / "no" said while a confirm card waits
+                self.task.answer(self.task.open_cid, bool(yn.group(1)))
                 emit("exit", {"ok": True, "ms": 0})
                 return
         if self.task and not self.task.stopped and getattr(self.task, "_running", False):

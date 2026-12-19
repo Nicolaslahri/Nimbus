@@ -366,6 +366,16 @@ python3 nimbusd.py skill list | update [name] | remove <name> | enable <name> | 
 Or say or type **"install skill from <url or path>"**. Nimbus reviews the pack, tells you what it asks for, and installs only after you say **"confirm skill install"**.
 
 Every file is read before anything is installed. A pack that uses the network, starts programs or writes files must declare it (`permissions: [network, shell, filesystem-write]` in its SKILL.md, or `allowed-tools` such as WebFetch or Bash); undeclared use is refused. Some things are refused even when declared: piping a download into a shell, reading SSH keys or Nimbus' own settings, hidden or encoded code, installing itself to run later, links, compiled files, and text that tells the assistant to hide things from you. An update that asks for new permissions waits for your yes, and a bad update leaves the installed copy alone. Installed packs live in `~/.config/nimbus/skills/<name>/` (`%APPDATA%\\nimbus\\skills` on Windows) with a `.nimbus-pack.json` file recording where they came from. Nimbus shows matching `SKILL.md` files to the assistant; it never runs a pack's scripts for you.
+## Git and GitHub by voice
+
+Say these with a terminal or editor focused and Nimbus works in that repo (it follows the shell's folder, a path in the
+window title, or the repo you used last; `vgit.default_repo` in config is the last resort).
+
+- **"git status"**, **"stage all and commit"**, **"commit staged"**, **"new branch for the login fix"**, **"stash"**, **"stash pop"**, **"push"**, **"open a PR"**.
+- A commit shows a card first: the diff stat and a message the model wrote from the staged diff (or your own: "commit all changes saying fix typo"). Press Enter or the button, or say yes, to go ahead; nothing is staged or committed before that. Files that look like secrets (`.env`, keys) are flagged and never shown to the model.
+- With the `gh` tool signed in: **"what PRs need my review"**, **"is CI green"**, **"summarise this PR"**, **"why did CI fail"** (the failing job's log tail), **"watch this PR's checks"** (a card and a notification when they finish), **"merge this PR"**.
+- Push, open PR and merge always ask first and never force, skip hooks or amend. Nimbus never sees a GitHub token; `gh` keeps its own login.
+- Optional config under `"vgit"`: `default_repo`, `roots`, `branch_prefix`, `merge_method` (squash, merge or rebase), `poll_seconds`, `url`/`model` for a local OpenAI-compatible drafter.
 
 ## Spotify
 
