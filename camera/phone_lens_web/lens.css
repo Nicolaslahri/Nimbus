@@ -1,0 +1,5 @@
+/* Append to dispatch_web/style.css */
+#lens { background:var(--card2); border:1px solid var(--acc); border-radius:18px; padding:14px; margin-bottom:12px; }
+#lens b { display:block; font-size:17px; }
+#lens .lens-left { color:var(--acc); font-variant-numeric:tabular-nums; margin:0 0 10px; }
+#lens .lens-go { width:100%; min-height:64px; font-size:18px; }

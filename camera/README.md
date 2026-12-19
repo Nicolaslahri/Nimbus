@@ -20,3 +20,8 @@ Writing a feature: copy `camera/features/_example.py` to `camera/features/<id>.p
 Optional heavy libraries (opencv, mediapipe, onnxruntime, pytesseract) are imported lazily with an install hint.
 
 Config: `~/.config/nimbus/camera.json` (device, width, height, max_fps, ttl_s, hotkey). It cannot enable a feature.
+
+Phone lens (`camera/phone_lens.py`, docs/phone-lens-integration.md): the paired phone can act as a one-photo camera. The PC
+asks, the phone taps "Take photo" (its own camera app), and the photo arrives as a one-shot external source on the broker
+(`register_external_source`, then `with broker.use_external(src):`). A feature uses it with the same `lease()` and `frame()`
+calls; `frame()` works once. Nothing is saved, metadata is stripped, and the kill switch ends it.
