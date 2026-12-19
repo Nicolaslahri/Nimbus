@@ -1406,11 +1406,19 @@ def _audio_list(m):
     return {"do": "audio_list", "focus": "bluetooth" if "bluetooth" in m.group(0).lower() else ""}
 
 
+AUDIO_APPS = {"spotify", "chrome", "google chrome", "firefox", "brave", "edge", "vivaldi", "opera", "vlc", "mpv", "discord",
+              "zoom", "teams", "slack", "telegram", "whatsapp", "steam", "obs", "kodi", "jellyfin", "plex", "tidal", "deezer",
+              "rhythmbox", "audacious", "clementine", "amberol", "youtube", "netflix", "browser", "the browser", "apple music"}
+
+
 @rule(r"^(?:play|put|move|send|route|switch|output)\s+(?!(?:the\s+)?(?:sound|audio|music|sounds)\b)(.+?)(?:'s)?(?:\s+(?:sound|audio))?\s+(?:on|to|through|via|over)\s+(?:my\s+|the\s+)?("
       + DEV + r")$")
 def _audio_app(m):
     app = re.sub(r"^(?:the\s+)?", "", m.group(1).strip(), flags=re.I)
     if not app:
+        return None
+    # "play jazz on my speakers" asks for music, not for an app to be moved: only a known app name counts after "play"
+    if m.group(0).split()[0].lower() == "play" and app.lower() not in AUDIO_APPS:
         return None
     return {"do": "audio_app", "app": app, "name": m.group(2)}
 

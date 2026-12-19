@@ -299,7 +299,7 @@ class WindowsBackend:
     def set_default(self, dev_id: str) -> None:
         try:
             self._policy_default(dev_id)
-        except (ImportError, AudioError, RuntimeError, OSError):
+        except Exception:  # noqa: BLE001  (a COMError is none of the usual types)
             safe = dev_id.replace("'", "''")
             self._ps(f"Set-AudioDevice -ID '{safe}' | Out-Null")
 
@@ -656,7 +656,9 @@ def card_action(what: str, arg, emit) -> None:
         elif what == "audio_bt":
             dev = next((d for d in b.bluetooth() if d["id"] == str(arg["id"])), None)
             if dev:
-                b.bluetooth_set(dev, not dev.get("connected"))
+                note = b.bluetooth_set(dev, not dev.get("connected"))
+                if note:
+                    emit("say", note)
         else:
             return
     except (AudioError, KeyError, ValueError) as e:

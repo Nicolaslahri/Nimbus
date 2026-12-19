@@ -326,7 +326,8 @@ class Words(unittest.TestCase):
         self.assertEqual(self.m("connect my headphones"), {"do": "bluetooth", "name": "headphones", "on": True})
 
     def test_not_stolen(self):
-        for t in ("play lo-fi on spotify", "play some jazz", "set the volume to 30", "play music on youtube", "output"):
+        for t in ("play lo-fi on spotify", "play some jazz", "set the volume to 30", "play music on youtube", "output",
+                  "play jazz on my speakers", "play despacito on the tv"):
             self.assertNotEqual((self.m(t) or {}).get("do", "")[:5], "audio", t)
 
     def test_run_goes_through_module(self):
