@@ -1703,6 +1703,35 @@ def _closeapp(m):
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
+@rule(r"^(?:start|begin|take|record|capture|start recording)\s+(?:recording\s+)?(?:the\s+|a\s+|my\s+|this\s+|some\s+)?(meeting|lecture|class|standup)(?:\s+(?:notes|audio|recording))?"
+      r"(?:\s+(?:called|named|titled|about|for)\s+(.+))?$")
+def _meeting_start(m):
+    return {"do": "meeting", "what": "start", "kind": m.group(1).lower(), "title": (m.group(2) or "").strip()}
+
+
+@rule(r"^record\s+(?:this\s+|the\s+|my\s+|a\s+)?(?:call|zoom call|video call|meeting call)$")
+def _meeting_call(m):
+    return {"do": "meeting", "what": "start", "kind": "call", "title": ""}
+
+
+@rule(r"^(?:stop|end|finish|finished with|done with)\s+(?:the\s+|this\s+|my\s+)?(?:recording|(?:meeting|lecture|class|standup|call)(?:\s+(?:notes|recording))?)$"
+      r"|^stop recording(?:\s+(?:the\s+|this\s+)?(?:meeting|lecture|class|call))?$")
+def _meeting_stop(m):
+    import meeting_capture
+    return {"do": "meeting", "what": "stop"} if meeting_capture.active() else None
+
+
+@rule(r"^(?:mark (?:this|that|it)|bookmark(?: this| that| it)?|mark the moment|flag (?:this|that))\b(?:\s+moment)?(?:\s*[:,-]\s*|\s+as\s+)?(.*)$")
+def _meeting_mark(m):
+    import meeting_capture  # only while recording: "mark this" means other things otherwise
+    return {"do": "meeting", "what": "mark", "note": m.group(1).strip()} if meeting_capture.active() else None
+
+
+@rule(r"^(?:are you recording|(?:meeting|recording) status|how long (?:have we|have you) been recording)\??$")
+def _meeting_status(m):
+    return {"do": "meeting", "what": "status"}
+
+
 @rule(r"^(?:remind me|ping me|tell me|let me know|nudge me|alert me|snooze|follow[- ]?up|remind me to follow up|chase|nudge|"
       r"bring|resurface|unsnooze|wake|cancel|stop|forget|drop|remove|what|which|list|show)\b.*$")
 def _followup(m):  # mail follow-ups and snooze; mail_followup decides if the sentence is really one of its own
@@ -1736,7 +1765,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
           "window": "Window", "remember": "Remember", "forget": "Forget", "memory": "Memory",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "followup": "Mail follow-up", "invoice": "Invoice", "inbox": "Inbox",
-          "meeting_ask": "Meetings", "meeting_brief": "Briefing"}
+          "meeting_ask": "Meetings", "meeting_brief": "Briefing", "meeting": "Meeting notes"}
 
 
 # ================================================================ doing it
@@ -1931,6 +1960,9 @@ def run(a: dict, emit) -> str:
             r = {"say": f"Mail trouble: {e}"[:160], "card": {"type": "info", "icon": "mail", "title": "Mail trouble", "text": str(e)[:200]}}
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "meeting":
+        import meeting_capture
+        r = meeting_capture.run(a, emit)
     else:
         raise ValueError(f"unknown quick command {do}")
     if isinstance(r, str):
@@ -1955,7 +1987,10 @@ def copy_text(text: str) -> None:
 
 def card_action(what: str, arg, emit) -> None:
     """Buttons on the cards."""
-    if what == "cancel_timer":
+    if what.startswith("meeting_"):
+        import meeting_capture
+        meeting_capture.card_action(what, arg, emit)
+    elif what == "cancel_timer":
         with TIMERS.lock:
             TIMERS.items = [t for t in TIMERS.items if t["id"] != arg]
             TIMERS.save()

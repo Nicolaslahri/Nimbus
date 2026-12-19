@@ -47,6 +47,7 @@ import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
+import meeting_capture
 import quick  # noqa: E402
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import mail_followup  # noqa: E402
@@ -4948,6 +4949,8 @@ class Daemon:
         MODELS_CHANGED = lambda: emit("models", {"models": model_list(self.cfg), "model": self.model})  # noqa: E731
         quick.TIMERS.emit = emit
         mail_followup.start(emit, quick.notify)  # nudges and snoozed mail coming back (idle until mail is set up)
+        meeting_capture.MANAGER.configure(self.cfg)
+        meeting_capture.start_offers(self.cfg, emit)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         try:
             import meeting_archive  # reindexes new meeting notes, shows the briefing card 5 minutes before a calendar event
@@ -5005,6 +5008,9 @@ class Daemon:
                         pass
             elif cmd == "job":
                 self.jobs.action(str(o.get("what","")),str(o.get("id","")))
+            elif cmd == "meeting":  # the hotkey: toggle (or start, stop, mark, status)
+                threading.Thread(target=self._card_action, args=({"what": "meeting_" + str(o.get("what") or "toggle"),
+                                                                  "arg": o.get("arg")},), daemon=True).start()
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
             elif cmd == "bar":
