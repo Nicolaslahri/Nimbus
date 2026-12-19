@@ -130,6 +130,8 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
     if hit is None:
         return False
     spec, text = hit
+    if not consent.is_granted(spec.id) and spec.defer_when_off and not spec.is_open(text):
+        return False
     if not consent.is_granted(spec.id) and not spec.is_open(text):
         _info(spec.title, f"{spec.title} needs the camera. Turn it on in Settings, Camera.")
         _finish(done, True)
@@ -152,6 +154,29 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
         run()
     else:
         threading.Thread(target=run, name=f"camera-{spec.id}", daemon=True).start()
+    return True
+
+
+def card_action(what: str, arg) -> bool:
+    """A button on a camera feature's card. True if it was one of ours (then it ran, or was refused with a sentence)."""
+    hit = feat.card_actions.get(what)
+    if hit is None:
+        return False
+    fid, handler = hit
+    spec = feat.registry.get(fid)
+    if spec is None:
+        return False
+    if kill.is_tripped():
+        _info(spec.title, "The camera is switched off.", "videocam_off")
+    elif not consent.is_granted(fid):
+        _info(spec.title, f"{spec.title} is not turned on in Settings.")
+    else:
+        try:
+            handler(make_context(spec), arg)
+        except CameraError as e:
+            _info(spec.title, f"{spec.title} could not do that: {e}")
+        except Exception as e:  # noqa: BLE001
+            _info(spec.title, f"{spec.title} hit a problem: {type(e).__name__}.")
     return True
 
 

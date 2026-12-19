@@ -62,3 +62,7 @@ installed for you). Away 20 s (setting `away_s`, 10 to 120) pauses media and mut
 after 120 s only if asked. Resumes only what it paused, after 3 s of you staying. It never unlocks, stores nothing and has
 no network code. The Island pill and toast are `shell/PresencePill.qml` and `shell/PresenceCard.qml` (Linux Island only so far;
 `windows/bar.py` copies the files but `windows/bar.qml` does not host them yet).
+File-based features: `camera/features/reframe_track.py` (analysis in `camera/reframe_track.py`) works on a video file, not the
+live camera, so it takes no lease and shows no camera pill, but it still needs its `reframe-track` toggle and respects "camera
+off". Buttons on its card go through `register_card_action` (see `router.card_action`). A phrase that another skill also
+understands can set `defer_when_off=True`, so users who have not enabled the feature keep the old behaviour.

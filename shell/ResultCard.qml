@@ -22,7 +22,7 @@ Item {
     readonly property color tone: (d && d.tone === "violet") ? ui.violet : (d && d.tone) ? d.tone : ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", maker: "#ffd18c",
-        shot: "#91e7c0", answer: ui.violet, camcheck: ui.cyan, sketch: "#c1a6ff",
+        shot: "#91e7c0", answer: ui.violet, camcheck: ui.cyan, sketch: "#c1a6ff", reframe: "#91e7c0",
         break: "#9debd0", posture: "#9debd0"
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
@@ -524,6 +524,86 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
                         symbol: "content_copy"; fallback: "⧉"; hint: "Copy note"; selected: false
                         onClicked: card.action("copy", note.text)
+                    }
+                }
+            }
+        }
+    }
+
+    // Face track from camera/features/reframe_track.py: keyframe count and span as a mini timeline, a sketch (or a still) of
+    // the crop path, and the buttons. Numbers only: the sketch is drawn from the keyframes, no frame is shown unless the
+    // user pressed Preview path.
+    Component {
+        id: reframeC
+        ColumnLayout {
+            id: rf
+            readonly property var pts: card.d.path || []
+            readonly property real span: Math.max(0.001, card.d.duration || card.d.end || 1)
+            readonly property string folder: (card.d.json_path || "").substring(0, (card.d.json_path || "").lastIndexOf("/"))
+            spacing: 12
+            Heading { icon: card.d.icon || "crop_portrait"; caption: "Face track  \u00b7  " + card.d.aspect + "  \u00b7  " + card.d.name }
+            RowLayout {
+                spacing: 18
+                Rectangle {
+                    implicitWidth: 226; implicitHeight: 130; radius: 14; color: "#10121c"; border.color: card.tileLine; clip: true
+                    Image {
+                        id: still; anchors.fill: parent; anchors.margins: 6
+                        visible: !!card.d.preview && status === Image.Ready
+                        source: card.d.preview ? "file://" + encodeURI(card.d.preview) : ""
+                        fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 480; cache: false
+                    }
+                    Canvas {
+                        id: sketch
+                        anchors.fill: parent; anchors.margins: 6
+                        visible: !still.visible
+                        onPaint: {
+                            const g = getContext("2d"); g.reset()
+                            const W = width, H = height, c = card.d.crop || { w: 0.3, h: 1 }
+                            g.strokeStyle = Qt.rgba(1, 1, 1, 0.14); g.lineWidth = 1; g.strokeRect(0.5, 0.5, W - 1, H - 1)
+                            const P = rf.pts
+                            if (!P.length) return
+                            const box = i => ({ x: (P[i][1] - c.w / 2) * W, y: (P[i][2] - c.h / 2) * H, w: c.w * W, h: c.h * H })
+                            const b = box(0), e = box(P.length - 1)
+                            g.fillStyle = Qt.alpha(card.tone, 0.12); g.fillRect(b.x, b.y, b.w, b.h)
+                            g.strokeStyle = Qt.alpha(card.tone, 0.5); g.strokeRect(e.x, e.y, e.w, e.h)
+                            g.strokeStyle = card.tone; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath()
+                            for (let i = 0; i < P.length; i++) { const x = P[i][1] * W, y = P[i][2] * H; if (i) g.lineTo(x, y); else g.moveTo(x, y) }
+                            g.stroke()
+                        }
+                        Connections { target: card; function onDChanged() { sketch.requestPaint() } }
+                        Component.onCompleted: requestPaint()
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    Rectangle {
+                        Layout.fillWidth: true; implicitHeight: 52; radius: 12; color: card.tile; border.color: card.tileLine
+                        Label { x: 12; y: 8; text: card.d.keys + (card.d.keys === 1 ? " keyframe" : " keyframes"); size: 14; bold: true }
+                        Label {
+                            anchors.right: parent.right; anchors.rightMargin: 12; y: 9
+                            text: card.clock(card.d.start) + " to " + card.clock(card.d.end); size: 13; color: card.ui.dim
+                        }
+                        Rectangle { x: 12; y: 36; width: parent.width - 24; height: 2; radius: 1; color: "#20ffffff" }
+                        Repeater {
+                            model: rf.pts
+                            Rectangle {
+                                required property var modelData
+                                x: 12 + (parent.width - 24) * Math.min(1, modelData[0] / rf.span) - 2; y: 33; width: 4; height: 8; radius: 2
+                                color: card.tone
+                            }
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true; text: card.d.text || ""; size: 13; color: card.ui.dim
+                        wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; visible: text !== ""
+                    }
+                    RowLayout {
+                        spacing: 8
+                        Action { visible: card.d.state === "ready" || card.d.state === "applied"; symbol: "timeline"; text: "Apply to timeline"; primary: true; onClicked: card.action("reframe_apply", card.d.id) }
+                        Action { visible: card.d.state === "ready" || card.d.state === "applied"; symbol: "route"; text: "Preview path"; onClicked: card.action("reframe_preview", card.d.id) }
+                        Action { visible: card.d.state === "confirm_save"; symbol: "save"; text: "Save JSON"; primary: true; onClicked: card.action("reframe_save", card.d.id) }
+                        Action { visible: card.d.state === "confirm_save"; symbol: "close"; text: "Cancel"; onClicked: card.action("dismiss", null) }
+                        Action { visible: card.d.state === "saved"; symbol: "folder"; text: "Show folder"; primary: true; onClicked: card.action("open", rf.folder) }
                     }
                 }
             }

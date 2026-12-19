@@ -4931,6 +4931,8 @@ class Daemon:
                 from camera.features import posture_coach  # noqa: PLC0415
                 posture_coach.card_action(str(o["what"]))
                 return
+            if camera_router and camera_router.card_action(str(o.get("what", "")), o.get("arg")):
+                return  # a button on a camera feature's card
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
