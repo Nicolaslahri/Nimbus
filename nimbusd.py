@@ -2955,20 +2955,19 @@ class Task:
             # Same tab unless the user asked for a new one: the page they are looking at is the one to change.
             near = self.browser_window_here()
             if near != "":  # a browser on this workspace (None: can't tell, e.g. Windows): use its active tab
-                if near:
-                    dispatch(f'hl.dsp.focus({{window="address:{near}"}})')
-                    time.sleep(0.3)  # the extension hears the focus, so its active tab is this window's
-                br.call("navigate", url=a["url"], newTab=False, timeout=15)
-                if not near:
-                    self.raise_browser(windows)
+                br.call("navigate", url=a["url"], newTab=False, focus=False, timeout=15,
+                        **self.window_arg(near, windows))
                 return "ok"
         here = self.browser_window_here() if do == "web_go" and a.get("new_tab") and br.up else None
-        if here:  # the browser window on this workspace gets the tab, not whichever Chrome window was used last
-            dispatch(f'hl.dsp.focus({{window="address:{here}"}})')
-            time.sleep(0.3)  # the extension hears the focus
+        if here == "" and br.up and br.has_window:
+            # Hyprland: no browser window on this workspace. Do not pull the user over to the one elsewhere:
+            # load the page there in the background and say where it is.
+            far = browser_window(windows)
+            if far:
+                br.call("navigate", url=a["url"], newTab=True, focus=False, timeout=15, **self.window_arg(far["id"], windows))
+                return f"ok (page is on workspace {far['workspace']})"
         if here == "":
-            # Hyprland: no browser window on this workspace. A tab in the one elsewhere would pull the user over
-            # there; open a window here instead and load the page in it.
+            # No browser anywhere: open one here and load the page in it.
             exe = next((x for x in ("google-chrome-stable", "google-chrome", "chromium", "brave-browser", "brave")
                         if shutil.which(x)), None)
             if exe:
@@ -2978,7 +2977,7 @@ class Task:
                     if self.browser_window_here():
                         break
                 time.sleep(0.3)  # the extension hears the new window's focus
-                br.call("navigate", url=a["url"], newTab=False, timeout=15)
+                br.call("navigate", url=a["url"], newTab=False, focus=False, timeout=15)
                 return "ok"
         if do == "web_go" and a.get("new_tab") and not br.has_window:
             # The extension's Chrome profile has no window: a tab there would open a new window in a profile the user
@@ -2987,9 +2986,8 @@ class Task:
             time.sleep(0.8)
             return "ok"
         if do == "web_go":
-            br.call("navigate", url=a["url"], newTab=bool(a.get("new_tab")), timeout=15)
-            if not here:  # (that window is already up)
-                self.raise_browser(windows)
+            br.call("navigate", url=a["url"], newTab=bool(a.get("new_tab")), focus=False, timeout=15,
+                    **self.window_arg(here or self.browser_window_here() or None, windows))
             return "ok"
         if do == "web_click":
             r = br.call("click", n=a["n"])
@@ -3009,8 +3007,7 @@ class Task:
             br.call("back")
             return "ok"
         if do == "web_tab":
-            br.call("switch_tab", tab=int(a["tab"]))
-            self.raise_browser(windows)
+            br.call("switch_tab", tab=int(a["tab"]))  # the tab changes in place; its window is not raised
             return "ok"
         if do == "web_media":
             r = br.call("media", action=a.get("action", "toggle"))
@@ -3018,7 +3015,9 @@ class Task:
         if do == "video":
             act = str(a.get("action", ""))
             if act == "fullscreen":  # needs a real key press: the page may not go fullscreen by itself
-                self.raise_browser(windows)
+                note = self.raise_browser(windows)
+                if note:  # the video is on another workspace: do not send the key to whatever is in front
+                    return note
                 time.sleep(0.15)
                 self.hands.keys("f")
                 return "ok"
@@ -3145,13 +3144,38 @@ class Task:
                        ". Not in the screenshot; focus a window there to see and use it.")
         return out
 
-    def raise_browser(self, windows: list[dict]) -> None:
-        w = browser_window(windows or self.windows())
-        if w and not w["focused"]:
-            try:
-                dispatch(f'hl.dsp.focus({{window="address:{w["id"]}"}})')
-            except RuntimeError:
-                pass
+    def raise_browser(self, windows: list[dict], named: bool | None = None) -> str | None:
+        """Bring the browser forward, but never move the user. Does nothing unless the browser is on the workspace
+        they are on, or they named a browser (or a site, via named=True) as the place to go. Returns a note
+        ("page is on workspace N") when the browser is elsewhere and was left alone."""
+        windows = windows or self.windows()
+        w = browser_window(windows)
+        if not w or w["focused"]:
+            return None
+        if named is None:
+            named = bool(BROWSERS.search(self.text or ""))
+        cur = next((x["workspace"] for x in windows if x["focused"]), None)
+        if not named and cur not in (None, "") and w.get("workspace") not in (None, "") and w["workspace"] != cur:
+            return f"page is on workspace {w['workspace']}"
+        try:
+            dispatch(f'hl.dsp.focus({{window="address:{w["id"]}"}})')
+        except RuntimeError:
+            pass
+        return None
+
+    def window_arg(self, address: str | None, windows: list[dict]) -> dict:
+        """The extension's id of the browser window with this Hyprland address ({} when it cannot be told, and the
+        extension then uses the window the user was last in)."""
+        w = next((x for x in windows if x["id"] == address), None) if address else None
+        if not w:
+            return {}
+        try:
+            for ew in self.d.bridge.call("windows", timeout=3) or []:
+                if w["title"] and w["title"].startswith((ew.get("title") or "\0")[:40]):
+                    return {"windowId": ew["id"]}
+        except Exception:  # noqa: BLE001
+            pass
+        return {}
 
     def windows(self) -> list[dict]:
         out = []
@@ -3282,9 +3306,9 @@ class Task:
             if tab:
                 br.call("switch_tab", tab=int(tab["id"]))
             else:
-                br.call("navigate", url="https://web.whatsapp.com", newTab=True, timeout=20)
+                br.call("navigate", url="https://web.whatsapp.com", newTab=True, focus=True, timeout=20)
                 time.sleep(5)  # WhatsApp Web loads its chats after the page itself
-            self.raise_browser(self.windows())
+            self.raise_browser(self.windows(), named=True)  # the user asked for WhatsApp
             time.sleep(0.3)
         h.keys("ctrl+alt+slash")
         time.sleep(0.4)
