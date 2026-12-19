@@ -121,6 +121,23 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class RealPhrasingAndWindows(unittest.TestCase):
+    """Real Hyprland classes and titles, and the way a person actually says it out loud."""
+    WS = [win("0xbar", "nimbus", recent=0, title="nimbus"),
+          win("0xd", "org.kde.dolphin", recent=1, title="Downloads \u2014 Dolphin"),
+          win("0xc", "google-chrome", ws="2", recent=2, title="Inbox (3) - rahul@gmail.com - Gmail - Google Chrome")]
+
+    def test_resolver_with_real_titles_still_skips_the_bar(self):
+        self.assertEqual(desktop.target_window(self.WS)["address"], "0xd")
+
+    def test_polite_tail_does_not_send_a_plain_command_to_the_model(self):
+        for p in ("close this, please", "Close this please.", "close that window please", "open this, please"):
+            r = fast(p, self.WS)
+            self.assertIsNotNone(r, p)
+        self.assertEqual(fast("close this, please", self.WS)[1], [{"do": "close_window"}])
+        self.assertEqual(fast("open this please", self.WS)[1], [{"do": "key", "keys": "Return"}])
+
+
 class OrdinalNotSelected(unittest.TestCase):
     def test_ordinal_in_file_manager_goes_to_model(self):
         ws = [win("0xf", "org.gnome.Nautilus", recent=0)]
