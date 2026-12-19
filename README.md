@@ -64,6 +64,7 @@ How:
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done.
+- **Quick notes and todos:** "note that the gate code is 4471", "add milk to my todo list", "what did I note about the gate", "done with the milk". Plain Markdown in `~/Documents/Nimbus Notes` (daily notes plus `Todos.md`, Obsidian-friendly; say "use ~/Vault as my notes folder" to change it).
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
 ### Answers as cards, in milliseconds
