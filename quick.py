@@ -471,6 +471,12 @@ def convert(amount: float, a: str, b: str) -> dict:
 
 def screenshot(kind: str = "screen") -> dict:
     folder = os.path.join(HOME, "Pictures", "Screenshots")
+    if WIN:  # Pictures may live in OneDrive
+        try:
+            import winsys
+            folder = os.path.join(winsys.known_folder("pictures"), "Screenshots")
+        except Exception:  # noqa: BLE001
+            pass
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, time.strftime("Screenshot %Y-%m-%d %H-%M-%S.png"))
     n = 2

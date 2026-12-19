@@ -121,9 +121,8 @@ class Screen:
         """JPEG base64 of the monitor as the model sees it, our own bar blacked out."""
         # Raw capture at full size and scaling here is ~4x faster than grim's own -s scaling and PNG encoding.
         if WIN:
-            from PIL import ImageGrab
-            # all_screens: without it only the primary monitor can be captured, whatever the bbox says.
-            full = ImageGrab.grab(bbox=(self.x, self.y, self.x + self.w, self.y + self.h), all_screens=True).convert("RGB")
+            import win_capture
+            full = win_capture.grab((self.x, self.y, self.x + self.w, self.y + self.h))
         else:
             raw = subprocess.run(["grim", "-o", self.name, "-t", "ppm", "-"], capture_output=True, check=True).stdout
             full = Image.open(io.BytesIO(raw)).convert("RGB")
@@ -168,12 +167,12 @@ class Screen:
 def grab_region(geo: str) -> Image.Image:
     """A screen region as an RGB image; `geo` is grim's "x,y WxH" in layout points. Same call on every platform."""
     if WIN:
-        from PIL import ImageGrab
+        import win_capture
         m = re.match(r"\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)", geo)
         if not m:
             raise ValueError(f"bad region {geo!r}")
         x, y, w, h = map(int, m.groups())
-        return ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True).convert("RGB")
+        return win_capture.grab((x, y, x + w, y + h))
     raw = subprocess.run(["grim", "-g", geo, "-t", "ppm", "-"], capture_output=True, check=True).stdout
     return Image.open(io.BytesIO(raw)).convert("RGB")
 
