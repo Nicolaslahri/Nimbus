@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import risk_gate  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -2668,6 +2669,13 @@ class Task:
                 return "would ask you first (deletes something)"
             if not self.confirm(self.label(a)):
                 raise PermissionError("you said no")
+        if do in ("click", "web_click", "web_click_selector"):  # risk gate: countdown and commit step before final controls
+            ctl = str(a.get("label") or name or a.get("text") or "")
+            verdict = risk_gate.shared().before_action(
+                ctl, show=lambda c: emit("risk", c), dry=self.dry,
+                confirm=lambda c: self.confirm(risk_gate.card_summary(c)))
+            if not verdict.allow:
+                raise PermissionError(verdict.reason or "stopped by the risk gate")
         if do == "draw":
             d = self.drawing(a)
             emit("draw", d)
@@ -4105,6 +4113,10 @@ class Daemon:
                 emit("say", "Choose an action on the preview you want.")
                 emit("exit", {"ok": True, "ms": 0})
                 return
+        if risk_gate.shared().hear(str(o.get("text", ""))):  # spoken "wait" during a review countdown
+            emit("say", "Cancelled")
+            emit("exit", {"ok": True, "ms": 0})
+            return
         if self.task and not self.task.stopped and getattr(self.task, "_running", False):
             emit("exit", {"ok": False, "error": "already busy"})
             return
