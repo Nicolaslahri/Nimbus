@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import routines  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -771,6 +772,14 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
     t = text.rstrip(".!?").strip()
     low = t.lower()
+    rm = routines.parse_manage(t)  # "when I say X do Y", "list my routines", "save that as X"
+    if rm:
+        return f"Routine: {rm['op'].replace('_', ' ')}", [rm]
+    rr = routines.find(t)  # a saved routine whose steps are all instant commands runs with no model
+    if rr:
+        r_say, r_acts, r_slow = routines.expand(rr[0], rr[1], lambda s: fast_path(s, bridge, overlay, last_app))
+        if r_acts and not r_slow:
+            return r_say, r_acts
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube"
                  r"\s*,?\s+and\s+(?:play|watch|start)\s+(?:it|that|the first (?:one|video|result))$", low)
     if m and bridge.up:  # straight to the video page: the model would click around the home feed's previews
@@ -2621,6 +2630,8 @@ class Task:
             return f"Type in {a.get('app', '')}: “{str(a.get('text', ''))[:60]}”"
         if do == "close_window":
             return "Close window"
+        if do in ("routine", "confirm_step"):
+            return routines.label(a)
         simple = {"wait": "Wait", "web_back": "Back", "web_tab": "Switch tab", "focus": "Switch to"}
         if do in simple:
             return f"{simple[do]} {a.get('label', '')}".strip()
@@ -2668,6 +2679,19 @@ class Task:
                 return "would ask you first (deletes something)"
             if not self.confirm(self.label(a)):
                 raise PermissionError("you said no")
+        if do == "confirm_step":  # a routine's sensitive step: asked every run, whatever the settings
+            if self.dry:
+                return f"would ask you first ({a.get('why')})"
+            if not self.confirm(f"{a.get('routine')}: {a.get('why')} ({a.get('step')})"):
+                raise PermissionError("you said no")
+            return "ok"
+        if do == "routine":  # create, list, edit or delete routines
+            if self.dry:
+                return "ok (dry run)"
+            msg = routines.apply(a, self.d.history, lambda s: fast_path(s, br), self.confirm)
+            emit("say", msg)
+            self.said = msg
+            return msg
         if do == "draw":
             d = self.drawing(a)
             emit("draw", d)
@@ -3444,7 +3468,7 @@ class Task:
             say, actions = fp
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 actions = [{"do": "clear_drawing"}] + actions  # a highlight belongs to the view it was drawn on
-            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd"):  # these say their own result
+            if actions[1 if actions[0].get("do") == "clear_drawing" else 0].get("do") not in ("quick", "premiere_quick", "edit_video", "premiere_cmd", "routine"):  # these say their own result
                 emit("say", say)
             self.said = say
             res = self.run_actions(actions, self.windows())
@@ -3459,6 +3483,9 @@ class Task:
             else:
                 emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
             return
+        rr = routines.find(self.text)
+        if rr:  # a routine with a step the instant path cannot do: the model gets the numbered steps
+            return self.claude(model, routines.model_request(*rr))
         if QUESTION.match(self.text) and not SCREENISH.search(self.text):
             if self.answer(model, t0):
                 return

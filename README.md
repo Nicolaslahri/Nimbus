@@ -165,6 +165,10 @@ Everyday requests skip the model and finish in well under a second, with a card 
 - **Windows**: minimize, maximize, fullscreen, move to workspace N, close or force quit an app.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Routines
+
+Teach Nimbus a phrase that runs several steps. Say "when I say start work, open Spotify and turn on do not disturb", or do the things once and say "save what you just did as morning" (or "save the last three things as standup"). Then "start work" runs every step in order. When every step is an instant command it runs with no model at all; otherwise the model gets the numbered steps. Manage them by voice: "list my routines", "what does start work do", "add open Slack to start work routine", "remove step 2 from start work routine", "rename start work routine to workday", "delete start work routine". Sending a message or powering off inside a routine always asks first, every run. Routines live in `~/.config/nimbus/routines.json`.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.
