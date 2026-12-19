@@ -286,6 +286,10 @@ Open the bar's settings and press **Save debug report** (or say "save a debug re
 Keys, tokens and other secrets are blanked, but the log holds what you asked Nimbus and what it typed: look through
 it before you send it. The log itself is `~/.cache/nimbus.log` (rotated at 5 MB).
 
+## Security
+
+Shell commands from the model are checked (dangerous ones refused, risky ones ask first), secrets are redacted from logs and reports, and the browser bridge and updater are locked down. See [SECURITY.md](SECURITY.md).
+
 ## Windows
 
 Nimbus runs on Windows 10 and 11. Found a rough edge? **Save debug report** in the bar's settings and open an issue.
