@@ -62,7 +62,8 @@ def as_windows(env: dict | None = None):
             _reload_all()
             yield home
         finally:
-            pass
-    # platform and environment are back: rebuild the modules the way Linux (or macOS) sees them
-    _reload_all()
-    shutil.rmtree(home, ignore_errors=True)
+            stack.close()  # platform and environment back first, so the reload below sees the real ones
+            try:
+                _reload_all()  # rebuild the modules the way Linux (or macOS) sees them
+            finally:
+                shutil.rmtree(home, ignore_errors=True)

@@ -100,17 +100,23 @@ class NoPosixOnlyApisAtImport(unittest.TestCase):
 
 
 class StrftimeNoDash(unittest.TestCase):
+    def test_integrations_when_formats_on_windows(self):
+        import datetime as dt
+        with winmock.as_windows():
+            import integrations
+            self.assertEqual(integrations._tf("%a %-d %-I"), "%a %#d %#I")
+        import integrations
+        self.assertEqual(integrations._tf("%-d"), "%-d" if not sys.platform.startswith("win") else "%#d")
+
     def test_no_raw_dash_strftime_outside_tf(self):
         """%-d / %-I raise ValueError on Windows. Every use has to go through quick.tf()."""
         import re
         pat = re.compile(r"strftime\(\s*[\"'][^\"']*%-")
-        # integrations.py had two of these (agenda / next_event) when this test was written; its own fix removes them
-        # and this guard then covers it too. Until then it is reported by name rather than failing the whole suite.
         for fn in ("nimbusd.py", "quick.py", "desktop.py", "winsys.py", "memory.py", "integrations.py", "updater.py"):
             with open(os.path.join(winmock.ROOT, fn), encoding="utf-8") as f:
                 lines = f.readlines()
             for i, line in enumerate(lines, 1):
-                if pat.search(line) and not (fn == "integrations.py" and i in (188, 189)):
+                if pat.search(line):
                     self.fail(f"{fn}:{i} uses a raw %- strftime format: wrap it in quick.tf()")
 
 

@@ -17,6 +17,7 @@ import imaplib
 import json
 import os
 import re
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -184,9 +185,15 @@ def day_bounds(day: str) -> tuple[dt.datetime, dt.datetime, str]:
     return today, today + dt.timedelta(days=1), "Today"
 
 
+def _tf(fmt: str) -> str:
+    """strftime format that also works on Windows, which spells "no leading zero" %# instead of %- (same as quick.tf,
+    which this module cannot import: quick imports it)."""
+    return fmt.replace("%-", "%#") if sys.platform.startswith("win") else fmt
+
+
 def _when(e: dict, with_day: bool = False) -> str:
-    day = e["start"].strftime("%a %-d · ") if with_day else ""
-    return day + ("All day" if e["all_day"] else e["start"].strftime("%-I:%M %p").replace(":00 ", " "))
+    day = e["start"].strftime(_tf("%a %-d · ")) if with_day else ""
+    return day + ("All day" if e["all_day"] else e["start"].strftime(_tf("%-I:%M %p")).replace(":00 ", " "))
 
 
 def agenda(day: str = "today") -> dict:
