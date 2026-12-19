@@ -617,12 +617,21 @@ def window_rect(hwnd: int | None = None) -> tuple[int, int, int, int]:
 
 def capture(kind: str = "screen"):
     """A PIL image of the whole desktop (every monitor), or of the window in front."""
-    from PIL import ImageGrab
+    import win_capture
     with _Dpi():
         if kind == "window":
-            l, t, r, b = window_rect(top_window())
+            hwnd = top_window()
+            l, t, r, b = window_rect(hwnd)
             if r - l > 8 and b - t > 8:
-                return ImageGrab.grab(bbox=(l, t, r, b), all_screens=True).convert("RGB")
+                # The screen rectangle (no invisible resize border) is what the user sees; PrintWindow is not used
+                # here because it includes the border and drops the window shadow differently per app.
+                return win_capture.grab((l, t, r, b))
+        a = api()
+        l, t = a.u.GetSystemMetrics(76), a.u.GetSystemMetrics(77)  # SM_X/YVIRTUALSCREEN
+        w, h = a.u.GetSystemMetrics(78), a.u.GetSystemMetrics(79)
+        if w > 0 and h > 0:
+            return win_capture.grab((l, t, l + w, t + h))
+        from PIL import ImageGrab
         return ImageGrab.grab(all_screens=True).convert("RGB")
 
 

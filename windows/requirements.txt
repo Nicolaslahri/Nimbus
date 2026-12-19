@@ -1,4 +1,5 @@
 pillow
+mss               # fast GDI screen capture (Pillow ImageGrab is the fallback); dxcam is optional via NIMBUS_CAPTURE=dxcam
 packaging
 numpy
 PySide6
