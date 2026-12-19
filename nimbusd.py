@@ -4129,6 +4129,8 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go_key, daemon=True).start()
+            elif cmd == "draw_cleared":  # the user clicked the last drawing away
+                self.overlay_until, self.overlay = 0.0, []
             elif cmd == "keys":
                 emit("keys", api_keys(self.cfg))
             elif cmd == "connect":  # settings: a server address (and key) to add

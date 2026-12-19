@@ -407,6 +407,11 @@ ShellRoot {
     Timer { id: pointerHide; interval: 1600; onTriggered: root.pointerShown = false }
 
     ListModel { id: drawings }
+    property int drawRev: 0
+    function dismissDrawing(id) {
+        removeDrawing(id)
+        if (drawings.count === 0) client.write(JSON.stringify({ cmd: "draw_cleared" }) + "\n")
+    }
     function removeDrawing(id) {
         for (let i = 0; i < drawings.count; i++) if (drawings.get(i).did === id) { drawings.remove(i); return }
     }
@@ -421,7 +426,22 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus-pointer"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        mask: Region {}   // never takes a click
+        // takes clicks only on Nimbus's drawings: a click on one dismisses it
+        mask: Region {
+            Region { item: hit0 } Region { item: hit1 } Region { item: hit2 } Region { item: hit3 }
+            Region { item: hit4 } Region { item: hit5 } Region { item: hit6 } Region { item: hit7 }
+        }
+        component HitBox: MouseArea {
+            required property int slot
+            readonly property var a: { root.drawRev; return slot < drawings.count ? annos.itemAt(slot) : null }
+            x: a ? a.hit.x : 0; y: a ? a.hit.y : 0
+            width: a ? a.hit.width : 0; height: a ? a.hit.height : 0
+            enabled: a !== null
+            cursorShape: Qt.PointingHandCursor
+            onClicked: if (a) root.dismissDrawing(a.d.id)
+        }
+        HitBox { id: hit0; slot: 0 } HitBox { id: hit1; slot: 1 } HitBox { id: hit2; slot: 2 } HitBox { id: hit3; slot: 3 }
+        HitBox { id: hit4; slot: 4 } HitBox { id: hit5; slot: 5 } HitBox { id: hit6; slot: 6 } HitBox { id: hit7; slot: 7 }
         Rectangle {
             visible: root.islandGhost
             x: root.islandGX; y: root.islandGY
@@ -437,7 +457,10 @@ ShellRoot {
 
         // ---- drawings (text, arrows, circles, boxes) the agent puts over the screen
         Repeater {
+            id: annos
             model: drawings
+            onItemAdded: root.drawRev++
+            onItemRemoved: root.drawRev++
             delegate: Annotation {
                 required property string json
                 d: JSON.parse(json)
@@ -537,8 +560,8 @@ ShellRoot {
         client.write(JSON.stringify({ cmd: "card", what: what, arg: arg }) + "\n")
         cardFade.restart()
     }
-    // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 40 s (hover holds it longer)
-    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(40000, 2500 + w * 330)) }
+    // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
+    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
     Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }

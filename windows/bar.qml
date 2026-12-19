@@ -298,8 +298,8 @@ Item {
         id: cardFade; interval: 14000
         onTriggered: if (resultCard.hovered) restart(); else root.card = null
     }
-    // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 40 s (hover holds it longer)
-    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(40000, 2500 + w * 330)) }
+    // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
+    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm) { root.trayShown = false; foldTimer.restart() } }
     Timer { id: foldTimer; interval: 9000

@@ -16,6 +16,11 @@ Rectangle {
     readonly property bool showStatus: includeStatus && !ui.busy && !ui.card && !showMessage && ui.status !== ""
     readonly property bool hovered: hover.hovered
     HoverHandler { id: hover }
+    TapHandler {  // a click on the message dismisses it (buttons inside keep their own clicks)
+        enabled: !tray.ui.busy
+        cursorShape: Qt.PointingHandCursor
+        onTapped: tray.ui.trayShown = false
+    }
     visible: ui.expanded && ui.showResults && ui.trayShown && !ui.listening && !ui.transcribing
              && (showSteps || showMessage || showStatus)
     Layout.fillWidth: true

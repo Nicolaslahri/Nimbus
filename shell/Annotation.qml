@@ -10,6 +10,18 @@ Item {
     property real stroke: 6
     property real circleRadius: 60
     signal expired()
+    // Where a click dismisses it (screen coordinates in this window), padded so thin lines are easy to hit
+    readonly property rect hit: {
+        const d = dw.d, a = d.at || [0, 0], p = 16
+        if (d.shape === "text") return Qt.rect(tbox.x - p, tbox.y - p, tbox.width + 2 * p, tbox.height + 2 * p)
+        if (d.shape === "circle") { const r = d.r || dw.circleRadius; return Qt.rect(a[0] - r - p, a[1] - r - p, 2 * (r + p), 2 * (r + p)) }
+        if (d.shape === "box" && d.size2) return Qt.rect(a[0] - p, a[1] - p, d.size2[0] + 2 * p, d.size2[1] + 2 * p)
+        if (d.to) {
+            const x0 = Math.min(a[0], d.to[0]), y0 = Math.min(a[1], d.to[1])
+            return Qt.rect(x0 - p, y0 - p, Math.abs(d.to[0] - a[0]) + 2 * p, Math.abs(d.to[1] - a[1]) + 2 * p)
+        }
+        return Qt.rect(0, 0, 0, 0)
+    }
     anchors.fill: parent
     NumberAnimation on opacity { from: 0; to: 1; duration: 160 }
     Timer {
