@@ -140,6 +140,11 @@ class Screen:
         for lyr in own_layers(self.name):
             for x, y, w, h in self.boxes(lyr["x"], lyr["y"], lyr["w"], lyr["h"]):
                 d.rectangle([x, y, x + w, y + h], fill=(0, 0, 0))
+        try:  # password managers and banking pages are painted black before the picture leaves this function
+            import guard
+            guard.mask(im, self.windows())
+        except Exception:  # noqa: BLE001  (no window list: the picture is still useful)
+            pass
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=82)
         return base64.b64encode(buf.getvalue()).decode()
