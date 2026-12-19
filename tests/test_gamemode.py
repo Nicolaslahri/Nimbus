@@ -79,7 +79,8 @@ class Profile(unittest.TestCase):
         self.assertTrue(f.dnd and not f.sounds)
         self.assertEqual((f.audio, f.gov, f.units["sync.service"], f.killed), ("headphones", "performance", False, [5]))
         self.assertTrue(gamemode.paused("updates") and gamemode.paused("clipboard"))
-        self.assertEqual(oct(os.stat(self.path).st_mode & 0o777), "0o600")
+        if os.name != "nt":  # no POSIX mode bits on Windows
+            self.assertEqual(oct(os.stat(self.path).st_mode & 0o777), "0o600")
         f.procs = [p for p in f.procs if p["name"] != "game"]
         self.assertEqual(gm.tick(), "")  # grace: one miss is not exit
         self.assertTrue(gm.on)

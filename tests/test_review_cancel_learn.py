@@ -478,7 +478,8 @@ class Learn(unittest.TestCase):
     def test_file_private_and_without_content(self):
         self.L.record("message", "instant", "voice")
         mode = stat.S_IMODE(os.stat(self.path).st_mode)
-        self.assertEqual(mode, 0o600)
+        if os.name != "nt":  # no POSIX mode bits on Windows
+            self.assertEqual(mode, 0o600)
         with open(self.path) as f:
             data = json.load(f)
         self.assertEqual(set(data["events"][0]), {"ts", "category", "outcome", "source"})
