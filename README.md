@@ -71,6 +71,9 @@ How:
 - **Looks after you:** eye (20-20-20), stretch and water nudges, only while you are at the PC and never during calls,
   fullscreen video, do-not-disturb or quiet hours. Say "later" or "skip", or "I drank a glass" to log water toward a
   daily goal and streak.
+- **Watches your subscriptions and budgets:** "show my subscriptions" lists recurring charges from your imported
+  statements with monthly and yearly cost, duplicates and price hikes; "remind me before renewals"; "set a food budget
+  of 5000" warns at 80% and 100%; "Swiggy is Food" teaches it a category. Everything stays on your PC.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks your statements (read-only):** "import my HDFC statement" reads a CSV, OFX, QIF or PDF from Downloads (or
   `finance.watch` in config.json) into a private local database; then "how much did I spend on food last month" or
