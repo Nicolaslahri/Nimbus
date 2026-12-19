@@ -113,6 +113,12 @@ edits get a `.bak-nimbus` copy.
 For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
 Load unpacked → the `extension` folder.
 
+## Use Nimbus from Claude Code, Cursor and other MCP clients
+
+Nimbus can act as an MCP server (off by default): an external assistant gets screenshot, click, type, windows, apps,
+instant commands and the browser extension, with confirm-first for anything that deletes, sends, posts or buys, and
+everything from the screen fenced as untrusted. Setup and snippets: [docs/mcp-server.md](docs/mcp-server.md).
+
 ## Brains
 
 - **Claude** (Sonnet, Opus, Haiku) through Claude Code and your Claude plan: install Claude Code and log in once.
