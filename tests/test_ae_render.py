@@ -637,7 +637,7 @@ class Smoke(Base):
 
     def test_shape(self):
         self.assertEqual(self.sm.APP, "ae")
-        self.assertEqual(len(self.sm.CHECKS), 4)
+        self.assertEqual(len(self.sm.CHECKS), 5)
         for name, fn, meta in self.sm.CHECKS:
             self.assertTrue(callable(fn) and "mutates" in meta and "needs" in meta, name)
 
