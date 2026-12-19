@@ -26,6 +26,7 @@ import urllib.request
 
 import integrations
 import memory
+import screenshots
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -470,52 +471,55 @@ def convert(amount: float, a: str, b: str) -> dict:
 # ================================================================ screenshots
 
 def screenshot(kind: str = "screen") -> dict:
-    folder = os.path.join(HOME, "Pictures", "Screenshots")
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, time.strftime("Screenshot %Y-%m-%d %H-%M-%S.png"))
-    n = 2
-    while os.path.exists(path):  # two in the same second must not overwrite each other
-        path = os.path.join(folder, time.strftime(f"Screenshot %Y-%m-%d %H-%M-%S ({n}).png"))
-        n += 1
-    img = None
-    if WIN:
-        import winsys
-        if kind == "area":  # Windows' own snipping overlay: the picture goes to the clipboard (and Pictures\\Screenshots)
-            os.startfile("ms-screenclip:")  # noqa: S606
-            return {"say": "Drag over the area; it is copied to the clipboard"}
-        img = winsys.capture(kind)
-        img.save(path)
-    elif have("grim"):
-        geo = None
-        if kind == "window" and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-            w = json.loads(sh("hyprctl", "activewindow", "-j") or "{}")
-            if w.get("at"):
-                geo = f"{w['at'][0]},{w['at'][1]} {w['size'][0]}x{w['size'][1]}"
-        elif kind == "area" and have("slurp"):
-            geo = sh("slurp", timeout=60)
-            if not geo:
-                return {"say": "Cancelled"}
-        if kind == "screen" and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-            mon = next((m["name"] for m in json.loads(sh("hyprctl", "monitors", "-j") or "[]") if m.get("focused")), None)
-            subprocess.run(["grim", *(["-o", mon] if mon else []), path], timeout=10)
-        else:
-            subprocess.run(["grim", *(["-g", geo] if geo else []), path], timeout=10)
-    elif have("spectacle"):
-        subprocess.run(["spectacle", "-b", "-n", {"window": "-a", "area": "-r"}.get(kind, "-f"), "-o", path], timeout=60)
-    elif have("gnome-screenshot"):
-        subprocess.run(["gnome-screenshot", *({"window": ["-w"], "area": ["-a"]}.get(kind, [])), "-f", path], timeout=60)
-    elif have("scrot"):
-        subprocess.run(["scrot", *({"window": ["-u"], "area": ["-s"]}.get(kind, [])), path], timeout=60)
-    if not os.path.exists(path):
-        raise RuntimeError("no screenshot tool worked (install grim, spectacle, gnome-screenshot or scrot)")
-    if WIN:
-        winsys.clipboard_set_image(img)
-    elif have("wl-copy"):
-        with open(path, "rb") as f:
-            subprocess.Popen(["wl-copy", "-t", "image/png"], stdin=f)
-    elif have("xclip"):
-        subprocess.Popen(["xclip", "-selection", "clipboard", "-t", "image/png", "-i", path])
-    return {"say": "Screenshot saved and copied", "card": {"type": "shot", "path": path}}
+    try:
+        got = screenshots.capture(kind)
+    except screenshots.ShotError as e:
+        raise RuntimeError(str(e)) from e
+    if got.get("cancelled"):
+        return {"say": "Cancelled"}
+    screenshots.copy_image(got["path"])
+    return {"say": "Screenshot saved and copied", "card": {"type": "shot", "path": got["path"]}}
+
+
+def _contact_email(name: str) -> str:
+    """An address the user taught Nimbus ("Rahul's email is ..."), or an empty string."""
+    if "@" in name:
+        return name
+    for f in memory.facts():
+        if name.split()[0].lower() in f.lower():
+            mm = re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", f)
+            if mm:
+                return mm.group(0)
+    return ""
+
+
+def _shot_source(a: dict) -> dict:
+    """A fresh capture, or the newest saved screenshot; {"say": ...} when there is nothing to work with."""
+    if a.get("fresh"):
+        got = screenshots.capture(a.get("kind") or "screen")
+        return {"say": "Cancelled"} if got.get("cancelled") else got
+    path = screenshots.last_shot()
+    return {"path": path} if path else {"say": "There is no screenshot yet"}
+
+
+def shot_extras(a: dict, confirm=None):
+    """share / annotate / copy for screenshots (spoken: "screenshot this and send it to Rahul")."""
+    do = a["do"]
+    try:
+        src = _shot_source(a)
+        if "path" not in src:
+            return src
+        path = src["path"]
+        if do == "shot_copy":
+            return "Copied the screenshot" if screenshots.copy_image(path) else "No clipboard tool for pictures here"
+        if do == "shot_annotate":
+            return {"say": "Draw on it, then press Done", "card": {"type": "shot", "path": path, "annotate": True}}
+        if a.get("fresh"):
+            screenshots.copy_image(path)
+        say = screenshots.share(path, a["to"], _config(), confirm=confirm, open_url=open_path, contact_email=_contact_email)
+        return {"say": say, "card": {"type": "shot", "path": path}}
+    except screenshots.ShotError as e:
+        return str(e)
 
 
 # ================================================================ system
@@ -1643,6 +1647,9 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    extra = screenshots.match(t)
+    if extra:
+        return LABELS.get(extra["do"], extra["do"]), extra
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1654,7 +1661,8 @@ def match(text: str) -> tuple[str, dict] | None:
 
 LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
-          "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
+          "convert": "Converting", "screenshot": "Screenshot", "shot_share": "Sharing screenshot", "shot_annotate": "Annotate screenshot",
+          "shot_copy": "Copy screenshot", "scroll_shot": "Page screenshot", "brightness": "Brightness", "radio": "Switching",
           "bluetooth": "Bluetooth", "audio_out": "Audio output", "mic": "Microphone", "dnd": "Do not disturb",
           "night": "Night light", "lock": "Locking", "power": "Power", "settings": "Settings", "system": "System",
           "ip": "IP address", "now_playing": "Now playing", "media_extra": "Media", "note": "Note",
@@ -1666,7 +1674,7 @@ LABELS = {"say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in":
 
 # ================================================================ doing it
 
-def run(a: dict, emit) -> str:
+def run(a: dict, emit, confirm=None) -> str:
     do = a["do"]
     r: dict | str
     if do == "say_time":
@@ -1726,6 +1734,10 @@ def run(a: dict, emit) -> str:
         r = convert(amount, a["a"], a["b"])
     elif do == "screenshot":
         r = screenshot(a.get("kind", "screen"))
+    elif do in ("shot_share", "shot_annotate", "shot_copy"):
+        r = shot_extras(a, confirm)
+    elif do == "scroll_shot":  # reaches here only when nimbusd had no browser connection to hand it to
+        r = "Full-page capture needs the Nimbus browser extension; load it in Chrome first"
     elif do == "brightness":
         r = set_brightness(a["arg"])
     elif do == "radio":
@@ -1857,6 +1869,17 @@ def card_action(what: str, arg, emit) -> None:
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))
+    elif what == "shot_copy":
+        emit("say", "Copied" if screenshots.copy_image(str(arg)) else "No clipboard tool for pictures here")
+    elif what == "shot_annotate":  # arg: {"path": ..., "ops": [...]} from the card's drawing tool
+        try:
+            o = json.loads(arg) if isinstance(arg, str) else dict(arg)
+            dest = screenshots.annotate_file(str(o["path"]), o.get("ops") or [])
+            screenshots.copy_image(dest)
+            emit("card", {"type": "shot", "path": dest})
+            emit("say", "Saved and copied")
+        except (screenshots.ShotError, ValueError, KeyError, TypeError, OSError) as e:
+            emit("say", f"Couldn't annotate: {e}")
     elif what == "media_poll":
         try:
             c = now_playing()["card"]

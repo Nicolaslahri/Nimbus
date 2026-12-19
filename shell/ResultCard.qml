@@ -470,8 +470,19 @@ Item {
         RowLayout {
             id: shot
             readonly property string path: card.d.path.replace(/\\/g, "/")
+            property bool annotating: !!card.d.annotate
+            readonly property string url: "file://" + (path.startsWith("/") ? "" : "/") + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F")
             spacing: 20
+            Connections { target: card; function onDChanged() { shot.annotating = !!(card.d && card.d.annotate) } }
+            ShotAnnotator {
+                visible: shot.annotating
+                Layout.fillWidth: true; Layout.preferredHeight: 330
+                ui: card.ui; source: shot.url
+                onFinished: ops => { shot.annotating = false; card.action("shot_annotate", JSON.stringify({ path: card.d.path, ops: ops })) }
+                onCancelled: shot.annotating = false
+            }
             Rectangle {
+                visible: !shot.annotating
                 implicitWidth: 226; implicitHeight: 130; radius: 14; color: "#10121c"; border.color: card.tileLine
                 Sym { anchors.centerIn: parent; text: "image"; color: card.ui.dim; visible: preview.status !== Image.Ready }
                 Image {
@@ -484,12 +495,15 @@ Item {
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.action("open", card.d.path) }
             }
             ColumnLayout {
+                visible: !shot.annotating
                 spacing: 10; Layout.fillWidth: true
                 Heading { icon: "check_circle"; caption: "Screenshot saved and copied" }
                 Label { text: shot.path.split("/").pop(); size: 17; bold: true; Layout.fillWidth: true; elide: Text.ElideMiddle }
                 RowLayout {
                     spacing: 8
                     Action { symbol: "open_in_new"; text: "Open"; primary: true; onClicked: card.action("open", card.d.path) }
+                    Action { symbol: "draw"; text: "Annotate"; onClicked: shot.annotating = true }
+                    Action { symbol: "content_copy"; text: "Copy"; onClicked: card.action("shot_copy", card.d.path) }
                     Action { symbol: "folder"; text: "Show folder"; onClicked: card.action("open", shot.path.substring(0, shot.path.lastIndexOf("/"))) }
                 }
             }
