@@ -29,6 +29,7 @@ ShellRoot {
     property bool askDeletes: false
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
     property bool setupHidden: false
+    property var diagnose: null       // "Test my setup" result from nimbusd ("diagnose" event); null = card closed
     // The monitor the bar lives on, bound to the live screen list: when a display sleeps or is unplugged, Quickshell
     // moves windows to a placeholder screen and, without this binding, never brings them back (the orb vanished).
     readonly property var homeScreen: Quickshell.screens.find(s => s.name === (Hyprland.focusedMonitor ? root.homeName : ""))
@@ -394,6 +395,8 @@ ShellRoot {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "setup") {
             root.setup = d
+        } else if (o.ev === "diagnose") {
+            root.diagnose = d; root.expanded = true; root.showSettings = false
         } else if (o.ev === "ready" || o.ev === "bridge") {
             if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
                                     if (d.setup) root.setup = d.setup
@@ -675,9 +678,12 @@ ShellRoot {
                 Layout.row: panel.down ? 53 : 0
             }
 
-            SetupCard {
-                ui: root
+            ColumnLayout {  // first-run checklist and the "test my setup" result share one slot
+                Layout.fillWidth: true; spacing: 10
+                visible: setupCard.visible || diagnoseCard.visible
                 Layout.row: panel.down ? 52 : 1
+                SetupCard { id: setupCard; ui: root }
+                DiagnoseCard { id: diagnoseCard; ui: root }
             }
 
             // ---- result card (weather, timer, now playing, system, maths...)

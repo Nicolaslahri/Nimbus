@@ -17,6 +17,7 @@ Item {
     property bool askDeletes: false
     property var setup: null
     property bool setupHidden: false
+    property var diagnose: null       // "Test my setup" result from nimbusd; null = card closed
     property bool bridgeUp: false
     // [id, icon, name]; the daemon sends the full list when it starts
     property var models: [["claude-sonnet-5-5", "", "Sonnet 5.5"], ["claude-opus-5-5", "", "Opus 5.5"], ["claude-haiku-5-5", "", "Haiku 5.5"]]
@@ -242,6 +243,8 @@ Item {
             if (d.models && d.models.length) { root.models = d.models; root.fitModel() }
         } else if (o.ev === "setup") {
             root.setup = d
+        } else if (o.ev === "diagnose") {
+            root.diagnose = d; root.expanded = true; root.showSettings = false
         } else if (o.ev === "bridge") {
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "ready") {
@@ -432,6 +435,7 @@ Item {
         }
 
         SetupCard { ui: root }
+        DiagnoseCard { ui: root }
         ListView {
             id: jobStrip
             visible: root.expanded && root.showResults && count > 0
