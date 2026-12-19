@@ -62,6 +62,9 @@ How:
   to 30", "screenshot this window", "close Chrome".
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
+- **Teaches you:** "show me how to export this as a GIF" walks you through it one step at a time: the pointer flies to
+  the next control with a ring and a one-line caption, waits for you to do it, and checks the screen before moving on.
+  Say next, back, repeat, do it for me (it does just that step) or stop. It never clicks unless you ask.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Rewrites your selection in place:** select text, say "make this shorter", "proofread this" or "translate this to French"; the result is pasted over it and "undo the rewrite" puts it back. Presets (and their hotkeys and models) are editable in `~/.config/nimbus/rewrite.json` (`python3 rewrite.py --init`, `--binds`).
 - **Remembers you:** your city, your apps, how you like things done.
