@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import imageprep
 import integrations
 import memory
 
@@ -1643,6 +1644,9 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    ip = imageprep.parse(t)
+    if ip:
+        return "Image", ip
     for rx, fn in RULES:
         m = rx.match(t)
         if m:
@@ -1821,6 +1825,8 @@ def run(a: dict, emit) -> str:
         r = {"say": f"Email to {to} is ready; check it and press Send",
              "card": {"type": "info", "icon": "edit_note", "title": f"To {to}",
                       "text": (a.get("subject") or a.get("body") or "")[:120] + " · press Send when it looks right"}}
+    elif do == "image_prep":
+        r = imageprep.run(a, emit)
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
     else:
