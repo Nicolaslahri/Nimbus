@@ -27,6 +27,47 @@ ShellRoot {
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
     property bool askDeletes: false
+    // ---- talkback (optional spoken replies); the daemon owns the engine, this is the user's choice
+    property bool ttsEnabled: false
+    property string ttsVoice: "atlas"
+    property real ttsSpeed: 1.0
+    property real ttsVolume: 0.9
+    property real ttsFormality: 0.5       // 0 casual .. 1 butler-formal; the daemon maps it to wording
+    property string ttsTest: "Good evening. All systems are running smoothly."
+    // [{id, name, style, lang, beta, note}]; the daemon replaces this when it reports what is installed
+    property var ttsVoices: [
+        {id: "atlas", name: "Atlas", style: "British male butler", lang: "en", beta: false, note: ""},
+        {id: "sterling", name: "Sterling", style: "British male, original blend", lang: "en", beta: false, note: ""},
+        {id: "isla", name: "Isla", style: "British female", lang: "en", beta: false, note: ""},
+        {id: "aria", name: "Aria", style: "American female", lang: "en", beta: false, note: ""},
+        {id: "meera", name: "Meera", style: "Hindi female", lang: "hi", beta: true, note: "Needs Devanagari text"},
+        {id: "arjun", name: "Arjun", style: "Hindi male", lang: "hi", beta: true, note: "Needs Devanagari text; weaker than Meera"}]
+    property bool speaking: false          // Nimbus is talking right now (drives the bar's wave)
+    property real speakLevel: 0.5          // 0..1 loudness, or 0.5 when the daemon does not report it
+    property string ttsPreviewing: ""      // voice id whose sample is playing
+    property string ttsMsg: ""
+    function ttsConfig() {
+        return { enabled: ttsEnabled, voice: ttsVoice, speed: ttsSpeed, volume: ttsVolume, formality: ttsFormality }
+    }
+    function loadTts(s) {
+        if (!s || typeof s !== "object") return
+        ttsEnabled = s.enabled === true
+        if (typeof s.voice === "string" && s.voice) ttsVoice = s.voice
+        if (typeof s.speed === "number") ttsSpeed = Math.max(0.5, Math.min(2, s.speed))
+        if (typeof s.volume === "number") ttsVolume = Math.max(0, Math.min(1, s.volume))
+        if (typeof s.formality === "number") ttsFormality = Math.max(0, Math.min(1, s.formality))
+        if (typeof s.test === "string" && s.test.trim()) ttsTest = s.test
+    }
+    function onTtsEvent(ev, d) {
+        d = d || {}
+        if (ev === "tts_voices") { if (Array.isArray(d) && d.length) ttsVoices = d }
+        else if (ev === "tts_state") {
+            if (d.speaking !== undefined) { speaking = d.speaking === true; if (!speaking) speakLevel = 0.5 }
+            if (typeof d.level === "number") speakLevel = Math.max(0, Math.min(1, d.level))
+            if (typeof d.preview === "string") ttsPreviewing = d.preview
+            else if (d.speaking === false) ttsPreviewing = ""
+        } else if (ev === "tts_msg") ttsMsg = d.text || ""
+    }
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
     property bool setupHidden: false
     // The monitor the bar lives on, bound to the live screen list: when a display sleeps or is unplugged, Quickshell
@@ -114,6 +155,7 @@ ShellRoot {
                 root.alwaysOn = s.alwaysOn === true
                 root.askDeletes = s.askDeletes === true
                 root.setupHidden = s.setupHidden === true
+                root.loadTts(s.tts)
                 if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
                 if (typeof s.islandX === "number") { root.islandX = s.islandX; root.islandY = s.islandY }
                 if (typeof s.orbCX === "number") root.orbCX = s.orbCX
@@ -125,7 +167,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ mode: root.mode, driveConsent: root.driveConsent, model: root.model, alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY, tts: { enabled: root.ttsEnabled, voice: root.ttsVoice, speed: root.ttsSpeed, volume: root.ttsVolume, formality: root.ttsFormality, test: root.ttsTest } }))
     }
     Process { id: mkdir }
 
@@ -385,6 +427,8 @@ ShellRoot {
                                       : "Debug report saved: " + o.data.path
         } else if (o.ev === "connected") {
             root.connectMsg = d.ok ? "Added: " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "tts_voices" || o.ev === "tts_state" || o.ev === "tts_msg") {
+            root.onTtsEvent(o.ev, d)
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apikey") {
@@ -397,7 +441,9 @@ ShellRoot {
         } else if (o.ev === "ready" || o.ev === "bridge") {
             if (o.ev === "ready") { barReport.restart(); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
                                     if (d.setup) root.setup = d.setup
-                                    if (d.keys) root.keys = d.keys }
+                                    if (d.keys) root.keys = d.keys
+                                    if (d.tts_voices) root.onTtsEvent("tts_voices", d.tts_voices)
+                                    root.toClient({cmd: "tts_config", tts: root.ttsConfig()}) }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
         } else if (o.ev === "confirm") {

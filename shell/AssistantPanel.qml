@@ -77,10 +77,57 @@ Rectangle {
             }
         }
     }
+    // ---- Talkback helpers
+    function ttsCommit() { ui.saveSettings(); ui.toClient({cmd: "tts_config", tts: ui.ttsConfig()}) }
+    function ttsPreview(id) {
+        if (ui.ttsPreviewing === id) { ui.toClient({cmd: "tts_stop"}); ui.ttsPreviewing = ""; return }
+        const text = ui.ttsTest.trim() || "Good evening. All systems are running smoothly."
+        ui.ttsPreviewing = id
+        ui.ttsMsg = ""
+        previewGuard.restart()
+        // preview is a sample, so it plays even while talkback is off; the daemon applies speed, volume and formality
+        ui.toClient({cmd: "tts_preview", voice: id, text: text, speed: ui.ttsSpeed, volume: ui.ttsVolume, formality: ui.ttsFormality})
+    }
+    Timer { id: previewGuard; interval: 20000; onTriggered: panel.ui.ttsPreviewing = "" }
+    component TuneSlider: RowLayout {
+        id: tune
+        required property string label
+        required property real value
+        property real from: 0
+        property real to: 1
+        property real stepSize: 0.05
+        property string hint: ""
+        property var format: v => Math.round(v * 100) + "%"
+        signal moved(real value)
+        Layout.fillWidth: true; spacing: 10
+        Caption { text: tune.label; Layout.preferredWidth: 78; font.pixelSize: 13 }
+        Slider {
+            id: slider
+            Layout.fillWidth: true; implicitHeight: 28
+            from: tune.from; to: tune.to; stepSize: tune.stepSize; snapMode: Slider.SnapAlways
+            value: tune.value
+            onMoved: tune.moved(value)
+            Accessible.name: tune.label
+            background: Rectangle {
+                x: slider.leftPadding; y: slider.topPadding + slider.availableHeight / 2 - 2
+                width: slider.availableWidth; height: 4; radius: 2; color: "#2e3147"
+                Rectangle { width: slider.visualPosition * parent.width; height: parent.height; radius: 2; color: panel.ui.cyan }
+            }
+            handle: Rectangle {
+                x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
+                y: slider.topPadding + slider.availableHeight / 2 - height / 2
+                width: 16; height: 16; radius: 8; color: panel.ui.ink
+                border.width: slider.visualFocus ? 2 : 0; border.color: panel.ui.cyan
+                scale: slider.pressed ? 1.15 : 1
+                Behavior on scale { NumberAnimation { duration: 90 } }
+            }
+        }
+        Caption { text: tune.format(tune.value); Layout.preferredWidth: 46; horizontalAlignment: Text.AlignRight; font.pixelSize: 12; color: panel.ui.dim }
+    }
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
         Repeater {
-            model: ["Settings", "Models", "Quick actions"]
+            model: ["Settings", "Models", "Quick actions", "Talkback"]
             Action {
                 required property int index
                 required property string modelData
@@ -269,6 +316,123 @@ Rectangle {
                       : (k && k.env ? "Set by the environment variable; Nimbus uses that one."
                       : (k && k.help ? "Get a key at " + k.help : ""))
                 Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim
+                wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+            }
+        }
+        ColumnLayout {
+            id: talkPage
+            visible: panel.ui.page === 3
+            Layout.fillWidth: true; spacing: 12
+            Preference {
+                label: "Talk back"
+                description: "Nimbus speaks its replies aloud. Off by default"
+                active: panel.ui.ttsEnabled
+                onToggle: {
+                    panel.ui.ttsEnabled = !active
+                    if (!panel.ui.ttsEnabled) { panel.ui.ttsPreviewing = ""; panel.ui.speaking = false }
+                    panel.ttsCommit()
+                }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
+            Caption { text: "Voice" }
+            GridLayout {
+                Layout.fillWidth: true; columns: 2; rowSpacing: 6; columnSpacing: 8
+                opacity: panel.ui.ttsEnabled ? 1 : 0.78
+                Behavior on opacity { NumberAnimation { duration: 160 } }
+                Repeater {
+                    model: panel.ui.ttsVoices
+                    delegate: Rectangle {
+                        id: card
+                        required property var modelData
+                        readonly property bool picked: panel.ui.ttsVoice === modelData.id
+                        readonly property bool playing: panel.ui.ttsPreviewing === modelData.id
+                        Layout.fillWidth: true; Layout.preferredWidth: 1; implicitHeight: 46; radius: 12
+                        color: picked ? Qt.alpha(panel.ui.cyan, 0.14) : pick.containsMouse ? "#19ffffff" : "#0dffffff"
+                        border.color: picked ? panel.ui.cyan : panel.ui.hairline
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        MouseArea {
+                            id: pick
+                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: { panel.ui.ttsVoice = card.modelData.id; panel.ttsCommit() }
+                        }
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: card.modelData.name + ", " + card.modelData.style
+                        Accessible.checked: card.picked
+                        Column {
+                            anchors.left: parent.left; anchors.leftMargin: 12
+                            anchors.right: play.left; anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 1
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                text: card.modelData.name + (card.modelData.beta ? "  · beta" : "")
+                                font.family: panel.ui.sans; font.pixelSize: 14; font.weight: Font.Medium
+                                color: card.picked ? panel.ui.cyan : panel.ui.ink
+                            }
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                text: card.modelData.style
+                                font.family: panel.ui.sans; font.pixelSize: 11; color: panel.ui.dim
+                            }
+                        }
+                        Action {
+                            id: play
+                            anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                            width: 34; height: 34
+                            symbol: card.playing ? "stop" : "play_arrow"
+                            fallback: card.playing ? "■" : "▶"
+                            hint: (card.playing ? "Stop " : "Preview ") + card.modelData.name
+                            selected: card.playing
+                            onClicked: panel.ttsPreview(card.modelData.id)
+                        }
+                    }
+                }
+            }
+            Caption {
+                readonly property var v: panel.ui.ttsVoices.find(x => x.id === panel.ui.ttsVoice)
+                visible: v !== undefined && v.note !== ""
+                text: v ? v.name + ": " + v.note : ""
+                Layout.fillWidth: true; font.pixelSize: 12; color: panel.ui.dim; wrapMode: Text.Wrap
+            }
+            TuneSlider {
+                label: "Speed"; value: panel.ui.ttsSpeed; from: 0.5; to: 2; stepSize: 0.05
+                format: v => v.toFixed(2) + "×"
+                onMoved: v => { panel.ui.ttsSpeed = v; panel.ttsCommit() }
+            }
+            TuneSlider {
+                label: "Volume"; value: panel.ui.ttsVolume
+                onMoved: v => { panel.ui.ttsVolume = v; panel.ttsCommit() }
+            }
+            TuneSlider {
+                label: "Formality"; value: panel.ui.ttsFormality
+                format: v => v < 0.34 ? "Casual" : v > 0.66 ? "Formal" : "Polished"
+                onMoved: v => { panel.ui.ttsFormality = v; panel.ttsCommit() }
+            }
+            RowLayout {
+                spacing: 10
+                TextField {
+                    id: testLine
+                    Layout.fillWidth: true; implicitHeight: 38
+                    leftPadding: 12
+                    text: panel.ui.ttsTest
+                    font.family: panel.ui.sans; font.pixelSize: 13
+                    placeholderText: "A sentence to try the voice on"
+                    placeholderTextColor: panel.ui.dim; color: panel.ui.ink
+                    selectByMouse: true
+                    background: Rectangle { radius: 11; color: "#101220"; border.color: testLine.activeFocus ? panel.ui.cyan : panel.ui.hairline }
+                    onEditingFinished: { panel.ui.ttsTest = text; panel.ui.saveSettings() }
+                    onAccepted: speakTest.clicked()
+                }
+                Action {
+                    id: speakTest
+                    primary: true; implicitWidth: 94; implicitHeight: 36
+                    text: panel.ui.ttsPreviewing === panel.ui.ttsVoice ? "Stop" : "Say it"
+                    onClicked: { panel.ui.ttsTest = testLine.text; panel.ui.saveSettings(); panel.ttsPreview(panel.ui.ttsVoice) }
+                }
+            }
+            Caption {
+                visible: text !== ""; text: panel.ui.ttsMsg
+                Layout.fillWidth: true; font.pixelSize: 12; color: "#ffca89"
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             }
         }

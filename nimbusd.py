@@ -47,6 +47,10 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+try:  # optional spoken replies (voice/talkback): no audio library is loaded until talkback is turned on
+    from voice.talkback import wiring as talkback_wiring  # noqa: E402
+except Exception:  # noqa: BLE001  (a broken or missing talkback must never stop the assistant)
+    talkback_wiring = None
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -72,6 +76,7 @@ FLY = 0.22  # the pointer's flight in the bar before input lands
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 
 _out = threading.Lock()
+TALKBACK = None  # the Daemon's voice.talkback.wiring.Talkback once it exists: speaks what emit("say") shows
 
 
 def load_config() -> dict:
@@ -89,6 +94,9 @@ def emit(ev: str, data) -> None:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
     log_line(line)
+    tb = TALKBACK
+    if tb is not None and ev in ("say", "confirm", "status"):
+        tb.on_emit(ev, data)  # never blocks: speech is queued for a worker thread
 
 
 def _key_path(path: str) -> str:
@@ -3819,6 +3827,8 @@ class Intent:
         if m:
             rest = t[m.end():].strip()
             return bool(rest), rest, "wake word"
+        if talkback_wiring and talkback_wiring.parse_command(t):  # "talk to me", "speak faster": clearly a command
+            return True, t, "instant command"
         # Something Nimbus can do instantly ("workspace 1", "pause", "next song"): clearly a command.
         try:
             if fast_path(t, _NoBridge()):
@@ -3957,7 +3967,40 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.talkback = self._make_talkback()
         self.warm(self.model)
+
+    def _make_talkback(self):
+        """Spoken replies (off unless config.json has tts.enabled = true). Cheap to create: no thread, no model."""
+        global TALKBACK
+        if talkback_wiring is None:
+            return None
+        try:
+            tb = talkback_wiring.Talkback(
+                self.cfg.get("tts"), emit, headset=lambda: PRESENCE.headset, windows=lambda: PRESENCE.windows,
+                save=lambda d: save_config_value("tts", d), log=lambda m: log_line(json.dumps({"ev": "talkback", "data": m})))
+        except Exception:  # noqa: BLE001
+            log_error("talkback")
+            return None
+        TALKBACK = tb
+        return tb
+
+    def talk_command(self, text: str, mode: str = "") -> bool:
+        """An instant talkback command ("talk to me", "stop talking", "change your voice to Atlas", "speak faster").
+        Handled here, before any model, and even while a task runs. True if it was one."""
+        tb = self.talkback
+        if tb is None or mode == "dry-run":
+            return False
+        try:
+            reply = tb.command(text)
+        except Exception:  # noqa: BLE001
+            log_error("talkback command")
+            return False
+        if reply is None:
+            return False
+        emit("say", reply)  # spoken in the new voice or speed when talkback is on
+        emit("exit", {"ok": True, "ms": 0})
+        return True
 
     def premiere_setup(self) -> None:
         """Premiere Pro installed: put the Nimbus panel in it (like the browser extension, but no clicks needed), then
@@ -4095,6 +4138,10 @@ class Daemon:
             brain.close()
 
     def start(self, o: dict) -> None:
+        if self.talk_command(str(o.get("text", "")), str(o.get("mode", ""))):
+            return
+        if self.talkback and o.get("mode") != "dry-run":
+            self.talkback.stop("new request")  # the user moved on: what Nimbus was still saying is stale
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
@@ -4145,6 +4192,15 @@ class Daemon:
         text = str(o.get("text", "")).strip()
         t = self.task
         running = bool(t and getattr(t, "_running", False))
+        tb = self.talkback
+        if tb is not None and (tb.speaking or tb.enabled):
+            if STOP_WORDS.match(text) and tb.heard_stop_word() and not running:
+                return  # "stop" only meant the voice
+            if tb.is_echo(text):  # Nimbus's own voice came back through the mic: not a request
+                log_line(json.dumps({"ev": "talkback", "data": f"dropped echo: {text[:80]}"}))
+                return
+            if tb.speaking and tb.barge_in:  # the user started talking over Nimbus
+                tb.stop("you spoke")
         if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):
             emit("heard", {"text": text, "addressed": True, "running": running, "request": text,
                            "how": "grade approval", "ms": 0})
@@ -4247,6 +4303,8 @@ class Daemon:
 
     def loop(self) -> None:
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
+        if self.talkback:
+            self.talkback.warm()  # only when tts.enabled: loads the voice in the background
         threading.Thread(target=self._updates, daemon=True).start()
         threading.Thread(target=self._overlay_watch, daemon=True).start()
         self._announce_version()
@@ -4263,6 +4321,8 @@ class Daemon:
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
+        if self.talkback:
+            emit("tts_voices", self.talkback.voices())
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
                           "total": t["at"] - t["start"], "quiet": True})
@@ -4287,8 +4347,16 @@ class Daemon:
             cmd, t = o.get("cmd"), self.task
             if cmd == "run":
                 self.start(o)
+            elif cmd in ("tts_stop", "tts_speaking") and self.talkback:  # instant: the user cut Nimbus off
+                self.talkback.handle(o)
+            elif cmd in ("tts_config", "tts_preview") and self.talkback:  # settings; may load a model, so off this loop
+                threading.Thread(target=self.talkback.handle, args=(o,), daemon=True).start()
             elif cmd == "stop" and t:
+                if self.talkback:
+                    self.talkback.stop("stop button")
                 t.stop("stopped")
+            elif cmd == "esc" and self.talkback and self.talkback.stop("Escape"):
+                pass  # Escape cut the speech; a second one stops the task
             elif cmd == "esc" and quick.cancel_power():
                 emit("say", "Cancelled")
             elif cmd == "esc" and t and getattr(t, "_running", False):
@@ -4362,6 +4430,8 @@ class Daemon:
                                "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
             elif cmd == "quit":
                 break
+        if self.talkback:
+            self.talkback.close()
         if self.task:
             self.task.stop("the bar closed")
         if self.spare:

@@ -279,6 +279,35 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 - `extension/`: the browser extension
 - Logs: `~/.cache/nimbus.log`
 
+## Talkback (optional)
+
+Nimbus can speak its replies: short, calm, a little dry. It is **off by default**. Turn it on in the bar's settings
+under the **Talkback** tab, or say "talk to me" (and "stop talking" to turn it off), or set `"tts": {"enabled": true}`
+in `config.json`. While it is off nothing is loaded and no thread runs.
+
+- **Voices:** Atlas (British male, butler style), Sterling (British male, an original blend), Isla (British female),
+  Aria (American female), Meera and Arjun (Hindi, beta; Hinglish lines are turned into Devanagari first), and Alba
+  (the CPU voice). Say "use Isla" or pick one in settings; each card has a preview button. Speed, volume and
+  formality (casual, polished, formal) are sliders.
+- **Fast:** speech streams sentence by sentence. On a GPU the first audio starts in about 50 to 100 ms; on the CPU
+  Alba starts in about 250 ms, and Kokoro on the CPU in about a second.
+- **Never in the way:** the model loads in the background, nothing blocks the assistant, saying "stop" or speaking
+  cuts it off at once, music is lowered while it talks, and the listener ignores Nimbus's own voice.
+- **Local by default:** it needs `pip install kokoro soundfile` (GPU or CPU) or `pip install pocket-tts` (CPU), and
+  `espeak-ng` for Kokoro. The weights download once on first use. The online engines (Edge TTS, OpenAI) are
+  never used unless you name them in `tts.engine` and enable them under `tts.online`.
+
+| Part | Licence |
+|---|---|
+| Kokoro-82M model, voices and `kokoro` library | Apache-2.0 |
+| Pocket TTS code (Kyutai) | MIT |
+| Pocket TTS weights and the Alba voice | CC-BY-4.0 (credit Kyutai) |
+| Pocket TTS voices `jean` and `cosette` | non-commercial; Nimbus never offers them |
+| Edge TTS, OpenAI TTS (opt-in, online) | your own account and their terms |
+
+The Hindi voices are beta and the Hinglish word list is small, so some words are read in English. Sterling is a
+blend of two Kokoro voices, not an imitation of any real person.
+
 ## Something not working?
 
 Open the bar's settings and press **Save debug report** (or say "save a debug report"). It writes
