@@ -27,6 +27,7 @@ import urllib.request
 
 import integrations
 import memory
+import win_models
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -570,16 +571,11 @@ def cpu_percent() -> int:
 
 def gpu_info() -> dict | None:
     """NVIDIA load and memory from nvidia-smi (~50 ms), or None without one."""
-    exe = shutil.which("nvidia-smi")
+    exe = win_models.nvidia_smi()
     if not exe:
         return None
-    try:
-        out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total",
-                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3).stdout
-        name, util, used, total = [x.strip() for x in out.splitlines()[0].split(",")]
-        return {"name": name.replace("NVIDIA GeForce ", ""), "util": int(util), "used": int(used), "total": int(total)}
-    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
-        return None
+    return win_models.parse_gpu_line(win_models.run_smi(
+        exe, ["--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"]))
 
 
 def _proc_name(pid: int, fallback: str) -> str:
@@ -629,20 +625,13 @@ def _win_top_users(what: str, n: int) -> list[tuple[str, str]]:
 def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
     """The processes using the most GPU memory, CPU or RAM: [(name, amount)]."""
     if what == "gpu":
-        exe = shutil.which("nvidia-smi")
+        exe = win_models.nvidia_smi()
         if not exe:
             return []
-        seen: dict[str, int] = {}
-        for q in ("--query-compute-apps=pid,process_name,used_memory",):
-            out = subprocess.run([exe, q, "--format=csv,noheader,nounits"], capture_output=True, text=True,
-                                 timeout=3).stdout
-            for line in out.splitlines():
-                try:
-                    pid, name, mem = [x.strip() for x in line.split(",")]
-                    k = _proc_name(int(pid), name)
-                    seen[k] = seen.get(k, 0) + int(mem)
-                except ValueError:
-                    continue
+        out = win_models.run_smi(exe, ["--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader,nounits"])
+        seen = win_models.parse_compute_apps(out, None if WIN else _proc_name)
+        if WIN:  # WDDM hides per-process memory: drop the 0 MB rows rather than list them as "0 MB"
+            seen = {k: v for k, v in seen.items() if v > 0}
         if not seen and not WIN:  # graphics-only processes: the full table lists them with their memory
             out = subprocess.run([exe], capture_output=True, text=True, timeout=3).stdout
             for m in re.finditer(r"^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[CG+]+\s+(\S+)\s+(\d+)MiB", out, re.M):
