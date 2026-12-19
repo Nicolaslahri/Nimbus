@@ -766,6 +766,10 @@ def premiere_front(w: dict | None) -> bool:
     return not BROWSERS.search(app) and premiere.is_premiere(app + " " + str(w.get("title", "")))
 
 
+# Words that ask for a new tab or window; without them, web pages open in the tab the user is looking at.
+NEW_TAB_ASKED = re.compile(r"\b(?:new|another|separate|second|other|fresh)\s+(?:browser\s+)?(?:tab|window)\b|\bin a tab\b|\bnaye? tab\b", re.I)
+
+
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
               whole: bool = True) -> tuple[str, list[dict]] | None:
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
@@ -1091,7 +1095,7 @@ the page's visible interactive elements. Answer with ONE JSON object and nothing
 {{"see": "a few words", "actions": [...], "say": "optional short line for the user", "done": false}}
 
 Browser actions (use these whenever the target is in the page list: exact, no guessing):
-  {{"do":"web_go","url":"youtube.com/results?search_query=lo-fi","new_tab":true}}   open a URL (fastest start)
+  {{"do":"web_go","url":"youtube.com/results?search_query=lo-fi"}}   open a URL in the tab the user is on ("new_tab":true only when they ask for a new tab)
   {{"do":"web_click","n":12}}                     click page element 12
   {{"do":"web_type","n":5,"text":"lo-fi","enter":true}}   replace element 5's text, optionally press Enter
   {{"do":"web_scroll","dy":800}}   {{"do":"web_back"}}   {{"do":"web_tab","tab":123}}   {{"do":"web_media","action":"toggle"}}
@@ -2947,6 +2951,17 @@ class Task:
         # ---- browser, by element
         if not do.startswith("web_") and do != "video":
             raise ValueError(f"unknown action {do!r}")
+        if do == "web_go" and a.get("new_tab") and br.up and br.has_window and not NEW_TAB_ASKED.search(self.text):
+            # Same tab unless the user asked for a new one: the page they are looking at is the one to change.
+            near = self.browser_window_here()
+            if near != "":  # a browser on this workspace (None: can't tell, e.g. Windows): use its active tab
+                if near:
+                    dispatch(f'hl.dsp.focus({{window="address:{near}"}})')
+                    time.sleep(0.3)  # the extension hears the focus, so its active tab is this window's
+                br.call("navigate", url=a["url"], newTab=False, timeout=15)
+                if not near:
+                    self.raise_browser(windows)
+                return "ok"
         here = self.browser_window_here() if do == "web_go" and a.get("new_tab") and br.up else None
         if here:  # the browser window on this workspace gets the tab, not whichever Chrome window was used last
             dispatch(f'hl.dsp.focus({{window="address:{here}"}})')
