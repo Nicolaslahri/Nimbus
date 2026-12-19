@@ -74,6 +74,7 @@ import reliability  # noqa: E402
 import replyparse  # noqa: E402
 import brief  # noqa: E402
 import filefinder  # noqa: E402  (find/open/tidy files)
+import layouts  # noqa: E402  (save and restore workspace layouts)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 desktop.list_windows = hotpath.once_per_request("list_windows", ttl=0.8)(desktop.list_windows)  # one window list per request
 desktop.desktop_apps = hotpath.remember_while_unchanged(desktop.desktop_apps)  # rescanned only when a directory changes
@@ -1295,6 +1296,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         va = None
     if va:
         return video.LABELS.get(va["op"], "Edit video"), [{"do": "edit_video", **va}]
+    lay = layouts.match(t)
+    if lay:
+        return lay[0], [lay[1]]
     url = site_url(re.sub(r"\s+", " ", low))
     if url:
         shown = url.removeprefix('https://').removeprefix('www.')
@@ -3326,6 +3330,8 @@ class Task:
             return quick.LABELS.get(a["args"]["do"], a["args"]["do"])
         if do == "files":
             return {"tidy": "Tidy " + str(a.get("folder", "")), "undo": "Undo the cleanup"}.get(a.get("op"), "Find files")
+        if do == "layout":
+            return {"save": "Save layout", "restore": "Set up layout", "delete": "Delete layout"}.get(a.get("op"), "Layouts")
         if do == "premiere":
             return "Premiere: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
         if do == "premiere_find":
@@ -3547,6 +3553,11 @@ class Task:
                 self.said = said
                 return "PREMIERE: " + said
             emit("say", said)
+            self.said = said
+            return said
+        if do == "layout":
+            said = layouts.run(a, env=layouts.DesktopEnv(), config=load_config(), save=lambda v: save_config_value(layouts.KEY, v),
+                               emit=emit, confirm=self.confirm, dnd=quick.dnd)
             self.said = said
             return said
         if do == "spotify":

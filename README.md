@@ -207,6 +207,17 @@ Commands need the tools they use (a command on a machine without them says so); 
 - **Chaining**: several known requests in one sentence ("pause, then what's eating my GPU") run together with no model.
 - **Questions** that need no screen ("what is the capital of Peru", "translate good morning to Hindi") go to a warm text-only model and answer in about a second.
 
+## Workspace layouts
+
+Arrange your windows once, then bring the arrangement back with one sentence.
+
+- "Save this layout as coding" remembers every open app, its workspace, whether it floats, and where and how big it is.
+- "Set up my coding layout" starts the apps that are not running, waits for their windows, and puts everything back.
+- "Save this as focus mode for writing" saves only the current workspace; "focus mode for writing" restores it and turns on Do Not Disturb. "End focus mode" turns it off.
+- "List my layouts" and "delete my coding layout" manage them. Replacing or deleting a layout asks first.
+
+Layouts live in `config.json` under `layouts`. On Hyprland, floating windows return to their exact place and size (scaled if the monitors changed); tiled windows go to their workspace and the tiler lays them out. On Windows windows are moved with Win32 and, when pyvda is installed, to their virtual desktop.
+
 ## Video editing
 
 Nimbus runs FFmpeg and speech recognition locally. Edits queue in the background so you can keep using the bar. Each render creates a new file next to the source, or in Videos/Nimbus if the source folder is read-only. Wait for an edit to finish before asking for a second edit of its output.
