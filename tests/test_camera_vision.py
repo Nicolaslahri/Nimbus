@@ -133,3 +133,15 @@ class Misc(CamCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LocalHostRule(unittest.TestCase):
+    def test_lookalike_public_names_are_cloud(self):
+        for h in ("10.example.com", "192.168.evil.net", "127.attacker.org", "172.16.example.com", "", "api.openai.com", "8.8.8.8"):
+            with self.subTest(h=h):
+                self.assertFalse(vision._is_local_host(h))
+
+    def test_real_local_hosts_are_local(self):
+        for h in ("localhost", "127.0.0.1", "::1", "10.1.2.3", "192.168.0.62", "172.20.0.5", "ai.home", "box.lan", "myserver"):
+            with self.subTest(h=h):
+                self.assertTrue(vision._is_local_host(h))
