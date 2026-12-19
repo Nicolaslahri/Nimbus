@@ -20,6 +20,16 @@ class T(unittest.TestCase):
     def test_parse_counters(self):
         self.assertEqual(w.parse_gpu_counters("5,2097152\n5,1048576\nbad\n7,0\n"), {5: 3, 7: 0})
 
+    def test_gpu_users_nvidia_then_counter_fallback(self):
+        smi = mock.Mock(stdout="9, C:\\g\\game.exe, [N/A]\n")
+        fake_winsys = mock.Mock(ps=mock.Mock(return_value=mock.Mock(stdout="9,1073741824\n")))
+        with mock.patch.dict(sys.modules, {"psutil": None, "winsys": fake_winsys}), \
+                mock.patch.object(w.shutil, "which", return_value="nvidia-smi"), \
+                mock.patch.object(w.subprocess, "run", return_value=smi) as run:
+            got = w.gpu_users()
+        self.assertEqual(run.call_args.kwargs["creationflags"], w.NO_WINDOW)
+        self.assertEqual(got, [("process 9", "1.0 GB")])
+
     def test_fmt(self):
         self.assertEqual(w._fmt_mb(2048), "2.0 GB")
         self.assertEqual(w._fmt_mb(300), "300 MB")

@@ -8,6 +8,9 @@ import ntpath
 import re
 import shutil
 import subprocess
+import sys
+
+NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0  # creationflags must stay 0 off Windows
 
 
 def proc_name(pid: int, fallback: str = "") -> str:
@@ -69,7 +72,7 @@ def gpu_users(n: int = 3) -> list[tuple[str, str]]:
         try:
             out = subprocess.run([exe, "--query-compute-apps=pid,process_name,used_memory",
                                   "--format=csv,noheader,nounits"], capture_output=True, text=True,
-                                 timeout=3, creationflags=0x08000000).stdout
+                                 timeout=3, creationflags=NO_WINDOW).stdout
             seen = parse_nvidia_apps(out)
         except (OSError, subprocess.SubprocessError):
             seen = {}
@@ -79,7 +82,7 @@ def gpu_users(n: int = 3) -> list[tuple[str, str]]:
             r = winsys.ps(_PS_GPU, timeout=8)
             for pid, mb in parse_gpu_counters(r.stdout or "").items():
                 if mb > 0:
-                    k = proc_name(pid)
+                    k = proc_name(pid) or f"process {pid}"
                     seen[k] = seen.get(k, 0) + mb
         except Exception:
             pass
