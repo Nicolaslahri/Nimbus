@@ -131,13 +131,13 @@ def text_of(audio, final):
 class SDProc:
     """The bits of a parec Popen the code below uses (stdout.read, terminate, wait), fed by sounddevice on Windows."""
 
-    def __init__(self, latency_ms):
+    def __init__(self, latency_ms, device=None):
         import sounddevice as sd
         self.q = queue.Queue()
         self.buf = bytearray()
         self.closed = False
         self.stdout = self
-        dev = os.environ.get("NIMBUS_MIC") or None  # a device index or name from sounddevice.query_devices()
+        dev = device or None  # a device name (or index) from sounddevice.query_devices(); None is the system default
         self.stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", device=int(dev) if dev and dev.isdigit() else dev,
                                         blocksize=RATE * latency_ms // 1000, callback=self._cb)
         self.stream.start()
@@ -176,10 +176,12 @@ class SDProc:
 
 
 def open_mic(latency_ms):
-    if WIN:
-        return SDProc(latency_ms)
+    dev = mic.target  # chosen by mic_routing: the system default (followed) or a pinned device
+    if WIN or sys.platform == "darwin":
+        return SDProc(latency_ms, dev)
     return subprocess.Popen(
-        ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", f"--latency-msec={latency_ms}"],
+        ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", f"--latency-msec={latency_ms}"]
+        + ([f"--device={dev}"] if dev else []),
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
 
@@ -324,6 +326,8 @@ def auto_loop(gen):
                     continue
                 threading.Thread(target=hear, args=(audio, secs), daemon=True).start()
     proc.terminate()
+    if auto["gen"] == gen:  # the stream ended by itself (device unplugged): the mic watcher reopens it
+        auto["proc"] = None
 
 
 def hear(audio, secs):
@@ -340,6 +344,7 @@ def set_auto(on):
     if on and not auto["on"]:
         auto["on"] = True
         auto["gen"] += 1
+        auto["last"] = time.time()
         threading.Thread(target=auto_loop, args=(auto["gen"],), daemon=True).start()
         say(auto=True)
     elif not on and auto["on"]:
@@ -350,10 +355,73 @@ def set_auto(on):
         say(auto=False)
 
 
+# ---------------------------------------------------------------- which microphone
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mic_routing  # noqa: E402
+
+mic = mic_routing.MicMonitor()
+
+
+def say_mics():
+    say(mics=mic.snapshot())
+
+
+def mic_tick():
+    """Look at the device list; on a change tell the bar and, if the open stream is on the wrong device, reopen it."""
+    try:
+        events = mic.poll()
+    except Exception as e:  # noqa: BLE001
+        vlog(f"mic poll failed: {e}")
+        return
+    for ev in events:
+        if ev["message"]:
+            vlog("mic: " + ev["message"])
+            say(mic_notice=ev["message"])
+            if ev["kind"] in ("lost", "none"):
+                mic_routing.notify("Nimbus microphone", ev["message"])
+    if events:
+        say_mics()
+    moved = any(ev["kind"] in ("changed", "available") for ev in events)
+    dead = auto["proc"] is None and time.time() - auto.get("last", 0) > 10  # not a retry storm if the open itself fails
+    if auto["on"] and mic.target and (moved or dead):
+        auto["last"] = time.time()
+        auto["on"] = False  # restart the always-on stream on the new device
+        auto["gen"] += 1
+        if auto["proc"]:
+            auto["proc"].terminate()
+        set_auto(True)
+
+
+def mic_watch():
+    while True:
+        mic_tick()
+        time.sleep(2)
+
+
+def mic_command(arg):
+    """mic list | mic follow | mic pin [device id]  (pin with no id pins the device in use)"""
+    parts = arg.split(None, 1)
+    what = parts[0] if parts else "list"
+    if what == "follow":
+        mic_routing.save_config({"mode": "follow"})
+    elif what == "pin":
+        dev = parts[1].strip() if len(parts) > 1 else (mic.target or "")
+        if not dev:
+            say(error="no microphone to pin")
+            return
+        mic_routing.save_config({"mode": "pin", "device": dev})
+    mic_tick()
+    say_mics()
+
+
+mic_tick()  # the first look: sets mic.target before any stream opens
+threading.Thread(target=mic_watch, daemon=True).start()
 say(ready=True)
 for line in sys.stdin:
     cmd = line.strip()
-    if cmd == "auto on":
+    if cmd.startswith("mic"):
+        mic_command(cmd[3:].strip())
+    elif cmd == "auto on":
         set_auto(True)
     elif cmd == "auto off":
         set_auto(False)
