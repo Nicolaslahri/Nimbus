@@ -1,0 +1,96 @@
+{
+  "site": "steam",
+  "step": "checkout-payment",
+  "fixture": "checkout-payment.html",
+  "page_type": "checkout.payment_inline",
+  "fields": [
+    {
+      "selector": "#payment_method",
+      "semantic": "payment.method_choice",
+      "sens": "none"
+    },
+    {
+      "selector": "#first_name",
+      "semantic": "address.first_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "#last_name",
+      "semantic": "address.last_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "#address_one",
+      "semantic": "address.line1",
+      "sens": "pii"
+    },
+    {
+      "selector": "#address_two",
+      "semantic": "address.line2",
+      "sens": "pii"
+    },
+    {
+      "selector": "#city",
+      "semantic": "address.city",
+      "sens": "pii"
+    },
+    {
+      "selector": "#country",
+      "semantic": "address.country",
+      "sens": "pii"
+    },
+    {
+      "selector": "#state",
+      "semantic": "address.region",
+      "sens": "pii"
+    },
+    {
+      "selector": "#zip",
+      "semantic": "address.postal_code",
+      "sens": "pii"
+    },
+    {
+      "selector": "#phone",
+      "semantic": "address.phone",
+      "sens": "pii"
+    },
+    {
+      "selector": "#card_number",
+      "semantic": "payment.card_number",
+      "sens": "secret",
+      "notes": "plain top-level inputs (not iframes): vault fill allowed w/ origin check"
+    },
+    {
+      "selector": "#expiry_month",
+      "semantic": "payment.card_expiry_month",
+      "sens": "secret"
+    },
+    {
+      "selector": "[name=expiration_year]",
+      "semantic": "payment.card_expiry_year",
+      "sens": "secret"
+    },
+    {
+      "selector": "#cvc",
+      "semantic": "payment.card_cvv",
+      "sens": "secret",
+      "fill": "handoff"
+    },
+    {
+      "selector": "#save_payment",
+      "semantic": "consent.save_payment",
+      "sens": "none",
+      "fill": "never tick"
+    }
+  ],
+  "next": {
+    "selector": "#continue",
+    "label": "Continue",
+    "kind": "advance"
+  },
+  "hard_cases": [
+    "card fields change with payment_method select (UPI shows different fields)",
+    "expiry split month/year selects",
+    "billing address merged with payment step"
+  ]
+}

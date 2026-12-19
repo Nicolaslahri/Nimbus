@@ -86,10 +86,24 @@ Item {
 
     Component {
         id: jobC
+        Loader {   // video jobs and "set up a repo" jobs have different bodies
+            sourceComponent: card.d && card.d.kind === "repo_setup" ? repoJobC : mediaJobC
+        }
+    }
+    Component {
+        id: mediaJobC
         JobCard {
             ui: card.ui
             payload: card.d
             onAction: (what, arg) => card.ui.toClient({cmd: "job", what: what, id: arg})
+        }
+    }
+    Component {
+        id: repoJobC
+        RepoJobCard {
+            ui: card.ui
+            payload: card.d
+            onAction: (what, arg) => what === "dismiss" ? card.action("dismiss", null) : card.ui.toClient({cmd: "job", what: what, id: arg})
         }
     }
 
@@ -946,6 +960,7 @@ Item {
                 Repeater {
                     model: cam.rows
                     delegate: Rectangle {
+                        id: camRow
                         required property var modelData
                         Layout.fillWidth: true; Layout.preferredWidth: 1
                         implicitHeight: 44; radius: 14
@@ -953,13 +968,13 @@ Item {
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 9
                             Sym {
-                                text: modelData.ok ? "check_circle" : "warning"; size: 20
-                                color: modelData.ok ? "#80e3bc" : card.ui.danger
+                                text: camRow.modelData.ok ? "check_circle" : "warning"; size: 20
+                                color: camRow.modelData.ok ? "#80e3bc" : card.ui.danger
                             }
                             ColumnLayout {
                                 spacing: 0; Layout.fillWidth: true
-                                Label { text: modelData.label; size: 13; bold: true; Layout.fillWidth: true }
-                                Label { text: modelData.value; size: 12; color: card.ui.dim; Layout.fillWidth: true }
+                                Label { text: camRow.modelData.label; size: 13; bold: true; Layout.fillWidth: true }
+                                Label { text: camRow.modelData.value; size: 12; color: card.ui.dim; Layout.fillWidth: true }
                             }
                         }
                     }

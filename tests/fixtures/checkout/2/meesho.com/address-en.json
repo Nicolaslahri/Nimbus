@@ -1,0 +1,85 @@
+{
+  "site": "meesho.com",
+  "step": "address-en",
+  "page_kind": "address_form",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#name",
+      "semantic": "full_name",
+      "label": "Name",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#mobile",
+      "semantic": "phone_national_10",
+      "label": "Contact Number",
+      "input_type": "tel",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#a1",
+      "semantic": "address_line1",
+      "label": "House No., Building Name",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#a2",
+      "semantic": "address_line2",
+      "label": "Road name, Area, Colony",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#pin",
+      "semantic": "postal_code_in",
+      "label": "Pincode",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#city",
+      "semantic": "city",
+      "label": "City",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#st",
+      "semantic": "state_region",
+      "label": "State",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#save",
+    "text": "Save Address and Continue",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "city/state locked readonly after pincode",
+    "no autocomplete tokens"
+  ],
+  "decoys": []
+}

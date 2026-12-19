@@ -1,0 +1,19 @@
+<!doctype html><html><head><title>Tables fixture</title></head><body>
+<h1>Orders</h1>
+<table id="orders"><caption>Recent orders</caption>
+  <thead><tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th></tr></thead>
+  <tbody>
+    <tr><td>#1001</td><td>Asha Rao</td><td>$120.00</td><td>Shipped</td></tr>
+    <tr><td>#1002</td><td>Ben Okafor</td><td>$75.50</td><td>Pending</td></tr>
+    <tr><td>#1003</td><td>Chloe Martin</td><td>$310.25</td><td><a href="/orders/1003">View</a></td></tr>
+  </tbody>
+  <tfoot><tr><td colspan="2">Total</td><td>$505.75</td><td></td></tr></tfoot>
+</table>
+<table id="layout" role="presentation"><tr><td>Left column</td><td>Right column</td></tr></table>
+<table id="spans"><tr><th rowspan="2">Region</th><th colspan="2">Sales</th></tr><tr><th>Q1</th><th>Q2</th></tr><tr><td>North</td><td>10</td><td>20</td></tr></table>
+<div role="grid" id="aria-grid" aria-label="Tasks">
+  <div role="row"><div role="columnheader">Task</div><div role="columnheader">Owner</div></div>
+  <div role="row"><div role="gridcell">Write tests</div><div role="gridcell">Nick</div></div>
+  <div role="row"><div role="gridcell">Ship</div><div role="gridcell">Sam</div></div>
+</div>
+</body></html>

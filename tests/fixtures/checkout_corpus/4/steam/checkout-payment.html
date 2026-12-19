@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Payment info</title></head>
+<body>
+
+<div id="checkout"><div class="checkout_tab">Payment Information</div><label for="payment_method">Payment method</label><select id="payment_method" name="payment_method"><option value="visa">Visa</option><option value="paypal">PayPal</option><option value="upi">UPI</option><option value="steamwallet">Steam Wallet</option></select>
+<div class="payment_row"><label for="first_name">First name</label><input id="first_name" name="first_name"><label for="last_name">Last name</label><input id="last_name" name="last_name"></div>
+<label for="address_one">Billing address</label><input id="address_one" name="address"><label for="address_two">Billing address 2</label><input id="address_two" name="address2"><label for="city">City</label><input id="city" name="city"><label for="country">Country</label><select id="country" name="country"><option value="IN">India</option></select>
+<label for="state">State / Province</label><input id="state" name="state"><label for="zip">Postal code</label><input id="zip" name="postal"><label for="phone">Phone</label><input id="phone" name="phone" type="tel">
+<label for="card_number">Card number</label><input id="card_number" name="cardnumber" autocomplete="cc-number" maxlength="19"><label for="expiry_month">Expiration date</label><select id="expiry_month" name="expiration_month"><option>MM</option></select><select name="expiration_year"><option>YY</option></select>
+<label for="cvc">Security code</label><input id="cvc" name="cvc" autocomplete="cc-csc"><label><input type="checkbox" id="save_payment" name="save"> Save this payment method for future purchases</label>
+<div class="btn_next"><a class="btn_green_steamui" id="continue" href="javascript:Continue()"><span>Continue</span></a></div></div>
+</body></html>

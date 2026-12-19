@@ -1,0 +1,3 @@
+Name                    Id                              Version
+------------------------------------------------------------------
+OBS Studio              OBSProject.OBSStudio            30.2.3

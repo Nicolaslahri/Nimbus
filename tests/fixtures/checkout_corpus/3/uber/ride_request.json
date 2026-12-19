@@ -1,0 +1,38 @@
+{
+  "site": "uber",
+  "step": "ride_request",
+  "url_pattern": "m.uber.com/go/home",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "[aria-label='Pickup location']",
+      "semantic": "travel.pickup",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "ARIA combobox; must click suggestion"
+    },
+    {
+      "selector": "[aria-label='Dropoff location']",
+      "semantic": "travel.dropoff",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "[aria-label='Pickup now']",
+      "semantic": "travel.when",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "menu: now or schedule"
+    }
+  ],
+  "next_button": {
+    "selector": "button:has-text('See prices')",
+    "text": "See prices",
+    "kind": "navigate",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Map canvas offers no DOM info",
+    "Suggestion-only commit"
+  ]
+}

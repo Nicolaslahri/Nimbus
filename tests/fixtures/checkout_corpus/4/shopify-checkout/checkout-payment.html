@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Checkout - Payment</title></head>
+<body>
+
+<form id="payment_form"><h2>Payment</h2><p>All transactions are secure and encrypted.</p>
+<div role="radiogroup" aria-label="Payment method">
+<div class="pm"><label><input type="radio" name="checkout[payment_gateway]" value="razorpay" checked> Razorpay Secure (UPI, Cards, Wallets, NetBanking)</label></div>
+<div class="pm"><label><input type="radio" name="checkout[payment_gateway]" value="cc"> Credit card</label>
+<div class="card-fields">
+<div class="field"><iframe title="Field container for: Card number" name="card-fields-number-1" src="https://checkout.pci.shopifyinc.com/build/x/number.html" aria-label="Card number"></iframe></div>
+<div class="field"><iframe title="Field container for: Name on card" name="card-fields-name-1" src="https://checkout.pci.shopifyinc.com/build/x/name.html"></iframe></div>
+<div class="field"><iframe title="Field container for: Expiration date (MM / YY)" name="card-fields-expiry-1" src="https://checkout.pci.shopifyinc.com/build/x/expiry.html"></iframe></div>
+<div class="field"><iframe title="Field container for: Security code" name="card-fields-verification_value-1" src="https://checkout.pci.shopifyinc.com/build/x/cvv.html"></iframe></div></div></div>
+<div class="pm"><label><input type="radio" name="checkout[payment_gateway]" value="cod"> Cash on Delivery (COD)</label></div></div>
+<h3>Billing address</h3><label><input type="radio" name="bill" value="same" checked> Same as shipping address</label><label><input type="radio" name="bill" value="diff"> Use a different billing address</label>
+<div class="total">Total <b>Rs. 948.00</b></div><button type="submit" id="checkout-pay-button">Pay now</button></form>
+</body></html>

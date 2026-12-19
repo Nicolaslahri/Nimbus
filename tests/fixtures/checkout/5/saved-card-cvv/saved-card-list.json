@@ -1,0 +1,20 @@
+{
+  "pattern": "saved_card_cvv",
+  "fields": [
+    {
+      "selector": "input[name=savedcard]",
+      "semantic": "payment.saved_method_choice",
+      "kind": "radio"
+    },
+    {
+      "selector": "input[name^=cvv_]",
+      "semantic": "payment.card_cvv",
+      "secret": true,
+      "user_supplied": true,
+      "count": "one per saved card; only enabled for the selected"
+    }
+  ],
+  "next": "button:text(Pay now) (FINAL PAY)",
+  "nimbus_action": "never store CVV; ask user each time via secure prompt; verify last4 matches wallet",
+  "hard": "CVV box enabled only on radio select; many CVV boxes with same placeholder"
+}

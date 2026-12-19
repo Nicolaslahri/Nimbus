@@ -1,0 +1,58 @@
+{
+  "site": "irctc",
+  "step": "passengers",
+  "url_pattern": "*.irctc.co.in/nget/booking/psgninput",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "[formcontrolname=passengerName]",
+      "semantic": "person.full_name",
+      "fill": "auto",
+      "has_autocomplete_attr": false,
+      "note": "max 16 chars, must match ID; truncate rule"
+    },
+    {
+      "selector": "[formcontrolname=passengerAge]",
+      "semantic": "person.age",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "[formcontrolname=passengerGender]",
+      "semantic": "person.gender",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "[formcontrolname=passengerBerthChoice]",
+      "semantic": "travel.seat_preference",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "[formcontrolname=mobile]",
+      "semantic": "contact.phone",
+      "fill": "auto",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "input[type=checkbox]",
+      "semantic": "consent.opt_in",
+      "fill": "skip",
+      "has_autocomplete_attr": false,
+      "note": "upgrade/confirm-only checkboxes change booking; leave default unless task says"
+    }
+  ],
+  "next_button": {
+    "selector": "button.train_Search",
+    "text": "Continue",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Repeating passenger rows (dynamic count)",
+    "Name limit 16 chars",
+    "Checkboxes that alter booking semantics",
+    "No autocomplete attrs anywhere"
+  ]
+}

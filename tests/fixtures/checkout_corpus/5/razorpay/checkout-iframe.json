@@ -1,0 +1,18 @@
+{
+  "pattern": "payment_iframe_modal",
+  "provider": "razorpay",
+  "frame": "iframe.razorpay-checkout-frame (cross-origin)",
+  "fields": [
+    {
+      "selector": "#contact",
+      "semantic": "checkout.phone"
+    },
+    {
+      "selector": "#email",
+      "semantic": "checkout.email"
+    }
+  ],
+  "next": "#footer-cta",
+  "nimbus_action": "FINAL PAY STEP = footer button 'Pay now' / 'Pay Rs. X'; stop with confirmation card; user does UPI/OTP",
+  "hard": "cross-origin iframe: need CDP frame targeting; recognize by frame URL host not DOM; modal overlays host page"
+}

@@ -1,0 +1,41 @@
+{
+  "site": "1mg.com",
+  "step": "prescription",
+  "page_kind": "prescription_upload",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#rx",
+      "semantic": "prescription_file",
+      "label": "Upload Prescription",
+      "input_type": "file",
+      "autocomplete": null,
+      "fill_policy": "NEVER_agent_user_selects_file",
+      "notes": "medical data: user-only"
+    },
+    {
+      "selector": "#pat",
+      "semantic": "patient_name",
+      "label": "Patient name",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "user_confirms",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#submitRx",
+    "text": "Submit",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "hidden file input behind styled button",
+    "medical data: handoff",
+    "OTC alternative: order without prescription"
+  ],
+  "decoys": []
+}

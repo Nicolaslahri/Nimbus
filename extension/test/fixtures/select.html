@@ -1,0 +1,18 @@
+<!doctype html><html><head><title>Select fixture</title></head><body>
+<label for="country">Country</label>
+<select id="country" name="country"><option value="">Choose...</option><option value="in">India</option><option value="us">United States</option><option value="de" disabled>Germany</option></select>
+<label for="size">Size</label>
+<select id="size"><optgroup label="Small"><option>XS</option><option>S</option></optgroup><optgroup label="Large"><option>L</option><option>XL</option></optgroup></select>
+<label for="multi">Toppings</label>
+<select id="multi" multiple size="3"><option>Cheese</option><option>Olives</option><option>Basil</option></select>
+<div id="combo-wrap"><label id="cl">Fruit</label>
+  <div role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="cl" id="combo" tabindex="0">Pick one</div>
+  <ul role="listbox" id="listbox" hidden><li role="option" id="o1">Apple</li><li role="option" id="o2">Banana</li><li role="option" id="o3" aria-disabled="true">Cherry</li></ul></div>
+<datalist id="dl"><option value="Mumbai"><option value="Delhi"></datalist><input list="dl" aria-label="City">
+<script>
+  const c = document.getElementById('combo'), l = document.getElementById('listbox');
+  c.addEventListener('click', () => { l.hidden = !l.hidden; c.setAttribute('aria-expanded', String(!l.hidden)); });
+  l.addEventListener('click', e => { const o = e.target.closest('[role=option]'); if (o && o.getAttribute('aria-disabled') !== 'true') { c.textContent = o.textContent; l.hidden = true; c.setAttribute('aria-expanded', 'false'); window.__picked = o.textContent; } });
+  for (const id of ['country','size','multi']) document.getElementById(id).addEventListener('change', () => { window.__changes = (window.__changes || 0) + 1; });
+</script>
+</body></html>

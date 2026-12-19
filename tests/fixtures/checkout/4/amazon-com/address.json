@@ -1,0 +1,67 @@
+{
+  "site": "amazon-com",
+  "step": "address",
+  "fixture": "address.html",
+  "page_type": "checkout.address",
+  "fields": [
+    {
+      "selector": "[name$=countryCode]",
+      "semantic": "address.country",
+      "sens": "pii",
+      "notes": "set FIRST: changes form layout, state list and postal label"
+    },
+    {
+      "selector": "[name$=enterAddressFullName]",
+      "semantic": "address.full_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name$=PhoneNumber]",
+      "semantic": "address.phone",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name$=AddressLine1]",
+      "semantic": "address.line1",
+      "sens": "pii",
+      "notes": "no autocomplete attr; label 'Address'; placeholder helps"
+    },
+    {
+      "selector": "[name$=AddressLine2]",
+      "semantic": "address.line2",
+      "sens": "pii",
+      "notes": "no label element, only aria-label+placeholder"
+    },
+    {
+      "selector": "[name$=AddressCity]",
+      "semantic": "address.city",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name$=StateOrRegion]",
+      "semantic": "address.region",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name$=PostalCode]",
+      "semantic": "address.postal_code",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name$=use-as-my-default]",
+      "semantic": "address.save_default",
+      "sens": "none",
+      "fill": "leave unchecked unless user asks"
+    }
+  ],
+  "next": {
+    "selector": "input[type=submit]",
+    "label": "Use this address",
+    "kind": "advance"
+  },
+  "hard_cases": [
+    "NO autocomplete attributes: name suffix + label only",
+    "country first then dependent fields re-render",
+    "DOM ids prefixed address-ui-widgets-: match on suffix tokens"
+  ]
+}

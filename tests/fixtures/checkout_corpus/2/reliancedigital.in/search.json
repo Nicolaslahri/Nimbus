@@ -1,0 +1,34 @@
+{
+  "site": "reliancedigital.in",
+  "step": "search",
+  "page_kind": "search_and_product",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#search",
+      "semantic": "search_query",
+      "label": "Search",
+      "input_type": "search",
+      "autocomplete": null,
+      "fill_policy": "agent_text",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#addCart",
+    "text": "ADD TO CART",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "offer banners create many Buy lookalike links",
+    "ADD TO CART vs BUY NOW"
+  ],
+  "decoys": [
+    "Sponsored result",
+    "Buy Now (skips cart)"
+  ]
+}

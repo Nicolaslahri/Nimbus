@@ -1,0 +1,35 @@
+{
+  "site": "etsy",
+  "step": "login-modal",
+  "fixture": "login-modal.html",
+  "page_type": "login.single_step",
+  "container": "[role=dialog]",
+  "fields": [
+    {
+      "selector": "#join_neu_email_field",
+      "semantic": "login.email",
+      "sens": "pii"
+    },
+    {
+      "selector": "#join_neu_password_field",
+      "semantic": "login.password",
+      "sens": "secret"
+    },
+    {
+      "selector": "[name=persistent]",
+      "semantic": "login.remember_me",
+      "sens": "none",
+      "notes": "pre-checked"
+    }
+  ],
+  "next": {
+    "selector": "[name=submit_attempt]",
+    "label": "Sign in",
+    "kind": "advance"
+  },
+  "hard_cases": [
+    "login is a modal dialog over the page: scope fields to role=dialog",
+    "reCAPTCHA may appear: stop and hand to user, never solve",
+    "two sign-in buttons types: submit vs social handoff"
+  ]
+}

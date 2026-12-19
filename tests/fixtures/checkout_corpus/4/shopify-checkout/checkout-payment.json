@@ -1,0 +1,58 @@
+{
+  "site": "shopify-checkout",
+  "step": "checkout-payment",
+  "fixture": "checkout-payment.html",
+  "page_type": "checkout.payment",
+  "fields": [
+    {
+      "selector": "input[name='checkout[payment_gateway]']",
+      "semantic": "payment.method_choice",
+      "sens": "none",
+      "fill": "prefer user's saved method; Razorpay => redirect/modal handoff"
+    },
+    {
+      "selector": "iframe[name^='card-fields-number']",
+      "semantic": "payment.card_number",
+      "sens": "secret",
+      "frame": "cross-origin checkout.pci.shopifyinc.com"
+    },
+    {
+      "selector": "iframe[name^='card-fields-name']",
+      "semantic": "payment.card_name",
+      "sens": "pii",
+      "frame": "cross-origin"
+    },
+    {
+      "selector": "iframe[name^='card-fields-expiry']",
+      "semantic": "payment.card_expiry",
+      "sens": "secret",
+      "frame": "cross-origin"
+    },
+    {
+      "selector": "iframe[name^='card-fields-verification_value']",
+      "semantic": "payment.card_cvv",
+      "sens": "secret",
+      "frame": "cross-origin",
+      "fill": "handoff"
+    },
+    {
+      "selector": "input[name=bill]",
+      "semantic": "billing.same_as_shipping",
+      "sens": "none",
+      "fill": "keep same"
+    }
+  ],
+  "totals": {
+    "total": ".total b"
+  },
+  "next": {
+    "selector": "#checkout-pay-button",
+    "label": "Pay now",
+    "kind": "final_pay"
+  },
+  "hard_cases": [
+    "one iframe per card field, field identity from iframe title/name only",
+    "choosing a gateway radio reveals/hides fields: re-scan after change",
+    "'Pay now' label also appears for Razorpay modal flow"
+  ]
+}

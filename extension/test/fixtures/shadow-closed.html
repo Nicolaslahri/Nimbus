@@ -1,0 +1,13 @@
+<!doctype html><html><head><title>Closed shadow DOM</title></head><body>
+<h1>Closed shadow</h1>
+<secret-widget id="w"></secret-widget>
+<button id="light-btn">Light button</button>
+<script>
+  class SecretWidget extends HTMLElement { connectedCallback() {
+    const r = this.attachShadow({ mode: 'closed' });
+    r.innerHTML = '<button id="hidden-btn">Closed shadow button</button><input id="hidden-input" aria-label="Closed shadow field">';
+    r.getElementById('hidden-btn').addEventListener('click', () => { window.__closedClicks = (window.__closedClicks || 0) + 1; });
+  } }
+  customElements.define('secret-widget', SecretWidget);
+</script>
+</body></html>

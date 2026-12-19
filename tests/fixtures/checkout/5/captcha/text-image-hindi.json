@@ -1,0 +1,12 @@
+{
+  "pattern": "captcha",
+  "kind": "image_text",
+  "nimbus_action": "hand to user; never OCR/solve",
+  "fields": [
+    {
+      "selector": "input[name=captcha]",
+      "semantic": "captcha.answer",
+      "user_supplied": true
+    }
+  ]
+}

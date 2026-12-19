@@ -1,0 +1,82 @@
+{
+  "site": "licious",
+  "step": "address",
+  "stepType": "address.form",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#a1",
+      "semantic": "address.flat",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label~flat/house/floor/building",
+        "no autocomplete attr"
+      ]
+    },
+    {
+      "selector": "input#a2",
+      "semantic": "address.line2",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label~area/locality"
+      ]
+    },
+    {
+      "selector": "input#a3",
+      "semantic": "address.landmark",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label~landmark",
+        "optional"
+      ]
+    },
+    {
+      "selector": "input#a4",
+      "semantic": "name.full",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "label~name"
+      ],
+      "note": "Possibly prefilled from account"
+    },
+    {
+      "selector": "input#a5",
+      "semantic": "phone.national",
+      "action": "fill",
+      "sensitivity": "medium",
+      "signals": [
+        "type=tel",
+        "label~phone"
+      ]
+    },
+    {
+      "selector": "fieldset button.chip",
+      "semantic": "address.label",
+      "action": "choose",
+      "sensitivity": "low",
+      "signals": [
+        "legend~save as",
+        "buttons with aria-pressed act as radio group"
+      ],
+      "note": "Chips are buttons, not radios"
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.save",
+      "label": "Save address",
+      "kind": "submit-step",
+      "note": "Saving selects this address for delivery; not a payment"
+    }
+  ],
+  "patterns": [],
+  "hardCases": [
+    "pincode/city come from the map step, not this form; engine must read context text, not a field",
+    "chip buttons with aria-pressed instead of radios"
+  ]
+}

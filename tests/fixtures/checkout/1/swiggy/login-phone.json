@@ -1,0 +1,39 @@
+{
+  "site": "swiggy",
+  "step": "login-phone",
+  "stepType": "login.phone",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input[name=phone]",
+      "semantic": "phone.national",
+      "action": "fill",
+      "sensitivity": "medium",
+      "signals": [
+        "label~mobile",
+        "pattern=10 digits",
+        "type=text (not tel)"
+      ]
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.continue",
+      "label": "Continue",
+      "kind": "submit-step",
+      "note": "Disabled until 10 digits entered; must fire input event (React controlled input)"
+    }
+  ],
+  "patterns": [
+    "phone-first auth, no password",
+    "static +91 prefix outside input",
+    "button disabled until valid"
+  ],
+  "hardCases": [
+    "React-controlled input: set value via native setter + dispatch input event",
+    "next button enabled only after validation"
+  ],
+  "authFlow": "phone -> otp",
+  "handoff": null
+}

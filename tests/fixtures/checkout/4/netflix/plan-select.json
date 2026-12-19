@@ -1,0 +1,24 @@
+{
+  "site": "netflix",
+  "step": "plan-select",
+  "fixture": "plan-select.html",
+  "page_type": "subscription.plan_choice",
+  "fields": [
+    {
+      "selector": "[role=radiogroup] [role=radio]",
+      "semantic": "subscription.plan",
+      "sens": "none",
+      "fill": "match user; default Standard pre-selected: verify aria-checked after click"
+    }
+  ],
+  "next": {
+    "selector": "[data-uia=cta-plan-selection-next]",
+    "label": "Next",
+    "kind": "advance"
+  },
+  "recurring": true,
+  "hard_cases": [
+    "plan cards are divs role=radio, label is inner <b>",
+    "default plan preselected may differ from request"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "site": "phonepe",
+  "step": "recharge",
+  "url_pattern": "www.phonepe.com/...",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[aria-label='Mobile Number']",
+      "semantic": "bill.account_id",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "target number may not be the user's own; must come from request"
+    },
+    {
+      "selector": ".plan",
+      "semantic": "order.plan_choice",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "price in <b>; validity in <p>"
+    },
+    {
+      "selector": "img[alt='QR code']",
+      "semantic": "payment.qr_handoff",
+      "fill": "user",
+      "has_autocomplete_attr": false
+    }
+  ],
+  "next_button": {
+    "selector": ".plan button",
+    "text": "Select",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Operator auto-detected, not selectable",
+    "Plans as cards, no radio",
+    "QR-based payment: pure user handoff",
+    "Same Select button repeated per plan: bind via card"
+  ]
+}

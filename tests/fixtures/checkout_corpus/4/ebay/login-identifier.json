@@ -1,0 +1,30 @@
+{
+  "site": "ebay",
+  "step": "login-identifier",
+  "fixture": "login-identifier.html",
+  "page_type": "login.step1_identifier",
+  "fields": [
+    {
+      "selector": "#userid",
+      "semantic": "login.identifier",
+      "sens": "pii",
+      "notes": "floating label via label[for] + aria-label; placeholder is single space"
+    }
+  ],
+  "next": {
+    "selector": "#signin-continue-btn",
+    "label": "Continue",
+    "kind": "advance"
+  },
+  "alternatives": [
+    {
+      "selector": "[data-provider]",
+      "label": "Continue with <IdP>",
+      "kind": "social_login_handoff"
+    }
+  ],
+  "hard_cases": [
+    "social-login buttons look like Continue: must classify as handoff (user does IdP login)",
+    "empty placeholder trick"
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "site": "zomato",
+  "step": "search-product",
+  "stepType": "product.search",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#q",
+      "semantic": "search.query",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "type=search",
+        "role=searchbox",
+        "placeholder~search"
+      ],
+      "note": "Results often render as-you-type; wait for network idle"
+    },
+    {
+      "selector": "article.card select",
+      "semantic": "product.variant",
+      "action": "select",
+      "sensitivity": "low",
+      "signals": [
+        "select aria-label~size/pack"
+      ],
+      "note": "Variant must match requested unit"
+    }
+  ],
+  "next": [
+    {
+      "selector": "article.card button.add",
+      "label": "ADD",
+      "kind": "add-to-cart",
+      "note": "Becomes - qty + stepper after first press"
+    }
+  ],
+  "patterns": [
+    "card grid, ADD button flips to stepper",
+    "search is a type=search input without form"
+  ],
+  "hardCases": [
+    "no <form>: Enter key handled by JS; result list virtualized",
+    "same product multiple pack sizes as separate cards"
+  ]
+}

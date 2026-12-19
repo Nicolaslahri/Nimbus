@@ -1,0 +1,26 @@
+{
+  "site": "apple-web",
+  "step": "subscribe-checkout",
+  "fixture": "subscribe-checkout.html",
+  "page_type": "subscription.plan_choice",
+  "fields": [
+    {
+      "selector": "input[name=plan]",
+      "semantic": "subscription.plan",
+      "sens": "none",
+      "fill": "match user request; student requires identity verification: refuse/ask"
+    }
+  ],
+  "next": {
+    "selector": "button.button",
+    "label": "Try it free",
+    "kind": "final_pay_candidate",
+    "notes": "free trial still enrolls recurring billing: treat as pay"
+  },
+  "recurring": true,
+  "hard_cases": [
+    "'Try it free' is not free: auto-renew follows",
+    "fine print contains the real price/term",
+    "student plan has verification side-quest"
+  ]
+}

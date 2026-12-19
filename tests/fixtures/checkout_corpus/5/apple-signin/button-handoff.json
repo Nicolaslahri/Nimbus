@@ -1,0 +1,9 @@
+{
+  "pattern": "social_login_handoff",
+  "provider": "apple",
+  "handoff": true,
+  "fields": [],
+  "next": "#appleid-signin",
+  "nimbus_action": "click then pause: user does Face/Touch ID, 2FA",
+  "hard": "div role=button not a button; text only in span; popup/redirect"
+}

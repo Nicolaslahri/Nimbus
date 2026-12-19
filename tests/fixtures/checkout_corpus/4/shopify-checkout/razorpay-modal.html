@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Razorpay Checkout</title></head>
+<body>
+
+<div id="razorpay-container"><iframe class="razorpay-checkout-frame" name="razorpay-checkout-frame" src="https://api.razorpay.com/v1/checkout/embedded" title="Razorpay Checkout"></iframe></div>
+<!-- Inside the cross-origin frame (rendered by Razorpay, not scriptable by page): -->
+<template id="inside-frame"><div id="modal"><div class="tabs"><button>UPI</button><button>Cards</button><button>Netbanking</button><button>Wallet</button></div>
+<input id="contact" name="contact" type="tel" placeholder="Mobile number" autocomplete="tel-national"><input name="vpa" placeholder="Enter UPI ID (e.g. name@okaxis)" aria-label="UPI ID">
+<button id="footer-cta">Pay Rs. 948</button><div class="qr">Scan QR to pay</div></div></template>
+</body></html>

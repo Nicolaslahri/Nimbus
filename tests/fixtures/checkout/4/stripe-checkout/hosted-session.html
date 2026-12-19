@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Pay Acme Inc</title></head>
+<body>
+
+<div id="root"><div class="App"><div class="ProductSummary"><span>Pay Acme Inc</span><div class="amt">$49.00</div><div>Pro plan, billed monthly</div></div>
+<form id="payment-form" class="PaymentForm"><div class="FormFieldGroup"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" inputmode="email"></div>
+<div role="tablist" aria-label="Payment method"><button role="tab" aria-selected="true" id="card-tab" data-testid="card-accordion-item-button">Card</button><button role="tab" id="cashapp-tab">Cash App Pay</button><button role="tab" id="upi-tab">UPI</button></div>
+<fieldset><legend>Card information</legend><input id="cardNumber" name="cardNumber" inputmode="numeric" autocomplete="cc-number" aria-label="Card number" placeholder="1234 1234 1234 1234"><input id="cardExpiry" name="cardExpiry" autocomplete="cc-exp" aria-label="Expiration" placeholder="MM / YY"><input id="cardCvc" name="cardCvc" autocomplete="cc-csc" aria-label="CVC" placeholder="CVC"></fieldset>
+<label for="billingName">Cardholder name</label><input id="billingName" name="billingName" autocomplete="cc-name" placeholder="Full name on card">
+<label for="billingCountry">Billing address</label><select id="billingCountry" name="billingCountry" autocomplete="billing country"><option value="US">United States</option><option value="IN">India</option></select><input id="billingPostalCode" name="billingPostalCode" autocomplete="billing postal-code" placeholder="ZIP" aria-label="ZIP">
+<label class="check"><input type="checkbox" id="enableStripePass" name="enableStripePass"> Securely save my information for 1-click checkout</label>
+<button type="submit" class="SubmitButton" data-testid="hosted-payment-submit-button"><span class="SubmitButton-text">Subscribe</span></button></form>
+<p>By subscribing, you authorize Acme Inc to charge you according to the terms until you cancel.</p><a href="#">Powered by Stripe</a></div></div>
+</body></html>

@@ -1,0 +1,29 @@
+{
+  "site": "shopify-checkout",
+  "step": "checkout-shipping",
+  "fixture": "checkout-shipping.html",
+  "page_type": "checkout.shipping",
+  "fields": [
+    {
+      "selector": "input[name='checkout[shipping_rate][id]']",
+      "semantic": "shipping.option",
+      "sens": "none"
+    }
+  ],
+  "next": {
+    "selector": "#continue_button",
+    "label": "Continue to payment",
+    "kind": "advance"
+  },
+  "avoid": [
+    {
+      "selector": "a.change",
+      "label": "Change",
+      "kind": "backward"
+    }
+  ],
+  "hard_cases": [
+    "review blocks contain 'Change' links: backward nav, not forward",
+    "price in separate span from name"
+  ]
+}

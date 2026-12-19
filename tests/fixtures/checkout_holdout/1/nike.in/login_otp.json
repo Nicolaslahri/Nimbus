@@ -1,0 +1,17 @@
+{
+ "site": "nike.in",
+ "step": "login_otp",
+ "holdout": true,
+ "page_kind": "login_otp",
+ "final_pay_step": false,
+ "fields": [
+  {
+   "selector": "input[aria-label='Digit 1']",
+   "semantic": "otp.digit_1"
+  }
+ ],
+ "next_button": {
+  "text": "Verify",
+  "kind": "advance"
+ }
+}

@@ -1,0 +1,43 @@
+{
+  "site": "aliexpress",
+  "step": "product-sku",
+  "fixture": "product-sku.html",
+  "page_type": "product",
+  "fields": [
+    {
+      "selector": ".sku-item[data-sku-col^='1-']",
+      "semantic": "product.variant.color",
+      "sens": "none",
+      "notes": "SKU choices are <li> no role, group via .sku-title"
+    },
+    {
+      "selector": ".sku-item[data-sku-col^='2-']",
+      "semantic": "product.variant.ships_from",
+      "sens": "none",
+      "fill": "affects price, shipping & tax"
+    },
+    {
+      "selector": ".comet-input-number-input",
+      "semantic": "cart.quantity",
+      "sens": "none",
+      "notes": "text input with +/- buttons, not <select>"
+    }
+  ],
+  "next": {
+    "selector": ".add-cart",
+    "label": "Add to cart",
+    "kind": "advance"
+  },
+  "avoid": [
+    {
+      "selector": ".buy-now",
+      "label": "Buy now",
+      "kind": "skip_cart"
+    }
+  ],
+  "hard_cases": [
+    "variants are unlabelled list items grouped by heading text",
+    "price fluctuates by variant/coins/coupon: re-read after each selection",
+    "long delivery windows: warn"
+  ]
+}

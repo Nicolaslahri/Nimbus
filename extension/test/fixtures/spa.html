@@ -1,0 +1,15 @@
+<!doctype html><html><head><title>Home - SPA</title></head><body>
+<nav><a href="/" data-link id="nav-home">Home</a> <a href="/products" data-link id="nav-products">Products</a> <a href="/about" data-link id="nav-about">About</a></nav>
+<main id="view"></main>
+<script>
+  const routes = { '/': ['Home', '<h1>Welcome</h1><button id="cta">Get started</button>'], '/products': ['Products', '<h1>Products</h1><ul><li><button class="buy" data-id="1">Buy widget</button></li><li><button class="buy" data-id="2">Buy gadget</button></li></ul>'], '/about': ['About', '<h1>About us</h1><p>We make things.</p>'] };
+  function render(path) { if (path === '/spa.html') path = '/'; const r = routes[path] || ['Not found', '<h1>404</h1>']; document.title = r[0] + ' - SPA'; document.getElementById('view').innerHTML = r[1]; window.__renders = (window.__renders || 0) + 1; }
+  function go(path, { replace = false } = {}) { history[replace ? 'replaceState' : 'pushState']({}, '', path); render(path); }
+  window.go = go;
+  document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('[data-link]'); if (a) { e.preventDefault(); go(a.getAttribute('href')); } });
+  window.addEventListener('popstate', () => render(location.pathname));
+  render(location.pathname);
+  // late content: appears after an async "fetch"
+  window.loadLate = () => setTimeout(() => { const b = document.createElement('button'); b.id = 'late'; b.textContent = 'Loaded later'; document.getElementById('view').appendChild(b); }, 30);
+</script>
+</body></html>

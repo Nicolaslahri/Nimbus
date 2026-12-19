@@ -1,0 +1,39 @@
+{
+  "site": "1mg.com",
+  "step": "delivery",
+  "page_kind": "delivery_slot_step",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#d1",
+      "semantic": "delivery_option",
+      "label": "Standard delivery (2 days)",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#d2",
+      "semantic": "delivery_option",
+      "label": "Express (same day) +Rs 59",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#cont",
+    "text": "Continue",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "substitutions may appear at checkout: re-verify cart"
+  ],
+  "decoys": []
+}

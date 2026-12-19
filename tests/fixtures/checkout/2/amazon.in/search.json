@@ -1,0 +1,45 @@
+{
+  "site": "amazon.in",
+  "step": "search",
+  "page_kind": "search_and_product",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#twotabsearchtextbox",
+      "semantic": "search_query",
+      "label": "Search",
+      "input_type": "search",
+      "autocomplete": null,
+      "fill_policy": "agent_text",
+      "notes": null
+    },
+    {
+      "selector": "#quantity",
+      "semantic": "variant_quantity",
+      "label": "Quantity",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#add-to-cart-button",
+    "text": "Add to Cart",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "category <select> beside search box must stay All",
+    "Buy Now and Add to Cart both present: pick Add to Cart",
+    "variants are image/size tiles (li buttons) not select",
+    "Sponsored results mixed with organic"
+  ],
+  "decoys": [
+    "Sponsored result",
+    "Buy Now (skips cart)"
+  ]
+}

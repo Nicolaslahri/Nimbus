@@ -1,0 +1,18 @@
+<!doctype html><html><head><title>Overlay fixture</title>
+<style>#cookie{position:fixed;left:0;top:0;width:1280px;height:800px;z-index:9999;background:rgba(0,0,0,.5)}#cookie .box{position:absolute}</style></head><body>
+<h1>Shop</h1>
+<button id="buy" data-rect="100,200,120,40">View item</button>
+<button id="other" data-rect="400,200,120,40">Add to wishlist</button>
+<div id="cookie" data-rect="0,0,1280,800" data-z="9999" role="dialog" aria-label="Cookie consent">
+  <div class="box" data-rect="300,500,680,200"><p>We use cookies.</p>
+    <button id="accept" data-rect="320,640,120,40">Accept all</button>
+    <button id="reject" data-rect="460,640,120,40">Reject non-essential</button>
+  </div>
+</div>
+<div id="invisible-cover" data-rect="380,190,160,60" data-z="50" style="opacity:0"></div>
+<div id="passthrough" data-rect="90,190,160,60" data-z="60" style="pointer-events:none"></div>
+<script>
+  window.__clicks = [];
+  for (const id of ['buy','other','accept','reject']) document.getElementById(id).addEventListener('click', () => { window.__clicks.push(id); if (id === 'accept' || id === 'reject') document.getElementById('cookie').remove(); });
+</script>
+</body></html>

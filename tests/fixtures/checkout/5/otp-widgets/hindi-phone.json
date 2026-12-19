@@ -1,0 +1,12 @@
+{
+  "pattern": "phone_login_hindi",
+  "fields": [
+    {
+      "selector": "#m",
+      "semantic": "login.phone",
+      "lang": "hi"
+    }
+  ],
+  "next": "button:text(OTP भेजें)",
+  "hard": "label matching needs Hindi lexicon: मोबाइल/फोन, ओटीपी, पता, पिन कोड, भुगतान करें"
+}

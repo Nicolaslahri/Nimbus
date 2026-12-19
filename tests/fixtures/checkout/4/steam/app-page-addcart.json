@@ -1,0 +1,21 @@
+{
+  "site": "steam",
+  "step": "app-page-addcart",
+  "fixture": "app-page-addcart.html",
+  "page_type": "product",
+  "result_cards": {
+    "selector": ".game_area_purchase_game",
+    "title": "h1",
+    "price": ".price"
+  },
+  "next": {
+    "selector": ".game_area_purchase_game:first-child .btn_addtocart a",
+    "label": "Add to Cart",
+    "kind": "advance",
+    "notes": "two identical buttons: choose by enclosing h1 (edition)"
+  },
+  "hard_cases": [
+    "multiple editions each with identical Add to Cart: scope by container heading",
+    "javascript: hrefs"
+  ]
+}

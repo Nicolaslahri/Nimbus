@@ -1,0 +1,94 @@
+{
+  "site": "etsy",
+  "step": "checkout-address-card",
+  "fixture": "checkout-address-card.html",
+  "page_type": "checkout.single_page",
+  "fields": [
+    {
+      "selector": "[name=email]",
+      "semantic": "contact.email",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name=country_id]",
+      "semantic": "address.country",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name=name]",
+      "semantic": "address.full_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name=first_line]",
+      "semantic": "address.line1",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name=second_line]",
+      "semantic": "address.line2",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name=zip]",
+      "semantic": "address.postal_code",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name=city]",
+      "semantic": "address.city",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name=state]",
+      "semantic": "address.region",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name=phone]",
+      "semantic": "address.phone",
+      "sens": "pii"
+    },
+    {
+      "selector": "input[name=pm]",
+      "semantic": "payment.method_choice",
+      "sens": "none"
+    },
+    {
+      "selector": "[data-cse=encryptedCardNumber] iframe",
+      "semantic": "payment.card_number",
+      "sens": "secret",
+      "frame": "cross-origin adyen",
+      "fill": "vault only, via frame-origin allowlist, or handoff"
+    },
+    {
+      "selector": "[data-cse=encryptedExpiryDate] iframe",
+      "semantic": "payment.card_expiry",
+      "sens": "secret",
+      "frame": "cross-origin adyen"
+    },
+    {
+      "selector": "[data-cse=encryptedSecurityCode] iframe",
+      "semantic": "payment.card_cvv",
+      "sens": "secret",
+      "frame": "cross-origin adyen",
+      "fill": "CVV never stored; handoff to user"
+    },
+    {
+      "selector": "[name=holderName]",
+      "semantic": "payment.card_name",
+      "sens": "pii",
+      "notes": "main-frame field next to iframes"
+    }
+  ],
+  "next": {
+    "selector": "#review-btn",
+    "label": "Review your order",
+    "kind": "advance"
+  },
+  "hard_cases": [
+    "Adyen secured fields: one iframe per card field, all share an origin",
+    "iframe titles ('Iframe for secured card number') are the only semantics",
+    "state select has autocomplete address-level1 but option text not code"
+  ]
+}

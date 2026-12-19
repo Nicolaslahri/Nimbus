@@ -1,0 +1,44 @@
+{
+  "site": "nykaa.com",
+  "step": "search",
+  "page_kind": "search_and_product",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#SearchInputBox",
+      "semantic": "search_query",
+      "label": "Search",
+      "input_type": "search",
+      "autocomplete": null,
+      "fill_policy": "agent_text",
+      "notes": null
+    },
+    {
+      "selector": "#shade",
+      "semantic": "variant_shade",
+      "label": "Select Shade",
+      "input_type": "select",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_from_user_request",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#addBag",
+    "text": "Add to Bag",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "shade swatches are coloured circles with title attr only",
+    "pack-size dropdown",
+    "Add to Bag + Buy Now"
+  ],
+  "decoys": [
+    "Sponsored result",
+    "Buy Now (skips cart)"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "pattern": "otp_split_boxes",
+  "fields": [
+    {
+      "selector": "input[data-index]",
+      "semantic": "otp.digit",
+      "count": 6,
+      "secret": true,
+      "user_supplied": true
+    }
+  ],
+  "next": "#verify (enables after 6 digits)",
+  "nimbus_action": "do not read SMS; ask user for code or paste into focused first box (autofill distributes); never log",
+  "hard": "auto-advance on input events; paste handler on box 1 only; only first has one-time-code"
+}

@@ -11,11 +11,10 @@ Item {
     id: root
 
     // ---- settings (persisted by the bridge)
-    property string mode: "drive"            // "dry-run" | "drive" (Drive asks for consent once, at the first task)
-    property bool driveConsent: false
+    property string mode: "drive"            // "dry-run" | "drive" (Drive just works: OS permissions are asked when a feature first needs them)
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
-    property bool askDeletes: false
+    property string askBefore: "extreme"     // "extreme" (default, only extreme things ask) | "more"
     property var setup: null
     property bool setupHidden: false
     property bool bridgeUp: false
@@ -25,11 +24,9 @@ Item {
     property bool showSettings: false
     property int page: 0
     readonly property var input: composer.field
-    readonly property bool showResults: !settingsCard.visible && !askConsent && !confirm && !reviewLive
+    readonly property var repo: repoStack   // the "set up a repo" cards; RepoJobCard reads results through this
+    readonly property bool showResults: !settingsCard.visible && !confirm && !reviewLive && !repoStack.modal
     onShowSettingsChanged: if (!showSettings) foldTimer.restart()
-    onAskConsentChanged: if (askConsent) {
-        showSettings = false
-    }
     onListeningChanged: if (listening) showSettings = false
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
@@ -75,14 +72,26 @@ Item {
     property bool voiceReady: false
     property bool transcribing: false
     property bool hearing: false
+    // ---- what the listener (voice/listen.py) says about itself: state, and why it ignored the last thing
+    property string lstate: "loading"
+    property var lstateInfo: ({})
+    property string peekLabel: ""
+    property real peekAt: 0
+    property bool orbHovered: false
+    Timer { id: peekClear; interval: 3600; onTriggered: root.peekLabel = "" }
+    function showPeek(o) {
+        const now = Date.now()
+        if (now - root.peekAt < 900) return
+        root.peekAt = now
+        root.peekLabel = o.label || "not for me"
+        peekClear.restart()
+    }
     property real level: 0
     property string partial: ""
     property string status: ""
     property string sayText: ""
     property string errorText: ""
-    property string pendingText: ""
     property string queued: ""
-    property bool askConsent: false
     property real islandX: -1                // shared panel code reads these (the Linux island's position)
     property real islandY: -1
     property var confirm: null               // {id, summary, countdown, t0}
@@ -135,19 +144,18 @@ Item {
         try {
             const s = JSON.parse(bridge.loadSettings())
             root.mode = s.mode === "dry-run" ? "dry-run" : "drive"
-            root.driveConsent = s.driveConsent === true
             if (s.model) root.model = s.model
             // Settings saved before always-listening became the default (no "v") start with it on once.
             root.alwaysOn = s.v >= 2 ? s.alwaysOn === true : true
-            root.askDeletes = s.askDeletes === true
             root.quiet = s.quiet === true
             root.reducedMotion = s.reducedMotion === true
+            root.askBefore = (s.askBefore === "more" || (s.askBefore === undefined && s.askDeletes === true)) ? "more" : "extreme"
             root.setupHidden = s.setupHidden === true
         } catch (e) {}
     }
     function saveSettings() {
-        bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, driveConsent: root.driveConsent, model: root.model,
-                                            alwaysOn: root.alwaysOn, askDeletes: root.askDeletes, quiet: root.quiet, reducedMotion: root.reducedMotion, setupHidden: root.setupHidden }))
+        bridge.saveSettings(JSON.stringify({ v: 2, mode: root.mode, model: root.model,
+                                            alwaysOn: root.alwaysOn, askBefore: root.askBefore, quiet: root.quiet, reducedMotion: root.reducedMotion, setupHidden: root.setupHidden }))
     }
 
     function toClient(o) { bridge.send(JSON.stringify(o)) }
@@ -162,7 +170,7 @@ Item {
         if (root.reviewLive) { root.reviewAnswer("cancel"); return }     // one Esc ends the pause; two still stop the task
         if (settingsCard.enabled) { settingsCard.close(); return }
         if (!root.busy && !root.listening) {
-            if (root.expanded && !root.confirm && !root.askConsent) root.expanded = false
+            if (root.expanded && !root.confirm && !repoStack.modal) root.expanded = false
             return
         }
         if (root.listening) { toVoice("cancel"); root.partial = ""; return }
@@ -179,7 +187,6 @@ Item {
 
     function setMode(m) {
         if (root.busy) return
-        if (m === "drive" && !root.driveConsent) { root.askConsent = true; root.expanded = true; return }
         root.mode = m
         saveSettings()
     }
@@ -187,14 +194,13 @@ Item {
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
-        if (root.mode === "drive" && !root.driveConsent) { root.pendingText = t; root.askConsent = true; return }
         steps.clear()
         root.card = null
         root.sayText = ""; root.errorText = ""; root.partial = t
         root.status = "Thinking…"
         root.busy = true
         input.text = ""
-        toClient({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_deletes: root.askDeletes })
+        toClient({ cmd: "run", text: t, mode: root.mode, model: root.model, ask_before: root.askBefore })
     }
 
     function finishRun(st) {
@@ -219,6 +225,7 @@ Item {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         const d = o.data
+        if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
         if (o.ev === "status") {
             root.status = d
         } else if (o.ev === "think") {
@@ -257,7 +264,10 @@ Item {
                 steps.setProperty(i, "st", d.ok ? "ok" : "fail")
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
+        } else if (o.ev === "voice") {      // a line for the listener (speaking / task state / mute ...)
+            if (d.line) toVoice(d.line)
         } else if (o.ev === "heard") {
+            if (d.listener) return          // "stop listening for 10 minutes" and friends: already handled
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }
             else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
@@ -396,8 +406,29 @@ Item {
             heardClear.interval = 6000; heardClear.restart()
         }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
-        if (o.heard !== undefined) { toClient({ cmd: "heard", text: o.heard }); return }
-        if (o.status !== undefined) { root.status = o.status; return }
+        if (o.heard !== undefined) {
+            toClient({ cmd: "heard", text: o.heard, pre: o.pre === true, maybe: o.maybe === true, verdict: o.verdict || "", barge: o.barge === true, p: o.p || 0 })
+            return
+        }
+        if (o.lstate !== undefined) { root.lstate = o.lstate.state || "listening"; root.lstateInfo = o.lstate; return }
+        if (o.ignored !== undefined) { root.showPeek(o); return }
+        if (o.why !== undefined) { root.expanded = true; root.sayText = o.why; return }
+        if (o.enroll !== undefined) {
+            const e = o.enroll
+            root.expanded = true
+            if (e.state === "start") root.status = e.prompt
+            else if (e.state === "clip") root.status = "Got it, " + e.have + " of " + e.need + ". Keep talking."
+            else if (e.state === "done") root.status = "Done. I only listen to your voice now."
+            else if (e.state === "failed") root.status = "Could not learn your voice: " + (e.why || "try again")
+            else if (e.state === "timeout" || e.state === "cancelled") root.status = "Voice learning stopped"
+            heardClear.interval = 8000; heardClear.restart()
+            return
+        }
+        // status lines of the listener's parts ("mic: ok", "loading") are noise unless something is wrong
+        if (o.status !== undefined) {
+            if ((o.component === undefined && o.status !== "loading" && o.status.indexOf("exiting") !== 0) || o.ok === false) root.status = o.status
+            return
+        }
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
         if (o.partial !== undefined) root.partial = o.partial
@@ -414,6 +445,7 @@ Item {
     // Tap to start, tap again to send.
     function talkDown() {
         root.expanded = true
+        if (root.lstate === "muted") toVoice("unmute")   // pressing the key always brings the listener back
         if (root.transcribing) return
         if (root.listening) { toVoice("stop"); root.transcribing = true; root.status = "Transcribing…"; return }
         if (root.busy) return
@@ -423,7 +455,7 @@ Item {
         root.status = "Listening…"
     }
 
-    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…") root.status = "" }
+    Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…" || root.status.startsWith("Say ") || root.status.startsWith("Got it") || root.status.startsWith("Done.") || root.status.startsWith("Could not learn") || root.status.startsWith("Voice learning")) root.status = "" }
     Timer {
         id: cardFade; interval: 14000
         onTriggered: if (resultCard.hovered) restart(); else root.card = null
@@ -433,7 +465,7 @@ Item {
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
     Timer { id: foldTimer; interval: 9000
-        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !root.askConsent && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
+        onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !root.card && !root.busy && !root.listening && !root.confirm && !root.reviewLive && !root.reviewSuggest && !repoStack.modal && !repoStack.showApps && !input.activeFocus && input.text === "") { root.expanded = false; root.showSettings = false } }
     onBusyChanged: {
         if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() }
         else { fadeTray(); foldTimer.restart(); if (expanded) Qt.callLater(() => input.forceActiveFocus()) }
@@ -449,7 +481,7 @@ Item {
         property string last: ""
         onTriggered: {
             const rects = []
-            for (const it of [orbOnly, permission, jobStrip, cardSlot, bubble, settingsCard, reviewPill, suggestCard, composer]) {
+            for (const it of [orbOnly, permission, repoStack, jobStrip, cardSlot, bubble, settingsCard, reviewPill, suggestCard, composer]) {
                 if (!it.visible || it.width <= 0 || it.height <= 0) continue
                 const p = it.mapToItem(root, 0, 0)
                 rects.push([Math.round(p.x), Math.round(p.y), Math.round(it.width), Math.round(it.height)])
@@ -519,6 +551,15 @@ Item {
                 progress: arc.progress; muted: arc.muted
             }
         }
+        // the listener's state as a small dot on her shoulder (colours as in ListenChip)
+        Rectangle {
+            visible: root.lstate !== "listening" && root.lstate !== "loading"
+            x: co.width - 15; y: co.height - 15; width: 9; height: 9; radius: 4.5
+            color: ({ hearing: "#83e4fa", thinking: "#bdaaff", working: "#bdaaff", followup: "#8df0b4", speaking: "#ffd479",
+                      muted: "#ff899c", privacy: "#ff899c", call: "#ff899c", paused: "#ff899c", recovering: "#ffd479",
+                      enrolling: "#ffd479", ptt: "#b0b4ce" })[root.lstate] || "#5fb8cc"
+            border.color: "#0b1020"; border.width: 1.5
+        }
         // working: a violet arc around the face
         Rectangle {
             visible: root.busy && !co.arcOn
@@ -587,6 +628,7 @@ Item {
             pillHeight: 48
             Layout.alignment: Qt.AlignHCenter
         }
+        RepoStack { id: repoStack; ui: root }
 
         SetupCard { ui: root }
         ListView {
@@ -674,6 +716,13 @@ Item {
                     onClicked: root.answerReviewSuggest(true)
                 }
             }
+        }
+
+        // ---- the listener's state / "ignored: TV audio" peek (collapsed bar only; the open bar has its status line)
+        ListenChip {
+            ui: root
+            visible: !root.expanded && text !== ""
+            Layout.alignment: Qt.AlignHCenter
         }
 
         // ---- collapsed: just the orb

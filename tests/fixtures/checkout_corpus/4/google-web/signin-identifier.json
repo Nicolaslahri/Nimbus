@@ -1,0 +1,33 @@
+{
+  "site": "google-web",
+  "step": "signin-identifier",
+  "fixture": "signin-identifier.html",
+  "page_type": "login.step1_identifier",
+  "fields": [
+    {
+      "selector": "#identifierId",
+      "semantic": "login.identifier",
+      "sens": "pii",
+      "notes": "label only via aria-label; obfuscated classes"
+    }
+  ],
+  "next": {
+    "selector": "#identifierNext button",
+    "label": "Next",
+    "kind": "advance",
+    "notes": "two buttons in the row; pick by label 'Next' not by position"
+  },
+  "avoid": [
+    {
+      "selector": "button span:contains('Create account')",
+      "label": "Create account",
+      "kind": "account_creation"
+    }
+  ],
+  "handoff": "passkey_or_2sv",
+  "hard_cases": [
+    "obfuscated classes, jsname attrs",
+    "Create account sits next to Next",
+    "Google is the IdP for 'Continue with Google' elsewhere: user does this login (production IdP page never typed by agent)"
+  ]
+}

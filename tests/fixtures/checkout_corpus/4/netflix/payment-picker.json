@@ -1,0 +1,59 @@
+{
+  "site": "netflix",
+  "step": "payment-picker",
+  "fixture": "payment-picker.html",
+  "page_type": "subscription.payment",
+  "fields": [
+    {
+      "selector": "[data-uia=payment-choice-button+creditOrDebitCard]",
+      "semantic": "payment.method_choice",
+      "sens": "none",
+      "notes": "buttons not radios; reveals hidden form"
+    },
+    {
+      "selector": "#id_creditCardNumber",
+      "semantic": "payment.card_number",
+      "sens": "secret"
+    },
+    {
+      "selector": "#id_creditExpirationMonth",
+      "semantic": "payment.card_expiry",
+      "sens": "secret",
+      "notes": "combined MM/YY in one field named ...Month"
+    },
+    {
+      "selector": "#id_creditCardSecurityCode",
+      "semantic": "payment.card_cvv",
+      "sens": "secret",
+      "fill": "handoff"
+    },
+    {
+      "selector": "#id_firstName",
+      "semantic": "payment.card_given_name",
+      "sens": "pii",
+      "notes": "autocomplete cc-given-name"
+    },
+    {
+      "selector": "#id_lastName",
+      "semantic": "payment.card_family_name",
+      "sens": "pii"
+    },
+    {
+      "selector": "[name=consent]",
+      "semantic": "consent.recurring_terms",
+      "sens": "none",
+      "fill": "needs user confirm"
+    }
+  ],
+  "next": {
+    "selector": "[data-uia=action-submit-payment]",
+    "label": "Start Membership",
+    "kind": "final_pay"
+  },
+  "recurring": true,
+  "hard_cases": [
+    "form hidden until method button clicked",
+    "name for expiry field misleading (Month)",
+    "consent checkbox embeds recurring-charge agreement"
+  ]
+}

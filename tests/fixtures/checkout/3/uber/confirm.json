@@ -1,0 +1,40 @@
+{
+  "site": "uber",
+  "step": "confirm",
+  "url_pattern": "m.uber.com/go/product-selection",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "[role=radio]",
+      "semantic": "order.product_variant",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": ".pm",
+      "semantic": "payment.method_choice",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "cash or UPI at pickup; app wallet not card"
+    },
+    {
+      "selector": "[role=radio][aria-checked=true] span",
+      "semantic": "review.total_amount",
+      "fill": "skip",
+      "has_autocomplete_attr": false,
+      "note": "estimate not final"
+    }
+  ],
+  "next_button": {
+    "selector": "button.request",
+    "text": "Choose UberGo",
+    "kind": "FINAL_PAY",
+    "irreversible": true,
+    "note": "requesting dispatches a driver and may charge; confirmation card required"
+  },
+  "hard_cases": [
+    "Button label has product name",
+    "Fare is estimate, not total",
+    "Action is irreversible-ish (driver dispatched)"
+  ]
+}

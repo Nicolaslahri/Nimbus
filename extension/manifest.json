@@ -2,16 +2,57 @@
   "manifest_version": 3,
   "name": "Nimbus Hands",
   "version": "0.4.0",
-  "description": "Lets the Nimbus desktop assistant on this computer read and click the page by element instead of by pixels. Talks only to 127.0.0.1.",
+  "version_name": "0.4.0 (rewrite)",
+  "description": "Lets the Nimbus desktop assistant read and operate the page you choose. Talks only to this computer (127.0.0.1).",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs4iQPIOfMx/pSc/8MO4TZKSrVY4JcucGivDhgMa8QY3TEJMEP4rIS9YcdRlrAtZi2Q9izCdOjamqukqumcWyWMMEbKOoxV9A1aVN22DA53jB/lCDcTtjLSn+18ur60nFlCW6XXSe4QO9D2d4p/Bg8vmNTsnYQ+nCs6P6ZwCbCIMy3p+k6vX6E+NFa1tshWbdXqRLEQ2HvGUKeSSImJGMOdU04uC80SPkaFG4vxHay8k5T03c8fsIQTOvhK3tQYKyE0Qa8bOo7MoMMM668IpDh25iqY7Unsx8PUG5yiIHzyEStepSvHoN2yG2NvnBCza2+or/ipMaVs2yM6Bw5GHtkwIDAQAB",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Nimbus Hands",
+    "default_popup": "src/ui/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "src/ui/options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
   "permissions": [
     "scripting",
-    "tabs",
+    "activeTab",
+    "storage",
     "alarms"
   ],
-  "host_permissions": [
+  "optional_permissions": [
+    "debugger",
+    "downloads",
+    "nativeMessaging"
+  ],
+  "optional_host_permissions": [
     "<all_urls>"
   ],
-  "background": {
-    "service_worker": "background.js"
+  "commands": {
+    "stop-nimbus": {
+      "suggested_key": {
+        "default": "Alt+Shift+X"
+      },
+      "description": "Stop Nimbus now"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
   }
 }

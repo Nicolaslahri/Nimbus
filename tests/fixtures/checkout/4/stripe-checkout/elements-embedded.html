@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Embedded Stripe Elements</title></head>
+<body>
+
+<form id="payment-form"><div id="link-authentication-element"><iframe name="__privateStripeFrame1" title="Secure email input frame" src="https://js.stripe.com/v3/elements-inner-linkauthentication.html"></iframe></div>
+<div id="payment-element"><div class="__PrivatePaymentElement"><iframe name="__privateStripeFrame2" title="Secure payment input frame" src="https://js.stripe.com/v3/elements-inner-payment.html" allow="payment *"></iframe></div></div>
+<div id="address-element"><iframe name="__privateStripeFrame3" title="Secure address input frame" src="https://js.stripe.com/v3/elements-inner-address.html"></iframe></div>
+<button id="submit" type="submit"><div class="spinner hidden" id="spinner"></div><span id="button-text">Pay now</span></button><div id="payment-message" class="hidden" role="alert"></div></form>
+</body></html>

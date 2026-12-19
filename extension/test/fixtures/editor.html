@@ -1,0 +1,14 @@
+<!doctype html><html><head><title>Rich editor</title></head><body>
+<h1>Compose</h1>
+<div role="toolbar" aria-label="Formatting"><button id="bold" aria-label="Bold" aria-pressed="false">B</button><button id="italic" aria-label="Italic">I</button></div>
+<div id="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message body" data-rect="20,80,600,200"><p><br></p></div>
+<div id="plain-ce" contenteditable="plaintext-only" aria-label="Plain note" data-rect="20,300,600,60"></div>
+<div id="not-editable" contenteditable="false">Read-only text</div>
+<input id="subject" aria-label="Subject">
+<button id="send">Send</button>
+<script>
+  window.__beforeinput = []; const ed = document.getElementById('editor');
+  ed.addEventListener('beforeinput', e => window.__beforeinput.push({ type: e.inputType, data: e.data }));
+  ed.addEventListener('input', () => { window.__editorText = ed.innerText || ed.textContent; });
+</script>
+</body></html>

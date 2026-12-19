@@ -1,0 +1,44 @@
+{
+  "site": "tataplay",
+  "step": "recharge",
+  "url_pattern": "www.tataplay.com/recharge",
+  "lang": "en",
+  "fields": [
+    {
+      "selector": "input[name=idtype]",
+      "semantic": "bill.account_id_type",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": "#sub",
+      "semantic": "bill.account_id",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "one input, type governed by radio"
+    },
+    {
+      "selector": "#amount",
+      "semantic": "payment.amount",
+      "fill": "choice",
+      "has_autocomplete_attr": false
+    },
+    {
+      "selector": ".chips span",
+      "semantic": "payment.amount_preset",
+      "fill": "choice",
+      "has_autocomplete_attr": false,
+      "note": "spans as chips"
+    }
+  ],
+  "next_button": {
+    "selector": "#rch",
+    "text": "Recharge Now",
+    "kind": "next_step",
+    "irreversible": false
+  },
+  "hard_cases": [
+    "Account-id type toggled by radio",
+    "Amount chips are non-semantic spans"
+  ]
+}

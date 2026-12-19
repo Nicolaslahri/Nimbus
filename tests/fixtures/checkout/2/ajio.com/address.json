@@ -1,0 +1,103 @@
+{
+  "site": "ajio.com",
+  "step": "address",
+  "page_kind": "address_form",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#name",
+      "semantic": "full_name",
+      "label": "Full Name",
+      "input_type": "text",
+      "autocomplete": "name",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#phone",
+      "semantic": "phone_national_10",
+      "label": "Mobile Number",
+      "input_type": "tel",
+      "autocomplete": "tel-national",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#pincode",
+      "semantic": "postal_code_in",
+      "label": "Pincode",
+      "input_type": "text",
+      "autocomplete": "postal-code",
+      "fill_policy": "wallet",
+      "notes": "blur triggers city/state XHR autofill; wait before filling city/state"
+    },
+    {
+      "selector": "#line1",
+      "semantic": "address_line1",
+      "label": "Flat/House no/Building/Company/Apartment",
+      "input_type": "text",
+      "autocomplete": "address-line1",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#line2",
+      "semantic": "address_line2",
+      "label": "Area/Colony/Street/Sector/Village",
+      "input_type": "text",
+      "autocomplete": "address-line2",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#landmark",
+      "semantic": "landmark",
+      "label": "Landmark (Optional)",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": "no autocomplete token for landmark; label match"
+    },
+    {
+      "selector": "#city",
+      "semantic": "city",
+      "label": "City",
+      "input_type": "text",
+      "autocomplete": "address-level2",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#state",
+      "semantic": "state_region",
+      "label": "State",
+      "input_type": "select",
+      "autocomplete": "address-level1",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#ajh",
+      "semantic": "address_type",
+      "label": "Home",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#saveAddr",
+    "text": "Save Address",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "state is custom dropdown (div list) after pincode",
+    "gift wrap toggles are decoys"
+  ],
+  "decoys": []
+}

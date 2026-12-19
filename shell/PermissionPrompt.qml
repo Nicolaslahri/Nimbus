@@ -11,7 +11,7 @@ Rectangle {
     readonly property real seconds: review ? Math.max(0, ui.confirm.countdown - (now - ui.confirm.t0) / 1000) : 0
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 40
-    visible: ui.expanded && (review || ui.askConsent)
+    visible: ui.expanded && review
     radius: 24
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(prompt.tint, 0.09)) }
@@ -37,17 +37,7 @@ Rectangle {
             ui.answer(allow && seconds > 0)
             return
         }
-        if (!ui.askConsent) return
-        const pending = ui.pendingText
-        ui.pendingText = ""
-        ui.askConsent = false
-        if (allow) {
-            ui.driveConsent = true
-            ui.mode = "drive"
-            ui.saveSettings()
-        }
-        if (allow && pending) ui.send(pending)
-        else ui.input.forceActiveFocus()
+        // No consent card any more: this prompt is only for the few extreme actions the daemon asks about.
     }
     Keys.onEscapePressed: decide(false)
     Keys.onReturnPressed: decide(true)
@@ -70,12 +60,12 @@ Rectangle {
                     readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
                     font.family: icons ? "Material Symbols Rounded" : prompt.ui.sans
                     font.pixelSize: 23
-                    text: icons ? (prompt.review ? "shield" : "mouse") : "!"
+                    text: icons ? ("shield") : "!"
                 }
             }
             Text {
                 Layout.fillWidth: true; font.family: prompt.ui.sans; font.pixelSize: 19; font.weight: Font.DemiBold
-                text: prompt.review ? "Allow this action?" : "Let Nimbus control your desktop?"
+                text: "Allow this action?"
                 color: prompt.ui.ink
             }
         }
@@ -87,8 +77,7 @@ Rectangle {
                 id: description
                 width: parent.width - 12; wrapMode: Text.Wrap; textFormat: Text.PlainText
                 font.family: prompt.ui.sans; font.pixelSize: 15; color: prompt.ui.ink; lineHeight: 1.22
-                text: prompt.review ? prompt.ui.confirm.summary :
-                    "In Drive mode, Nimbus can move the pointer, click, scroll and type in any app. It sends screenshots to " + prompt.ui.modelLabel() + ". Press Esc twice to stop."
+                text: prompt.review ? prompt.ui.confirm.summary : ""
             }
         }
         Rectangle {
@@ -104,17 +93,16 @@ Rectangle {
             Text {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
                 font.family: prompt.ui.sans; font.pixelSize: 13; color: prompt.tint
-                text: prompt.review ? "Auto-deny in " + Math.ceil(prompt.seconds) + "s"
-                      : prompt.ui.askDeletes ? "Deletion confirmation is on" : "Deletion confirmation is off"
+                text: prompt.review ? "Auto-deny in " + Math.ceil(prompt.seconds) + "s" : ""
             }
             NimbusButton {
                 ui: prompt.ui; selected: true; accent: ui.ink; implicitHeight: 38
-                text: prompt.review ? "Deny  ·  N" : "Not now"
+                text: "Deny  ·  N"
                 onClicked: prompt.decide(false)
             }
             NimbusButton {
                 ui: prompt.ui; primary: true; accent: prompt.tint; implicitHeight: 38
-                text: prompt.review ? "Allow  ↵" : "Enable Drive"
+                text: "Allow  ↵"
                 onClicked: prompt.decide(true)
             }
         }

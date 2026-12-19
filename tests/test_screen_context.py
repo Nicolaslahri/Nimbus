@@ -55,54 +55,8 @@ class PageNote(unittest.TestCase):
         self.assertTrue(note["video"]["paused"])
 
 
-JS = r"""
-const fs = require("fs");
-const src = fs.readFileSync(process.argv[1], "utf8");
-const a = src.indexOf("function pageState"), b = src.indexOf("function pageClick");
-const mk = (top, left, text, extra = {}) => {
-  const attrs = {};
-  return Object.assign({
-    tagName: "A", id: "", innerText: text, disabled: false, parentElement: null,
-    getAttribute: k => attrs[k] ?? null, setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute() {},
-    closest: () => null, querySelector: () => null, attrs,
-    getBoundingClientRect: () => ({ left, top, width: 80, height: 20, right: left + 80, bottom: top + 20 }),
-  }, extra);
-};
-const els = [mk(300, 10, "low"), mk(50, 200, "right"), mk(50, 10, "left"), mk(5000, 10, "offscreen"), mk(100, 10, "mid")];
-const video = { paused: true, currentTime: 42.4, duration: 100, getBoundingClientRect: () => ({ width: 640, height: 360, top: 0, bottom: 360 }) };
-global.innerWidth = 1000; global.innerHeight = 800; global.outerWidth = 1000; global.outerHeight = 900;
-global.scrollY = 0; global.devicePixelRatio = 1;
-global.getComputedStyle = () => ({ visibility: "visible", display: "block", opacity: "1" });
-global.getSelection = () => ({ toString: () => "picked words" });
-global.NodeFilter = { SHOW_TEXT: 4 };
-global.document = {
-  title: "Doc title", activeElement: null, documentElement: { scrollHeight: 6000 },
-  body: {},
-  querySelectorAll: s => s === "[data-ffn]" ? [] : s === "video" ? [video] : els,
-  querySelector: s => s.startsWith("h1") ? { innerText: "Video H1" } : null,
-  createTreeWalker: () => { let i = 0; const nodes = [{ nodeValue: " hello  world ", parentElement: mk(10, 10, "", { tagName: "P" }) },
-    { nodeValue: "below fold", parentElement: mk(9000, 10, "", { tagName: "P" }) }]; return { nextNode: () => nodes[i++] || null }; },
-};
-eval(src.slice(a, b) + "; globalThis.pageState = pageState;");
-const r = pageState(3);
-console.log(JSON.stringify(r));
-"""
-
-
-class PageStateJs(unittest.TestCase):
-    def test_viewport_order_selection_video(self):
-        if subprocess.run(["which", "node"], capture_output=True).returncode:
-            self.skipTest("node missing")
-        out = subprocess.run(["node", "-e", JS, os.path.join(ROOT, "extension", "background.js")],
-                             capture_output=True, text=True, timeout=20)
-        self.assertEqual(out.returncode, 0, out.stderr)
-        r = json.loads(out.stdout)
-        self.assertEqual([e["name"] for e in r["elements"]], ["left", "right", "mid"])   # y then x, offscreen dropped, cap after sort
-        self.assertEqual([e["n"] for e in r["elements"]], [1, 2, 3])
-        self.assertEqual(r["elements"][0]["box"], [10, 50, 80, 20])
-        self.assertEqual(r["selection"], "picked words")
-        self.assertEqual(r["visible_text"], "hello world")
-        self.assertEqual(r["video"], {"title": "Video H1", "currentTime": 42, "duration": 100, "paused": True})
+# The page-state field checks (viewport order, selection, visible text, video) now live in the extension's own suite:
+# extension/test/snapshot/content.test.mjs.
 
 
 if __name__ == "__main__":

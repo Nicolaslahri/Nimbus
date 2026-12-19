@@ -1,0 +1,121 @@
+{
+  "site": "amazon.in",
+  "step": "address",
+  "page_kind": "address_form",
+  "fixture_confidence": "approximate: recalled from public knowledge plus thin web research; verify against live site",
+  "language": "en",
+  "container": "light-dom",
+  "final_pay_step": false,
+  "fields": [
+    {
+      "selector": "#enterAddressCountryCode",
+      "semantic": "country_region",
+      "label": "Country/Region",
+      "input_type": "select",
+      "autocomplete": "country",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#enterAddressFullName",
+      "semantic": "full_name",
+      "label": "Full name (First and Last name)",
+      "input_type": "text",
+      "autocomplete": "name",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#enterAddressPhoneNumber",
+      "semantic": "phone_national_10",
+      "label": "Mobile number",
+      "input_type": "tel",
+      "autocomplete": "tel-national",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#enterAddressPostalCode",
+      "semantic": "postal_code_in",
+      "label": "Pincode",
+      "input_type": "text",
+      "autocomplete": "postal-code",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#enterAddressAddressLine1",
+      "semantic": "address_line1",
+      "label": "Flat, House no., Building, Company, Apartment",
+      "input_type": "text",
+      "autocomplete": "address-line1",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#enterAddressAddressLine2",
+      "semantic": "address_line2",
+      "label": "Area, Street, Sector, Village",
+      "input_type": "text",
+      "autocomplete": "address-line2",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#enterAddressLandmark",
+      "semantic": "landmark",
+      "label": "Landmark",
+      "input_type": "text",
+      "autocomplete": null,
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#enterAddressCity",
+      "semantic": "city",
+      "label": "Town/City",
+      "input_type": "text",
+      "autocomplete": "address-level2",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#enterAddressStateOrRegion",
+      "semantic": "state_region",
+      "label": "State",
+      "input_type": "select",
+      "autocomplete": "address-level1",
+      "fill_policy": "wallet",
+      "notes": null
+    },
+    {
+      "selector": "#addrtype_home",
+      "semantic": "address_type",
+      "label": "Home (7 am - 9 pm delivery)",
+      "input_type": "radio",
+      "autocomplete": null,
+      "fill_policy": "agent_choose_per_user_pref",
+      "notes": null
+    },
+    {
+      "selector": "#default",
+      "semantic": "default_address",
+      "label": "Make this my default address",
+      "input_type": "checkbox",
+      "autocomplete": null,
+      "fill_policy": "leave_default",
+      "notes": null
+    }
+  ],
+  "next_button": {
+    "selector": "#address-submit",
+    "text": "Use this address",
+    "element": "button",
+    "action": "advance"
+  },
+  "hard_cases": [
+    "pincode triggers city/state lookup",
+    "address type is dropdown in some builds, radio in others"
+  ],
+  "decoys": []
+}

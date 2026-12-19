@@ -668,7 +668,7 @@ class DaemonWiring(CamCase):
     def test_the_daemon_never_writes_gesture_events_to_its_log(self):
         import nimbusd
         out = io.StringIO()
-        with mock.patch.object(nimbusd, "log_line") as log, mock.patch.object(sys, "stdout", out):
+        with mock.patch.object(nimbusd, "log_line") as log, mock.patch.object(nimbusd, "listen_cmd"), mock.patch.object(sys, "stdout", out):
             nimbusd.emit("gesture", {"state": "flash", "caption": "Thumbs up: confirmed"})
             self.assertEqual(log.call_count, 0)
             nimbusd.emit("say", "hello")

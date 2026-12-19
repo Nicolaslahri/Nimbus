@@ -1,0 +1,42 @@
+{
+  "site": "dmart",
+  "step": "location",
+  "stepType": "location.set",
+  "lang": "en",
+  "fidelity": "approximate",
+  "fields": [
+    {
+      "selector": "input#pin",
+      "semantic": "address.pincode",
+      "action": "fill",
+      "sensitivity": "low",
+      "signals": [
+        "inputmode=numeric",
+        "maxlength=6",
+        "placeholder~pincode"
+      ]
+    }
+  ],
+  "next": [
+    {
+      "selector": "button.detect",
+      "label": "Detect my location",
+      "kind": "geolocate",
+      "note": "Triggers browser geolocation permission prompt: user grants, never auto-accept"
+    },
+    {
+      "selector": "button.check",
+      "label": "Check",
+      "kind": "submit-step",
+      "note": "Returns serviceable yes/no"
+    }
+  ],
+  "patterns": [
+    "location gate before browse",
+    "geolocation permission prompt",
+    "pincode serviceability gate"
+  ],
+  "hardCases": [
+    "serviceability gate: pincode must be serviceable or flow stops"
+  ]
+}

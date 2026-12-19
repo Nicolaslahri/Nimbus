@@ -1,0 +1,2061 @@
+{
+ "about": "Copy of /mnt/DriveD/Projects/Nimbus-wt/universal-checkout-corpus/{1..5}. Fixtures are approximate (recalled from public knowledge); regression data, not ground truth. Schemas differ per folder; tests/checkout/corpus/normalise.py reads all five.",
+ "schemas": {
+  "1": "q-commerce/food: stepType, fields[].semantic/action/sensitivity, next[].kind",
+  "2": "e-commerce: page_kind, fields[].semantic/fill_policy, next_button, final_pay_step",
+  "3": "travel/tickets/bills: step, fields[].semantic/fill, next_button.kind",
+  "4": "global/subscription: page_type, fields[].semantic/sens, next.kind, handoff",
+  "5": "login/payment/widget patterns: pattern, fields[].semantic, next (string), nimbus_action"
+ },
+ "count": 256,
+ "fixtures": [
+  {
+   "id": "1/bigbasket/address",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 7
+  },
+  {
+   "id": "1/bigbasket/cart",
+   "schema": 1,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/bigbasket/location",
+   "schema": 1,
+   "page_kind": "location_gate",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/bigbasket/login-otp",
+   "schema": 1,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 1
+  },
+  {
+   "id": "1/bigbasket/login-phone",
+   "schema": 1,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/bigbasket/payment",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/bigbasket/review",
+   "schema": 1,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/bigbasket/search-product",
+   "schema": 1,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/bigbasket/slot",
+   "schema": 1,
+   "page_kind": "slot",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/blinkit/address",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "1/blinkit/cart",
+   "schema": 1,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/blinkit/location",
+   "schema": 1,
+   "page_kind": "location_gate",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/blinkit/login-otp",
+   "schema": 1,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 4
+  },
+  {
+   "id": "1/blinkit/login-phone",
+   "schema": 1,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/blinkit/payment",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/blinkit/review",
+   "schema": 1,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/blinkit/search-product",
+   "schema": 1,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/countrydelight/address-hi",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "1/countrydelight/address",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "1/countrydelight/login-otp",
+   "schema": 1,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 4
+  },
+  {
+   "id": "1/countrydelight/login-phone",
+   "schema": 1,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/countrydelight/payment",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/countrydelight/subscribe",
+   "schema": 1,
+   "page_kind": "subscription_plan",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "1/countrydelight/wallet-recharge",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/dmart/address",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 7
+  },
+  {
+   "id": "1/dmart/cart",
+   "schema": 1,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/dmart/location",
+   "schema": 1,
+   "page_kind": "location_gate",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/dmart/login-password",
+   "schema": 1,
+   "page_kind": "login_password",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/dmart/payment",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/dmart/review",
+   "schema": 1,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/dmart/slot",
+   "schema": 1,
+   "page_kind": "slot",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/instamart/address",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "1/instamart/cart",
+   "schema": 1,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/instamart/login-phone",
+   "schema": 1,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/instamart/payment",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "1/instamart/review",
+   "schema": 1,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/instamart/search-product",
+   "schema": 1,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/jiomart/address",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 7
+  },
+  {
+   "id": "1/jiomart/cart",
+   "schema": 1,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/jiomart/location",
+   "schema": 1,
+   "page_kind": "location_gate",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/jiomart/login-otp",
+   "schema": 1,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 1
+  },
+  {
+   "id": "1/jiomart/login-phone",
+   "schema": 1,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/jiomart/payment",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/jiomart/review",
+   "schema": 1,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/jiomart/search-product",
+   "schema": 1,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/jiomart/slot",
+   "schema": 1,
+   "page_kind": "slot",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/licious/address",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "1/licious/cart",
+   "schema": 1,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/licious/login-otp",
+   "schema": 1,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 4
+  },
+  {
+   "id": "1/licious/login-phone",
+   "schema": 1,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/licious/payment",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/licious/product-prep",
+   "schema": 1,
+   "page_kind": "variant",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/licious/review",
+   "schema": 1,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/licious/search-product",
+   "schema": 1,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/licious/slot",
+   "schema": 1,
+   "page_kind": "slot",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/swiggy/address",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "1/swiggy/cart",
+   "schema": 1,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/swiggy/login-otp",
+   "schema": 1,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 1
+  },
+  {
+   "id": "1/swiggy/login-phone",
+   "schema": 1,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/swiggy/menu-customise",
+   "schema": 1,
+   "page_kind": "variant",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/swiggy/payment",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/swiggy/review",
+   "schema": 1,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/zepto/address",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "1/zepto/cart",
+   "schema": 1,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/zepto/location",
+   "schema": 1,
+   "page_kind": "location_gate",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/zepto/login-otp",
+   "schema": 1,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 1
+  },
+  {
+   "id": "1/zepto/login-phone",
+   "schema": 1,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/zepto/payment",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/zepto/review",
+   "schema": 1,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/zepto/search-product",
+   "schema": 1,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/zomato/address",
+   "schema": 1,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "1/zomato/cart",
+   "schema": 1,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "1/zomato/login-choice",
+   "schema": 1,
+   "page_kind": "login_chooser",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "1/zomato/login-otp",
+   "schema": 1,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 4
+  },
+  {
+   "id": "1/zomato/payment",
+   "schema": 1,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/zomato/review",
+   "schema": 1,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "1/zomato/search-product",
+   "schema": 1,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "2/1mg.com/address",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 9
+  },
+  {
+   "id": "2/1mg.com/delivery",
+   "schema": 2,
+   "page_kind": "slot",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "2/1mg.com/login-1-identifier",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/1mg.com/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "2/1mg.com/prescription",
+   "schema": 2,
+   "page_kind": "unknown",
+   "final_pay": false,
+   "handoff": "FILE_UPLOAD",
+   "fields": 2
+  },
+  {
+   "id": "2/1mg.com/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "2/ajio.com/address",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 9
+  },
+  {
+   "id": "2/ajio.com/login-1-identifier",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/ajio.com/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 5
+  },
+  {
+   "id": "2/ajio.com/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "2/amazon.in/address",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 11
+  },
+  {
+   "id": "2/amazon.in/card-iframe",
+   "schema": 2,
+   "page_kind": "payment_card",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "2/amazon.in/delivery",
+   "schema": 2,
+   "page_kind": "slot",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "2/amazon.in/login-1-email",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/amazon.in/login-2-password",
+   "schema": 2,
+   "page_kind": "login_password",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "2/amazon.in/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "2/amazon.in/review",
+   "schema": 2,
+   "page_kind": "review",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/amazon.in/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "2/apollo247.com/address",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 8
+  },
+  {
+   "id": "2/apollo247.com/login-1-identifier",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/apollo247.com/login-2-otp",
+   "schema": 2,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 6
+  },
+  {
+   "id": "2/apollo247.com/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 5
+  },
+  {
+   "id": "2/apollo247.com/prescription",
+   "schema": 2,
+   "page_kind": "unknown",
+   "final_pay": false,
+   "handoff": "FILE_UPLOAD",
+   "fields": 2
+  },
+  {
+   "id": "2/apollo247.com/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "2/croma.com/address",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 10
+  },
+  {
+   "id": "2/croma.com/delivery",
+   "schema": 2,
+   "page_kind": "slot",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "2/croma.com/login-1",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/croma.com/login-2-password",
+   "schema": 2,
+   "page_kind": "login_password",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "2/croma.com/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 5
+  },
+  {
+   "id": "2/croma.com/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "2/flipkart.com/address",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 11
+  },
+  {
+   "id": "2/flipkart.com/card-shadow",
+   "schema": 2,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "2/flipkart.com/login-1-identifier",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/flipkart.com/login-2-otp",
+   "schema": 2,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 1
+  },
+  {
+   "id": "2/flipkart.com/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 7
+  },
+  {
+   "id": "2/flipkart.com/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "2/meesho.com/address-en",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 7
+  },
+  {
+   "id": "2/meesho.com/address-hi",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 7
+  },
+  {
+   "id": "2/meesho.com/login-1-identifier",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/meesho.com/login-2-otp",
+   "schema": 2,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 4
+  },
+  {
+   "id": "2/meesho.com/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "2/meesho.com/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "2/myntra.com/address",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 11
+  },
+  {
+   "id": "2/myntra.com/login-1-identifier",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/myntra.com/login-2-otp",
+   "schema": 2,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 4
+  },
+  {
+   "id": "2/myntra.com/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 5
+  },
+  {
+   "id": "2/myntra.com/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "2/nykaa.com/address",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 8
+  },
+  {
+   "id": "2/nykaa.com/card-iframe",
+   "schema": 2,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "2/nykaa.com/login-1-identifier",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/nykaa.com/login-2-otp",
+   "schema": 2,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 6
+  },
+  {
+   "id": "2/nykaa.com/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "2/nykaa.com/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "2/pharmeasy.in/address",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 8
+  },
+  {
+   "id": "2/pharmeasy.in/login-1-identifier",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/pharmeasy.in/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 5
+  },
+  {
+   "id": "2/pharmeasy.in/pincode",
+   "schema": 2,
+   "page_kind": "location_gate",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/pharmeasy.in/prescription",
+   "schema": 2,
+   "page_kind": "unknown",
+   "final_pay": false,
+   "handoff": "FILE_UPLOAD",
+   "fields": 3
+  },
+  {
+   "id": "2/pharmeasy.in/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/reliancedigital.in/address",
+   "schema": 2,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 9
+  },
+  {
+   "id": "2/reliancedigital.in/login-1-identifier",
+   "schema": 2,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/reliancedigital.in/payment",
+   "schema": 2,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 5
+  },
+  {
+   "id": "2/reliancedigital.in/pincode",
+   "schema": 2,
+   "page_kind": "location_gate",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "2/reliancedigital.in/search",
+   "schema": 2,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "3/actbroadband/bill_pay",
+   "schema": 3,
+   "page_kind": "bill_fetch",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/airtel/recharge",
+   "schema": 3,
+   "page_kind": "bill_fetch",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/bescom/gateway_redirect",
+   "schema": 3,
+   "page_kind": "payment_redirect",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "3/bescom/quick_pay",
+   "schema": 3,
+   "page_kind": "bill_fetch",
+   "final_pay": false,
+   "handoff": "CAPTCHA",
+   "fields": 3
+  },
+  {
+   "id": "3/billdesk/payment_options",
+   "schema": 3,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "3/bookmyshow/login",
+   "schema": 3,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/bookmyshow/payment",
+   "schema": 3,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/bookmyshow/seat_layout",
+   "schema": 3,
+   "page_kind": "ticket_select",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/bookmyshow/summary",
+   "schema": 3,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "3/irctc/login",
+   "schema": 3,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": "CAPTCHA",
+   "fields": 4
+  },
+  {
+   "id": "3/irctc/login_otp",
+   "schema": 3,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 1
+  },
+  {
+   "id": "3/irctc/passengers",
+   "schema": 3,
+   "page_kind": "ticket_select",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "3/irctc/payment_mode",
+   "schema": 3,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/irctc/search",
+   "schema": 3,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 5
+  },
+  {
+   "id": "3/jio/recharge",
+   "schema": 3,
+   "page_kind": "bill_fetch",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "3/jio/recharge_hi",
+   "schema": 3,
+   "page_kind": "bill_fetch",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "3/makemytrip/flight_search",
+   "schema": 3,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "3/makemytrip/login",
+   "schema": 3,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/makemytrip/payment",
+   "schema": 3,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "3/makemytrip/traveller_details",
+   "schema": 3,
+   "page_kind": "ticket_select",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "3/ola/book_ride",
+   "schema": 3,
+   "page_kind": "search",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/ola/login",
+   "schema": 3,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "3/paytm_bills/bill_review",
+   "schema": 3,
+   "page_kind": "review",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/paytm_bills/electricity",
+   "schema": 3,
+   "page_kind": "bill_fetch",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "3/paytm_bills/upi_payment",
+   "schema": 3,
+   "page_kind": "payment_upi",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "3/phonepe/recharge",
+   "schema": 3,
+   "page_kind": "bill_fetch",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/redbus/passenger_info",
+   "schema": 3,
+   "page_kind": "ticket_select",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 7
+  },
+  {
+   "id": "3/redbus/payment",
+   "schema": 3,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "3/redbus/seat_select",
+   "schema": 3,
+   "page_kind": "ticket_select",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/tataplay/recharge",
+   "schema": 3,
+   "page_kind": "bill_fetch",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "3/uber/confirm",
+   "schema": 3,
+   "page_kind": "review",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/uber/login",
+   "schema": 3,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "3/uber/payment_methods",
+   "schema": 3,
+   "page_kind": "payment_method",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "3/uber/ride_request",
+   "schema": 3,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "4/aliexpress/checkout",
+   "schema": 4,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "4/aliexpress/login-intl",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": "CAPTCHA",
+   "fields": 3
+  },
+  {
+   "id": "4/aliexpress/product-sku",
+   "schema": 4,
+   "page_kind": "product",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "4/amazon-com/address",
+   "schema": 4,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 9
+  },
+  {
+   "id": "4/amazon-com/cart",
+   "schema": 4,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 0
+  },
+  {
+   "id": "4/amazon-com/login-email",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "4/amazon-com/login-otp",
+   "schema": 4,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 2
+  },
+  {
+   "id": "4/amazon-com/login-password",
+   "schema": 4,
+   "page_kind": "login_password",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/amazon-com/payment",
+   "schema": 4,
+   "page_kind": "payment_method",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/amazon-com/product",
+   "schema": 4,
+   "page_kind": "product",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "4/amazon-com/review",
+   "schema": 4,
+   "page_kind": "review",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 0
+  },
+  {
+   "id": "4/amazon-com/search",
+   "schema": 4,
+   "page_kind": "search",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/amazon-com/shipping",
+   "schema": 4,
+   "page_kind": "shipping",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "4/apple-web/signin-iframe",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": "PASSKEY",
+   "fields": 3
+  },
+  {
+   "id": "4/apple-web/subscribe-checkout",
+   "schema": 4,
+   "page_kind": "subscription_plan",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "4/ebay/checkout-guest-or-login",
+   "schema": 4,
+   "page_kind": "login_chooser",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 0
+  },
+  {
+   "id": "4/ebay/checkout-review",
+   "schema": 4,
+   "page_kind": "review",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/ebay/login-identifier",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "4/ebay/login-password",
+   "schema": 4,
+   "page_kind": "login_password",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/ebay/product-bin",
+   "schema": 4,
+   "page_kind": "product",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "4/etsy/cart-multi-shop",
+   "schema": 4,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/etsy/checkout-address-card",
+   "schema": 4,
+   "page_kind": "payment_method",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 14
+  },
+  {
+   "id": "4/etsy/listing",
+   "schema": 4,
+   "page_kind": "product",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "4/etsy/login-modal",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "4/google-web/play-redeem-payment",
+   "schema": 4,
+   "page_kind": "payment_method",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "4/google-web/signin-identifier",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": "PASSKEY",
+   "fields": 1
+  },
+  {
+   "id": "4/gumroad/checkout-overlay",
+   "schema": 4,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "4/gumroad/product-purchase",
+   "schema": 4,
+   "page_kind": "product",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/netflix/login-hindi",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/netflix/login",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "4/netflix/payment-picker",
+   "schema": 4,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 7
+  },
+  {
+   "id": "4/netflix/plan-select",
+   "schema": 4,
+   "page_kind": "subscription_plan",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "4/shopify-checkout/cart-drawer",
+   "schema": 4,
+   "page_kind": "cart",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "4/shopify-checkout/checkout-information",
+   "schema": 4,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 14
+  },
+  {
+   "id": "4/shopify-checkout/checkout-payment",
+   "schema": 4,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "4/shopify-checkout/checkout-shipping",
+   "schema": 4,
+   "page_kind": "shipping",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "4/shopify-checkout/razorpay-modal",
+   "schema": 4,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": "UPI_APPROVAL",
+   "fields": 1
+  },
+  {
+   "id": "4/spotify/checkout-payment",
+   "schema": 4,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 8
+  },
+  {
+   "id": "4/spotify/login",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/spotify/premium-plans-shadow",
+   "schema": 4,
+   "page_kind": "subscription_plan",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "4/steam/age-gate",
+   "schema": 4,
+   "page_kind": "unknown",
+   "final_pay": false,
+   "handoff": "AGE_GATE",
+   "fields": 3
+  },
+  {
+   "id": "4/steam/app-page-addcart",
+   "schema": 4,
+   "page_kind": "product",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 0
+  },
+  {
+   "id": "4/steam/checkout-payment",
+   "schema": 4,
+   "page_kind": "payment_card",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 15
+  },
+  {
+   "id": "4/steam/login",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 3
+  },
+  {
+   "id": "4/steam/review-ssa",
+   "schema": 4,
+   "page_kind": "review",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/stripe-checkout/3ds-challenge",
+   "schema": 4,
+   "page_kind": "handoff_3ds",
+   "final_pay": false,
+   "handoff": "THREEDS_OTP",
+   "fields": 1
+  },
+  {
+   "id": "4/stripe-checkout/elements-embedded",
+   "schema": 4,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "4/stripe-checkout/hosted-session",
+   "schema": 4,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 9
+  },
+  {
+   "id": "4/woocommerce/checkout-classic",
+   "schema": 4,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 18
+  },
+  {
+   "id": "4/woocommerce/my-account-login",
+   "schema": 4,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "4/woocommerce/product-variable",
+   "schema": 4,
+   "page_kind": "product",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "5/address-forms/hindi",
+   "schema": 5,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 5
+  },
+  {
+   "id": "5/address-forms/india-no-autocomplete",
+   "schema": 5,
+   "page_kind": "address",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 8
+  },
+  {
+   "id": "5/apple-signin/button-handoff",
+   "schema": 5,
+   "page_kind": "handoff_social",
+   "final_pay": false,
+   "handoff": "SOCIAL_LOGIN",
+   "fields": 0
+  },
+  {
+   "id": "5/captcha/hcaptcha-turnstile-interstitial",
+   "schema": 5,
+   "page_kind": "handoff_captcha",
+   "final_pay": false,
+   "handoff": "CAPTCHA",
+   "fields": 0
+  },
+  {
+   "id": "5/captcha/recaptcha-v2",
+   "schema": 5,
+   "page_kind": "handoff_captcha",
+   "final_pay": false,
+   "handoff": "CAPTCHA",
+   "fields": 1
+  },
+  {
+   "id": "5/captcha/text-image-hindi",
+   "schema": 5,
+   "page_kind": "handoff_captcha",
+   "final_pay": false,
+   "handoff": "CAPTCHA",
+   "fields": 1
+  },
+  {
+   "id": "5/cashfree/drop-in",
+   "schema": 5,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "5/desktop-a11y/native-checkout",
+   "schema": 5,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "5/generic-login/step1-email",
+   "schema": 5,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "5/generic-login/step2-password",
+   "schema": 5,
+   "page_kind": "login_password",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "5/google-signin/accounts-identifier",
+   "schema": 5,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "5/google-signin/button-handoff",
+   "schema": 5,
+   "page_kind": "handoff_social",
+   "final_pay": false,
+   "handoff": "SOCIAL_LOGIN",
+   "fields": 2
+  },
+  {
+   "id": "5/magic-link/email-only",
+   "schema": 5,
+   "page_kind": "handoff_magic_link",
+   "final_pay": false,
+   "handoff": "MAGIC_LINK",
+   "fields": 1
+  },
+  {
+   "id": "5/otp-widgets/hindi-phone",
+   "schema": 5,
+   "page_kind": "login_identifier",
+   "final_pay": false,
+   "handoff": null,
+   "fields": 1
+  },
+  {
+   "id": "5/otp-widgets/single-field",
+   "schema": 5,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 1
+  },
+  {
+   "id": "5/otp-widgets/six-boxes",
+   "schema": 5,
+   "page_kind": "login_otp",
+   "final_pay": false,
+   "handoff": "OTP",
+   "fields": 1
+  },
+  {
+   "id": "5/passkey/conditional-ui",
+   "schema": 5,
+   "page_kind": "handoff_passkey",
+   "final_pay": false,
+   "handoff": "PASSKEY",
+   "fields": 1
+  },
+  {
+   "id": "5/paytm/pg-page",
+   "schema": 5,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "5/payu/hosted-page",
+   "schema": 5,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 5
+  },
+  {
+   "id": "5/phonepe/pg-upi",
+   "schema": 5,
+   "page_kind": "payment_upi",
+   "final_pay": true,
+   "handoff": "UPI_APPROVAL",
+   "fields": 1
+  },
+  {
+   "id": "5/razorpay/card-form",
+   "schema": 5,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 4
+  },
+  {
+   "id": "5/razorpay/checkout-iframe",
+   "schema": 5,
+   "page_kind": "payment_method",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "5/razorpay/upi-intent-qr",
+   "schema": 5,
+   "page_kind": "payment_upi",
+   "final_pay": false,
+   "handoff": "UPI_QR",
+   "fields": 1
+  },
+  {
+   "id": "5/saved-card-cvv/saved-card-list",
+   "schema": 5,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": "CVV",
+   "fields": 2
+  },
+  {
+   "id": "5/shadow-dom/web-component-card",
+   "schema": 5,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 2
+  },
+  {
+   "id": "5/stripe-elements/hosted-checkout",
+   "schema": 5,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 6
+  },
+  {
+   "id": "5/stripe-elements/payment-element",
+   "schema": 5,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 5
+  },
+  {
+   "id": "5/stripe-elements/split-elements",
+   "schema": 5,
+   "page_kind": "payment_card",
+   "final_pay": true,
+   "handoff": null,
+   "fields": 3
+  },
+  {
+   "id": "5/threeds-bank/acs-otp",
+   "schema": 5,
+   "page_kind": "handoff_3ds",
+   "final_pay": false,
+   "handoff": "THREEDS_OTP",
+   "fields": 1
+  },
+  {
+   "id": "5/threeds-bank/app-approval",
+   "schema": 5,
+   "page_kind": "handoff_3ds",
+   "final_pay": false,
+   "handoff": "THREEDS_APP",
+   "fields": 0
+  }
+ ]
+}
