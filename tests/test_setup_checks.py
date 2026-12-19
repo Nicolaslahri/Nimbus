@@ -77,6 +77,33 @@ class Mic(unittest.TestCase):
     def test_not_windows(self):
         self.assertIsNone(self.run_state({}, win=False))
 
+    def test_desktop_apps_switch_off(self):
+        # the switch that governs Nimbus's python.exe: global is Allow, NonPackaged is Deny
+        tree = {CAP + "\\{a}": {"DeviceState": 1}, "HKCU|" + sc._CONSENT: {"Value": "Allow"},
+                "HKCU|" + sc._CONSENT_DESKTOP: {"Value": "Deny"}}
+        self.assertEqual(self.run_state(tree), "blocked")
+
+    def test_desktop_apps_switch_on(self):
+        tree = {CAP + "\\{a}": {"DeviceState": 1}, "HKCU|" + sc._CONSENT_DESKTOP: {"Value": "Allow"}}
+        self.assertEqual(self.run_state(tree), "ok")
+
+    def test_per_app_deny_for_this_python(self):
+        key = sys.executable.lower().replace("/", "\\").replace("\\", "#")
+        tree = {CAP + "\\{a}": {"DeviceState": 1}, "HKCU|" + sc._CONSENT_DESKTOP: {"Value": "Allow"},
+                "HKCU|" + sc._CONSENT_DESKTOP + "\\" + key: {"Value": "Deny"}}
+        self.assertEqual(self.run_state(tree), "blocked")
+
+    def test_per_app_deny_for_other_app_is_ignored(self):
+        tree = {CAP + "\\{a}": {"DeviceState": 1}, "HKCU|" + sc._CONSENT_DESKTOP: {"Value": "Allow"},
+                "HKCU|" + sc._CONSENT_DESKTOP + "\\C:#other#app.exe": {"Value": "Deny"}}
+        self.assertEqual(self.run_state(tree), "ok")
+
+    def test_group_policy_force_deny(self):
+        base = {CAP + "\\{a}": {"DeviceState": 1}}
+        self.assertEqual(self.run_state({**base, "HKLM|" + sc._POLICY: {"LetAppsAccessMicrophone": 2}}), "blocked")
+        self.assertEqual(self.run_state({**base, "HKLM|" + sc._POLICY: {"LetAppsAccessMicrophone": 0}}), "ok")
+        self.assertEqual(self.run_state({**base, "HKLM|" + sc._POLICY: {"LetAppsAccessMicrophone": 1}}), "ok")
+
 
 class SignIn(unittest.TestCase):
     def test_env_and_files(self):
@@ -110,13 +137,31 @@ class SignIn(unittest.TestCase):
 class Extras(unittest.TestCase):
     def test_premiere_error_only_when_failed(self):
         sc.forget()
-        with patch.object(sc, "ffmpeg_ready", return_value=False), patch.object(sc, "voice_packages", return_value=False), \
+        with patch.object(sys, "platform", "win32"), patch.object(sc, "ffmpeg_ready", return_value=False), \
+                patch.object(sc, "voice_packages", return_value=False), \
                 patch.object(sc, "mic_state", return_value="none"), patch.object(sc, "panel_result", "could not update"):
             e = sc.extras()
         self.assertEqual(e, {"ffmpeg": False, "voice_packages": False, "mic": "none", "premiere_error": "could not update"})
         with patch.object(sc, "ffmpeg_ready", return_value=None), patch.object(sc, "voice_packages", return_value=None), \
                 patch.object(sc, "mic_state", return_value=None), patch.object(sc, "panel_result", "installed"):
             self.assertEqual(sc.extras(), {})
+
+    def test_linux_keeps_old_checklist(self):
+        # ffmpeg / voice-package facts are Windows-only: Linux must not grow the new steps
+        with patch.object(sys, "platform", "linux"), patch.object(sc, "ffmpeg_ready", return_value=False) as f, \
+                patch.object(sc, "voice_packages", return_value=False) as v, patch.object(sc, "panel_result", ""):
+            self.assertEqual(sc.extras(), {})
+        f.assert_not_called()
+        v.assert_not_called()
+
+    def test_install_ffmpeg_button_needs_no_model(self):
+        # the Install FFmpeg button sends "install ffmpeg": the fast path must turn it into the install action
+        import nimbusd
+        class B:
+            up = False
+        got = nimbusd.fast_path("install ffmpeg", B())
+        self.assertIsNotNone(got)
+        self.assertEqual(got[1], [{"do": "edit_video", "op": "install_tool", "name": "ffmpeg"}])
 
     def test_fix_mic_opens_right_page(self):
         opened = []
