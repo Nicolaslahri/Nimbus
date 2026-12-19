@@ -62,6 +62,10 @@ How:
   to 30", "screenshot this window", "close Chrome".
 - **Works inside apps and web pages:** clicks, types, fills forms, scrolls, drags, on any app it can see.
 - **Shows you:** a pointer that flies to what it means, and arrows, circles and notes drawn over your screen.
+- **Controls where sound goes:** "play Spotify on my headphones", "switch audio to the speakers", "set headphones volume
+  to 40", "connect my headphones", "what are my audio outputs" (a card with every output, its volume and your Bluetooth
+  devices). Linux uses pactl/wpctl and bluetoothctl; Windows uses pycaw (or the AudioDeviceCmdlets PowerShell module),
+  and for one app's output it opens the volume mixer because Windows has no public command for that.
 - **Quick answers as cards:** time, weather, system info, now playing, timers and reminders that dock to a corner.
 - **Remembers you:** your city, your apps, how you like things done.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
