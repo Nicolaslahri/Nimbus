@@ -45,6 +45,7 @@ import memory  # noqa: E402
 import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
+import win_uia  # noqa: E402  (UI Automation controls list; inert off Windows)
 import media_jobs
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
@@ -1166,6 +1167,12 @@ learned before comes back as "what_you_know_about_the_user": follow it.
 
 if WIN:
     SYSTEM = SYSTEM.replace("(Hyprland)", "(Windows)").replace("(bash)", "(PowerShell)")
+    SYSTEM += """
+Windows controls: when the note has "ui" (the front window's real buttons, fields and links, read through UI Automation), \
+prefer these over aiming at pixels; the numbers are valid for this turn only:
+  {{"do":"ui_click","n":12,"label":"Save"}}  optional "button":"right", "count":2 (those use the mouse)   \
+{{"do":"ui_type","n":14,"text":"report.docx","enter":true}}  sets a field's text directly (clicks it and types when it cannot)
+"""
 
 _CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
 
@@ -2477,7 +2484,7 @@ Reply with ONE JSON object: {"answer": "...", "needs_screen": false}"""
 # ================================================================ one task
 
 DESTRUCTIVE = re.compile(r"\b(delet|remov|trash|uninstall|erase|wipe|empty|discard|rm -)", re.I)
-ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
+ICONS = {"ui_click": "ads_click", "ui_type": "keyboard", "click": "ads_click", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
          "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
@@ -2547,6 +2554,35 @@ class Task:
                 return e
         return None
 
+    def ui_elem(self, a: dict):
+        """The UI Automation control an action names (by number from this turn's list, else by name), or None."""
+        snap = win_uia.last()
+        if not snap:
+            return None
+        return snap.get(a.get("n")) or snap.find(a.get("name") or a.get("label") or "")
+
+    def act_ui(self, a: dict) -> str:
+        e = self.ui_elem(a)
+        if not e:
+            return "FAILED: no such control in the list; look at the screenshot and use x,y instead"
+        h = self.hands
+        mouse = a.get("do") == "ui_click" and (a.get("button", "left") != "left" or int(a.get("count", 1)) > 1)
+        how = "point" if mouse else win_uia.act(e, "type" if a.get("do") == "ui_type" else "press", str(a.get("text", "")))
+        if how == "point" or (how == "focused" and a.get("do") == "ui_type"):
+            cx, cy = e.center
+            h.move(cx, cy)
+            time.sleep(0.06)
+            if how == "point":
+                self.probe(f"{max(self.screen.x, cx - 160)},{max(self.screen.y, cy - 100)} 320x200")
+                h.click(a.get("button", "left"), int(a.get("count", 1)))
+            if a.get("do") == "ui_type":
+                if how == "point":
+                    time.sleep(0.1)
+                h.type(str(a.get("text", "")))
+        if a.get("do") == "ui_type" and a.get("enter"):
+            h.keys("Return")
+        return "ok" if how != "busy" else "ok (sent; the app is still busy, maybe a dialog opened)"
+
     def label(self, a: dict) -> str:
         do = a.get("do")
         if do in ("type", "web_type"):
@@ -2566,6 +2602,10 @@ class Task:
         if do == "web_click":
             e = self.element(a.get("n"))
             return f"Click {e['name'] if e else '#' + str(a.get('n'))}"
+        if do in ("ui_click", "ui_type"):
+            u = self.ui_elem(a)
+            what = a.get("label") or (u.name if u else "") or f"#{a.get('n')}"
+            return f"Type in {what}" if do == "ui_type" else f"Click {what}"
         if do == "volume":
             return "Volume " + (f"{a['set']}%" if "set" in a else "mute" if "mute" in a else
                                 ("+" if a.get("change", 0) > 0 else "") + f"{a.get('change', 0)}%")
@@ -2638,6 +2678,9 @@ class Task:
                 return list(self.screen.to_layout(a["x"], a["y"]))
             if do == "stroke" and a.get("points"):
                 return list(self.screen.to_layout(*a["points"][0]))
+            if do in ("ui_click", "ui_type"):
+                u = self.ui_elem(a)
+                return list(u.center) if u else None
             if do in ("web_click", "web_type") and self.win and self.page:
                 e = self.element(a.get("n"))
                 if not e:
@@ -2688,6 +2731,8 @@ class Task:
             lx, ly = self.screen.to_layout(a["x"], a["y"])
             h.move(lx, ly)
             return "ok"
+        if do in ("ui_click", "ui_type"):
+            return self.act_ui(a)
         if do in ("click", "scroll", "drag"):
             lx, ly = self.screen.to_layout(a["x"], a["y"])
             h.move(lx, ly)
@@ -3566,6 +3611,10 @@ class Task:
                 web = self.page_note(windows)
                 if web:
                     note["browser"] = web
+                elif WIN:  # the page list covers a browser with the extension; otherwise list the window's own controls
+                    ui = win_uia.turn_note(lambda x, y: self.screen.to_image(x, y))
+                    if ui:
+                        note["ui"] = ui
                 if time.time() < self.d.overlay_until and self.d.overlay:
                     note["your_drawings_on_screen"] = self.d.overlay[-8:] + [
                         "(an overlay only you made: remove it with clear_drawing, never by clicking)"]
