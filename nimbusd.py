@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import apiconnect  # noqa: E402  (any REST API the user adds; see apiconnect.py)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -1122,6 +1123,7 @@ Drawing on the screen (an overlay over everything; it never touches the apps; sc
   {{"do":"draw","shape":"box","x":X,"y":Y,"w":W,"h":H,"color":"#4da6ff"}}   x,y = top left; "fill":true for a highlight
   {{"do":"draw","shape":"line","x":X1,"y":Y1,"x2":X2,"y2":Y2}}   optional "width":6 on any shape
   {{"do":"clear_drawing"}}
+  {{"do":"api_call","api":"<name>","op":"<operation>","args":{{...}}}}   call a REST API the user connected (listed at the end, when there are any); args = parameters by name, "body" for a request body. Only an API the user connected, never to type or guess credentials. Anything but a GET asks the user first; the summarised result comes back next turn. {{"do":"api_find","api":"<name>","query":"words"}} lists matching operations
 Drawings stay until cleared or 30 s ("seconds" on a draw to change; 0 = until cleared). Use them to answer, point things out, explain or show: when the user asks a question about the screen or to you ("can you hear me?", "where is the save button?"), answer by drawing (e.g. big text in the middle, or an arrow plus a short label) and set "done": true. For "where is X?" when X is on screen: one turn, a box on it plus an arrow and a short label, no clicks and no navigating. Follow the user's wishes on size, colour, position and wording exactly.
 Mark an action that deletes, removes, trashes, uninstalls or empties the user's files or data with \
 "destructive": true (the user may have asked to confirm those). Clearing a canvas or a drawing is not destructive.
@@ -1166,6 +1168,16 @@ learned before comes back as "what_you_know_about_the_user": follow it.
 
 if WIN:
     SYSTEM = SYSTEM.replace("(Hyprland)", "(Windows)").replace("(bash)", "(PowerShell)")
+
+def system_prompt(screen) -> str:
+    """The system prompt, with the user's connected APIs (if any) listed at the end."""
+    base = SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+    try:
+        extra = apiconnect.prompt_section()
+    except Exception:  # noqa: BLE001  (a broken api file must never stop a task)
+        extra = ""
+    return base + ("\n" + extra + "\n" if extra else "")
+
 
 _CHILDREN: list = []  # Claude processes, ended when Nimbus exits so none linger
 
@@ -1267,7 +1279,7 @@ class Brain:
              # (Each of these cost seconds per turn: Claude would think or call a tool before answering.)
              "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
              "--setting-sources", "", "--settings", '{"alwaysThinkingEnabled":false}',
-             "--system-prompt", system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())],
+             "--system-prompt", system or system_prompt(screen)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
             cwd=tempfile.gettempdir() if WIN else os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
             **({"creationflags": 0x08000000} if WIN else {}),  # CREATE_NO_WINDOW: no console flashing up
@@ -1386,7 +1398,7 @@ class ApiBrain:
                 pass
         elif prov.get("key_env"):
             self.key = os.environ.get(prov["key_env"], "")
-        sysmsg = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+        sysmsg = system or system_prompt(screen)
         if re.search(r"qwen", str(prov.get("model", "")), re.I):
             sysmsg += "\n/no_think"  # Qwen's own switch: answer straight away
         self.messages = [{"role": "system", "content": sysmsg}]
@@ -1908,7 +1920,7 @@ class CliBrain:
         self.tool, self.model = tool, f"cli:{tool}" + (f"#{self.choice}" if self.choice else "")
         self.exe = find_cli(tool) or tool
         self.pre = ["cmd.exe", "/c"] if WIN and self.exe.lower().endswith((".cmd", ".bat")) else []
-        self.system = system or SYSTEM.format(os=os_name(), iw=screen.iw, ih=screen.ih, layout=screen.layout_desc())
+        self.system = system or system_prompt(screen)
         self.history: list[tuple[str, str]] = []  # (user text, assistant reply) per earlier turn
         self.ready = threading.Event()
         self.ready.set()
@@ -2134,6 +2146,38 @@ def connect(cfg: dict, text: str) -> dict:
         found_providers(cfg, fresh=True)
         return {"ok": True, "url": base, "models": len(models)}
     return {"ok": False, "error": f"No model server answered at {url} ({last[:120]})"}
+
+
+def handle_api_command(cmd: str, o: dict) -> None:
+    """Settings > APIs. Secrets arrive in the command and go straight to apiconnect's private file; the answer
+    carries only a message and the list (which says whether a secret is saved, never what it is)."""
+    name = str(o.get("name", "")).strip().lower()
+    try:
+        if cmd == "api_add":
+            r = apiconnect.add_api(str(o.get("source", "")), name, o.get("auth") if isinstance(o.get("auth"), dict) else None,
+                                   o.get("secret") if isinstance(o.get("secret"), dict) else None, str(o.get("base_url", "")))
+            if r.get("ok"):
+                name = r["name"]
+                r["message"] = f"Added {r['name']}: {r['ops']} operation{'s' if r['ops'] != 1 else ''}" + \
+                               (". Add its credentials, then Test." if r.get("needs_secret") else "") + \
+                               (" " + r["warning"] if r.get("warning") else "")
+            else:
+                r["message"] = r.get("error", "Could not add it")
+        elif cmd == "api_secret":
+            r = apiconnect.set_secret(name, o.get("auth") if isinstance(o.get("auth"), dict) else None,
+                                      o.get("secret") if isinstance(o.get("secret"), dict) else {})
+            r["message"] = "Saved." if r.get("ok") else r.get("error", "")
+        elif cmd == "api_test":
+            r = apiconnect.test_api(name)
+        elif cmd == "api_remove":
+            r = apiconnect.remove_api(name)
+            r["message"] = f"Removed {name}." if r.get("ok") else r.get("error", "")
+        else:
+            r = {"ok": True, "message": ""}
+    except Exception as e:  # noqa: BLE001
+        r = {"ok": False, "message": f"That did not work ({redact(str(e))[:100]})"}
+    emit("api", {"ok": bool(r.get("ok")), "message": r.get("message", ""), "name": name})
+    emit("apis", apiconnect.list_apis())
 
 
 def save_config_value(key: str, value) -> None:
@@ -2482,7 +2526,7 @@ ICONS = {"click": "ads_click", "web_click": "ads_click", "web_click_selector": "
          "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
-         "note": "edit_note", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
+         "note": "edit_note", "api_call": "api", "api_find": "manage_search", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause",
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
          "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit"}
 
@@ -2590,6 +2634,10 @@ class Task:
             return "Learned: " + str(a.get("fact", ""))[:70]
         if do == "run":
             return "Run " + str(a.get("cmd", ""))[:60]
+        if do == "api_call":
+            return f"Call {a.get('api', 'API')}: {a.get('op', '')}"[:80]
+        if do == "api_find":
+            return f"Look up {a.get('api') or 'API'} operations"
         if do == "workspace":
             return f"Workspace {a.get('n')}"
         if do == "spotify":
@@ -2668,6 +2716,25 @@ class Task:
                 return "would ask you first (deletes something)"
             if not self.confirm(self.label(a)):
                 raise PermissionError("you said no")
+        if do == "api_call":
+            args = a.get("args") if isinstance(a.get("args"), dict) else {}
+            try:
+                plan = apiconnect.describe_call(str(a.get("api", "")), str(a.get("op", "")), args)
+            except apiconnect.ApiError as e:
+                return f"FAILED: {e}"
+            if plan["write"]:  # sending, changing or deleting anything on someone's service always asks, whatever the settings
+                if self.dry:
+                    return "would ask you first, then " + plan["details"][0]
+                if not self.confirm(plan["summary"] + "\n" + "\n".join(plan["details"][:6])):
+                    raise PermissionError("you said no")
+            elif self.dry:
+                return "would " + plan["details"][0]
+            try:
+                return "ok: " + apiconnect.call(str(a.get("api", "")), str(a.get("op", "")), args)
+            except apiconnect.ApiError as e:
+                return f"FAILED: {e}"
+        if do == "api_find":
+            return apiconnect.find_ops(str(a.get("api", "")).lower(), str(a.get("query", "")))
         if do == "draw":
             d = self.drawing(a)
             emit("draw", d)
@@ -4261,7 +4328,8 @@ class Daemon:
         quick.TIMERS.emit = emit
         threading.Thread(target=self.premiere_setup, daemon=True).start()
         emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
-                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg),
+                               "apis": apiconnect.list_apis()})
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
         for t in list(quick.TIMERS.items):  # timers that survived a restart go back into the island
             emit("card", {"type": t["kind"], "id": t["id"], "label": t["label"], "ends": t["at"], "at": t["at"],
@@ -4350,6 +4418,8 @@ class Daemon:
                 self.overlay_until, self.overlay = 0.0, []
             elif cmd == "keys":
                 emit("keys", api_keys(self.cfg))
+            elif cmd in ("apis", "api_add", "api_test", "api_remove", "api_secret"):  # settings: connected REST APIs
+                threading.Thread(target=handle_api_command, args=(cmd, o), daemon=True).start()
             elif cmd == "connect":  # settings: a server address (and key) to add
                 def go(o=o):
                     r = connect(self.cfg, str(o.get("text", "")))
@@ -4359,7 +4429,8 @@ class Daemon:
                 threading.Thread(target=go, daemon=True).start()
             elif cmd == "status":
                 emit("ready", {"bridge": self.bridge.up, "model": self.model, "models": model_list(self.cfg),
-                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg)})
+                               "setup": setup_state(self.cfg, self.bridge.up), "keys": api_keys(self.cfg),
+                               "apis": apiconnect.list_apis()})
             elif cmd == "quit":
                 break
         if self.task:
