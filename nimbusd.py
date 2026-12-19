@@ -3976,7 +3976,8 @@ class Daemon:
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
         self.meter = usage.tracker()
-        self.meter.overrides = (self.cfg.get("usage") or {}).get("prices") or {}
+        _u = self.cfg.get("usage")
+        self.meter.overrides = _u.get("prices") if isinstance(_u, dict) and isinstance(_u.get("prices"), dict) else {}
         self._usage_at = 0.0
 
         def usage_changed(summary):  # live numbers for the bar, at most one event a second

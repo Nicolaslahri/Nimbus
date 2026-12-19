@@ -67,7 +67,7 @@ def price_for(model: str, overrides: dict | None = None) -> tuple[float, float, 
     """Longest matching model-name prefix (OpenRouter-style "vendor/" prefixes ignored), or None when unknown."""
     name = (model or "").lower().split("/")[-1]
     table = {k.lower(): tuple(v) for k, v in PRICES.items()}
-    for k, v in (overrides or {}).items():
+    for k, v in (overrides.items() if isinstance(overrides, dict) else ()):
         try:
             vals = [float(x) for x in v]
             table[k.lower()] = tuple((vals + [0.0, 0.0, 0.0, 0.0])[:4])
@@ -244,13 +244,18 @@ class Tracker:
 
     # ---- budgets
     def set_budget(self, daily: float | None = None, monthly: float | None = None) -> dict:
+        def clean(v: float) -> float:
+            return v if 0.0 < v < 1e9 else 0.0  # negative, NaN and infinite mean "off"
+
         with self.lock:
+            before = (self.budget["daily_usd"], self.budget["monthly_usd"])
             if daily is not None:
-                self.budget["daily_usd"] = max(0.0, float(daily))
+                self.budget["daily_usd"] = clean(float(daily))
             if monthly is not None:
-                self.budget["monthly_usd"] = max(0.0, float(monthly))
-            self.budget["alerted"] = []  # a new limit starts fresh
-            self._save_budget()
+                self.budget["monthly_usd"] = clean(float(monthly))
+            if (self.budget["daily_usd"], self.budget["monthly_usd"]) != before:
+                self.budget["alerted"] = []  # a new limit starts fresh; re-saving the same one must not repeat alerts
+                self._save_budget()
         return {"daily_usd": self.budget["daily_usd"], "monthly_usd": self.budget["monthly_usd"]}
 
     def _check_budget(self) -> list[str]:

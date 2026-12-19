@@ -125,6 +125,22 @@ class Tracking(unittest.TestCase):
             f.write("not json\n{\"ts\": \"x\"}\n")
         self.assertEqual(len(usage.Tracker(self.tmp.name, Clock(T0)).events), 1)
 
+    def test_resaving_same_budget_keeps_alert_state(self):
+        tr = make(self.tmp.name, Clock(T0))
+        alerts = []
+        tr.on_alert = alerts.append
+        tr.set_budget(daily=1.0)
+        tr.record("C", "claude-sonnet-5", {"tin": 0, "tout": 100_000})   # $1.50, over
+        self.assertEqual(len(alerts), 1)
+        tr.set_budget(daily=1.0)                                          # the bar re-sends the same value on blur
+        tr.record("C", "claude-sonnet-5", {"tin": 0, "tout": 1000})
+        self.assertEqual(len(alerts), 1)
+        tr.set_budget(daily=float("nan"))
+        self.assertEqual(tr.budget["daily_usd"], 0.0)
+
+    def test_bad_price_overrides_ignored(self):
+        self.assertIsNotNone(usage.price_for("claude-haiku-5-5", ["not", "a", "dict"]))
+
     def test_unwritable_dir_does_not_raise(self):
         f = os.path.join(self.tmp.name, "afile")
         open(f, "w").close()
