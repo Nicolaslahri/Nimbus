@@ -493,3 +493,18 @@ class Contract(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModelLabelClicks(unittest.TestCase):
+    """A pixel click's label comes from the model ("Send button"), so describing words must not hide the verb."""
+
+    def test_send_button_labels_pause(self):
+        import dataclasses
+        f = {x.name for x in dataclasses.fields(rd.DetectCtx)}
+        ctx = rd.DetectCtx(**{k: v for k, v in dict(user_text="Send it.", host="mail.google.com", cfg={}).items() if k in f})
+        for label in ("Send button", "the Send button", "Click Send button", "blue Send icon"):
+            c = rd.classify({"do": "click", "x": 10, "y": 10, "label": label}, ctx)
+            self.assertIsNotNone(c, label)
+            self.assertEqual(c.category, "email")
+        for label in ("Search button", "Send feedback button", "Reply button"):
+            self.assertIsNone(rd.classify({"do": "click", "x": 10, "y": 10, "label": label}, ctx), label)

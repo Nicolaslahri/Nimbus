@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractNativeEventFilter, Property, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication, QIcon, QRegion
+from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication, QIcon, QImage, QRegion
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -126,6 +126,11 @@ def user32():
 
 
 _user32_module = user32   # register_hotkeys() has a parameter of the same name
+# Hero orb: the big orb is centred in the window, ORB_CY_FROM_BOTTOM in from the bottom edge (bar.qml's orbInset keeps
+# the same number, and pushes the orb up for the largest sizes so the caption still fits under it).
+ORB_CY_FROM_BOTTOM = 84
+HERO_ORB_PX = 112
+HERO_HIT = 0.92  # the clickable disc is 92 % of the orb diameter: the bloom around it is not clickable
 
 
 def find_python() -> str:
@@ -225,6 +230,124 @@ class Child:
                 p.kill()
 
 
+def mask_region(rects) -> QRegion:
+    """The click mask for a list of [x, y, w, h] or [x, y, w, h, shape] rectangles (window coordinates).
+
+    shape "e" (or 1 / true) makes that entry an ellipse inscribed in the rectangle: the hero orb is round, and the
+    bloom and corners around it must stay click-through. Anything malformed or empty is skipped, never raised.
+    """
+    region = QRegion()
+    for r in rects if isinstance(rects, (list, tuple)) else []:
+        try:
+            x, y, w, h = (int(round(float(v))) for v in r[:4])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if w <= 0 or h <= 0:
+            continue
+        round_ = len(r) > 4 and r[4] in ("e", 1, True)
+        region = region.united(QRegion(QRect(x, y, w, h), QRegion.Ellipse) if round_ else QRegion(QRect(x, y, w, h)))
+    return region
+
+
+def fill_to_image(sw: float, sh: float, iw: float, ih: float, rx: float, ry: float, rw: float, rh: float):
+    """A screen rectangle -> the same rectangle in wallpaper-image pixels, for a wallpaper shown as "Fill" (scaled to
+    cover the screen, centred, the overflow cropped): Windows' default. Returns (x, y, w, h), clipped to the image."""
+    if min(sw, sh, iw, ih) <= 0:
+        return None
+    k = max(sw / iw, sh / ih)
+    ox, oy = (sw - iw * k) / 2, (sh - ih * k) / 2
+    x0, y0 = max(0.0, (rx - ox) / k), max(0.0, (ry - oy) / k)
+    x1, y1 = min(float(iw), (rx + rw - ox) / k), min(float(ih), (ry + rh - oy) / k)
+    if x1 - x0 < 1 or y1 - y0 < 1:
+        return None
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def mean_luma(img) -> float:
+    """Mean Rec.709 luminance 0..1 of a QImage (sampled on a 16 x 16 grid); -1 for a null image."""
+    if img is None or img.isNull():
+        return -1.0
+    small = img.scaled(16, 16, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_RGB32)
+    tot = 0.0
+    for y in range(16):
+        for x in range(16):
+            c = small.pixelColor(x, y)
+            tot += 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF()
+    return tot / 256.0
+
+
+def orb_rect(d: float = HERO_ORB_PX) -> list:
+    """The default hero orb hit ellipse, as a mask entry: used until bar.qml reports the real shape."""
+    hit = d * HERO_HIT
+    return [WIN_W / 2 - hit / 2, WIN_H - ORB_CY_FROM_BOTTOM - hit / 2, hit, hit, "e"]
+
+
+class WindowMover(QObject):
+    """Moves the (fixed size) bar window so it follows the cursor while the left button is held: the orb is live under
+    the pointer, not a ghost. Not startSystemMove: Windows keeps a dragged window's top on screen, and the bar sits at
+    the bottom of a tall see-through window, so the orb stopped halfway up. Polled on a precise 4 ms timer (faster than
+    a 240 Hz monitor) and the window is only touched when the cursor really moved. `cursor` and `button_down` are
+    injectable so the follow logic is testable without a real mouse."""
+    finished = Signal(int, int)   # where the window was dropped (after the keep-on-screen pull-back)
+
+    def __init__(self, view, cursor=None, button_down=None, interval: int = 4, parent=None):
+        super().__init__(parent)
+        self.view = view
+        self._cursor = cursor or self._qt_cursor
+        self._down = button_down or self._left_down
+        self.active = False
+        self._start = (0, 0)
+        self._origin = (0, 0)
+        self._last = None
+        self.timer = QTimer(self)
+        self.timer.setTimerType(Qt.PreciseTimer)
+        self.timer.setInterval(interval)
+        self.timer.timeout.connect(self.step)
+
+    @staticmethod
+    def _qt_cursor():
+        from PySide6.QtGui import QCursor
+        p = QCursor.pos()
+        return p.x(), p.y()
+
+    @staticmethod
+    def _left_down() -> bool:
+        if WIN:
+            import ctypes
+            return bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
+        return bool(QGuiApplication.mouseButtons() & Qt.LeftButton)
+
+    def begin(self) -> bool:
+        if self.active:
+            return False
+        self._start = self._cursor()
+        self._origin = (self.view.x(), self.view.y())
+        self._last = self._origin
+        self.active = True
+        self.timer.start()
+        return True
+
+    def step(self) -> None:
+        if not self.active:
+            return
+        cx, cy = self._cursor()
+        pos = (self._origin[0] + cx - self._start[0], self._origin[1] + cy - self._start[1])
+        if pos != self._last:
+            self._last = pos
+            self.view.setPosition(*pos)
+        if not self._down():       # left button released (also catches a press that ended before the first tick)
+            self.end()
+
+    def end(self) -> None:
+        if not self.active:
+            return
+        self.active = False
+        self.timer.stop()
+        place(self.view, (self.view.x(), self.view.y()))   # pulled back if the bar was dropped off every screen
+        save_position(self.view)
+        self.finished.emit(self.view.x(), self.view.y())
+
+
 class Bridge(QObject):
     """What bar.qml sees as `bridge`."""
     client = Signal(str)       # a JSON line from nimbusd.py
@@ -242,6 +365,8 @@ class Bridge(QObject):
     hotkeyAction = Signal(str)  # a hotkey other than open / talk fired: stop, repeat, askscreen, note
     hotkeysChanged = Signal()  # the Hotkeys page saved new keys: register them again
     feedbackChanged = Signal() # the Feedback setting (quiet | normal | detailed): the overlays follow the bar
+    moveFinished = Signal()    # a drag of the window ended (the orb was dropped; position saved)
+    movingChanged = Signal()
 
     def __init__(self, view: QQuickView | None, avatar: str, voice_on: bool, args: argparse.Namespace | None = None) -> None:
         super().__init__()
@@ -254,6 +379,7 @@ class Bridge(QObject):
         self.draws = support.DrawTracker()
         self._feedback = "normal"
         self.last_run = ""     # id of the run in progress (from nimbusd's events; "" when none), so a crash can name it
+        self.mover = None          # WindowMover, made on the first drag
         self.settings_path = DATA / "settings.json"
         # Lines that arrive before the QML has connected to the signals are held, then replayed in order (flush()).
         self._hold: list[tuple[str, str]] | None = []
@@ -501,27 +627,71 @@ class Bridge(QObject):
         except OSError:
             return "{}"
 
+    @Slot(float, float, float, result=float)
+    def orbLuma(self, cx: float, cy: float, d: float) -> float:
+        """Luminance 0..1 of the desktop wallpaper behind the orb (centre cx, cy in window pixels, orb diameter d), or
+        -1 when it cannot be known (not Windows, a slideshow mid-change, a wallpaper that is not a file). The QML turns
+        it into how dark the faint vignette is: a bright wallpaper needs more."""
+        try:
+            return self._orb_luma(cx, cy, d)
+        except Exception:  # noqa: BLE001  (a probe must never hurt the bar)
+            return -1.0
+
+    def _wallpaper(self):
+        """The wallpaper as a QImage (cached by path and mtime), a flat colour image, or None."""
+        import ctypes
+        from PySide6.QtGui import QColor
+        buf = ctypes.create_unicode_buffer(520)
+        ctypes.windll.user32.SystemParametersInfoW(0x73, 520, buf, 0)   # SPI_GETDESKWALLPAPER
+        path = buf.value
+        if path and os.path.exists(path):
+            key = (path, os.path.getmtime(path))
+            if getattr(self, "_wp_key", None) != key:
+                img = QImage(path)
+                if not img.isNull() and img.width() > 640:   # keep it small: only its mean colour under the orb matters
+                    img = img.scaledToWidth(640, Qt.SmoothTransformation)
+                self._wp_key, self._wp_img = key, img
+            return self._wp_img
+        import winreg  # a solid colour desktop: HKCU\Control Panel\Colors, "Background" = "r g b"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Colors") as k:
+            r, g, b = (int(v) for v in winreg.QueryValueEx(k, "Background")[0].split()[:3])
+        img = QImage(4, 4, QImage.Format_RGB32)
+        img.fill(QColor(r, g, b))
+        return img
+
+    def _orb_luma(self, cx: float, cy: float, d: float) -> float:
+        if not WIN:
+            return -1.0
+        v = self.view
+        sc = v.screen()
+        g = sc.geometry()
+        img = self._wallpaper()
+        if img is None or img.isNull():
+            return -1.0
+        r = d * 1.75 / 2   # the canvas the bloom is drawn on
+        gx, gy = v.x() + cx - r - g.x(), v.y() + cy - r - g.y()
+        box = fill_to_image(g.width(), g.height(), img.width(), img.height(), gx, gy, 2 * r, 2 * r)
+        if box is None:
+            return -1.0
+        x, y, w, h = (int(round(t)) for t in box)
+        return mean_luma(img.copy(x, y, max(1, w), max(1, h)))
+
     @Slot()
     def startMove(self) -> None:
-        """Follow the cursor until the left button is let go. Not startSystemMove: Windows keeps a dragged window's
-        top on screen, and the bar sits at the bottom of a tall see-through window, so the orb stopped halfway up."""
-        from PySide6.QtGui import QCursor
-        import ctypes
-        v = self.view
-        start, origin = QCursor.pos(), v.position()
-        timer = QTimer(self)
-        timer.setInterval(10)
+        """Follow the cursor until the left button is let go (see WindowMover); saves the spot when dropped."""
+        if self.mover is None:
+            self.mover = WindowMover(self.view, parent=self)
+            self.mover.finished.connect(self._moved)
+        if self.mover.begin():
+            self.movingChanged.emit()
 
-        def step():
-            p = QCursor.pos()
-            v.setPosition(origin.x() + p.x() - start.x(), origin.y() + p.y() - start.y())
-            if not (user32().GetAsyncKeyState(0x01) & 0x8000):  # left button released
-                timer.stop()
-                timer.deleteLater()
-                place(v, (v.x(), v.y()))  # pulled back if the bar was dropped off every screen
-                save_position(v)
-        timer.timeout.connect(step)
-        timer.start()
+    def _moved(self, _x: int, _y: int) -> None:
+        self.movingChanged.emit()
+        self.moveFinished.emit()
+
+    @Property(bool, notify=movingChanged)
+    def moving(self) -> bool:
+        return bool(self.mover and self.mover.active)
 
     @Slot(str, bool)
     def drawingGone(self, did: str, clicked: bool) -> None:
@@ -562,10 +732,7 @@ class Bridge(QObject):
             rects = json.loads(rects_json)
         except ValueError:
             return
-        region = QRegion()
-        for x, y, w, h in rects:
-            region = region.united(QRegion(QRect(int(x), int(y), int(w), int(h))))
-        self.view.setMask(region)
+        self.view.setMask(mask_region(rects))
 
     @Slot()
     def quit(self) -> None:
@@ -622,7 +789,9 @@ QML_SHARED = ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "Signa
               "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "DiagnoseCard.qml",
               "ReviewPill.qml", "ReviewBadge.qml", "MicCard.qml", "OfflineBadge.qml", "ApiPage.qml", "UsageCard.qml",
               "StickyBoard.qml", "ShotAnnotator.qml", "WidgetView.qml", "WidgetNode.qml", "WidgetCard.qml",
-              "WidgetGallery.qml", "ProfileChip.qml", "QuickPalette.qml", "PaletteModel.qml", "AppearancePage.qml")
+              "WidgetGallery.qml", "ProfileChip.qml", "QuickPalette.qml", "PaletteModel.qml", "AppearancePage.qml",
+              "HeroOrb.qml", "CardStack.qml")   # the last two: the hero orb and its card stack
+QML_FILES = QML_SHARED + ("HeroLogic.js",)  # the orb's copy list (the tests and docs use this name); the script is shared_components()' too
 
 def shared_components() -> list[Path]:
     """Every shell/*.qml (and the *.js helpers they import) the Windows bar can load: all of them except the Quickshell hosts (shell.qml, Island.qml and
@@ -767,7 +936,7 @@ def build_qml(dest: Path) -> Path:
             out = dest / "arc" / src.relative_to(arc_src)
             out.parent.mkdir(parents=True, exist_ok=True)
             _copy_if_changed(src, out)
-    bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"').encode("utf-8")
+    bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"').replace('import "../shell/HeroLogic.js"', 'import "HeroLogic.js"').encode("utf-8")
     shared = {f.name: f for f in shared_components()}
     for n in QML_SHARED:  # a name in the fixed list that shared_components() would skip is still copied
         shared.setdefault(n, ROOT / "shell" / n)
@@ -1155,10 +1324,10 @@ def place(view: QQuickView, pos) -> None:
     app = QGuiApplication.instance()
     if pos:
         x, y = pos
-        # keep the bar row (the bottom 90 px of the window) on some screen, so it can always be grabbed again
+        # keep the orb / bar row (the bottom 90 px of the window) on some screen, so it can always be grabbed again
         for sc in app.screens():
             g = sc.availableGeometry()
-            if g.contains(int(x + WIN_W / 2), int(y + WIN_H - 50)):
+            if g.contains(int(x + WIN_W / 2), int(y + WIN_H - ORB_CY_FROM_BOTTOM)):
                 view.setPosition(int(x), int(y))
                 return
     scr = app.primaryScreen().availableGeometry()
@@ -1268,7 +1437,7 @@ def main() -> int:
     # One Qt Quick window per monitor, each compiling and running overlay.qml: built after the bar is on screen, so
     # it does not delay the first paint (a pointer or drawing is never wanted in the first moments).
     QTimer.singleShot(500, make_overlay)
-    view.setMask(QRegion(QRect(0, WIN_H - 90, WIN_W, 60)))  # until the bar reports its real shape
+    view.setMask(mask_region([orb_rect()]))  # until the bar reports its real shape: the orb, round
     view.show()
     if WIN:
         exclude_from_capture(view)

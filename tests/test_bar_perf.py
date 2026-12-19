@@ -125,6 +125,7 @@ class RenderedBar(unittest.TestCase):
         if cls.view.status() == QQuickView.Error:
             raise AssertionError([e.toString() for e in cls.view.errors()])
         cls.root = cls.view.rootObject()
+        cls.root.setProperty("heroOrb", False)   # the classic small orb: the hero orb animates at 60 fps by design
         cls.root.setProperty("calmMs", 300)
         cls.view.show()
         spin(1500)

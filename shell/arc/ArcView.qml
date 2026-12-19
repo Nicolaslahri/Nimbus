@@ -7,6 +7,7 @@ import QtQuick
 import "ArcEngine.js" as Engine
 import "ArcScenes.js" as Scenes
 import "ArcPalette.js" as Pal
+import "ArcHero.js" as Hero
 
 Item {
     id: root
@@ -39,9 +40,21 @@ Item {
     property color textDim: "#b0b4ce"
     property string titleFont: ""
 
+    // ---- hero mode (the borderless home orb): no clip, no disc, bloom + vignette, scene signatures
+    property bool hero: false              // true: orb is orbD px, canvas is 1.75x so light bleeds past the beads
+    property real orbD: 112                // hero diameter in logical px
+    property real glow: 1                  // 0..1 bloom intensity
+    property real glowRadius: 1            // bloom radius multiplier (ease to ~0.6 while the bar is open)
+    property real shade: 0.4               // 0..1 faint dark vignette strength (see Hero.shadeForLuma), 0 = none
+    property real hover: 0                 // 0..1 pointer hover boost
+    property int idleFps: 30               // paint rate of the resting scenes (ready, dormant, paired, muted, offline)
+    property bool adaptive: false          // true: drop detail when the JS frame cost stays high (never in hero mode: the look must not change)
+
     // ---- outputs
-    readonly property string effectivePreset: preset !== "auto" ? preset
-                                              : (Math.min(width, height) <= 64 ? "orb" : (Math.min(width, height) <= 200 ? "card" : "full"))
+    readonly property string effectivePreset: hero ? "hero" : (preset !== "auto" ? preset
+                                              : (Math.min(width, height) <= 64 ? "orb" : (Math.min(width, height) <= 200 ? "card" : "full")))
+    readonly property real canvasSize: hero ? Math.round(orbD * Hero.CANVAS_K) : Math.min(width, height)
+    readonly property int targetFps: Hero.fpsFor(scene, hover > 0.01, idleFps, reducedMotion)
     readonly property var entry: Scenes.get(scene)
     readonly property string title: entry.title
     readonly property string subtitle: entry.subtitle
@@ -51,12 +64,14 @@ Item {
     readonly property int lineCount: _lines
     readonly property int discCount: _discs
     readonly property bool idle: !frameTick.running
+    readonly property int paintCount: _paints         // painted frames since creation (bench, tests)
+    property int _paints: 0
     property real _frameMs: 0
     property int _quality: 0
     property int _lines: 0
     property int _discs: 0
 
-    implicitWidth: effectivePreset === "orb" ? 44 : (effectivePreset === "card" ? 160 : 360)
+    implicitWidth: hero ? orbD : (effectivePreset === "orb" ? 44 : (effectivePreset === "card" ? 160 : 360))
     implicitHeight: implicitWidth
 
     function signalAck() { if (_eng) _eng.inp.ackAt = _eng.S.t }
@@ -68,6 +83,11 @@ Item {
     property int _good: 0
     property int _frameNo: 0
     property real _lastMs: 0
+    property real _lastPaintMs: 0
+    property real _trigDt: 0               // dt (s) between the pacing timer ticks that requested this paint (steadier than paint-thread time)
+    readonly property bool _active: visible && animate && !reducedMotion && opacity > 0 && width > 0
+    property real _simT: 0                 // offline clock (fixedDt > 0 only)
+    property real _t: 0                    // hero clock (seconds, advances with the painted dt)
     property var _grads: ({})
     property int _gradCount: 0
 
@@ -87,14 +107,14 @@ Item {
     Rectangle {
         anchors.centerIn: parent
         width: Math.min(root.width, root.height); height: width; radius: width / 2
-        visible: root.showFace
+        visible: root.showFace && !root.hero
         color: root.faceColor
     }
 
     Canvas {
         id: cv
         anchors.centerIn: parent
-        width: Math.min(root.width, root.height); height: width
+        width: root.canvasSize; height: width
         renderTarget: root.forceImage ? Canvas.Image : Canvas.FramebufferObject
         renderStrategy: root.forceImage ? Canvas.Cooperative : Canvas.Threaded
         antialiasing: true
@@ -123,9 +143,14 @@ Item {
             var t0 = Date.now()
             var g = getContext("2d")
             var size = width
-            var now = t0 / 1000
-            var dt = root.fixedDt > 0 ? root.fixedDt : (root._lastMs > 0 ? Math.min(0.1, now - root._lastMs) : 0.016)
+            var now = root.fixedDt > 0 ? (root._simT += root.fixedDt) : t0 / 1000   // offline renders: simulated clock, so frames reproduce
+            var dt
+            if (root.fixedDt > 0) dt = root.fixedDt
+            else if (root._trigDt > 0) dt = root._trigDt            // frame-clock dt: vsync aligned, so steady even when the paint thread is late
+            else { dt = root._lastMs > 0 ? Math.min(root.hero ? 0.16 : 0.1, now - root._lastMs) : 0.016; root._lastPaintMs = t0 }
+            root._trigDt = 0
             root._lastMs = now
+            root._paints++
             var p = root.effectivePreset, q = root._quality
             var inp = eng.inp
             inp.mic = root.micLevel; inp.x = root.aimX; inp.y = root.aimY; inp.dir = root.scrollDir
@@ -137,10 +162,12 @@ Item {
                           mid: root.midLevel >= 0 ? root.midLevel : sl * (0.75 + 0.25 * Math.sin(now * 7.3)),
                           high: root.highLevel >= 0 ? root.highLevel : sl * (0.55 + 0.35 * Math.sin(now * 11.1 + 1)) }
             eng.step(dt, audio)
-            var view = { sc: size / 360, ink: root.lit ? 1 : 0.42, ps: 1, bias: 0,
+            var hero = p === "hero"
+            var view = { sc: hero ? root.orbD * Hero.FILL / 360 : size / 360, ox: hero ? (size - root.orbD * Hero.FILL) / 2 : 0, ink: root.lit ? 1 : 0.42, ps: 1, bias: 0,
                          halo: 1, drawEvery: 1, edges: true, spokes: true, trails: true, sparks: true,
                          extraArc: true, rays: true, streak: true, fullDetail: true, curves: true, maxEdges: 192,
                          lineBoost: 1, dotBoost: 1, minW: 0.6, haloOn: true }
+            if (hero) { view.halo = 1.5; view.dotBoost = 1.6 * 0.7; view.lineBoost = 1.7; view.minW = 1.0; view.maxEdges = 120; view.ps = 1.15 }
             if (p === "orb") {
                 view.halo = 0.3; view.drawEvery = 5; view.edges = false; view.spokes = false; view.trails = false
                 view.sparks = false; view.rays = false; view.streak = false; view.fullDetail = false; view.curves = false
@@ -157,6 +184,19 @@ Item {
 
             g.clearRect(0, 0, size, size)
             g.save()
+            var ho = null
+            if (hero) {
+                root._t += root.reducedMotion ? 0 : dt
+                var acc = root.entry.accent
+                var tl = eng.S.tl
+                ho = { id: root.scene, t: root._t, tl: tl, mic: root.micLevel, speak: root.speakLevel, aimX: root.aimX, aimY: root.aimY,
+                       dir: root.scrollDir, extra: root.extra, accent: acc, glow: root.glow, hover: root.hover, radius: root.glowRadius,
+                       reduced: root.reducedMotion, cycle: function (period) { return tl % period } }
+                var c0 = size / 2, R0 = root.orbD / 2
+                Hero.paintVignette(g, c0, R0, root.shade)
+                g.globalCompositeOperation = "lighter"
+                Hero.paintGlow(g, c0, R0, ho, Hero.bloomFor(ho))
+            }
             if (p === "full") { g.beginPath(); g.arc(size / 2, size / 2, 174 * view.sc, 0, Math.PI * 2); g.clip() }
             g.globalCompositeOperation = "lighter"
             g.lineCap = "round"
@@ -184,26 +224,44 @@ Item {
             }
             g.setTransform(1, 0, 0, 1, 0, 0)
             g.globalAlpha = 1
+            if (hero) { g.globalCompositeOperation = "lighter"; Hero.paintSignature(g, size / 2, root.orbD / 2, ho) }
             g.restore()
 
             // adaptive quality from the JS cost of the frame
             var ms = Date.now() - t0
             root._frameMs = root._frameMs * 0.9 + ms * 0.1
-            if (ms > 8) { root._slow++; root._good = 0 } else { root._good++; root._slow = 0 }
+            if (!root.adaptive && hero) { root._slow = 0; root._good = 0 }
+            else if (ms > 8) { root._slow++; root._good = 0 } else { root._good++; root._slow = 0 }
             if (root._slow >= 20 && root._quality < 4) { root._quality++; root._slow = 0 }
             if (root._good >= 120 && root._quality > 0) { root._quality--; root._good = 0 }
             root._lines = D.stats.lines; root._discs = D.stats.discs
         }
     }
 
-    // vsync driven, no timers. Orb runs at 30 fps, dormant at 15, reduced motion renders only on change.
+    // vsync driven for the small previews (orb 30 fps, dormant 15); the hero orb is paced by `pace` below. Reduced motion renders only on change.
     FrameAnimation {
         id: frameTick
-        running: root.visible && root.animate && !root.reducedMotion && root.opacity > 0 && root.width > 0
+        running: root._active && !root.hero
         onTriggered: {
             root._frameNo++
             var stride = root.scene === "dormant" ? 4 : (root.effectivePreset === "orb" ? 2 : 1)
             if (root._frameNo % stride === 0) cv.requestPaint()
+        }
+    }
+
+    // Hero pacing: one precise timer at the scene's paint rate. The window renders only when a paint finished (one
+    // texture update per paint), instead of the display rate (240 Hz here) a running FrameAnimation forces.
+    Timer {
+        id: pace
+        running: root.hero && root._active
+        repeat: true
+        interval: Math.max(4, Math.round(1000 / Math.max(1, root.targetFps)))
+        triggeredOnStart: true
+        onTriggered: {
+            var nowMs = Date.now(), el = nowMs - root._lastPaintMs
+            root._trigDt = (root._lastPaintMs > 0 && el < 160) ? el / 1000 : 1 / 60
+            root._lastPaintMs = nowMs
+            cv.requestPaint()
         }
     }
 

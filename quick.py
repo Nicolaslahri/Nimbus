@@ -2019,6 +2019,12 @@ def _ip(m):
     return {"do": "ip"}
 
 
+@rule(r"^(?:(?:show|play|run|start|do|give|cycle through|go through|demo)(?: me)?(?: all| every)?(?: of)?(?: your| the| all your| all the)?(?: orb| arc)? (?:animations?|scenes|visuals|moods)(?: demo)?"
+      r"|(?:orb|animation|animations) demo|(?:show(?: me)?|let me see) what (?:the|your) orb can do)\??$")
+def _demo(m):
+    return {"do": "demo"}
+
+
 @rule(r"^(?:what(?:'s| is)\s+(?:this\s+)?(?:song|track|playing)|what song is (?:this|playing)|who(?:'s| is) (?:this|singing|playing)|name (?:of )?this song)\??$")
 def _np(m):
     return {"do": "now_playing"}
@@ -3066,7 +3072,7 @@ LABELS = {"schedule": "Scheduling", "schedule_prompt": "Schedule", "rem_add": "R
           "note_search": "Search notes", "notes_dir": "Notes folder", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory", "mem_review": "Memory review",
           "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
-          "mail": "Mail", "compose": "New email", "brief": "Daily brief", "focus": "Focus", "pc": "PC check", **clipboard_hist.LABELS,
+          "mail": "Mail", "compose": "New email", "demo": "Animations", "brief": "Daily brief", "focus": "Focus", "pc": "PC check", **clipboard_hist.LABELS,
           "shot_share": "Sharing screenshot", "shot_annotate": "Annotate screenshot", "shot_copy": "Copy screenshot",
           "scroll_shot": "Page screenshot", "media_svc": "Media", "cloud_find": "Cloud files", "send_phone": "Send to phone",
           "mail_reply": "Drafting reply", "confirm_pending": "Confirming", "cancel_pending": "Cancelling", "ha": "Home",
@@ -3296,6 +3302,9 @@ def _run(a: dict, emit, confirm=None) -> str:
     elif do == "pc":
         import pchelper
         r = pchelper.run(a)
+    elif do == "demo":      # the orb shows every arc scene, each named in its caption (shell/arc/ArcDemo.qml)
+        emit("demo", {"scene": "all"})
+        r = {"say": "Here are all my animations"}
     elif do == "ip":
         r = ip_card()
     elif do == "now_playing":

@@ -55,6 +55,8 @@ of failing quietly; window commands on Linux need Hyprland.
 | "disk space" | System (`system`) |
 | "cpu usage" | System (`system`) |
 | "what's my IP address" | IP address (`ip`) |
+| "show me all your animations" | Animations (`demo`) |
+| "orb demo" | Animations (`demo`) |
 
 ## Devices
 

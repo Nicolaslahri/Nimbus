@@ -8,6 +8,7 @@ Item {
     id: card
     required property var ui      // the shell root: palette, fonts, send()
     property var d: null          // the card data from the daemon
+    property real popFrom: 0.95   // start scale of the pop-in (lower when it grows out of the orb)
     property bool solid: false    // nearly opaque (the island, over busy windows)
     readonly property string kind: d ? d.type : ""
     signal action(string what, var arg)
@@ -63,7 +64,7 @@ Item {
     ParallelAnimation {
         id: appear
         NumberAnimation { target: card; property: "opacity"; from: 0; to: 1; duration: 160 }
-        NumberAnimation { target: card; property: "scale"; from: 0.95; to: 1; duration: 300; easing.type: Easing.OutCubic }
+        NumberAnimation { target: card; property: "scale"; from: card.popFrom; to: 1; duration: 300; easing.type: Easing.OutCubic }
     }
     implicitWidth: 640
     implicitHeight: body.implicitHeight + 36

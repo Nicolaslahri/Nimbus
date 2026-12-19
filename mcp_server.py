@@ -189,7 +189,7 @@ UNSAFE_TARGET = re.compile(r"['\"`\n\r\0\\]|\$\(|\$\{")
 READ_TOOLS = {"screenshot", "list_windows", "read_clipboard", "browser_state"}
 SAFE_QUICK = {"say_time", "say_date", "timer", "remind_in", "remind_at", "cancel_timer", "list_timers", "weather", "calc",
               "convert", "screenshot", "brightness", "radio", "bluetooth", "audio_out", "mic", "dnd", "night", "settings",
-              "system", "ip", "now_playing", "media_extra", "read_notes", "memory", "agenda", "next_event", "clipboard",
+              "system", "ip", "demo", "now_playing", "media_extra", "read_notes", "memory", "agenda", "next_event", "clipboard",
               "last_download", "find_file", "set_place", "note", "meeting_ask", "meeting_brief", "scam_check", "journal",
               "audio_list", "audio_mute", "audio_vol", "audio_app", "app_volume", "yt_pick", "subs_list", "budget_status", "reveal", "recent", "brief", "cloud_find", "focus", "note_search", "todo_add", "todo_done", "todo_list"}
 CONFIRM_QUICK = {"lock": "lock the screen", "power": "shut down, restart or suspend", "compose": "start an email",

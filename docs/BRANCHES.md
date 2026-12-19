@@ -229,3 +229,36 @@ Each line gives the branch and its latest commit.
 - `agents/listening`: a9b4541 Finish the listening v2 pipeline: capture, VAD, wake word, speaker and addressee checks, supervisor, shell chip and tests
 - `agents/wallet`: 0eaf9a9 Add the wallet-backed ordering flow: saved logins, cards, UPI IDs and addresses, and "order milk from Blinkit"
 - `agents/onboarding`: e38c1f0 Add guided onboarding: first-run wizard, detection, first wins, Windows setup
+- `agents/phone`: 6335012 Add Nimbus on your phone: installable PWA, secure gateway and PC pairing
+- `agents/talkback`: fa146b1 Add optional Talkback: spoken replies with streaming TTS
+- `agents/winfix`: 0c792d7 Windows port: fix the four failures from the real Windows 11 test run (fixes from the real Windows laptop run)
+
+## extra/* (security, docs, real-log fixes, Windows under Wine)
+- `extra/docs-dev
+extra/docs-guide
+extra/docs-readme
+extra/onboarding-nodry
+extra/realism-1
+extra/realism-2
+extra/realism-3
+extra/realism-4
+extra/sec-1
+extra/sec-2
+extra/sec-3
+extra/sec-4
+extra/sec-4-mcp
+extra/sec-5
+extra/sec-5-installer
+extra/sec-6
+extra/sec-7
+extra/sec-7-macros
+extra/sec-8
+extra/sec-8-cam
+extra/sec-8-shots
+extra/settings-look
+extra/wine-1
+extra/wine-2
+extra/wine-5
+extra/wine-6
+extra/wine3-browser
+extra/wine4`: 

@@ -558,6 +558,10 @@ Layouts live in `config.json` under `layouts`. On Hyprland, floating windows ret
 
 Teach Nimbus a phrase that runs several steps. Say "when I say start work, open Spotify and turn on do not disturb", or do the things once and say "save what you just did as morning" (or "save the last three things as standup"). Then "start work" runs every step in order. When every step is an instant command it runs with no model at all; otherwise the model gets the numbered steps. Manage them by voice: "list my routines", "what does start work do", "add open Slack to start work routine", "remove step 2 from start work routine", "rename start work routine to workday", "delete start work routine". Sending a message or powering off inside a routine always asks first, every run. Routines live in `~/.config/nimbus/routines.json`.
 
+### The orb's animations
+
+The orb is never idle for no reason: it shows what Nimbus is doing (listening, hearing you, thinking, taking a screenshot, clicking, typing, pressing keys, scrolling, opening an app, running a command, speaking, waiting for you, counting down the review pause, a timer ringing, music playing, offline, done, failed and more, 40 scenes in all). Say "show me your animations" (or "nimbus, show me what the orb can do") and it plays every scene in turn with its name under it; Esc or the talk key ends the tour. From a terminal: `qs ipc call nimbus demo all`, `... demo thinking` for one scene, `... demo stop`. Which event shows which scene is in [shell/arc/README.md](shell/arc/README.md).
+
 ## Review pause
 
 Before the final, hard-to-undo step of something you asked for, Nimbus parks the pointer on the button and counts down (5 s by default) in a small pill above the bar. It covers sending an email or message, posting, submitting a form, accepting an invite, merging or pushing, deleting many files and destructive-looking shell commands. Notes to yourself, chats with an AI, search boxes, plain terminal input and a final "Place order" do not pause.

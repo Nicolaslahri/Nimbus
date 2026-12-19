@@ -32,6 +32,8 @@ Rectangle {
     readonly property int stepLimit: fb && typeof fb.stepLimit === "number" ? fb.stepLimit : 4
     readonly property bool quiet: !!(fb && fb.quiet)
     readonly property bool live: outcome === "running" || outcome === "waiting" || outcome === "needs_you"
+    // The little status arc is skipped when the big hero orb already shows the state (it would be a second orb next to it).
+    readonly property bool miniArc: ui.arcCtl !== undefined && ui.arcCtl !== null && ui.heroOrb !== true
     readonly property bool hovered: hover.hovered
     // seconds as "4 s", "1:05" past a minute; the daemon-reported run time uses one decimal under 10 s
     function clock(sec) {
@@ -99,7 +101,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true; spacing: 9
             ArcView {                              // the orb-size arc animation replaces the status dot when the host has one
-                visible: tray.ui.arcCtl !== undefined && tray.ui.arcCtl !== null
+                visible: tray.miniArc
                 Layout.preferredWidth: 26; Layout.preferredHeight: 26
                 preset: "orb"; showFace: true
                 animate: tray.visible
@@ -114,7 +116,7 @@ Rectangle {
             Rectangle {
                 Accessible.ignored: true
                 id: dot
-                visible: tray.ui.arcCtl === undefined || tray.ui.arcCtl === null
+                visible: !tray.miniArc
                 implicitWidth: 8; implicitHeight: 8; radius: 4
                 color: tray.dotColor
                 SequentialAnimation on scale {

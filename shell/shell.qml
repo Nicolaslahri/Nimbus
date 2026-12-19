@@ -17,6 +17,7 @@ import QtQuick.Effects
 import "arc"
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
+import "HeroLogic.js" as HL
 
 ShellRoot {
     id: root
@@ -89,20 +90,26 @@ ShellRoot {
     property real orbCX: -1
     property real orbCY: -1
     property bool dragGhost: false   // while the orb is dragged, a copy follows the cursor; the bar moves on release
+    // The pointer window (full screen, no input) is mapped as soon as the pointer is over the orb and stays mapped a while after,
+    // so that starting a drag never maps a layer surface in the middle of the button grab.
+    property bool pointerPreMap: false
+    onOrbHoveredChanged: { if (orbHovered) { pointerPreMap = true; preMapOff.stop() } else preMapOff.restart() }
+    Timer { id: preMapOff; interval: 2500; onTriggered: if (!root.orbHovered && !root.dragGhost) root.pointerPreMap = false }
     property real ghostX: 0
     property real ghostY: 0
     // Out of the way when idle: the orb fades out after a few quiet seconds and comes back on hover, voice or work.
     property bool orbHovered: false
     property bool idleHidden: false
-    readonly property bool orbActive: expanded || wizard.open || busy || listening || hearing || lstate === "muted" || lstate === "enrolling" || confirm !== null || reviewLive || orbHovered || dragGhost
-    onOrbActiveChanged: { wake(); if (orbActive) { idleHidden = false; hideTimer.stop() } else hideTimer.restart() }
+    property bool idleDim: false      // orb-only look: the orb dims when idle instead of vanishing (idleHidden is for the old bar)
+    readonly property bool orbActive: expanded || wizard.open || busy || listening || hearing || lstate === "muted" || lstate === "enrolling" || confirm !== null || reviewLive || orbHovered || dragGhost || (heroOn && (card !== null || reviewSuggest !== null))
+    onOrbActiveChanged: { wakeCalm(); if (orbActive) { idleHidden = false; idleDim = false; hideTimer.stop() } else hideTimer.restart() }
     // The orb breathes (a one-pixel swell) for a few seconds after something happens, then keeps still: while it
     // animates the shell draws 60 frames a second, and a quiet bar should draw none.
     property bool calm: false
-    function wake() { calm = false; calmTimer.restart() }
+    function wakeCalm() { calm = false; calmTimer.restart() }
     Timer { id: calmTimer; interval: 8000; running: true; onTriggered: root.calm = true }
-    onHearingChanged: wake()
-    Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) root.idleHidden = true }
+    onHearingChanged: wakeCalm()
+    Timer { id: hideTimer; interval: 4000; running: true; onTriggered: if (!root.orbActive) { if (root.heroOn) root.idleDim = true; else root.idleHidden = true } }
     property real islandX: -1   // the island dragged to a spot (screen points); -1 = at dockPos
     property real islandY: -1
     property bool islandGhost: false  // the island being dragged: an outline follows the cursor
@@ -133,6 +140,16 @@ ShellRoot {
     property string feedbackLevel: "normal"    // quiet | normal | detailed: how much Nimbus narrates (settings page)
 
     WidgetLayer { id: widgetLayer; ui: root }
+    // ---- orb-only look (HeroOrb.qml): one big orb until clicked, then the bar grows out of it. Settings, Look page.
+    property bool heroOrb: true               // "Orb only": idle and working show just the orb
+    property bool alwaysShowBar: false        // the old look: the 60 px capsule and the bar, no hero orb
+    property int orbSize: 112                 // logical px, 80..160 in steps of 8
+    property bool orbAdaptiveShade: true      // sample the wallpaper behind the orb to size its faint shade
+    property real orbShade: 0.40              // live vignette strength 0..1 (HeroOrb reads this)
+    readonly property bool heroOn: heroOrb && !alwaysShowBar
+    readonly property bool heroCollapsed: heroOn && !expanded
+    readonly property real heroInset: HL.orbInset(orbSize)   // orb centre, from the bar-side window edge
+    Behavior on orbShade { NumberAnimation { duration: 700; easing.type: Easing.InOutSine } }
 
     // ---- live state
     property bool busy: false
@@ -230,7 +247,7 @@ ShellRoot {
     function confirmTimedOut(note) { feedback.confirmNote = note }
     function noticeFix(id) { if (!runFix(id)) toClient({ cmd: "fix", id: id, run: "" }) }
     // hovering the tray or the receipt holds their fade
-    Binding { target: feedback; property: "hoverHold"; value: bubble.hovered || receiptCard.hovered }
+    Binding { target: feedback; property: "hoverHold"; value: stack.tray.hovered || receiptCard.hovered }
     function takeOver() { feedback.takeover(); root.answer(false) }
     // ---- END feedback wiring
 
@@ -243,7 +260,15 @@ ShellRoot {
     readonly property bool reconnecting: restartClient.running
     readonly property real screenW: homeScreen ? homeScreen.width : 1920
     readonly property real screenH: homeScreen ? homeScreen.height : 1080
+    // NIMBUS-ORB: inputs the arc controller reads (see shell/arc/README.md, "Which state shows which scene")
+    property bool extConnecting: false          // the browser extension is being installed
+    property bool updating: false               // an update was just downloaded
+    property bool loadingModel: false           // the speech model is loading (first 60 s of the voice process)
+    property bool runningCommand: false         // a terminal step is running
+    Timer { id: updatingClear; interval: 6000; onTriggered: root.updating = false }
+    Timer { id: modelLoadClear; interval: 60000; onTriggered: root.loadingModel = false }
     ArcController { id: arc; ui: root }
+    ArcDemo { id: arcDemo; base: arc; ui: root }     // "show me your animations": every scene on the orb (shell/arc/ArcDemo.qml)
     readonly property var arcCtl: arc          // shared panels (TaskTray) read the scene from here
 
     FileView {
@@ -255,6 +280,7 @@ ShellRoot {
 
     FileView {
         id: settingsFile
+        objectName: "settingsFile"
         path: root.stateDir + "/settings.json"
         printErrors: false
         onLoaded: {
@@ -271,6 +297,10 @@ ShellRoot {
                 if (typeof s.orbCX === "number") root.orbCX = s.orbCX
                 if (typeof s.orbCY === "number") root.orbCY = s.orbCY
                 if (["quiet", "normal", "detailed"].indexOf(s.feedbackLevel) >= 0) { root.feedbackLevel = s.feedbackLevel; feedback.feedbackLevel = s.feedbackLevel }
+                root.heroOrb = s.heroOrb !== false
+                root.alwaysShowBar = s.alwaysShowBar === true
+                root.orbSize = HL.snapOrbSize(s.orbSize)
+                root.orbAdaptiveShade = s.orbAdaptiveShade !== false
             } catch (e) {}
             root.settingsLoaded = true; root.fitModel()
         }
@@ -278,7 +308,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ model: root.model, alwaysOn: root.alwaysOn, askBefore: root.askBefore, askDeletes: root.askDeletes, feedbackLevel: root.feedbackLevel, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY }))
+        settingsFile.setText(JSON.stringify({ model: root.model, alwaysOn: root.alwaysOn, askBefore: root.askBefore, askDeletes: root.askDeletes, feedbackLevel: root.feedbackLevel, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY, heroOrb: root.heroOrb, alwaysShowBar: root.alwaysShowBar, orbSize: root.orbSize, orbAdaptiveShade: root.orbAdaptiveShade }))
     }
     Process { id: mkdir }
 
@@ -372,6 +402,8 @@ ShellRoot {
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
         function jobs(): void { root.toggleJobs() }
         function settingsApp(section: string): void { settingsApp.open(section || "general") }
+        // demo("all") tours every arc scene on the orb, demo("thinking") shows one, demo("stop") ends it; returns what it did
+        function demo(scene: string): string { return arcDemo.show(scene) }
     }
 
     // ---- circle-ask: the dimmed drag overlay (shell/RegionSelect.qml), one per monitor
@@ -449,15 +481,20 @@ ShellRoot {
         if (root.expanded && !root.busy) Qt.callLater(() => input.forceActiveFocus())
     }
 
+    // Things that used to open the bar (a card, a voice request, a review pause) leave it closed in the orb-only look:
+    // the orb shows what is happening and the cards pop out of it. Only the user (click, hotkey) opens the bar there.
+    function wake() { if (!root.heroOn) root.expanded = true }
+
     function pressEsc() {
+        if (arcDemo.running) { arcDemo.stop(); return }
         if (wizard.open) { wizard.handleEsc(); return }
         if (paletteModel.open) { paletteModel.close(); return }
-        if (settingsCard.enabled) { settingsCard.close(); return }
-        if (!root.busy && !root.listening) {
-            if (root.expanded && !root.confirm && !repoStack.modal) root.expanded = false
-            return
-        }
-        if (root.listening) { voice.write("cancel\n"); root.partial = ""; return }
+        const act = HL.escAction({ busy: root.busy, listening: root.listening, expanded: root.expanded,
+                                   settingsOpen: stack.settings.enabled, blocked: root.confirm !== null || repoStack.modal })
+        if (act === "settings") { stack.settings.close(); return }
+        if (act === "collapse") { root.expanded = false; return }
+        if (act === "none") return
+        if (act === "voice") { voice.write("cancel\n"); root.partial = ""; return }
         client.write(JSON.stringify({ cmd: "esc" }) + "\n")
         if (root.reviewLive) { root.lastEsc = Date.now(); return }   // one Esc ends the pause; a second within a second still stops the task
         const now = Date.now()
@@ -478,7 +515,8 @@ ShellRoot {
         command: ["sh", "-c", 'for p in "$NIMBUS_VENV" "$HOME/.local/share/nimbus/venv" "$HOME/AI/caller/.venv"; do [ -n "$p" ] && [ -x "$p/bin/python" ] && exec "$p/bin/python" "$0"; done; exec python3 "$0"', root.shellDir + "/../voice/listen.py"]
         stdout: SplitParser { onRead: data => root.onVoice(data) }
         stderr: SplitParser { onRead: data => {} }
-        onExited: (code, status) => { root.voiceReady = false; root.listening = false; root.transcribing = false; root.voiceExited(code, status); voiceRestart.start() }
+        onExited: (code, status) => { root.voiceReady = false; root.listening = false; root.transcribing = false; root.loadingModel = false; root.voiceExited(code, status); voiceRestart.start() }
+        onRunningChanged: if (running) { root.loadingModel = true; modelLoadClear.restart() }
     }
     // The speech process is started again 3 s after it stops, and the notice appears with that restart, so a quick
     // flap is silent. Three stops within two minutes are called out as a real problem.
@@ -502,7 +540,7 @@ ShellRoot {
             return
         }
         if (o.ev === "transcribing" || o.ev === "ignored") return
-        if (o.ready) { root.voiceReady = true; root.voiceNote = null; root.voiceCrashes = []; if (root.alwaysOn && !root.profilePtt) voice.write("auto on\n") }
+        if (o.ready) { root.voiceReady = true; root.loadingModel = false; root.voiceNote = null; root.voiceCrashes = []; if (root.alwaysOn && !root.profilePtt) voice.write("auto on\n") }
         if (o.mic !== undefined) { root.micMessage(o.mic); return }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0; client.write(JSON.stringify({ cmd: "voice", speaking: o.speaking }) + "\n") }
         if (o.bargein) { client.write(JSON.stringify({ cmd: "bargein" }) + "\n"); return }
@@ -549,7 +587,7 @@ ShellRoot {
     }
 
     function talkDown() {
-        root.expanded = true
+        root.wake()
         if (root.lstate === "muted") voice.write("unmute\n")   // pressing the key always brings the listener back
         if (root.transcribing) return
         if (root.listening) { finishTalk(); return }
@@ -610,6 +648,7 @@ ShellRoot {
     // ---------------------------------------------------------------- client
     Process {
         id: client
+        objectName: "client"
         stdinEnabled: true
         stdout: SplitParser { onRead: data => root.onClient(data) }
         stderr: SplitParser { onRead: data => { if (data.trim() !== "") console.log("nimbus:", data) } }
@@ -712,19 +751,21 @@ ShellRoot {
         onboard.event(o.ev, d)
         if (o.ev === "status") {
             root.status = d
+            root.extConnecting = typeof d === "string" && d.indexOf("Installing the browser extension") === 0
         } else if (o.ev === "region_select") {
             if (d.cancel) { root.regionOpen = false } else {
                 root.regionHint = d.hint || ""; root.regionOpen = true
                 client.write(JSON.stringify({ cmd: "region_shown" }) + "\n")
             }
         } else if (o.ev === "region_waiting") {
-            root.expanded = true; Qt.callLater(() => input.forceActiveFocus())
+            root.wake(); Qt.callLater(() => input.forceActiveFocus())
         } else if (o.ev === "think") {
             // shown by the reducer as the model and the time on the bar's sub-line; no generic "Working…" any more
         } else if (o.ev === "a11y") {
             root.setA11y(d)
         } else if (o.ev === "say") {
             root.sayText = d
+            if (typeof d === "string" && /extension connected/i.test(d)) root.extConnecting = false
         } else if (o.ev === "bg") {   // [bg-ui] background jobs, loops, schedules: the island pills and list
             root.bgJobs = (d && d.jobs) || []
         } else if (o.ev === "install_progress") {
@@ -741,7 +782,7 @@ ShellRoot {
             if (current || fresh || approving || (!root.card && !root.busy && ["preview","failed","done"].includes(d.state))) {
                 root.card = d
                 cardFade.stop()
-                if (fresh || d.state === "preview") root.expanded = true
+                if (fresh || d.state === "preview") root.wake()
             }
         } else if (o.ev === "card") {
             if (d.type === "airdraw") {   // the Air draw pill on the island; no card
@@ -749,12 +790,14 @@ ShellRoot {
                 return
             }
             if (d.type === "cancelled") {
+                arc.noteCard(d)
                 if (root.card && (!d.id || root.card.id === d.id)) root.card = null
                 liveRemove(d.id || ""); return
             }
             d.t0 = Date.now() / 1000
             if (d.type === "job_countdown") { root.showJobs = false; root.showSettings = false }
             if (d.type === "media") d.id = "media"
+            arc.noteCard(d)
             if (d.type === "ring") liveRemove(d.id)
             const lives = d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "posture" || d.type === "maker"
             if (d.quiet) { if (lives) liveUpsert(d); return }   // an update for the island only
@@ -762,7 +805,7 @@ ShellRoot {
             root.card = d
             dockTimer.stop()
             if (lives) dockTimer.restart()
-            root.expanded = true; root.trayShown = true
+            root.wake(); root.trayShown = true
             cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : d.type === "actions" ? 30000 : d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "maker" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "jobs") {
@@ -774,6 +817,7 @@ ShellRoot {
             for (let i = 0; i < steps.count; i++) if (steps.get(i).st === "running") steps.setProperty(i, "st", "ok")
             steps.append({ cid: d.id, label: d.label, icon: d.icon, st: "running", detail: d.detail || "", plain: "",
                            progress: typeof d.progress === "number" ? d.progress : 0, waiting: d.waiting || "", waitStarted: d.waiting ? Date.now() : 0 })
+            root.runningCommand = d.icon === "terminal"
             targetRing.settle()
             while (steps.count > 12) steps.remove(0)   // the tray shows the last four; a long run must not pile up rows
             const pts = d.points || []
@@ -811,7 +855,10 @@ ShellRoot {
                 steps.setProperty(i, "waiting", on ? (d.label || "") : "")
                 steps.setProperty(i, "waitStarted", on && d.started ? Number(d.started) : (on ? Date.now() : 0))
             }
+        } else if (o.ev === "demo") {      // "show me your animations"
+            arcDemo.show((d && d.scene) || "all")
         } else if (o.ev === "result") {
+            root.runningCommand = false
             const i = findStep(d.id)
             if (i >= 0) {
                 // the daemon's own state wins (ok, fail, skip, not_run); a plain sentence replaces any raw error text
@@ -859,13 +906,13 @@ ShellRoot {
             // what the user sees (live words, "Didn't catch that", "Ignored · reason") comes from the reducer; here only the actions
             if (d.listener) return          // "stop listening for 10 minutes" and friends: already handled
             if (d.consumed) { root.status = ""; return }   // a skill took the answer ("yes", "the second one")
-            if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
+            if (d.how === "wake") { root.wake(); root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) {   // a new request replaces the running one: say so while it stops
                 root.queued = d.request
                 root.setBusyNote("Stopping, then running “" + root.clip(d.request, 48) + "”", 0)
                 root.stop()
             }
-            else if (d.addressed && d.request) { root.expanded = true; root.send(d.request) }
+            else if (d.addressed && d.request) { root.wake(); root.send(d.request) }
         } else if (o.ev === "subtitle") {
             subtitles.show(d)
         } else if (o.ev === "draw2") {   // drawing v2 (shell/draw/DrawOverlay.qml): upsert / remove / clear / pen
@@ -979,7 +1026,7 @@ ShellRoot {
             root.confirm = { id: d.id, summary: d.summary, countdown: Math.max(10, Math.min(120, d.timeout_s || d.countdown_s || 60)), t0: Date.now(),
                              intent: feedback.intent, irreversible: !!(feedback.needs && feedback.needs.irreversible),
                              tone: feedback.needs ? feedback.needs.tone : "", takeover: d.takeover === true, kind: d.kind || "", always: d.always || "" }
-            root.expanded = true
+            root.wake()
         } else if (o.ev === "review") {
             root.startReview(d)
         } else if (o.ev === "review_end") {
@@ -987,10 +1034,16 @@ ShellRoot {
         } else if (o.ev === "review_settings") {
             root.reviewSettings = root.cleanReviewSettings(d)
         } else if (o.ev === "review_suggest") {
-            if (d && d.id && d.text) { root.reviewSuggest = d; root.expanded = true; suggestFade.restart() }
+            if (d && d.id && d.text) { root.reviewSuggest = d; root.wake(); suggestFade.restart() }
         } else if (o.ev === "confirm_result") {
             if (root.confirm && (!d.id || d.id === root.confirm.id)) root.confirm = null
+        } else if (o.ev === "orb") {                  // NIMBUS-ORB: the daemon asks for a scene (nimbusd.orb_note)
+            arc.noteOrb(d && d.kind, d)
+        } else if (o.ev === "updated") {
+            root.updating = true; updatingClear.restart()
         } else if (o.ev === "exit") {
+            root.extConnecting = false; root.runningCommand = false
+            if (d.ok) arc.noteOrb("offline", { on: false })
             // The outcome decides the words, never ok alone. A stop is not an error; an exit with no reason still gets a
             // card from the reducer; raw error text stays in the log and never reaches the screen.
             root.rawExit = d
@@ -1022,7 +1075,7 @@ ShellRoot {
             canMouseCancel: d.can_mouse_cancel === true, instantHint: d.instant_hint === true,
             ended: "", source: ""
         }
-        root.expanded = true
+        root.wake()
         reviewClear.stop()
         reviewGuard.interval = Math.round(secs * 1000) + 4000
         reviewGuard.restart()
@@ -1035,6 +1088,7 @@ ShellRoot {
         reviewClear.interval = outcome === "fired" ? 420 : 220      // the check shows a moment, then the card fades
         reviewClear.restart()
         if (outcome === "cancelled" && !(d && d.source === "stop")) {
+            arc.noteHandoff()                           // NIMBUS-ORB: the user took over
             root.errorText = ""; root.sayText = "Cancelled"; root.trayShown = true; root.fadeTray()
         } else if (outcome === "target_lost") {
             root.sayText = ""; root.errorText = "The button moved, so I stopped."
@@ -1099,6 +1153,7 @@ ShellRoot {
     // ================================================================ pointer companion
     PanelWindow {
         id: pointerWin
+        objectName: "pointerWin"
         screen: root.homeScreen
         anchors { top: true; bottom: true; left: true; right: true }
         color: "transparent"
@@ -1114,11 +1169,20 @@ ShellRoot {
             color: "#401b1d30"; border.color: root.cyan; border.width: 2
         }
         CloudOrb {
-            visible: root.dragGhost
+            visible: root.dragGhost && !root.heroOn
             x: root.ghostX - size / 2; y: root.ghostY - size / 2
             size: 44; opacity: 0.9
         }
-        visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost || root.reviewBadge !== null || subtitles.visible
+        HeroOrb {           // the orb-only look's live drag copy: the same orb, at the cursor (grab offset kept), cross-fading with the real one
+            opacity: root.dragGhost ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
+            visible: root.heroOn && opacity > 0.01
+            ghost: true
+            ui: root; arc: arcDemo
+            orbSize: root.orbSize
+            x: root.ghostX - width / 2; y: root.ghostY - height / 2
+        }
+        visible: root.busy || root.pointerShown || root.dragGhost || root.islandGhost || root.reviewBadge !== null || subtitles.visible || (root.heroOn && root.pointerPreMap)
 
         ReviewBadge {
             ui: root
@@ -1158,10 +1222,9 @@ ShellRoot {
     property int page: 0
     readonly property var palette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
     PaletteModel { id: paletteModel; ui: root }
-    function toClient(o) { client.write(JSON.stringify(o) + "\n") }
     readonly property var input: composer.field
     readonly property var repo: repoStack   // the "set up a repo" cards; RepoJobCard reads results through this
-    readonly property bool showResults: !settingsCard.visible && !paletteCard.visible && !jobsPanel.visible && !confirm && !reviewLive && !repoStack.modal
+    readonly property bool showResults: !stack.settings.visible && !paletteCard.visible && !jobsPanel.visible && !confirm && !reviewLive && !repoStack.modal
     readonly property bool goalShown: goalPill.shown
     onShowSettingsChanged: if (showSettings) showJobs = false; else foldTimer.restart()
     onListeningChanged: if (listening) { showSettings = false; paletteModel.close() }
@@ -1205,6 +1268,11 @@ ShellRoot {
     readonly property color edge: lk("edge", "#43455d")
     readonly property color toggleOff: lk("toggleOff", "#46495d")
     readonly property color onAccent: lk("onAccent", "#121929")
+    // Rows for the cards shell.qml adds to the CardStack (CardStack's own cards use 0-3, 49-53 and 97-99). i = 1..12, far to near the bar.
+    function cardRow(i) { return barWin.top ? 48 - i : 3 + i }
+    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, failSlot, goalPill, usageCard, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, controls, notice, paletteCard, jobsPanel]
+    Binding { target: stack.tray; property: "fb"; value: fbView }   // TaskTray reads the feedback view (CardStack does not know it)
+    readonly property var extraHit: extraCards.filter(i => i && i.visible)
     readonly property int barWidth: Math.round(640 * lk("scale", 1))
     readonly property string assistantName: lk("name", "Nimbus")
     readonly property string wakeName: lk("wake", "Nimbus")
@@ -1275,7 +1343,7 @@ ShellRoot {
     Timer {
         id: dockTimer; interval: 3000
         onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media" || root.card.type === "maker")) {
-            if (resultCard.hovered) { restart(); return }
+            if (stack.resultCard.hovered) { restart(); return }
             liveUpsert(root.card); root.card = null
         }
     }
@@ -1315,7 +1383,7 @@ ShellRoot {
     }
     Timer {
         id: cardFade; interval: 14000
-        onTriggered: if (resultCard.hovered) restart(); else root.card = null
+        onTriggered: if (stack.resultCard.hovered) restart(); else root.card = null
     }
     function cardAction(what, arg) {
         if (what === "dismiss") { root.card = null; return }
@@ -1327,89 +1395,213 @@ ShellRoot {
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
-    Timer { id: trayFade; interval: 6000; onTriggered: if (bubble.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
-    Timer { id: foldTimer; interval: 9000; onTriggered: if (!(root.trayShown && (root.sayText !== "" || root.errorText !== "")) && !root.showSettings && !wizard.open && !repoStack.modal && !repoStack.showApps && !root.showJobs && !paletteModel.open && !root.card && !root.busy && !root.listening && !root.confirm && !root.review && !root.reviewSuggest && !input.activeFocus && input.text === "" && !root.feedbackBusy) { root.expanded = false; root.showSettings = false } }
+    Timer { id: trayFade; interval: 6000; onTriggered: if (stack.tray.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
     // something from the feedback layer is still on screen: a failure, a receipt, a notice, a run state: the bar stays
     readonly property bool feedbackBusy: feedback.failure !== null || notice.visible || (receiptSlot.visible && receiptCard.relevant && !receiptCard.parked)
                                          || ["stopped", "finished-verified", "finished-unverified", "queued", "heard-miss", "heard-ignored"].indexOf(feedback.runState) >= 0
-    onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { fadeTray(); foldTimer.restart() } }
+    // The bar folds back to the orb: 4 s after a task ends in the orb-only look, 9 s when nothing was done.
+    function foldState() {
+        return { expanded: root.expanded, busy: root.busy, listening: root.listening, transcribing: root.transcribing,
+                 inputFocus: input.activeFocus, inputDrafted: input.text !== "",
+                 // the jobs list and the quick palette count as an open panel; the wizard, a repo flow, the app list and a feedback
+                 // notice count as a pinned card: any of them keeps the bar open
+                 settingsOpen: root.showSettings || root.showJobs || paletteModel.open,
+                 card: root.card !== null || wizard.open || repoStack.modal || repoStack.showApps || root.feedbackBusy,
+                 confirm: root.confirm !== null,
+                 review: root.review !== null, reviewSuggest: root.reviewSuggest !== null,
+                 trayHasText: root.trayShown && (root.sayText !== "" || root.errorText !== "") }
+    }
+    function armFold(ms) { foldTimer.interval = root.heroOn ? ms : 9000; foldTimer.restart() }
+    Timer { id: foldTimer; interval: 9000; onTriggered: if (HL.mayCollapse(root.foldState())) { root.expanded = false; root.showSettings = false } }
+    onBusyChanged: { if (busy) { showSettings = false; trayShown = true; trayFade.stop(); foldTimer.stop() } else { lastBusyEnd = Date.now(); fadeTray(); armFold(4000) } }
+    onCardChanged: if (card === null && heroOn) armFold(4000)
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
-    onExpandedChanged: { if (!expanded) { showSettings = false; showJobs = false }; if (expanded && !busy) foldTimer.restart(); barReport.restart() }
+    onExpandedChanged: {
+        if (!expanded) { showSettings = false; showJobs = false }
+        if (expanded && !busy) armFold(9000)
+        barReport.restart()
+        if (heroOn) heroMorph(expanded)
+    }
+
+    // ---- the orb-only look's state machine (HeroLogic.js has the rules, tests/morph the checks)
+    // Expand: the orb flies into the bar's avatar slot (340 ms) while the bar grows in 60 ms later. Collapse: the bar fades
+    // and shrinks (220 ms), the orb flies home 80 ms after it started (300 ms). The window mask keeps the bar's shape
+    // until the flight is 90 % done so there is never a dead click zone mid-flight.
+    property bool barClosing: false           // the bar is still on screen while it folds
+    property bool flyExpanded: false          // what HeroOrb is told: lags the collapse by 80 ms
+    readonly property bool barShown: expanded || barClosing
+    function heroMorph(open) {
+        if (open) {
+            flyTimer.stop(); closeDone.stop()
+            const reopen = root.barClosing
+            root.barClosing = false
+            root.flyExpanded = true
+            root.barHadFocus = false
+            if (reopen) composer.reopen()
+        } else {
+            root.barClosing = true
+            composer.fold()
+            flyTimer.restart(); closeDone.restart()
+        }
+    }
+    Timer { id: flyTimer; interval: 80; onTriggered: root.flyExpanded = false }
+    Timer { id: closeDone; interval: 380; onTriggered: root.barClosing = false }
+    onHeroOnChanged: { root.flyExpanded = root.expanded && root.heroOn; if (!root.heroOn) { root.barClosing = false; root.idleDim = false }; barReport.restart() }
+
+    // Click away: the bar folds when it has had the keyboard once, lost it, and the pointer rests outside it.
+    property bool barHadFocus: false
+    property real awaySince: 0
+    property real lastBusyEnd: 0            // a task just ended: the 4 s fold timer owns the bar, click-away waits
+    Connections { target: root.input; function onActiveFocusChanged() { if (root.input.activeFocus) root.barHadFocus = true } }
+    Timer {
+        interval: 200; repeat: true; running: root.heroOn && root.expanded && !root.barClosing
+        onTriggered: {
+            const st = root.foldState()
+            if (Date.now() - root.lastBusyEnd < 4000) { root.awaySince = 0; return }
+            const r = HL.clickAway({ hadFocus: root.barHadFocus, inputFocus: st.inputFocus, pointerInside: barHover.hovered || root.orbHovered || root.dragGhost, since: root.awaySince }, Date.now())
+            root.awaySince = r.since
+            if (r.away && HL.mayCollapse(Object.assign(st, { inputFocus: false }))) { root.awaySince = 0; root.expanded = false }
+        }
+    }
+
+    // Wallpaper behind the orb, probed at low rate while the orb is alone: the vignette strength follows its brightness.
+    function probeCmd() {
+        const g = HL.probeRegion(barWin.cx, barWin.cy, barWin.sw, barWin.sh, root.orbSize)
+        const ox = barWin.screen ? barWin.screen.x : 0, oy = barWin.screen ? barWin.screen.y : 0
+        const py = "import sys,re\nd=sys.stdin.buffer.read()\nm=re.match(rb'P6\\s+(\\d+)\\s+(\\d+)\\s+\\d+\\s',d)\n" +
+                   "w,h=int(m[1]),int(m[2]);o=m.end();gw,gh=float(sys.argv[1]),float(sys.argv[2]);t=n=0\n" +
+                   "for p in sys.argv[3:]:\n x,y=map(float,p.split(','));cx=int(x/gw*w);cy=int(y/gh*h)\n" +
+                   " for j in range(max(0,cy-2),min(h,cy+3)):\n  for i in range(max(0,cx-2),min(w,cx+3)):\n   k=o+(j*w+i)*3;t+=.2126*d[k]+.7152*d[k+1]+.0722*d[k+2];n+=1\n" +
+                   "print(t/n/255 if n else '')"
+        return ["sh", "-c", 'grim -g "$1" -s 0.5 -t ppm - 2>/dev/null | python3 -c "$2" "${@:3}"', "sh",
+                (g.x + ox) + "," + (g.y + oy) + " " + g.w + "x" + g.h, py, String(g.w), String(g.h)].concat(g.points.map(q => q[0] + "," + q[1]))
+    }
+    Process {
+        id: shadeProbe
+        objectName: "shadeProbe"
+        stdout: SplitParser { onRead: data => { const l = parseFloat(data); if (isFinite(l)) root.orbShade = HL.shadeFromLuma(l) } }
+    }
+    Timer {
+        interval: 3000; repeat: true; triggeredOnStart: true
+        running: root.heroCollapsed && root.orbAdaptiveShade && !root.dragGhost && barWin.screen !== null && !root.reducedMotion
+        onTriggered: if (!shadeProbe.running) { shadeProbe.command = root.probeCmd(); shadeProbe.running = true }
+    }
+    onOrbAdaptiveShadeChanged: if (!orbAdaptiveShade) orbShade = 0.40
 
     PanelWindow {
         id: barWin
+        objectName: "barWin"
         screen: root.homeScreen
         // Drag the orb to move the bar; right-click it to put it back in the middle. The panel (640 wide) sits 60 px
         // inside this 760-wide window, so these limits keep the opened bar fully on screen.
         anchors { bottom: !barWin.top; top: barWin.top; left: true }
         readonly property real sw: screen ? screen.width : 1920
         readonly property real sh: screen ? screen.height : 1080
+        readonly property var home: HL.defaultCenter(sw, sh, root.orbSize)
         readonly property real cx: root.orbCX < 0 ? sw / 2 : root.orbCX
-        readonly property real cy: root.orbCY < 0 ? sh - 76 : root.orbCY
+        readonly property real cy: root.orbCY < 0 ? (root.heroOn ? home.y : sh - 76) : root.orbCY
         readonly property bool top: cy < sh / 2
-        // The closed orb sits 380 in from the window's left and 54 in from its bar-side edge.
+        // The closed orb sits 380 in from the window's left. Its distance from the bar-side edge: 54 for the old capsule,
+        // 84 (more for big orbs) for the hero orb.
+        readonly property real inset: root.heroOn ? root.heroInset : 54
+        readonly property var m: HL.windowMargins(cx, cy, sw, sh, inset, implicitHeight)
         margins {
-            left: Math.max(-60, Math.min(barWin.cx - 380, barWin.sw - 700))
-            bottom: barWin.top ? 0 : Math.max(-16, Math.min(barWin.sh - barWin.cy - 54, barWin.sh - 620))
-            top: barWin.top ? Math.max(-16, Math.min(barWin.cy - 54, barWin.sh - 620)) : 0
+            left: barWin.m.left
+            bottom: barWin.m.bottomMargin
+            top: barWin.m.topMargin
         }
         readonly property real winY: top ? margins.top : sh - margins.bottom - implicitHeight
         implicitWidth: 760
-        implicitHeight: Math.round(620 * (1 + (root.fs - 1) * 0.6))   // fixed (taller only for large text): resizing the layer made everything jump; the mask keeps clicks going through
+        implicitHeight: Math.round((root.heroOn ? HL.WIN_H : HL.LEGACY_H) * (1 + (root.fs - 1) * 0.6))   // fixed (taller only for large text): resizing the layer made everything jump; the mask keeps clicks going through
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus"
         WlrLayershell.keyboardFocus: (root.confirm || repoStack.wantsKeys) ? WlrKeyboardFocus.Exclusive
-                                   : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-        mask: Region { item: root.expanded ? panel : capsule; regions: [ Region { item: loopSlot } ] }
-
-        // A one-column grid rather than a column, so the order can flip: bar last when it sits low (things stack
-        // above it), bar first when it hangs from the top (things stack below it).
-        GridLayout {
-            id: panel
-            readonly property bool down: barWin.top
-            anchors.bottom: down ? undefined : parent.bottom
-            anchors.top: down ? parent.top : undefined
-            anchors.bottomMargin: 24
-            anchors.topMargin: 24
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: root.barWidth
-            columns: 1
-            rowSpacing: 10
-            function slot(i) { return down ? 57 - i : i }
-
-            // Column order from the bar outward (mirrored when the bar hangs from the top): permission, setup, failure,
-            // result card, receipt, run controls, tray, notice. Rows are numbered by slot so the mirror is one rule.
-            PermissionPrompt {
-                id: permission
-                ui: root
-                Layout.row: panel.slot(0)
+                                   : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand
+                                   : (root.heroOn && root.orbHovered) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        // Clickable: the orb's ellipse (never its glow), its stop chip and every visible card, plus the bar while it is open.
+        // Old look: the 60 px capsule, or the whole bar and its cards when opened. Eight slots cover the card stack, then
+        // one slot per card that shell.qml adds to the stack itself (root.extraHit).
+        mask: Region {
+            // explicit geometry, bound to the orb's own position: an item-only Region kept the spot from before the orb settled, so clicks fell through
+            Region {
+                shape: RegionShape.Ellipse
+                x: root.heroOn ? orb.x + orb.hit.x : 0
+                y: root.heroOn ? orb.y + orb.hit.y : 0
+                width: root.heroOn ? orb.hit.width : 0
+                height: root.heroOn ? orb.hit.height : 0
             }
+            Region { item: root.heroOn ? orb.stopChip : null }
+            Region { item: root.barShown ? composer : (root.heroOn ? null : capsule) }
+            Region { item: stack.hitItems.length > 0 ? stack.hitItems[0] : null }
+            Region { item: stack.hitItems.length > 1 ? stack.hitItems[1] : null }
+            Region { item: stack.hitItems.length > 2 ? stack.hitItems[2] : null }
+            Region { item: stack.hitItems.length > 3 ? stack.hitItems[3] : null }
+            Region { item: stack.hitItems.length > 4 ? stack.hitItems[4] : null }
+            Region { item: stack.hitItems.length > 5 ? stack.hitItems[5] : null }
+            Region { item: stack.hitItems.length > 6 ? stack.hitItems[6] : null }
+            Region { item: stack.hitItems.length > 7 ? stack.hitItems[7] : null }
+            Region { item: root.extraHit.length > 0 ? root.extraHit[0] : null }
+            Region { item: root.extraHit.length > 1 ? root.extraHit[1] : null }
+            Region { item: root.extraHit.length > 2 ? root.extraHit[2] : null }
+            Region { item: root.extraHit.length > 3 ? root.extraHit[3] : null }
+            Region { item: root.extraHit.length > 4 ? root.extraHit[4] : null }
+            Region { item: root.extraHit.length > 5 ? root.extraHit[5] : null }
+            Region { item: root.extraHit.length > 6 ? root.extraHit[6] : null }
+            Region { item: root.extraHit.length > 7 ? root.extraHit[7] : null }
+            Region { item: root.extraHit.length > 8 ? root.extraHit[8] : null }
+            Region { item: root.extraHit.length > 9 ? root.extraHit[9] : null }
+            Region { item: root.extraHit.length > 10 ? root.extraHit[10] : null }
+            Region { item: root.extraHit.length > 11 ? root.extraHit[11] : null }
+            Region { item: root.extraHit.length > 12 ? root.extraHit[12] : null }
+            Region { item: root.extraHit.length > 13 ? root.extraHit[13] : null }
+            Region { item: root.extraHit.length > 14 ? root.extraHit[14] : null }
+            Region { item: root.extraHit.length > 15 ? root.extraHit[15] : null }
+        }
 
+        HoverHandler { id: barHover; enabled: root.barShown }
+
+        // The cards: one column above the bar (or the orb) when it sits low, below it when it hangs from the top.
+        CardStack {
+            id: stack
+            anchors.fill: parent
+            ui: root
+            down: barWin.top
+            orbInset: root.heroInset
+            gap: HL.cardGap(root.orbSize)
+            edgeMargin: 24 + 116 + 10      // the open bar's height and gap, so cards sit just above it
+            composerField: composer.field
+
+            // ---- cards that live in this stack but not in CardStack.qml (setup wizard, repo setup, feedback, loops, palette,
+            // jobs...). Rows come from root.cardRow() so they sit between CardStack's own cards and the bar, mirrored when it
+            // hangs from the top; the window mask and reportBar() reach them through root.extraHit.
             GrantsCard {
+                id: grantsCard
                 ui: root
-                Layout.row: panel.down ? 43 : 14
+                Layout.row: root.cardRow(12)
             }
 
             ColumnLayout {  // the "test my setup" result (the first-run checklist is now the onboarding wizard)
+                id: diagnoseBox
                 Layout.fillWidth: true; spacing: 10
                 visible: diagnoseCard.visible
-                Layout.row: panel.slot(3)
+                Layout.row: root.cardRow(3)
                 DiagnoseCard { id: diagnoseCard; ui: root }
             }
 
             MicCard {
+                id: micCard
                 ui: root
-                Layout.row: panel.slot(4)
+                Layout.row: root.cardRow(4)
             }
 
             // ---- what went wrong, in plain words, with one fix (replaces the raw error line)
             Item {
                 id: failSlot
-                Layout.row: panel.slot(5)
-                visible: root.expanded && root.showResults && root.failData !== null && !root.busy
+                Layout.row: root.cardRow(5)
+                visible: stack.cardsOn && root.showResults && root.failData !== null && !root.busy
                 Layout.fillWidth: true
                 implicitHeight: failCard.implicitHeight
                 FailureCard {
@@ -1425,31 +1617,32 @@ ShellRoot {
             GoalPill {
                 id: goalPill
                 ui: root
-                Layout.row: panel.down ? 44 : 13
+                Layout.row: root.cardRow(11)
             }
 
             UsageCard {
+                id: usageCard
                 ui: root
-                Layout.row: panel.down ? 42 : 98
+                Layout.row: barWin.top ? 5 : 94
             }
 
             ProfileChip {
+                id: profileChip
                 ui: root
-                Layout.row: panel.down ? 40 : 97
+                Layout.row: barWin.top ? 6 : 93
             }
-
 
             RepoStack {
                 id: repoStack
                 ui: root
-                Layout.row: panel.slot(1)
+                Layout.row: root.cardRow(1)
             }
 
             // Setup: the first-run wizard, and the small "Finish setting up" nudge (replaces SetupCard).
             UI.OnboardingWizard {
                 id: wizard
                 Layout.fillWidth: true
-                Layout.row: panel.slot(2)
+                Layout.row: root.cardRow(2)
                 ob: onboard.live.onboarding || ({})
                 setup: onboard.live.setup || root.setup || ({})
                 live: onboard.live
@@ -1458,69 +1651,14 @@ ShellRoot {
                 barExpanded: root.expanded
                 suppress: root.busy || root.confirm !== null || root.showSettings
                 // leave room for a result card or the task tray when a sample command runs inside the wizard
-                maxCardHeight: Math.max(240, 430 - (cardSlot.visible ? cardSlot.height + 10 : 0) - (bubble.visible ? bubble.height + 10 : 0))
+                maxCardHeight: Math.max(240, 430 - (stack.cardSlot.visible ? stack.cardSlot.height + 10 : 0) - (stack.tray.visible ? stack.tray.height + 10 : 0))
                 onSend: (cmd, payload) => onboard.send(cmd, payload)
                 onOpened: root.expanded = true
             }
 
-            // ---- result card (weather, timer, now playing, system, maths...)
-            Item {
-                Layout.row: panel.slot(6)
-                id: cardSlot
-                visible: root.expanded && root.showResults && root.card !== null
-                Layout.fillWidth: true
-                implicitHeight: resultCard.implicitHeight
-                ResultCard {
-                    id: resultCard
-                    width: parent.width
-                    ui: root
-                    d: root.card
-                    onAction: (what, arg) => root.cardAction(what, arg)
-                }
-            }
-
-            // ---- review pause: the countdown card right above the command bar, then the learning offer. Neither
-            // takes keyboard focus (Exclusive above is tied to the confirm and consent cards only).
-            ReviewPill {
-                id: reviewPill
-                ui: root
-                Layout.row: panel.down ? 1 : 98
-            }
-
-            Rectangle {
-                id: suggestCard
-                Layout.row: panel.down ? 2 : 97
-                visible: root.expanded && root.reviewSuggest !== null && !root.review
-                Layout.fillWidth: true
-                implicitHeight: suggestRow.implicitHeight + 28
-                radius: 20; color: root.glassHi; border.color: root.hairline
-                onVisibleChanged: if (visible) suggestArrive.restart()
-                NumberAnimation { id: suggestArrive; target: suggestCard; property: "opacity"; from: 0; to: 1; duration: 170 }
-                RowLayout {
-                    id: suggestRow
-                    x: 16; y: 14; width: parent.width - 32; spacing: 10
-                    Text {
-                        Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                        text: root.reviewSuggest ? root.reviewSuggest.text : ""
-                        color: root.ink; font.family: root.sans; font.pixelSize: 14; lineHeight: 1.2
-                    }
-                    NimbusButton {
-                        ui: root; text: "No thanks"; implicitHeight: 36; selected: true; accent: root.dim
-                        focusPolicy: Qt.NoFocus
-                        onClicked: root.answerReviewSuggest(false)
-                    }
-                    NimbusButton {
-                        ui: root; primary: true; implicitHeight: 36
-                        focusPolicy: Qt.NoFocus
-                        text: root.reviewSuggest && root.reviewSuggest.seconds === 0 ? "Turn off" : "Shorten"
-                        onClicked: root.answerReviewSuggest(true)
-                    }
-                }
-            }
-
             Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
                 id: loopSlot
-                Layout.row: panel.down ? 46 : 11
+                Layout.row: root.cardRow(9)
                 Layout.alignment: Qt.AlignHCenter
                 visible: root.loopList.length > 0
                 implicitWidth: loopPill.implicitWidth
@@ -1530,7 +1668,7 @@ ShellRoot {
                     loops: root.loopList
                     theme: ({ glassHi: root.glassHi, hairline: root.hairline, cyan: root.cyan, violet: root.violet,
                               ink: root.ink, dim: root.dim, danger: root.danger })
-                    anchorsEdge: panel.down ? "top" : "bottom"
+                    anchorsEdge: stack.down ? "top" : "bottom"
                     onStopRequested: id => root.loopCmd("stop", id)
                     onPauseRequested: id => root.loopCmd("pause", id)
                     onResumeRequested: id => root.loopCmd("resume", id)
@@ -1544,15 +1682,15 @@ ShellRoot {
                 event: root.loopEvent
                 running: root.loopList.length > 0
                 theme: ({ cyan: root.cyan, violet: root.violet, ink: root.ink, dim: root.dim, danger: root.danger })
-                Layout.row: panel.down ? 45 : 12
+                Layout.row: root.cardRow(10)
                 Layout.alignment: Qt.AlignHCenter
             }
 
             // ---- what changed and whether it was confirmed (Undo while it can be)
             Item {
                 id: receiptSlot
-                Layout.row: panel.slot(7)
-                visible: root.expanded && root.showResults && !root.busy && root.card === null && root.failData === null
+                Layout.row: root.cardRow(6)
+                visible: stack.cardsOn && root.showResults && !root.busy && root.card === null && root.failData === null
                          && receiptCard.relevant && root.rawChange !== null
                 Layout.fillWidth: true
                 implicitHeight: receiptCard.implicitHeight
@@ -1570,24 +1708,16 @@ ShellRoot {
 
             RunControls {
                 id: controls
-                Layout.row: panel.slot(8)
+                Layout.row: root.cardRow(7)
                 Layout.fillWidth: true
                 ui: root
                 live: root.busy && root.expanded && !root.confirm
                 runState: feedback.controlState
             }
 
-            TaskTray {
-                id: bubble
-                ui: root
-                fb: fbView
-                entries: steps
-                Layout.row: panel.slot(9)
-            }
-
             ConnectionNotice {
                 id: notice
-                Layout.row: panel.slot(10)
+                Layout.row: root.cardRow(8)
                 ui: root
                 conn: feedback.conn
                 lost: feedback.restartLost
@@ -1600,111 +1730,137 @@ ShellRoot {
 
             QuickPalette {
                 id: paletteCard
-                Layout.row: panel.down ? 41 : 98
-                transformOrigin: panel.down ? Item.Top : Item.Bottom
+                Layout.row: barWin.top ? 4 : 95
+                transformOrigin: stack.origin
                 ui: root
-            }
-
-            AssistantPanel {
-                id: settingsCard
-                Layout.row: panel.down ? 42 : 99
-                transformOrigin: panel.down ? Item.Top : Item.Bottom
-                ui: root
-                field: composer.field
             }
 
             JobsPanel {
                 id: jobsPanel
-                Layout.row: panel.down ? 3 : 96
+                Layout.row: barWin.top ? 3 : 96
                 ui: root
                 open: root.showJobs && root.expanded
                 jobs: root.schedJobs
                 onJob: (op, id, when) => root.jobCmd(op, id, when)
                 onCloseRequested: root.showJobs = false
             }
+        }
 
-            Item {
-                Layout.row: panel.down ? 0 : 100
-                Layout.fillWidth: true
-                implicitHeight: root.expanded ? composer.implicitHeight : 60
-                Item {
-                    id: capsule
-                    anchors.centerIn: parent
-                    width: root.expanded ? root.barWidth : 60
-                    height: parent.height
-                    opacity: root.idleHidden ? 0 : 1
-                    scale: root.idleHidden ? 0.7 : 1
-                    Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                    Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                    HoverHandler { onHoveredChanged: root.orbHovered = hovered }
+        // The bar's place: 640 wide, 24 in from the bar-side edge. The old capsule shrinks to the 60 px orb disc here.
+        Item {
+            id: capsule
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: barWin.top ? undefined : parent.bottom
+            anchors.top: barWin.top ? parent.top : undefined
+            anchors.bottomMargin: 24
+            anchors.topMargin: 24
+            width: root.heroOn || root.expanded ? root.barWidth : 60
+            height: root.heroOn || root.expanded ? 116 : 60
+            opacity: root.idleHidden ? 0 : 1
+            scale: root.idleHidden ? 0.7 : 1
+            Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+            HoverHandler { enabled: !root.heroOn; onHoveredChanged: if (!root.heroOn) root.orbHovered = hovered }
 
-                    Rectangle {
-                        anchors.centerIn: parent; width: 60; height: 60; radius: 30
-                        color: root.glass; border.color: root.hairline
-                        visible: !root.expanded
+            Rectangle {
+                anchors.centerIn: parent; width: 60; height: 60; radius: 30
+                color: root.glass; border.color: root.hairline
+                visible: !root.heroOn && !root.expanded
+            }
+            Elevation { target: composer; level: 3; visible: composer.visible; opacity: composer.opacity }
+            ListenChip {
+                ui: root
+                visible: !root.heroOn && !root.expanded && text !== ""
+                x: 66; y: (parent.height - height) / 2
+                z: 5
+            }
+            CommandBar {
+                id: composer
+                ui: root
+                feedback: fbView
+                visible: root.heroOn ? root.barShown : root.expanded
+                anchors.centerIn: parent
+                width: root.barWidth
+                transformOrigin: barWin.top ? Item.Top : Item.Bottom
+            }
+            // old look only: the face orb in its bordered disc, draggable
+            CloudOrb {
+                id: legacyOrb
+                visible: !root.heroOn
+                x: root.expanded ? 17 : 8; y: root.expanded ? 12 : 8
+                size: 44
+                opacity: root.dragGhost ? 0.25 : 1
+                MouseArea {
+                    id: orbDrag
+                    enabled: !root.heroOn
+                    anchors.fill: parent
+                    cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                    property point start            // press point, in window coordinates
+                    property bool dragging: false
+                    // The window stays put while dragging (moving it under the cursor made every step land late
+                    // and the bar drifted); a ghost orb follows the cursor and the bar jumps there on release.
+                    function winPos() { return Qt.point(barWin.margins.left, barWin.winY) }
+                    onPressed: m => { start = orbDrag.mapToItem(null, m.x, m.y); dragging = false }
+                    onPositionChanged: m => {
+                        if (!(m.buttons & Qt.LeftButton)) return
+                        const q = orbDrag.mapToItem(null, m.x, m.y)
+                        if (!dragging && Math.abs(q.x - start.x) + Math.abs(q.y - start.y) < 6) return
+                        dragging = true
+                        const w = winPos()
+                        root.ghostX = w.x + q.x; root.ghostY = w.y + q.y
+                        root.dragGhost = true
                     }
-                    Elevation { target: composer; level: 3; visible: composer.visible }
-                    CommandBar {
-                        id: composer
-                        ui: root
-                        feedback: fbView
-                        visible: root.expanded
-                        anchors.centerIn: parent
-                        width: root.barWidth
-                        transformOrigin: panel.down ? Item.Top : Item.Bottom
+                    onReleased: m => {
+                        if (!dragging) return
+                        const q = orbDrag.mapToItem(null, m.x, m.y)
+                        const w = winPos()
+                        const c = legacyOrb.mapToItem(null, legacyOrb.width / 2, legacyOrb.height / 2)   // the orb's centre now
+                        // where the closed orb's centre lands: its x is the window's middle, its y the orb's
+                        root.orbCX = Math.max(320, Math.min(w.x + 380 + q.x - start.x, barWin.sw - 320))
+                        root.orbCY = Math.max(40, Math.min(w.y + c.y + q.y - start.y, barWin.sh - 40))
+                        root.dragGhost = false
+                        saveSettings()
                     }
-                    ListenChip {
-                        ui: root
-                        visible: !root.expanded && text !== ""
-                        x: 66; y: (parent.height - height) / 2
-                        z: 5
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                    onClicked: m => {
+                        if (m.button === Qt.MiddleButton) { root.arcOpen = !root.arcOpen; return }
+                        if (m.button === Qt.RightButton) { root.orbCX = -1; root.orbCY = -1; saveSettings(); return }
+                        if (!dragging) root.expanded ? root.talkDown() : root.toggle()
                     }
-                    CloudOrb {
-                        id: orb
-                        x: root.expanded ? 17 : 8; y: root.expanded ? 12 : 8
-                        size: 44
-                        opacity: root.dragGhost ? 0.25 : 1
-                        MouseArea {
-                            id: orbDrag
-                            anchors.fill: parent
-                            cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-                            property point start            // press point, in window coordinates
-                            property bool dragging: false
-                            // The window stays put while dragging (moving it under the cursor made every step land late
-                            // and the bar drifted); a ghost orb follows the cursor and the bar jumps there on release.
-                            function winPos() { return Qt.point(barWin.margins.left, barWin.winY) }
-                            onPressed: m => { start = orbDrag.mapToItem(null, m.x, m.y); dragging = false }
-                            onPositionChanged: m => {
-                                if (!(m.buttons & Qt.LeftButton)) return
-                                const q = orbDrag.mapToItem(null, m.x, m.y)
-                                if (!dragging && Math.abs(q.x - start.x) + Math.abs(q.y - start.y) < 6) return
-                                dragging = true
-                                const w = winPos()
-                                root.ghostX = w.x + q.x; root.ghostY = w.y + q.y
-                                root.dragGhost = true
-                            }
-                            onReleased: m => {
-                                if (!dragging) return
-                                const q = orbDrag.mapToItem(null, m.x, m.y)
-                                const w = winPos()
-                                const c = orb.mapToItem(null, orb.width / 2, orb.height / 2)   // the orb's centre now
-                                // where the closed orb's centre lands: its x is the window's middle, its y the orb's
-                                root.orbCX = Math.max(320, Math.min(w.x + 380 + q.x - start.x, barWin.sw - 320))
-                                root.orbCY = Math.max(40, Math.min(w.y + c.y + q.y - start.y, barWin.sh - 40))
-                                root.dragGhost = false
-                                saveSettings()
-                            }
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                            onClicked: m => {
-                                if (m.button === Qt.MiddleButton) { root.arcOpen = !root.arcOpen; return }
-                                if (m.button === Qt.RightButton) { root.orbCX = -1; root.orbCY = -1; saveSettings(); return }
-                                if (!dragging) root.expanded ? root.talkDown() : root.toggle()
-                            }
-                        }
-                    }
-
                 }
             }
+        }
+
+        // The orb-only look: one big orb, no disc, no ring. It flies into the bar's avatar slot when the bar opens.
+        HeroOrb {
+            id: orb
+            objectName: "heroOrb"
+            visible: root.heroOn
+            ui: root
+            arc: arcDemo
+            orbSize: root.orbSize
+            expanded: root.flyExpanded
+            avatarSlot: composer.avatarSlot
+            cardsDown: barWin.top
+            x: barWin.implicitWidth / 2 - width / 2
+            y: (barWin.top ? root.heroInset : barWin.implicitHeight - root.heroInset) - height / 2
+            opacity: HL.idleOpacity(root.idleDim, root.expanded)
+            Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.InOutSine } }
+            onHoveredChanged: root.orbHovered = hovered
+            onClicked: root.expanded ? root.talkDown() : root.toggle()
+            onStopRequested: root.stop()
+            // the bar window stays put while the button is down; the live copy in pointerWin carries the orb, clamped like the drop
+            onDragMoved: (cx, cy) => {
+                const c = HL.dragLanding(barWin.margins.left, barWin.winY, cx, cy, barWin.sw, barWin.sh, root.orbSize)
+                root.ghostX = c.x; root.ghostY = c.y; root.dragGhost = true
+            }
+            onDragReleased: (cx, cy) => {
+                const c = HL.dragLanding(barWin.margins.left, barWin.winY, cx, cy, barWin.sw, barWin.sh, root.orbSize)
+                root.orbCX = c.x; root.orbCY = c.y
+                root.dragGhost = false
+                saveSettings()
+            }
+            onResetRequested: { root.orbCX = -1; root.orbCY = -1; saveSettings() }
         }
     }
 
@@ -1715,14 +1871,38 @@ ShellRoot {
         const ox = barWin.screen.x + barWin.margins.left
         const oy = barWin.screen.y + barWin.winY
         const rects = []
-        const it = root.expanded ? panel : capsule
-        const p = it.mapToItem(null, 0, 0)
-        rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + p.y), w: Math.round(it.width), h: Math.round(it.height) })
+        const add = (it, px, py, w, h) => {
+            const p = it.mapToItem(null, px, py)
+            rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + p.y), w: Math.round(w), h: Math.round(h) })
+        }
+        if (!root.heroOn) {
+            const it = capsule
+            const p = it.mapToItem(null, 0, 0)
+            if (root.expanded) {
+                // the bar and the cards above it, as one box (as before)
+                let top = stack.hitItems.length ? Math.min(p.y, stack.mapToItem(null, 0, stack.hitRect.y).y) : p.y
+                let bot = Math.max(p.y + it.height, stack.hitItems.length ? stack.mapToItem(null, 0, stack.hitRect.y + stack.hitRect.height).y : 0)
+                for (const x of root.extraHit) { const q = x.mapToItem(null, 0, 0); top = Math.min(top, q.y); bot = Math.max(bot, q.y + x.height) }
+                rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + top), w: Math.round(it.width), h: Math.round(bot - top) })
+            } else rects.push({ x: Math.round(ox + p.x), y: Math.round(oy + p.y), w: Math.round(it.width), h: Math.round(it.height) })
+        } else {
+            if (root.barShown) add(composer, 0, 0, composer.width, composer.height)
+            else {
+                // the orb with its glow (1.75 x) and its caption
+                const s = root.orbSize * 1.75
+                add(orb, (orb.width - s) / 2, (orb.height - s) / 2, s, s)
+                if (orb.caption.width > 0) add(orb.caption, 0, 0, orb.caption.width, orb.caption.height)
+            }
+            for (const it of stack.hitItems) add(it, 0, 0, it.width, it.height)
+            for (const it of root.extraHit) add(it, 0, 0, it.width, it.height)
+        }
         client.write(JSON.stringify({ cmd: "bar", rects: rects }) + "\n")
     }
-    Connections { target: panel; function onHeightChanged() { barReport.restart() } function onWidthChanged() { barReport.restart() } }
+    Connections { target: stack; function onHitRectChanged() { barReport.restart() } }
+    onExtraHitChanged: barReport.restart()
     Connections { target: barWin; function onWinYChanged() { barReport.restart() } }
     onOrbCXChanged: barReport.restart()
+    onOrbSizeChanged: barReport.restart()
 
     function setAlwaysOn(on) {
         root.alwaysOn = on

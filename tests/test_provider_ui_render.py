@@ -50,7 +50,7 @@ class ProviderForm(unittest.TestCase):
             import shutil
             shutil.copytree(ROOT / "shell" / "arc", d / "arc", ignore=shutil.ignore_patterns("__pycache__"))
             bar = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")
-            (d / "bar.qml").write_text(bar.replace('import "../shell/arc"', 'import "arc"'), encoding="utf-8")
+            (d / "bar.qml").write_text(bar.replace('import "../shell/arc"', 'import "arc"').replace('import "../shell/HeroLogic.js"', 'import "HeroLogic.js"'), encoding="utf-8")
             for f in (ROOT / "shell").glob("*.qml"):  # every shared control, as windows/bar.py build_qml copies them
                 if f.name != "shell.qml":
                     (d / f.name).write_bytes(f.read_bytes())

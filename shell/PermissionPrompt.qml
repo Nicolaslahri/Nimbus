@@ -23,10 +23,11 @@ Rectangle {
     readonly property string waitingLabel: "Waiting for you"
     property real now: Date.now()
     property real shownAt: 0      // Return ignores the first half second: a Return typed for something else must never allow
+    property real popFrom: 0.95     // start scale of the pop-in (the card stack lowers it in orb-only mode)
     readonly property real seconds: review ? Math.max(0, total - (now - ui.confirm.t0) / 1000) : 0
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 40
-    visible: ui.expanded && review
+    visible: (ui.expanded || ui.heroCollapsed === true) && review
     radius: 24
     gradient: Gradient {
         GradientStop { position: 0; color: prompt.ui.hc ? "#000000" : Qt.tint(prompt.ui.glassHi, Qt.alpha(prompt.tint, 0.09)) }
@@ -39,7 +40,11 @@ Rectangle {
         Qt.callLater(() => { if (visible) forceActiveFocus() })
         arrive.restart()
     }
-    NumberAnimation { id: arrive; target: prompt; property: "opacity"; from: 0; to: 1; duration: 160 }
+    ParallelAnimation {
+        id: arrive
+        NumberAnimation { target: prompt; property: "opacity"; from: 0; to: 1; duration: 160 }
+        NumberAnimation { target: prompt; property: "scale"; from: prompt.popFrom; to: 1; duration: 300; easing.type: Easing.OutCubic }
+    }
     Timer {
         running: prompt.review; interval: 100; repeat: true
         onTriggered: {

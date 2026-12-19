@@ -21,7 +21,7 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 36
-    visible: ui.expanded && wanted && !ui.wizardLive && !ui.busy && ui.confirm === null && !ui.showSettings && ui.diagnose === null && !ui.showMic
+    visible: (ui.expanded || ui.heroCollapsed === true) && wanted && !ui.wizardLive && !ui.busy && ui.confirm === null && !ui.showSettings && ui.diagnose === null && !ui.showMic
     radius: 24
     gradient: Gradient {
         GradientStop { position: 0; color: card.ui.hc ? "#000000" : Qt.tint(card.ui.glassHi, Qt.alpha(card.ui.cyan, 0.06)) }
@@ -30,7 +30,12 @@ Rectangle {
     border.width: ui.hc ? 2 : 1
     border.color: ui.hc ? card.ui.ink : Qt.alpha(card.ui.cyan, 0.28)
     onVisibleChanged: if (visible) arrive.restart()
-    NumberAnimation { id: arrive; target: card; property: "opacity"; from: 0; to: 1; duration: 160 }
+    property real popFrom: 0.95
+    ParallelAnimation {
+        id: arrive
+        NumberAnimation { target: card; property: "opacity"; from: 0; to: 1; duration: 160 }
+        NumberAnimation { target: card; property: "scale"; from: card.popFrom; to: 1; duration: 300; easing.type: Easing.OutCubic }
+    }
 
     readonly property bool icons: card.ui.iconFont
 

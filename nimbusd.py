@@ -453,6 +453,23 @@ class Speaking:
 SPEAKING = Speaking()
 
 
+def orb_note(kind: str, on: bool = True, **kw) -> None:  # NIMBUS-ORB
+    """Ask the arc orb for a scene: notebook, lens, doc-scan, vault, pay, otp, clone, handoff, loop, offline, alarm.
+    `hold` is milliseconds (omit for the scene default); on=False ends it early; other keys are scene inputs
+    (fraction, stage, filled, speed, analysing). Never pass secrets, text or amounts."""
+    emit("orb", {"kind": kind, "on": on, **kw})
+
+
+def looks_offline(e: BaseException) -> bool:  # NIMBUS-ORB
+    """A failure caused by the network or an unreachable model service (shows the offline scene)."""
+    if isinstance(e, (ConnectionError, TimeoutError)):
+        return True
+    t = (type(e).__name__ + " " + str(e)).lower()
+    return any(w in t for w in ("connecterror", "connectionerror", "urlerror", "gaierror", "name or service not known",
+                                "network is unreachable", "temporary failure in name resolution", "getaddrinfo",
+                                "max retries exceeded", "timed out", "apiconnectionerror", "apitimeouterror"))
+
+
 def _key_path(path: str) -> str:
     """A key file path from the config; ~/.config/nimbus/x means the config folder (%APPDATA%\\nimbus on Windows)."""
     path = os.path.expanduser(path)
@@ -7208,6 +7225,8 @@ class Task:
                 self.finish("failed", t0, raw=self.why or f"gave up after {max_turns or self.d.cfg['max_turns']} turns")
         except Exception as e:  # noqa: BLE001
             log_error("task")
+            if looks_offline(e):  # NIMBUS-ORB
+                orb_note("offline", hold=8000)
             if self.stopped:
                 self.finish("stopped", t0)
             else:

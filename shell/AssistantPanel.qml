@@ -64,6 +64,25 @@ Rectangle {
         next[key] = !next[key]
         ui.setReviewSettings({ categories: next })
     }
+    // ---- look (hero orb) settings. Defaults match shell.qml: orb only, 112 px, shade sampled from the wallpaper.
+    readonly property int orbMin: 80
+    readonly property int orbMax: 160
+    readonly property int orbStep: 8
+    function snapOrbSize(v) {
+        const n = (v === null || v === undefined || v === "") ? NaN : Number(v)
+        if (!isFinite(n)) return 112
+        const s = Math.round(n / orbStep) * orbStep
+        return Math.max(orbMin, Math.min(orbMax, s))
+    }
+    readonly property bool heroOn: ui.heroOrb !== false
+    readonly property bool barAlways: ui.alwaysShowBar === true
+    readonly property bool orbLook: heroOn && !barAlways          // the orb is what you see while idle
+    readonly property int orbPx: snapOrbSize(ui.orbSize === undefined ? 112 : ui.orbSize)
+    readonly property bool shadeOn: ui.orbAdaptiveShade !== false
+    function setLook(key, value) {
+        ui[key] = key === "orbSize" ? snapOrbSize(value) : value
+        ui.saveSettings()
+    }
     property bool forgotten: false
     component Preference: Item {
         id: pref
@@ -803,6 +822,73 @@ Rectangle {
             visible: panel.ui.page === 6
             Layout.fillWidth: true
             ui: panel.ui
+        }
+        ColumnLayout {
+            id: lookPage
+            objectName: "lookPage"
+            visible: panel.ui.page === 6
+            Layout.fillWidth: true; spacing: 16
+            Preference {
+                buttonName: "lookHero"
+                label: "Orb only"
+                description: "Idle and working show just the orb. Click it to open the bar."
+                active: panel.heroOn
+                onToggle: panel.setLook("heroOrb", !active)
+            }
+            Preference {
+                buttonName: "lookBar"
+                label: "Always show the bar"
+                description: "Keep the full command bar on screen, as before."
+                active: panel.barAlways
+                onToggle: panel.setLook("alwaysShowBar", !active)
+            }
+            ColumnLayout {
+                objectName: "lookOptions"
+                Layout.fillWidth: true; spacing: 16
+                enabled: panel.orbLook
+                opacity: panel.orbLook ? 1 : 0.45
+                Behavior on opacity { NumberAnimation { duration: 160 } }
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 6
+                    RowLayout {
+                        Caption { text: "Orb size"; font.weight: Font.Medium; Layout.fillWidth: true }
+                        Caption { objectName: "orbSizeLabel"; text: panel.orbPx + " px"; color: panel.ui.dim; font.pixelSize: 12 }
+                    }
+                    Slider {
+                        id: sizeSlider
+                        objectName: "orbSizeSlider"
+                        Layout.fillWidth: true
+                        from: panel.orbMin; to: panel.orbMax; stepSize: panel.orbStep
+                        snapMode: Slider.SnapAlways
+                        value: panel.orbPx
+                        Accessible.name: "Orb size"
+                        onMoved: panel.setLook("orbSize", value)
+                        background: Item {
+                            implicitHeight: 24
+                            Rectangle {
+                                x: 0; y: parent.height / 2 - 1.5; width: parent.width; height: 3; radius: 1.5
+                                color: "#46495d"
+                                Rectangle { width: sizeSlider.visualPosition * parent.width; height: parent.height; radius: 1.5; color: panel.ui.cyan }
+                            }
+                        }
+                        handle: Rectangle {
+                            x: sizeSlider.visualPosition * (sizeSlider.availableWidth - width) + (sizeSlider.width - sizeSlider.availableWidth) / 2
+                            y: (sizeSlider.height - height) / 2
+                            width: sizeSlider.pressed ? 20 : 16; height: width; radius: width / 2
+                            color: panel.ui.ink
+                            Behavior on width { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                        }
+                    }
+                    Caption { text: "The orb on screen resizes as you drag."; font.pixelSize: 12; color: panel.ui.dim }
+                }
+                Preference {
+                    buttonName: "lookShade"
+                    label: "Adapt to the wallpaper"
+                    description: "A faint shade behind the orb keeps it readable on bright wallpapers."
+                    active: panel.shadeOn
+                    onToggle: panel.setLook("orbAdaptiveShade", !active)
+                }
+            }
         }
         GridLayout {
             visible: panel.ui.page === 2

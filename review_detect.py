@@ -923,8 +923,24 @@ def classify_scored(action: dict, ctx: DetectCtx | None = None) -> tuple[Candida
     if do == "click":
         if int(a.get("count", 1) or 1) != 1 or a.get("button", "left") != "left":
             return None, 0.0
-        return _from_control(a, str(a.get("label") or ""), "", ctx)
+        return _from_control(a, _model_label(str(a.get("label") or "")), "", ctx)
     return None, 0.0
+
+
+# A pixel click's label is written by the model ("Send button", "the blue Send icon"), not read off the page:
+# drop the describing words so the final-button vocabulary still matches it whole.
+_LABEL_LEAD = re.compile(r"^(?:click(?: on)?|press|tap|hit|the|a|blue|green|primary|gmail s?|outlook s?)\s+", re.I)
+_LABEL_TAIL = re.compile(r"\s+(?:button|btn|icon|link|key|arrow|option|control|pill)$", re.I)
+
+
+def _model_label(label: str) -> str:
+    s = norm(label)
+    for _ in range(4):
+        t = _LABEL_TAIL.sub("", _LABEL_LEAD.sub("", s)).strip()
+        if t == s:
+            break
+        s = t
+    return s or norm(label)
 
 
 def classify(action: dict, ctx: DetectCtx | None = None) -> Candidate | None:

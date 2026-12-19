@@ -56,6 +56,7 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
     "_sys": ("Screen and system", ["battery", "disk space", "cpu usage"]),
     "_ip": ("Screen and system", ["what's my IP address"]),
     "_np": ("Media", ["what song is this"]),
+    "_demo": ("Screen and system", ["show me all your animations", "orb demo"]),
     "_fwd": ("Media", ["skip forward 30 seconds"]),
     "_back": ("Media", ["go back 10 seconds", "rewind"]),
     "_restart": ("Media", ["restart the song"]),
