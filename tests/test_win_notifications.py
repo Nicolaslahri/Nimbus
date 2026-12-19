@@ -47,5 +47,44 @@ class Fallback(unittest.TestCase):
             ps.assert_not_called()
 
 
+class Logging(unittest.TestCase):
+    def test_winrt_failure_is_logged_and_falls_back(self):
+        wn._winrt_ok = True
+        with mock.patch.object(wn, "_show_winrt", side_effect=OSError("com")), \
+             mock.patch.object(wn, "_show_powershell", return_value=0) as ps, \
+             self.assertLogs("nimbus.notifications", "WARNING") as cm:
+            self.assertEqual(wn.toast("a"), 0)
+        ps.assert_called_once()
+        self.assertIn("com", cm.output[0])
+
+    def test_powershell_failure_returned_and_logged(self):
+        wn._winrt_ok = False
+        try:
+            with mock.patch.object(wn, "_show_powershell", return_value=3), \
+                 self.assertLogs("nimbus.notifications", "WARNING"):
+                self.assertEqual(wn.toast("a", wait=True), 3)
+        finally:
+            wn._winrt_ok = True
+
+
+class PowerShellCommand(unittest.TestCase):
+    def test_xml_passed_via_env_and_command_encoded(self):
+        import base64
+        xml = wn.toast_xml("t", "it's \"x\"")
+        with mock.patch.object(wn.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.assertEqual(wn._show_powershell(xml, True), 0)
+        cmd, kw = run.call_args.args[0], run.call_args.kwargs
+        self.assertEqual(kw["env"]["NIMBUS_XML"], xml)
+        script = base64.b64decode(cmd[cmd.index("-EncodedCommand") + 1]).decode("utf-16-le")
+        self.assertIn(wn.AUMID, script)
+        self.assertNotIn("it's", script)  # payload never spliced into the script text
+
+    def test_nowait_uses_popen_returns_zero(self):
+        with mock.patch.object(wn.subprocess, "Popen") as po:
+            self.assertEqual(wn._show_powershell("<toast/>", False), 0)
+        po.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
