@@ -229,3 +229,4 @@ Each line gives the branch and its latest commit.
 - `agents/listening`: a9b4541 Finish the listening v2 pipeline: capture, VAD, wake word, speaker and addressee checks, supervisor, shell chip and tests
 - `agents/wallet`: 0eaf9a9 Add the wallet-backed ordering flow: saved logins, cards, UPI IDs and addresses, and "order milk from Blinkit"
 - `agents/onboarding`: e38c1f0 Add guided onboarding: first-run wizard, detection, first wins, Windows setup
+- `agents/phone`: 6335012 Add Nimbus on your phone: installable PWA, secure gateway and PC pairing
