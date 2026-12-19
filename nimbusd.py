@@ -683,6 +683,11 @@ def active_window_address() -> str:
 def quiet_others() -> None:
     """Pause every player that is playing (Linux MPRIS), so a new song or video is the only sound."""
     if WIN:
+        try:
+            import win_audio
+            win_audio.pause_playing()
+        except Exception:  # noqa: BLE001  (no winrt: nothing to pause through)
+            pass
         return
     for p in mpris_players():
         if p["status"] == "Playing":
@@ -974,7 +979,7 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     if m:
         return f"Volume {m.group(1)}%", [{"do": "volume", "set": int(m.group(1))}]
     if re.match(r"^(?:mute|unmute)(?:\s+(?:the\s+)?(?:sound|audio|volume))?$", low):
-        return low.capitalize(), [{"do": "volume", "mute": "toggle"}]
+        return low.capitalize(), [{"do": "volume", "mute": "off" if low.startswith("unmute") else "on"}]
 
 
     m = re.match(r"^scroll\s+(up|down)(?:\s+(?:a\s+)?(lot|little|bit|\d+))?$", low)
@@ -2987,7 +2992,7 @@ class Task:
                 if "set" in a:
                     winsys.volume_set(int(a["set"]))
                 elif "mute" in a:
-                    winsys.volume_mute(None)
+                    winsys.volume_mute({"on": True, "off": False}.get(str(a["mute"]).lower()))  # "toggle" or anything else flips it
                 else:
                     winsys.volume_change(int(a.get("change", 10)))
                 return "ok"
@@ -2995,7 +3000,7 @@ class Task:
             if "set" in a:
                 run("wpctl", "set-volume", sink, f"{max(0, min(150, int(a['set'])))}%")
             elif "mute" in a:
-                run("wpctl", "set-mute", sink, "toggle")
+                run("wpctl", "set-mute", sink, {"on": "1", "off": "0"}.get(str(a["mute"]).lower(), "toggle"))
             else:
                 c = int(a.get("change", 10))
                 run("wpctl", "set-volume", "-l", "1.0", sink, f"{abs(c)}%{'+' if c > 0 else '-'}")

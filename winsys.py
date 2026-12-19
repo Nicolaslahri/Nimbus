@@ -161,8 +161,12 @@ def _app_name(aumid: str) -> tuple[str, str]:
     """('spotify', 'Spotify') from 'Spotify.exe' / 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify'."""
     a = aumid.split("!")[-1]
     a = re.sub(r"(?i)\.exe$", "", a)
-    a = a.split(".")[-1] if "." in a else a
     a = re.sub(r"_[a-z0-9]{13}$", "", a)
+    if re.fullmatch(r"[0-9A-F]{16}", a):  # Firefox names itself with a hash of its install folder
+        return "firefox", "Firefox"
+    if "." in a:  # "Chrome.7FBZ..." (per-user install: the hash is a suffix) vs "Microsoft.ZuneMusic" (the name is last)
+        head, tail = a.split(".", 1)[0], a.rsplit(".", 1)[-1]
+        a = head if len(tail) >= 12 and re.search(r"\d", tail) and not re.search(r"\d", head) else tail
     ident = re.sub(r"[^a-z0-9]", "", a.lower()) or "player"
     return ident, _NICE.get(ident, a or "Player")
 
