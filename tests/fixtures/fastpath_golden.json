@@ -1,0 +1,6487 @@
+{
+ "100 usd in inr": {
+  "command": true,
+  "fast_down": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "usd",
+      "amount": "100",
+      "b": "inr",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "usd",
+      "amount": "100",
+      "b": "inr",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Converting",
+   {
+    "a": "usd",
+    "amount": "100",
+    "b": "inr",
+    "do": "convert"
+   }
+  ]
+ },
+ "DND on and put Blinding Lights on Spotify": {
+  "command": true,
+  "fast_down": [
+   "Do not disturb; Playing blinding lights on Spotify",
+   [
+    {
+     "args": {
+      "do": "dnd",
+      "on": true
+     },
+     "do": "quick"
+    },
+    {
+     "do": "spotify",
+     "query": "blinding lights"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Do not disturb; Playing blinding lights on Spotify",
+   [
+    {
+     "args": {
+      "do": "dnd",
+      "on": true
+     },
+     "do": "quick"
+    },
+    {
+     "do": "spotify",
+     "query": "blinding lights"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "I live in Pune": {
+  "command": true,
+  "fast_down": [
+   "Home city",
+   [
+    {
+     "args": {
+      "do": "set_place",
+      "text": "Pune"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Home city",
+   [
+    {
+     "args": {
+      "do": "set_place",
+      "text": "Pune"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Home city",
+   {
+    "do": "set_place",
+    "text": "Pune"
+   }
+  ]
+ },
+ "I need to leave in ten minutes": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "I'll be there by eight": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "Nimbus, how much time is left": {
+  "command": true,
+  "fast_down": [
+   "Timers",
+   [
+    {
+     "args": {
+      "do": "list_timers"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timers",
+   [
+    {
+     "args": {
+      "do": "list_timers"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timers",
+   {
+    "do": "list_timers"
+   }
+  ]
+ },
+ "Nimbus, remind me to buy milk at 6:30 pm": {
+  "command": true,
+  "fast_down": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "buy milk",
+      "when": "6:30 pm"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "buy milk",
+      "when": "6:30 pm"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Reminder",
+   {
+    "do": "remind_at",
+    "label": "buy milk",
+    "when": "6:30 pm"
+   }
+  ]
+ },
+ "Nimbus, remind me to stretch in 1 hour": {
+  "command": true,
+  "fast_down": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_in",
+      "label": "stretch",
+      "secs": 3600.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_in",
+      "label": "stretch",
+      "secs": 3600.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Reminder",
+   {
+    "do": "remind_in",
+    "label": "stretch",
+    "secs": 3600.0
+   }
+  ]
+ },
+ "Nimbus, set a 25 minute timer": {
+  "command": true,
+  "fast_down": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 1500.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 1500.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timer",
+   {
+    "do": "timer",
+    "label": "",
+    "secs": 1500.0
+   }
+  ]
+ },
+ "Nimbus, set an alarm for 7am": {
+  "command": true,
+  "fast_down": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "Alarm",
+      "when": "7am"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "Alarm",
+      "when": "7am"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Reminder",
+   {
+    "do": "remind_at",
+    "label": "Alarm",
+    "when": "7am"
+   }
+  ]
+ },
+ "Nimbus, start a 90 second timer": {
+  "command": true,
+  "fast_down": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 90.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 90.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timer",
+   {
+    "do": "timer",
+    "label": "",
+    "secs": 90.0
+   }
+  ]
+ },
+ "Nimbus, timer for 5 minutes for pasta": {
+  "command": true,
+  "fast_down": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "pasta",
+      "secs": 300.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "pasta",
+      "secs": 300.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timer",
+   {
+    "do": "timer",
+    "label": "pasta",
+    "secs": 300.0
+   }
+  ]
+ },
+ "Remind me in 20 minutes to call mom.": {
+  "command": true,
+  "fast_down": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_in",
+      "label": "call mom",
+      "secs": 1200.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_in",
+      "label": "call mom",
+      "secs": 1200.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Reminder",
+   {
+    "do": "remind_in",
+    "label": "call mom",
+    "secs": 1200.0
+   }
+  ]
+ },
+ "What time is it.": {
+  "command": true,
+  "fast_down": [
+   "Time",
+   [
+    {
+     "args": {
+      "do": "say_time"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Time",
+   [
+    {
+     "args": {
+      "do": "say_time"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Time",
+   {
+    "do": "say_time"
+   }
+  ]
+ },
+ "a hundred": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "add captions": {
+  "command": true,
+  "fast_down": [
+   "Add captions",
+   [
+    {
+     "do": "edit_video",
+     "op": "captions"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Add captions",
+   [
+    {
+     "do": "edit_video",
+     "op": "captions"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "add dentist to my calendar tomorrow at 4pm": {
+  "command": true,
+  "fast_down": [
+   "New event",
+   [
+    {
+     "args": {
+      "at": "4pm",
+      "day": "tomorrow",
+      "do": "add_event",
+      "title": "dentist"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "New event",
+   [
+    {
+     "args": {
+      "at": "4pm",
+      "day": "tomorrow",
+      "do": "add_event",
+      "title": "dentist"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "New event",
+   {
+    "at": "4pm",
+    "day": "tomorrow",
+    "do": "add_event",
+    "title": "dentist"
+   }
+  ]
+ },
+ "add this song to my favourites": {
+  "command": true,
+  "fast_down": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "dd this song",
+      "amount": "a",
+      "b": "my favourites",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "dd this song",
+      "amount": "a",
+      "b": "my favourites",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Converting",
+   {
+    "a": "dd this song",
+    "amount": "a",
+    "b": "my favourites",
+    "do": "convert"
+   }
+  ]
+ },
+ "add yellow captions to this video": {
+  "command": true,
+  "fast_down": [
+   "Add captions",
+   [
+    {
+     "do": "edit_video",
+     "op": "captions",
+     "style": "yellow"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Add captions",
+   [
+    {
+     "do": "edit_video",
+     "op": "captions",
+     "style": "yellow"
+    }
+   ]
+  ],
+  "quick": [
+   "Converting",
+   {
+    "a": "dd yellow captions",
+    "amount": "a",
+    "b": "this video",
+    "do": "convert"
+   }
+  ]
+ },
+ "alt tab": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "ask chatgpt what a monad is": {
+  "command": true,
+  "fast_down": [
+   "Asking ChatGPT",
+   [
+    {
+     "do": "open",
+     "target": "https://chatgpt.com/?q=what%20a%20monad%20is"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Asking ChatGPT",
+   [
+    {
+     "do": "open",
+     "target": "https://chatgpt.com/?q=what%20a%20monad%20is"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "ask it to continue": {
+  "command": true,
+  "fast_down": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "sk it",
+      "amount": "a",
+      "b": "continue",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "sk it",
+      "amount": "a",
+      "b": "continue",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Converting",
+   {
+    "a": "sk it",
+    "amount": "a",
+    "b": "continue",
+    "do": "convert"
+   }
+  ]
+ },
+ "auto grade this clip": {
+  "command": true,
+  "fast_down": [
+   "Color grade",
+   [
+    {
+     "do": "edit_video",
+     "look": "",
+     "op": "grade",
+     "strength": 100
+    }
+   ]
+  ],
+  "fast_up": [
+   "Color grade",
+   [
+    {
+     "do": "edit_video",
+     "look": "",
+     "op": "grade",
+     "strength": 100
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "battery": {
+  "command": true,
+  "fast_down": [
+   "System",
+   [
+    {
+     "args": {
+      "do": "system",
+      "focus": "battery"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "System",
+   [
+    {
+     "args": {
+      "do": "system",
+      "focus": "battery"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "System",
+   {
+    "do": "system",
+    "focus": "battery"
+   }
+  ]
+ },
+ "be quiet": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "bring up the terminal": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "calculate 12 * 15": {
+  "command": true,
+  "fast_down": [
+   "Calculating",
+   [
+    {
+     "args": {
+      "do": "calc",
+      "expr": "12 * 15"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Calculating",
+   [
+    {
+     "args": {
+      "do": "calc",
+      "expr": "12 * 15"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Calculating",
+   {
+    "do": "calc",
+    "expr": "12 * 15"
+   }
+  ]
+ },
+ "can we do pizza tonight": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "can you help me with my resume": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "can you open youtube": {
+  "command": true,
+  "fast_down": [
+   "Opening youtube.com",
+   [
+    {
+     "do": "open",
+     "target": "https://www.youtube.com"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening youtube.com",
+   [
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://www.youtube.com"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "cancel my reminder": {
+  "command": true,
+  "fast_down": [
+   "Cancel timer",
+   [
+    {
+     "args": {
+      "all": false,
+      "do": "cancel_timer",
+      "which": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Cancel timer",
+   [
+    {
+     "args": {
+      "all": false,
+      "do": "cancel_timer",
+      "which": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Cancel timer",
+   {
+    "all": false,
+    "do": "cancel_timer",
+    "which": ""
+   }
+  ]
+ },
+ "cancel my reminder please": {
+  "command": true,
+  "fast_down": [
+   "Cancel timer",
+   [
+    {
+     "args": {
+      "all": false,
+      "do": "cancel_timer",
+      "which": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Cancel timer",
+   [
+    {
+     "args": {
+      "all": false,
+      "do": "cancel_timer",
+      "which": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Cancel timer",
+   {
+    "all": false,
+    "do": "cancel_timer",
+    "which": ""
+   }
+  ]
+ },
+ "cancel that": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "cancel the shutdown": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "cancel the timer": {
+  "command": true,
+  "fast_down": [
+   "Cancel timer",
+   [
+    {
+     "args": {
+      "all": false,
+      "do": "cancel_timer",
+      "which": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Cancel timer",
+   [
+    {
+     "args": {
+      "all": false,
+      "do": "cancel_timer",
+      "which": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Cancel timer",
+   {
+    "all": false,
+    "do": "cancel_timer",
+    "which": ""
+   }
+  ]
+ },
+ "cancel the timer please": {
+  "command": true,
+  "fast_down": [
+   "Cancel timer",
+   [
+    {
+     "args": {
+      "all": false,
+      "do": "cancel_timer",
+      "which": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Cancel timer",
+   [
+    {
+     "args": {
+      "all": false,
+      "do": "cancel_timer",
+      "which": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Cancel timer",
+   {
+    "all": false,
+    "do": "cancel_timer",
+    "which": ""
+   }
+  ]
+ },
+ "change the wallpaper to something dark": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "check the premiere connection": {
+  "command": true,
+  "fast_down": [
+   "health",
+   [
+    {
+     "arg": "",
+     "do": "premiere_quick",
+     "what": "health"
+    }
+   ]
+  ],
+  "fast_up": [
+   "health",
+   [
+    {
+     "arg": "",
+     "do": "premiere_quick",
+     "what": "health"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "clear that": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "click on the search bar and type cats": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "click the blue button": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "close all other tabs": {
+  "command": true,
+  "fast_down": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "all other tabs",
+      "what": "close"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "all other tabs",
+      "what": "close"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Window",
+   {
+    "do": "window",
+    "target": "all other tabs",
+    "what": "close"
+   }
+  ]
+ },
+ "close spotify": {
+  "command": true,
+  "fast_down": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "spotify",
+      "what": "close"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "spotify",
+      "what": "close"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Window",
+   {
+    "do": "window",
+    "target": "spotify",
+    "what": "close"
+   }
+  ]
+ },
+ "close the window": {
+  "command": true,
+  "fast_down": [
+   "Closing the window",
+   [
+    {
+     "do": "close_window"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Closing the window",
+   [
+    {
+     "do": "close_window"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "close this tab": {
+  "command": true,
+  "fast_down": [
+   "Close this tab",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+w"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Close this tab",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+w"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "color grade the sequence teal orange": {
+  "command": true,
+  "fast_down": [
+   "Premiere sequence",
+   [
+    {
+     "detect_cuts": false,
+     "do": "edit_video",
+     "look": "teal-orange",
+     "op": "sequence_grade",
+     "strength": 100
+    }
+   ]
+  ],
+  "fast_up": [
+   "Premiere sequence",
+   [
+    {
+     "detect_cuts": false,
+     "do": "edit_video",
+     "look": "teal-orange",
+     "op": "sequence_grade",
+     "strength": 100
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "compress this for whatsapp": {
+  "command": true,
+  "fast_down": [
+   "Compress",
+   [
+    {
+     "do": "edit_video",
+     "op": "compress"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Compress",
+   [
+    {
+     "do": "edit_video",
+     "op": "compress"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "connect to my airpods": {
+  "command": true,
+  "fast_down": [
+   "Bluetooth",
+   [
+    {
+     "args": {
+      "do": "bluetooth",
+      "name": "airpods",
+      "on": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Bluetooth",
+   [
+    {
+     "args": {
+      "do": "bluetooth",
+      "name": "airpods",
+      "on": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Bluetooth",
+   {
+    "do": "bluetooth",
+    "name": "airpods",
+    "on": true
+   }
+  ]
+ },
+ "convert 5 miles to km": {
+  "command": true,
+  "fast_down": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "miles",
+      "amount": "5",
+      "b": "km",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "miles",
+      "amount": "5",
+      "b": "km",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Converting",
+   {
+    "a": "miles",
+    "amount": "5",
+    "b": "km",
+    "do": "convert"
+   }
+  ]
+ },
+ "copy that": {
+  "command": true,
+  "fast_down": [
+   "Copy that",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+c"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Copy that",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+c"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "could you set a timer for 3 minutes please": {
+  "command": true,
+  "fast_down": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 180.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 180.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timer",
+   {
+    "do": "timer",
+    "label": "",
+    "secs": 180.0
+   }
+  ]
+ },
+ "cut out 1:00 to 1:30": {
+  "command": true,
+  "fast_down": [
+   "Cut out a part",
+   [
+    {
+     "do": "edit_video",
+     "end": "1:30",
+     "op": "cut",
+     "start": "1:00"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Cut out a part",
+   [
+    {
+     "do": "edit_video",
+     "end": "1:30",
+     "op": "cut",
+     "start": "1:00"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "cut the silences": {
+  "command": true,
+  "fast_down": [
+   "Cut the silences",
+   [
+    {
+     "do": "edit_video",
+     "op": "remove_silence"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Cut the silences",
+   [
+    {
+     "do": "edit_video",
+     "op": "remove_silence"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "did you see the game last night": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "dim the lights in the room": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "disconnect my headphones": {
+  "command": true,
+  "fast_down": [
+   "Bluetooth",
+   [
+    {
+     "args": {
+      "do": "bluetooth",
+      "name": "headphones",
+      "on": false
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Bluetooth",
+   [
+    {
+     "args": {
+      "do": "bluetooth",
+      "name": "headphones",
+      "on": false
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Bluetooth",
+   {
+    "do": "bluetooth",
+    "name": "headphones",
+    "on": false
+   }
+  ]
+ },
+ "do I have any new emails": {
+  "command": true,
+  "fast_down": [
+   "Mail",
+   [
+    {
+     "args": {
+      "do": "mail",
+      "from": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Mail",
+   [
+    {
+     "args": {
+      "do": "mail",
+      "from": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Mail",
+   {
+    "do": "mail",
+    "from": ""
+   }
+  ]
+ },
+ "do it again": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "double click the folder": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "draft a reply to the last email from my boss": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "drag it to the left": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "email Rahul about the invoice": {
+  "command": true,
+  "fast_down": [
+   "New email",
+   [
+    {
+     "args": {
+      "body": "",
+      "do": "compose",
+      "subject": "the invoice",
+      "to": "Rahul"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "New email",
+   [
+    {
+     "args": {
+      "body": "",
+      "do": "compose",
+      "subject": "the invoice",
+      "to": "Rahul"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "New email",
+   {
+    "body": "",
+    "do": "compose",
+    "subject": "the invoice",
+    "to": "Rahul"
+   }
+  ]
+ },
+ "explain how a transformer works": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "export grade as lut": {
+  "command": true,
+  "fast_down": [
+   "Color grade",
+   [
+    {
+     "do": "edit_video",
+     "export_lut": true,
+     "op": "grade"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Color grade",
+   [
+    {
+     "do": "edit_video",
+     "export_lut": true,
+     "op": "grade"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "extract the audio as mp3": {
+  "command": true,
+  "fast_down": [
+   "Take out the sound",
+   [
+    {
+     "do": "edit_video",
+     "fmt": "mp3",
+     "op": "extract_audio"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Take out the sound",
+   [
+    {
+     "do": "edit_video",
+     "fmt": "mp3",
+     "op": "extract_audio"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "find all pdfs bigger than 50 megabytes": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "find react tutorial on youtube and play it": {
+  "command": true,
+  "fast_down": [
+   "Searching YouTube for react tutorial; Play",
+   [
+    {
+     "do": "open",
+     "target": "https://www.youtube.com/results?search_query=react+tutorial"
+    },
+    {
+     "action": "play",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "fast_up": [
+   "Playing react tutorial",
+   [
+    {
+     "do": "quiet"
+    },
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://www.youtube.com/results?search_query=react+tutorial"
+    },
+    {
+     "do": "web_click_selector",
+     "label": "First video",
+     "selector": "ytd-video-renderer a#video-title, a#video-title"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "find the file budget": {
+  "command": true,
+  "fast_down": [
+   "Find file",
+   [
+    {
+     "args": {
+      "do": "find_file",
+      "name": "budget"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Find file",
+   [
+    {
+     "args": {
+      "do": "find_file",
+      "name": "budget"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Find file",
+   {
+    "do": "find_file",
+    "name": "budget"
+   }
+  ]
+ },
+ "fix the loudness": {
+  "command": true,
+  "fast_down": [
+   "Even out the sound",
+   [
+    {
+     "do": "edit_video",
+     "op": "loudness"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Even out the sound",
+   [
+    {
+     "do": "edit_video",
+     "op": "loudness"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "fix the typo in the second paragraph": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "force quit firefox": {
+  "command": true,
+  "fast_down": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "firefox",
+      "what": "kill"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "firefox",
+      "what": "kill"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Window",
+   {
+    "do": "window",
+    "target": "firefox",
+    "what": "kill"
+   }
+  ]
+ },
+ "forget that": {
+  "command": true,
+  "fast_down": [
+   "Forget",
+   [
+    {
+     "args": {
+      "do": "forget",
+      "text": "that"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Forget",
+   [
+    {
+     "args": {
+      "do": "forget",
+      "text": "that"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Forget",
+   {
+    "do": "forget",
+    "text": "that"
+   }
+  ]
+ },
+ "fullscreen": {
+  "command": true,
+  "fast_down": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "",
+      "what": "fullscreen"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "",
+      "what": "fullscreen"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Window",
+   {
+    "do": "window",
+    "target": "",
+    "what": "fullscreen"
+   }
+  ]
+ },
+ "go back": {
+  "command": true,
+  "fast_down": [
+   "Go back",
+   [
+    {
+     "do": "key",
+     "keys": "alt+left"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Go back",
+   [
+    {
+     "do": "key",
+     "keys": "alt+left"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "go back 15 seconds": {
+  "command": true,
+  "fast_down": [
+   "Media",
+   [
+    {
+     "args": {
+      "arg": -15.0,
+      "do": "media_extra",
+      "what": "seek"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Media",
+   [
+    {
+     "args": {
+      "arg": -15.0,
+      "do": "media_extra",
+      "what": "seek"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Media",
+   {
+    "arg": -15.0,
+    "do": "media_extra",
+    "what": "seek"
+   }
+  ]
+ },
+ "go to nickflix.in": {
+  "command": true,
+  "fast_down": [
+   "Opening nickflix.in",
+   [
+    {
+     "do": "open",
+     "target": "nickflix.in"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening nickflix.in",
+   [
+    {
+     "do": "open",
+     "target": "nickflix.in"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "go to reddit": {
+  "command": true,
+  "fast_down": [
+   "Opening reddit.com",
+   [
+    {
+     "do": "open",
+     "target": "https://www.reddit.com"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening reddit.com",
+   [
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://www.reddit.com"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "go to the general channel in discord": {
+  "command": true,
+  "fast_down": [
+   "Opening general in discord",
+   [
+    {
+     "app": "discord",
+     "do": "open_chat",
+     "name": "general"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening general in discord",
+   [
+    {
+     "app": "discord",
+     "do": "open_chat",
+     "name": "general"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "go to the second tab": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "go to workspace four": {
+  "command": true,
+  "fast_down": [
+   "Workspace 4",
+   [
+    {
+     "do": "workspace",
+     "n": 4
+    }
+   ]
+  ],
+  "fast_up": [
+   "Workspace 4",
+   [
+    {
+     "do": "workspace",
+     "n": 4
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "good morning": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "good night": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "google best budget laptop 2026": {
+  "command": true,
+  "fast_down": [
+   "Searching for best budget laptop 2026",
+   [
+    {
+     "do": "open",
+     "target": "https://www.google.com/search?q=best+budget+laptop+2026"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Searching for best budget laptop 2026",
+   [
+    {
+     "do": "open",
+     "target": "https://www.google.com/search?q=best+budget+laptop+2026"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "grab a screenshot of the area": {
+  "command": true,
+  "fast_down": [
+   "Screenshot",
+   [
+    {
+     "args": {
+      "do": "screenshot",
+      "kind": "area"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Screenshot",
+   [
+    {
+     "args": {
+      "do": "screenshot",
+      "kind": "area"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Screenshot",
+   {
+    "do": "screenshot",
+    "kind": "area"
+   }
+  ]
+ },
+ "haha no way": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "hello": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "help": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "hey guys today we're going to look at": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "hey nimbus what time is it": {
+  "command": true,
+  "fast_down": [
+   "Time",
+   [
+    {
+     "args": {
+      "do": "say_time"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Time",
+   [
+    {
+     "args": {
+      "do": "say_time"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Time",
+   {
+    "do": "say_time"
+   }
+  ]
+ },
+ "hmm let me think": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "how do I undo a git commit": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "how many calories in a banana": {
+  "command": true,
+  "fast_down": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "banana",
+      "amount": "1",
+      "b": "calories",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "banana",
+      "amount": "1",
+      "b": "calories",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Converting",
+   {
+    "a": "banana",
+    "amount": "1",
+    "b": "calories",
+    "do": "convert"
+   }
+  ]
+ },
+ "how many cups in a litre": {
+  "command": true,
+  "fast_down": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "litre",
+      "amount": "1",
+      "b": "cups",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "litre",
+      "amount": "1",
+      "b": "cups",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Converting",
+   {
+    "a": "litre",
+    "amount": "1",
+    "b": "cups",
+    "do": "convert"
+   }
+  ]
+ },
+ "how many feet are in a mile": {
+  "command": true,
+  "fast_down": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "mile",
+      "amount": "1",
+      "b": "feet",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "mile",
+      "amount": "1",
+      "b": "feet",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Converting",
+   {
+    "a": "mile",
+    "amount": "1",
+    "b": "feet",
+    "do": "convert"
+   }
+  ]
+ },
+ "how much disk space is left": {
+  "command": true,
+  "fast_down": [
+   "System",
+   [
+    {
+     "args": {
+      "do": "system",
+      "focus": "disk"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "System",
+   [
+    {
+     "args": {
+      "do": "system",
+      "focus": "disk"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "System",
+   {
+    "do": "system",
+    "focus": "disk"
+   }
+  ]
+ },
+ "how much is 20 dollars in rupees": {
+  "command": true,
+  "fast_down": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "dollars",
+      "amount": "20",
+      "b": "rupees",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Converting",
+   [
+    {
+     "args": {
+      "a": "dollars",
+      "amount": "20",
+      "b": "rupees",
+      "do": "convert"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Converting",
+   {
+    "a": "dollars",
+    "amount": "20",
+    "b": "rupees",
+    "do": "convert"
+   }
+  ]
+ },
+ "how much time is left": {
+  "command": true,
+  "fast_down": [
+   "Timers",
+   [
+    {
+     "args": {
+      "do": "list_timers"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timers",
+   [
+    {
+     "args": {
+      "do": "list_timers"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timers",
+   {
+    "do": "list_timers"
+   }
+  ]
+ },
+ "how tall is mount everest": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "install ffmpeg": {
+  "command": true,
+  "fast_down": [
+   "Install tool",
+   [
+    {
+     "do": "edit_video",
+     "name": "ffmpeg",
+     "op": "install_tool"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Install tool",
+   [
+    {
+     "do": "edit_video",
+     "name": "ffmpeg",
+     "op": "install_tool"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "install htop": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "is it going to rain today": {
+  "command": true,
+  "fast_down": [
+   "Weather",
+   [
+    {
+     "args": {
+      "day": "today",
+      "do": "weather",
+      "where": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Weather",
+   [
+    {
+     "args": {
+      "day": "today",
+      "do": "weather",
+      "where": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Weather",
+   {
+    "day": "today",
+    "do": "weather",
+    "where": ""
+   }
+  ]
+ },
+ "is the store open now": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "launch spotify": {
+  "command": true,
+  "fast_down": [
+   "Opening spotify",
+   [
+    {
+     "do": "open",
+     "target": "spotify"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening spotify",
+   [
+    {
+     "do": "open",
+     "target": "spotify"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "let's go": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "lock the screen": {
+  "command": true,
+  "fast_down": [
+   "Locking",
+   [
+    {
+     "args": {
+      "do": "lock"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Locking",
+   [
+    {
+     "args": {
+      "do": "lock"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Locking",
+   {
+    "do": "lock"
+   }
+  ]
+ },
+ "log out": {
+  "command": true,
+  "fast_down": [
+   "Power",
+   [
+    {
+     "args": {
+      "do": "power",
+      "what": "log out"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Power",
+   [
+    {
+     "args": {
+      "do": "power",
+      "what": "log out"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Power",
+   {
+    "do": "power",
+    "what": "log out"
+   }
+  ]
+ },
+ "louder": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "make a short of this clip": {
+  "command": true,
+  "fast_down": [
+   "Render",
+   [
+    {
+     "do": "edit_video",
+     "op": "target",
+     "platform": "shorts"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Render",
+   [
+    {
+     "do": "edit_video",
+     "op": "target",
+     "platform": "shorts"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "make it vertical": {
+  "command": true,
+  "fast_down": [
+   "Render",
+   [
+    {
+     "do": "edit_video",
+     "op": "target",
+     "platform": "shorts"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Render",
+   [
+    {
+     "do": "edit_video",
+     "op": "target",
+     "platform": "shorts"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "make proxies for the selected clips": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "make the text bigger": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "make the video fullscreen": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": [
+   "Fullscreen",
+   [
+    {
+     "action": "fullscreen",
+     "do": "video",
+     "value": null
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "maximize the window": {
+  "command": true,
+  "fast_down": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "",
+      "what": "maximize"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "",
+      "what": "maximize"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Window",
+   {
+    "do": "window",
+    "target": "",
+    "what": "maximize"
+   }
+  ]
+ },
+ "message Priya on discord are you coming tonight": {
+  "command": true,
+  "fast_down": [
+   "Messaging Priya on Discord",
+   [
+    {
+     "do": "discord",
+     "text": "are you coming tonight",
+     "to": "Priya"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Messaging Priya on Discord",
+   [
+    {
+     "do": "discord",
+     "text": "are you coming tonight",
+     "to": "Priya"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "message Rahul on whatsapp I'm on my way": {
+  "command": true,
+  "fast_down": [
+   "Messaging Rahul on WhatsApp",
+   [
+    {
+     "do": "whatsapp",
+     "text": "I'm on my way",
+     "to": "Rahul"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Messaging Rahul on WhatsApp",
+   [
+    {
+     "do": "whatsapp",
+     "text": "I'm on my way",
+     "to": "Rahul"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "minimize this window": {
+  "command": true,
+  "fast_down": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "",
+      "what": "minimize"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "",
+      "what": "minimize"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Window",
+   {
+    "do": "window",
+    "target": "",
+    "what": "minimize"
+   }
+  ]
+ },
+ "mom I'm coming downstairs": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "move this to workspace 3": {
+  "command": true,
+  "fast_down": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "",
+      "what": "move",
+      "ws": "3"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Window",
+   [
+    {
+     "args": {
+      "do": "window",
+      "target": "",
+      "what": "move",
+      "ws": "3"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Window",
+   {
+    "do": "window",
+    "target": "",
+    "what": "move",
+    "ws": "3"
+   }
+  ]
+ },
+ "mute": {
+  "command": true,
+  "fast_down": [
+   "Mute",
+   [
+    {
+     "do": "volume",
+     "mute": "toggle"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Mute",
+   [
+    {
+     "do": "volume",
+     "mute": "toggle"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "mute my mic": {
+  "command": true,
+  "fast_down": [
+   "Microphone",
+   [
+    {
+     "args": {
+      "do": "mic",
+      "state": "on"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Microphone",
+   [
+    {
+     "args": {
+      "do": "mic",
+      "state": "on"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Microphone",
+   {
+    "do": "mic",
+    "state": "on"
+   }
+  ]
+ },
+ "never gonna give you up never gonna let you down": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "never mind": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "new tab": {
+  "command": true,
+  "fast_down": [
+   "New tab",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+t"
+    }
+   ]
+  ],
+  "fast_up": [
+   "New tab",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+t"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "next chapter": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": [
+   "Next section",
+   [
+    {
+     "action": "next_chapter",
+     "do": "video",
+     "value": null
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "next song": {
+  "command": true,
+  "fast_down": [
+   "Next",
+   [
+    {
+     "action": "next",
+     "do": "media",
+     "hint": "song"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Next",
+   [
+    {
+     "action": "next",
+     "do": "media",
+     "hint": "song"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "nimbus": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "nimbus open youtube": {
+  "command": true,
+  "fast_down": [
+   "Opening youtube.com",
+   [
+    {
+     "do": "open",
+     "target": "https://www.youtube.com"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening youtube.com",
+   [
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://www.youtube.com"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "no no wait": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "normal speed": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": [
+   "Speed",
+   [
+    {
+     "action": "speed",
+     "do": "video",
+     "value": "1"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "oh my god that was hilarious": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "okay nimbus pause": {
+  "command": true,
+  "fast_down": [
+   "Pause",
+   [
+    {
+     "action": "pause",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "fast_up": [
+   "Pause",
+   [
+    {
+     "action": "pause",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "okay okay": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "one two three": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "open Claude and click the new chat button and type hello": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "open chrome": {
+  "command": true,
+  "fast_down": [
+   "Opening chrome",
+   [
+    {
+     "do": "open",
+     "target": "chrome"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening chrome",
+   [
+    {
+     "do": "open",
+     "target": "chrome"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "open claude and go to the Freefall chat and ask it to summarise": {
+  "command": true,
+  "fast_down": [
+   "Opening Freefall in claude",
+   [
+    {
+     "app": "claude",
+     "do": "open_chat",
+     "name": "Freefall"
+    },
+    {
+     "app": "claude",
+     "do": "type_in",
+     "send": true,
+     "text": "Summarise"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening Freefall in claude",
+   [
+    {
+     "app": "claude",
+     "do": "open_chat",
+     "name": "Freefall"
+    },
+    {
+     "app": "claude",
+     "do": "type_in",
+     "send": true,
+     "text": "Summarise"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "open discord app": {
+  "command": true,
+  "fast_down": [
+   "Opening discord",
+   [
+    {
+     "do": "open",
+     "target": "discord"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening discord",
+   [
+    {
+     "do": "open",
+     "target": "discord"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "open files": {
+  "command": true,
+  "fast_down": [
+   "Opening files",
+   [
+    {
+     "do": "open",
+     "target": "files"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening files",
+   [
+    {
+     "do": "open",
+     "target": "files"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "open github in a new tab": {
+  "command": true,
+  "fast_down": [
+   "Opening github.com",
+   [
+    {
+     "do": "open",
+     "target": "https://github.com"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening github.com",
+   [
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://github.com"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "open gmail": {
+  "command": true,
+  "fast_down": [
+   "Opening mail.google.com",
+   [
+    {
+     "do": "open",
+     "target": "https://mail.google.com"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening mail.google.com",
+   [
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://mail.google.com"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "open my last download": {
+  "command": true,
+  "fast_down": [
+   "Last download",
+   [
+    {
+     "args": {
+      "do": "last_download"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Last download",
+   [
+    {
+     "args": {
+      "do": "last_download"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Last download",
+   {
+    "do": "last_download"
+   }
+  ]
+ },
+ "open news.ycombinator.com": {
+  "command": true,
+  "fast_down": [
+   "Opening news.ycombinator.com",
+   [
+    {
+     "do": "open",
+     "target": "news.ycombinator.com"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening news.ycombinator.com",
+   [
+    {
+     "do": "open",
+     "target": "news.ycombinator.com"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "open settings": {
+  "command": true,
+  "fast_down": [
+   "Settings",
+   [
+    {
+     "args": {
+      "do": "settings",
+      "page": "settings"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Settings",
+   [
+    {
+     "args": {
+      "do": "settings",
+      "page": "settings"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Settings",
+   {
+    "do": "settings",
+    "page": "settings"
+   }
+  ]
+ },
+ "open the calculator": {
+  "command": true,
+  "fast_down": [
+   "Opening calculator",
+   [
+    {
+     "do": "open",
+     "target": "calculator"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening calculator",
+   [
+    {
+     "do": "open",
+     "target": "calculator"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "open the downloads folder": {
+  "command": true,
+  "fast_down": [
+   "Opening downloads folder",
+   [
+    {
+     "do": "open",
+     "target": "downloads folder"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening downloads folder",
+   [
+    {
+     "do": "open",
+     "target": "downloads folder"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "open the file I was editing": {
+  "command": true,
+  "fast_down": [
+   "Find file",
+   [
+    {
+     "args": {
+      "do": "find_file",
+      "name": "I was editing"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Find file",
+   [
+    {
+     "args": {
+      "do": "find_file",
+      "name": "I was editing"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Find file",
+   {
+    "do": "find_file",
+    "name": "I was editing"
+   }
+  ]
+ },
+ "open the terminal": {
+  "command": true,
+  "fast_down": [
+   "Opening terminal",
+   [
+    {
+     "do": "open",
+     "target": "terminal"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening terminal",
+   [
+    {
+     "do": "open",
+     "target": "terminal"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "open wifi settings": {
+  "command": true,
+  "fast_down": [
+   "Settings",
+   [
+    {
+     "args": {
+      "do": "settings",
+      "page": "wifi"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Settings",
+   [
+    {
+     "args": {
+      "do": "settings",
+      "page": "wifi"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Settings",
+   {
+    "do": "settings",
+    "page": "wifi"
+   }
+  ]
+ },
+ "open youtube": {
+  "command": true,
+  "fast_down": [
+   "Opening youtube.com",
+   [
+    {
+     "do": "open",
+     "target": "https://www.youtube.com"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening youtube.com",
+   [
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://www.youtube.com"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "organize my downloads folder by type": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "paste": {
+  "command": true,
+  "fast_down": [
+   "Paste",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+v"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Paste",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+v"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "pause": {
+  "command": true,
+  "fast_down": [
+   "Pause",
+   [
+    {
+     "action": "pause",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "fast_up": [
+   "Pause",
+   [
+    {
+     "action": "pause",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "pause and then mute": {
+  "command": true,
+  "fast_down": [
+   "Pause; Mute",
+   [
+    {
+     "action": "pause",
+     "do": "media",
+     "hint": ""
+    },
+    {
+     "do": "volume",
+     "mute": "toggle"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Pause; Mute",
+   [
+    {
+     "action": "pause",
+     "do": "media",
+     "hint": ""
+    },
+    {
+     "do": "volume",
+     "mute": "toggle"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "pause. what's eating my gpu": {
+  "command": true,
+  "fast_down": [
+   "Pause; System",
+   [
+    {
+     "action": "pause",
+     "do": "media",
+     "hint": ""
+    },
+    {
+     "args": {
+      "do": "system",
+      "focus": "gpu",
+      "top": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Pause; System",
+   [
+    {
+     "action": "pause",
+     "do": "media",
+     "hint": ""
+    },
+    {
+     "args": {
+      "do": "system",
+      "focus": "gpu",
+      "top": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "play": {
+  "command": true,
+  "fast_down": [
+   "Play",
+   [
+    {
+     "action": "play",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "fast_up": [
+   "Play",
+   [
+    {
+     "action": "play",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "play Blinding Lights on spotify": {
+  "command": true,
+  "fast_down": [
+   "Playing blinding lights on Spotify",
+   [
+    {
+     "do": "spotify",
+     "query": "blinding lights"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Playing blinding lights on Spotify",
+   [
+    {
+     "do": "spotify",
+     "query": "blinding lights"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "play Starboy by The Weeknd": {
+  "command": true,
+  "fast_down": [
+   "Playing starboy by the weeknd on Spotify",
+   [
+    {
+     "do": "spotify",
+     "query": "starboy by the weeknd"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Playing starboy by the weeknd on Spotify",
+   [
+    {
+     "do": "spotify",
+     "query": "starboy by the weeknd"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "play lofi beats": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": [
+   "Playing lofi beats",
+   [
+    {
+     "do": "quiet"
+    },
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://www.youtube.com/results?search_query=lofi+beats"
+    },
+    {
+     "do": "web_click_selector",
+     "label": "First video",
+     "selector": "ytd-video-renderer a#video-title, a#video-title"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "play lofi hip hop on youtube": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": [
+   "Playing lofi hip hop",
+   [
+    {
+     "do": "quiet"
+    },
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://www.youtube.com/results?search_query=lofi+hip+hop"
+    },
+    {
+     "do": "web_click_selector",
+     "label": "First video",
+     "selector": "ytd-video-renderer a#video-title, a#video-title"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "play my liked songs": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "play some music": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": [
+   "Playing some music",
+   [
+    {
+     "do": "quiet"
+    },
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://www.youtube.com/results?search_query=some+music"
+    },
+    {
+     "do": "web_click_selector",
+     "label": "First video",
+     "selector": "ytd-video-renderer a#video-title, a#video-title"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "please remind me at 5pm to send the invoice": {
+  "command": true,
+  "fast_down": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "send the invoice",
+      "when": "5pm"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "send the invoice",
+      "when": "5pm"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Reminder",
+   {
+    "do": "remind_at",
+    "label": "send the invoice",
+    "when": "5pm"
+   }
+  ]
+ },
+ "please show my timers": {
+  "command": true,
+  "fast_down": [
+   "Timers",
+   [
+    {
+     "args": {
+      "do": "list_timers"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timers",
+   [
+    {
+     "args": {
+      "do": "list_timers"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timers",
+   {
+    "do": "list_timers"
+   }
+  ]
+ },
+ "please turn the volume up": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "please what's the date today": {
+  "command": true,
+  "fast_down": [
+   "Date",
+   [
+    {
+     "args": {
+      "do": "say_date"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Date",
+   [
+    {
+     "args": {
+      "do": "say_date"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Date",
+   {
+    "do": "say_date"
+   }
+  ]
+ },
+ "press enter": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "previous track": {
+  "command": true,
+  "fast_down": [
+   "Previous",
+   [
+    {
+     "action": "previous",
+     "do": "media",
+     "hint": "track"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Previous",
+   [
+    {
+     "action": "previous",
+     "do": "media",
+     "hint": "track"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "put on some jazz": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": [
+   "Playing some jazz",
+   [
+    {
+     "do": "quiet"
+    },
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://www.youtube.com/results?search_query=some+jazz"
+    },
+    {
+     "do": "web_click_selector",
+     "label": "First video",
+     "selector": "ytd-video-renderer a#video-title, a#video-title"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "quieter": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "read my notes": {
+  "command": true,
+  "fast_down": [
+   "Notes",
+   [
+    {
+     "args": {
+      "do": "read_notes"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Notes",
+   [
+    {
+     "args": {
+      "do": "read_notes"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Notes",
+   {
+    "do": "read_notes"
+   }
+  ]
+ },
+ "read this article to me": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "reload the page": {
+  "command": true,
+  "fast_down": [
+   "Reload the page",
+   [
+    {
+     "do": "key",
+     "keys": "f5"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reload the page",
+   [
+    {
+     "do": "key",
+     "keys": "f5"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "remember that my wifi password is on the fridge": {
+  "command": true,
+  "fast_down": [
+   "Remember",
+   [
+    {
+     "args": {
+      "do": "remember",
+      "text": "my wifi password is on the fridge"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Remember",
+   [
+    {
+     "args": {
+      "do": "remember",
+      "text": "my wifi password is on the fridge"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Remember",
+   {
+    "do": "remember",
+    "text": "my wifi password is on the fridge"
+   }
+  ]
+ },
+ "remind me at 5pm to send the invoice": {
+  "command": true,
+  "fast_down": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "send the invoice",
+      "when": "5pm"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "send the invoice",
+      "when": "5pm"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Reminder",
+   {
+    "do": "remind_at",
+    "label": "send the invoice",
+    "when": "5pm"
+   }
+  ]
+ },
+ "remind me in 20 minutes to call mom": {
+  "command": true,
+  "fast_down": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_in",
+      "label": "call mom",
+      "secs": 1200.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_in",
+      "label": "call mom",
+      "secs": 1200.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Reminder",
+   {
+    "do": "remind_in",
+    "label": "call mom",
+    "secs": 1200.0
+   }
+  ]
+ },
+ "remind me to buy milk at 6:30 pm": {
+  "command": true,
+  "fast_down": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "buy milk",
+      "when": "6:30 pm"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "buy milk",
+      "when": "6:30 pm"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Reminder",
+   {
+    "do": "remind_at",
+    "label": "buy milk",
+    "when": "6:30 pm"
+   }
+  ]
+ },
+ "remind me to stretch in 1 hour": {
+  "command": true,
+  "fast_down": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_in",
+      "label": "stretch",
+      "secs": 3600.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_in",
+      "label": "stretch",
+      "secs": 3600.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Reminder",
+   {
+    "do": "remind_in",
+    "label": "stretch",
+    "secs": 3600.0
+   }
+  ]
+ },
+ "remind me what we talked about yesterday": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "remove the retakes": {
+  "command": true,
+  "fast_down": [
+   "Remove repeated takes",
+   [
+    {
+     "do": "edit_video",
+     "op": "remove_retakes"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Remove repeated takes",
+   [
+    {
+     "do": "edit_video",
+     "op": "remove_retakes"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "rename these files to lowercase": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "render for youtube shorts": {
+  "command": true,
+  "fast_down": [
+   "Render",
+   [
+    {
+     "do": "edit_video",
+     "op": "target",
+     "platform": "shorts"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Render",
+   [
+    {
+     "do": "edit_video",
+     "op": "target",
+     "platform": "shorts"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "reopen closed tab": {
+  "command": true,
+  "fast_down": [
+   "Reopen closed tab",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+shift+t"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reopen closed tab",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+shift+t"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "repeat that": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "restart the computer": {
+  "command": true,
+  "fast_down": [
+   "Power",
+   [
+    {
+     "args": {
+      "do": "power",
+      "what": "restart"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Power",
+   [
+    {
+     "args": {
+      "do": "power",
+      "what": "restart"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Power",
+   {
+    "do": "power",
+    "what": "restart"
+   }
+  ]
+ },
+ "restart the song": {
+  "command": true,
+  "fast_down": [
+   "Media",
+   [
+    {
+     "args": {
+      "do": "media_extra",
+      "what": "restart"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Media",
+   [
+    {
+     "args": {
+      "do": "media_extra",
+      "what": "restart"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Media",
+   {
+    "do": "media_extra",
+    "what": "restart"
+   }
+  ]
+ },
+ "resume the music": {
+  "command": true,
+  "fast_down": [
+   "Play music",
+   [
+    {
+     "action": "play",
+     "do": "media",
+     "hint": "music"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Play music",
+   [
+    {
+     "action": "play",
+     "do": "media",
+     "hint": "music"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "rewind 10 seconds": {
+  "command": true,
+  "fast_down": [
+   "Media",
+   [
+    {
+     "args": {
+      "arg": -10.0,
+      "do": "media_extra",
+      "what": "seek"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Media",
+   [
+    {
+     "args": {
+      "arg": -10.0,
+      "do": "media_extra",
+      "what": "seek"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Media",
+   {
+    "arg": -10.0,
+    "do": "media_extra",
+    "what": "seek"
+   }
+  ]
+ },
+ "save": {
+  "command": true,
+  "fast_down": [
+   "Save",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+s"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Save",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+s"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "save a debug report": {
+  "command": true,
+  "fast_down": [
+   "Saving a debug report",
+   [
+    {
+     "do": "debug_report"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Saving a debug report",
+   [
+    {
+     "do": "debug_report"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "say that again": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "screenshot of the window": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "scroll down": {
+  "command": true,
+  "fast_down": [
+   "Scroll down",
+   [
+    {
+     "do": "wheel",
+     "notches": 6
+    }
+   ]
+  ],
+  "fast_up": [
+   "Scroll down",
+   [
+    {
+     "do": "wheel",
+     "notches": 6
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "scroll to the bottom of the page": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "scroll up a lot": {
+  "command": true,
+  "fast_down": [
+   "Scroll up",
+   [
+    {
+     "do": "wheel",
+     "notches": -15
+    }
+   ]
+  ],
+  "fast_up": [
+   "Scroll up",
+   [
+    {
+     "do": "wheel",
+     "notches": -15
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "search for pizza near me": {
+  "command": true,
+  "fast_down": [
+   "Searching for pizza near me",
+   [
+    {
+     "do": "open",
+     "target": "https://www.google.com/search?q=pizza+near+me"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Searching for pizza near me",
+   [
+    {
+     "do": "open",
+     "target": "https://www.google.com/search?q=pizza+near+me"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "search youtube for cats falling": {
+  "command": true,
+  "fast_down": [
+   "Searching YouTube for cats falling",
+   [
+    {
+     "do": "open",
+     "target": "https://www.youtube.com/results?search_query=cats+falling"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Searching YouTube for cats falling",
+   [
+    {
+     "do": "open",
+     "target": "https://www.youtube.com/results?search_query=cats+falling"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "select all": {
+  "command": true,
+  "fast_down": [
+   "Select all",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+a"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Select all",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+a"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "set a 25 minute timer": {
+  "command": true,
+  "fast_down": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 1500.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 1500.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timer",
+   {
+    "do": "timer",
+    "label": "",
+    "secs": 1500.0
+   }
+  ]
+ },
+ "set a timer for 10 minutes": {
+  "command": true,
+  "fast_down": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 600.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 600.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timer",
+   {
+    "do": "timer",
+    "label": "",
+    "secs": 600.0
+   }
+  ]
+ },
+ "set a timer for 10 minutes please": {
+  "command": true,
+  "fast_down": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 600.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 600.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timer",
+   {
+    "do": "timer",
+    "label": "",
+    "secs": 600.0
+   }
+  ]
+ },
+ "set an alarm for 7am": {
+  "command": true,
+  "fast_down": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "Alarm",
+      "when": "7am"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Reminder",
+   [
+    {
+     "args": {
+      "do": "remind_at",
+      "label": "Alarm",
+      "when": "7am"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Reminder",
+   {
+    "do": "remind_at",
+    "label": "Alarm",
+    "when": "7am"
+   }
+  ]
+ },
+ "set brightness to 40": {
+  "command": true,
+  "fast_down": [
+   "Brightness",
+   [
+    {
+     "args": {
+      "arg": "40",
+      "do": "brightness"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Brightness",
+   [
+    {
+     "args": {
+      "arg": "40",
+      "do": "brightness"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Brightness",
+   {
+    "arg": "40",
+    "do": "brightness"
+   }
+  ]
+ },
+ "set speed to 1.5x": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": [
+   "Speed",
+   [
+    {
+     "action": "speed",
+     "do": "video",
+     "value": "1.5"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "set the wallpaper to a mountain": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "set volume to 35": {
+  "command": true,
+  "fast_down": [
+   "Volume 35%",
+   [
+    {
+     "do": "volume",
+     "set": 35
+    }
+   ]
+  ],
+  "fast_up": [
+   "Volume 35%",
+   [
+    {
+     "do": "volume",
+     "set": 35
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "show me my screen": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "show my timers": {
+  "command": true,
+  "fast_down": [
+   "Timers",
+   [
+    {
+     "args": {
+      "do": "list_timers"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timers",
+   [
+    {
+     "args": {
+      "do": "list_timers"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timers",
+   {
+    "do": "list_timers"
+   }
+  ]
+ },
+ "shuffle my playlist": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "shut down in 30 minutes": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "skip": {
+  "command": true,
+  "fast_down": [
+   "Next",
+   [
+    {
+     "action": "next",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "fast_up": [
+   "Next",
+   [
+    {
+     "action": "next",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "skip forward 30 seconds": {
+  "command": true,
+  "fast_down": [
+   "Media",
+   [
+    {
+     "args": {
+      "arg": 30.0,
+      "do": "media_extra",
+      "what": "seek"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Media",
+   [
+    {
+     "args": {
+      "arg": 30.0,
+      "do": "media_extra",
+      "what": "seek"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Media",
+   {
+    "arg": 30.0,
+    "do": "media_extra",
+    "what": "seek"
+   }
+  ]
+ },
+ "skip the ad": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": [
+   "Skip ad",
+   [
+    {
+     "action": "skip_ad",
+     "do": "video",
+     "value": null
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "sleep": {
+  "command": true,
+  "fast_down": [
+   "Power",
+   [
+    {
+     "args": {
+      "do": "power",
+      "what": "sleep"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Power",
+   [
+    {
+     "args": {
+      "do": "power",
+      "what": "sleep"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Power",
+   {
+    "do": "power",
+    "what": "sleep"
+   }
+  ]
+ },
+ "so anyway as I was saying": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "sorry I was talking to someone else": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "speed up the video": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": [
+   "Speed",
+   [
+    {
+     "action": "speed",
+     "do": "video",
+     "value": "up"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "start a 90 second timer": {
+  "command": true,
+  "fast_down": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 90.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "",
+      "secs": 90.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timer",
+   {
+    "do": "timer",
+    "label": "",
+    "secs": 90.0
+   }
+  ]
+ },
+ "start steam": {
+  "command": true,
+  "fast_down": [
+   "Opening steam",
+   [
+    {
+     "do": "open",
+     "target": "steam"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening steam",
+   [
+    {
+     "do": "open",
+     "target": "steam"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "stop": {
+  "command": true,
+  "fast_down": [
+   "Pause",
+   [
+    {
+     "action": "pause",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "fast_up": [
+   "Pause",
+   [
+    {
+     "action": "pause",
+     "do": "media",
+     "hint": ""
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "stop talking": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "subscribe and hit the bell icon": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "summarize this page": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "switch audio output to headphones": {
+  "command": true,
+  "fast_down": [
+   "Audio output",
+   [
+    {
+     "args": {
+      "do": "audio_out",
+      "name": "headphones"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Audio output",
+   [
+    {
+     "args": {
+      "do": "audio_out",
+      "name": "headphones"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Audio output",
+   {
+    "do": "audio_out",
+    "name": "headphones"
+   }
+  ]
+ },
+ "switch to chrome": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "sync the clips by audio": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "take a note buy batteries": {
+  "command": true,
+  "fast_down": [
+   "Note",
+   [
+    {
+     "args": {
+      "do": "note",
+      "text": "buy batteries"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Note",
+   [
+    {
+     "args": {
+      "do": "note",
+      "text": "buy batteries"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Note",
+   {
+    "do": "note",
+    "text": "buy batteries"
+   }
+  ]
+ },
+ "take a screenshot": {
+  "command": true,
+  "fast_down": [
+   "Screenshot",
+   [
+    {
+     "args": {
+      "do": "screenshot",
+      "kind": "screen"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Screenshot",
+   [
+    {
+     "args": {
+      "do": "screenshot",
+      "kind": "screen"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Screenshot",
+   {
+    "do": "screenshot",
+    "kind": "screen"
+   }
+  ]
+ },
+ "tell claude to fix the build": {
+  "command": true,
+  "fast_down": [
+   "Typing in claude",
+   [
+    {
+     "app": "claude",
+     "do": "type_in",
+     "send": true,
+     "text": "Fix the build"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Typing in claude",
+   [
+    {
+     "app": "claude",
+     "do": "type_in",
+     "send": true,
+     "text": "Fix the build"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "tell me a joke": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "thanks": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "that's incredible": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "the meeting starts at three": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "the second one": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "timer for 5 minutes for pasta": {
+  "command": true,
+  "fast_down": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "pasta",
+      "secs": 300.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Timer",
+   [
+    {
+     "args": {
+      "do": "timer",
+      "label": "pasta",
+      "secs": 300.0
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Timer",
+   {
+    "do": "timer",
+    "label": "pasta",
+    "secs": 300.0
+   }
+  ]
+ },
+ "transcribe this video": {
+  "command": true,
+  "fast_down": [
+   "Transcript",
+   [
+    {
+     "do": "edit_video",
+     "op": "transcript",
+     "save": true
+    }
+   ]
+  ],
+  "fast_up": [
+   "Transcript",
+   [
+    {
+     "do": "edit_video",
+     "op": "transcript",
+     "save": true
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "translate good morning to Spanish": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "trim this from 0:10 to 0:45": {
+  "command": true,
+  "fast_down": [
+   "Trim",
+   [
+    {
+     "do": "edit_video",
+     "end": "0:45",
+     "op": "trim",
+     "start": "0:10"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Trim",
+   [
+    {
+     "do": "edit_video",
+     "end": "0:45",
+     "op": "trim",
+     "start": "0:10"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "turn brightness up": {
+  "command": true,
+  "fast_down": [
+   "Brightness",
+   [
+    {
+     "args": {
+      "arg": "up",
+      "do": "brightness"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Brightness",
+   [
+    {
+     "args": {
+      "arg": "up",
+      "do": "brightness"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Brightness",
+   {
+    "arg": "up",
+    "do": "brightness"
+   }
+  ]
+ },
+ "turn it louder": {
+  "command": true,
+  "fast_down": [
+   "Volume up",
+   [
+    {
+     "change": 10,
+     "do": "volume"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Volume up",
+   [
+    {
+     "change": 10,
+     "do": "volume"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "turn left at the next junction": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "turn off dnd": {
+  "command": true,
+  "fast_down": [
+   "Do not disturb",
+   [
+    {
+     "args": {
+      "do": "dnd",
+      "on": false
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Do not disturb",
+   [
+    {
+     "args": {
+      "do": "dnd",
+      "on": false
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Do not disturb",
+   {
+    "do": "dnd",
+    "on": false
+   }
+  ]
+ },
+ "turn off wifi": {
+  "command": true,
+  "fast_down": [
+   "Switching",
+   [
+    {
+     "args": {
+      "do": "radio",
+      "on": false,
+      "what": "wifi"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Switching",
+   [
+    {
+     "args": {
+      "do": "radio",
+      "on": false,
+      "what": "wifi"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Switching",
+   {
+    "do": "radio",
+    "on": false,
+    "what": "wifi"
+   }
+  ]
+ },
+ "turn on bluetooth": {
+  "command": true,
+  "fast_down": [
+   "Switching",
+   [
+    {
+     "args": {
+      "do": "radio",
+      "on": true,
+      "what": "bluetooth"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Switching",
+   [
+    {
+     "args": {
+      "do": "radio",
+      "on": true,
+      "what": "bluetooth"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Switching",
+   {
+    "do": "radio",
+    "on": true,
+    "what": "bluetooth"
+   }
+  ]
+ },
+ "turn on do not disturb": {
+  "command": true,
+  "fast_down": [
+   "Do not disturb",
+   [
+    {
+     "args": {
+      "do": "dnd",
+      "on": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Do not disturb",
+   [
+    {
+     "args": {
+      "do": "dnd",
+      "on": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Do not disturb",
+   {
+    "do": "dnd",
+    "on": true
+   }
+  ]
+ },
+ "turn on night light": {
+  "command": true,
+  "fast_down": [
+   "Night light",
+   [
+    {
+     "args": {
+      "do": "night",
+      "on": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Night light",
+   [
+    {
+     "args": {
+      "do": "night",
+      "on": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Night light",
+   {
+    "do": "night",
+    "on": true
+   }
+  ]
+ },
+ "turn proxies on": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "turn shuffle on": {
+  "command": true,
+  "fast_down": [
+   "Media",
+   [
+    {
+     "args": {
+      "arg": 1,
+      "do": "media_extra",
+      "what": "shuffle"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Media",
+   [
+    {
+     "args": {
+      "arg": 1,
+      "do": "media_extra",
+      "what": "shuffle"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Media",
+   {
+    "arg": 1,
+    "do": "media_extra",
+    "what": "shuffle"
+   }
+  ]
+ },
+ "turn the lights off": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "turn volume down, then lock the screen": {
+  "command": true,
+  "fast_down": [
+   "Volume down; Locking",
+   [
+    {
+     "change": -10,
+     "do": "volume"
+    },
+    {
+     "args": {
+      "do": "lock"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Volume down; Locking",
+   [
+    {
+     "change": -10,
+     "do": "volume"
+    },
+    {
+     "args": {
+      "do": "lock"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "type hello there in claude": {
+  "command": true,
+  "fast_down": [
+   "Typing in claude",
+   [
+    {
+     "app": "claude",
+     "do": "type_in",
+     "send": true,
+     "text": "Hello there"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Typing in claude",
+   [
+    {
+     "app": "claude",
+     "do": "type_in",
+     "send": true,
+     "text": "Hello there"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "type my email address": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "uh huh": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "undo that": {
+  "command": true,
+  "fast_down": [
+   "Undo that",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+z"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Undo that",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+z"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "unmute": {
+  "command": true,
+  "fast_down": [
+   "Unmute",
+   [
+    {
+     "do": "volume",
+     "mute": "toggle"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Unmute",
+   [
+    {
+     "do": "volume",
+     "mute": "toggle"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "unmute the microphone": {
+  "command": true,
+  "fast_down": [
+   "Microphone",
+   [
+    {
+     "args": {
+      "do": "mic",
+      "state": "off"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Microphone",
+   [
+    {
+     "args": {
+      "do": "mic",
+      "state": "off"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Microphone",
+   {
+    "do": "mic",
+    "state": "off"
+   }
+  ]
+ },
+ "update the system": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "visit youtube music": {
+  "command": true,
+  "fast_down": [
+   "Opening music.youtube.com",
+   [
+    {
+     "do": "open",
+     "target": "https://music.youtube.com"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Opening music.youtube.com",
+   [
+    {
+     "do": "web_go",
+     "new_tab": true,
+     "url": "https://music.youtube.com"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "volume down by 20": {
+  "command": true,
+  "fast_down": [
+   "Volume down",
+   [
+    {
+     "change": -20,
+     "do": "volume"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Volume down",
+   [
+    {
+     "change": -20,
+     "do": "volume"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "volume up": {
+  "command": true,
+  "fast_down": [
+   "Volume up",
+   [
+    {
+     "change": 10,
+     "do": "volume"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Volume up",
+   [
+    {
+     "change": 10,
+     "do": "volume"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "weather in Mumbai tomorrow": {
+  "command": true,
+  "fast_down": [
+   "Weather",
+   [
+    {
+     "args": {
+      "day": "tomorrow",
+      "do": "weather",
+      "where": "Mumbai"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Weather",
+   [
+    {
+     "args": {
+      "day": "tomorrow",
+      "do": "weather",
+      "where": "Mumbai"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Weather",
+   {
+    "day": "tomorrow",
+    "do": "weather",
+    "where": "Mumbai"
+   }
+  ]
+ },
+ "welcome back to the channel": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "what can you do": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "what day is it": {
+  "command": true,
+  "fast_down": [
+   "Date",
+   [
+    {
+     "args": {
+      "do": "say_date"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Date",
+   [
+    {
+     "args": {
+      "do": "say_date"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Date",
+   {
+    "do": "say_date"
+   }
+  ]
+ },
+ "what do you know about me": {
+  "command": true,
+  "fast_down": [
+   "Memory",
+   [
+    {
+     "args": {
+      "do": "memory"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Memory",
+   [
+    {
+     "args": {
+      "do": "memory"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Memory",
+   {
+    "do": "memory"
+   }
+  ]
+ },
+ "what does this error mean": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "what is 2+2": {
+  "command": true,
+  "fast_down": [
+   "Calculating",
+   [
+    {
+     "args": {
+      "do": "calc",
+      "expr": "2+2"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Calculating",
+   [
+    {
+     "args": {
+      "do": "calc",
+      "expr": "2+2"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Calculating",
+   {
+    "do": "calc",
+    "expr": "2+2"
+   }
+  ]
+ },
+ "what is the speed of light": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "what should I cook tonight": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "what song is this": {
+  "command": true,
+  "fast_down": [
+   "Now playing",
+   [
+    {
+     "args": {
+      "do": "now_playing"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Now playing",
+   [
+    {
+     "args": {
+      "do": "now_playing"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Now playing",
+   {
+    "do": "now_playing"
+   }
+  ]
+ },
+ "what time are you getting here": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "what time is it": {
+  "command": true,
+  "fast_down": [
+   "Time",
+   [
+    {
+     "args": {
+      "do": "say_time"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Time",
+   [
+    {
+     "args": {
+      "do": "say_time"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Time",
+   {
+    "do": "say_time"
+   }
+  ]
+ },
+ "what's 15% of 340": {
+  "command": true,
+  "fast_down": [
+   "Calculating",
+   [
+    {
+     "args": {
+      "do": "calc",
+      "expr": "15% of 340"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Calculating",
+   [
+    {
+     "args": {
+      "do": "calc",
+      "expr": "15% of 340"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Calculating",
+   {
+    "do": "calc",
+    "expr": "15% of 340"
+   }
+  ]
+ },
+ "what's 7 times 8": {
+  "command": true,
+  "fast_down": [
+   "Calculating",
+   [
+    {
+     "args": {
+      "do": "calc",
+      "expr": "7 times 8"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Calculating",
+   [
+    {
+     "args": {
+      "do": "calc",
+      "expr": "7 times 8"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Calculating",
+   {
+    "do": "calc",
+    "expr": "7 times 8"
+   }
+  ]
+ },
+ "what's eating my gpu": {
+  "command": true,
+  "fast_down": [
+   "System",
+   [
+    {
+     "args": {
+      "do": "system",
+      "focus": "gpu",
+      "top": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "System",
+   [
+    {
+     "args": {
+      "do": "system",
+      "focus": "gpu",
+      "top": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "System",
+   {
+    "do": "system",
+    "focus": "gpu",
+    "top": true
+   }
+  ]
+ },
+ "what's in my clipboard": {
+  "command": true,
+  "fast_down": [
+   "Clipboard",
+   [
+    {
+     "args": {
+      "do": "clipboard"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Clipboard",
+   [
+    {
+     "args": {
+      "do": "clipboard"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Clipboard",
+   {
+    "do": "clipboard"
+   }
+  ]
+ },
+ "what's my cpu temperature": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "what's my ip address": {
+  "command": true,
+  "fast_down": [
+   "IP address",
+   [
+    {
+     "args": {
+      "do": "ip"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "IP address",
+   [
+    {
+     "args": {
+      "do": "ip"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "IP address",
+   {
+    "do": "ip"
+   }
+  ]
+ },
+ "what's on my calendar": {
+  "command": true,
+  "fast_down": [
+   "Calendar",
+   [
+    {
+     "args": {
+      "day": "today",
+      "do": "agenda"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Calendar",
+   [
+    {
+     "args": {
+      "day": "today",
+      "do": "agenda"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Calendar",
+   {
+    "day": "today",
+    "do": "agenda"
+   }
+  ]
+ },
+ "what's on this page": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "what's the capital of France": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "what's the date": {
+  "command": true,
+  "fast_down": [
+   "Date",
+   [
+    {
+     "args": {
+      "do": "say_date"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Date",
+   [
+    {
+     "args": {
+      "do": "say_date"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Date",
+   {
+    "do": "say_date"
+   }
+  ]
+ },
+ "what's the date today": {
+  "command": true,
+  "fast_down": [
+   "Date",
+   [
+    {
+     "args": {
+      "do": "say_date"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Date",
+   [
+    {
+     "args": {
+      "do": "say_date"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Date",
+   {
+    "do": "say_date"
+   }
+  ]
+ },
+ "what's the forecast like in Delhi": {
+  "command": true,
+  "fast_down": [
+   "Weather",
+   [
+    {
+     "args": {
+      "day": "",
+      "do": "weather",
+      "where": "Delhi"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Weather",
+   [
+    {
+     "args": {
+      "day": "",
+      "do": "weather",
+      "where": "Delhi"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Weather",
+   {
+    "day": "",
+    "do": "weather",
+    "where": "Delhi"
+   }
+  ]
+ },
+ "what's the meaning of life": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "what's the weather": {
+  "command": true,
+  "fast_down": [
+   "Weather",
+   [
+    {
+     "args": {
+      "day": "",
+      "do": "weather",
+      "where": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Weather",
+   [
+    {
+     "args": {
+      "day": "",
+      "do": "weather",
+      "where": ""
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Weather",
+   {
+    "day": "",
+    "do": "weather",
+    "where": ""
+   }
+  ]
+ },
+ "what's this": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "whatsapp Mom saying call me back": {
+  "command": true,
+  "fast_down": [
+   "Messaging Mom on WhatsApp",
+   [
+    {
+     "do": "whatsapp",
+     "text": "call me back",
+     "to": "Mom"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Messaging Mom on WhatsApp",
+   [
+    {
+     "do": "whatsapp",
+     "text": "call me back",
+     "to": "Mom"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "when's my next meeting": {
+  "command": true,
+  "fast_down": [
+   "Next event",
+   [
+    {
+     "args": {
+      "do": "next_event"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Next event",
+   [
+    {
+     "args": {
+      "do": "next_event"
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "Next event",
+   {
+    "do": "next_event"
+   }
+  ]
+ },
+ "who is the prime minister of India": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "who wrote Dune": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "who's using all my ram": {
+  "command": true,
+  "fast_down": [
+   "System",
+   [
+    {
+     "args": {
+      "do": "system",
+      "focus": "ram",
+      "top": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "fast_up": [
+   "System",
+   [
+    {
+     "args": {
+      "do": "system",
+      "focus": "ram",
+      "top": true
+     },
+     "do": "quick"
+    }
+   ]
+  ],
+  "quick": [
+   "System",
+   {
+    "do": "system",
+    "focus": "ram",
+    "top": true
+   }
+  ]
+ },
+ "why is my build failing": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "workspace 2": {
+  "command": true,
+  "fast_down": [
+   "Workspace 2",
+   [
+    {
+     "do": "workspace",
+     "n": 2
+    }
+   ]
+  ],
+  "fast_up": [
+   "Workspace 2",
+   [
+    {
+     "do": "workspace",
+     "n": 2
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "would you mind taking a screenshot": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "write a python script that renames all files in a folder": {
+  "command": true,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "write that I'll be late in discord": {
+  "command": true,
+  "fast_down": [
+   "Typing in discord",
+   [
+    {
+     "app": "discord",
+     "do": "type_in",
+     "send": true,
+     "text": "That I'll be late"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Typing in discord",
+   [
+    {
+     "app": "discord",
+     "do": "type_in",
+     "send": true,
+     "text": "That I'll be late"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "yeah that's what I said": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "yes do it": {
+  "command": false,
+  "fast_down": null,
+  "fast_up": null,
+  "quick": null
+ },
+ "youtube cooking pasta": {
+  "command": true,
+  "fast_down": [
+   "Searching YouTube for cooking pasta",
+   [
+    {
+     "do": "open",
+     "target": "https://www.youtube.com/results?search_query=cooking+pasta"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Searching YouTube for cooking pasta",
+   [
+    {
+     "do": "open",
+     "target": "https://www.youtube.com/results?search_query=cooking+pasta"
+    }
+   ]
+  ],
+  "quick": null
+ },
+ "zoom in": {
+  "command": true,
+  "fast_down": [
+   "Zoom in",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+plus"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Zoom in",
+   [
+    {
+     "do": "key",
+     "keys": "ctrl+plus"
+    }
+   ]
+  ],
+  "quick": null
+ }
+}

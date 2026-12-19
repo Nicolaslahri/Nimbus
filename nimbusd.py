@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import functools
 import glob
 import io
 import json
@@ -56,7 +57,10 @@ import video  # noqa: E402
 import media_jobs
 import discovery_cache  # noqa: E402
 import quick  # noqa: E402
+import hotpath  # noqa: E402  (keeps the instant-command path off slow external calls)
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
+desktop.list_windows = hotpath.once_per_request("list_windows", ttl=0.8)(desktop.list_windows)  # one window list per request
+desktop.desktop_apps = hotpath.remember_while_unchanged(desktop.desktop_apps)  # rescanned only when a directory changes
 
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
@@ -336,6 +340,7 @@ def _dbus(*args: str) -> str:
     return run("dbus-send", "--session", "--print-reply", *args, check=False)
 
 
+@hotpath.once_per_request("mpris_players")  # one D-Bus listing per request
 def mpris_players() -> list[dict]:
     if WIN:  # Windows' own media session list; "bus" keeps the shape the rest of this file matches on
         try:
@@ -356,12 +361,9 @@ def mpris_players() -> list[dict]:
 
 
 def spotify_installed() -> bool:
-    import shutil
     if WIN:
         return winsys.spotify_installed()
-    return bool(shutil.which("spotify") or shutil.which("flatpak") and
-                subprocess.run(["flatpak", "info", "com.spotify.Client"], capture_output=True).returncode == 0
-                or any(p["bus"].endswith(".spotify") for p in mpris_players()))
+    return hotpath.spotify_on_disk() or any(p["bus"].endswith(".spotify") for p in mpris_players())
 
 
 _sp_token: dict = {}
@@ -1380,6 +1382,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
                 return "Closing the window", [{"do": "close_window"}]
             return t.capitalize(), [{"do": "key", "keys": k}]
     return None
+
+
+fast_path = hotpath.scoped(fast_path)  # one window list and one player listing per request, however many checks ask
 
 
 # ================================================================ what this desktop has (for the model)
@@ -4366,13 +4371,20 @@ _MISHEARD = [(r"clod|clawed?|claud|cloud|lord|clued|claw", "Claude"), (r"chat ?g
              (r"this cord|discourd|dis cord", "Discord"), (r"spotty fly|spot if i", "Spotify")]
 
 
+_TEL = re.compile(r"\btel\b|\btel(?=-)", re.I)
+_HYPHEN = re.compile(r"(?<=[A-Za-z])-(?=[A-Za-z])")
+_MIS_AFTER = [(re.compile(rf"\b(in|into|ask|tell|to|open|on|message|type in)\s+(?:the\s+)?(?:{wrong})\b", re.I), rf"\1 {right}",
+               re.compile(rf"\b(?:{wrong})\b", re.I) if right != "Claude" else None, right) for wrong, right in _MISHEARD]
+
+
+@functools.lru_cache(maxsize=512)  # pure, and the same sentence is cleaned two or three times per request
 def fix_names(t: str) -> str:
-    t = re.sub(r"\btel\b|\btel(?=-)", "tell", t, flags=re.I)
-    t = re.sub(r"(?<=[A-Za-z])-(?=[A-Za-z])", " ", t)  # "Tel-Claude", "Shift-Chrome"
-    for wrong, right in _MISHEARD:
-        t = re.sub(rf"\b(in|into|ask|tell|to|open|on|message|type in)\s+(?:the\s+)?(?:{wrong})\b", rf"\1 {right}", t, flags=re.I)
-        if right != "Claude":
-            t = re.sub(rf"\b(?:{wrong})\b", right, t, flags=re.I)
+    t = _TEL.sub("tell", t)
+    t = _HYPHEN.sub(" ", t)  # "Tel-Claude", "Shift-Chrome"
+    for after, repl, anywhere, right in _MIS_AFTER:
+        t = after.sub(repl, t)
+        if anywhere:
+            t = anywhere.sub(right, t)
     return t
 
 
@@ -4407,6 +4419,9 @@ def looks_like_command(text: str, bridge) -> bool:
         return bool(fast_path(t, bridge))
     except Exception:  # noqa: BLE001
         return False
+
+
+looks_like_command = hotpath.scoped(looks_like_command)
 
 
 HEADSET = re.compile(r"headset|headphone|arctis|hyperx|cloud|corsair|razer|astro|jabra|airpods|buds|bluez|"
@@ -4969,6 +4984,7 @@ class Daemon:
             emit("setup", setup_state(self.cfg, self.bridge.up))
 
     def loop(self) -> None:
+        threading.Thread(target=hotpath.warm_up, args=(fast_path, looks_like_command, _NoBridge()), daemon=True).start()
         threading.Thread(target=self._warm_answerer, args=(self.model,), daemon=True).start()
         threading.Thread(target=self._updates, daemon=True).start()
         threading.Thread(target=self._overlay_watch, daemon=True).start()
