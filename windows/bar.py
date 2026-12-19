@@ -171,6 +171,72 @@ def orb_rect(d: float = HERO_ORB_PX) -> list:
     return [WIN_W / 2 - hit / 2, WIN_H - ORB_CY_FROM_BOTTOM - hit / 2, hit, hit, "e"]
 
 
+class WindowMover(QObject):
+    """Moves the (fixed size) bar window so it follows the cursor while the left button is held: the orb is live under
+    the pointer, not a ghost. Not startSystemMove: Windows keeps a dragged window's top on screen, and the bar sits at
+    the bottom of a tall see-through window, so the orb stopped halfway up. Polled on a precise 4 ms timer (faster than
+    a 240 Hz monitor) and the window is only touched when the cursor really moved. `cursor` and `button_down` are
+    injectable so the follow logic is testable without a real mouse."""
+    finished = Signal(int, int)   # where the window was dropped (after the keep-on-screen pull-back)
+
+    def __init__(self, view, cursor=None, button_down=None, interval: int = 4, parent=None):
+        super().__init__(parent)
+        self.view = view
+        self._cursor = cursor or self._qt_cursor
+        self._down = button_down or self._left_down
+        self.active = False
+        self._start = (0, 0)
+        self._origin = (0, 0)
+        self._last = None
+        self.timer = QTimer(self)
+        self.timer.setTimerType(Qt.PreciseTimer)
+        self.timer.setInterval(interval)
+        self.timer.timeout.connect(self.step)
+
+    @staticmethod
+    def _qt_cursor():
+        from PySide6.QtGui import QCursor
+        p = QCursor.pos()
+        return p.x(), p.y()
+
+    @staticmethod
+    def _left_down() -> bool:
+        if WIN:
+            import ctypes
+            return bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
+        return bool(QGuiApplication.mouseButtons() & Qt.LeftButton)
+
+    def begin(self) -> bool:
+        if self.active:
+            return False
+        self._start = self._cursor()
+        self._origin = (self.view.x(), self.view.y())
+        self._last = self._origin
+        self.active = True
+        self.timer.start()
+        return True
+
+    def step(self) -> None:
+        if not self.active:
+            return
+        cx, cy = self._cursor()
+        pos = (self._origin[0] + cx - self._start[0], self._origin[1] + cy - self._start[1])
+        if pos != self._last:
+            self._last = pos
+            self.view.setPosition(*pos)
+        if not self._down():       # left button released (also catches a press that ended before the first tick)
+            self.end()
+
+    def end(self) -> None:
+        if not self.active:
+            return
+        self.active = False
+        self.timer.stop()
+        place(self.view, (self.view.x(), self.view.y()))   # pulled back if the bar was dropped off every screen
+        save_position(self.view)
+        self.finished.emit(self.view.x(), self.view.y())
+
+
 class Bridge(QObject):
     """What bar.qml sees as `bridge`."""
     client = Signal(str)       # a JSON line from nimbusd.py
@@ -179,10 +245,13 @@ class Bridge(QObject):
     talkPressed = Signal()     # Ctrl+Alt+Space
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
+    moveFinished = Signal()    # a drag of the window ended (the orb was dropped; position saved)
+    movingChanged = Signal()
 
     def __init__(self, view: QQuickView, avatar: str, voice_on: bool) -> None:
         super().__init__()
         self.view, self._avatar = view, avatar
+        self.mover = None          # WindowMover, made on the first drag
         self.settings_path = DATA / "settings.json"
         self.nimbusd = Child("nimbusd", [find_python(), str(ROOT / "nimbusd.py")], self._client_line, self._client_died,
                              quit_msg='{"cmd":"quit"}')
@@ -271,25 +340,20 @@ class Bridge(QObject):
 
     @Slot()
     def startMove(self) -> None:
-        """Follow the cursor until the left button is let go. Not startSystemMove: Windows keeps a dragged window's
-        top on screen, and the bar sits at the bottom of a tall see-through window, so the orb stopped halfway up."""
-        from PySide6.QtGui import QCursor
-        import ctypes
-        v = self.view
-        start, origin = QCursor.pos(), v.position()
-        timer = QTimer(self)
-        timer.setInterval(10)
+        """Follow the cursor until the left button is let go (see WindowMover); saves the spot when dropped."""
+        if self.mover is None:
+            self.mover = WindowMover(self.view, parent=self)
+            self.mover.finished.connect(self._moved)
+        if self.mover.begin():
+            self.movingChanged.emit()
 
-        def step():
-            p = QCursor.pos()
-            v.setPosition(origin.x() + p.x() - start.x(), origin.y() + p.y() - start.y())
-            if not (ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000):  # left button released
-                timer.stop()
-                timer.deleteLater()
-                place(v, (v.x(), v.y()))  # pulled back if the bar was dropped off every screen
-                save_position(v)
-        timer.timeout.connect(step)
-        timer.start()
+    def _moved(self, _x: int, _y: int) -> None:
+        self.movingChanged.emit()
+        self.moveFinished.emit()
+
+    @Property(bool, notify=movingChanged)
+    def moving(self) -> bool:
+        return bool(self.mover and self.mover.active)
 
     @Slot()
     def resetPosition(self) -> None:

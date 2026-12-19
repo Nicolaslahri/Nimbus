@@ -44,10 +44,47 @@ function fpsFor(scene, hover, idleFps, reduced) {
 
 function isIdleScene(scene) { return IDLE[scene] === 1 }
 
+// ---- numeric export for the GPU renderer
+// Every layer below (vignette, bloom, scene signatures) is a stack of radial light primitives. When `g` is a collector
+// (makeCollector()) the painters push numbers instead of drawing, so the shader reproduces the Canvas layers from the same
+// code path. One primitive is PRIM_STRIDE floats, fields:
+//   0 type  1 cx  2 cy  3 rx  4 ry  5 r0  6 pk  7 a  8 R  9 G  10 B  11 a2        (colours 0..255, rounded like the canvas path)
+// Profiles (t = normalised distance, light alpha = a * profile(t), colour straight, linear between stops):
+//   PRIM_SOFT    rx = ry = radius; stops (0,1) (.3,.5) (.62,.12) (1,0)
+//   PRIM_SOFTE   ellipse radii rx, ry; stops (0,1) (.35,.55) (.7,.12) (1,0)
+//   PRIM_RING    t = (d - r0) / (rx - r0); stops (0,0) (pk/2,.3) (pk,1) (pk+(1-pk)/2,.3) (1,0)       (rx is the outer radius)
+//   PRIM_GAUSS   radius rx; alpha at stop i/8 is a*exp(-4.6 (i/8)^2), last stop 0 (the accent bloom)
+//   PRIM_HOT     radius rx; (0, INK, a) (.45, colour, a/2) (1, colour, 0): colour AND alpha interpolate
+//   PRIM_VIOLET  t = (d - r0) / (rx - r0) from the centre (cx, cy): stops (0,a) (.5,a2) (1,0), d < r0 clamps to a
+//   PRIM_VIGNETTE radius rx, colour (8,10,22), alpha at stop i/8 is a*exp(-4.2 t^2)*(1-.05 t^4), last stop 0; composited
+//                 source-over BEFORE the additive prims, everything else adds (premultiplied RGB and alpha) on top.
+// The consumer sums every primitive as premultiplied RGBA (alpha adds too, as with canvas "lighter") and clamps to 1.
+var PRIM_STRIDE = 12, PRIM_MAX = 80       // most primitives one frame can need: 68 seen (countdown), so 80 rows is a safe fixed-size texture
+var PRIM_SOFT = 0, PRIM_SOFTE = 1, PRIM_RING = 2, PRIM_GAUSS = 3, PRIM_HOT = 4, PRIM_VIOLET = 5, PRIM_VIGNETTE = 6
+var INK_RGB = INK, VIGNETTE_RGB = [8, 10, 22]
+
+function makeCollector() { return { isCollector: true, n: 0, data: [] } }
+function _push(g, type, cx, cy, rx, ry, r0, pk, a, c, a2) {
+    var d = g.data
+    d.push(type, cx, cy, rx, ry, r0, pk, clamp(a, 0, 1), Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), a2 === undefined ? 0 : clamp(a2, 0, 1))
+    g.n++
+}
+
+// All layers of one hero frame as a flat number array (vignette first, then bloom, then the scene signature).
+// c = canvas centre, R = orb radius in px, o as in ArcView, shade = vignette strength. Returns {n, data, stride}.
+function collectAll(c, R, o, shade) {
+    var col = makeCollector()
+    paintVignette(col, c, R, shade)
+    paintGlow(col, c, R, o, bloomFor(o))
+    paintSignature(col, c, R, o)
+    return { n: col.n, data: col.data, stride: PRIM_STRIDE }
+}
+
 // ---- primitives
 
 function soft(g, x, y, r, c, a) {                      // round soft light, fades to 0 at r
     if (a <= 0.002 || r <= 0.3) return
+    if (g.isCollector) { _push(g, PRIM_SOFT, x, y, r, r, 0, 0, a, c); return }
     var gr = g.createRadialGradient(x, y, 0, x, y, r)
     gr.addColorStop(0, rgba(c, a)); gr.addColorStop(0.3, rgba(c, a * 0.5)); gr.addColorStop(0.62, rgba(c, a * 0.12)); gr.addColorStop(1, rgba(c, 0))
     g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r)
@@ -55,6 +92,7 @@ function soft(g, x, y, r, c, a) {                      // round soft light, fade
 
 function softE(g, x, y, rx, ry, c, a) {                 // soft elliptical light (scan lines, glitch slices)
     if (a <= 0.002 || rx <= 0.3 || ry <= 0.2) return
+    if (g.isCollector) { _push(g, PRIM_SOFTE, x, y, rx, ry, 0, 0, a, c); return }
     g.save(); g.translate(x, y); g.scale(rx, ry)
     var gr = g.createRadialGradient(0, 0, 0, 0, 0, 1)
     gr.addColorStop(0, rgba(c, a)); gr.addColorStop(0.35, rgba(c, a * 0.55)); gr.addColorStop(0.7, rgba(c, a * 0.12)); gr.addColorStop(1, rgba(c, 0))
@@ -64,6 +102,7 @@ function softE(g, x, y, rx, ry, c, a) {                 // soft elliptical light
 function ring(g, x, y, r, w, c, a) {                   // soft annulus peaking at r, zero at r-w and r+w
     if (a <= 0.002 || r <= 0.5 || w <= 0.2) return
     var r0 = Math.max(0, r - w), r1 = r + w, pk = (r - r0) / (r1 - r0)
+    if (g.isCollector) { _push(g, PRIM_RING, x, y, r1, r1, r0, pk, a, c); return }
     var gr = g.createRadialGradient(x, y, r0, x, y, r1)
     gr.addColorStop(0, rgba(c, 0)); gr.addColorStop(pk * 0.5, rgba(c, a * 0.3)); gr.addColorStop(pk, rgba(c, a))
     gr.addColorStop(pk + (1 - pk) * 0.5, rgba(c, a * 0.3)); gr.addColorStop(1, rgba(c, 0))
@@ -74,6 +113,7 @@ function ring(g, x, y, r, w, c, a) {                   // soft annulus peaking a
 
 function paintVignette(g, c, R, shade) {
     if (!(shade > 0)) return
+    if (g.isCollector) { _push(g, PRIM_VIGNETTE, c, c, R * 1.45, R * 1.45, 0, 0, (0.62 + 1.4 * Math.max(0, shade - 0.4)) * shade, VIGNETTE_RGB); return }
     var vg = g.createRadialGradient(c, c, 0, c, c, R * 1.45)
     var gain = 0.62 + 1.4 * Math.max(0, shade - 0.4)      // a bright wallpaper (shade 0.5) gets a deeper core so the additive light has something to shine on
     for (var i = 0; i <= 8; i++) { var t = i / 8; vg.addColorStop(t, "rgba(8,10,22," + (gain * shade * Math.exp(-t * t * 4.2) * (1 - t * t * t * t * 0.05)).toFixed(4) + ")") }
@@ -109,7 +149,9 @@ function paintGlow(g, c, R, o, bf) {
     var rs = (o.radius || 1) * bf.radius * (1 + 0.04 * hv)
     var col = bf.tint || o.accent
     // accent bloom, gaussian-ish
-    var gg = g.createRadialGradient(c, c, 0, c, c, Math.min(R * 1.55 * rs, R * 1.72))
+    var gR = Math.min(R * 1.55 * rs, R * 1.72)
+    if (g.isCollector) { _paintGlowPrims(g, c, R, o, bf, glow, hv, amp, rs, col, gR); return }
+    var gg = g.createRadialGradient(c, c, 0, c, c, gR)
     for (var i = 0; i <= 8; i++) { var t = i / 8; gg.addColorStop(t, rgba(col, amp * 1.7 * Math.exp(-t * t * 4.6) * (i === 8 ? 0 : 1))) }
     g.fillStyle = gg; g.fillRect(0, 0, 2 * c, 2 * c)
     // hot core
@@ -125,6 +167,16 @@ function paintGlow(g, c, R, o, bf) {
     var og = g.createRadialGradient(c + dx, c + dy, R * 0.3, c + dx, c + dy, orad)
     og.addColorStop(0, rgba(VIOLET, 0.11 * glow * (1 + 0.15 * hv))); og.addColorStop(0.5, rgba(VIOLET, 0.04 * glow)); og.addColorStop(1, rgba(VIOLET, 0))
     g.fillStyle = og; g.fillRect(0, 0, 2 * c, 2 * c)
+}
+
+function _paintGlowPrims(g, c, R, o, bf, glow, hv, amp, rs, col, gR) {
+    _push(g, PRIM_GAUSS, c, c, gR, gR, 0, 0, amp * 1.7, col)
+    var hr = R * 0.52 * rs
+    _push(g, PRIM_HOT, c, c, hr, hr, 0, 0, 0.20 * glow + o.speak * 0.18 + bf.pulse * 0.6, col)
+    var dx = R * 0.14 * Math.cos(o.t * 0.7), dy = R * 0.14 * Math.sin(o.t * 0.9)
+    if (o.reduced) { dx = R * 0.1; dy = 0 }
+    var orad = Math.min(R * 1.7 * rs, R * 1.72)
+    _push(g, PRIM_VIOLET, c + dx, c + dy, orad, orad, R * 0.3, 0, 0.11 * glow * (1 + 0.15 * hv), VIOLET, 0.04 * glow)
 }
 
 // ---- scene signatures (drawn after the engine layers, additive)

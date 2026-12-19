@@ -35,6 +35,13 @@ function clampOrbCenter(cx, cy, sw, sh, orbSize) {
     }
 }
 
+// Where a dragged orb lands: its centre in window coordinates (cx, cy) plus the window's screen origin (winX, winY),
+// kept on screen. The live drag copy and the final drop both use this, so the orb never jumps when the button goes up.
+function dragLanding(winX, winY, cx, cy, sw, sh, orbSize) {
+    if (!isFinite(cx) || !isFinite(cy)) return clampOrbCenter(winX + WIN_W / 2, winY, sw, sh, orbSize)
+    return clampOrbCenter(winX + cx, winY + cy, sw, sh, orbSize)
+}
+
 // Margins of the 760-wide window so that the orb centre lands at (cx, cy). `inset` is the centre's distance from
 // the bar-side edge; `top` says the window hangs from the top edge.
 function windowMargins(cx, cy, sw, sh, inset, winH) {

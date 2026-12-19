@@ -477,7 +477,7 @@ Item {
         if (!root.heroActive || !root.orbAdaptiveShade || root.expanded || !bridge.orbLuma) return
         root.orbLuma = bridge.orbLuma(orbHero.x + orbHero.width / 2, orbHero.y + orbHero.height / 2, root.orbSize)
     }
-    Timer { interval: 4000; repeat: true; running: root.heroActive && root.orbAdaptiveShade; triggeredOnStart: true; onTriggered: root.sampleLuma() }
+    Timer { interval: 4000; repeat: true; running: root.heroActive && root.orbAdaptiveShade && !bridge.moving; triggeredOnStart: true; onTriggered: root.sampleLuma() }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
     onExpandedChanged: { if (!expanded) showSettings = false; else if (!busy) foldTimer.restart() }
@@ -682,14 +682,23 @@ Item {
         x: Math.round((root.width - width) / 2)
         y: Math.round(root.height - root.orbInset - height / 2)
         // The orb sees the button come up over itself after a drag (the window moved under the cursor), which is also a
-        // click for it: the drag flag swallows that one.
+        // click for it: the drag flag swallows that one. It is cleared a moment after the drop, from either side (the
+        // orb's release, or Python's "the window was dropped", which can come first), so the release is never a click.
         property bool dragged: false
+        Timer { id: dragDone; interval: 160; onTriggered: orbHero.dragged = false }
         onClicked: { if (!dragged) { root.expanded ? root.talkDown() : root.toggle() } }
         onStopRequested: root.stop()
         // Windows moves the window itself and follows the cursor exactly (Python polls it), so the ghost is not needed
-        onDragStarted: { dragged = true; bridge.startMove() }
-        onDragReleased: Qt.callLater(() => { orbHero.dragged = false })
+        onDragStarted: { dragged = true; dragDone.stop(); bridge.startMove() }
+        onDragReleased: dragDone.restart()
         onResetRequested: bridge.resetPosition()
+    }
+
+    // The window was dropped (bridge.moving went false, the position is saved): a new wallpaper is behind the orb now.
+    Connections {
+        target: bridge
+        ignoreUnknownSignals: true
+        function onMoveFinished() { if (orbHero.dragged) dragDone.restart(); root.sampleLuma() }
     }
 
     // Esc anywhere in the bar that no field took (the cards, the panel)
