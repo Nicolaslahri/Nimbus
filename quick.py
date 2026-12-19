@@ -57,7 +57,7 @@ def have(tool: str) -> bool:
 
 def sh(*cmd: str, timeout: float = 6) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout).stdout.strip()
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout).stdout.strip()
     except Exception:  # noqa: BLE001
         return ""
 
@@ -572,7 +572,7 @@ def gpu_info() -> dict | None:
         return None
     try:
         out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total",
-                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3).stdout
+                              "--format=csv,noheader,nounits"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3).stdout
         name, util, used, total = [x.strip() for x in out.splitlines()[0].split(",")]
         return {"name": name.replace("NVIDIA GeForce ", ""), "util": int(util), "used": int(used), "total": int(total)}
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
@@ -596,7 +596,7 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
             return []
         seen: dict[str, int] = {}
         for q in ("--query-compute-apps=pid,process_name,used_memory",):
-            out = subprocess.run([exe, q, "--format=csv,noheader,nounits"], capture_output=True, text=True,
+            out = subprocess.run([exe, q, "--format=csv,noheader,nounits"], capture_output=True, text=True, encoding="utf-8",
                                  errors="replace", timeout=3).stdout
             for line in out.splitlines():
                 try:
@@ -606,7 +606,7 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
                 except ValueError:
                     continue
         if not seen and not WIN:  # graphics-only processes: the full table lists them with their memory
-            out = subprocess.run([exe], capture_output=True, text=True, timeout=3).stdout
+            out = subprocess.run([exe], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3).stdout
             for m in re.finditer(r"^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[CG+]+\s+(\S+)\s+(\d+)MiB", out, re.M):
                 k = _proc_name(int(m.group(1)), m.group(2))
                 seen[k] = seen.get(k, 0) + int(m.group(3))
@@ -616,7 +616,7 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
         return []
     key = "%cpu" if what == "cpu" else "rss"
     out = subprocess.run(["ps", "-eo", f"comm,{key}", f"--sort=-{key}", "--no-headers"], capture_output=True,
-                         text=True, timeout=3).stdout
+                         text=True, encoding="utf-8", errors="replace", timeout=3).stdout
     agg: dict[str, float] = {}
     for line in out.splitlines():
         parts = line.rsplit(None, 1)
@@ -1859,7 +1859,7 @@ def card_action(what: str, arg, emit) -> None:
         elif have("wl-copy"):
             subprocess.run(["wl-copy", text], timeout=3)
         elif have("xclip"):
-            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=3)
+            subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, encoding="utf-8", timeout=3)
         emit("say", "Copied")
     elif what == "open":
         open_path(str(arg))

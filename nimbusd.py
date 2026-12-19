@@ -47,6 +47,7 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import video  # noqa: E402
 import media_jobs
 import quick  # noqa: E402
+import win_proc  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -652,7 +653,7 @@ def active_window_address() -> str:
     if WIN or not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return ""
     try:
-        return json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True,
+        return json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                          timeout=2).stdout or "{}").get("address", "")
     except (OSError, ValueError, subprocess.SubprocessError):
         return ""
@@ -1072,16 +1073,6 @@ def save_note(app: str, text: str) -> None:
 
 
 # ================================================================ Claude
-
-def os_name() -> str:
-    if sys.platform.startswith("win"):
-        import platform
-        return f"Windows {platform.release()}"
-    try:
-        return re.search(r'^PRETTY_NAME="?([^"\n]+)', open("/etc/os-release", encoding="utf-8", errors="replace").read(), re.M).group(1)
-    except Exception:  # noqa: BLE001
-        return "Linux"
-
 
 SYSTEM = """You are the hands of a desktop assistant on the user's {os} PC (Hyprland). Each turn you get a \
 screenshot of the monitor ({layout}), the open windows (boxes in screenshot pixels), the results of your last \
@@ -2842,14 +2833,9 @@ class Task:
             return self.type_in(str(a.get("app", "")), str(a.get("text", "")), a.get("send", True))
         if do == "run":
             cmd = str(a.get("cmd", "")).strip()
-            if sys.platform.startswith("win"):  # UTF-8 out of PowerShell (not the console codepage), and no console flash
-                shell = ["powershell", "-NoProfile", "-Command",
-                         "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ProgressPreference='SilentlyContinue';" + cmd]
-                extra = {"creationflags": 0x08000000}
-            else:
-                shell, extra = ["bash", "-lc", cmd], {}
-            p = subprocess.run(shell, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
-                               cwd=HOME, stdin=subprocess.DEVNULL, **extra)
+            shell = win_proc.powershell_argv(cmd) if WIN else ["bash", "-lc", cmd]
+            p = subprocess.run(shell, capture_output=True, text=True, timeout=20, encoding="utf-8", errors="replace",
+                               cwd=HOME, stdin=subprocess.DEVNULL, **win_proc.popen_flags())
             out = (p.stdout + ("\n[stderr] " + p.stderr if p.stderr.strip() else "")).strip()
             if p.returncode != 0:
                 return f"FAILED (exit {p.returncode}): {out[:1500] or '(no output)'}"
@@ -3296,7 +3282,7 @@ class Task:
             return None
         try:
             mon = next(m for m in json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True,
-                                                            text=True, timeout=2).stdout) if m.get("focused"))
+                                                            text=True, encoding="utf-8", errors="replace", timeout=2).stdout) if m.get("focused"))
             sp = (mon.get("specialWorkspace") or {}).get("name", "")
             if sp.startswith("special:"):
                 dispatch(f'hl.dsp.workspace.toggle_special("{sp[8:]}")')
@@ -3716,8 +3702,8 @@ def mic_is_headset() -> bool:
             v = False
     else:
         try:
-            name = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=2).stdout.strip()
-            info = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True, timeout=2).stdout
+            name = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2).stdout.strip()
+            info = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2).stdout
             block = next((b for b in info.split("\n\n") if f"Name: {name}" in b), "")
             v = bool(HEADSET.search(name + " " + "\n".join(l for l in block.splitlines()
                                                             if re.search(r"Description|form_factor|bus =", l))))
