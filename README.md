@@ -68,6 +68,10 @@ How:
   `{"orders": {"enabled": true}}` to config.json to be told when something is delivered. Carrier-page polling is
   opt-in with `"poll_carriers": true`.
 - **Remembers you:** your city, your apps, how you like things done.
+- **Quizzes you out loud:** "quiz me on chapter 4 in my biology notes" (a note, a folder or a PDF). Nimbus asks, you
+  answer by voice, it grades against your notes, re-asks what you missed and keeps a weak-spot list and review queue
+  (`quiz.json` in the config folder). Say "hint", "skip", "repeat" or "stop"; add "with hints" to hear a hint with each
+  question; "quiz me on my weak spots" replays what is due. Search folders: `quiz_dirs` in `config.json`.
 - **Asks before deleting** (if you want it to), and Esc twice stops anything.
 
 ### Answers as cards, in milliseconds
