@@ -48,6 +48,7 @@ class FeatureSpec:
     run: Callable[[FeatureContext, str], Result]
     description: str = ""
     start_loop: Callable | None = None    # optional: called once at daemon boot, only if the user has granted this feature
+    defer_when_off: bool = False          # a phrase that other skills also understand: when this feature is not enabled, let them have it
     _compiled: list = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:
@@ -57,6 +58,7 @@ class FeatureSpec:
 
 
 registry: dict = {}
+card_actions: dict = {}     # button name on a result card -> (feature id, handler(ctx, arg))
 
 
 def register_feature(spec: FeatureSpec) -> FeatureSpec:
@@ -66,6 +68,12 @@ def register_feature(spec: FeatureSpec) -> FeatureSpec:
 
 def unregister_feature(feature_id: str) -> None:
     registry.pop(feature_id, None)
+
+
+def register_card_action(feature_id: str, what: str, handler: Callable) -> None:
+    """A feature's result card has a button named `what`. The router runs handler(ctx, arg) when it is pressed, and only
+    while the feature is enabled and the camera is not switched off."""
+    card_actions[what] = (feature_id, handler)
 
 
 def match_phrase(text: str):

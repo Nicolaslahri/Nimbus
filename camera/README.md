@@ -20,3 +20,8 @@ Writing a feature: copy `camera/features/_example.py` to `camera/features/<id>.p
 Optional heavy libraries (opencv, mediapipe, onnxruntime, pytesseract) are imported lazily with an install hint.
 
 Config: `~/.config/nimbus/camera.json` (device, width, height, max_fps, ttl_s, hotkey). It cannot enable a feature.
+
+File-based features: `camera/features/reframe_track.py` (analysis in `camera/reframe_track.py`) works on a video file, not the
+live camera, so it takes no lease and shows no camera pill, but it still needs its `reframe-track` toggle and respects "camera
+off". Buttons on its card go through `register_card_action` (see `router.card_action`). A phrase that another skill also
+understands can set `defer_when_off=True`, so users who have not enabled the feature keep the old behaviour.

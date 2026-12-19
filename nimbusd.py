@@ -4211,6 +4211,8 @@ class Daemon:
 
     def _card_action(self, o: dict) -> None:
         try:
+            if camera_router and camera_router.card_action(str(o.get("what", "")), o.get("arg")):
+                return  # a button on a camera feature's card
             quick.card_action(str(o.get("what", "")), o.get("arg"), emit)
         except Exception:  # noqa: BLE001
             log_error("card action")
