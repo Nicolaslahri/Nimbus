@@ -122,7 +122,8 @@ def login(open_browser=webbrowser.open, timeout: float = 180) -> str:
                 self.send_response(404)
                 self.end_headers()
                 return
-            got.update(q)
+            if q.get("state") == state:  # ignore stray local requests (a port scan or a web page poking at us)
+                got.update(q)
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
