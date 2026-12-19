@@ -155,6 +155,7 @@ To change the MiniMax model or turn on vision for a model that has it:
 Everyday requests skip the model and finish in well under a second, with a card in the bar:
 
 - **Time and date**; **timers** ("set a 5 minute timer for pasta"), **reminders** ("remind me at 6 pm to call mom", "remind me in 20 minutes to stretch"), "cancel the timer", "how much time is left". Timers survive a restart.
+- **Focus sessions** ("start a 25 minute focus session", "focus for 45 minutes on the report with music"): Do Not Disturb on, a live countdown in the island, a stretch reminder every 30 minutes on long sessions, a summary at the end and a daily tally ("how much have I focused today"). "Pause focus", "resume focus", "stop focus", "add 10 minutes to the focus session". Survives a restart.
 - **Weather** ("what's the weather", "weather in Mumbai tomorrow", "is it going to rain"), from Open-Meteo, no key needed. Set `"weather_place"` in the config to skip IP location.
 - **Maths and conversions**: "15% of 240", "twelve times seven", "5 miles in km", "70 fahrenheit in celsius", "100 dollars to rupees" (live rates from frankfurter.app).
 - **Screenshots** of the screen, a window or an area, saved to ~/Pictures/Screenshots and copied.
