@@ -15,6 +15,7 @@ It runs for as long as the bar does, so every task starts warm:
 Protocol (the bar): stdin JSON lines
   {"cmd":"run","text":"...","mode":"drive"|"dry-run","model":"claude-sonnet-5-5"}
   {"cmd":"stop"} {"cmd":"esc"} {"cmd":"confirm","id":..,"ok":true|false} {"cmd":"model","model":..}
+  {"cmd":"dictation","action":"start"|"stop"|"toggle"|"text","text":"...","once":true}   (see dictation.py)
 stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
 """
 from __future__ import annotations
@@ -46,6 +47,7 @@ import premiere  # noqa: E402
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
 import video  # noqa: E402
 import media_jobs
+import dictation  # noqa: E402
 import quick  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
 
@@ -3957,6 +3959,9 @@ class Daemon:
         self.last_app = ""      # its app (class), for "ask it to ..."
         self.pending: dict | None = None   # a question an instant command asked, waiting for the answer
         self.last_window = ""   # the window the last task ended in (where "scroll down" should go next)
+        self.dict: dictation.Dictation | None = None  # dictation mode, built on first use
+        self.dict_gate: Brain | None = None
+        self.dict_lock = threading.Lock()
         self.warm(self.model)
 
     def premiere_setup(self) -> None:
@@ -4095,6 +4100,10 @@ class Daemon:
             brain.close()
 
     def start(self, o: dict) -> None:
+        if dictation.START_RE.match(str(o.get("text", ""))) or dictation.STOP_RE.match(str(o.get("text", ""))):
+            self.dictation_cmd({"action": "start" if dictation.START_RE.match(str(o["text"])) else "stop"})
+            emit("exit", {"ok": True, "ms": 0})
+            return
         phrase = str(o.get("text","")).lower().strip(" .!")
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if o.get("mode") != "dry-run" and (export or phrase in ("go","render it","render grade")):
@@ -4140,9 +4149,43 @@ class Daemon:
                     pass
         threading.Thread(target=go, daemon=True).start()
 
+    # ---- dictation mode (dictation.py): speech typed into the focused field
+    def _dict(self) -> "dictation.Dictation":
+        if self.dict is None:
+            dc = self.cfg.get("dictation") or {}
+            ask = dictation.http_asker(dc, os.path.dirname(CONFIG)) if dc.get("url") else self._dict_ask if dc.get("ai", True) else None
+            self.dict = dictation.Dictation(ask=ask, window=desktop.active_window, cfg=dc, emit=emit)
+        return self.dict
+
+    def _dict_ask(self, system: str, user: str) -> dict:
+        with self.dict_lock:  # one fast model session, started on first use and kept warm
+            if not self.dict_gate or not self.dict_gate.alive():
+                self.dict_gate = Brain((self.cfg.get("dictation") or {}).get("model", "claude-haiku-5-5"), None, system=system)
+            return self.dict_gate.ask([{"type": "text", "text": user}])
+
+    def dictation_cmd(self, o: dict) -> None:
+        """{"cmd":"dictation","action":"start"|"stop"|"toggle"|"text","text":"...","once":bool}"""
+        d, act = self._dict(), str(o.get("action", "toggle"))
+        try:
+            if act == "text":
+                r = d.handle(str(o.get("text", "")), once=bool(o.get("once")))
+            else:
+                r = {"start": d.start, "stop": d.stop, "toggle": d.toggle}.get(act, d.toggle)()
+        except Exception:  # noqa: BLE001
+            log_error("dictation")
+            emit("say", "Dictation failed, see the log")
+            return
+        if r.error:
+            emit("say", r.error)
+        elif r.note and act != "text":
+            emit("say", r.note)
+
     def heard(self, o: dict) -> None:
         """Always-on listening: run what was said if it was said to Nimbus."""
         text = str(o.get("text", "")).strip()
+        if self.dict and self.dict.active:  # dictation: everything said goes into the field, no wake word
+            self.dictation_cmd({"action": "text", "text": text})
+            return
         t = self.task
         running = bool(t and getattr(t, "_running", False))
         if not running and self.jobs.waiting() and text.lower().strip(" .!") in ("go","render it","render grade"):
@@ -4317,6 +4360,8 @@ class Daemon:
                 img = base64.b64decode(self.screen.shot())
                 open(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), "wb").write(img)
                 emit("snap", {"rects": desktop.OWN_RECTS})
+            elif cmd == "dictation":
+                threading.Thread(target=self.dictation_cmd, args=(o,), daemon=True).start()
             elif cmd == "heard":
                 threading.Thread(target=self.heard, args=(o,), daemon=True).start()
             elif cmd == "model":

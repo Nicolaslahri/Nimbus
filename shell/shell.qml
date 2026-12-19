@@ -66,6 +66,8 @@ ShellRoot {
     // ---- live state
     property bool busy: false
     property bool listening: false
+    property bool dictating: false   // dictation mode: speech is typed into the focused field, not sent as a task
+    property bool dictOnce: false     // push-to-talk dictation: the next transcript is typed once
     property bool voiceReady: false
     property bool transcribing: false
     property real level: 0
@@ -137,6 +139,17 @@ ShellRoot {
         onReleased: root.talkUp()
     }
     GlobalShortcut {
+        appid: "nimbus"; name: "dictate"
+        description: "Nimbus: start or stop dictation (speech typed into the focused field)"
+        onPressed: root.dictateToggle()
+    }
+    GlobalShortcut {
+        appid: "nimbus"; name: "dictate-talk"
+        description: "Nimbus: push to dictate (hold, speak, release: the words are typed into the focused field)"
+        onPressed: root.dictDown()
+        onReleased: root.dictUp()
+    }
+    GlobalShortcut {
         appid: "nimbus"; name: "esc"
         description: "Nimbus: Escape (twice stops everything); bound non-consuming"
         onPressed: root.pressEsc()
@@ -150,6 +163,8 @@ ShellRoot {
         target: "nimbus"
         function toggle(): void { root.toggle() }
         function talk(): void { root.talkDown(); root.talkUp() }
+        function dictate(): void { root.dictateToggle() }
+        function dictateTalk(): void { root.dictDown(); root.dictUp() }
         function stop(): void { root.stop() }
         function esc(): void { root.pressEsc() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
@@ -216,7 +231,12 @@ ShellRoot {
             root.transcribing = false
             const t = o.final.trim()
             root.partial = t
-            if (t === "") { root.status = "Didn't catch that"; return }
+            if (t === "") { root.dictOnce = false; root.status = "Didn't catch that"; return }
+            if (root.dictOnce || root.dictating) {   // dictation: type it where the cursor is, do not run it as a task
+                client.write(JSON.stringify({ cmd: "dictation", action: "text", text: t, once: root.dictOnce }) + "\n")
+                root.dictOnce = false
+                return
+            }
             root.send(t)
         }
     }
@@ -236,6 +256,23 @@ ShellRoot {
     function talkUp() {
         // Held longer than a tap: release sends (push-to-talk). A tap keeps listening until the next tap.
         if (root.listening && Date.now() - root.talkDownAt > 600) finishTalk()
+    }
+    function dictateToggle() {
+        client.write(JSON.stringify({ cmd: "dictation", action: "toggle" }) + "\n")
+    }
+    function dictDown() {   // like talkDown, but the bar stays closed so the field you dictate into keeps focus
+        if (root.transcribing || root.busy) return
+        if (root.listening) { finishTalk(); return }
+        if (!root.voiceReady) { root.status = "Loading speech model…"; return }
+        root.errorText = ""; root.partial = ""
+        root.dictOnce = true
+        root.talkDownAt = Date.now()
+        voice.write("start\n")
+        root.listening = true
+        root.status = "Dictating…"
+    }
+    function dictUp() {
+        if (root.listening && root.dictOnce && Date.now() - root.talkDownAt > 600) finishTalk()
     }
     function finishTalk() {
         voice.write("stop\n")
@@ -370,6 +407,12 @@ ShellRoot {
                 if (!d.ok) steps.setProperty(i, "detail", d.error || "")
             }
             pointerHide.restart()
+        } else if (o.ev === "dictation") {
+            if (root.dictating !== (d.active === true)) {   // only on a change: every typed phrase reports too
+                root.dictating = d.active === true
+                root.status = root.dictating ? "Dictation on: speak, say “stop dictation” to end" : ""
+                if (root.voiceReady) voice.write(root.dictating || root.alwaysOn ? "auto on\n" : "auto off\n")
+            }
         } else if (o.ev === "heard") {
             if (d.how === "wake") { root.expanded = true; root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
             if (d.addressed && d.request && root.busy) { root.queued = d.request; root.stop() }   // a new request replaces the running one
