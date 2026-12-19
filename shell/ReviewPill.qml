@@ -16,7 +16,7 @@ Rectangle {
     readonly property string rid: r ? r.id : ""
     readonly property string ended: r && r.ended ? r.ended : ""     // "" while counting; fired | instant | cancelled | target_lost
     readonly property bool counting: r !== null && ended === ""
-    readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
+    readonly property bool icons: ui.iconFont === true   // asked once by the root: Qt.fontFamilies() lists every font
 
     property real now: Date.now()
     property bool answered: false           // a button was pressed: wait for the daemon's review_end

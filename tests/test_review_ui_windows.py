@@ -597,7 +597,7 @@ class Sources(unittest.TestCase):
 
     def test_bar_qml_masks_the_pill_and_the_suggestion(self):
         src = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")
-        mask = src.split("id: maskTimer")[1].split("const s = JSON")[0]
+        mask = src.split("readonly property var maskItems:")[1].split("\n")[0]
         self.assertIn("reviewPill", mask)
         self.assertIn("suggestCard", mask)
 
