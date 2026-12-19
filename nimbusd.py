@@ -138,9 +138,15 @@ class Bridge:
     each request goes to the profile the user was in last (the extension reports focus and its window count)."""
 
     GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+    MAX_FRAME = 8 * 1024 * 1024    # one message; a bigger frame header closes the connection before any body is read
+    MAX_CONNS = 16                 # sockets held at once (a few profiles plus slack); the rest get 503
+    HANDSHAKE_TIMEOUT = 5.0        # a peer that does not finish its HTTP upgrade in time is dropped
+    ORIGIN = re.compile(r"^(?:chrome-extension://[a-p]{32}|moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 
     def __init__(self, port: int) -> None:
         self.port = port
+        self.conns = 0
+        self.conn_lock = threading.Lock()
         self.on_draw_event = None  # set by the daemon: called with {"draw_ev": "scroll"|"resize"|"layout"} from the page
         self.clients: dict = {}  # socket -> {"focus": last time a window of it had focus, "windows": open windows}
         self.send_lock = threading.Lock()
@@ -179,10 +185,29 @@ class Bridge:
         srv.listen(4)
         while True:
             c, _ = srv.accept()
-            threading.Thread(target=self._client, args=(c,), daemon=True).start()
+            with self.conn_lock:
+                full = self.conns >= self.MAX_CONNS
+                if not full:
+                    self.conns += 1
+            if full:   # any web page can open sockets to 127.0.0.1: never let them hold threads without limit
+                try:
+                    c.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
+                except OSError:
+                    pass
+                c.close()
+                continue
+            threading.Thread(target=self._client_guard, args=(c,), daemon=True).start()
+
+    def _client_guard(self, c: socket.socket) -> None:
+        try:
+            self._client(c)
+        finally:
+            with self.conn_lock:
+                self.conns -= 1
 
     def _client(self, c: socket.socket) -> None:
         try:
+            c.settimeout(self.HANDSHAKE_TIMEOUT)   # a page that connects and says nothing must not park a thread forever
             head = b""
             while b"\r\n\r\n" not in head:
                 chunk = c.recv(4096)
@@ -192,14 +217,17 @@ class Bridge:
             lines = head.decode(errors="replace").split("\r\n")
             hdr = {k.strip().lower(): v.strip() for k, v in (l.split(":", 1) for l in lines[1:] if ":" in l)}
             # Only a browser extension may connect: a web page could reach 127.0.0.1 too, but its Origin is http(s).
-            if not lines[0].startswith("GET /hands ") or not hdr.get("origin", "").startswith(
-                    ("chrome-extension://", "moz-extension://")):
+            # The Host must be this machine too (a DNS-rebound name is refused), and the Origin an exact extension origin.
+            host_ok = hdr.get("host", "").lower() in (f"127.0.0.1:{self.port}", f"localhost:{self.port}", f"[::1]:{self.port}")
+            if not lines[0].startswith("GET /hands ") or not self.ORIGIN.match(hdr.get("origin", "")) or not host_ok \
+                    or "sec-websocket-key" not in hdr:
                 c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
                 c.close()
                 return
             acc = base64.b64encode(hashlib.sha1((hdr["sec-websocket-key"] + self.GUID).encode()).digest()).decode()
             c.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                        f"Sec-WebSocket-Accept: {acc}\r\n\r\n").encode())
+            c.settimeout(None)
         except Exception:  # noqa: BLE001
             c.close()
             return
@@ -218,6 +246,8 @@ class Bridge:
                     continue
                 if op in (1, 0):
                     buf += payload
+                    if len(buf) > self.MAX_FRAME:   # fragments that never end
+                        break
                     try:
                         msg = json.loads(buf)
                     except ValueError:
@@ -267,6 +297,8 @@ class Bridge:
             n = struct.unpack(">H", self._exact(c, 2))[0]
         elif n == 127:
             n = struct.unpack(">Q", self._exact(c, 8))[0]
+        if n > self.MAX_FRAME:
+            raise ConnectionError("frame too large")
         mask = self._exact(c, 4) if b1 & 0x80 else b"\0\0\0\0"
         data = bytearray(self._exact(c, n))
         for i in range(n):

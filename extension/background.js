@@ -61,6 +61,22 @@ async function inPage(tabId, func, args = []) {
   return r && r.result;
 }
 
+// Where Nimbus may send a tab. A page (or a prompt injected through one) can talk the assistant into "open this link":
+// javascript:, data:, file:, blob:, view-source: and the browser's own chrome:// pages must never be reachable that way.
+// A bare "example.com", "localhost:3000" or "host:8080/x" is a web address, not a scheme.
+function safeNavUrl(raw) {
+  let u = String(raw == null ? "" : raw).trim();
+  if (!u || /[\u0000-\u001f]/.test(u)) throw new Error("blocked: empty or malformed address");
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(u) && !/^[^\/\s:?#]+:\d+(?:[\/?#]|$)/.test(u);
+  if (!hasScheme) u = "https://" + u.replace(/^\/\//, "");
+  if (/^about:blank$/i.test(u)) return u;
+  const m = /^([a-z][a-z0-9+.-]*):/i.exec(u);
+  const scheme = m ? m[1].toLowerCase() : "";
+  if (scheme !== "http" && scheme !== "https") throw new Error("blocked: Nimbus only opens http and https addresses (not " + scheme + ":)");
+  if (!/^https?:\/\/[^\s\/?#\\]+/i.test(u)) throw new Error("blocked: not a valid address");
+  return u;
+}
+
 async function handle(req) {
   const tab = await activeTab(req.windowId);
   switch (req.op) {
@@ -72,7 +88,7 @@ async function handle(req) {
       return { url: tab.url, title: tab.title, windowId: tab.windowId, tabs, page };
     }
     case "navigate": {
-      const url = /^[a-z]+:/.test(req.url) ? req.url : "https://" + req.url;
+      const url = safeNavUrl(req.url);
       if (req.newTab) {
         let winId = req.windowId;
         if (!winId) {
@@ -113,7 +129,21 @@ async function handle(req) {
 
 // ---- functions run inside the page (they must be self-contained)
 
+// A field that holds a secret (password, card, one-time code, seed phrase, key). Its value and its value-as-name never
+// leave the page: the page state goes to the model, and a secret there lands in logs and prompts.
+// Injected alone into the page, so each page function below carries its own copy of this test.
 function pageState(max) {
+  const isSecret = (el) => {
+    if (!el || !el.tagName) return false;
+    const tg = el.tagName.toLowerCase();
+    if (tg !== "input" && tg !== "textarea" && !el.isContentEditable) return false;
+    const ty = String(el.type || "").toLowerCase();
+    if (ty === "password") return true;
+    const ac = String(el.getAttribute("autocomplete") || "").toLowerCase();
+    if (/(^|\s)(current-password|new-password|one-time-code|cc-[a-z-]+|transaction-[a-z-]+)(\s|$)/.test(ac)) return true;
+    const hint = [el.getAttribute("name"), el.id, el.getAttribute("aria-label"), el.getAttribute("placeholder")].join(" ");
+    return /pass(word|code|phrase)|seed|mnemonic|recovery (phrase|key)|private.?key|secret|cvv|cvc|card.?num|\botp\b|\bpin\b/i.test(hint);
+  };
   const sel = 'a[href], button, input, textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem],' +
     '[role=checkbox], [role=option], [role=searchbox], [role=textbox], [role=combobox], [role=switch], [contenteditable=""],' +
     '[contenteditable=true], [onclick], ytd-video-renderer a#video-title, [tabindex]:not([tabindex="-1"])';
@@ -132,7 +162,7 @@ function pageState(max) {
     const tag = el.tagName.toLowerCase();
     const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "input" ? (el.type || "text") : tag);
     let name = el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") ||
-      (el.innerText || "").replace(/\s+/g, " ").trim() || el.getAttribute("alt") || el.value || "";
+      (el.innerText || "").replace(/\s+/g, " ").trim() || el.getAttribute("alt") || (isSecret(el) ? "" : el.value) || "";
     name = String(name).slice(0, 70);
     if (!name && !["text", "search", "textarea", "textbox", "searchbox", "combobox"].includes(role)) continue;
     cand.push({ el, r, tag, role, name });
@@ -153,7 +183,7 @@ function pageState(max) {
       if (!results.has(card)) results.set(card, results.size + 1);
       item.result = results.get(card);
     }
-    if (tag === "input" || tag === "textarea") item.value = String(el.value || "").slice(0, 40);
+    if (tag === "input" || tag === "textarea") { if (isSecret(el)) { item.secret = true; if (el.value) item.value = "[hidden]"; } else item.value = String(el.value || "").slice(0, 40); }
     if (el === document.activeElement) item.focused = true;
     out.push(item);
   }
@@ -165,7 +195,10 @@ function pageState(max) {
     if (String("value" in el ? el.value : el.innerText || "").trim().length > 2) { typed = true; break; }
   }
   let selection = "", visible = "", video = null;
-  try { selection = String(getSelection().toString()).slice(0, 1000); } catch (e) { /* none */ }
+  try {
+    const ae = document.activeElement;
+    if (!isSecret(ae)) selection = String(getSelection().toString()).slice(0, 1000);   // a selection inside a secret field is the secret
+  } catch (e) { /* none */ }
   try {
     const parts = [];
     const root = document.querySelector("main, [role=main], article") || document.body;
@@ -233,6 +266,8 @@ function pageType(n, text, enter, selector) {
   const el = selector ? [...document.querySelectorAll(selector)].find(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; })
     : n ? document.querySelector(`[data-ffn="${n}"]`) : document.activeElement;
   if (!el) throw new Error(selector ? `nothing matches ${selector}` : `element ${n} is gone; read the page again`);
+  const ty0 = String(el.type || "").toLowerCase(), ac0 = String(el.getAttribute("autocomplete") || "").toLowerCase();
+  if (ty0 === "password" || /(^|\s)(current-password|new-password|one-time-code|cc-[a-z-]+)(\s|$)/.test(ac0)) throw new Error("blocked: that is a password or card field, the user fills it in");
   el.scrollIntoView({ block: "center" });
   el.focus();
   if (el.isContentEditable) {
@@ -382,7 +417,7 @@ function pageHighlight(n, selector, label, seconds) {
   if (old) old.remove();
   el.scrollIntoView({ block: "center", inline: "center" });
   const nameOf = e => String(e.getAttribute("aria-label") || e.getAttribute("title") || (e.innerText || "").replace(/\s+/g, " ").trim() ||
-    e.value || "").slice(0, 70);
+    (/^(password|hidden)$/i.test(e.type || "") || /password|one-time-code|cc-/i.test(e.getAttribute("autocomplete") || "") ? "" : e.value) || "").slice(0, 70);
   const box = document.createElement("div");
   box.id = ID;
   box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #83e4fa;" +
@@ -426,7 +461,7 @@ function pageProbe(n, selector) {
   if (!el || !el.isConnected) return { exists: false, url: location.href };
   const r = el.getBoundingClientRect();
   const name = String(el.getAttribute("aria-label") || el.getAttribute("title") || (el.innerText || "").replace(/\s+/g, " ").trim() ||
-    el.value || "").slice(0, 70);
+    (/^(password|hidden)$/i.test(el.type || "") || /password|one-time-code|cc-/i.test(el.getAttribute("autocomplete") || "") ? "" : el.value) || "").slice(0, 70);
   return { exists: true, name, rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
            disabled: !!(el.disabled || el.getAttribute("aria-disabled") === "true"), url: location.href };
 }
