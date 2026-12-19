@@ -20,7 +20,7 @@ Item {
     readonly property bool power: !!(d && d.countdown)
     readonly property color tone: ({
         weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
-        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c",
+        ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", sticky: "#ffe27a",
         shot: "#91e7c0", answer: ui.violet
     })[kind] || (power ? ui.danger : ui.cyan)
     ParallelAnimation {
@@ -69,7 +69,7 @@ Item {
         id: body
         x: 18; y: 18; width: parent.width - 36
         sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, info: infoC, answer: answerC,
+                            calc: calcC, convert: convertC, shot: shotC, notes: notesC, sticky: stickyC, info: infoC, answer: answerC,
                             job: jobC, ring: ringC })[card.kind] || infoC
     }
 
@@ -493,6 +493,16 @@ Item {
                     Action { symbol: "folder"; text: "Show folder"; onClicked: card.action("open", shot.path.substring(0, shot.path.lastIndexOf("/"))) }
                 }
             }
+        }
+    }
+
+    Component {
+        id: stickyC
+        StickyBoard {
+            ui: card.ui
+            payload: card.d
+            tone: card.tone
+            onAct: arg => card.action("sticky", arg)
         }
     }
 
