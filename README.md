@@ -155,6 +155,7 @@ To change the MiniMax model or turn on vision for a model that has it:
 Everyday requests skip the model and finish in well under a second, with a card in the bar:
 
 - **Time and date**; **timers** ("set a 5 minute timer for pasta"), **reminders** ("remind me at 6 pm to call mom", "remind me in 20 minutes to stretch"), "cancel the timer", "how much time is left". Timers survive a restart.
+- **Daily brief** ("what's my day", "morning brief"): one card with the rest of today's calendar, unread mail (read-only, counts and newest subjects), weather, reminders and the newest notes; any part that is not set up is skipped. "Set my daily brief for 8am" shows it by itself every day (off until you set a time), "read my daily brief aloud" speaks it, "turn off my daily brief" stops it.
 - **Weather** ("what's the weather", "weather in Mumbai tomorrow", "is it going to rain"), from Open-Meteo, no key needed. Set `"weather_place"` in the config to skip IP location.
 - **Maths and conversions**: "15% of 240", "twelve times seven", "5 miles in km", "70 fahrenheit in celsius", "100 dollars to rupees" (live rates from frankfurter.app).
 - **Screenshots** of the screen, a window or an area, saved to ~/Pictures/Screenshots and copied.
