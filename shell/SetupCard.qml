@@ -21,7 +21,7 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 36
-    visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings
+    visible: ui.expanded && wanted && !ui.busy && !ui.askConsent && ui.confirm === null && !ui.showSettings && !ui.showMic
     radius: 24
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
@@ -103,6 +103,16 @@ Rectangle {
         Step {
             symbol: "mic"; title: "Voice"; done: card.voiceOk
             detail: card.voiceOk ? "Just say “Nimbus, …”" : "Getting the speech model ready. Typing works already."
+        }
+        Text {
+            visible: card.voiceOk
+            Layout.leftMargin: 48
+            text: "Choose or test the microphone"
+            font.family: card.ui.sans; font.pixelSize: 13; color: micMa.containsMouse ? card.ui.ink : card.ui.cyan
+            MouseArea {
+                id: micMa; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: card.ui.showMic = true
+            }
         }
         Step {
             symbol: "language"; title: "Web pages"; done: card.browserOk

@@ -142,6 +142,12 @@ Rectangle {
                 onToggle: panel.ui.setAlwaysOn(!active)
             }
             Preference {
+                label: "Microphone"
+                description: "Choose the input, check the level, test it"
+                active: panel.ui.showMic
+                onToggle: { panel.ui.showSettings = false; panel.ui.showMic = !active }
+            }
+            Preference {
                 label: "Ask before deleting"
                 description: "Require confirmation for delete actions"
                 active: panel.ui.askDeletes

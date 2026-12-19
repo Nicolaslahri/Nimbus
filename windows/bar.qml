@@ -61,6 +61,9 @@ Item {
     property bool busy: false
     property bool listening: false
     property bool voiceReady: false
+    property bool showMic: false        // the microphone setup card (MicCard.qml)
+    signal micMessage(var m)            // a {"mic": ...} line from voice/listen.py
+    function micSend(line) { toVoice(line) }
     property bool transcribing: false
     property bool hearing: false
     property real level: 0
@@ -375,6 +378,7 @@ Item {
             root.status = root.alwaysOn ? "Ready: just say “Nimbus, …”" : "Ready: Ctrl+Alt+Space to talk"
             heardClear.interval = 6000; heardClear.restart()
         }
+        if (o.mic !== undefined) { root.micMessage(o.mic); return }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
         if (o.heard !== undefined) { toClient({ cmd: "heard", text: o.heard }); return }
         if (o.status !== undefined) { root.status = o.status; return }
@@ -544,6 +548,7 @@ Item {
         }
 
         SetupCard { ui: root }
+        MicCard { ui: root }
         ListView {
             id: jobStrip
             visible: root.expanded && root.showResults && count > 0

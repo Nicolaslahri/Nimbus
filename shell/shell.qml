@@ -69,6 +69,9 @@ ShellRoot {
     property bool busy: false
     property bool listening: false
     property bool voiceReady: false
+    property bool showMic: false        // the microphone setup card (MicCard.qml)
+    signal micMessage(var m)            // a {"mic": ...} line from voice/listen.py
+    function micSend(line) { voice.write(line + "\n") }
     property bool transcribing: false
     property real level: 0
     property string partial: ""
@@ -231,6 +234,7 @@ ShellRoot {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         if (o.ready) { root.voiceReady = true; if (root.alwaysOn) voice.write("auto on\n") }
+        if (o.mic !== undefined) { root.micMessage(o.mic); return }
         if (o.speaking !== undefined) { root.hearing = o.speaking; if (!o.speaking && !root.listening) root.level = 0 }
         if (o.heard !== undefined) { client.write(JSON.stringify({ cmd: "heard", text: o.heard }) + "\n"); return }
         if (o.level !== undefined) root.level = o.level
@@ -733,6 +737,11 @@ ShellRoot {
             }
 
             SetupCard {
+                ui: root
+                Layout.row: panel.down ? 52 : 1
+            }
+
+            MicCard {
                 ui: root
                 Layout.row: panel.down ? 52 : 1
             }
