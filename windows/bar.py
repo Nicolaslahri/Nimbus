@@ -127,7 +127,7 @@ class Bridge(QObject):
         super().__init__()
         self.view, self._avatar = view, avatar
         self.settings_path = DATA / "settings.json"
-        self.nimbusd = Child("nimbusd", [find_python(), str(ROOT / "nimbusd.py")], self._client_line, self._client_died,
+        self.nimbusd = Child("nimbusd", [find_python(), str(ROOT / "nimbusd_boot.py")], self._client_line, self._client_died,
                              quit_msg='{"cmd":"quit"}')
         self.voice_proc = Child("voice", [find_python(), str(ROOT / "voice" / "listen.py")], self.voice.emit,
                                 retries=3) if voice_on else None

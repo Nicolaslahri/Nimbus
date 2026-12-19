@@ -273,6 +273,7 @@ Without them Nimbus opens Spotify's search and clicks the top result.
 ## Files
 
 - `nimbusd.py`: the daemon (fast commands, the model loop, actions)
+- `nimbusd_boot.py`: how the bar starts the daemon (cached bytecode, regexes and heavy imports wait for first use: `lazyboot.py`, last run's tool and server lookups: `discovery_cache.py`); `python3 nimbusd.py` still works
 - `desktop.py`: screen capture and input
 - `shell/`: the bar (Quickshell)
 - `voice/listen.py`: always-on listening and push to talk

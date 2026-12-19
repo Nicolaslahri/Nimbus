@@ -249,7 +249,7 @@ ShellRoot {
         stdinEnabled: true
         stdout: SplitParser { onRead: data => root.onClient(data) }
         stderr: SplitParser { onRead: data => { if (data.trim() !== "") console.log("nimbus:", data) } }
-        command: ["python3", root.shellDir + "/../nimbusd.py"]
+        command: ["python3", root.shellDir + "/../nimbusd_boot.py"]
         running: true
         onExited: (code, status) => {
             root.finishRun("")
