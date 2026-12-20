@@ -263,6 +263,7 @@ try {
         Get-Retry "https://codeload.github.com/$Repo/zip/$ref" $zip
         Start-Step 3 $PreSteps "Unpacking Nimbus into $App"
         if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+        $global:ProgressPreference = 'SilentlyContinue'   # Expand-Archive's own progress banner drew over the prompts
         Expand-Archive -Force $zip $tmp
         $top = Get-ChildItem $tmp | Select-Object -First 1
         if (-not $top -or -not (Test-Path (Join-Path $top.FullName 'windows\install.ps1'))) { throw 'The download is not a Nimbus copy (no windows\install.ps1 inside).' }

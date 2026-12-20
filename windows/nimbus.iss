@@ -133,6 +133,37 @@ Type: filesandordirs; Name: "{localappdata}\nimbus\timeline"
 Type: dirifempty; Name: "{localappdata}\nimbus"
 
 [Code]
+// Inno's Pascal Script has no Application.ProcessMessages: pump the window messages through user32 instead.
+type
+  TPumpMsg = record
+    hwnd: HWND;
+    message: UINT;
+    wParam: Longint;
+    lParam: Longint;
+    time: DWORD;
+    ptX: Longint;
+    ptY: Longint;
+    lPrivate: DWORD;
+  end;
+
+function PeekMessage(var lpMsg: TPumpMsg; hWnd: HWND; wMsgFilterMin, wMsgFilterMax, wRemoveMsg: UINT): BOOL;
+  external 'PeekMessageW@user32.dll stdcall';
+function TranslateMessage(const lpMsg: TPumpMsg): BOOL;
+  external 'TranslateMessage@user32.dll stdcall';
+function DispatchMessage(const lpMsg: TPumpMsg): Longint;
+  external 'DispatchMessageW@user32.dll stdcall';
+
+procedure PumpMessages;
+var
+  Msg: TPumpMsg;
+begin
+  while PeekMessage(Msg, 0, 0, 0, 1) do   // 1 = PM_REMOVE
+  begin
+    TranslateMessage(Msg);
+    DispatchMessage(Msg);
+  end;
+end;
+
 var
   SetupFailed: Boolean;
   // what Setup found on this PC
@@ -687,7 +718,7 @@ begin
   while not RunDone do
   begin
     Sleep(300);
-    Application.ProcessMessages;
+    PumpMessages;   // keeps the wizard painting and responsive while the script runs
     Before := LinesSeen;
     PollProgress;
     if LinesSeen <> Before then
