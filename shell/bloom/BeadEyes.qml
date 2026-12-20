@@ -2,9 +2,10 @@
 // Same beads and glow as every other figure; no face, no outline, nothing behind them.
 import QtQuick
 
-Canvas {
+Item {
     id: eyes
     property bool active: false
+    property bool gpu: true             // draw on the GPU (DotField); false, or no usable GPU: the 2D canvas
     property color tint: "#83e4fa"
     property real orbD: 184
     property real clock: 0              // seconds, from the host
@@ -23,6 +24,8 @@ Canvas {
     property real sleepy: 0             // top lids half down
     property real curious: 0            // one eye larger, the other smaller
     property real _last: 0
+    readonly property bool useGpu: gpu && field.ready
+    property color tint2: tint
 
     width: Math.round(orbD * 1.9); height: Math.round(orbD * 1.3)
     opacity: active ? 1 : 0
@@ -52,16 +55,47 @@ Canvas {
         smile += ((following ? 0 : pulse(c, 6.4, 7.7)) - smile) * k
         curious += (pulse(c, 8.6, 9.9) - curious) * k
         sleepy += ((following ? 0 : pulse(c, 11.8, 14.6)) - sleepy) * (1 - Math.exp(-dt * 2.2))
-        requestPaint()
+        draw()
+    }
+    onOnGpuChanged: draw()
+    onVisibleChanged: draw()
+
+
+    function draw() {
+        if (!visible) return
+        if (useGpu) { field.begin(); render(field.put); field.commit() }
+        else cv.requestPaint()
     }
 
-    onPaint: {
-        const g = getContext("2d"); g.reset()
-        const u = orbD / 184, cx = width / 2, cy = height / 2, col = String(tint)
+    DotField { id: field; anchors.fill: parent; c1: eyes.tint; visible: eyes.useGpu }
+
+    // the 2D canvas: what the GPU path replaces, and the fallback where there is no GPU (the software renderer, stills)
+    Canvas {
+        id: cv
+        anchors.fill: parent
+        visible: !eyes.useGpu
+        onPaint: {
+            const g = getContext("2d"); g.reset()
+            const kinds = ["#ffffff", String(eyes.tint), String(eyes.tint2), "#aab4c8"]
+            eyes.render(function (x, y, r, a, k) {
+                if (k === 4) {
+                    const gl = g.createRadialGradient(x, y, 0, x, y, r)
+                    gl.addColorStop(0, Qt.alpha(eyes.tint, a)); gl.addColorStop(1, "rgba(0,0,0,0)")
+                    g.globalAlpha = 1; g.fillStyle = gl; g.fillRect(x - r, y - r, 2 * r, 2 * r)
+                    return
+                }
+                g.globalAlpha = a; g.fillStyle = kinds[k]
+                g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill()
+            })
+        }
+    }
+
+    // one frame as dots: put(x, y, radius, alpha, kind) in drawing order (kinds: see DotField)
+    function render(put) {
+        const u = orbD / 184, cx = width / 2, cy = height / 2
         const step = 5.6 * u, rad = 1.65 * u
         const gap = 56 * u * open
         const bob = Math.sin(t * 1.7) * 2.2 * u * (1 - sleepy) + sleepy * 5 * u       // a slow breath; a droop when dozing
-        g.fillStyle = col
         for (const sgn of [-1, 1]) {
             const big = 1 + curious * 0.16 * sgn * -1                                 // the left one grows, the right one narrows
             const w = (64 + 8 * smile) * u * big * (0.35 + 0.65 * open), h = 88 * u * big * (0.35 + 0.65 * open)
@@ -70,10 +104,7 @@ Canvas {
             const top = ey - h / 2 + h * (0.5 * sleepy + 0.5 * shut) * (1 - 0.0)       // lids close toward the middle
             const bot = ey + h / 2 - h * 0.5 * shut
             const r = Math.min(w, h) * 0.46
-            // soft light under the eye
-            const gl = g.createRadialGradient(ex, ey, 0, ex, ey, h * 0.62)          // only a faint trace: eyes, not lamps
-            gl.addColorStop(0, Qt.alpha(tint, 0.05 * (1 - shut))); gl.addColorStop(1, "rgba(0,0,0,0)")
-            g.globalAlpha = 1; g.fillStyle = gl; g.fillRect(ex - h, ey - h, 2 * h, 2 * h); g.fillStyle = col
+            put(ex, ey, h * 0.62, 0.05 * (1 - shut), 4)                               // soft light under the eye: only a faint trace, eyes not lamps
             const nx = Math.ceil(w / 2 / step), ny = Math.ceil(h / 2 / step)
             for (let j = -ny; j <= ny; j++) for (let i = -nx; i <= nx; i++) {
                 const dx = i * step, dy = j * step, x = ex + dx, y = ey + dy
@@ -94,15 +125,11 @@ Canvas {
                 }
                 const edge = Math.min(1, -d / (step * 1.6))                           // brighter toward the middle
                 const tw = 0.82 + 0.18 * Math.sin(clock * 2.4 + i * 1.3 + j * 0.9)
-                g.globalAlpha = (0.42 + 0.58 * edge) * tw
-                g.beginPath(); g.arc(x, y, rad * (0.8 + 0.35 * edge), 0, 2 * Math.PI); g.fill()
+                put(x, y, rad * (0.8 + 0.35 * edge), (0.42 + 0.58 * edge) * tw, 1)
             }
             // a small catch-light, so they read as eyes and not as lamps
-            if (shut < 0.4 && smile < 0.5) {
-                g.globalAlpha = 0.9 * (1 - shut * 2.5) * (1 - smile * 2); g.fillStyle = "#ffffff"
-                g.beginPath(); g.arc(ex + w * 0.17 + gx * 7 * u, ey - h * 0.2 + gy * 5 * u + h * 0.2 * sleepy, 3.4 * u, 0, 2 * Math.PI); g.fill()
-                g.fillStyle = col
-            }
+            if (shut < 0.4 && smile < 0.5)
+                put(ex + w * 0.17 + gx * 7 * u, ey - h * 0.2 + gy * 5 * u + h * 0.2 * sleepy, 3.4 * u, 0.9 * (1 - shut * 2.5) * (1 - smile * 2), 0)
         }
     }
 }

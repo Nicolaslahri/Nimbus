@@ -15,6 +15,7 @@ QtObject {
     property string fontFamily: "sans-serif"                  // BloomFont.family
     property bool visible: true                               // false when hidden / locked / another session: the stage stops painting
     property bool screenLocked: false
+    property bool gpuDraw: true                               // the beads and eyes are drawn by a shader; false (or no usable GPU) draws them with the 2D canvas
     property bool iconFont: false                             // Material Symbols Rounded is installed
     // ---- input mask: the stage fills these, the host turns them into a click-through mask
     property var hitItems: []                                 // [Item]: Linux (Region { item: })

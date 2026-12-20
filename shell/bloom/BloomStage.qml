@@ -110,9 +110,24 @@ Item {
 
     // ---- the shared animation clock: one FrameAnimation, only while something moves
     readonly property bool moving: pill.t > 0.002 || beads.m > 0.01 || eyes.active || _menuOpen || code.grow > 0.01 || cover.opacity > 0.01 || menuTail || modes.toastOn || ring.visible || cardsLayer.moving
-    FrameAnimation {
+    // Paced: a FrameAnimation ticks at the display rate (240 Hz here), and while it runs the whole window renders on every
+    // tick. A timer at the rate the drawing needs lets the scene rest between frames: beads, strands and menu at 60 fps at
+    // most, and idle (only the eyes move, nothing is being said) at 30.
+    readonly property bool calm: eyes.active && !pill.shown && !_menuOpen && !modes.toastOn && !ring.visible && !cardsLayer.moving && cover.opacity < 0.01 && code.grow < 0.01
+    property int idleEyesFps: 30
+    property real _lastTick: 0
+    Timer {
+        id: pace
+        repeat: true
+        interval: stage.calm ? Math.round(1000 / stage.idleEyesFps) : 16
         running: stage.active && stage.moving && !stage.offscreen
-        onTriggered: stage.step(Math.min(0.05, frameTime) * (stage.ui.reducedMotion ? 0.3 : 1))
+        onRunningChanged: stage._lastTick = 0
+        onTriggered: {
+            const now = Date.now()
+            const dt = stage._lastTick > 0 ? Math.min(0.05, (now - stage._lastTick) / 1000) : 1 / 60
+            stage._lastTick = now
+            stage.step(dt * (stage.ui.reducedMotion ? 0.3 : 1))
+        }
     }
 
     // ---- what the beat says, with the live parts filled in
@@ -203,7 +218,6 @@ Item {
     Connections { target: modes; function onHistoryRequested() { stage.panel = "notices" } }
     MN.ModesRing {
         id: ring
-        anchors.fill: parent
         on: stage.active && (modes.hot || stage.beat.hot === true)
         cx: stage.orbCenter.x; cy: stage.orbCenter.y; r: pill.r
         clock: stage._clock
@@ -258,6 +272,7 @@ Item {
     BeadEyes {
         id: eyes
         active: stage.active && stage.beat.eyes === true
+        gpu: stage.host.gpuDraw
         x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
         orbD: stage.orbD; clock: stage._clock; tint: orb.accent
         following: stage.host.pointer.x >= 0 && stage._clock - stage.lastMove < 2.5
@@ -346,6 +361,7 @@ Item {
         orbD: stage.orbD
         clock: stage._clock
         tint: orb.accent
+        gpu: stage.host.gpuDraw
         text: stage.figureText
         glyph: stage.beat.glyph || ""
         level: stage.beat.level !== undefined ? stage.beat.level : -1

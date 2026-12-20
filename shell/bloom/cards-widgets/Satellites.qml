@@ -24,14 +24,21 @@ Item {
     signal chosen(string id)
     readonly property var slots: [196, 172, 220, 148]       // degrees, screen sense (180 is straight left)
 
+    // the tethers: a box round the orb (they are only as long as the capsules sit), and nothing at all while there are no capsules.
+    // It used to cover the whole screen and repaint with every tick of the clock, even empty.
     Canvas {
-        anchors.fill: parent
+        id: tethers
+        readonly property real reach: sats.r + 70
+        x: sats.cx - reach; y: sats.cy - reach; width: 2 * reach; height: width
+        visible: rep.count > 0
         renderTarget: sats.offscreen ? Canvas.Image : Canvas.FramebufferObject
         renderStrategy: sats.offscreen ? Canvas.Cooperative : Canvas.Threaded
         property real t: sats.clock
-        onTChanged: if (sats.visible) requestPaint()
+        onTChanged: if (visible) requestPaint()
+        onVisibleChanged: if (visible) requestPaint()
         onPaint: {
             const g = getContext("2d"); g.reset()
+            g.translate(-tethers.x, -tethers.y)
             g.fillStyle = String(sats.tint)
             for (let i = 0; i < rep.count; i++) {
                 const it = rep.itemAt(i); if (!it || it.k < 0.02) continue

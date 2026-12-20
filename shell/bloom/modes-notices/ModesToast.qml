@@ -36,12 +36,13 @@ Item {
     Item { id: hitBoxItem; x: cap.x; y: cap.y; width: toast.on ? cap.width : 0; height: toast.on ? cap.height : 0 }
     visible: k > 0.01
 
-    Canvas {        // the tether back to the orb
-        anchors.fill: parent
+    Canvas {        // the tether back to the orb: a thin column above it
+        id: tether
+        x: toast.cx - 8; y: toast.cy - toast.r - 96; width: 16; height: 96
         property real c: toast.clock
         onCChanged: if (toast.visible) requestPaint()
         onPaint: {
-            const g = getContext("2d"); g.reset(); g.fillStyle = String(toast.ink)
+            const g = getContext("2d"); g.reset(); g.translate(-tether.x, -tether.y); g.fillStyle = String(toast.ink)
             const y0 = toast.cy - toast.r - 3, y1 = cap.y + cap.height
             for (let y = y0, i = 0; y > y1; y -= 5, i++) {
                 g.globalAlpha = (0.25 + 0.3 * Math.sin(i * 0.9 - c * 4)) * toast.k

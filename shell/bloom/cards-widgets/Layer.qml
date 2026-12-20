@@ -60,7 +60,7 @@ Item {
     }
 
     // ---- a beat that needs your eye now
-    HotRing { anchors.fill: parent; cx: stage.orbCenter.x; cy: stage.orbCenter.y; r: stage.orbD / 2; clock: stage._clock; on: stage.beat.hot === true; offscreen: layer.offscreen }
+    HotRing { cx: stage.orbCenter.x; cy: stage.orbCenter.y; r: stage.orbD / 2; clock: stage._clock; on: stage.beat.hot === true; offscreen: layer.offscreen }
 
     // ---- for the stage: is anything moving, and where do clicks land
     readonly property bool moving: note !== null || (items.length > 0 && calm) || stage.beat.hot === true
