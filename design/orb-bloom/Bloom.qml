@@ -157,7 +157,24 @@ Item {
         e.accepted = true
     }
 
+    // left / right work wherever the keyboard focus is inside the window (a pill's text field used to swallow them)
+    Shortcut { sequences: ["Right", "PgDown"]; enabled: !root.settingsOpen; context: Qt.WindowShortcut; onActivated: root.go(root.beat + 1) }
+    Shortcut { sequences: ["Left", "PgUp"]; enabled: !root.settingsOpen; context: Qt.WindowShortcut; onActivated: root.go(root.beat - 1) }
     Rectangle { anchors.fill: parent; visible: root.backdrop; color: "#06070b" }
+    // and two arrows to click, for when the window does not have the keyboard
+    Row {
+        z: 10; anchors.right: parent.right; anchors.rightMargin: 24; anchors.bottom: parent.bottom; anchors.bottomMargin: 14; spacing: 6
+        visible: !root.settingsOpen
+        Repeater {
+            model: [["‹", -1], ["›", 1]]
+            Rectangle {
+                required property var modelData
+                width: 40; height: 32; radius: 16; color: am.containsMouse ? "#2affffff" : "#12ffffff"
+                Text { anchors.centerIn: parent; text: parent.modelData[0]; color: "#ffffff"; font.pixelSize: 20 }
+                MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.go(root.beat + parent.modelData[1]); root.forceActiveFocus() } }
+            }
+        }
+    }
     // the shell's own typeface, when this machine has it
     FontLoader { id: face; source: "file:///etc/xdg/quickshell/caelestia/assets/google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf" }
 
