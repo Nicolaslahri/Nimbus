@@ -186,7 +186,36 @@ Item {
           rows: [{ text: "Render finished", note: "just now", state: "now" }, { text: "Usage limit is close", note: "12 min ago", state: "now" }, { text: "Blocked an action", note: "1 h ago", state: "now" }, { text: "Nimbus was updated", note: "2 d ago", state: "done" }], actions: ["Clear all"] },
         { g: "Notices", n: "No notifications", scene: "ready", ms: 3800, label: "No notifications", text: "Things Nimbus tells you will collect here." },
         { g: "Notices", n: "A tip", scene: "learn", ms: 5200, label: "Tip", text: "After a good moment in a game, say “clip that”.", sub: "Saves the last 30 seconds", actions: ["Never show this", "Not now", "Try it"] },
-        { g: "Notices", n: "Repair after an update", scene: "fault", ms: 5200, label: "After the update", text: "Something stopped working: the microphone.", sub: "One click usually fixes it", actions: ["Dismiss", "Fix"] }
+        { g: "Notices", n: "Repair after an update", scene: "fault", ms: 5200, label: "After the update", text: "Something stopped working: the microphone.", sub: "One click usually fixes it", actions: ["Dismiss", "Fix"] },
+        // ---- the remaining cards, one pill each
+        { g: "Cards", n: "Screen timeline", scene: "notebook", ms: 6000, label: "Screen timeline  ·  yesterday afternoon",
+          rows: [{ text: "Budget sheet in Excel", note: "16:20", state: "pick" }, { text: "Flight search, Lisbon", note: "16:48", state: "pick" }, { text: "Invoice from Northwind", note: "17:05", state: "pick" }], actions: ["Delete 3", "Jump"] },
+        { g: "Cards", n: "Timeline: delete", scene: "vault", ms: 4600, label: "Delete 3 moments?", text: "They leave the timeline for good.", actions: ["Keep", "Delete 3"] },
+        { g: "Cards", n: "What I changed", scene: "notebook", ms: 6000, label: "What I changed today", sub: "Pick one to undo it",
+          rows: [{ text: "Renamed 14 photos", note: "10:12", state: "pick" }, { text: "Moved 12 files to Archive", note: "11:40", state: "pick" }, { text: "Edited hosts file", note: "13:02", state: "pick" }], actions: ["Undo all"] },
+        { g: "Cards", n: "Clipped", scene: "screenshot", ms: 5200, label: "Clipped  ·  Valorant", text: "The last 30 seconds are saved.", sub: "1080p  ·  42 MB", actions: ["Delete", "Folder", "Premiere", "Open"] },
+        { g: "Cards", n: "Scam check", scene: "fault", ms: 6000, label: "This looks like a scam", text: "“Your account is locked. Call this number now.”", sub: "Pressure to act fast  ·  asks for remote access", actions: ["Not now, I started it", "Write to my contact", "End session"] },
+        { g: "Cards", n: "Scam guard", scene: "fault", ms: 5200, label: "Someone may be controlling this computer", text: "AnyDesk is connected from another country.", actions: ["I started it", "End session"], hot: true },
+        { g: "Cards", n: "Price watch", scene: "pay", ms: 5200, label: "Wishlist  ·  Sony WH-1000XM5", plain: true, value: "₹24,990", sub: "Lowest ₹22,490  ·  highest ₹29,990  ·  down 8% this week", actions: ["Stop watching", "Open page"] },
+        { g: "Cards", n: "Home", scene: "wifi", scene2: "ready", ms: 6000, label: "Home",
+          rows: [{ text: "Living room lamp", note: "on  ·  60%", bar: 0.6, state: "pick" }, { text: "Desk strip", note: "off", bar: 0, state: "pick" }, { text: "Thermostat", note: "22°", bar: 0.5, state: "pick" }], actions: ["Everything off"] },
+        { g: "Cards", n: "Maker helper", scene: "lens", ms: 5600, label: "Maker helper  ·  step 3 of 7", text: "Solder the red wire to pad B2.", sub: "Hold the board up when you are done", actions: ["Check with camera", "Next"] },
+        { g: "Cards", n: "Reframing a video", scene: "doc-scan", ms: 5200, label: "Reframe  ·  9:16", text: "The speaker stays centred in all 14 shots.", sub: "Ready to apply", actions: ["Preview", "Save JSON", "Apply to timeline"] },
+        { g: "Cards", n: "Sketch to page", scene: "doc-scan", ms: 5200, label: "Sketch to page", text: "Your sketch is a web page now.", sub: "Save to ~/Sites/landing?", actions: ["Cancel", "Open preview", "Save"] },
+        { g: "Cards", n: "Premiere", scene: "paired", ms: 5600, label: "Connected to Premiere  ·  Coast · Final", sub: "3 clips selected", input: true, hint: "Ask Nimbus to edit" },
+        { g: "Cards", n: "The cart changed", scene: "pay", ms: 5600, label: "The cart changed", text: "The total is not what you approved.",
+          rows: [{ text: "Expected", note: "₹1,180", state: "done" }, { text: "Now", note: "₹1,640", state: "now" }], actions: ["Stop order", "Review cart"], hot: true },
+        { g: "Cards", n: "Folder access", scene: "vault", ms: 5600, label: "Folder access", sub: "Working folder for this task",
+          rows: [{ text: "~/Projects/coast", note: "read and write", state: "done" }, { text: "~/Downloads", note: "read", state: "done" }], actions: ["Export log", "Remove", "Add a folder"] },
+        { g: "Cards", n: "Diagnose", scene: "reconnecting", ms: 5600, label: "Checking Nimbus",
+          rows: [{ text: "Brain", note: "0.8 s", state: "done" }, { text: "Microphone", note: "hearing you", state: "done" }, { text: "Browser link", note: "testing…", state: "now" }, { text: "Phone", note: "", state: "todo" }], actions: ["Save debug report", "Test again"] },
+        { g: "Cards", n: "Camera use", scene: "lens", ms: 5200, label: "Camera use  ·  today",
+          rows: [{ text: "Posture", note: "2 h 10 min", bar: 1 }, { text: "Gestures", note: "14 min", bar: 0.11 }, { text: "Maker helper", note: "6 min", bar: 0.05 }], actions: ["Clear history"] },
+        { g: "Cards", n: "Save as a skill", scene: "learn", ms: 5200, label: "Save this as a skill?", text: "“Export the weekly report”", sub: "The 6 steps I just did, ready to run again by name", actions: ["Not now", "Save"] },
+        { g: "Cards", n: "Checking what it learned", scene: "learn", ms: 6000, label: "Did I get this right?",
+          rows: [{ text: "Open the Reports folder", state: "done" }, { text: "Export as PDF", state: "done" }, { text: "Mail it to the team", state: "done" }], actions: ["Fix a step", "Yes, keep it"] },
+        { g: "Cards", n: "A word to explain", scene: "waiting", ms: 5600, label: "What do you mean by “the usual folder”?", sub: "Tell me once and I will remember", input: true, hint: "It means…" },
+        { g: "Cards", n: "Profile changed", scene: "switching", scene2: "ready", ms: 4800, toast: { text: "Profile: Editing", more: "auto, Premiere is open", action: "Change" } }
     ]
     readonly property var qrSample: ["11111110010000101010101111111","10000010110101011000101000001","10111010010100101001101011101","10111010010001010101001011101","10111010111111111110001011101","10000010001010111001001000001","11111110101010101010101111111","00000000001000001111000000000","10101010000100001000100010010","10101101101111010000011001001","10001010001010100111010110111","01001100111101100011111101010","10101010000100111010010110011","10001001010000111111110111001","11010010001101010010111110111","01001100111100010111000101110","11010011000110000011110100011","01101001100011000010000110101","10011111001110100110100101011","01010101001101111111100010110","10110011111000100001111110000","00000000101010111011100010011","11111110011111010011101011011","10000010010000010010100010110","10111010100110001100111111011","10111010010100010000010001010","10111010110110100010101110001","10000010011110010011000111010","11111110111001010110110110111"]
     readonly property var now: beats[beat]
