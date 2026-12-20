@@ -51,7 +51,7 @@ if __name__ == "__main__":
     QMetaObject.invokeMethod(root, "go", Q_ARG("QVariant", 1))
     for i, s in enumerate((0.2, 0.2, 0.2, 0.3, 0.9)):
         run(s); snap("grow%d" % i)
-    for i, name in ((2, "hearing"), (3, "thinking"), (4, "speaking"), (5, "permission"), (6, "done"), (7, "ask")):
+    for i, name in ((2, "hearing"), (3, "thinking"), (4, "speaking"), (5, "permission"), (6, "done"), (7, "timer"), (8, "weather"), (9, "media"), (10, "calc"), (11, "fault"), (12, "ask")):
         QMetaObject.invokeMethod(root, "go", Q_ARG("QVariant", i)); run(2.2); snap(name)
     for (x, y, name) in ((1100, 380, "left"), (640, 600, "top_or_right"), (200, 150, "corner")):
         root.setProperty("ox", x); root.setProperty("oy", y)

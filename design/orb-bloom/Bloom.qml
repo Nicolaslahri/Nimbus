@@ -27,10 +27,30 @@ Item {
         { scene: "speaking",     ms: 5200, label: "Nimbus", text: "Sunny in Lisbon tomorrow, around twenty-two degrees, with a light breeze from the west." },
         { scene: "vault",        ms: 5200, label: "Permission", text: "Move both clips to Archive?", actions: ["Deny", "Allow once"] },
         { scene: "complete",     ms: 2600, label: "Done", text: "Moved both clips to Archive." },
+        // the orb becomes the widget: the value lives in it, the pill only adds the words and the actions
+        { scene: "ready",        ms: 5200, label: "Focus timer", text: "25 minutes. I’ll tell you when it’s up.", actions: ["Cancel", "Pause"],
+          card: { type: "timer", ends: 1500, total: 1500 } },
+        { scene: "ready",        ms: 5200, label: "Lisbon tomorrow", text: "Sunny, high 24°, low 15°. Light breeze from the west.",
+          card: { type: "weather", place: "Lisbon", temp: 22, code: 0, summary: "Sunny", high: 24, low: 15 } },
+        { scene: "ready",        ms: 5200, label: "Now playing", text: "Heartless (Alex Wann Remix) · WhoMadeWho", actions: ["Previous", "Next", "Pause"],
+          card: { type: "media", title: "Heartless", artist: "WhoMadeWho", playing: true, pos: 204, len: 345 } },
+        { scene: "ready",        ms: 4200, label: "18% of 240", text: "That comes to 43.2.", actions: ["Copy"],
+          card: { type: "calc", expr: "18% of 240", result: "43.2" } },
+        { scene: "fault",        ms: 4600, label: "Couldn’t finish", text: "The page did not load.", actions: ["Dismiss", "Try again"] },
         { scene: "ready",        ms: 6000, label: "", text: "", input: true },
         { scene: "ready",        ms: 2200, label: "", text: "" }
     ]
     readonly property var now: beats[beat]
+    // the card for the dial, with its times moved to the real clock when the beat starts
+    property var card: null
+    onBeatChanged: {
+        const c = now.card
+        if (!c) { card = null; return }
+        const t = Date.now() / 1000, d = JSON.parse(JSON.stringify(c))
+        if (d.type === "timer") d.ends = t + c.ends
+        if (d.type === "media") d.t0 = t
+        card = d
+    }
     property real beatT: 0                // seconds into this beat
     function go(i) { beat = (i + beats.length) % beats.length; beatT = 0 }
     function env(t) { return Math.max(0, 0.42 + 0.3 * Math.sin(t * 7.3) * Math.sin(t * 2.1) + 0.18 * Math.sin(t * 13)) }
@@ -82,6 +102,7 @@ Item {
     Arc.ArcView {
         id: orb
         x: root.ox - width / 2; y: root.oy - height / 2
+        opacity: 1 - face.opacity
         hero: true
         orbD: root.orbD
         showTitle: false
@@ -94,6 +115,18 @@ Item {
         speakLevel: scene === "speaking" ? root.env(root.clock * 0.9) : 0
         progress: Math.min(1, root.beatT * 1000 / root.now.ms)
         extra: ({ cdLeft: Math.ceil(5 * (1 - progress)), cdTotal: 5, fraction: progress, filled: Math.floor(6 * progress) })
+    }
+    Arc.ResultDial {
+        id: face
+        x: root.ox - width / 2; y: root.oy - height / 2
+        width: root.orbD; height: root.orbD
+        payload: root.card || kept
+        property var kept: null
+        onPayloadChanged: if (root.card) kept = root.card
+        opacity: root.card ? 1 : 0
+        scale: 0.84 + 0.16 * opacity
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.InOutSine } }
     }
     MouseArea {
         x: root.ox - root.orbD / 2; y: root.oy - root.orbD / 2; width: root.orbD; height: root.orbD
