@@ -1727,9 +1727,10 @@ ShellRoot {
             }
 
 
-            ProfileChip {
+            ProfileChip {   // old-look mode strip: not part of bloom (a profile change shows as a toast from the orb)
                 id: profileChip
                 ui: root
+                visible: false
             }
 
             RepoStack {
