@@ -130,7 +130,22 @@ Item {
         { g: "System", n: "Choosing a model", scene: "switching", ms: 5200, label: "Model",
           rows: [{ text: "Sonnet 5.5", note: "in use", state: "done" }, { text: "Opus 5.5", state: "pick" }, { text: "Haiku 5.5", state: "pick" }, { text: "Local · Qwen", note: "offline", state: "pick" }] },
         { g: "System", n: "Scheduled", scene: "notebook", ms: 5200, label: "Scheduled", text: "Two jobs coming up.",
-          rows: [{ text: "Back up Projects", note: "tonight 23:00" }, { text: "Morning brief", note: "tomorrow 08:00" }], actions: ["New job"] }
+          rows: [{ text: "Back up Projects", note: "tonight 23:00" }, { text: "Morning brief", note: "tomorrow 08:00" }], actions: ["New job"] },
+        // ---- first run: the setup wizard, one step per pill (shell/ui/OnboardingWizard)
+        { g: "Setup", n: "Welcome", scene: "ignition", ms: 5200, label: "Welcome", text: "Hi, I’m Nimbus. Let’s get you set up.", sub: "Six short steps  ·  about two minutes", actions: ["Skip setup", "Start"] },
+        { g: "Setup", n: "Brain", scene: "thinking", ms: 5600, label: "Setup  ·  1 of 6  ·  Brain", text: "What should I think with?",
+          rows: [{ text: "Your Claude plan", note: "sign in", state: "pick" }, { text: "An API key", note: "paste a key", state: "pick" }, { text: "A local model", note: "found Ollama", state: "pick" }] },
+        { g: "Setup", n: "Brain: the key", scene: "otp", ms: 5600, label: "Setup  ·  1 of 6  ·  Brain", sub: "Kept in your keyring and never shown again", input: true, secret: true, hint: "Paste your key" },
+        { g: "Setup", n: "Brain: key refused", scene: "fault", ms: 5000, label: "That key was not accepted", text: "The provider says this key is not valid.", sub: "It may have a typo or may have been turned off", actions: ["What the provider said", "Paste a new key"] },
+        { g: "Setup", n: "Microphone", scene: "userspeaking", ms: 5200, label: "Setup  ·  2 of 6  ·  Microphone", text: "Say a sentence in your normal voice…", sub: "Hearing you well  ·  HyperX QuadCast", actions: ["Another microphone", "Sounds right"] },
+        { g: "Setup", n: "Shortcut", scene: "waiting", ms: 5200, label: "Setup  ·  3 of 6  ·  Shortcut", plain: true, value: "Super + Space", sub: "Press the keys you want to wake me with", actions: ["Use this"] },
+        { g: "Setup", n: "Spoken replies", scene: "speaking", ms: 5200, label: "Setup  ·  4 of 6  ·  Spoken replies", text: "This is how I sound.", sub: "Voice: Aria", actions: ["Stay silent", "Another voice", "Keep it"] },
+        { g: "Setup", n: "Connections", scene: "paired", ms: 5600, label: "Setup  ·  5 of 6  ·  Connections",
+          rows: [{ text: "Browser", note: "reads your tabs", state: "now" }, { text: "Premiere Pro", note: "not installed", state: "todo" }, { text: "Your phone", note: "later, in Settings", state: "todo" }], actions: ["Skip", "Add to Chrome"] },
+        { g: "Setup", n: "Try it", scene: "listening", ms: 5600, label: "Setup  ·  6 of 6  ·  Try it", text: "Say one, or pick one.",
+          rows: [{ text: "What’s on my screen?", state: "pick" }, { text: "Set a timer for five minutes", state: "pick" }, { text: "Open my downloads", state: "pick" }] },
+        { g: "Setup", n: "All set", scene: "complete", ms: 5200, label: "All set", text: "Hold Super + Space and talk.", sub: "Change anything later in Settings › Setup", actions: ["Open settings", "Done"] },
+        { g: "Setup", n: "Finish later", scene: "ready", ms: 4600, label: "Finish later?", text: "Everything you set up so far is saved.", sub: "Nimbus will remind you once", actions: ["Keep going", "Finish later"] }
     ]
     readonly property var qrSample: ["11111110010000101010101111111","10000010110101011000101000001","10111010010100101001101011101","10111010010001010101001011101","10111010111111111110001011101","10000010001010111001001000001","11111110101010101010101111111","00000000001000001111000000000","10101010000100001000100010010","10101101101111010000011001001","10001010001010100111010110111","01001100111101100011111101010","10101010000100111010010110011","10001001010000111111110111001","11010010001101010010111110111","01001100111100010111000101110","11010011000110000011110100011","01101001100011000010000110101","10011111001110100110100101011","01010101001101111111100010110","10110011111000100001111110000","00000000101010111011100010011","11111110011111010011101011011","10000010010000010010100010110","10111010100110001100111111011","10111010010100010000010001010","10111010110110100010101110001","10000010011110010011000111010","11111110111001010110110110111"]
     readonly property var now: beats[beat]
