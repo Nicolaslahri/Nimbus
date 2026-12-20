@@ -213,6 +213,30 @@ def undo_task(task_id: str | None = None) -> dict:
     return {"ok": bool(done), "say": say, "done": done, "failed": failed, "task": t["id"]}
 
 
+def change_event(task_id: str) -> dict | None:
+    """The `change` event for what a finished task changed on disk or in the system: {id, summary, undo_id, steps}, or None when it
+    changed nothing that can still be undone. "Moved 12 files to Archive" when they all went to one folder."""
+    t = next((x for x in tasks(100) if x["id"] == task_id), None)
+    live = [e for e in (t["entries"] if t else []) if not e.get("undone")]
+    if not live:
+        return None
+    n = len(live)
+    acts = {e["action"] for e in live}
+    if n == 1:
+        summary = str(live[0].get("desc") or "Changed 1 thing")
+    elif acts == {"move"}:
+        dirs = {os.path.dirname(str((e.get("undo") or {}).get("dst", ""))) for e in live}
+        summary = f"Moved {n} files to {_name(dirs.pop())}" if len(dirs) == 1 and "" not in dirs else f"Moved {n} files"
+    elif acts == {"rename"}:
+        summary = f"Renamed {n} files"
+    elif acts == {"trash"}:
+        summary = f"Moved {n} files to the trash"
+    else:
+        summary = f"{n} changes"
+    return {"id": f"ch{task_id}", "summary": summary, "undo_id": f"task:{task_id}", "dry": False, "steps": n,
+            "items": [{"label": str(e.get("desc") or "")} for e in live[-8:]]}
+
+
 def undo_last() -> dict:
     """"Undo that": the most recent change that is still in effect."""
     live = [e for e in entries() if not e.get("undone")]

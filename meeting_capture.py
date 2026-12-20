@@ -695,7 +695,8 @@ class Manager:
             if not final["complete"]:
                 text += "\nSome audio was not transcribed in time."
             return {"type": "info", "icon": "description", "title": f"{KINDS[s.kind] if s else 'Meeting'} saved", "text": text,
-                    "id": "meeting", "actions": [{"label": "Open", "symbol": "folder_open", "what": "open", "arg": final["folder"]}]}
+                    "id": "meeting", "seconds": int(final["seconds"]), "lines": final["lines"], "bookmarks": final["bookmarks"],
+                    "actions": [{"label": "Open", "symbol": "folder_open", "what": "open", "arg": final["folder"]}]}
         st = s.status()
         who = " + ".join(TRACKS[t] for t in st["tracks"])
         extra = f" · {st['bookmarks']} bookmark{'s' * (st['bookmarks'] != 1)}" if st["bookmarks"] else ""

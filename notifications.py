@@ -518,6 +518,14 @@ def center() -> Center:
     return CENTER
 
 
+def held_since(ts: float) -> int:
+    """How many notifications were held (quiet hours, do-not-disturb, focus) since ts. Muted apps are not counted: they were never meant to be seen."""
+    try:
+        return sum(1 for n in center().since(ts) if n.get("held") and n.get("held") != "muted app")
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def start(emit, listener: Listener | None = None, tick_every: float = 5.0) -> dict:
     """Begin capturing. Safe to call anywhere: failures become a status, never an exception."""
     global _LISTENER

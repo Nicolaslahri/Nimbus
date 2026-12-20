@@ -29,22 +29,31 @@ function plural(n, one, many) { return n + " " + (n === 1 ? one : many) }
 function cut(s, n) { s = str(s).replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : s }
 
 // ---------------------------------------------------------------- cards
-function fromCard(d, ui) {
+function fromCard(d, ui, ctx) {
     if (!d) return null
     var t = str(d.type)
     switch (t) {
     case "timeline": {
+        // rows are moments you can pick: all are picked at first (as the prototype draws them), a click puts one aside, and the
+        // buttons act on the picked ones ("Delete 3", "Jump" to the first). ctx.deselected is the stage's { id: true } of those put aside.
         var items = d.items || []
+        var off = (ctx && ctx.deselected) || {}
+        var shown = items.slice(0, 5)
+        var picked = shown.filter(function (i) { return !off[str(i.id)] })
+        var tacts = []
+        if (picked.length > 0) tacts.push(card("Delete " + picked.length, "timeline_ask_delete", picked.map(function (i) { return i.id })))
+        if (picked.length > 0) tacts.push(card("Jump", "timeline_jump", picked[0].id))
         return mk("screen-timeline", { scene: "notebook", label: "Screen timeline" + (d.label ? "  ·  " + d.label : ""), sub: items.length ? cut(items[0].snippet, 90) : "",
-            rows: items.slice(0, 5).map(function (i) {
-                return { text: str(i.title || i.app), note: str(i.when), state: "pick", pick: card("Jump", "timeline_jump", i.id) }
+            rows: shown.map(function (i) {
+                return { text: str(i.title || i.app), note: str(i.when), state: off[str(i.id)] ? "todo" : "pick", toggle: true, pick: act("Pick", "tsel", { id: str(i.id) }) }
             }),
-            acts: [act("Delete all", "submit", { text: "delete my screen timeline" })], dismissable: true })
+            acts: tacts, dismissable: true })
     }
     case "timeline_confirm": {
         var n = num(d.count)
+        var ids = d.ids && d.ids.length ? d.ids : null
         return mk("timeline-delete", { scene: "vault", label: "Delete " + plural(n, "moment", "moments") + "?", text: str(d.text) || "They leave the timeline for good.",
-            acts: [act("Keep", "dismiss", {}), card("Delete " + n, "timeline_purge", null)], needsAnswer: true })
+            acts: [act("Keep", "dismiss", {}), card("Delete " + n, "timeline_purge", ids)], needsAnswer: true })
     }
     case "journal": {
         var its = d.items || []
@@ -57,16 +66,17 @@ function fromCard(d, ui) {
             acts: d.can_undo_all ? [card("Undo all", "journal_undo_task", d.task)] : [], dismissable: true })
     }
     case "clip": {
-        var secs = num(d.seconds)
-        return mk("clipped", { scene: "screenshot", label: "Clipped" + (d.game ? "  ·  " + d.game : ""), text: str(d.title) || base(d.path),
-            sub: join([secs > 0 ? "the last " + Math.round(secs) + " seconds" : "", base(d.path)]),
+        var secs = num(d.seconds), mb = num(d.bytes) / 1048576
+        return mk("clipped", { scene: "screenshot", label: "Clipped" + (d.game ? "  ·  " + d.game : ""),
+            text: secs > 0 ? "The last " + Math.round(secs) + " seconds are saved." : (str(d.title) || base(d.path)),
+            sub: join([num(d.height) > 0 ? Math.round(num(d.height)) + "p" : "", mb > 0 ? (mb >= 10 ? Math.round(mb) : Math.round(mb * 10) / 10) + " MB" : ""]) || base(d.path),
             acts: [card("Delete", "clip_delete", { path: d.path, confirm: true }), card("Folder", "open", d.folder), card("Premiere", "clip_premiere", d.path), card("Open", "open", d.path)],
             dismissable: true })
     }
     case "scam": {
         var lvl = str(d.level), why = (d.reasons || []).slice(0, 2)
         var scene = lvl === "scam" || lvl === "suspicious" ? "fault" : lvl === "ok" ? "complete" : "ready"
-        return mk("scam-check", { scene: scene, label: str(d.title) || "Scam check", text: cut(d.text, 140), sub: join(why.length ? why : [str(d.tip)]),
+        return mk("scam-check", { scene: scene, label: lvl === "scam" ? "This looks like a scam" : (str(d.title) || "Scam check"), text: cut(d.text, 140), sub: join(why.length ? why : [str(d.tip)]),
             rows: [], acts: [act("Copy", "copy", { text: str(d.text) })], dismissable: true, hot: false })
     }
     case "scamguard":
@@ -80,7 +90,9 @@ function fromCard(d, ui) {
             var state = str(w.state)
             return mk("price-watch", { scene: "pay", label: str(d.title || "Wishlist") + "  ·  " + str(w.label), plain: true, value: str(w.value),
                 sub: state === "error" ? "can’t read the page right now" : state === "hit" ? "done: " + str(w.target)
-                   : join([w.low ? "Lowest " + w.low : "", w.high ? "highest " + w.high : "", state === "stopped" ? "stopped" : "tell me on " + str(w.target)]),
+                   : join([w.low ? "Lowest " + w.low : "", w.high ? "highest " + w.high : "",
+                           w.week_pct !== undefined && num(w.week_pct) !== 0 ? (num(w.week_pct) < 0 ? "down " : "up ") + Math.abs(Math.round(num(w.week_pct))) + "% this week" : "",
+                           state === "stopped" ? "stopped" : "tell me on " + str(w.target)]),
                 acts: (state === "stopped" ? [] : [card("Stop watching", "watch_stop", w.id)]).concat([card("Open page", "watch_open", w.id)]), dismissable: true })
         }
         return mk("price-watch", { scene: "pay", label: str(d.title || "Wishlist"), sub: plural(ws.length, "page", "pages"),
@@ -91,6 +103,14 @@ function fromCard(d, ui) {
         return mk("home-devices", { scene: "wifi", label: "Home", text: "", rows: [{ text: str(d.title), note: str(d.text), bar: d.toggle ? (on ? 1 : 0) : undefined, state: d.toggle ? "pick" : "done",
                 pick: d.toggle ? card(on ? "Turn off" : "Turn on", "ha_toggle", d.entity) : undefined }],
             acts: d.toggle ? [card(on ? "Turn off" : "Turn on", "ha_toggle", d.entity)] : [], dismissable: true })
+    }
+    case "notes": {
+        // a list of home devices (homeassistant.list_card): a row each with its level bar, and "Everything off"
+        var devs = d.devices || []
+        if (devs.length === 0) return null
+        return mk("home-devices", { scene: "wifi", label: "Home", rows: devs.slice(0, 6).map(function (x) {
+                return { text: str(x.name), note: str(x.state), bar: x.level === null || x.level === undefined ? undefined : num(x.level), state: "done" }
+            }), acts: (d.all_off || []).length ? [card("Everything off", "ha_all_off", d.all_off)] : [], dismissable: true })
     }
     case "camera_ledger": {
         if (d.mode === "selftest")
@@ -111,13 +131,19 @@ function fromCard(d, ui) {
         var a = []
         if (st === "confirm_save") a = [card("Cancel", "dismiss", null), card("Save JSON", "reframe_save", d.id)]
         else if (st === "saved") a = [card("Show folder", "open", str(d.json_path).replace(/\/[^\/]*$/, ""))]
-        else a = [card("Preview", "reframe_preview", d.id), card("Apply to timeline", "reframe_apply", d.id)]
+        else a = [card("Preview", "reframe_preview", d.id), card("Save JSON", "reframe_save", d.id), card("Apply to timeline", "reframe_apply", d.id)]
         return mk("reframing-a-video", { scene: "doc-scan", label: "Reframe  ·  " + str(d.aspect), text: str(d.text) || (num(d.keys) + " keyframes, " + str(d.name)),
             sub: st === "applied" ? "Applied" : st === "saved" ? "Saved" : st === "confirm_save" ? "Save the track to a file?" : "Ready to apply", acts: a })
     }
     case "sketch": {
         var ask = d.confirm || null
         var regions = (d.regions || []).slice(0, 6).join(", ")
+        if (d.save_to && !ask)          // one beat, as the prototype draws it: the sub says where Save puts it, so pressing Save is the yes
+            return mk("sketch-to-page", { scene: "doc-scan", label: "Sketch to page", text: "Your sketch is a web page now.", sub: "Save to " + str(d.save_to) + "?",
+                acts: [act("Cancel", "dismiss", {}), card("Open preview", "sketch_preview", d.id), card("Save", "sketch_save_here", d.id)] })
+        if (d.saved && !ask)
+            return mk("sketch-to-page", { scene: "doc-scan", label: "Sketch to page", text: "Your sketch is a web page now.", sub: "Saved to " + str(d.saved),
+                acts: [card("Open preview", "sketch_preview", d.id)], dismissable: true })
         return mk("sketch-to-page", { scene: "doc-scan", label: "Sketch to page", text: ask ? "Save this page to " + str(ask.path) + "?" : "Your sketch is a web page now.",
             sub: ask ? "" : join([str(d.style_label), regions]),
             acts: ask ? [card("Cancel", "sketch_save_cancel", d.id), card("Save", "sketch_save_ok", d.id)]
@@ -134,8 +160,8 @@ function fromCard(d, ui) {
         var saved = d.state === "saved"
         return mk("checking-what-it-learned", { scene: "learn", label: "Did I get this right?", text: d.name ? "“" + str(d.name) + "”" : "", sub: (d.warnings || [])[0] ? str(d.warnings[0]) : "",
             rows: steps.slice(0, 5).map(function (s) { return { text: str(s.summary), state: s.sensitive ? "todo" : "done" } }),
-            acts: saved && d.item_id ? [cx("Fix a step", "settings", { section: "learned" }), cx("Yes, keep it", "learn", { what: "confirm", id: d.item_id })]
-                                     : [cx("Fix a step", "settings", { section: "learned" })] })
+            acts: [cx("Fix a step", "settings", { section: "learned" }),
+                   saved && d.item_id ? cx("Yes, keep it", "learn", { what: "confirm", id: d.item_id }) : act("Yes, keep it", "submit", { text: "save it" })] })
     }
     case "concept_ask":
         return mk("a-word-to-explain", { scene: "waiting", label: str(d.text) || "What do you mean?", sub: str(d.hint) || "Tell me once and I will remember", input: true, hint: "It means…", wantsKeys: true,
@@ -166,17 +192,25 @@ function fromUi(ui, ctx) {
             for (var i = 0; i < fs.length && i < 3; i++) rows.push({ text: str(fs[i].detail), state: fs[i].severity === "block" ? "now" : "todo" })
         }
         return mk("the-cart-changed", { scene: "pay", label: wrong ? "Wrong site" : "The cart changed",
-            text: wrong ? "The browser is not on " + (str(wc.merchant) || "the shop") + ". Nothing was filled." : "The cart is not what you approved.",
-            sub: "Nothing has been paid", rows: rows, acts: [cx("Stop order", "cart_stop", {})], needsAnswer: true, hot: true })
+            text: wrong ? "The browser is not on " + (str(wc.merchant) || "the shop") + ". Nothing was filled." : "The total is not what you approved.",
+            sub: wrong ? "Nothing has been paid" : "", rows: rows, acts: [cx("Stop order", "cart_stop", {})].concat(wrong ? [] : [cx("Review cart", "cart_review", {})]), needsAnswer: true, hot: true })
     }
-    // folder access (the "show folder access" panel)
+    // folder access (the "show folder access" panel): rows are folders you can pick, Remove takes the picked ones away, Add a folder asks for a path
     if (ui.showGrants === true && ui.grants) {
         var g = ui.grants, folders = (g.folders || []).concat(g.always || []), caps = g.capabilities || {}
         var names = { files: "Files", browser: "Browser", mail: "Messages", shell: "Shell commands", screen: "Screen control" }
-        var frows = folders.slice(0, 4).map(function (f) { return { text: str(f), note: (g.always || []).indexOf(f) >= 0 ? "always" : "read and write", state: "done", pick: cx("Remove", "grants", { msg: { op: "remove", path: f } }) } })
+        var gsel = ctx.grantSel || {}
         var off = Object.keys(names).filter(function (k) { return caps[k] === false }).map(function (k) { return names[k] + " off" })
+        var chosen = folders.filter(function (f) { return gsel[f] === true })
+        if (ctx.addingFolder === true)
+            return mk("folder-access-add", { scene: "vault", label: "Folder access", sub: "Type the folder Nimbus may use", input: true, hint: "A folder, like ~/Projects/coast",
+                addFolder: true, wantsKeys: true, acts: [act("Cancel", "gadd", { on: false })] })
+        var frows = folders.slice(0, 4).map(function (f) {
+            return { text: str(f), note: (g.always || []).indexOf(f) >= 0 ? "always" : "read and write", state: gsel[f] === true ? "now" : "done", toggle: true, pick: act("Pick", "gsel", { path: f }) }
+        })
         return mk("folder-access", { scene: "vault", label: "Folder access", sub: g.working ? "Working folder for this task: " + str(g.working) : join(off.length ? off : ["Anything else asks you first"]),
-            rows: frows, acts: [cx("Close", "grants_close", {}), cx("Export log", "grants", { msg: { op: "export" } })], dismissable: false })
+            rows: frows, acts: [cx("Export log", "grants", { msg: { op: "export" } }),
+                                cx("Remove", "grants_remove", { paths: chosen }), act("Add a folder", "gadd", { on: true })], dismissable: true })
     }
     // "Test my setup"
     if (ui.diagnose) {
@@ -193,7 +227,9 @@ function fromUi(ui, ctx) {
     var pm = ui.premiereUi
     if (pm && pm.active === true && pm.bridge === "connected" && (ctx.typing === true || (pm.ops || []).some(function (o) { return o.status === "proposed" }))) {
         var seq = pm.sequence || {}, ops = (pm.ops || []).filter(function (o) { return o.status === "proposed" || o.status === "failed" }).slice(-4)
-        return mk("premiere", { scene: "paired", label: "Connected to Premiere" + (seq.name ? "  ·  " + str(seq.name) : ""), sub: join([str(pm.project), seq.fps ? str(seq.fps) + " fps" : ""]),
+        var nsel = Math.max(0, Math.floor(num(pm.selected)))
+        return mk("premiere", { scene: "paired", label: "Connected to Premiere" + (str(pm.project) || seq.name ? "  ·  " + join([str(pm.project), str(seq.name)]).replace("  ·  ", " · ") : ""),
+            sub: nsel > 0 ? plural(nsel, "clip", "clips") + " selected" : (seq.fps ? str(seq.fps) + " fps" : ""),
             rows: ops.map(function (o) { return { text: str(o.label), note: o.status === "failed" ? "failed" : "proposed", state: o.status === "failed" ? "now" : "pick",
                 pick: o.status === "proposed" ? cx("Apply", "premiere", { what: "apply", id: o.id }) : undefined } }),
             input: true, hint: "Ask Nimbus to edit", wantsKeys: true })

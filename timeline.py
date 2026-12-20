@@ -342,6 +342,38 @@ class Timeline:
         self._sweep_orphans()
         return len(rows)
 
+    def delete_ids(self, ids) -> int:
+        """Delete only these captures (rows and thumbnails). Unknown ids are ignored. Returns how many went."""
+        want: list[int] = []
+        for i in ids or []:
+            try:
+                want.append(int(i))
+            except (TypeError, ValueError):
+                continue
+        if not want:
+            return 0
+        marks = ",".join("?" * len(want))
+        with self.lock, self._db() as c:
+            rows = c.execute(f"SELECT id, thumb FROM frames WHERE id IN ({marks})", want).fetchall()
+            c.execute(f"DELETE FROM frames WHERE id IN ({marks})", want)
+        for r in rows:
+            self._rm(r["thumb"])
+        return len(rows)
+
+    def count_ids(self, ids) -> int:
+        """How many of these captures still exist."""
+        want = []
+        for i in ids or []:
+            try:
+                want.append(int(i))
+            except (TypeError, ValueError):
+                continue
+        if not want:
+            return 0
+        marks = ",".join("?" * len(want))
+        with self.lock, self._db() as c:
+            return c.execute(f"SELECT COUNT(*) FROM frames WHERE id IN ({marks})", want).fetchone()[0]
+
     def purge(self) -> int:
         """Delete every capture. Returns the count that went."""
         with self.lock, self._db() as c:
@@ -647,6 +679,20 @@ def search_card(tl: Timeline, query: str, now: dt.datetime | None = None) -> dic
 def card_action(what: str, arg, emit, tl: Timeline | None = None) -> bool:
     """Buttons on the timeline cards. Returns True when the action was one of ours."""
     tl = tl or instance()
+    if what == "timeline_ask_delete":     # the card's "Delete 3": ask once, then timeline_purge with the same ids deletes only those
+        ids = arg if isinstance(arg, list) else []
+        n = tl.count_ids(ids)
+        if not n:
+            emit("card", info_card("Screen timeline", "Those moments are already gone.")["card"])
+            return True
+        emit("card", {"type": "timeline_confirm", "count": n, "ids": [int(i) for i in ids if str(i).lstrip("-").isdigit()],
+                      "text": "They leave the timeline for good."})
+        return True
+    if what == "timeline_purge" and isinstance(arg, list):      # only the moments that were picked
+        n = tl.delete_ids(arg)
+        emit("card", {"type": "info", "icon": "delete", "title": "Moments deleted", "text": f"Deleted {n} {'moment' if n == 1 else 'moments'}."})
+        emit("say", f"Deleted {n} {'moment' if n == 1 else 'moments'}")
+        return True
     if what == "timeline_purge":
         n = tl.purge()
         emit("card", {"type": "info", "icon": "delete", "title": "Timeline deleted", "text": f"Deleted {n} captures."})

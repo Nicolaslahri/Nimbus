@@ -321,7 +321,7 @@ Item {
                     required property int index
                     readonly property var modelData: pill.rows[index] || ({ text: "" })
                     readonly property string st: modelData.state || ""
-                    readonly property bool pick: st === "pick"
+                    readonly property bool pick: st === "pick" || modelData.toggle === true        // toggle: a row that stays pickable whatever it shows (the screen timeline's moments)
                     width: Math.max(300, pill.flowW); height: modelData.bar !== undefined ? 40 : 32
                     activeFocusOnTab: pick
                     Accessible.role: pick ? Accessible.Button : Accessible.ListItem

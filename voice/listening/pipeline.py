@@ -1958,6 +1958,9 @@ class Pipeline:
     # that", "listen to me only" (voice enrollment)
     # ------------------------------------------------------------------
     ENROLL_NEED = 3
+    # one sentence to read per clip (the pill shows it: "Read this aloud: ..."); the first is the one in the design
+    ENROLL_SENTENCES = ("The harbour lights came on at dusk.", "A quiet river wound between the green hills.",
+                        "She carried the lantern across the old stone bridge.")
     ENROLL_MIN_S = 1.5
     ENROLL_TIMEOUT_S = 90.0
 
@@ -2135,7 +2138,8 @@ class Pipeline:
         self._enroll = {"clips": [], "t0": self.clock.now()}
         self.say(enroll={"state": "start", "have": 0, "need": self.ENROLL_NEED,
                          "prompt": f"Say {self.ENROLL_NEED} sentences, a few seconds each. "
-                                   "Keep the TV and other voices quiet."})
+                                   "Keep the TV and other voices quiet.",
+                         "sentence": self.ENROLL_SENTENCES[0]})
         self._update_lstate()
 
     def _enroll_end(self, why: str) -> None:
@@ -2156,7 +2160,8 @@ class Pipeline:
         e["clips"].append(bytes(utt.pcm))
         have = len(e["clips"])
         if have < self.ENROLL_NEED:
-            self.say(enroll={"state": "clip", "have": have, "need": self.ENROLL_NEED})
+            self.say(enroll={"state": "clip", "have": have, "need": self.ENROLL_NEED,
+                             "sentence": self.ENROLL_SENTENCES[have % len(self.ENROLL_SENTENCES)]})
             self._update_lstate()
             return True
         clips = e["clips"]

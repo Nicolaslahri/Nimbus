@@ -150,6 +150,7 @@ QtObject {
         case "enroll_cancel": voiceLine("enroll cancel"); enrollGone = true; break
         case "undo": if (d.id) ui.toClient({ cmd: "undo", undo_id: d.id }); else if (ui.fb) ui.fb.undo(); break
         case "clear_notices": history = []; break
+        case "guard_why": if (d.why) push({ text: String(d.why), tone: "warn", life: 8 }); break      // the "Why" of a blocked action: the reason, as a notice
         case "camera_resume": ui.toClient({ cmd: "camera", op: "resume" }); break      // one click, no second confirm: the user's own say-so
         case "camera_stop": ui.toClient({ cmd: "camera", op: "stop_all" }); break
         case "repair_fix": for (var i = 0; i < (d.ids || []).length; i++) ui.toClient({ cmd: "setup_fix", id: d.ids[i] }); repairGone = true; break

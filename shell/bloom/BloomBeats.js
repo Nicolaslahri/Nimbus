@@ -131,10 +131,10 @@ function glance(d, b) {
     return null
 }
 
-function fromCard(d, ui) {
+function fromCard(d, ui, ctx) {
     var mine = MB.card(d, ui)           // Modes and Notices: meeting, focus, the notification digest (modes_Beats.js)
     if (mine) return mine
-    var own = CW.fromCard(d, ui)        // the Cards group: cards_beats.js
+    var own = CW.fromCard(d, ui, ctx)   // the Cards group: cards_beats.js
     if (own) return own
     var t = str(d.type)
     var id = str(d.id)
@@ -356,7 +356,7 @@ function computeBeat(ui, ctx) {
     }
     // 5. a result card
     if (ui.card && ui.showResults !== false && !ctx.care) {
-        var cb = fromCard(ui.card, ui)
+        var cb = fromCard(ui.card, ui, ctx)
         if (!cb.skip) {
             var face = glance(ui.card, cb)
             if (face && !ui.hc) cb.glance = face

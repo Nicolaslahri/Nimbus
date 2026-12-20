@@ -35,6 +35,7 @@ class Hooks:
     notify: Callable[[str, str], None] = _noop    # notify(title, body)
     sound: Callable[[str], None] = _noop
     clock: Callable[[], float] = time.time
+    held_since: Callable[[float], int] = lambda ts: 0     # notifications held since ts (the ring says "Three notices were held for you")
     emit: Callable[[str, dict], None] = field(default=_noop)
 
 
@@ -262,7 +263,13 @@ class Focus:
                 self.h.emit("say", line)
                 self.h.notify("Focus session complete", line)
                 self.h.sound("alarm-clock-elapsed")
-                self.h.emit("card", {"type": "ring", "kind": "timer", "label": f"Focus complete · {fmt_min(focused)}", "id": s["id"]})
+                held = 0
+                try:
+                    held = int(self.h.held_since(s.get("start", now)) or 0)
+                except Exception:  # noqa: BLE001
+                    pass
+                self.h.emit("card", {"type": "ring", "kind": "timer", "label": f"Focus complete · {fmt_min(focused)}", "id": s["id"],
+                                     "secs": int(focused), "held": held})
         return line
 
     @staticmethod

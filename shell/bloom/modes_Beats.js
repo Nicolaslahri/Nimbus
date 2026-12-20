@@ -27,6 +27,13 @@ function mk(id, group, o) {
     return b
 }
 function modes(label, d) { return act(label, "modes", d) }
+function minutesText(sec) {          // "38 minutes", "1 minute", "40 seconds": how long a saved meeting ran
+    sec = Math.max(0, Math.round(sec))
+    if (sec < 60) return sec + (sec === 1 ? " second" : " seconds")
+    var m = Math.round(sec / 60)
+    return m + (m === 1 ? " minute" : " minutes")
+}
+var NUMWORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
 function clockText(sec) {          // the running clock of a recording: 12:48, or 1:02:09 past the hour
     sec = Math.max(0, Math.floor(sec))
     var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60
@@ -108,7 +115,8 @@ function enrollBeat(e) {
     var st = str(e.state), need = Math.max(1, num(e.need, 3)), have = Math.max(0, num(e.have, 0))
     if (st === "start" || st === "clip")
         return mk("learning-your-voice", GROUPS.modes, { scene: "userspeaking", label: "Learning your voice  ·  " + Math.min(need, have + 1) + " of " + need,
-            text: st === "clip" ? "Got it, " + have + " of " + need + ". Keep talking." : (str(e.prompt) || "Read the sentence aloud."),
+            text: str(e.sentence) !== "" ? "Read this aloud: “" + str(e.sentence) + "”"
+                : (st === "clip" ? "Got it, " + have + " of " + need + ". Keep talking." : (str(e.prompt) || "Read the sentence aloud.")),
             sub: "After this I listen to you only", acts: [modes("Cancel", { "do": "enroll_cancel" })] })
     if (st === "done")
         return mk("voice-learned", GROUPS.modes, { scene: "complete", label: "Voice learned", text: "I only listen to your voice now.", dismissable: true })
@@ -194,21 +202,28 @@ function idleMode(ui, ctx) {
 function card(d, ui) {
     var t = str(d.type), id = str(d.id)
     if (t === "info" && id === "meeting-offer")
-        return mk("a-call-started", GROUPS.modes, { scene: "waiting", label: str(d.title) || "You joined a call", text: "Record it?",
+        return mk("a-call-started", GROUPS.modes, { scene: "waiting", label: "You joined a call", text: "Record it?",
             sub: "Notes and action items when it ends",
             acts: (d.actions || []).map(function (a) { return act(str(a.label), "card", { name: str(a.what), arg: a.arg === undefined ? null : a.arg }) }), needsAnswer: true })
     if (t === "info" && id === "meeting") {
         if (d.recording === true) return recording({ title: str(d.title), started: d.started, note: "" })
         var lines = str(d.text).split("\n")
         var folder = lines.length > 1 ? lines[lines.length - 1] : ""
-        return mk("meeting-saved", GROUPS.modes, { scene: "notebook", label: str(d.title) || "Meeting saved", text: lines[0], sub: folder.split("/").slice(-1)[0] || folder,
+        var dur = num(d.seconds) > 0 ? minutesText(num(d.seconds)) : ""
+        return mk("meeting-saved", GROUPS.modes, { scene: "notebook", label: str(d.title) || "Meeting saved", text: dur !== "" ? dur + "." : lines[0],
+            sub: folder.split("/").slice(-1)[0] || folder,
             acts: (d.actions || []).map(function (a) { return act(str(a.label), "card", { name: str(a.what), arg: a.arg === undefined ? null : a.arg }) }), dismissable: true })
     }
     if (t === "timer" && d.focus === true)
         return focusBeat({ id: id, label: d.label, ends: d.ends || d.at, total: d.total, music: d.music })
-    if (t === "ring" && d.kind === "timer" && /^Focus (complete|ended)/i.test(str(d.label)))
-        return mk("focus-complete", GROUPS.modes, { scene: "complete", label: str(d.label), text: "Your focus session has ended.",
-            acts: [act("Show them", "submit", { text: "what did I miss" }), act("Another round", "submit", { text: "start a focus session" })], dismissable: true })
+    if (t === "ring" && d.kind === "timer" && /^Focus (complete|ended)/i.test(str(d.label))) {
+        var held = Math.max(0, Math.floor(num(d.held)))
+        var heldWord = held <= 10 ? NUMWORDS[held] : String(held)
+        var again = act("Another round", "submit", { text: "start a focus session" })
+        return mk("focus-complete", GROUPS.modes, { scene: "complete", label: num(d.secs) > 0 ? "Focus complete  ·  " + clockText(num(d.secs)) : str(d.label),
+            text: held > 0 ? heldWord + (held === 1 ? " notice was" : " notices were") + " held for you." : "Your focus session has ended.",
+            acts: held > 0 || d.held === undefined ? [act("Show them", "submit", { text: "what did I miss" }), again] : [again], dismissable: true })
+    }
     if (t === "notes" && d.icon === "notifications") {
         var items = d.items || []
         var rows = items.slice(0, 5).map(function (s) {
@@ -228,12 +243,19 @@ function card(d, ui) {
 function notice(ev, d, ui) {
     d = d || {}
     switch (ev) {
-    case "updated": return { text: "Nimbus was updated", more: str(d.version) !== "" ? "to " + str(d.version).slice(0, 12) : "", tone: "" }
+    case "updated": {
+        var u = { text: "Nimbus was updated", more: str(d.version) !== "" ? "to " + str(d.version).slice(0, 12) : "", tone: "" }
+        if (/^https:\/\//.test(str(d.url))) { u.action = "What’s new"; u.act = { k: "card", d: { name: "open", arg: str(d.url) } } }     // the commits up to this version
+        return u
+    }
     case "usage_alert": return { text: str(d.text || d.msg || d.message) || "Usage limit is close", tone: "warn" }
     case "guard": {
         var v = str(d.verdict).toLowerCase()
         if (v !== "block" && v !== "deny" && v !== "refuse" && v !== "blocked") return null
-        return { text: "Blocked an action", tone: "warn", more: str(d.why).length > 0 ? str(d.why).slice(0, 48) : "" }
+        var why = str(d.why)
+        var g = { text: "Blocked an action", tone: "warn", scene: "vault" }       // the orb shows the vault while the notice is up
+        if (why !== "") { g.action = "Why"; g.act = { k: "modes", d: { "do": "guard_why", why: why.slice(0, 200), rule: str(d.rule) } } }
+        return g
     }
     case "change":
         if (!d.undo_id || d.dry) return null

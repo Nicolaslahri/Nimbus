@@ -811,9 +811,27 @@ def send_to_premiere(path: str | None = None, call=None) -> str:
 
 # ================================================================ voice and card glue (quick.py calls these)
 
+def probe_height(path: str, run=subprocess.run) -> int:
+    """The picture height of a clip in pixels (1080 for 1080p) from ffprobe; 0 when ffprobe is missing or cannot tell."""
+    exe = shutil.which("ffprobe")
+    if not exe:
+        return 0
+    try:
+        r = run([exe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", path],
+                capture_output=True, text=True, timeout=4)
+        return int(str(r.stdout).strip().split(",")[0] or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def card_for(res: dict) -> dict:
+    try:
+        size = os.path.getsize(res["path"])
+    except OSError:
+        size = 0
     return {"type": "clip", "id": "clip", "path": res["path"], "title": res.get("title") or "", "game": res.get("game", ""),
-            "folder": os.path.dirname(res["path"]), "seconds": res.get("seconds", 0), "backend": res.get("backend", "")}
+            "folder": os.path.dirname(res["path"]), "seconds": res.get("seconds", 0), "backend": res.get("backend", ""),
+            "bytes": size, "height": probe_height(res["path"]) if size else 0}
 
 
 def run(a: dict, emit) -> dict | str:

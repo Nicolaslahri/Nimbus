@@ -369,6 +369,22 @@ class Feature(CamCase):
         self.assertEqual(self.files(), [])
         self.assertEqual(self.said(), ["Press Save as first."])
 
+    def test_card_names_the_folder_and_its_save_is_the_yes(self):          # r31-design-3: one beat, "Save to ~/Projects/sketch-...?"
+        self.say("sketch to html", FakeVision([json.dumps(LANDING)]))
+        card = self.cards()[-1]
+        self.assertTrue(card["save_to"].startswith("~/Projects/sketch-"), card["save_to"])
+        sid = next(iter(s._pending))
+        self.act("sketch_save_here", sid)                                   # the card's own Save: no second question
+        written = [f for f in self.files() if f.endswith("index.html")]
+        self.assertEqual(len(written), 1)
+        self.assertEqual("~" + written[0][len(self.home):-len("/index.html")], card["save_to"], "it saves where the card said")
+        self.assertTrue(self.cards()[-1]["saved"].endswith("/index.html"))
+        self.assertNotIn("save_to", self.cards()[-1])
+
+    def test_save_here_for_a_gone_sketch_writes_nothing(self):
+        self.act("sketch_save_here", "nope")
+        self.assertEqual(self.files(), [])
+
     def test_saving_twice_never_overwrites(self):
         sid = self.card_for()
         for _ in range(2):

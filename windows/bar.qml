@@ -61,6 +61,7 @@ Item {
     property var ob: null                    // latest `onboarding` object from the daemon {phase, current, steps[], ...}
     readonly property var obLive: obRouter.live  // last payload per event name, for the wizard's steps (live.mic_level ...)
     readonly property bool wizardOpen: wizardHost.item ? wizardHost.item.open : false
+    readonly property var onboardWizard: wizardHost.item      // bloom/onboarding-care/OnboardingFlow reads the real wizard through this (same name as shell/shell.qml)
     property bool startHandled: false        // the automatic first-run open was decided
     property var dispatchState: null          // "dispatch" event payload (Settings > Phone, quick task page)
     property var behaviourState: ({})         // "behaviour_state" event payload (Settings > Behaviour)
@@ -1370,6 +1371,7 @@ Item {
         case "dismiss":
             if (paletteModel.open) { paletteModel.close(); root.expanded = false }
             else if (root.card !== null) root.card = null
+            else if (root.showGrants === true) root.showGrants = false      // Folder access has no Close of its own: a click outside or Esc
             else if (root.errorText !== "" || root.failData !== null) { root.errorText = ""; feedback.dismiss() }
             else if (root.sayText !== "" && !root.busy) { root.sayText = ""; root.trayShown = false }
             else if (root.phonePair) root.phonePairClose()

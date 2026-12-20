@@ -101,7 +101,7 @@ assert.strictEqual(beat({ card: { type: "notes", title: "GitHub notifications", 
 // ---- notices: what each daemon event becomes
 assert.deepStrictEqual(M.notice("updated", { version: "0.9.4" }), { text: "Nimbus was updated", more: "to 0.9.4", tone: "" })
 assert.strictEqual(M.notice("usage_alert", { text: "80% of today's budget" }).text, "80% of today's budget"); assert.strictEqual(M.notice("usage_alert", {}).tone, "warn")
-assert.strictEqual(M.notice("guard", { verdict: "allow" }), null); assert.strictEqual(M.notice("guard", { verdict: "block", why: "permanent delete declined" }).more, "permanent delete declined")
+assert.strictEqual(M.notice("guard", { verdict: "allow" }), null); assert.strictEqual(M.notice("guard", { verdict: "block", why: "permanent delete declined" }).scene, "vault")      // r31-design-3: "Why", not the reason inline
 let n = M.notice("change", { summary: "Moved 12 files to Archive", undo_id: "u1" })
 assert.strictEqual(n.action, "Undo"); assert.deepStrictEqual(n.act, { k: "modes", d: { "do": "undo", id: "u1" } }); assert.strictEqual(M.notice("change", { summary: "x" }), null)
 n = M.notice("notice", { text: "The browser extension did not connect", fix: { id: "open_ext", label: "Open settings" } })
@@ -114,3 +114,34 @@ assert.deepStrictEqual(M.notice("backonline", {}), { text: "Back online", tone: 
 for (const id of ["in-control", "your-turn", "handing-back", "dictation", "focus-session", "focus-complete", "a-call-started", "recording-a-meeting", "meeting-saved",
                   "learning-your-voice", "notification-history", "no-notifications", "a-tip", "repair-after-an-update"]) assert.ok(B.BEAT_IDS.includes(id), id)
 console.log("modes_beats ok")
+
+// ---- r31-design-3: the Modes states as the design draws them
+{
+    let r = beat({ card: { type: "info", title: "Zoom call detected", text: "x", id: "meeting-offer", actions: OFFER } })
+    assert.strictEqual(r.label, "You joined a call")                                                   // not the daemon's "<App> call detected"
+    r = beat({ card: { type: "ring", kind: "timer", label: "Focus complete · 25 min", id: "f1", secs: 1500, held: 3 } })
+    assert.strictEqual(r.label, "Focus complete  ·  25:00"); assert.strictEqual(r.text, "Three notices were held for you.")
+    assert.deepStrictEqual(r.acts.map(a => a.t), ["Show them", "Another round"])
+    r = beat({ card: { type: "ring", kind: "timer", label: "Focus complete · 25 min", id: "f1", secs: 1500, held: 1 } })
+    assert.strictEqual(r.text, "One notice was held for you.")
+    r = beat({ card: { type: "ring", kind: "timer", label: "Focus complete · 25 min", id: "f1", secs: 1500, held: 0 } })
+    assert.strictEqual(r.text, "Your focus session has ended."); assert.deepStrictEqual(r.acts.map(a => a.t), ["Another round"])   // nothing to show
+    r = beat({ card: { type: "info", title: "Meeting saved", id: "meeting", seconds: 2280, lines: 212, bookmarks: 6,
+                       text: "212 lines · 6 bookmarks · 38:00\n/home/n/meetings/sync", actions: [{ label: "Open", what: "open", arg: "/x" }] } })
+    assert.strictEqual(r.text, "38 minutes."); assert.strictEqual(r.label, "Meeting saved")
+    r = beat({}, { modes: { enroll: { state: "start", have: 0, need: 3, prompt: "Say 3 sentences", sentence: "The harbour lights came on at dusk." } } })
+    assert.strictEqual(r.text, "Read this aloud: “The harbour lights came on at dusk.”"); assert.strictEqual(r.label, "Learning your voice  ·  1 of 3")
+    r = beat({}, { modes: { enroll: { state: "clip", have: 1, need: 3, sentence: "A quiet river." } } })
+    assert.strictEqual(r.label, "Learning your voice  ·  2 of 3"); assert.ok(/A quiet river/.test(r.text))
+}
+
+// ---- r31-design-3: the notices
+{
+    const g = M.notice("guard", { verdict: "block", why: "permanent delete declined", rule: "no-rm" })
+    assert.strictEqual(g.text, "Blocked an action"); assert.strictEqual(g.action, "Why"); assert.strictEqual(g.more, undefined)
+    assert.deepStrictEqual(g.act, { k: "modes", d: { "do": "guard_why", why: "permanent delete declined", rule: "no-rm" } })
+    assert.strictEqual(M.notice("guard", { verdict: "block" }).action, undefined)                                       // no reason known: nothing to ask for
+    const u = M.notice("updated", { version: "0.9.4", url: "https://github.com/Nicolaslahri/Nimbus/commits/abc1234" })
+    assert.strictEqual(u.action, "What’s new"); assert.deepStrictEqual(u.act, { k: "card", d: { name: "open", arg: "https://github.com/Nicolaslahri/Nimbus/commits/abc1234" } })
+    assert.strictEqual(M.notice("updated", { version: "0.9.4", url: "javascript:x" }).action, undefined)               // only https links
+}
