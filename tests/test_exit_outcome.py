@@ -10,10 +10,12 @@ RAW = re.compile(r'\b(?:emit|feed)\("exit",\s*\{[^\n]*')
 class ExitCarriesOutcome(unittest.TestCase):
     def test_no_raw_exit_emit_without_outcome(self):
         bad = []
-        for f in ROOT.glob("*.py"):
+        for f in ROOT.rglob("*.py"):
+            if "tests" in f.relative_to(ROOT).parts or ".git" in f.parts:
+                continue
             for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
                 if RAW.search(line) and '"outcome"' not in line:
-                    bad.append(f"{f.name}:{n}: {line.strip()}")
+                    bad.append(f"{f.relative_to(ROOT)}:{n}: {line.strip()}")
         self.assertEqual(bad, [])
 
     def test_vision_answer_exit(self):
