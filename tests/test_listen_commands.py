@@ -58,3 +58,18 @@ class ListenOnly(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShoppingCommands(unittest.TestCase):
+    """Live 2026-12-20: 'order milk from Blinkit' was dropped 4 times (lex.cmd 0.25: 'order' was a weak verb and Blinkit
+    unknown), while 'open milk from Blinkit' went through."""
+
+    def test_shopping_commands_score_as_commands(self):
+        from voice.listening import lexical as L
+        for t in ("order milk from Blinkit", "buy bread on zepto", "order food from swiggy"):
+            self.assertGreaterEqual(L.analyze(t)["lex.cmd"], 0.8, t)
+
+    def test_talk_about_shopping_is_not_a_command(self):
+        from voice.listening import lexical as L
+        for t in ("I ordered it yesterday", "we should order pizza tonight", "did you buy it"):
+            self.assertLess(L.analyze(t)["lex.cmd"], 0.3, t)
