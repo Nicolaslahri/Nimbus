@@ -1,0 +1,89 @@
+"""r29d: 'Start us' opened Spotify and ticked (a 2-letter loose match inside 'music player'); 'open milk from Blinkit'
+died with 'the last step failed' because the wallet was locked and nobody said so."""
+import unittest
+from unittest import mock
+
+import desktop
+import nimbusd
+
+
+class Bridge:
+    up = False
+
+
+class OpenJunk(unittest.TestCase):
+    APPS = [("spotify", ["spotify", "spotify", "spotify", "music player"]), ("org.gnome.Nautilus", ["org.gnome.nautilus", "nautilus", "files"])]
+
+    def cmd(self, target):
+        with mock.patch.object(desktop, "WIN", False), mock.patch.object(desktop.sys, "platform", "linux"), \
+                mock.patch.object(desktop, "desktop_apps", return_value=self.APPS):
+            return desktop.open_command(target)
+
+    def test_two_letter_scrap_matches_nothing(self):
+        for t in ("us", "it", "me"):
+            with self.assertRaises(ValueError, msg=t):
+                self.cmd(t)
+
+    def test_real_loose_names_still_open(self):
+        self.assertEqual(self.cmd("music player"), "gtk-launch 'spotify'")
+        self.assertEqual(self.cmd("spot"), "gtk-launch 'spotify'")
+
+    def test_start_us_fast_path_runs_an_open_that_fails(self):
+        with mock.patch.object(desktop, "desktop_apps", return_value=self.APPS):
+            say, acts = nimbusd.fast_path("Start us", Bridge())
+        self.assertEqual(acts, [{"do": "open", "target": "us"}])
+
+    def test_open_action_raises_cannot_do(self):
+        t = nimbusd.Task.__new__(nimbusd.Task)
+        t.text, t.dry, t.hands, t.d, t.lctx = "start us", False, mock.Mock(), mock.MagicMock(), None
+        t.cmd_delete, t.cmd_key, t.stopped = None, "", False
+        with mock.patch.object(nimbusd, "open_command", side_effect=ValueError("no app")), \
+                mock.patch.object(nimbusd.lh, "gate", return_value="ok"), \
+                mock.patch.object(nimbusd.PROFILES, "blocked", return_value=""), \
+                mock.patch.object(t, "seen_action", return_value={}, create=True):
+            with self.assertRaises(nimbusd.CannotDo) as c:
+                t.act({"do": "open", "target": "us"}, [])
+        self.assertIn("could not find", c.exception.say)
+        self.assertNotIsInstance(c.exception, nimbusd.TellUser)
+
+
+class ShopOrder(unittest.TestCase):
+    def test_open_and_order_go_to_the_same_flow(self):
+        for phrase in ("open milk from Blinkit", "order milk from Blinkit", "Order milk from blinkit please"):
+            say, acts = nimbusd.fast_path(phrase, Bridge())
+            self.assertEqual(acts, [{"do": "shop_order", "text": "order milk from Blinkit"}], phrase)
+            self.assertIn("confirmation card", say)
+
+    def test_say_reads_plainly_and_pay_phrases_go_to_the_model(self):
+        say, _ = nimbusd.fast_path("buy milk from amazon", Bridge())
+        self.assertTrue(say.startswith("Starting an order for milk on Amazon.in."), say)
+        self.assertNotIn("Starting a Amazon", say)
+        for phrase in ("order milk from blinkit and pay", "open it", "open this"):
+            got = nimbusd.fast_path(phrase, Bridge())
+            self.assertFalse(got and got[1] and got[1][0]["do"] in ("shop_order", "open"), phrase)
+
+    def test_not_a_shop_is_left_alone(self):
+        got = nimbusd.fast_path("open milk from the fridge", Bridge())
+        self.assertFalse(got and got[1] and got[1][0]["do"] == "shop_order")
+
+    def _task(self, err):
+        t = nimbusd.Task.__new__(nimbusd.Task)
+        t.d = mock.Mock()
+        t.d.shop.start.side_effect = RuntimeError(err)
+        t.dry = False
+        return t
+
+    def test_locked_wallet_is_a_failure_with_the_reason(self):
+        with self.assertRaises(nimbusd.CannotDo) as c:
+            self._task("wallet: locked").shop_order({"text": "order milk from Blinkit"})
+        self.assertIn("wallet is locked", c.exception.say)
+        self.assertNotIn("wallet: locked", c.exception.say)
+
+    def test_other_reasons_are_plain(self):
+        with self.assertRaises(nimbusd.CannotDo) as c:
+            self._task("no saved address called home: add it in the wallet first").shop_order({"text": "order milk from Blinkit"})
+        self.assertTrue(c.exception.say.startswith("No saved address called home"))
+
+
+if __name__ == "__main__":
+    unittest.main()

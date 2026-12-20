@@ -504,6 +504,9 @@ def _url_arg(url: str) -> str:
     return "'" + url.replace("'", "%27").replace(" ", "%20") + "'"
 
 
+_NOT_AN_APP = frozenset("us me you him her them it its that this there here one thing something stuff".split())
+
+
 def open_command(target: str) -> str:
     if WIN:
         return _win_open_command(target)
@@ -527,9 +530,11 @@ def open_command(target: str) -> str:
     for stem, names in apps:
         if want in names:
             return f"gtk-launch {_sh_single(stem)}"
-    for stem, names in apps:
-        if any(want in n for n in names[:4]):
-            return f"gtk-launch {_sh_single(stem)}"
+    # a loose match needs a real word to match: "us" is inside "music player" but names no app (Start us opened Spotify)
+    if len(want) >= 3 and want not in _NOT_AN_APP:
+        for stem, names in apps:
+            if any((want in n if len(want) >= 4 else re.search(r"(?<![a-z0-9])" + re.escape(want), n)) for n in names[:4]):
+                return f"gtk-launch {_sh_single(stem)}"
     raise ValueError(f"no app, folder or link called {t!r}")
 
 
