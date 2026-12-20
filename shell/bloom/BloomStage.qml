@@ -1,41 +1,411 @@
-// STUB (commit 1): the orb alone and an empty pill, with the final API v1 surface so hosts can build against it.
+// BloomStage: the whole bloom scene. The orb is the interface: whatever has to be said is drawn out of it by its own
+// strands (StrandPill), the menu is five beads on its rim, idle it grows eyes, and it turns into numerals, a code or a record.
+// API v1 (docs/bloom-port.md section 3.2). Host-agnostic: no Quickshell, no bridge calls. Everything host-specific goes
+// through `host` (BloomHost); everything daemon-side comes in through `ui` (read-only here).
 import QtQuick
 import "../arc" as Arc
+import "BloomLogic.js" as BL
+import "BloomBeats.js" as BB
 
 Item {
     id: stage
-    required property var ui
+    focus: true
+
+    // ---- inputs
+    required property var ui                    // the host's root state object (shell.qml root / bar.qml root)
     required property BloomHost host
     property bool active: host.visible && !host.screenLocked
     property int idleFps: 30
-    property bool offscreen: false
+    property bool offscreen: false              // software canvases, no wall-clock animation (stills, tests)
     property real fixedDt: 0
-    property var beatOverride: null
-    readonly property var beat: beatOverride || ({ id: "resting", label: "" })
+    property var beatOverride: null             // a prototype-style beat: draws it instead of what `ui` says (stills, design tests)
+
+    // ---- outputs
+    readonly property var beat: beatOverride || bstate.beat
     readonly property string beatId: beat ? beat.id : "resting"
-    readonly property real orbD: host.orbPx(ui.orbSize)
-    readonly property point orbCenter: Qt.point(host.orbHome.x < 0 ? width / 2 : host.orbHome.x, host.orbHome.y < 0 ? height - orbD / 2 - 96 : host.orbHome.y)
-    readonly property string pillSide: "right"
-    readonly property bool menuOpen: false
-    readonly property bool typing: false
+    readonly property real orbD: host.orbPx(ui.orbSize || 112)
+    readonly property rect wa: host.workArea
+    readonly property point orbCenter: _orbC
+    readonly property string pillSide: pill.side
+    readonly property bool menuOpen: _menuOpen
+    readonly property bool typing: pill.input && pill.shown
     readonly property var hitItems: host.hitItems
     readonly property string hitRects: host.hitRects
-    readonly property real clock: 0
-    function openTyping() {}
-    function openMenu(on) {}
-    function closeAll() {}
-    function snapshotBeats() { return ["resting"] }
+    readonly property real clock: _clock
+    readonly property var pillItem: pill
+    readonly property var orbView: orb
+    readonly property var beadsItem: beads
+    readonly property var eyesItem: eyes
+    readonly property bool pillHovered: pill.hovered
+    function openTyping() { _menuOpen = false; panel = ""; intent("toggle", { open: true }) }
+    function openMenu(on) { _menuOpen = on !== false; if (_menuOpen) Qt.callLater(() => menu.focusBead(0)) }
+    function closeAll() {
+        if (_menuOpen) { _menuOpen = false; return }
+        if (panel !== "") { panel = ""; intent("dismiss", {}); return }
+        intent("dismiss", {})
+    }
+    function snapshotBeats() { return BB.BEAT_IDS.slice() }
+    // stills and tests drive time by hand
+    function step(dt) { _clock += dt; pill.paint(); beads.step(dt) }
     signal intent(string kind, var data)
-    signal beatChanged(string id)
+    signal beatEntered(string id)   // the spec called this beatChanged: that clashes with the `beat` property's own change signal
     signal settingsRequested(string section)
     signal orbDragged(real cx, real cy)
     signal orbDropped(real cx, real cy)
 
+    // ---- local UI state
+    property string panel: ""                   // "" | quick | model | jobs | cost (the orb menu's panels)
+    property bool _menuOpen: false
+    property bool menuTail: false
+    on_MenuOpenChanged: { menuTail = true; menuTailTimer.restart() }
+    Timer { id: menuTailTimer; interval: 900; onTriggered: stage.menuTail = false }
+    property real _clock: 0
+    property real nowMs: Date.now()
+    property string notice: ""                  // a transient system notice: "offline" | "muted"
+    property bool eyesOn: false
+    property point _dragAt: Qt.point(-1, -1)    // the orb centre while it is dragged / just dropped
+    property bool dragging: false
+    readonly property point _orbC: {
+        const home = _dragAt.x >= 0 ? _dragAt : host.orbHome
+        const c = BL.orbCenter(home, orbD, { x: wa.x, y: wa.y, w: wa.width, h: wa.height })
+        return Qt.point(c.x, c.y)
+    }
+    onBeatIdChanged: { eyesOn = false; if (beatId !== "resting") eyesTimer.stop(); else eyesTimer.restart(); beatEntered(beatId) }
+    Connections {
+        target: host
+        function onFocusRequested() { stage.openTyping() }
+        function onMenuRequested() { stage.openMenu(true) }
+        function onScreenChanged() { stage._dragAt = Qt.point(-1, -1) }
+        function onOrbHomeChanged() { stage._dragAt = Qt.point(-1, -1) }
+    }
+
+    BloomState {
+        id: bstate
+        ui: stage.ui
+        now: stage.nowMs
+        ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice })
+    }
+    // transient notices: shown once when they start, then they fade
+    Connections {
+        target: stage.ui
+        ignoreUnknownSignals: true
+        function onOfflineChanged() { if (stage.ui.offline) { stage.notice = "offline"; noticeTimer.restart() } else if (stage.notice === "offline") stage.notice = "" }
+        function onLstateChanged() { if (stage.ui.lstate === "muted" || stage.ui.lstate === "privacy") { stage.notice = "muted"; noticeTimer.restart() } else if (stage.notice === "muted") stage.notice = "" }
+    }
+    Timer { id: noticeTimer; interval: 6000; onTriggered: stage.notice = "" }
+    Timer { id: eyesTimer; interval: 20000; running: stage.beatId === "resting" && !stage._menuOpen; onTriggered: stage.eyesOn = true }
+    Timer { id: panelTimer; interval: 14000; running: stage.panel !== "" && stage.panel !== "quick" && !pill.hovered; onTriggered: stage.panel = "" }
+    // wall-clock for countdowns and timers: only ticks while one is on screen
+    readonly property bool live: !!(beat && (beat.countdown || beat.timer || beat.media || beatId.startsWith("pairing")))
+    Timer { interval: 250; repeat: true; running: stage.live && stage.active; onTriggered: stage.nowMs = Date.now() }
+
+    // ---- the shared animation clock: one FrameAnimation, only while something moves
+    readonly property bool moving: pill.t > 0.002 || beads.m > 0.01 || eyes.active || _menuOpen || code.grow > 0.01 || cover.opacity > 0.01 || menuTail
+    FrameAnimation {
+        running: stage.active && stage.moving && !stage.offscreen
+        onTriggered: stage.step(Math.min(0.05, frameTime) * (stage.ui.reducedMotion ? 0.3 : 1))
+    }
+
+    // ---- what the beat says, with the live parts filled in
+    readonly property var cd: beat ? beat.countdown : null
+    readonly property real cdLeft: cd ? Math.max(0, (cd.end - nowMs) / 1000) : 0
+    function leftText(s) { s = Math.ceil(s); return s >= 60 ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : s + " s" }
+    readonly property string subLive: (beat.sub || "") + (cd ? ((beat.sub ? "  ·  " : "") + cd.text + " " + leftText(cdLeft)) : "")
+    readonly property real timerLeft: beat && beat.timer ? Math.max(0, Math.ceil(beat.timer.end - nowMs / 1000)) : 0
+    readonly property string figureText: {
+        if (!beat) return ""
+        if (beat.figure) return beat.figure
+        if (beat.job) return Math.min(99, Math.round(beat.job.pct)) + "%"
+        if (beat.timer) return Math.floor(timerLeft / 60) + ":" + String(timerLeft % 60).padStart(2, "0")
+        return ""
+    }
+    readonly property real mediaProgress: {
+        const m = beat ? beat.media : null
+        if (!m || !(m.len > 0)) return -1
+        return Math.max(0, Math.min(1, (m.pos + (m.playing && m.t0 > 0 ? nowMs / 1000 - m.t0 : 0)) / m.len))
+    }
+    function env(t) { return Math.max(0, 0.42 + 0.3 * Math.sin(t * 7.3) * Math.sin(t * 2.1) + 0.18 * Math.sin(t * 13)) }
+
+    // ---- routing what the pill and the menu emit
+    function emit(kind, data) { intent(kind, data); host.intent(kind, data) }
+    function runAct(a) {
+        if (!a) return
+        if (a.k === "copy") { host.copyText(a.d && a.d.text !== undefined ? a.d.text : ""); return }
+        if (a.k === "pick" && a.d && a.d.via === "model") panel = ""
+        emit(a.k, a.d || {})
+    }
+    function actByName(name) { for (const a of (beat.acts || [])) if (a.t === name) return a; return null }
+    function transportByName(name) { for (const t of (beat.transport || [])) if (t.n === name) return t; return null }
+
+    // ---- the strand pill
+    StrandPill {
+        id: pill
+        anchors.fill: parent
+        wa: stage.wa
+        cx: stage.orbCenter.x; cy: stage.orbCenter.y
+        r: stage.orbD / 2 * (code.on ? 1.22 : beads.text.length > 4 ? 1.12 : beads.active ? 1.02 : 1)
+        Behavior on r { enabled: !stage.offscreen; NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+        clock: stage._clock
+        tint: stage.ui.hc ? stage.ui.cyan : orb.accent
+        hc: stage.ui.hc === true
+        offscreen: stage.offscreen
+        reduced: stage.ui.reducedMotion === true
+        family: stage.host.fontFamily
+        label: stage.beat.label || ""
+        text: stage.beat.text || ""
+        sub: stage.subLive
+        value: stage.beat.value || ""
+        rows: stage.beat.rows || []
+        actions: (stage.beat.acts || []).map(a => a.t)
+        transport: (stage.beat.transport || []).map(t => t.n)
+        panel: stage.beat.panel || ""
+        input: stage.beat.input === true
+        secret: stage.beat.secret === true
+        placeholder: stage.beat.hint || "Ask Nimbus anything…"
+        caps: stage.beat.plain !== true
+        progress: stage.mediaProgress
+        countdown: stage.cd ? Math.max(0, Math.min(1, stage.cdLeft / stage.cd.total)) : -1
+        dismissable: stage.beat.dismissable === true
+        shown: stage.active && (input || text !== "" || value !== "" || rows.length > 0 || panel !== "" || label !== "" || transport.length > 0)
+        onAction: name => { const t = stage.transportByName(name); stage.runAct(t || stage.actByName(name)) }
+        onPicked: i => { const r = (stage.beat.rows || [])[i]; if (r && r.pick) stage.runAct(r.pick) }
+        onSubmitted: s => {
+            if (stage.beat.secret) stage.emit("secret", { id: stage.beat.secretId, value: s })
+            else if (stage.beat.search) stage.emit("palette", { run: true })
+            else if (s.trim() !== "") stage.emit("submit", { text: s })
+        }
+        onClicked: if (stage.beat.dismissable) stage.emit("dismiss", {})
+        onEscaped: stage.closeAll()
+        onShownChanged: if (shown && input) Qt.callLater(() => pill.inputField.forceActiveFocus())
+        onInputChanged: if (input && shown) Qt.callLater(() => pill.inputField.forceActiveFocus())
+        Connections {
+            target: pill.inputField
+            function onTextChanged() { if (stage.beat.search) stage.emit("palette", { q: pill.inputField.text }) }
+            function onCursorPositionChanged() {}
+        }
+    }
+
+    // ---- the orb: the arc engine's globe, or beads forming a figure / eyes / a code / a record
+    readonly property var arc: ui.arcCtl || null
+    readonly property bool sim: beatOverride !== null || arc === null
     Arc.ArcView {
+        id: orb
         x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
-        hero: true; orbD: stage.orbD; showTitle: false; shade: 0; glow: 0.55
+        opacity: (beads.active || code.on || eyes.active ? 0 : 1) * (stage.ui.idleDim === true && stage.beatId === "resting" ? 0.78 : 1)
+        Behavior on opacity { enabled: !stage.offscreen; NumberAnimation { duration: beads.active ? 420 : 620; easing.type: Easing.InOutSine } }
+        hero: true
+        orbD: stage.orbD
+        showTitle: false
+        shade: 0
+        glow: 0.55
+        idleFps: stage.idleFps
         forceImage: stage.offscreen
-        animate: stage.active
-        scene: "ready"
+        fixedDt: stage.fixedDt > 0 ? stage.fixedDt : (stage.offscreen ? 1 / 30 : 0)
+        animate: stage.active && opacity > 0.01
+        reducedMotion: stage.ui.reducedMotion === true
+        scene: stage.beat.scene ? stage.beat.scene : (stage.arc && !stage.sim ? stage.arc.scene : "ready")
+        seq: stage.arc && !stage.sim ? stage.arc.seq : 0
+        micLevel: stage.sim ? (scene === "userspeaking" || scene === "listening" ? stage.env(stage._clock) : 0) : stage.arc.micLevel
+        speakLevel: stage.sim ? (scene === "speaking" || scene === "eq" ? stage.env(stage._clock * 0.9) : 0) : stage.arc.speakLevel
+        aimX: stage.arc && !stage.sim ? stage.arc.aimX : 0.5
+        aimY: stage.arc && !stage.sim ? stage.arc.aimY : 0.5
+        scrollDir: stage.arc && !stage.sim ? stage.arc.scrollDir : 1
+        keyCount: stage.arc && !stage.sim ? stage.arc.keyCount : 2
+        muted: stage.arc && !stage.sim ? stage.arc.muted : false
+        progress: stage.arc && !stage.sim ? stage.arc.progress : 0
+        extra: stage.cd ? ({ cdLeft: stage.cdLeft, cdTotal: stage.cd.total, fraction: 1 - stage.cdLeft / stage.cd.total, filled: Math.floor(6 * (1 - stage.cdLeft / stage.cd.total)) })
+               : (stage.arc && !stage.sim ? stage.arc.extra : ({}))
+    }
+    // idle: two small eyes instead of the globe; they follow the pointer while it moves
+    property real lastMove: -10
+    Connections { target: host; function onPointerChanged() { stage.lastMove = stage._clock } }
+    BeadEyes {
+        id: eyes
+        active: stage.active && stage.beat.eyes === true
+        x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
+        orbD: stage.orbD; clock: stage._clock; tint: orb.accent
+        following: stage.host.pointer.x >= 0 && stage._clock - stage.lastMove < 2.5
+        lookX: BL.look(stage.host.pointer.x, stage.host.pointer.y, stage.orbCenter.x, stage.orbCenter.y).x
+        lookY: BL.look(stage.host.pointer.x, stage.host.pointer.y, stage.orbCenter.x, stage.orbCenter.y).y
+    }
+    // a code to scan: the orb's beads fly into the squares and settle on a pale tile a phone camera can read
+    Item {
+        id: code
+        readonly property var m: stage.beat.qr || []
+        readonly property bool on: m.length > 0
+        readonly property real side: Math.round(stage.orbD * 1.18)
+        property real grow: on ? 1 : 0
+        Behavior on grow { enabled: !stage.offscreen; NumberAnimation { duration: code.on ? 1100 : 380; easing.type: Easing.InOutSine } }
+        x: stage.orbCenter.x - side / 2; y: stage.orbCenter.y - side / 2; width: side; height: side
+        visible: grow > 0.01
+        Rectangle { anchors.fill: parent; radius: 22; color: "#f3f4ff"; opacity: Math.max(0, code.grow * 2.2 - 1.2); scale: 0.86 + 0.14 * code.grow }
+        Canvas {
+            anchors.fill: parent
+            property real g: code.grow
+            onGChanged: requestPaint()
+            property var matrix: code.m
+            onMatrixChanged: requestPaint()
+            property color glow: orb.accent
+            renderTarget: stage.offscreen ? Canvas.Image : Canvas.FramebufferObject
+            renderStrategy: stage.offscreen ? Canvas.Cooperative : Canvas.Threaded
+            onPaint: {
+                const g = getContext("2d"); g.reset()
+                const m = matrix, n = m.length
+                if (n === 0) return
+                const pad = 16, cell = (width - 2 * pad) / n, mid = width / 2
+                const settled = Math.max(0, code.grow * 2.2 - 1.2)             // 0: loose glowing beads, 1: crisp dark squares
+                g.fillStyle = settled > 0.5 ? "#0b1020" : String(glow)
+                for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+                    if (m[y].charAt(x) !== "1") continue
+                    const tx = pad + (x + 0.5) * cell, ty = pad + (y + 0.5) * cell
+                    const far = Math.hypot(tx - mid, ty - mid) / (width * 0.7)
+                    let k = Math.max(0, Math.min(1, code.grow * 1.9 - far * 0.9)); k = 1 - Math.pow(1 - k, 3)
+                    if (k <= 0) continue
+                    const px = mid + (tx - mid) * k, py = mid + (ty - mid) * k
+                    const half = cell / 2 * (0.45 + 0.57 * settled), rr = half * (1 - settled) + 0.6 * settled
+                    g.globalAlpha = 0.35 + 0.65 * k
+                    g.beginPath(); g.roundedRect(px - half, py - half, 2 * half, 2 * half, rr, rr); g.fill()
+                }
+            }
+        }
+    }
+    // the player: the cover turns inside the sound ring like a record
+    Canvas {
+        id: cover
+        readonly property bool on: stage.beatId === "now-playing"
+        readonly property string src: stage.beat.cover || ""
+        width: Math.round(stage.orbD * 0.66); height: width
+        x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
+        opacity: on ? 1 : 0
+        scale: 0.7 + 0.3 * opacity
+        visible: opacity > 0.01
+        rotation: (stage._clock * 9) % 360
+        renderTarget: stage.offscreen ? Canvas.Image : Canvas.FramebufferObject
+        renderStrategy: stage.offscreen ? Canvas.Cooperative : Canvas.Threaded
+        Behavior on opacity { enabled: !stage.offscreen; NumberAnimation { duration: 520; easing.type: Easing.InOutSine } }
+        onWidthChanged: requestPaint()
+        onSrcChanged: { if (src !== "") loadImage(src); requestPaint() }
+        onImageLoaded: requestPaint()
+        onOnChanged: if (on) requestPaint()
+        onPaint: {
+            const g = getContext("2d"); g.reset()
+            const w = width, c = w / 2
+            g.beginPath(); g.arc(c, c, c - 1, 0, 2 * Math.PI); g.clip()
+            if (src !== "" && isImageLoaded(src)) g.drawImage(src, 0, 0, w, w)
+            else {
+                g.fillStyle = "#b3202a"; g.fillRect(0, 0, w, w)
+                const blobs = [[0.3, 0.35, 0.6, "#ff7a1a"], [0.72, 0.62, 0.55, "#ffc22e"], [0.25, 0.8, 0.45, "#e0265f"], [0.8, 0.2, 0.4, "#7a1fd1"], [0.5, 0.5, 0.25, "#fff1c9"]]
+                for (const b of blobs) {
+                    const gr = g.createRadialGradient(b[0] * w, b[1] * w, 0, b[0] * w, b[1] * w, b[2] * w)
+                    gr.addColorStop(0, b[3]); gr.addColorStop(1, "rgba(0,0,0,0)")
+                    g.fillStyle = gr; g.fillRect(0, 0, w, w)
+                }
+            }
+            g.fillStyle = "#0a0b10"; g.beginPath(); g.arc(c, c, w * 0.045, 0, 2 * Math.PI); g.fill()      // the spindle hole
+        }
+    }
+    BeadForm {
+        id: beads
+        x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
+        orbD: stage.orbD
+        clock: stage._clock
+        tint: orb.accent
+        text: stage.figureText
+        glyph: stage.beat.glyph || ""
+        fraction: stage.beat.timer ? Math.max(0, Math.min(1, stage.timerLeft / stage.beat.timer.total)) : stage.beat.job ? Math.min(0.99, stage.beat.job.pct / 100) : -1
+    }
+
+    // ---- the orb's menu
+    MouseArea { id: catcher; anchors.fill: parent; enabled: stage._menuOpen; z: -1; onClicked: stage._menuOpen = false }     // click away
+    OrbMenu {
+        id: menu
+        anchors.fill: parent
+        cx: stage.orbCenter.x; cy: stage.orbCenter.y; r: stage.orbD / 2; tint: stage.ui.hc ? stage.ui.cyan : orb.accent; clock: stage._clock
+        family: stage.host.fontFamily
+        wa: stage.wa
+        hc: stage.ui.hc === true
+        open: stage._menuOpen
+        onChosen: id => {
+            stage._menuOpen = false
+            if (id === "settings") { stage.settingsRequested(""); stage.host.openSettings(""); stage.emit("menu", { id: "settings" }) }
+            else { stage.panel = id; stage.emit("menu", { id: id }) }
+        }
+        Keys.onEscapePressed: stage._menuOpen = false
+    }
+
+    // ---- the orb's own mouse: click, hold or right-click for the menu, drag to move
+    Item {
+        id: orbHit
+        x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
+        width: Math.round(stage.orbD * 0.92); height: width
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: "Nimbus orb, " + (stage.beat.label || stage.beatId.replace(/-/g, " "))
+        Accessible.onPressAction: stage.orbClick()
+        Keys.onReturnPressed: stage.orbClick()
+        Keys.onSpacePressed: stage.orbClick()
+        Keys.onMenuPressed: stage.openMenu(!stage._menuOpen)
+        Rectangle { anchors.fill: parent; radius: width / 2; color: "transparent"; visible: orbHit.activeFocus; border.width: 2; border.color: stage.ui.hc ? "#ffffff" : Qt.lighter(orb.accent, 1.3) }
+        MouseArea {
+            id: orbMouse
+            anchors.fill: parent
+            cursorShape: drag ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            property bool drag: false
+            property point at
+            function inside(x, y) { const r = width / 2, dx = x - r, dy = y - r; return dx * dx + dy * dy <= r * r }
+            onPressAndHold: if (!drag && inside(mouseX, mouseY)) { stage._menuOpen = true; drag = true }
+            onPressed: m => {
+                if (!inside(m.x, m.y)) { m.accepted = false; return }
+                at = mapToItem(stage, m.x, m.y); drag = false
+                if (m.button === Qt.RightButton) { stage._menuOpen = !stage._menuOpen; drag = true }
+            }
+            onPositionChanged: m => {
+                if (!pressed) return
+                const p = mapToItem(stage, m.x, m.y)
+                if (stage._menuOpen || !drag && Math.abs(p.x - at.x) + Math.abs(p.y - at.y) < 6) return
+                drag = true; stage.dragging = true
+                const c = stage.orbCenter
+                const n = BL.clampOrb(c.x + p.x - at.x, c.y + p.y - at.y, stage.orbD, { x: stage.wa.x, y: stage.wa.y, w: stage.wa.width, h: stage.wa.height })
+                stage._dragAt = Qt.point(n.x, n.y)
+                at = p
+                stage.orbDragged(n.x, n.y)
+            }
+            onReleased: {
+                if (stage.dragging) {
+                    stage.dragging = false
+                    stage.orbDropped(stage._dragAt.x, stage._dragAt.y); stage.host.orbMoved(stage._dragAt.x, stage._dragAt.y)
+                } else if (!drag) stage.orbClick()
+                drag = false
+            }
+            onDoubleClicked: { stage._dragAt = Qt.point(-1, -1); stage.host.orbMoved(-1, -1) }
+        }
+    }
+    function orbClick() {
+        if (_menuOpen) { _menuOpen = false; return }
+        if (ui.busy === true) { emit("stop", {}); return }
+        if (ui.listening === true || ui.expanded === true) { emit("talk", {}); return }
+        emit("toggle", {})
+    }
+
+    // ---- what the host needs to know: where clicks land, whether it needs the keyboard
+    readonly property var _hits: stage._menuOpen ? [catcher] : [orbHit, pill.hitBox]
+    Binding { target: stage.host; property: "hitItems"; value: stage._hits }
+    Binding { target: stage.host; property: "hitRects"; value: stage._rects() }
+    function _rects() {
+        const l = []
+        if (_menuOpen) l.push([0, 0, width, height])
+        else {
+            const o = BL.orbHit(orbCenter.x, orbCenter.y, orbD); l.push(o)
+            if (pill.hitBox.width > 0) l.push([pill.hitBox.x, pill.hitBox.y, pill.hitBox.width, pill.hitBox.height])
+        }
+        return JSON.stringify(BB.hitList(l))
+    }
+    Binding { target: stage.host; property: "keyboardWanted"; value: stage.typing || stage._menuOpen || stage.beat.wantsKeys === true }
+    Binding { target: stage.host; property: "keyboardExclusive"; value: stage.beat.exclusive === true }
+
+    Keys.onPressed: e => {
+        if (e.key === Qt.Key_Escape) { closeAll(); e.accepted = true }
+        else if (e.key === Qt.Key_Comma && (e.modifiers & Qt.ControlModifier)) { openMenu(true); e.accepted = true }
     }
 }

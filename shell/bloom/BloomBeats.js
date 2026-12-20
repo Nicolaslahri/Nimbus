@@ -1,0 +1,370 @@
+.pragma library
+// BloomBeats: turns the host's `ui` state (and a little local UI state) into ONE "beat": what the orb and its pill show right now.
+// Pure logic, no drawing, no Quickshell: node-testable (tests/morph/bloom_beats.test.js) and QML-importable.
+//
+// A beat is a plain object:
+//   id        prototype name, lower-case with dashes ("pairing-scan-the-code")
+//   group     "Talking" | "Working" | "Answers" | "Panels" | "System"
+//   scene     ArcScenes id for the orb ("" = let the arc controller choose)
+//   label, text, sub, value, glyph, figure, plain, hint
+//   rows      [{text, note, state: done|now|todo|pick, bar, pick: {k, d}}]
+//   acts      [{t: "Label", k: intent kind | "copy", d: data}]  (the LAST one is the main action)
+//   transport [{n: "previous"|"pause"|"play"|"next", k, d}]
+//   input, secret (a text field in the pill), panel (PanelBody kind)
+//   countdown {end (ms epoch), total (s), text}   a ring drains round the main action; `text` is appended to sub
+//   timer     {end (s epoch), total (s)}          the orb turns into M:SS
+//   job       {pct}                                the orb turns into NN %
+//   media     {pos, len, t0, playing}              a thin progress track
+//   cover     image url on the record in the ring
+//   qr        ["0101..", ...]                      a code the orb's beads fly out into
+//   needsAnswer / exclusive / wantsKeys           host keyboard hints
+//   dismissable                                    a click on the pill (or Esc) clears it
+//   hold      ms the beat should stay up at least (used by the stage for transient notices)
+
+var GROUPS = { talking: "Talking", working: "Working", answers: "Answers", panels: "Panels", system: "System" }
+
+// Every beat id this build can draw (the stills sweep and snapshotBeats() use this list).
+var BEAT_IDS = [
+    "starting-up", "resting", "idle-the-eyes", "the-orbs-menu", "asleep", "waking", "listening", "hearing-you", "transcribing", "thinking",
+    "reply", "typing-a-request",
+    "steps-of-a-task", "looking-at-the-screen", "a-choice", "permission", "review-pause", "password", "admin-rights", "which-repo",
+    "done", "could-not-finish", "paused",
+    "timer", "timer-finished", "reminder", "weather", "rain", "now-playing", "a-sum", "converting", "the-time", "files", "your-day",
+    "this-computer", "a-long-job", "translation", "alarm", "screenshot", "an-answer",
+    "offline", "reconnecting", "microphone-off", "updating", "pairing-scan-the-code", "pairing-approve", "pairing-done",
+    "usage", "quick-actions", "choosing-a-model", "scheduled"
+]
+
+function str(v) { return v === undefined || v === null ? "" : String(v) }
+function num(v, d) { var n = Number(v); return isFinite(n) ? n : (d === undefined ? 0 : d) }
+function clock(s) {
+    s = Math.max(0, Math.round(s))
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60
+    var p = function (n) { return (n < 10 ? "0" : "") + n }
+    return h ? h + ":" + p(m) + ":" + p(x) : m + ":" + p(x)
+}
+function act(t, k, d) { return { t: t, k: k, d: d || {} } }
+function mk(id, group, o) {
+    var b = { id: id, group: group, scene: "", label: "", text: "", sub: "", value: "", glyph: "", figure: "", plain: false, hint: "",
+              rows: [], acts: [], transport: [], input: false, secret: false, panel: "", countdown: null, timer: null, job: null,
+              media: null, cover: "", qr: null, needsAnswer: false, exclusive: false, wantsKeys: false, dismissable: false, hold: 0 }
+    for (var k in o) b[k] = o[k]
+    return b
+}
+function cap(s) { s = str(s); return s.charAt(0).toUpperCase() + s.slice(1) }
+
+// weather icon name (material symbol or plain word) -> the glyph BeadForm can draw
+function weatherGlyph(icon, cond) {
+    var s = (str(icon) + " " + str(cond)).toLowerCase()
+    if (/rain|shower|drizzle|thunder|storm/.test(s)) return "rain"
+    if (/night|moon/.test(s)) return "moon"
+    if (/partly|few clouds|scattered|mostly sunny/.test(s)) return "partly"
+    if (/clear|sun/.test(s)) return "sun"
+    if (/cloud|overcast|fog|mist|haze|snow/.test(s)) return "cloud"
+    return "partly"
+}
+function qrRows(raw) {
+    var rows = []
+    if (!raw || !raw.length) return null
+    for (var i = 0; i < raw.length; i++) {
+        var r = raw[i], line = ""
+        if (typeof r === "string") line = r
+        else for (var j = 0; j < r.length; j++) line += r[j] ? "1" : "0"
+        rows.push(line)
+    }
+    for (var k = 0; k < rows.length; k++) if (rows[k].length !== rows.length) return null
+    return rows
+}
+function groups4(fp) {
+    var s = str(fp).replace(/[^0-9A-Za-z]/g, "").toUpperCase(), out = []
+    for (var i = 0; i < s.length; i += 4) out.push(s.slice(i, i + 4))
+    return out.join(" ")
+}
+function itemText(it) {
+    if (typeof it === "string") return it
+    if (!it) return ""
+    return str(it.text || it.title || it.name || it.label || it.line || "")
+}
+function itemNote(it) {
+    if (!it || typeof it === "string") return ""
+    return str(it.note || it.time || it.when || it.size || it.value || "")
+}
+function listRows(items, max) {
+    var out = []
+    var list = items || []
+    for (var i = 0; i < list.length && i < (max || 6); i++) {
+        var t = itemText(list[i])
+        if (t === "") continue
+        var r = { text: t }
+        var n = itemNote(list[i]); if (n !== "") r.note = n
+        out.push(r)
+    }
+    return out
+}
+
+// ---- cards (ui.card = the daemon's `card` event, d.type is the kind)
+function fromCard(d, ui) {
+    var t = str(d.type)
+    var id = str(d.id)
+    var copy = function (text) { return act("Copy", "copy", { text: str(text) }) }
+    switch (t) {
+    case "timer": {
+        var end = num(d.ends || d.at), total = Math.max(1, num(d.total, Math.max(1, end - Date.now() / 1000)))
+        return mk("timer", GROUPS.answers, { scene: "", label: str(d.label) || "Timer", text: "I’ll tell you when it’s up.",
+            acts: [act("Cancel", "card", { name: "cancel_timer", arg: d.id })], timer: { end: end, total: total } })
+    }
+    case "reminder": {
+        var at = num(d.at || d.ends)
+        return mk("reminder", GROUPS.answers, { label: "Reminder", text: str(d.label), glyph: "bell",
+            sub: at > 0 ? "at " + new Date(at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "",
+            acts: [act("Cancel", "card", { name: "cancel_timer", arg: d.id })], hold: 0 })
+    }
+    case "ring": {
+        var tm = d.kind === "timer"
+        var acts = []
+        if (d.snooze) acts.push(act(tm ? "Snooze 5 min" : "Snooze 10 min", "card", { name: "rem_snooze", arg: d.id }))
+        acts.push(act(tm ? "Stop" : "Done", "card", { name: "dismiss", arg: null }))
+        return mk(tm ? "timer-finished" : (d.kind === "alarm" ? "alarm" : "reminder"), GROUPS.answers, {
+            scene: tm || d.kind === "alarm" ? "alarm" : "", label: tm ? "Time’s up" : d.kind === "alarm" ? "Alarm" : "Reminder",
+            text: str(d.label), glyph: tm ? "" : "bell", acts: acts, needsAnswer: true })
+    }
+    case "weather": {
+        var g = weatherGlyph(d.icon, d.cond)
+        var title = [d.title, d.place].filter(Boolean).join("  ·  ")
+        var sub = [str(d.cond), d.high !== undefined && d.low !== undefined ? "high " + d.high + "°  ·  low " + d.low + "°" : ""].filter(Boolean).join("  ·  ")
+        if (d.feels !== undefined && !d.title) sub += (sub ? "  ·  " : "") + "feels " + d.feels + "°"
+        return mk(g === "rain" ? "rain" : "weather", GROUPS.answers, { label: title || "Weather", plain: true, value: str(d.temp) + "°", sub: sub, glyph: g, dismissable: true })
+    }
+    case "media": {
+        var play = d.playing === true
+        var tr = [{ n: "previous", k: "card", d: { name: "media", arg: "previous" } },
+                  { n: play ? "pause" : "play", k: "card", d: { name: "media", arg: "toggle" } },
+                  { n: "next", k: "card", d: { name: "media", arg: "next" } }]
+        var src = ({ spotify: "Spotify", ytmusic: "YouTube Music", youtube: "YouTube", jellyfin: "Jellyfin", plex: "Plex", music: "Apple Music" })[str(d.source)] || ""
+        return mk("now-playing", GROUPS.answers, { scene: play ? "eq" : "", label: (play ? "Now playing" : "Paused") + (src ? " · " + src : ""), text: str(d.title) || "Unknown track",
+            sub: str(d.artist || d.player), transport: tr, cover: str(d.art),
+            media: num(d.len) > 0 ? { pos: num(d.pos), len: num(d.len), t0: num(d.t0), playing: play } : null })
+    }
+    case "calc": {
+        var res = str(d.result)
+        return mk("a-sum", GROUPS.answers, { label: "A sum", text: str(d.expr), figure: res.length <= 8 ? res : "", value: res.length > 8 ? res : "", acts: [copy(res)], dismissable: true })
+    }
+    case "convert":
+        return mk("converting", GROUPS.answers, { label: str(d.from), plain: true, value: str(d.to), acts: [copy(d.to)], dismissable: true })
+    case "info":
+        if (d.original !== undefined)
+            return mk("translation", GROUPS.answers, { scene: "speaking", label: (str(d.title) || "Translation") + (d.lang ? " → " + d.lang : ""), text: str(d.text), sub: str(d.original), acts: [copy(d.text)], dismissable: true })
+        if (/^\d{1,2}:\d{2}/.test(str(d.title)))
+            return mk("the-time", GROUPS.answers, { label: str(d.text) || "Time", plain: true, value: str(d.title), dismissable: true })
+        return mk("an-answer", GROUPS.answers, { label: str(d.title) || "Nimbus", text: str(d.text), rows: listRows(d.rows || d.items), dismissable: true })
+    case "answer":
+    case "reply":
+        return mk("an-answer", GROUPS.answers, { label: str(d.q) || "Nimbus", text: str(d.text), acts: [copy(d.text)], dismissable: true })
+    case "system": {
+        var rows = (d.rows || []).slice(0, 5).map(function (r) { return { text: str(r.label), note: str(r.pct) + "%", bar: Math.max(0, Math.min(1, num(r.pct) / 100)) } })
+        return mk("this-computer", GROUPS.answers, { scene: "desktop", label: str(d.title) || "This computer", plain: true, rows: rows, dismissable: true })
+    }
+    case "notes":
+    case "journal":
+    case "agenda":
+    case "inbox":
+    case "mail": {
+        var rows2 = listRows(d.items || d.rows, 5)
+        return mk(t === "notes" || t === "journal" ? "your-day" : "your-day", GROUPS.answers, { scene: "notebook", label: str(d.title) || cap(t), text: str(d.text), rows: rows2, dismissable: true })
+    }
+    case "job": {
+        var pct = Math.round(num(d.percent))
+        var done = d.state === "done", failed = d.state === "failed" || d.state === "error"
+        return mk("a-long-job", GROUPS.answers, { scene: "", label: str(d.label) || "Working", text: str(d.stage || d.text), sub: str(d.eta),
+            job: done || failed ? null : { pct: pct }, acts: done || failed ? [act("Done", "card", { name: "dismiss", arg: null })] : [act("Cancel", "card", { name: "cancel", arg: d.id, via: "job" })] })
+    }
+    case "shot": {
+        var path = str(d.path)
+        return mk("screenshot", GROUPS.answers, { scene: "screenshot", label: "Captured", text: "Saved to " + (path.split("/").slice(-2, -1)[0] || "Pictures") + ".",
+            acts: [act("Copy", "card", { name: "shot_copy", arg: path }), act("Open", "card", { name: "open", arg: path })], dismissable: true })
+    }
+    case "files":
+    case "table":
+        return mk("files", GROUPS.answers, { scene: "doc-scan", label: str(d.title) || "Files", text: str(d.text), rows: listRows(d.rows || d.items, 5), dismissable: true })
+    default: {
+        var rows3 = listRows(d.rows || d.items, 5)
+        return mk(rows3.length ? "files" : "an-answer", GROUPS.answers, { label: str(d.title || d.heading) || "Nimbus", text: str(d.text), rows: rows3, dismissable: true })
+    }
+    }
+}
+
+// ---- the main entry
+// ctx: { typing, panel: "" | "quick" | "model" | "jobs" | "cost", eyes, notice: "" | "offline" | "muted" | "updating", now (ms) }
+function compute(ui, ctx) {
+    ctx = ctx || {}
+    var now = ctx.now || 0
+    if (!ui) return mk("resting", GROUPS.talking, { scene: "ready" })
+    var repo = ui.repo || null
+    var trayUp = ui.trayShown !== false
+
+    // 1. a failure that is still on screen
+    if (ui.errorText && ui.errorText !== "" && trayUp && !ui.busy) {
+        var f = ui.failData || null
+        var acts = [act("Dismiss", "dismiss", {})]
+        if (f && f.fix) acts.push(act(str(f.fixLabel || f.fix_label || "Fix it"), "fix", { id: f.fix }))
+        return mk("could-not-finish", GROUPS.working, { scene: "fault", label: "Couldn’t finish", text: str(f && f.title ? f.title : ui.errorText),
+            sub: str(f && f.text ? f.text : ""), acts: acts, dismissable: true })
+    }
+    // 2. connection loss
+    if (ui.reconnecting === true) return mk("reconnecting", GROUPS.system, { scene: "reconnecting", label: "Reconnecting", text: "Checking the model server…" })
+    if (ctx.notice === "offline" && ui.offline === true)
+        return mk("offline", GROUPS.system, { scene: "offline", label: "Offline", text: "The model server can’t be reached.",
+            sub: ui.offlineQueued > 0 ? ui.offlineQueued + (ui.offlineQueued === 1 ? " request is" : " requests are") + " waiting" : str(ui.offlineHint), dismissable: true })
+    // 3. something that needs an answer
+    var cf = ui.confirm
+    if (cf) {
+        var total = Math.max(1, num(cf.countdown || cf.timeout_s, 60))
+        var acts2 = [act("Deny", "confirm", { id: cf.id, ok: false, always: false })]
+        acts2.push(act("Always allow", "confirm", { id: cf.id, ok: true, always: true }))
+        acts2.push(act("Allow once", "confirm", { id: cf.id, ok: true, always: false }))
+        return mk("permission", GROUPS.working, { scene: "vault", label: "Permission", text: str(cf.intent || cf.summary || "Allow this action?"),
+            sub: cf.irreversible ? "this cannot be undone" : "", acts: acts2,
+            countdown: { end: num(cf.t0) + total * 1000, total: total, text: "Denies itself in" }, needsAnswer: true, exclusive: true, wantsKeys: true })
+    }
+    if (ui.reviewLive === true && ui.review) {
+        var r = ui.review, secs = Math.max(0.1, num(r.seconds, 5))
+        var nowText = (function () {
+            var s = str(r.short).trim()
+            if (/^[A-Za-z]+ now$/i.test(s)) return cap(s.toLowerCase())
+            if (/^[A-Za-z]+$/.test(s) && s !== "") return cap(s.toLowerCase()) + " now"
+            return "Go ahead now"
+        })()
+        return mk("review-pause", GROUPS.working, { scene: "countdown", label: "Review pause", text: str(r.label),
+            sub: r.canMouseCancel ? "Say “wait”, press Esc, or move the mouse to stop" : "Say “wait” or press Esc to stop",
+            acts: [act("Cancel", "review", { id: r.id, "do": "cancel" }), act(nowText, "review", { id: r.id, "do": "now" })],
+            countdown: { end: num(r.t0) + secs * 1000, total: secs, text: "Goes ahead in" }, needsAnswer: true })
+    }
+    if (repo && repo.secret) {
+        var s = repo.secret
+        return mk("password", GROUPS.working, { scene: "otp", label: str(s.label) || ("Needs " + (str(s.key) || "a key")), sub: str(s.hint), input: true, secret: true,
+            hint: str(s.key) || "Value", acts: [act(s.optional ? "Skip" : "Not now", "secret", { id: s.id, cancel: true })],
+            needsAnswer: true, exclusive: true, wantsKeys: true, secretId: s.id })
+    }
+    if (repo && repo.elevate) {
+        var e = repo.elevate
+        var pk = e.mode === "pkexec"
+        var ea = [act("Skip", "elevate", { id: e.id, "do": "skip" })]
+        if (!pk) ea.push(act("Copy command", "elevate", { id: e.id, "do": "copy", text: str(e.command) }))
+        ea.push(act(pk ? "Carry on" : "Done", "elevate", { id: e.id, "do": "done" }))
+        return mk("admin-rights", GROUPS.working, { scene: "otp", label: "Needs admin rights", text: str(e.step) || (pk ? "A system window asks for your password." : "Run this in a terminal and type your password there."),
+            sub: pk ? "" : str(e.command), acts: ea, needsAnswer: true, wantsKeys: true })
+    }
+    if (repo && repo.pick) {
+        var p = repo.pick, cands = p.candidates || []
+        var prow = cands.slice(0, 5).map(function (c, i) {
+            return { text: str(c.owner) + "/" + str(c.name), note: c.stars !== undefined ? "★ " + (c.stars >= 1000 ? Math.round(c.stars / 100) / 10 + "k" : c.stars) : "", state: "pick", pick: { k: "pick", d: { id: p.id, index: i, via: "repo_pick" } } }
+        })
+        prow.push({ text: "None of these", state: "pick", pick: { k: "pick", d: { id: p.id, index: -1, via: "repo_pick" } } })
+        return mk("which-repo", GROUPS.working, { scene: "waiting", label: "Which one?", text: cands.length + " found.", rows: prow, needsAnswer: true })
+    }
+    var pp = ui.phonePair
+    if (pp) {
+        var st = str(pp.state) || "waiting"
+        var exp = pp.expires_ms ? num(pp.expires_ms) : num(pp.recv, now) + num(pp.expires_in_s !== undefined ? pp.expires_in_s : 300) * 1000
+        var tot = Math.max(1, num(pp.total_s, 300))
+        var dev = pp.device || {}
+        if ((st === "waiting" || st === "request") && exp - now <= 0 && now > 0) st = "expired"
+        if (st === "waiting") {
+            var q = qrRows(pp.qr)
+            return mk("pairing-scan-the-code", GROUPS.system, { scene: "ready", label: "Pair a phone", text: "Point your phone’s camera at the code.",
+                sub: [str(pp.where), pp.server_fp ? "key " + groups4(pp.server_fp).slice(0, 9) : ""].filter(Boolean).join("  ·  "),
+                acts: [act("Cancel", "phone", { what: "pair_cancel", extra: { id: pp.id } })], qr: q, countdown: { end: exp, total: tot, text: "Expires in" } })
+        }
+        if (st === "request")
+            return mk("pairing-approve", GROUPS.system, { scene: "vault", label: "Approve this phone?", text: str(dev.name) + "  ·  check the key matches", sub: "Device key " + groups4(dev.fingerprint),
+                acts: [act("Deny", "phone", { what: "pair_decision", extra: { id: pp.id, approve: false } }), act("Approve", "phone", { what: "pair_decision", extra: { id: pp.id, approve: true } })],
+                countdown: { end: exp, total: tot, text: "Declines itself in" }, needsAnswer: true })
+        if (st === "approved")
+            return mk("pairing-done", GROUPS.system, { scene: "paired", label: "Phone paired", text: str(dev.name || "The phone") + " can now reach Nimbus.", sub: "Revoke it any time from Phone settings",
+                acts: [act("Done", "phone", { what: "dismiss" })] })
+        return mk("pairing-done", GROUPS.system, { scene: "fault", label: st === "expired" ? "Code expired" : "Not paired", text: st === "expired" ? "That code ran out of time." : "The phone was declined.",
+            acts: [act("Done", "phone", { what: "dismiss" }), act("Try again", "phone", { what: "pair_start", extra: {} })] })
+    }
+    if (ui.stepWait) {
+        var w = ui.stepWait
+        return mk("a-choice", GROUPS.working, { scene: "waiting", label: "Next step?", text: str(w.label),
+            acts: [act("Stop", "step", { id: w.id, "do": "stop" }), act("Skip", "step", { id: w.id, "do": "skip" }), act("Next", "step", { id: w.id, "do": "next" })], needsAnswer: true })
+    }
+    // 4. a menu panel the user opened from the orb
+    if (ctx.panel === "quick") {
+        var pal = ui.quickPalette, items = pal && pal.items ? pal.items : []
+        var qrows = []
+        for (var qi = 0; qi < items.length && qi < 6; qi++) qrows.push({ text: str(items[qi].title || items[qi].text || items[qi].name), note: str(items[qi].hint || items[qi].note || items[qi].sub), state: "pick", pick: { k: "palette", d: { index: qi } } })
+        return mk("quick-actions", GROUPS.system, { scene: "ready", label: "Quick actions", input: true, hint: "Search commands, apps and files", rows: qrows, wantsKeys: true, search: true })
+    }
+    if (ctx.panel === "model") {
+        var ms = ui.models || [], mrows = []
+        for (var mi = 0; mi < ms.length; mi++) {
+            var cur = ms[mi][0] === ui.model
+            mrows.push({ text: str(ms[mi][2] || ms[mi][0]), note: cur ? "in use" : "", state: cur ? "done" : "pick", pick: { k: "pick", d: { id: ms[mi][0], index: mi, via: "model" } } })
+        }
+        return mk("choosing-a-model", GROUPS.system, { scene: "switching", label: "Model", rows: mrows })
+    }
+    if (ctx.panel === "jobs") {
+        var js = ui.schedJobs || [], jrows = []
+        for (var ji = 0; ji < js.length && ji < 5; ji++) jrows.push({ text: str(js[ji].name || js[ji].request || js[ji].title || js[ji].id), note: str(js[ji].human || js[ji].when || js[ji].state) })
+        return mk("scheduled", GROUPS.system, { scene: "notebook", label: "Scheduled", text: jrows.length ? "" : "Nothing is scheduled.", rows: jrows,
+            acts: [act("New job", "menu", { id: "newjob" })] })
+    }
+    if (ctx.panel === "cost") {
+        var u = ui.usage || {}, td = u.today || {}, mo = u.month || {}
+        var money = function (v) { return "$" + num(v).toFixed(2) }
+        return mk("usage", GROUPS.system, { scene: "desktop", label: "Usage today", plain: true, value: money(td.cost),
+            sub: Math.round(num(td.tokens) / 1000) + "k tokens  ·  " + money(mo.cost) + " this month", dismissable: true })
+    }
+    // 5. a result card
+    if (ui.card && ui.showResults !== false) return fromCard(ui.card, ui)
+    // 6. work in progress
+    var sm = ui.stepsModel
+    var nsteps = sm ? (typeof sm.count === "number" ? sm.count : (sm.length || 0)) : 0
+    if (ui.paused === true)
+        return mk("paused", GROUPS.working, { scene: "muted", label: "Paused", text: str(ui.pauseReason) || "Waiting after this step.", acts: [act("Stop", "stop", {}), act("Carry on", "resume", {})] })
+    if (ui.busy === true && nsteps > 0) {
+        var rows4 = [], first = Math.max(0, nsteps - 4)
+        for (var i = first; i < nsteps; i++) {
+            var it = sm.get ? sm.get(i) : sm[i]
+            var stt = str(it.st)
+            rows4.push({ text: str(it.label), state: stt === "running" || stt === "waiting" ? "now" : stt === "queued" ? "todo" : "done" })
+        }
+        return mk("steps-of-a-task", GROUPS.working, { scene: "", label: "Working", rows: rows4, acts: [act("Stop", "stop", {})] })
+    }
+    if (ui.busy === true)
+        return mk("thinking", GROUPS.talking, { scene: "thinking", label: "Thinking", text: (str(ui.status) && ui.status !== "Thinking…") ? str(ui.status) : "", acts: [act("Stop", "stop", {})] })
+    // 7. the reply, and a finished task
+    if (trayUp && ui.sayText && ui.sayText !== "")
+        return mk("reply", GROUPS.talking, { scene: "", label: "Nimbus", text: str(ui.sayText), dismissable: true })
+    // 8. the voice
+    if (ui.transcribing === true) return mk("transcribing", GROUPS.talking, { scene: "loop-scroll", label: "Transcribing", text: str(ui.partial) })
+    if (ui.hearing === true || ui.lstate === "hearing")
+        return mk("hearing-you", GROUPS.talking, { scene: "userspeaking", label: "Hearing you", text: str(ui.partial) })
+    if (ui.listening === true || ui.followUp === true)
+        return mk("listening", GROUPS.talking, { scene: "listening", label: "Listening", text: str(ui.partial) || "Go ahead, I’m listening." })
+    // 9. the user typing
+    if (ctx.typing === true) return mk("typing-a-request", GROUPS.talking, { scene: "ready", input: true, label: "Ask", hint: "Ask Nimbus anything…", wantsKeys: true })
+    // 10. system moments
+    if (ui.lstate === "loading" || ui.loadingModel === true) return mk("starting-up", GROUPS.talking, { scene: "ignition", label: "Starting", text: "Getting ready…" })
+    if (ui.updating === true) return mk("updating", GROUPS.system, { scene: "ota", label: "Updating", text: "Installing the update", sub: "it restarts by itself" })
+    if (ctx.notice === "muted" && (ui.lstate === "muted" || ui.lstate === "privacy"))
+        return mk("microphone-off", GROUPS.system, { scene: "muted", label: "Microphone off", text: "I’m not listening.", acts: [act("Resume listening", "mute", { on: false })], dismissable: true })
+    if (ui.lstate === "paused" || ui.idleDim === true && ctx.asleep === true) return mk("asleep", GROUPS.talking, { scene: "dormant" })
+    if (ctx.eyes === true) return mk("idle-the-eyes", GROUPS.talking, { scene: "ready", eyes: true })
+    return mk("resting", GROUPS.talking, { scene: "" })
+}
+
+// Which hit rects the stage reports: [[x, y, w, h] | [x, y, w, h, "e"]], rounded, empty ones dropped.
+function hitList(list) {
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+        var r = list[i]
+        if (!r || !(r[2] > 0) || !(r[3] > 0)) continue
+        var o = [Math.round(r[0]), Math.round(r[1]), Math.round(r[2]), Math.round(r[3])]
+        if (r[4]) o.push(r[4])
+        out.push(o)
+    }
+    return out
+}
