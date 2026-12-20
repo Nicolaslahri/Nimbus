@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -351,6 +352,10 @@ class Labels(unittest.TestCase):
 
 class Commands(unittest.TestCase):
     def setUp(self):
+        # tests/__init__ points HOME at a temp folder, and rm inside the temp dir is scratch; ~/work must look like a real home
+        p = mock.patch.dict(os.environ, {"HOME": "/home/x", "USERPROFILE": "/home/x"})
+        p.start()
+        self.addCleanup(p.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.d = self.tmp.name

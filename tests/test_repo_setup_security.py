@@ -652,6 +652,7 @@ class UninstallAndSpokenCommandTests(unittest.TestCase):
     @unittest.skipUnless(POSIX, "symlinks")
     def test_a_clone_path_that_is_a_link_to_the_home_folder_is_never_deleted(self):
         link = self.projects / "home-link"
+        (Path.home() / "keep.txt").write_text("x")   # the tests' temp home starts empty
         make_symlink(Path.home(), link)
         rec = self.svc.registry().find("app")
         rec.paths["clone"] = str(link)

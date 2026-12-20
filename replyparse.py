@@ -16,7 +16,7 @@ click double_click right_click move hover scroll drag draw draw_edit draw_step c
 close_window workspace quiet volume media spotify quick remember note debug_report open_chat discord whatsapp type_in
 edit_video premiere premiere_find premiere_cmd premiere_skill premiere_quick
 ae ae_find ae_cmd ae_skill
-web_go web_click web_click_selector web_type web_scroll web_back web_tab web_media video
+web_go web_click web_click_text web_tab_site web_click_selector web_type web_scroll web_back web_tab web_media video
 files layout routine screen_text confirm_step ui_click ui_type mcp mcp_find messages scroll_shot widget
 clipper devops errhelp flashcards grants learn loop receivables run_code schedule
 install repo_setup script script_list script_new shop_order shop_status universal vgit wallet_fill wallet_list open_tui

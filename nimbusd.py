@@ -1582,16 +1582,13 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
     sk = editing.match(t)
     if sk and premiere_front(front if front is not None else media_window()):
         return sk[0].name.replace("_", " ").capitalize(), [{"do": "premiere_cmd", "name": sk[0].name, "slots": sk[1]}]
-    if ae is not None:  # AE phrases only when After Effects is in front (the hand-off phrase also from Premiere)
+    am = ae.match(t) if ae is not None else None   # a pure regex match: the window lookup (a subprocess) only runs for an AE phrase
+    if am:  # AE phrases only when After Effects is in front (the hand-off phrase also from Premiere)
         af = front if front is not None else media_window()
         if ae_front(af):
-            am = ae.match(t)
-            if am:
-                return am[0].name.replace("_", " ").capitalize(), [{"do": "ae_cmd", "name": am[0].name, "slots": am[1]}]
-        elif premiere_front(af) and re.search(r"\b(?:after effects|ae)\b", low):  # only the hand-off phrase, only from Premiere
-            am = ae.match(t)
-            if am and am[0].name == "ae_pickup_premiere":
-                return "Send clip to After Effects", [{"do": "ae_cmd", "name": am[0].name, "slots": am[1]}]
+            return am[0].name.replace("_", " ").capitalize(), [{"do": "ae_cmd", "name": am[0].name, "slots": am[1]}]
+        if premiere_front(af) and re.search(r"\b(?:after effects|ae)\b", low) and am[0].name == "ae_pickup_premiere":
+            return "Send clip to After Effects", [{"do": "ae_cmd", "name": am[0].name, "slots": am[1]}]
     va = video_quick(t, premiere_front(front))
     if va and premiere_front(front) and va["op"] not in ("grade", "sequence_grade", "premiere_proxies", "premiere_sync", "install_tool"):
         va = None
