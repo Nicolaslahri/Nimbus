@@ -5102,6 +5102,7 @@ class Task:
         how it ended: allowed, denied, or timeout (no answer is not a no). `always` names a folder: the prompt then
         offers "Always allow" too, and last_always says whether that was the answer."""
         key = ""
+        self.last_confirm_delete = bool(delete if delete is not None else self.cmd_delete) or bool(destructive and re.search(r"(?i)\bdelet|\bremov|\berase|\btrash", summary))
         if getattr(self, "ask_before", "deletes") != "more":
             # The one policy (safety/ask.py): a question only before deleting things. Anything else is logged and allowed.
             # While a shell command runs, safety.ask.is_delete_cmd has already judged it (the gates' own wording, like
@@ -5152,6 +5153,19 @@ class Task:
         if ok and key:
             self.delete_ok.add(key)
         return ok
+
+    last_confirm_delete = False
+
+    def declined(self, t0: float | None = None) -> None:  # r23
+        """The user said no, or nobody answered: end the task with ONE exit and one plain line that says nothing happened.
+        Never the model's planned reply ("Deleting x.") and never a second exit."""
+        if self.finished:
+            return
+        timed_out = self.last_confirm == "timeout"
+        line = truth.declined_say(timed_out, self.last_confirm_delete)
+        emit("say", line)
+        self.said = line
+        self.finish("timeout" if timed_out else "stopped", t0, error="you said no")
 
     # ---- what the bar is told: waits, steps, pause
     def waiting(self, kind: str, label: str, timeout_s: float | None = None):
@@ -7646,7 +7660,7 @@ class Task:
             elif any(r.startswith(("PREMIERE: ", "VIDEO: ", "MESSAGES: ", "AE: ")) for r in res):  # its own answer; clicking around would not help
                 self.finish("failed", t0, plain=next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: ", "MESSAGES: ", "AE: "))).split(": ", 1)[1])
             elif any("said no" in r for r in res):  # the user answered no (or not at all): nothing more to try
-                self.finish("timeout" if self.last_confirm == "timeout" else "stopped", t0, error="you said no")
+                self.declined(t0)
             elif getattr(self, "tell", ""):   # nothing playing, wallet locked: the reply is the answer
                 emit("say", self.tell)
                 self.said = self.tell
@@ -8060,6 +8074,9 @@ class Task:
                         else:
                             self.finish_ok(t0)
                         return
+                if any("said no" in r for r in results):  # r23: a no / no answer: the planned reply ("Deleting x.") is not said
+                    self.declined(t0)
+                    return
                 line = reply.get("say") or ""
                 if line and reply.get("done"):  # never say "done" over a look that says NOT DONE
                     out, why = self.honest.verdict("done", line)
@@ -8124,7 +8141,7 @@ class Task:
             if self.stopped:
                 self.finish("stopped", t0)
             elif self.last_confirm in ("timeout", "denied") and any("said no" in r for r in results):
-                self.finish("timeout" if self.last_confirm == "timeout" else "stopped", t0, error="you said no")
+                self.declined(t0)
             else:
                 self.finish("failed", t0, raw=self.why or f"gave up after {max_turns or self.d.cfg['max_turns']} turns")
         except Exception as e:  # noqa: BLE001

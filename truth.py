@@ -38,6 +38,12 @@ def failure_say(reason: str) -> str:
     return ("That did not work" + (f": {r}" if r else "") + ".")[:240]
 
 
+def declined_say(timed_out: bool, delete: bool = False) -> str:  # r23
+    """The one plain line after a confirm that was denied or got no answer: what did NOT happen, never the planned reply."""
+    what = "Not deleted" if delete else "Not done"
+    return f"{what}: no answer." if timed_out else f"{what}: you said no."
+
+
 def _norm(t: str) -> str:
     return re.sub(r"[^a-z0-9 ]+", "", " ".join(str(t).lower().split()))
 

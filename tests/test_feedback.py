@@ -403,6 +403,35 @@ class Events(Harness):
         self.assertEqual(self.of("result")[0]["data"]["plain"], feedback.CONFIRM_TIMEOUT)
         self.assertEqual(self.of("result")[0]["data"]["state"], "fail")
 
+    def _declined_run(self, how):  # r23
+        def setup(t):
+            def act(a, w):
+                t.last_confirm, t.last_confirm_delete = how, True
+                raise PermissionError("you said no")
+            t.act = act
+        self.run_task(FakeBrain([{"do": "key", "keys": "delete"}], say="Deleting ~/nimbus-delete-test.txt."), setup=setup)
+
+    def test_timed_out_delete_never_says_it_happened_and_exits_once(self):
+        self._declined_run("timeout")
+        says = [e["data"] for e in self.of("say")]
+        self.assertNotIn("Deleting ~/nimbus-delete-test.txt.", says)
+        self.assertEqual(says, ["Not deleted: no answer."])
+        exits = self.of("exit")
+        self.assertEqual(len(exits), 1)
+        self.assertEqual((exits[0]["data"]["ok"], exits[0]["data"]["outcome"]), (False, "timeout"))
+
+    def test_denied_delete_says_not_deleted_and_exits_once(self):
+        self._declined_run("denied")
+        self.assertEqual([e["data"] for e in self.of("say")], ["Not deleted: you said no."])
+        exits = self.of("exit")
+        self.assertEqual(len(exits), 1)
+        self.assertEqual(exits[0]["data"]["outcome"], "stopped")
+
+    def test_declined_say_wording(self):
+        import truth
+        self.assertEqual(truth.declined_say(True, True), "Not deleted: no answer.")
+        self.assertEqual(truth.declined_say(False, False), "Not done: you said no.")
+
     def test_retry_and_fallback_phases(self):
         # the quick route failed, then the model took over
         def setup(t):
