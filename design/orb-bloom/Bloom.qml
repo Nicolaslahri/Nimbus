@@ -41,6 +41,16 @@ Item {
         { g: "Working", n: "Permission", scene: "vault", ms: 6000, label: "Permission", text: "Move both clips to Archive?", sub: "8.6 GB  ·  this may break links in Premiere", actions: ["Deny", "Allow once"], count: "Denies itself in" },
         { g: "Working", n: "Review pause", scene: "countdown", ms: 6000, label: "Review pause", text: "Send the email to Ana?", sub: "Say “wait” or press Esc to stop", actions: ["Cancel", "Send now"], count: "Sends in" },
         { g: "Working", n: "Password", scene: "otp", ms: 6000, label: "Administrator password", sub: "Needed once, to install the update", input: true, secret: true, hint: "Password" },
+        { g: "Working", n: "Admin rights", scene: "otp", ms: 6000, label: "Needs admin rights", text: "Run this in a terminal and type your password there.", sub: "sudo pacman -S ffmpeg", actions: ["Skip", "Copy command", "Done"] },
+        { g: "Working", n: "A repeating task", scene: "loop-scroll", ms: 5200, label: "Scrolling slowly", text: "1.5×  ·  4:12 left", sub: "Say stop, faster or slower", actions: ["Stop", "Pause"] },
+        { g: "Working", n: "A standing goal", scene: "thinking", ms: 5200, label: "Goal  ·  cycle 12", text: "Keep the inbox at zero", sub: "Running for 14:05  ·  archived 3 newsletters", actions: ["Stop", "Pause"] },
+        { g: "Working", n: "Scheduled job about to run", scene: "ready", ms: 6000, label: "Scheduled job", text: "Back up Projects", sub: "starts by itself", actions: ["Cancel", "Skip once", "Run now"], timer: 20 },
+        { g: "Working", n: "A reply to check", scene: "type", ms: 6000, label: "Reply to Ana", text: "Sounds good. I’ll bring the drives on Thursday and we can go through the edit together.", actions: ["Cancel", "Edit", "Send"] },
+        { g: "Working", n: "Which repo", scene: "waiting", ms: 5200, label: "Which one?", text: "3 found.",
+          rows: [{ text: "immich-app/immich", note: "★ 61k", state: "pick" }, { text: "alextran/immich-go", note: "★ 4k", state: "pick" }, { text: "None of these", state: "pick" }] },
+        { g: "Working", n: "Install plan", scene: "powershell", ms: 6500, label: "Set up immich?", text: "Runs in a container. Nothing is installed on your system.",
+          rows: [{ text: "Download the images", note: "1.8 GB" }, { text: "Create the data folder", note: "~/Projects/immich" }, { text: "Start on port 2283" }], actions: ["Cancel", "Install"] },
+        { g: "Working", n: "Bank check", scene: "otp", ms: 5200, label: "Enter your bank’s code", text: "Your bank sent a code to your phone.", sub: "Nimbus never sees it  ·  waiting for you 0:42", actions: ["Cancel", "I have finished"] },
         { g: "Working", n: "Paying", scene: "pay", ms: 5200, label: "Pay 12.90 €?", text: "Coffee beans, from the saved Visa.", sub: "ending 6411", actions: ["Not now", "Pay"] },
         { g: "Working", n: "Done", scene: "complete", ms: 3000, label: "Done", text: "Moved both clips to Archive.", actions: ["Undo", "Show in folder"] },
         { g: "Working", n: "Could not finish", scene: "fault", ms: 4600, label: "Couldn’t finish", text: "The page did not load.", actions: ["Dismiss", "Try again"] },
@@ -62,6 +72,9 @@ Item {
         { g: "Answers", n: "This computer", scene: "desktop", ms: 5200, label: "This computer", plain: true,
           rows: [{ text: "Processor", note: "23%", bar: 0.23 }, { text: "Memory", note: "61%", bar: 0.61 }, { text: "Disk", note: "78%", bar: 0.78 }] },
         { g: "Answers", n: "A long job", scene: "ready", ms: 6000, label: "Rendering", text: "Coast · Final, 4K export", sub: "about 3 minutes left", actions: ["Cancel"], job: true },
+        { g: "Answers", n: "Translation", scene: "speaking", ms: 5200, label: "Portuguese → English", text: "Where is the nearest pharmacy?", sub: "Onde fica a farmácia mais próxima?", actions: ["Copy", "Read aloud"] },
+        { g: "Answers", n: "Alarm", scene: "alarm", ms: 4600, label: "Alarm", text: "07:30  ·  Wake up", actions: ["Snooze 10 min", "Dismiss"] },
+        { g: "Answers", n: "A gesture", scene: "complete", ms: 2600, label: "Gesture", text: "Thumbs up: confirmed." },
         { g: "Answers", n: "Remembered", scene: "learn", ms: 3600, label: "Remembered", text: "You like exports in 4K.", actions: ["Forget"] },
         { g: "Answers", n: "Sent to your phone", scene: "handoff", ms: 3600, label: "On your phone", text: "The directions are on your phone now." },
         { g: "Answers", n: "Screenshot", scene: "screenshot", ms: 3600, label: "Captured", text: "Saved to Pictures.", actions: ["Copy", "Open"] },
@@ -73,7 +86,23 @@ Item {
         { g: "System", n: "Reconnecting", scene: "reconnecting", ms: 3000, label: "Reconnecting", text: "Checking the model server…" },
         { g: "System", n: "Microphone off", scene: "muted", ms: 3600, label: "Microphone off", text: "I’m not listening.", actions: ["Resume listening"] },
         { g: "System", n: "Updating", scene: "ota", ms: 5200, label: "Updating", text: "Installing Nimbus 2.4", sub: "it restarts by itself", job: true },
-        { g: "System", n: "Pairing a phone", scene: "paired", ms: 5200, label: "Pair your phone", plain: true, value: "418 207", sub: "Type this code in the Nimbus app", actions: ["Cancel"] },
+        { g: "System", n: "Pairing: scan the code", scene: "ready", ms: 7000, label: "Pair a phone", text: "Point your phone’s camera at the code.", sub: "192.168.0.24:8477  ·  key 7F3A 91C2", actions: ["Cancel"], qr: true, count: "Expires in" },
+        { g: "System", n: "Pairing: approve", scene: "vault", ms: 6000, label: "Approve this phone?", text: "Pixel 9  ·  check the key matches", sub: "Device key 4C1E 88B0", actions: ["Deny", "Approve"], count: "Declines itself in" },
+        { g: "System", n: "Pairing: done", scene: "paired", ms: 3600, label: "Phone paired", text: "Pixel 9 can now reach Nimbus.", sub: "Revoke it any time from Phone settings", actions: ["Done"] },
+        { g: "System", n: "Phone is watching", scene: "handoff", ms: 4200, label: "Screen shared", text: "Pixel 9 can see your screen.", sub: "for 2:14", actions: ["Stop"] },
+        { g: "System", n: "Pay by UPI code", scene: "ready", ms: 6000, label: "Scan with your UPI app", text: "Coffee beans  ·  ₹1,180", sub: "Waiting for you  ·  screenshots paused", actions: ["Cancel", "I have finished"], qr: true },
+        { g: "System", n: "Camera on", scene: "lens", ms: 4200, label: "Camera is on", text: "Frames stay on this computer.", sub: "Posture check  ·  Presence", actions: ["Camera off"] },
+        { g: "System", n: "Away", scene: "dormant", ms: 4200, label: "Paused while you were away", text: "Media is paused and speech is muted.", actions: ["Stop watching", "Resume"] },
+        { g: "System", n: "Microphone setup", scene: "userspeaking", ms: 5200, label: "Set up your microphone", text: "Say a sentence in your normal voice…",
+          rows: [{ text: "Level", note: "good", bar: 0.62 }, { text: "Room noise", note: "−52 dB", bar: 0.18 }], actions: ["Record and transcribe"] },
+        { g: "System", n: "First setup", scene: "ignition", ms: 5200, label: "Finish setting up", text: "2 of 3",
+          rows: [{ text: "A brain", note: "Sonnet 5.5", state: "done" }, { text: "Voice", note: "say “Nimbus, …”", state: "done" }, { text: "Web pages", note: "browser extension", state: "now" }], actions: ["Later", "Set up for me"] },
+        { g: "System", n: "Wallet locked", scene: "vault", ms: 5200, label: "Wallet locked", sub: "Unlocks saved logins and cards", input: true, secret: true, hint: "Master password" },
+        { g: "System", n: "Usage", scene: "desktop", ms: 4600, label: "Usage today", plain: true, value: "$1.24", sub: "312k tokens  ·  $18.60 this month" },
+        { g: "System", n: "Sound output", scene: "eq", ms: 5200, label: "Audio output",
+          rows: [{ text: "Speakers", note: "70%", state: "done" }, { text: "Headphones", note: "Bluetooth", state: "pick" }, { text: "Monitor", note: "HDMI", state: "pick" }] },
+        { g: "System", n: "My apps", scene: "applaunch", ms: 5200, label: "My apps", text: "2 apps from GitHub.",
+          rows: [{ text: "immich", note: "running", state: "done" }, { text: "paperless", note: "stopped", state: "todo" }], actions: ["Close"] },
         { g: "System", n: "Quick actions", scene: "ready", ms: 6500, label: "Quick actions", input: true, hint: "Search commands, apps and files",
           rows: [{ text: "Focus timer", note: "25 min", state: "pick" }, { text: "Screenshot a region", state: "pick" }, { text: "Now playing", state: "pick" }, { text: "Open Downloads", note: "folder", state: "pick" }] },
         { g: "System", n: "Choosing a model", scene: "switching", ms: 5200, label: "Model",
@@ -81,6 +110,7 @@ Item {
         { g: "System", n: "Scheduled", scene: "notebook", ms: 5200, label: "Scheduled", text: "Two jobs coming up.",
           rows: [{ text: "Back up Projects", note: "tonight 23:00" }, { text: "Morning brief", note: "tomorrow 08:00" }], actions: ["New job"] }
     ]
+    readonly property var qrSample: ["11111110010000101010101111111","10000010110101011000101000001","10111010010100101001101011101","10111010010001010101001011101","10111010111111111110001011101","10000010001010111001001000001","11111110101010101010101111111","00000000001000001111000000000","10101010000100001000100010010","10101101101111010000011001001","10001010001010100111010110111","01001100111101100011111101010","10101010000100111010010110011","10001001010000111111110111001","11010010001101010010111110111","01001100111100010111000101110","11010011000110000011110100011","01101001100011000010000110101","10011111001110100110100101011","01010101001101111111100010110","10110011111000100001111110000","00000000101010111011100010011","11111110011111010011101011011","10000010010000010010100010110","10111010100110001100111111011","10111010010100010000010001010","10111010110110100010101110001","10000010011110010011000111010","11111110111001010110110110111"]
     readonly property var now: beats[beat]
     readonly property int stepAt: now.steps ? Math.min(now.steps.length - 1, Math.floor(beatT / (now.ms / 1000) * now.steps.length)) : 0
     property real beatT: 0                // seconds into this beat
@@ -117,7 +147,7 @@ Item {
     StrandPill {
         id: bubble
         cx: root.ox; cy: root.oy
-        r: root.orbD / 2 * (beads.text.length > 4 ? 1.12 : beads.active ? 1.02 : 1)      // the strands start at the figure's edge
+        r: root.orbD / 2 * (code.on ? 1.22 : beads.text.length > 4 ? 1.12 : beads.active ? 1.02 : 1)      // the strands start at the figure's edge
         Behavior on r { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
         clock: root.clock
         tint: orb.accent
@@ -155,7 +185,7 @@ Item {
         id: orb
         x: root.ox - width / 2; y: root.oy - height / 2
         // the orb is not always a globe: while it is a figure (numerals, the sky) the globe is gone, its beads are the figure
-        opacity: beads.active ? 0 : 1
+        opacity: beads.active || code.on ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: beads.active ? 420 : 620; easing.type: Easing.InOutSine } }
         hero: true
         orbD: root.orbD
@@ -180,6 +210,45 @@ Item {
         progress: Math.min(1, root.beatT * 1000 / root.now.ms)
         extra: root.now.timer ? ({ cdLeft: root.now.timer - root.beatT, cdTotal: root.now.timer, fraction: root.beatT / root.now.timer })
                               : ({ cdLeft: Math.ceil(5 * (1 - progress)), cdTotal: 5, fraction: progress, filled: Math.floor(6 * progress) })
+    }
+    // a code to scan: the orb's beads fly out into the squares of the code and settle on a pale tile, so a phone
+    // camera reads it like any printed code (dark on light, with a quiet margin).
+    Item {
+        id: code
+        readonly property bool on: root.now.qr === true
+        readonly property real side: Math.round(root.orbD * 1.18)
+        property real grow: on ? 1 : 0
+        Behavior on grow { NumberAnimation { duration: code.on ? 1100 : 380; easing.type: Easing.InOutSine } }
+        x: root.ox - side / 2; y: root.oy - side / 2; width: side; height: side
+        visible: grow > 0.01
+        Rectangle {
+            anchors.fill: parent; radius: 22; color: "#f3f4ff"
+            opacity: Math.max(0, code.grow * 2.2 - 1.2)
+            scale: 0.86 + 0.14 * code.grow
+        }
+        Canvas {
+            anchors.fill: parent
+            property real g: code.grow
+            onGChanged: requestPaint()
+            property color glow: orb.accent
+            onPaint: {
+                const c = getContext("2d"); c.reset()
+                const m = root.qrSample, n = m.length, pad = 16, cell = (width - 2 * pad) / n, mid = width / 2
+                const settled = Math.max(0, g * 2.2 - 1.2)             // 0: loose glowing beads, 1: crisp dark squares
+                c.fillStyle = settled > 0.5 ? "#0b1020" : String(glow)
+                for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+                    if (m[y][x] !== "1") continue
+                    const tx = pad + (x + 0.5) * cell, ty = pad + (y + 0.5) * cell
+                    const far = Math.hypot(tx - mid, ty - mid) / (width * 0.7)
+                    let k = Math.max(0, Math.min(1, g * 1.9 - far * 0.9)); k = 1 - Math.pow(1 - k, 3)
+                    if (k <= 0) continue
+                    const px = mid + (tx - mid) * k, py = mid + (ty - mid) * k
+                    const half = cell / 2 * (0.45 + 0.57 * settled), rr = half * (1 - settled) + 0.6 * settled
+                    c.globalAlpha = 0.35 + 0.65 * k
+                    c.beginPath(); c.roundedRect(px - half, py - half, 2 * half, 2 * half, rr, rr); c.fill()
+                }
+            }
+        }
     }
     // the player: the cover sits inside the sound ring and turns slowly, like a record. A stand-in cover is painted
     // here; the real bar would show the track's own artwork, cut to the same circle.
