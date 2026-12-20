@@ -939,7 +939,7 @@ Item {
         } else if (o.ev === "camera") {
             root.camera = d; root.cameraSeen = Date.now()
         } else if (o.ev === "gesture") {
-            root.gesture = d
+            root.gesture = Object.assign({ recv: Date.now() }, d || {})   // recv: the orb shows it for a moment (BloomBeats gestureBeat)
         } else if (o.ev === "dispatch") {
             root.dispatchState = d || null
         } else if (o.ev === "behaviour_state") {

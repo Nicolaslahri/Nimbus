@@ -32,7 +32,7 @@ var BEAT_IDS = [
     "steps-of-a-task", "looking-at-the-screen", "a-choice", "permission", "review-pause", "password", "admin-rights", "which-repo",
     "done", "could-not-finish", "paused",
     "timer", "timer-finished", "reminder", "weather", "rain", "now-playing", "a-sum", "converting", "the-time", "files", "your-day",
-    "this-computer", "a-long-job", "translation", "alarm", "screenshot", "an-answer",
+    "this-computer", "a-long-job", "translation", "alarm", "screenshot", "an-answer", "a-gesture",
     "offline", "reconnecting", "microphone-off", "updating", "pairing-scan-the-code", "pairing-approve", "pairing-done",
     "usage", "quick-actions", "choosing-a-model", "scheduled",
     // modes and notices (modes_Beats.js)
@@ -382,6 +382,9 @@ function computeBeat(ui, ctx) {
     }
     if (ui.busy === true)
         return mk("thinking", GROUPS.talking, { scene: "thinking", label: "Thinking", text: (str(ui.status) && ui.status !== "Thinking…") ? str(ui.status) : "", acts: [act("Stop", "stop", {})] })
+    // a hand gesture: the design's "A gesture" state (label Gesture, scene complete, ~2.6 s): armed, or what it did
+    var gb = gestureBeat(ui.gesture, ctx && ctx.now ? ctx.now : Date.now())
+    if (gb) return gb
     // 7. the reply, and a finished task
     if (trayUp && ui.sayText && ui.sayText !== "")
         return mk("reply", GROUPS.talking, { scene: "", label: "Nimbus", text: str(ui.sayText), dismissable: true })
@@ -406,6 +409,16 @@ function computeBeat(ui, ctx) {
 }
 
 // Which hit rects the stage reports: [[x, y, w, h] | [x, y, w, h, "e"]], rounded, empty ones dropped.
+// ui.gesture: the last "gesture" event plus recv (ms). armed -> "Open palm: gestures ready."; flash -> its caption.
+function gestureBeat(g, now) {
+    if (!g || !g.recv || now - num(g.recv) > 2600) return null
+    var st = str(g.state), text = ""
+    if (st === "armed") text = "Open palm: gestures ready."
+    else if (st === "flash") text = str(g.caption)
+    if (!text) return null
+    return mk("a-gesture", GROUPS.answers, { scene: "complete", label: "Gesture", text: text })
+}
+
 function hitList(list) {
     var out = []
     for (var i = 0; i < list.length; i++) {

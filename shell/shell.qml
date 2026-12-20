@@ -1144,7 +1144,7 @@ ShellRoot {
         } else if (o.ev === "camera") {
             root.camera = d; root.cameraSeen = Date.now()
         } else if (o.ev === "gesture") {
-            root.gesture = d
+            root.gesture = Object.assign({ recv: Date.now() }, d || {})   // recv: the orb shows it for a moment (BloomBeats gestureBeat)
         } else if (o.ev === "confirm_done") {
             walletHostObj.confirmDone(d)
             if (root.confirm && d && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture, a phone, a timeout or Stop
