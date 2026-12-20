@@ -947,7 +947,7 @@ ShellRoot {
             if (lives && liveHas(d.id)) liveUpsert(d)
             root.card = d
             dockTimer.stop()
-            if (lives) {
+            if (lives && !d.keep) {   // d.keep: an answer the user asked for ("what's playing") stays up, it is not docked after 3 s
                 dockTimer.interval = root.heroCollapsed && root.showResults ? 10000 : 3000
                 dockTimer.restart()
             }

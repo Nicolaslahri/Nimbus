@@ -1230,14 +1230,17 @@ def _active_player() -> str | None:
             return None
         return "winmedia." + p["id"] if p else None
     ps = _players()
-    try:  # the player on screen (Spotify / mpv / VLC in front) beats whichever one happens to be playing
+    try:  # the player on screen (Spotify / mpv / VLC in front) beats whichever one happens to be playing...
         seen = VISIBLE_PLAYER() if VISIBLE_PLAYER else None
     except Exception:  # noqa: BLE001
         seen = None
-    if seen in ps:
-        return seen
     playing = [p for p in ps if '"Playing"' in _prop(p, "PlaybackStatus")]
+    if seen in ps and (seen in playing or not playing):  # r23: ...but never a paused one over one that actually plays
+        return seen
     return (playing or [p for p in ps if '"Paused"' in _prop(p, "PlaybackStatus")] or ps or [None])[0]
+
+
+BROWSER_MEDIA = None  # set by nimbusd: a media card for the browser tab that plays through the extension bridge, or None
 
 
 def now_playing() -> dict:
@@ -1255,6 +1258,13 @@ def _now_playing() -> dict:
         except mediactl.NothingPlaying as e:
             raise RuntimeError(str(e)) from None
     p = _active_player()
+    if not p or '"Playing"' not in _prop(p, "PlaybackStatus"):  # r23: nothing plays over MPRIS: a browser tab may (extension bridge)
+        try:
+            bc = BROWSER_MEDIA() if BROWSER_MEDIA else None
+        except Exception:  # noqa: BLE001
+            bc = None
+        if bc:
+            return bc
     if not p:
         raise RuntimeError("nothing is playing")
     md = _prop(p, "Metadata")
@@ -3459,6 +3469,7 @@ def _run(a: dict, emit, confirm=None) -> str:
         r = ip_card()
     elif do == "now_playing":
         r = now_playing()
+        r["card"]["keep"] = True  # r23: asked for, so the bloom player stays up (shell.qml does not dock it to the island)
     elif do == "media_extra":
         r = media_extra(a["what"], a.get("arg", 0))
     elif do in notes.DOS:

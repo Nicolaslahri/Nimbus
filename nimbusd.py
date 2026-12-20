@@ -1285,6 +1285,18 @@ def media_window():
     return desktop.active_window()
 
 
+def browser_media_card(bridge) -> dict | None:  # r23
+    """'what's playing' when no MPRIS player plays but a browser tab does (the extension reports it): a media card."""
+    if bridge is None or not getattr(bridge, "up", False):
+        return None
+    st = bridge.call("media", action="status")
+    if not isinstance(st, dict) or not st.get("has_media") or not st.get("playing") or st.get("paused"):
+        return None
+    title = re.sub(r"\s*[-|]\s*YouTube\s*$", "", str(st.get("title") or "")).strip() or "Something playing in the browser"
+    return {"say": title, "card": {"type": "media", "title": title, "artist": "", "art": "", "pos": float(st.get("current") or 0),
+                                   "len": float(st.get("duration") or 0), "playing": True, "player": "chrome"}}
+
+
 quick.VISIBLE_PLAYER = lambda: (lambda vp: vp["player"]["bus"] if vp and vp["kind"] == "mpris" else None)(visible_player(mpris_players()))
 
 
@@ -8570,6 +8582,7 @@ class Daemon:
         self.quiz = quiz.Quiz(emit, self.quiz_model, roots=self.cfg.get("quiz_dirs"))
         self.screen = screen_for(self.cfg, self.cfg["model"])
         self.bridge = Bridge(int(self.cfg["port"]))
+        quick.BROWSER_MEDIA = lambda: browser_media_card(self.bridge)  # r23
         messaging.set_bridge(self.bridge)
         self.loops = self._make_loops()
         self.task: Task | None = None

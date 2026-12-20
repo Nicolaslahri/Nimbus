@@ -108,6 +108,52 @@ class VisibleMedia(unittest.TestCase):
                 mock.patch.object(quick, "VISIBLE_PLAYER", lambda: SPOTIFY["bus"]):
             self.assertEqual(quick._active_player(), SPOTIFY["bus"])
 
+    # ---- r23: "play lofi on youtube" then "what's playing" answered from a paused Spotify in front
+    def _status(self, states):
+        return lambda bus, name: f'variant string "{states[bus]}"' if name == "PlaybackStatus" else ""
+
+    def test_front_player_that_is_paused_loses_to_one_that_plays(self):
+        states = {SPOTIFY["bus"]: "Paused", CHROME["bus"]: "Playing"}
+        with mock.patch.object(quick, "WIN", False), \
+                mock.patch.object(quick, "_players", return_value=[SPOTIFY["bus"], CHROME["bus"]]), \
+                mock.patch.object(quick, "_prop", self._status(states)), \
+                mock.patch.object(quick, "VISIBLE_PLAYER", lambda: SPOTIFY["bus"]):
+            self.assertEqual(quick._active_player(), CHROME["bus"])
+
+    def test_front_player_still_wins_when_it_plays_or_nothing_does(self):
+        for states in ({SPOTIFY["bus"]: "Playing", CHROME["bus"]: "Playing"}, {SPOTIFY["bus"]: "Paused", CHROME["bus"]: "Paused"}):
+            with mock.patch.object(quick, "WIN", False), \
+                    mock.patch.object(quick, "_players", return_value=[CHROME["bus"], SPOTIFY["bus"]]), \
+                    mock.patch.object(quick, "_prop", self._status(states)), \
+                    mock.patch.object(quick, "VISIBLE_PLAYER", lambda: SPOTIFY["bus"]):
+                self.assertEqual(quick._active_player(), SPOTIFY["bus"])
+
+    def test_browser_tab_playing_beats_a_paused_mpris_player(self):
+        card = {"say": "lofi hip hop radio", "card": {"type": "media", "title": "lofi hip hop radio", "playing": True, "player": "chrome"}}
+        with mock.patch.object(quick, "WIN", False), mock.patch.object(quick.sys, "platform", "linux"), \
+                mock.patch.object(quick, "_active_player", return_value=SPOTIFY["bus"]), \
+                mock.patch.object(quick, "_prop", return_value='"Paused"'), \
+                mock.patch.object(quick, "BROWSER_MEDIA", lambda: card):
+            self.assertIs(quick._now_playing(), card)
+
+    def test_browser_media_card_from_the_bridge(self):
+        class B:
+            up = True
+            def call(self, op, **kw):
+                return {"has_media": True, "playing": True, "paused": False, "title": "lofi hip hop radio - YouTube", "current": 12.5, "duration": 0}
+        c = nimbusd.browser_media_card(B())["card"]
+        self.assertEqual((c["type"], c["title"], c["playing"]), ("media", "lofi hip hop radio", True))
+        B.call = lambda self, op, **kw: {"has_media": True, "playing": False, "paused": True}
+        self.assertIsNone(nimbusd.browser_media_card(B()))
+
+    def test_asked_now_playing_card_is_kept_on_screen(self):
+        card = {"say": "x", "card": {"type": "media", "title": "x", "playing": False}}
+        sent = []
+        with mock.patch.object(quick, "now_playing", return_value=card):
+            quick._run({"do": "now_playing"}, lambda ev, d=None: sent.append((ev, d)))
+        cards = [d for ev, d in sent if ev == "card"]
+        self.assertTrue(cards and cards[0]["keep"])
+
 
 if __name__ == "__main__":
     unittest.main()

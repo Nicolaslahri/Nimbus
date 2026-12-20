@@ -110,6 +110,19 @@ class BloomShell(unittest.TestCase):
         self.assertEqual(self.beat(), "weather")
         self.assertEqual(h.run("root.bloomStageForTests().beat.value"), "22°")
 
+    def test_whats_playing_stays_a_player_with_its_say_and_shows_paused(self):  # r23
+        h = self.h
+        card = {"type": "media", "title": "BbY WOW", "artist": "KAROL G", "art": "file:///x.png", "pos": 30, "len": 200,
+                "playing": False, "player": "spotify", "source": "spotify", "keep": True}
+        h.exec(ev("card", card)); h.exec(ev("say", "BbY WOW by KAROL G"))
+        self.settle(300)
+        self.assertEqual(self.beat(), "now-playing")                      # the player, not a reply pill
+        self.assertIn("Paused", h.run("root.bloomStageForTests().beat.label"))
+        h.pump(10800)                                                       # past the 3-10 s dock that used to drop it to a say pill
+        self.settle(300)
+        self.assertEqual(self.beat(), "now-playing")
+        self.assertEqual(h.run("root.bloomStageForTests().beat.cover"), "file:///x.png")
+
     def test_phone_pair_qr_comes_from_the_event(self):
         h = self.h
         h.exec(ev("phone_pair_card", {"id": "p1", "state": "waiting", "qr": ["101", "010", "101"], "expires_in_s": 200, "total_s": 300}))
