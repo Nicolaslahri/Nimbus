@@ -290,6 +290,10 @@ function computeBeat(ui, ctx) {
             acts: [act("Cancel", "review", { id: r.id, "do": "cancel" }), act(nowText, "review", { id: r.id, "do": "now" })],
             countdown: { end: num(r.t0) + secs * 1000, total: secs, text: "Goes ahead in" }, needsAnswer: true })
     }
+    var rsg = ui.reviewSuggest      // the review pause's learning offer ("you usually skip the pause for emails, shorten it?"): the Permission layout
+    if (rsg && !ui.review && !ui.reviewLive && str(rsg.text) !== "")
+        return mk("permission", GROUPS.working, { scene: "vault", label: "Permission", text: str(rsg.text),
+            acts: [act("No thanks", "modes", { "do": "suggest", accept: false }), act(num(rsg.seconds, 1) === 0 ? "Turn off" : "Shorten", "modes", { "do": "suggest", accept: true })], needsAnswer: true })
     if (repo && repo.secret) {
         var s = repo.secret
         return mk("password", GROUPS.working, { scene: "otp", label: str(s.label) || ("Needs " + (str(s.key) || "a key")), sub: str(s.hint), input: true, secret: true,

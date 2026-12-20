@@ -1446,8 +1446,8 @@ Item {
     Window {
         id: extraWin
         objectName: "extraWin"
-        readonly property var cards: [walletCards, premiereHostObj, grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack,
-                                      suggestCard, loopSlot, loopFeedback, receiptSlot, notice]
+        readonly property var cards: [premiereHostObj, grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack,
+                                      loopSlot, loopFeedback, receiptSlot, notice]
         readonly property bool wanted: cards.some(i => i && i.visible && i.implicitHeight > 0)   // LoopFeedback is "visible" but empty
         visible: wanted && host.visible && !host.screenLocked
         flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
@@ -1465,7 +1465,6 @@ Item {
             width: 640
             spacing: 10
 
-            UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; bloom: true }
             UI.PremiereHost { id: premiereHostObj; ui: root; }   // shows only while Premiere is the active app
             GrantsCard { id: grantsCard; ui: root }
             ColumnLayout {  // the "test my setup" result
@@ -1478,38 +1477,10 @@ Item {
             GoalPill { id: goalPill; ui: root; bloom: true }
             ProfileChip { id: profileChip; ui: root; visible: false }   // old-look mode strip: not part of bloom (as in shell.qml)
             RepoStack { id: repoStack; ui: root; bloom: true }
-            Rectangle {   // the review pause's learning offer ("you usually skip the pause for emails, shorten it?")
-                id: suggestCard
-                objectName: "suggestCard"
-                visible: root.reviewSuggest !== null && !root.review
-                Layout.fillWidth: true
-                implicitHeight: suggestRow.implicitHeight + 28
-                radius: 20; color: root.glassHi; border.color: root.hairline
-                RowLayout {
-                    id: suggestRow
-                    x: 16; y: 14; width: parent.width - 32; spacing: 10
-                    Text {
-                        Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                        text: root.reviewSuggest ? root.reviewSuggest.text : ""
-                        color: root.ink; font.family: root.sans; font.pixelSize: 14; lineHeight: 1.2
-                    }
-                    NimbusButton {
-                        ui: root; text: "No thanks"; implicitHeight: 36; selected: true; accent: root.dim
-                        focusPolicy: Qt.NoFocus
-                        onClicked: root.answerReviewSuggest(false)
-                    }
-                    NimbusButton {
-                        ui: root; primary: true; implicitHeight: 36
-                        focusPolicy: Qt.NoFocus
-                        text: root.reviewSuggest && root.reviewSuggest.seconds === 0 ? "Turn off" : "Shorten"
-                        onClicked: root.answerReviewSuggest(true)
-                    }
-                }
-            }
             Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
                 id: loopSlot
                 Layout.alignment: Qt.AlignHCenter
-                visible: root.loopList.length > 1       // one loop is the orb's "A repeating task" pill (bloom/design0_beats.js)
+                visible: false      // drawn by the orb's "A repeating task" pill, one loop or several (bloom/design0_beats.js)
                 implicitWidth: loopPill.implicitWidth
                 implicitHeight: loopPill.implicitHeight
                 LoopPill {
@@ -1526,6 +1497,7 @@ Item {
             }
             LoopFeedback {
                 id: loopFeedback
+                visible: false          // what Nimbus heard and did is a toast now (bloom/modes-notices: loopNotice)
                 note: root.loopNote
                 event: root.loopEvent
                 running: root.loopList.length > 0
@@ -1535,8 +1507,7 @@ Item {
             // what changed and whether it was confirmed (Undo while it can be)
             Item {
                 id: receiptSlot
-                visible: root.showResults && !root.busy && root.card === null && root.failData === null
-                         && receiptCard.relevant && root.rawChange !== null && !root.rawChange.undo_id   // an undoable change is the orb's Undo toast (bloom/modes-notices)
+                visible: false       // an unconfirmed or queued run is a toast, a change is the Done pill (bloom/modes-notices, design0_beats.js)
                 Layout.fillWidth: true
                 implicitHeight: receiptCard.implicitHeight
                 ChangeReceipt {
@@ -1557,8 +1528,9 @@ Item {
                 lost: []
                 backOnline: false       // "Back online" is the orb's toast now (bloom/modes-notices)
                 daemonNote: null        // daemon notices and failed fixes are toasts too (ModesState: notice, fix_result)
-                voiceNote: root.voiceNote
-                busyNote: root.busyNote
+                voiceNote: null         // the voice process notes and the speech heard while busy are toasts now (bloom/modes-notices)
+                busyNote: ""
+                visible: false
                 onFixRequested: id => root.noticeFix(id)
             }
         }

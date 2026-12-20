@@ -10,6 +10,12 @@ function run(ui, d) {
     case "network_settings": ui.toClient({ cmd: "open_network_settings" }); break // the system's own network page (nimbusd -> offline.open_network_settings)
     case "handoff": if (ui.walletHost) ui.walletHost.answerHandoff(d.what); break  // UPI wait: "continue" (I have finished) | "cancel"
     case "camera": ui.toClient({ cmd: "camera", op: d.what }); break               // Away: presence_stop | presence_resume
+    case "cvv": {       // the card code typed in the pill's secret field: straight to shop.cvv, then the step waits for Continue
+        const w = ui.walletHost
+        if (w && w.submit("cvv", String(d.task || ""), String(d.value || "")) && w.handoff)
+            w.handoff = Object.assign({}, w.handoff, { secure_input: false, message: "Your CVV was sent to the page. Check it, then press Continue." })
+        break
+    }
     case "wallet_unlock": if (ui.walletHost) ui.walletHost.submit("master", "", String(d.value || "")); break
     case "audio_default": ui.cardAction("audio_default", { id: d.id }); break      // Sound output: the audio card's own button
     case "apps_close": if (ui.repo) ui.repo.showApps = false; break

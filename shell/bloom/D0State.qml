@@ -20,6 +20,7 @@ QtObject {
     // a click on the pill, or Esc: true when it was taken here
     function dismiss() {
         if (beat && beat.id === "password" && beat.secretId !== undefined) { intent("secret", { id: beat.secretId, cancel: true }); return true }
+        if (beat && beat.walletResult === true && ui.walletHost) { ui.walletHost.answerHandoff("dismiss"); return true }    // a finished order: Done
         const n = D0.dismiss(s, beat ? beat.id : "")
         if (!n) return false
         s = n

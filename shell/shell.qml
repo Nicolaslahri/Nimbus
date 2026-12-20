@@ -1520,7 +1520,7 @@ ShellRoot {
     readonly property color toggleOff: lk("toggleOff", "#46495d")
     readonly property color onAccent: lk("onAccent", "#121929")
     // Rows for the cards shell.qml adds to the CardStack (CardStack's own cards use 0-3, 49-53 and 97-99). i = 1..12, far to near the bar.
-    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, notice, phoneDevicesCard, walletCards, premiereHostObj]
+    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, notice, phoneDevicesCard, premiereHostObj]
     readonly property var extraHit: extraCards.filter(i => i && i.visible && i !== wizard)     // the wizard is said by the orb (bloom/onboarding-care), not drawn here
     readonly property int barWidth: Math.round(640 * lk("scale", 1))
     readonly property string assistantName: lk("name", "Nimbus")
@@ -1717,18 +1717,21 @@ ShellRoot {
         objectName: "extraWin"
         screen: root.homeScreen
         visible: root.extraHit.length > 0
-        anchors { bottom: true; left: true }
+        // Above the orb, or below it when the orb is in the top half (windows/bar.qml does the same): the column never runs off the screen.
         readonly property real sw: screen ? screen.width : 1920
         readonly property real sh: screen ? screen.height : 1080
-        readonly property real orbTop: (root.orbCY < 0 ? sh - 96 - bloomStage.orbD / 2 : root.orbCY) - bloomStage.orbD / 2
-        margins { left: Math.max(0, Math.min(sw - 640, (root.orbCX < 0 ? sw / 2 : root.orbCX) - 320)); bottom: Math.max(8, sh - orbTop + 16) }
+        readonly property real orbMidY: root.orbCY < 0 ? sh - 96 - bloomStage.orbD / 2 : root.orbCY
+        readonly property real orbTop: orbMidY - bloomStage.orbD / 2
+        readonly property bool below: orbMidY < sh / 2
+        anchors { bottom: !below; top: below; left: true }
         implicitWidth: 640
         implicitHeight: Math.max(1, Math.min(sh - 40, extraCol.implicitHeight))
+        margins { left: Math.max(0, Math.min(sw - 640, (root.orbCX < 0 ? sw / 2 : root.orbCX) - 320)); bottom: Math.max(8, sh - orbTop + 16); top: Math.max(8, Math.min(sh - implicitHeight - 8, orbTop + bloomStage.orbD + 16)) }
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus"
-        WlrLayershell.keyboardFocus: (repoStack.wantsKeys || walletHostObj.wantsKeys) ? WlrKeyboardFocus.Exclusive
+        WlrLayershell.keyboardFocus: repoStack.wantsKeys ? WlrKeyboardFocus.Exclusive
                                    : (wizard.open || premiereHostObj.shown) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region {
             Region { item: root.extraHit.length > 0 ? root.extraHit[0] : null }
@@ -1753,11 +1756,11 @@ ShellRoot {
         }
         ColumnLayout {
             id: extraCol
-            anchors.bottom: parent.bottom
+            anchors.bottom: extraWin.below ? undefined : parent.bottom
+            anchors.top: extraWin.below ? parent.top : undefined
             width: 640
             spacing: 10
 
-            UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; bloom: true }
             UI.PremiereHost { id: premiereHostObj; ui: root;  }   // shows only while Premiere is the active app
 
             PhoneDevices {
@@ -1829,7 +1832,7 @@ ShellRoot {
             Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
                 id: loopSlot
                 Layout.alignment: Qt.AlignHCenter
-                visible: root.loopList.length > 1       // one loop is the orb's "A repeating task" pill (bloom/design0_beats.js)
+                visible: false      // drawn by the orb's "A repeating task" pill, one loop or several (bloom/design0_beats.js)
                 implicitWidth: loopPill.implicitWidth
                 implicitHeight: loopPill.implicitHeight
                 LoopPill {
@@ -1847,6 +1850,7 @@ ShellRoot {
 
             LoopFeedback {
                 id: loopFeedback
+                visible: false          // what Nimbus heard and did is a toast now (bloom/modes-notices: loopNotice)
                 note: root.loopNote
                 event: root.loopEvent
                 running: root.loopList.length > 0
@@ -1857,8 +1861,7 @@ ShellRoot {
             // ---- what changed and whether it was confirmed (Undo while it can be)
             Item {
                 id: receiptSlot
-                visible: root.showResults && !root.busy && root.card === null && root.failData === null
-                         && receiptCard.relevant && root.rawChange !== null && !root.rawChange.undo_id   // an undoable change is the orb's Undo toast (bloom/modes-notices)
+                visible: false       // an unconfirmed or queued run is a toast, a change is the Done pill (bloom/modes-notices, design0_beats.js)
                 Layout.fillWidth: true
                 implicitHeight: receiptCard.implicitHeight
                 ChangeReceipt {
@@ -1881,8 +1884,9 @@ ShellRoot {
                 lost: []
                 backOnline: false       // "Back online" is the orb's toast now (bloom/modes-notices)
                 daemonNote: null        // daemon notices and failed fixes are toasts too (ModesState: notice, fix_result)
-                voiceNote: root.voiceNote
-                busyNote: root.busyNote
+                voiceNote: null         // the voice process notes and the speech heard while busy are toasts now (bloom/modes-notices)
+                busyNote: ""
+                visible: false
                 onFixRequested: id => root.noticeFix(id)
             }
 
@@ -1904,7 +1908,7 @@ ShellRoot {
         const c = bloomStage.orbCenter, d = bloomStage.orbD * 1.75
         rects.push({ x: Math.round(ox + c.x - d / 2), y: Math.round(oy + c.y - d / 2), w: Math.round(d), h: Math.round(d) })
         add(bloomStage.pillItem.hitBox)
-        for (const it of root.extraHit) { const q = it.mapToItem(null, 0, 0); const e = extraWin; rects.push({ x: Math.round(ox + e.margins.left + q.x), y: Math.round(oy + e.sh - e.margins.bottom - e.height + q.y), w: Math.round(it.width), h: Math.round(it.height) }) }
+        for (const it of root.extraHit) { const q = it.mapToItem(null, 0, 0); const e = extraWin; rects.push({ x: Math.round(ox + e.margins.left + q.x), y: Math.round(oy + (e.below ? e.margins.top : e.sh - e.margins.bottom - e.height) + q.y), w: Math.round(it.width), h: Math.round(it.height) }) }
         client.write(JSON.stringify({ cmd: "bar", rects: rects }) + "\n")
     }
     Connections {

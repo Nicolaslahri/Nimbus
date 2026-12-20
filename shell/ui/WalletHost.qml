@@ -1,8 +1,8 @@
 import QtQuick
 
 // The wallet and payment state both hosts share. Non-visual. The host creates one (`WalletHost { id: walletHost; ui: root }`),
-// feeds it every daemon event (`walletHost.handles(ev) && walletHost.onEvent(ev, d)`), and mounts WalletCards for the pay
-// and approval cards. Settings > Wallet (WalletPage + settings_wiring2/wallet.js) reads and drives the same object.
+// feeds it every daemon event (`walletHost.handles(ev) && walletHost.onEvent(ev, d)`), and the bloom pill (shell/bloom/design0_beats.js) draws every pay,
+// approval, question, bank and result state. Settings > Wallet (WalletPage + settings_wiring2/wallet.js) reads and drives the same object.
 //
 // Daemon events read:  wallet {cmd, ok, result|error}   shop {cmd, ok, result|error}   shop_state   confirm_card   handoff
 // Commands sent:       wallet.status|hints|audit|unlock|create|lock|put|delete|settings|forget_all|reveal   shop.confirm|cancel|cvv
@@ -206,7 +206,7 @@ QtObject {
         const msg = placed ? "Order placed." : String(d.message || "")
         handoff = { task: String(d.task || ""), merchant: String((handoff && handoff.merchant) || d.merchant || ""),
                     state: st === "cancelled" ? "cancelled" : st === "unknown" ? "unconfirmed" : "done",
-                    message: msg, title: String(d.title || ""), cancellable: false, at: Date.now() / 1000, total: d.total, finishedAt: Date.now() }
+                    message: msg, result: st, currency: String(d.currency || ""), title: String(d.title || ""), cancellable: false, at: Date.now() / 1000, total: d.total, finishedAt: Date.now() }
         attention()
     }
 

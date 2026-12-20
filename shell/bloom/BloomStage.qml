@@ -268,6 +268,7 @@ Item {
         onSubmitted: s => {
             if (stage.beat.onb) onb.submit(s)
             else if (stage.beat.walletUnlock) stage.emit("screen", { op: "wallet_unlock", value: s })
+            else if (stage.beat.cvvTask !== undefined) stage.emit("screen", { op: "cvv", task: stage.beat.cvvTask, value: s })
             else if (stage.beat.addFolder) { if (s.trim() !== "") stage.emit("cards", { op: "grants", msg: { op: "add", path: s.trim() } }); stage.addingFolder = false }
             else if (stage.beat.secret) stage.emit("secret", { id: stage.beat.secretId, value: s })
             else if (stage.beat.search) stage.emit("palette", { run: true })

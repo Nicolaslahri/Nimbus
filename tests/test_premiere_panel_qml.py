@@ -147,7 +147,7 @@ class BothHostsMountIt(unittest.TestCase):
         src = (ROOT / path).read_text(encoding="utf-8")
         self.assertRegex(src, r"UI\.PremiereHost\s*\{\s*id:\s*premiereHostObj;\s*ui:\s*root;")
         self.assertRegex(src, r"if \(premiereHostObj\.handles\(o\.ev\)\) \{ premiereHostObj\.onEvent\(o\.ev, d\); return \}")
-        self.assertRegex(src, r"\[[^\]]*walletCards,[^\]]*premiereHostObj")          # in the hit / mask list
+        self.assertRegex(src, r"\[[^\]]*premiereHostObj")          # in the hit / mask list
 
     def test_linux_shell(self):
         self.check("shell/shell.qml")
