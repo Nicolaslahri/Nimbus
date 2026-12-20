@@ -1012,7 +1012,17 @@ _BROWSER_PROCS = re.compile(r"^(?:chrome|google-chrome|chromium|chromium-browser
 
 
 def browser_running() -> bool:
-    """Is any browser the extension can live in running? True when unsure (then a lost link is still reported)."""
+    """Is any browser the extension can live in running? True when unsure (then a lost link is still reported).
+    On Hyprland a browser counts only with a window open: Chrome keeps running in the background after its last
+    window closes (live 2026-12-21: "close this tab" closed the last tab and "Browser disconnected" showed)."""
+    if not WIN and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        try:
+            out = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=2).stdout
+            return any(_BROWSER_PROCS.match((c.get("class") or "").lower()) or
+                       (c.get("class") or "").lower().startswith(("google-chrome", "chrome", "brave", "chromium", "microsoft-edge", "vivaldi"))
+                       for c in json.loads(out or "[]"))
+        except Exception:  # noqa: BLE001
+            pass
     try:
         import psutil  # noqa: PLC0415
         for p in psutil.process_iter(["name"]):
