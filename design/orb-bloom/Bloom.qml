@@ -20,23 +20,69 @@ Item {
     property int beat: 0
     property string typed: ""
     readonly property var beats: [
-        { scene: "ready",        ms: 2600, label: "", text: "" },
-        { scene: "listening",    ms: 2600, label: "Listening", text: "Go ahead, I’m listening." },
-        { scene: "userspeaking", ms: 3600, label: "Hearing you", say: "What is the weather in Lisbon tomorrow" },
-        { scene: "thinking",     ms: 2400, label: "Thinking", text: "Checking the forecast…" },
-        { scene: "speaking",     ms: 5200, label: "Nimbus", text: "Sunny in Lisbon tomorrow, around twenty-two degrees, with a light breeze from the west." },
-        { scene: "vault",        ms: 5200, label: "Permission", text: "Move both clips to Archive?", actions: ["Deny", "Allow once"] },
-        { scene: "complete",     ms: 2600, label: "Done", text: "Moved both clips to Archive." },
-        // the orb becomes the widget, out of its own beads: nothing is drawn behind them
-        { scene: "ready",        ms: 6500, label: "Focus timer", text: "I’ll tell you when it’s up.", actions: ["Cancel", "Pause"], timer: 1500 },
-        { scene: "ready",        ms: 5600, label: "Lisbon · tomorrow", plain: true, value: "22°", sub: "Sunny spells  ·  high 24°  ·  low 15°", glyph: "partly" },
-        { scene: "eq",           ms: 6500, label: "Now playing", text: "Heartless (Alex Wann Remix)", sub: "WhoMadeWho", transport: ["previous", "pause", "next"], song: [204, 345] },
-        { scene: "complete",     ms: 4600, label: "18% of 240", plain: true, value: "43.2", actions: ["Copy"] },
-        { scene: "fault",        ms: 4600, label: "Couldn’t finish", text: "The page did not load.", actions: ["Dismiss", "Try again"] },
-        { scene: "ready",        ms: 6000, label: "", text: "", input: true },
-        { scene: "ready",        ms: 2200, label: "", text: "" }
+        // ---- talking
+        { g: "Talking", n: "Starting up", scene: "ignition", ms: 2600, label: "Starting", text: "Getting ready…" },
+        { g: "Talking", n: "Resting", scene: "ready", ms: 2400 },
+        { g: "Talking", n: "Asleep", scene: "dormant", ms: 2400 },
+        { g: "Talking", n: "Waking", scene: "waking", ms: 1800, label: "Yes?", text: "I heard my name." },
+        { g: "Talking", n: "Listening", scene: "listening", ms: 2600, label: "Listening", text: "Go ahead, I’m listening." },
+        { g: "Talking", n: "Hearing you", scene: "userspeaking", ms: 3600, label: "Hearing you", say: "What is the weather in Lisbon tomorrow" },
+        { g: "Talking", n: "Transcribing", scene: "loop-scroll", ms: 2200, label: "Transcribing", text: "What is the weather in Lisbon tomorrow" },
+        { g: "Talking", n: "Thinking", scene: "thinking", ms: 2400, label: "Thinking", text: "Checking the forecast…" },
+        { g: "Talking", n: "Reply", scene: "speaking", ms: 5200, label: "Nimbus", text: "Sunny in Lisbon tomorrow, around twenty-two degrees, with a light breeze from the west." },
+        { g: "Talking", n: "Typing a request", scene: "ready", ms: 6000, input: true },
+        // ---- doing things
+        { g: "Working", n: "Steps of a task", scene: "click", ms: 7000, label: "Working", steps: [["Open Premiere", "applaunch"], ["Look for the two largest clips", "lens"], ["Move them to Archive", "click"], ["Scroll the bin to check", "scroll"]] },
+        { g: "Working", n: "More steps", scene: "type", ms: 6000, label: "Working",
+          steps: [["Type the reply", "type"], ["Press Ctrl + S", "shortcut"], ["Run the export script", "powershell"]] },
+        { g: "Working", n: "Looking at the screen", scene: "lens", ms: 3400, label: "Looking", text: "Reading what’s on your screen…" },
+        { g: "Working", n: "A choice", scene: "waiting", ms: 5200, label: "Which project?", text: "I found two Premiere projects.",
+          rows: [{ text: "Coast · Final", note: "edited today", state: "pick" }, { text: "Coast · Draft", note: "3 weeks ago", state: "pick" }] },
+        { g: "Working", n: "Permission", scene: "vault", ms: 6000, label: "Permission", text: "Move both clips to Archive?", sub: "8.6 GB  ·  this may break links in Premiere", actions: ["Deny", "Allow once"], count: "Denies itself in" },
+        { g: "Working", n: "Review pause", scene: "countdown", ms: 6000, label: "Review pause", text: "Send the email to Ana?", sub: "Say “wait” or press Esc to stop", actions: ["Cancel", "Send now"], count: "Sends in" },
+        { g: "Working", n: "Password", scene: "otp", ms: 6000, label: "Administrator password", sub: "Needed once, to install the update", input: true, secret: true, hint: "Password" },
+        { g: "Working", n: "Paying", scene: "pay", ms: 5200, label: "Pay 12.90 €?", text: "Coffee beans, from the saved Visa.", sub: "ending 6411", actions: ["Not now", "Pay"] },
+        { g: "Working", n: "Done", scene: "complete", ms: 3000, label: "Done", text: "Moved both clips to Archive.", actions: ["Undo", "Show in folder"] },
+        { g: "Working", n: "Could not finish", scene: "fault", ms: 4600, label: "Couldn’t finish", text: "The page did not load.", actions: ["Dismiss", "Try again"] },
+        { g: "Working", n: "Paused", scene: "muted", ms: 3600, label: "Paused", text: "Waiting after this step.", actions: ["Stop", "Carry on"] },
+        // ---- answers: the orb turns into the thing
+        { g: "Answers", n: "Timer", scene: "ready", ms: 6500, label: "Focus timer", text: "I’ll tell you when it’s up.", actions: ["Cancel", "Pause"], timer: 1500 },
+        { g: "Answers", n: "Timer finished", scene: "ready", ms: 4600, label: "Time’s up", text: "Your focus timer has finished.", actions: ["Snooze 5 min", "Stop"], scene2: "alarm" },
+        { g: "Answers", n: "Reminder", scene: "ready", ms: 4600, label: "Reminder", text: "Call the dentist.", sub: "set this morning", actions: ["In an hour", "Done"], glyph: "bell" },
+        { g: "Answers", n: "Weather", scene: "ready", ms: 5200, label: "Lisbon · tomorrow", plain: true, value: "22°", sub: "Sunny spells  ·  high 24°  ·  low 15°", glyph: "partly" },
+        { g: "Answers", n: "Rain", scene: "ready", ms: 4600, label: "Porto · tonight", plain: true, value: "14°", sub: "Rain until midnight  ·  wind 30 km/h", glyph: "rain" },
+        { g: "Answers", n: "Now playing", scene: "eq", ms: 6500, label: "Now playing", text: "Heartless (Alex Wann Remix)", sub: "WhoMadeWho", transport: ["previous", "pause", "next"], song: [204, 345] },
+        { g: "Answers", n: "A sum", scene: "ready", ms: 4600, label: "A sum", text: "18% of 240", actions: ["Copy"], figure: "43.2" },
+        { g: "Answers", n: "Converting", scene: "ready", ms: 4600, label: "100 US dollars", plain: true, value: "92.40 €", sub: "at today’s rate, 0.924", actions: ["Copy"], figure: "€" },
+        { g: "Answers", n: "The time", scene: "ready", ms: 4200, label: "Tokyo", plain: true, value: "Tuesday", sub: "8 hours ahead of you", figure: "02:41" },
+        { g: "Answers", n: "Files", scene: "doc-scan", ms: 6000, label: "Largest clips", text: "The two largest take up 8.6 GB together.",
+          rows: [{ text: "Tidepool_04.mov", note: "5.4 GB", bar: 1 }, { text: "Headland_12.mov", note: "3.2 GB", bar: 0.6 }], actions: ["Copy paths", "Show in folder"] },
+        { g: "Answers", n: "Your day", scene: "notebook", ms: 6000, label: "Today", text: "Three things on your calendar.",
+          rows: [{ text: "Stand-up", note: "09:30" }, { text: "Lunch with Ana", note: "13:00" }, { text: "Edit review", note: "16:00" }] },
+        { g: "Answers", n: "This computer", scene: "desktop", ms: 5200, label: "This computer", plain: true,
+          rows: [{ text: "Processor", note: "23%", bar: 0.23 }, { text: "Memory", note: "61%", bar: 0.61 }, { text: "Disk", note: "78%", bar: 0.78 }] },
+        { g: "Answers", n: "A long job", scene: "ready", ms: 6000, label: "Rendering", text: "Coast · Final, 4K export", sub: "about 3 minutes left", actions: ["Cancel"], job: true },
+        { g: "Answers", n: "Remembered", scene: "learn", ms: 3600, label: "Remembered", text: "You like exports in 4K.", actions: ["Forget"] },
+        { g: "Answers", n: "Sent to your phone", scene: "handoff", ms: 3600, label: "On your phone", text: "The directions are on your phone now." },
+        { g: "Answers", n: "Screenshot", scene: "screenshot", ms: 3600, label: "Captured", text: "Saved to Pictures.", actions: ["Copy", "Open"] },
+        // ---- the system
+        { g: "System", n: "Offline", scene: "offline", ms: 4600, label: "Offline", text: "The model server can’t be reached.", sub: "2 requests are waiting", actions: ["Choose model", "Reconnect"] },
+        { g: "System", n: "No network", scene: "wifi", ms: 3600, label: "No network", text: "This computer is not connected.", actions: ["Open network settings"] },
+        { g: "System", n: "Remote link", scene: "tunnel", ms: 3600, label: "Connecting", text: "Opening the link to your phone…" },
+        { g: "System", n: "Copying a voice", scene: "clone", ms: 3600, label: "Voice", text: "Learning the new voice…", sub: "about a minute" },
+        { g: "System", n: "Reconnecting", scene: "reconnecting", ms: 3000, label: "Reconnecting", text: "Checking the model server…" },
+        { g: "System", n: "Microphone off", scene: "muted", ms: 3600, label: "Microphone off", text: "I’m not listening.", actions: ["Resume listening"] },
+        { g: "System", n: "Updating", scene: "ota", ms: 5200, label: "Updating", text: "Installing Nimbus 2.4", sub: "it restarts by itself", job: true },
+        { g: "System", n: "Pairing a phone", scene: "paired", ms: 5200, label: "Pair your phone", plain: true, value: "418 207", sub: "Type this code in the Nimbus app", actions: ["Cancel"] },
+        { g: "System", n: "Quick actions", scene: "ready", ms: 6500, label: "Quick actions", input: true, hint: "Search commands, apps and files",
+          rows: [{ text: "Focus timer", note: "25 min", state: "pick" }, { text: "Screenshot a region", state: "pick" }, { text: "Now playing", state: "pick" }, { text: "Open Downloads", note: "folder", state: "pick" }] },
+        { g: "System", n: "Choosing a model", scene: "switching", ms: 5200, label: "Model",
+          rows: [{ text: "Sonnet 5.5", note: "in use", state: "done" }, { text: "Opus 5.5", state: "pick" }, { text: "Haiku 5.5", state: "pick" }, { text: "Local · Qwen", note: "offline", state: "pick" }] },
+        { g: "System", n: "Scheduled", scene: "notebook", ms: 5200, label: "Scheduled", text: "Two jobs coming up.",
+          rows: [{ text: "Back up Projects", note: "tonight 23:00" }, { text: "Morning brief", note: "tomorrow 08:00" }], actions: ["New job"] }
     ]
     readonly property var now: beats[beat]
+    readonly property int stepAt: now.steps ? Math.min(now.steps.length - 1, Math.floor(beatT / (now.ms / 1000) * now.steps.length)) : 0
     property real beatT: 0                // seconds into this beat
     function go(i) { beat = (i + beats.length) % beats.length; beatT = 0 }
     function env(t) { return Math.max(0, 0.42 + 0.3 * Math.sin(t * 7.3) * Math.sin(t * 2.1) + 0.18 * Math.sin(t * 13)) }
@@ -71,7 +117,7 @@ Item {
     StrandPill {
         id: bubble
         cx: root.ox; cy: root.oy
-        r: root.orbD / 2 * (root.now.timer ? 1.12 : root.now.glyph ? 1.06 : 1)      // the strands start at the figure's edge
+        r: root.orbD / 2 * (beads.text.length > 4 ? 1.12 : beads.active ? 1.02 : 1)      // the strands start at the figure's edge
         Behavior on r { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
         clock: root.clock
         tint: orb.accent
@@ -81,19 +127,28 @@ Item {
             const w = root.now.say.split(" ")
             return w.slice(0, Math.max(1, Math.min(w.length, Math.floor(root.beatT / 0.36) + 1))).join(" ")
         }
-        label: root.now.input ? "Ask" : root.now.label
+        label: root.now.label || (root.now.input ? "Ask" : "")
         text: root.now.say ? spoken : (root.now.text || "")
+        secret: root.now.secret === true
+        placeholder: root.now.hint || "Ask Nimbus anything…"
+        countdown: root.now.count ? Math.max(0, 1 - root.beatT * 1000 / root.now.ms) : -1
+        rows: {
+            const st = root.now.steps
+            if (!st) return root.now.rows || []
+            return st.map((t, i) => ({ text: t[0], state: i < root.stepAt ? "done" : i === root.stepAt ? "now" : "todo" }))
+        }
+        onPicked: i => root.go(root.beat + 1)
         actions: root.now.actions || []
         caps: root.now.plain !== true
         family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
         value: root.now.value || ""
-        sub: root.now.sub || ""
+        sub: (root.now.sub || "") + (root.now.count ? "  ·  " + root.now.count + " " + Math.ceil((root.now.ms / 1000) - root.beatT) + " s" : "")
         transport: root.now.transport || []
         progress: root.now.song ? (root.now.song[0] + root.beatT) / root.now.song[1] : -1
         input: root.now.input === true
-        shown: root.now.input === true || text !== "" || value !== ""
+        shown: root.now.input === true || text !== "" || value !== "" || rows.length > 0
         onAction: root.go(root.beat + 1)
-        onSubmitted: s => root.go(3)
+        onSubmitted: s => root.go(root.now.secret || root.now.rows ? root.beat + 1 : 4)
     }
 
     Arc.ArcView {
@@ -109,7 +164,17 @@ Item {
         glow: 0.55
         forceImage: root.offline
         fixedDt: root.offline ? 1 / 30 : 0
-        scene: root.now.scene
+        // every step has its own animation. The short ones (a click, a note saved) play once and hand back to the
+        // state they interrupted, exactly as in the real bar.
+        scene: {
+            if (root.now.steps) {
+                const per = root.now.ms / 1000 / root.now.steps.length
+                return root.beatT - root.stepAt * per < 1.0 ? root.now.steps[root.stepAt][1] : "thinking"
+            }
+            const sc = root.now.scene2 || root.now.scene
+            const once = ({ "notebook": 1.46, "learn": 1.6, "screenshot": 1.45 })[sc]
+            return once && root.beatT > once ? "ready" : sc
+        }
         micLevel: scene === "userspeaking" || scene === "listening" ? root.env(root.clock) : 0
         speakLevel: scene === "speaking" || scene === "eq" ? root.env(root.clock * 0.9) : 0
         progress: Math.min(1, root.beatT * 1000 / root.now.ms)
@@ -150,12 +215,15 @@ Item {
         clock: root.clock
         tint: orb.accent
         text: {
+            if (root.now.figure) return root.now.figure
+            if (root.now.job) return Math.min(99, 61 + Math.floor(root.beatT / 1.2)) + "%"
             if (!root.now.timer) return ""
             const left = Math.max(0, Math.ceil(root.now.timer - root.beatT))
             return Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")
         }
         glyph: root.now.glyph || ""
-        fraction: root.now.timer ? 1 - root.beatT / 20 : -1       // drains fast here so the track can be seen moving
+        fraction: root.now.timer ? 1 - root.beatT / 20            // drains fast here so the track can be seen moving
+                 : root.now.job ? Math.min(0.99, 0.61 + Math.floor(root.beatT / 1.2) / 100) : -1
     }
     MouseArea {
         x: root.ox - root.orbD / 2; y: root.oy - root.orbD / 2; width: root.orbD; height: root.orbD
@@ -175,7 +243,7 @@ Item {
     }
     Text {
         x: 18; y: root.height - height - 14
-        text: "click orb: next   ·   drag orb: move   ·   ← →: step   ·   space: pause   ·   [ ]: size   ·   B: backdrop   ·   Esc: quit"
+        text: (root.beat + 1) + " / " + root.beats.length + "   " + root.now.g + ": " + root.now.n + "        click orb: next   ·   drag orb: move   ·   ← →: step   ·   space: pause   ·   [ ]: size   ·   B: backdrop   ·   Esc: quit"
         color: "#8a90a8"; font.pixelSize: 12; opacity: 0.75
     }
 }

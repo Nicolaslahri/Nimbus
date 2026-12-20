@@ -74,7 +74,20 @@ Item {
             }
             const k = form.glyph
             g.translate(c, c); g.scale(2.05, 2.05); g.translate(-c, -c)
-            if (k === "sun") sun(c, c, 19 * u)
+            if (k === "bell") {
+                g.beginPath()
+                g.moveTo(c - 22 * u, c + 14 * u)
+                g.bezierCurveTo(c - 13 * u, c + 6 * u, c - 16 * u, c - 24 * u, c, c - 24 * u)
+                g.bezierCurveTo(c + 16 * u, c - 24 * u, c + 13 * u, c + 6 * u, c + 22 * u, c + 14 * u)
+                g.closePath(); g.fill()
+                g.beginPath(); g.arc(c, c + 21 * u, 4.2 * u, 0, 2 * pi); g.fill()
+                g.beginPath(); g.arc(c, c - 26 * u, 2.6 * u, 0, 2 * pi); g.fill()
+                g.lineWidth = 2.2 * u                       // the ringing: two arcs each side
+                for (const sgn of [-1, 1]) for (const rr of [30, 37]) {
+                    g.beginPath(); g.arc(c, c - 2 * u, rr * u, sgn > 0 ? -0.5 : pi - 0.5 + 0.0, sgn > 0 ? 0.35 : pi + 0.35 - 0.0); g.stroke()
+                }
+            }
+            else if (k === "sun") sun(c, c, 19 * u)
             else if (k === "moon") {
                 g.beginPath(); g.arc(c, c, 26 * u, 0, 2 * pi); g.fill()
                 g.globalCompositeOperation = "destination-out"
@@ -86,7 +99,15 @@ Item {
                     g.globalCompositeOperation = "destination-out"; cloud(c - 5 * u, c + 9 * u, 1.25 * u, 5 * u)
                     g.globalCompositeOperation = "source-over"
                 }
-                cloud(c - (k === "partly" ? 5 : 0) * u, c + (k === "partly" ? 9 : 0) * u, (k === "partly" ? 1.25 : 1.5) * u, 0)
+                const up = k === "rain" ? -8 : 0
+                cloud(c - (k === "partly" ? 5 : 0) * u, c + ((k === "partly" ? 9 : 0) + up) * u, (k === "partly" ? 1.25 : 1.5) * u, 0)
+                if (k === "rain") {
+                    g.lineWidth = 2.4 * u
+                    for (let i = 0; i < 4; i++) {
+                        const x = c + (-20 + i * 13) * u
+                        g.beginPath(); g.moveTo(x + 3 * u, c + 22 * u); g.lineTo(x - 2 * u, c + 33 * u); g.stroke()
+                    }
+                }
             }
             return true
         }

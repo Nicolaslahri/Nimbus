@@ -21,6 +21,13 @@ Item {
     property string sub: ""             // one quiet line under it
     property real progress: -1          // 0..1 draws a thin track (a song, a job); < 0 hides it
     property var transport: []          // ["previous", "pause", "next"]: drawn as icons
+    // rows: steps of a task, things to choose from, files with sizes.
+    //   { text, note, state: "done" | "now" | "todo" | "pick" | "", bar: 0..1 }
+    property var rows: []
+    property bool secret: false         // the input hides what is typed (a password)
+    property string placeholder: "Ask Nimbus anything…"
+    property real countdown: -1         // 0..1 left: a ring drains round the main action (review pause, auto-deny)
+    signal picked(int index)
     property real clock: 0              // seconds, driven by the host
     property string family: "sans-serif"
     signal action(string name)
@@ -31,7 +38,7 @@ Item {
     readonly property font bodyFont: Qt.font({ family: pill.family, pixelSize: 19, weight: Font.Normal })
     property bool caps: true            // the label as small spaced capitals (a state); false: as written (a sum, a place)
     // a headline figure with something to do: the action sits beside it, not under it, so the pill stays a pill
-    readonly property bool beside: value !== "" && actions.length > 0
+    readonly property bool beside: value !== "" && actions.length === 1 && actions[0] === "Copy"
 
     // ---- growth: 0 nothing, 1 complete
     property real t: shown ? 1 : 0
@@ -250,13 +257,93 @@ Item {
                 anchors.fill: parent
                 font: pill.bodyFont; color: "#f3f5fb"; selectionColor: pill.tint; clip: true
                 focus: pill.input && pill.shown
+                echoMode: pill.secret ? TextInput.Password : TextInput.Normal
+                passwordCharacter: "•"
                 verticalAlignment: TextInput.AlignVCenter
                 onAccepted: { const s = text; text = ""; pill.submitted(s) }
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: field.text === ""
-                text: "Ask Nimbus anything…"; font: pill.bodyFont; color: "#8d93ab"
+                text: pill.placeholder; font: pill.bodyFont; color: "#8d93ab"
+            }
+        }
+        Column {
+            visible: pill.rows.length > 0
+            topPadding: pill.text !== "" ? 4 : 0
+            spacing: 2
+            Repeater {
+                model: pill.rows.length          // by count, so a row keeps its place (and does not fade in again) when only its state changes
+                Item {
+                    id: rw
+                    required property int index
+                    readonly property var modelData: pill.rows[index] || ({ text: "" })
+                    readonly property string st: modelData.state || ""
+                    readonly property bool pick: st === "pick"
+                    width: Math.max(300, pill.flowW); height: modelData.bar !== undefined ? 40 : 32
+                    opacity: 0
+                    transform: Translate { id: rwRise; y: 8 }
+                    SequentialAnimation {
+                        running: true
+                        PauseAnimation { duration: pill._base + 120 + rw.index * 70 }
+                        ParallelAnimation {
+                            NumberAnimation { target: rw; property: "opacity"; to: 1; duration: 260 }
+                            NumberAnimation { target: rwRise; property: "y"; to: 0; duration: 320; easing.type: Easing.OutCubic }
+                        }
+                    }
+                    Rectangle {                 // hover wash for things you can choose
+                        anchors.fill: parent; anchors.leftMargin: -10; anchors.rightMargin: -10; radius: 12
+                        color: Qt.alpha(pill.tint, 0.13); opacity: rw.pick && rwh.containsMouse ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 120 } }
+                    }
+                    Canvas {                    // the marker: a tick, a live bead, a hollow one, or a small arrow
+                        id: mk
+                        width: 18; height: 18; y: (rw.modelData.bar !== undefined ? 3 : 7)
+                        property real spin: rw.st === "now" ? pill.clock : 0
+                        onSpinChanged: requestPaint()
+                        property string st: rw.st
+                        onStChanged: requestPaint()
+                        property color ink: pill.tint
+                        onInkChanged: requestPaint()
+                        onPaint: {
+                            const g = getContext("2d"); g.reset()
+                            const c = 9, col = String(ink)
+                            g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1.7; g.lineCap = "round"; g.lineJoin = "round"
+                            if (rw.st === "done") { g.beginPath(); g.moveTo(4, 9.5); g.lineTo(7.8, 13); g.lineTo(14, 5.5); g.stroke() }
+                            else if (rw.st === "now") {
+                                for (let i = 0; i < 6; i++) {
+                                    const a = spin * 4 - i * 0.55
+                                    g.globalAlpha = 1 - i * 0.16
+                                    g.beginPath(); g.arc(c + Math.cos(a) * 5.5, c + Math.sin(a) * 5.5, 1.5 - i * 0.14, 0, 2 * Math.PI); g.fill()
+                                }
+                            }
+                            else if (rw.st === "pick") { g.beginPath(); g.moveTo(6.5, 4.5); g.lineTo(12, 9); g.lineTo(6.5, 13.5); g.stroke() }
+                            else if (rw.st === "todo") { g.globalAlpha = 0.6; g.beginPath(); g.arc(c, c, 3.2, 0, 2 * Math.PI); g.stroke() }
+                            else { g.beginPath(); g.arc(c, c, 2, 0, 2 * Math.PI); g.fill() }
+                        }
+                    }
+                    Text {
+                        x: 28; y: (rw.modelData.bar !== undefined ? 0 : 5)
+                        width: parent.width - 28 - (rwNote.visible ? rwNote.implicitWidth + 12 : 0); elide: Text.ElideRight
+                        text: rw.modelData.text
+                        color: rw.st === "now" || rw.pick ? "#ffffff" : "#dfe3ee"
+                        font.family: pill.family; font.pixelSize: 16; font.weight: rw.st === "now" ? Font.Medium : Font.Normal
+                    }
+                    Text {
+                        id: rwNote
+                        visible: !!rw.modelData.note
+                        anchors.right: parent.right; y: (rw.modelData.bar !== undefined ? 1 : 6)
+                        text: rw.modelData.note || ""
+                        color: "#9aa1b8"
+                        font.family: pill.family; font.pixelSize: 14; font.features: { "tnum": 1 }
+                    }
+                    Rectangle {
+                        visible: rw.modelData.bar !== undefined
+                        x: 28; y: 28; width: parent.width - 28; height: 2; radius: 1; color: "#1fffffff"
+                        Rectangle { width: parent.width * Math.min(1, rw.modelData.bar || 0); height: 2; radius: 1; color: rw.index % 2 ? pill.tint2 : pill.tint }
+                    }
+                    MouseArea { id: rwh; anchors.fill: parent; enabled: rw.pick; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.picked(rw.index) }
+                }
             }
         }
         Text {
@@ -323,6 +410,25 @@ Item {
                         text: act.modelData
                         color: act.main ? Qt.lighter(pill.tint, 1.12) : "#c2c7d8"
                         font.family: pill.family; font.pixelSize: 14; font.weight: Font.Medium; font.letterSpacing: 0.1
+                    }
+                    Canvas {            // time left, drawn as beads running round the main action
+                        visible: act.main && pill.countdown >= 0
+                        anchors.fill: parent; anchors.margins: -4
+                        property real remain: pill.countdown
+                        onRemainChanged: requestPaint()
+                        onPaint: {
+                            const g = getContext("2d"); g.reset()
+                            const w = width, h = height, r = h / 2, st = w - 2 * r, L = 2 * st + 2 * Math.PI * r, n = Math.round(L / 5)
+                            g.fillStyle = String(pill.tint)
+                            for (let i = 0; i < n * Math.max(0, Math.min(1, remain)); i++) {
+                                let d = i / n * L, x, y
+                                if (d < st) { x = r + d; y = 0.8 }
+                                else if (d < st + Math.PI * r) { const a = (d - st) / r; x = w - r + (r - 0.8) * Math.sin(a); y = r - (r - 0.8) * Math.cos(a) }
+                                else if (d < 2 * st + Math.PI * r) { x = w - r - (d - st - Math.PI * r); y = h - 0.8 }
+                                else { const a = (d - 2 * st - Math.PI * r) / r; x = r - (r - 0.8) * Math.sin(a); y = r + (r - 0.8) * Math.cos(a) }
+                                g.globalAlpha = 0.9; g.beginPath(); g.arc(x, y, 1.05, 0, 2 * Math.PI); g.fill()
+                            }
+                        }
                     }
                     MouseArea { id: hit; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.action(act.modelData) }
                 }
