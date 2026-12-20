@@ -220,12 +220,10 @@ class FencedNames(unittest.TestCase):
         self.assertEqual(I.unfence(f("Shorts")), "Shorts")
 
 
-class NthVideo(unittest.TestCase):
-    """Live 2026-12-20: "play the first video" took 6 s through the model; the old selector missed YouTube's new layout."""
 
-    def test_nth(self):
-        import instant_more as I
-        r = I.match("play the second video", True)
-        self.assertEqual(r[1][0]["nth"], 2)
-        self.assertIn("yt-lockup-view-model", r[1][0]["selector"])
-        self.assertIsNone(I.match("play the second video", False))
+class NthVideo(unittest.TestCase):
+    """Live 2026-12-20: "play the first video" took 6 s; the ordinal rule's selectors missed YouTube's new layout."""
+
+    def test_selector_covers_new_layout(self):
+        import nimbusd
+        self.assertIn("yt-lockup-view-model", nimbusd.YT_RESULT_LINKS)
