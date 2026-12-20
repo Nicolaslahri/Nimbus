@@ -21,11 +21,17 @@ _STRIP = re.compile("[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u
 _WS = re.compile(r"\s+")
 
 
+# Page text arrives fenced as untrusted ("<<<UNTRUSTED_PAGE nonce=abc>> ... <<<END nonce=abc"). The nonce changes on every
+# read, so a fenced label never matched itself twice (live 2026-12-21: Blinkit "product moved" on add to cart) and the
+# fence leaked into what the user saw. The fence is a transport wrapper: it goes, the text inside stays untrusted data.
+_FENCE = re.compile(r"<<<(?:UNTRUSTED_PAGE|END)\b[^<>\n]*(?:>>)?")
+
+
 def clean(s, maxlen: int = MAX_TEXT) -> str:
     """Collapse whitespace, drop control, zero-width and bidi characters, truncate. Same as ``clean`` in routines.js."""
     if s is None:
         return ""
-    s = _STRIP.sub("", _WS.sub(" ", str(s))).strip()
+    s = _STRIP.sub("", _WS.sub(" ", _FENCE.sub(" ", str(s)))).strip()
     return s[:maxlen]
 
 
