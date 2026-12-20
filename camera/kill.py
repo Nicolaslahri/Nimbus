@@ -47,18 +47,21 @@ def _call(tripped: bool) -> None:
             pass
 
 
+# The switch changes only on an explicit user action: the 'camera off' phrase (router), the Camera off / Turn camera back
+# on buttons (settings_api, from the Settings page and the cards), or a hotkey the user bound. No installer, updater,
+# boot, onboarding, default or migration touches it: it stays exactly as the user left it. A test checks the callers.
 def trip(reason: str = "user") -> None:
     """Hard off: sets the flag first (so nothing can lease), then tells every listener to let go of the device."""
-    consent.set_hard_off(True)
+    consent.set_hard_off(True, by=str(reason or "user"))
     _call(True)
 
 
-def clear(confirmed: bool = False) -> None:
+def clear(confirmed: bool = False, reason: str = "user") -> None:
     """Back on. Needs the user's explicit confirmation ("camera on" typed and confirmed, or the settings toggle).
     This does not grant any feature: each one still needs its own consent."""
     if confirmed is not True:
         raise CameraError("confirmation needed")
-    consent.set_hard_off(False)
+    consent.set_hard_off(False, by=str(reason or "user"))
     _call(False)
 
 

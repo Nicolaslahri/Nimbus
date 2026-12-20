@@ -18,7 +18,7 @@ _listeners: list = []
 
 
 def _blank() -> dict:
-    return {"version": 1, "features": {}, "hard_off": False}
+    return {"version": 1, "features": {}, "hard_off": False, "hard_off_by": "", "hard_off_at": None}
 
 
 def _clean(d) -> dict:
@@ -27,6 +27,9 @@ def _clean(d) -> dict:
     if not isinstance(d, dict):
         return out
     out["hard_off"] = d.get("hard_off") is True
+    # Who last flipped the switch and when (an audit trail so a surprise trip can be traced; never read as a decision).
+    out["hard_off_by"] = d["hard_off_by"][:40] if isinstance(d.get("hard_off_by"), str) else ""
+    out["hard_off_at"] = d["hard_off_at"] if isinstance(d.get("hard_off_at"), (int, float)) else None
     feats = d.get("features")
     if isinstance(feats, dict):
         for fid, e in feats.items():
@@ -181,7 +184,8 @@ def forget_all() -> None:
     """Revoke everything and drop every record (the hard-off flag is kept: only the kill switch's clear() resets it)."""
     with _lock:
         data = _blank()
-        data["hard_off"] = _load()["hard_off"]
+        old = _load()
+        data.update(hard_off=old["hard_off"], hard_off_by=old["hard_off_by"], hard_off_at=old["hard_off_at"])
         _save(data)
     _notify(None)
 
@@ -191,11 +195,19 @@ def hard_off() -> bool:
         return _load()["hard_off"]
 
 
-def set_hard_off(flag: bool) -> None:
-    """Only camera.kill calls this."""
+def hard_off_info() -> dict:
+    with _lock:
+        d = _load()
+        return {"hard_off": d["hard_off"], "by": d["hard_off_by"], "at": d["hard_off_at"]}
+
+
+def set_hard_off(flag: bool, by: str = "") -> None:
+    """Only camera.kill calls this (a test enforces it), and only for an explicit user action. `by` is kept in the file."""
     with _lock:
         data = json.loads(json.dumps(_load()))
         data["hard_off"] = bool(flag)
+        data["hard_off_by"] = str(by or "")[:40]
+        data["hard_off_at"] = time.time()
         _save(data)
     _notify(None)
 

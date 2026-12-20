@@ -87,6 +87,8 @@ def handle(o: dict) -> dict:
                 err = live.start(fid) if op == "start" else live.stop(fid)
         elif op == "install_deps":   # only ever from the local Settings page: pip into this Python's own environment
             err = deps.install()
+        elif op == "download_models":   # the Download model button: MediaPipe's official files into <config>/models
+            err = deps.download_models()
         elif op in ("presence_resume", "presence_stop"):   # the Presence card's own buttons
             from .features import presence_pause  # noqa: PLC0415
             presence_pause.resume_now() if op == "presence_resume" else presence_pause.stop_watching()

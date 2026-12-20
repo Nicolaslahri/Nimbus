@@ -2,7 +2,7 @@ import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirn
 import unittest
 from unittest import mock
 
-from camera import consent, deps, kill, live, router, settings_api
+from camera import consent, deps, kill, live, models, router, settings_api
 from camera import features as feat
 from camera.features import FeatureSpec, Result
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E402  (camera_testkit sits beside this file)
@@ -38,6 +38,7 @@ class Live(CamCase):
         for target, val in ((feat, "discover"), ):
             p = mock.patch.object(feat, "discover", return_value=[]); p.start(); self.addCleanup(p.stop)
         self.deps = {"cv2": True, "mediapipe": True}
+        p = mock.patch.object(models, "missing", lambda names=None: []); p.start(); self.addCleanup(p.stop)   # not the real models folder
         p = mock.patch.object(deps, "have", lambda m: self.deps.get(m, False)); p.start(); self.addCleanup(p.stop)
         p = mock.patch.object(deps, "camera_count", lambda: 1); p.start(); self.addCleanup(p.stop)
         p = mock.patch.object(live, "START_WAIT_S", 3.0); p.start(); self.addCleanup(p.stop)
@@ -49,7 +50,8 @@ class Live(CamCase):
     def test_state_shape(self):
         st = settings_api.state()
         self.assertEqual(st["deps"]["missing"], [])
-        self.assertEqual(set(st["deps"]), {"cv2", "mediapipe", "cameras", "missing", "install_hint", "installing", "error"})
+        self.assertEqual(set(st["deps"]), {"cv2", "mediapipe", "cameras", "missing", "install_hint", "installing", "error",
+                                         "models_missing", "models_hint"})
         g = self.row(st, "gesture-keys")
         self.assertEqual((g["how"], g["running"], g["can_start"], g["continuous"]), ("enable gestures", False, False, True))
         self.assertEqual(self.row(st, "sketch-to-ui")["how"], "turn this sketch into a web page")
@@ -152,6 +154,9 @@ class Deps(CamCase):
             p = mock.patch.object(deps, name, fn); p.start(); self.addCleanup(p.stop)
         self.calls = []
         self.pushed = []
+        self.fetched = []
+        p = mock.patch.object(models, "missing", lambda names=None: []); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(models, "fetch_missing", lambda *a, **k: self.fetched.append(1) or ""); p.start(); self.addCleanup(p.stop)
         deps.set_notifier(lambda: self.pushed.append(dict(deps._st)))
         self.addCleanup(deps.set_notifier, None)
 

@@ -389,6 +389,9 @@ if have python3; then
       todo "Install pip, then the missing Python packages" "python3 -m pip install --user ${pipmiss[*]}"
     fi
   else STEP_NOTE="all present"; fi
+  if [ "$CAMERA" = 1 ] && python3 -c "import mediapipe" 2>/dev/null; then   # the MediaPipe model files (gestures, hands, face, pose; ~26 MB): official Google storage, size and SHA-256 checked
+    (cd "$DIR" && do_ python3 -m camera.models) || warn "The camera models did not download; Settings, Camera, Download model can retry."
+  fi
 elif [ "$UI" = 1 ]; then
   warn "python3 was not found: Nimbus cannot run without it."
   todo "Install Python 3, then run this installer again" "$DIR/install.sh"
