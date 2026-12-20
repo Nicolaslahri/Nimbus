@@ -714,6 +714,14 @@ class Bridge(QObject):
             self.client.emit(json.dumps({"ev": "hotkey_result", "data": res}))
             return True
         name = str(msg.get("action") or msg.get("id") or "")
+        if msg["cmd"] == "hotkeys_set" and "chord" in msg and _hk_set:
+            # Settings > Hotkeys sends {action, chord, force, swap}; the wizard sends {id, combo}. Reading only `combo` made a
+            # page change arrive as "" and switch the key off (and save that) before the daemon refused the real chord as
+            # taken. Answer the page here, where the keys are registered: the same store the daemon would write, then
+            # register everything afresh; a refusal (taken by another Nimbus key: canSwap) changes nothing.
+            st = _hk_set[0](name, msg.get("chord"), msg.get("force") is True, msg.get("swap") is True)
+            self.client.emit(json.dumps({"ev": "hotkeys", "data": st}))
+            return True
         if name in DEFAULT_HOTKEYS:
             res = _hk_rebind[0](name, combo) if _hk_rebind else rebind_hotkey(self.user32, name, combo, self.hotkeys)
             self.hotkey_failures = [f for f in self.hotkey_failures if f.get("action") != name]
@@ -1324,6 +1332,7 @@ _reapply_hotkeys: list = []      # [function] set once the Windows hotkeys are r
 _hk_resume: list = []            # [function()]: register the hotkeys afresh (after sleep or a session unlock)
 _hk_pause: list = []             # [function(on)]: unregister every global hotkey while a key box records, register again after
 _hk_rebind: list = []            # [function(name, combo) -> hotkey_result]: the wizard moves a shortcut through the Hotkeys store
+_hk_set: list = []               # [function(name, chord, force, swap) -> page state]: Settings > Hotkeys changes one key
 
 
 class HotkeyFilter(QAbstractNativeEventFilter):
@@ -2067,6 +2076,13 @@ def main() -> int:
                 return hotkey_result(combo, False, alternative=next((x for x in ALTERNATIVES.get(name, []) if x != combo and probe_combo(bridge.user32, x)), None))
             return hotkey_result(combo, True)
 
+        def set_from_page(name: str, chord, force: bool, swap: bool) -> dict:
+            st = hotkeys.set_binding(name, chord, backend, force=force, swap=swap)
+            if not st.get("error"):
+                applied.clear()
+                register()
+            return st
+
         paused = [False]
         gen = [0]
 
@@ -2119,6 +2135,7 @@ def main() -> int:
         _reapply_hotkeys[:] = [register]
         _hk_resume[:] = [lambda: (applied.clear(), register())]
         _hk_rebind[:] = [rebind]
+        _hk_set[:] = [set_from_page]
         register_prompt_hotkeys(prompt_actions, prompt_key)  # config.json "prompt_hotkeys": one global key per saved prompt
         filt = HotkeyFilter(lambda: {**{hid: (lambda a=a: fire(a)) for hid, a in backend.ids.items()}, **prompt_actions}, on_system)
         app.installNativeEventFilter(filt)

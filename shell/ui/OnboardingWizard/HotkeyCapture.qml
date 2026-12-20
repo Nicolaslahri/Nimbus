@@ -107,6 +107,18 @@ FocusScope {
         return k === Qt.Key_Control || k === Qt.Key_Shift || k === Qt.Key_Alt || k === Qt.Key_Meta
             || k === Qt.Key_AltGr || k === Qt.Key_Super_L || k === Qt.Key_Super_R
     }
+    // Windows layouts with AltGr (English India, Polish, ...) turn Ctrl+Alt+<letter> into an accented character (Ctrl+Alt+S
+    // is "ś", Qt.Key_Sacute), so the chord has no plain key name. The physical key is what RegisterHotKey binds: read it
+    // from the scan code (set 1, US positions) when the key itself has no name.
+    function _scanName(sc) {
+        if (Qt.platform.os !== "windows") return ""
+        var rows = [[0x02, "1234567890"], [0x10, "QWERTYUIOP"], [0x1E, "ASDFGHJKL"], [0x2C, "ZXCVBNM"]]
+        for (var i = 0; i < rows.length; i++) {
+            var o = sc - rows[i][0]
+            if (o >= 0 && o < rows[i][1].length) return rows[i][1].charAt(o)
+        }
+        return ""
+    }
     function _keyName(k) {
         var t = {}
         t[Qt.Key_Space] = "Space"; t[Qt.Key_Return] = "Enter"; t[Qt.Key_Enter] = "Enter"; t[Qt.Key_Tab] = "Tab"
@@ -137,7 +149,7 @@ FocusScope {
         if (e.isAutoRepeat) return
         var mods = _mods(e.modifiers)
         if (_isModifier(e.key)) { preview = mods; hint = ""; return }
-        var name = _keyName(e.key)
+        var name = _keyName(e.key) || _scanName(e.nativeScanCode)
         if (name === "") { hint = qsTr("That key cannot be used."); return }
         var isF = /^F\d+$/.test(name)
         if (mods.length === 0 && !isF) { hint = qsTr("Add Ctrl, Alt, Shift or Super."); return }

@@ -73,6 +73,28 @@ class MediaPipeCounter(FaceCounter):
         return len(res.detections or [])
 
 
+class TasksCounter(FaceCounter):
+    """MediaPipe 0.10.3x dropped mp.solutions: the Tasks FaceDetector with the downloaded face_detector.tflite (the same
+    model reframe_track uses; Settings > Camera > Download model fetches it)."""
+
+    def __init__(self) -> None:
+        import os  # noqa: PLC0415
+        import mediapipe as mp  # lazy: optional
+        from mediapipe.tasks import python as mpt  # noqa: PLC0415
+        from mediapipe.tasks.python import vision as mpv  # noqa: PLC0415
+        from .. import paths  # noqa: PLC0415
+        model = os.path.join(paths.config_dir(), "models", "face_detector.tflite")
+        if not os.path.exists(model):
+            raise RuntimeError("face_detector.tflite not downloaded")
+        self._mp = mp
+        self._det = mpv.FaceDetector.create_from_options(
+            mpv.FaceDetectorOptions(base_options=mpt.BaseOptions(model_asset_path=model), min_detection_confidence=0.5))
+
+    def count(self, image) -> int:
+        rgb = image[:, :, ::-1].copy()
+        return len(self._det.detect(self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb)).detections)
+
+
 class HaarCounter(FaceCounter):
     def __init__(self) -> None:
         import cv2  # lazy: optional
@@ -87,8 +109,8 @@ class HaarCounter(FaceCounter):
 
 
 def load_detector() -> FaceCounter:
-    """MediaPipe if present, else OpenCV Haar. With neither: CameraError carrying the install hint (nothing is installed)."""
-    for make in (MediaPipeCounter, HaarCounter):
+    """MediaPipe (legacy solutions, then Tasks with the downloaded model) if present, else OpenCV Haar. With neither: CameraError carrying the install hint (nothing is installed)."""
+    for make in (MediaPipeCounter, TasksCounter, HaarCounter):   # OpenCV 5 has no CascadeClassifier either
         try:
             return make()
         except Exception:  # noqa: BLE001  (ImportError, a missing model, an API change: try the next one)

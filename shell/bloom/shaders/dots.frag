@@ -23,11 +23,13 @@ void main() {
     vec2 p = qt_TexCoord0 * size;
     float px = max(fwidth(p.x), 1e-4);          // one device pixel, in logical px: the width of the soft edge
     vec4 acc = vec4(0.0);
+    // textureLod, not texture: implicit-gradient sampling in a loop with a data-dependent exit makes D3D's HLSL compiler
+    // try to unroll all 4096 iterations, fail (X3511) and drop the pipeline, so on Windows the dots never drew.
     for (int i = 0; i < 4096; i++) {
         if (float(i) >= count) break;
         float u = (float(i) + 0.5) / capacity;
-        vec3 a = floor(texture(dsrc, vec2(u, 1.0 / 6.0)).rgb * 255.0 + 0.5);
-        vec3 b = floor(texture(dsrc, vec2(u, 3.0 / 6.0)).rgb * 255.0 + 0.5);
+        vec3 a = floor(textureLod(dsrc, vec2(u, 1.0 / 6.0), 0.0).rgb * 255.0 + 0.5);
+        vec3 b = floor(textureLod(dsrc, vec2(u, 3.0 / 6.0), 0.0).rgb * 255.0 + 0.5);
         vec2 c = vec2(a.r * 256.0 + a.g, b.r * 256.0 + b.g) / 32.0;
         float r = a.b / 255.0; r = r * r * 64.0;
         vec2 d = p - c;
@@ -35,7 +37,7 @@ void main() {
         if (dot(d, d) > rr * rr) continue;
         float dist = length(d);
         float al = b.b / 255.0;
-        float kind = floor(texture(dsrc, vec2(u, 5.0 / 6.0)).r * 255.0 + 0.5);
+        float kind = floor(textureLod(dsrc, vec2(u, 5.0 / 6.0), 0.0).r * 255.0 + 0.5);
         vec3 col = kind < 0.5 ? vec3(1.0) : kind < 1.5 ? c1.rgb : kind < 2.5 ? c2.rgb : kind < 3.5 ? vec3(0.6666667, 0.7058824, 0.7843137) : c1.rgb;
         float cov = kind > 3.5 ? clamp(1.0 - dist / max(r, 0.001), 0.0, 1.0) : clamp((r - dist) / px + 0.5, 0.0, 1.0);
         float s = al * cov;
