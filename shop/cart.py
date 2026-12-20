@@ -499,6 +499,82 @@ class AddressExpectation:
 
 # ---------------------------------------------------------------- the diff
 
+def _assign_lines(intent: OrderIntent, snap: CartSnapshot, picks: Mapping[int, PickedProduct]
+                  ) -> "list[tuple[LineItem, Optional[int], str]]":
+    """Which intent item each cart line belongs to: (line, item index or None, "ok" | "substituted" | "extra")."""
+    by_id = {p.product_id: i for i, p in picks.items() if p.product_id}
+    out: list[tuple[LineItem, Optional[int], str]] = []
+    for line in snap.items:
+        idx: Optional[int] = None
+        if line.product_id and line.product_id in by_id:
+            idx = by_id[line.product_id]
+        else:
+            for i, p in picks.items():
+                if titles_equivalent(line.name, p.title):
+                    idx = i
+                    break
+        if idx is None:
+            fuzzy = [i for i, it in enumerate(intent.items) if line_matches_item(it, line.name)]
+            if fuzzy and picks and fuzzy[0] in picks:
+                out.append((line, None, "substituted"))
+                continue
+            if fuzzy and not picks:
+                idx = fuzzy[0]
+            else:
+                out.append((line, None, "extra"))
+                continue
+        out.append((line, idx, "ok"))
+    return out
+
+
+@dataclass(frozen=True)
+class ExtraLine:
+    """Something in the cart the order did not ask for: a whole extra line (item_index None) or the surplus units of an
+    asked-for item (item_index set; quantity is the surplus, cart_quantity what the cart holds)."""
+    name: str
+    quantity: int
+    cart_quantity: int
+    unit_price_paise: int
+    product_id: str = ""
+    item_index: Optional[int] = None
+
+    @property
+    def whole_line(self) -> bool:
+        return self.item_index is None
+
+    @property
+    def price_paise(self) -> int:
+        return self.unit_price_paise * self.quantity
+
+
+EXTRAS_ONLY_KINDS = frozenset({FindingKind.EXTRA_ITEM, FindingKind.HIGHER_QUANTITY})
+
+
+def extras_only(findings: Sequence[Finding]) -> bool:
+    """True when something blocks and every blocking finding is an extra item or a higher quantity."""
+    blocking = [f for f in findings if f.severity == Severity.BLOCK]
+    return bool(blocking) and all(f.kind in EXTRAS_ONLY_KINDS for f in blocking)
+
+
+def find_extras(intent: OrderIntent, snap: CartSnapshot, picks: Optional[Mapping[int, PickedProduct]] = None) -> tuple[ExtraLine, ...]:
+    """The extra lines and surplus units in the cart, found with the same matching `diff` uses."""
+    picks = dict(picks or {})
+    out: list[ExtraLine] = []
+    held = [0] * len(intent.items)
+    first: dict[int, LineItem] = {}
+    for line, idx, how in _assign_lines(intent, snap, picks):
+        if how == "extra":
+            out.append(ExtraLine(line.name, line.quantity, line.quantity, line.unit_price_paise, line.product_id))
+        elif how == "ok" and idx is not None:
+            held[idx] += line.quantity
+            first.setdefault(idx, line)
+    for i, it in enumerate(intent.items):
+        if held[i] > it.quantity and i in first:
+            ln = first[i]
+            out.append(ExtraLine(ln.name, held[i] - it.quantity, held[i], ln.unit_price_paise, ln.product_id, i))
+    return tuple(out)
+
+
 def diff(intent: OrderIntent, snap: CartSnapshot, *, picks: Optional[Mapping[int, PickedProduct]] = None,
          address: Optional[AddressExpectation] = None,
          fee_baseline: Optional[Mapping[str, int]] = None) -> tuple[Finding, ...]:
@@ -512,28 +588,16 @@ def diff(intent: OrderIntent, snap: CartSnapshot, *, picks: Optional[Mapping[int
         out.append(_f(FindingKind.EMPTY_CART, B, "the cart is empty"))
 
     picks = dict(picks or {})
-    by_id = {p.product_id: i for i, p in picks.items() if p.product_id}
     got = [0] * len(intent.items)
-    for line in snap.items:
-        idx: Optional[int] = None
-        if line.product_id and line.product_id in by_id:
-            idx = by_id[line.product_id]
-        else:
-            for i, p in picks.items():
-                if titles_equivalent(line.name, p.title):
-                    idx = i
-                    break
-        if idx is None:
+    for line, idx, how in _assign_lines(intent, snap, picks):
+        if how == "substituted":
             fuzzy = [i for i, it in enumerate(intent.items) if line_matches_item(it, line.name)]
-            if fuzzy and picks and fuzzy[0] in picks:
-                out.append(_f(FindingKind.SUBSTITUTED_PRODUCT, B,
-                              f"'{line.name[:60]}' is in the cart instead of '{picks[fuzzy[0]].title[:60]}'"))
-                continue
-            if fuzzy and not picks:
-                idx = fuzzy[0]
-            else:
-                out.append(_f(FindingKind.EXTRA_ITEM, B, f"'{line.name[:60]}' x{line.quantity} is not part of the order"))
-                continue
+            out.append(_f(FindingKind.SUBSTITUTED_PRODUCT, B,
+                          f"'{line.name[:60]}' is in the cart instead of '{picks[fuzzy[0]].title[:60]}'"))
+            continue
+        if idx is None:
+            out.append(_f(FindingKind.EXTRA_ITEM, B, f"'{line.name[:60]}' x{line.quantity} is not part of the order"))
+            continue
         got[idx] += line.quantity
         ref = picks[idx].unit_price_paise if idx in picks else None
         if ref is not None and line.unit_price_paise > ref * PRICE_RISE_RATIO and line.unit_price_paise - ref > PRICE_RISE_PAISE:

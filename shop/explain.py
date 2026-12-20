@@ -53,6 +53,8 @@ _WHAT = {
     "over_hard_day_limit": ("this would pass the highest amount you allow in a day", "raise the limit in the wallet settings"),
     "snapshot_changed": ("the cart changed while I was checking it", "ask me again"),
     "user_declined": ("you said no", "nothing was charged"),
+    "extras_not_removed": ("I could not remove the extra items from the cart", "remove them in your browser, then ask me again"),
+    "extras_not_acceptable": ("I could not add the extra items to the order", "check the cart in your browser"),
     "extra_item": ("the cart has an item you did not ask for", "check the cart in your browser"),
     "higher_quantity": ("the cart has more of an item than you asked for", "check the cart in your browser"),
     "lower_quantity": ("the cart has fewer of an item than you asked for", "check the cart in your browser"),
