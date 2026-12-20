@@ -27,6 +27,7 @@ import contextlib
 import json
 import logging
 import math
+import os
 import re
 import threading
 import time
@@ -193,6 +194,7 @@ class Context:
         self._tl_dirty = False  # a change happened since the cached timeline was read
         self._depth = 0         # nested group() depth; only the outermost group snapshots and records fingerprints
         self._inexact = False   # an estimate disagreed with the host's measured undoSteps inside the current group
+        self.inverse = None     # set by a skill inside a group: the op's own way back, kept on its history entry (see undo.py)
 
     @property
     def steps(self) -> int:
@@ -334,8 +336,10 @@ class Context:
         if sid is not None and self._timeline is None:
             self._timeline = _fresh_timeline(self)       # ensure() normally left it cached already
         fp_before = _fingerprint(self._timeline) if self._timeline is not None else None
+        failed = True
         try:
             yield self
+            failed = False
         finally:
             self._depth -= 1
             n = self.steps - start
@@ -347,8 +351,13 @@ class Context:
                 # by reading back already paid for it), else one fresh read. Undo needs it to see the user's own edits.
                 if self.safety:
                     tl = self._timeline if (self._timeline is not None and not self._tl_dirty) else _fresh_timeline(self)
+                inverse = self.inverse if outer else None
+                if sid is not None and outer and not failed and not inexact and _discard_snapshot(self, sid):
+                    sid = None          # the op worked and counted its steps exactly: the safety copy is not left in the project
                 HISTORY.push(label, n, snapshot_id=sid, fp_before=fp_before,
-                             fp_after=_fingerprint(tl) if tl is not None else None, inexact=inexact)
+                             fp_after=_fingerprint(tl) if tl is not None else None, inexact=inexact, inverse=inverse)
+            if outer:
+                self.inverse = None
             if tl is not None:
                 self._timeline = tl
             else:
@@ -444,14 +453,27 @@ def _ensure_snapshot(ctx, label: str):
         return None
 
 
+def _discard_snapshot(ctx, sid) -> bool:
+    """editing.snapshot.discard(ctx, id) when the module has it: delete the safety copy of an edit that succeeded, so
+    'SNAP ...' sequences and the 'Nimbus Snapshots' bin do not pile up in the user's project. Never fails the edit."""
+    try:
+        from . import snapshot
+        fn = getattr(snapshot, "discard", None)
+        return bool(fn(ctx, sid)) if fn else False
+    except Exception as e:  # noqa: BLE001
+        log.warning("could not discard snapshot %s: %s", sid, e)
+        return False
+
+
 class Entry(tuple):
     """One history item. As a tuple it is the old (label, steps, time) so `for label, steps, ts in HISTORY.items`
     keeps working; indexes 3..5 and attributes give (snapshot_id, fingerprint_before, fingerprint_after) and
     `inexact` marks a group whose step estimate and host measurement disagreed. len() stays 3 on purpose."""
 
-    def __new__(cls, label, steps, ts, snapshot_id=None, fp_before=None, fp_after=None, inexact=False):
+    def __new__(cls, label, steps, ts, snapshot_id=None, fp_before=None, fp_after=None, inexact=False, inverse=None):
         o = super().__new__(cls, (label, steps, ts))
         o.snapshot_id, o.fp_before, o.fp_after, o.inexact = snapshot_id, fp_before, fp_after, bool(inexact)
+        o.inverse = inverse   # {"kind": ..., ...}: the op's own way back (speed, marker); None = Premiere's undo, `steps` times
         return o
 
     def __getitem__(self, i):
@@ -460,13 +482,13 @@ class Entry(tuple):
         return tuple.__getitem__(self, i)
 
     def __getnewargs__(self):           # copy/pickle: tuple's default would call __new__ with one tuple argument
-        return (self[0], self[1], self[2], self.snapshot_id, self.fp_before, self.fp_after, self.inexact)
+        return (self[0], self[1], self[2], self.snapshot_id, self.fp_before, self.fp_after, self.inexact, self.inverse)
 
     def as_tuple(self) -> tuple:
         return (self[0], self[1], self[2], self.snapshot_id, self.fp_before, self.fp_after)
 
     def with_steps(self, steps: int) -> "Entry":
-        return Entry(self[0], steps, self[2], self.snapshot_id, self.fp_before, self.fp_after, self.inexact)
+        return Entry(self[0], steps, self[2], self.snapshot_id, self.fp_before, self.fp_after, self.inexact, self.inverse)
 
 
 def entry_of(e) -> Entry:
@@ -474,28 +496,95 @@ def entry_of(e) -> Entry:
     if isinstance(e, Entry):
         return e
     e = tuple(e)
-    return Entry(e[0], e[1], e[2], *(e[3:6] if len(e) > 3 else ()))
+    return Entry(e[0], e[1], e[2], *(e[3:6] if len(e) > 3 else ()), inverse=getattr(e, "inverse", None))
+
+
+def history_path() -> str:
+    """Where Nimbus's operation stack survives a daemon restart (the undo record). Under NIMBUS_DATA when that is set."""
+    data = os.environ.get("NIMBUS_DATA", "").strip()
+    if data:
+        return os.path.join(os.path.abspath(os.path.expanduser(data)), "state", "premiere_ops.json")
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "nimbus", "premiere_ops.json")
+
+
+def _entry_json(e: "Entry") -> dict:
+    return {"label": e[0], "steps": e[1], "ts": e[2], "snapshot_id": e.snapshot_id, "fp_before": e.fp_before,
+            "fp_after": e.fp_after, "inexact": e.inexact, "inverse": e.inverse}
+
+
+def _entry_from_json(d: dict) -> "Entry":
+    return Entry(str(d["label"]), int(d["steps"]), float(d["ts"]), d.get("snapshot_id"), d.get("fp_before"),
+                 d.get("fp_after"), bool(d.get("inexact")), d.get("inverse"))
 
 
 class _History:
-    """Nimbus's own operations, newest last: Entry (label, Premiere undo steps, time) + snapshot id and fingerprints."""
+    """Nimbus's own operations, newest last: Entry (label, Premiere undo steps, time) + snapshot id and fingerprints.
+    The stack is saved to history_path() after every change and read back on first use, so 'undo that' still knows what
+    Nimbus did after the daemon restarted."""
 
-    def __init__(self):
-        self.items: list[tuple] = []
-        self.lock = threading.Lock()
+    def __init__(self, persist: bool = False):
+        self._items: list[tuple] = []
+        self._loaded = not persist
+        self._persist = persist
+        self.lock = threading.RLock()
+
+    # -- the list
+    @property
+    def items(self) -> list[tuple]:
+        with self.lock:
+            self._load()
+            return self._items
+
+    @items.setter
+    def items(self, v) -> None:
+        with self.lock:
+            self._loaded = True
+            self._items = list(v)
+            self._save()
+
+    def _load(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        try:
+            with open(history_path(), encoding="utf-8") as f:
+                rows = json.load(f)
+            # only ops with their own way back outlive the daemon: step counts belong to one Premiere session's undo stack
+            self._items = [e for e in (_entry_from_json(r) for r in rows) if e.inverse][-50:]
+        except (OSError, ValueError, KeyError, TypeError):
+            self._items = []
+
+    def _save(self) -> None:
+        if not self._persist:
+            return
+        path = history_path()
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump([_entry_json(entry_of(e)) for e in self._items], f, ensure_ascii=False)
+            os.replace(tmp, path)
+        except (OSError, TypeError, ValueError) as e:
+            log.warning("could not save the undo record: %s", e)
 
     def push(self, label: str, steps: int, snapshot_id=None, fp_before=None, fp_after=None, inexact: bool = False,
-             ts: float | None = None) -> None:
+             ts: float | None = None, inverse=None) -> None:
         with self.lock:
-            e = Entry(label, steps, stamp() if ts is None else ts, snapshot_id, fp_before, fp_after, inexact)
-            self.items = (self.items + [e])[-50:]
+            self._load()
+            e = Entry(label, steps, stamp() if ts is None else ts, snapshot_id, fp_before, fp_after, inexact, inverse)
+            self._items = (self._items + [e])[-50:]
+            self._save()
 
     def pop(self):
         with self.lock:
-            return self.items.pop() if self.items else None
+            self._load()
+            out = self._items.pop() if self._items else None
+            self._save()
+            return out
 
 
-HISTORY = _History()
+HISTORY = _History(persist=True)
 
 
 # ================================================================ running and discovery (used by nimbusd)

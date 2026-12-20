@@ -12,7 +12,31 @@ function _nimbusSecs(t) {
     return Number(t) || 0;
 }
 
-function _nimbusTrackRows(collection, kind) {
+// The selection as Premiere itself reports it (Sequence.getSelection), as a lookup of keys, or null when this build cannot say.
+// TrackItem.isSelected() answered true for clips that were not selected on Premiere 27.0.1 (a one-clip selection changed two clips),
+// so when getSelection() works it is the truth and isSelected() only breaks a tie when getSelection() is missing.
+function _nimbusSelKey(item, kind) {
+    var k = kind || String(_nimbusTry(function () { return item.mediaType; }, "")).toLowerCase();
+    if (k.indexOf("aud") === 0) k = "audio"; else if (k.indexOf("vid") === 0) k = "video";
+    return k + "|" + String(_nimbusTry(function () { return item.nodeId; }, "")) + "|" + String(_nimbusTry(function () { return item.start.ticks; }, "")) +
+        "|" + String(_nimbusTry(function () { return item.end.ticks; }, ""));
+}
+
+function _nimbusSelectionSet(seq) {
+    var list = null;
+    try { if (typeof seq.getSelection === "function") list = seq.getSelection(); } catch (e) { list = null; }
+    if (list === null || list === undefined) return null;
+    var n = _nimbusTry(function () { return list.numItems !== undefined ? list.numItems : list.length; }, -1);
+    if (n < 0) return null;
+    var set = {};
+    for (var i = 0; i < n; i++) {
+        var it = list[i];
+        if (it) set[_nimbusSelKey(it, "")] = true;
+    }
+    return set;
+}
+
+function _nimbusTrackRows(collection, kind, selSet) {
     var rows = [];
     for (var t = 0; t < collection.numTracks; t++) {
         var tr = collection[t];
@@ -26,12 +50,15 @@ function _nimbusTrackRows(collection, kind) {
         for (var i = 0; i < tr.clips.numItems; i++) {
             var c = tr.clips[i];
             var item = _nimbusTry(function () { return c.projectItem; }, null);
+            var flag = !!_nimbusTry(function () { return c.isSelected(); }, false);
+            var isSel = flag;
+            if (selSet) { isSel = selSet.hasOwnProperty(_nimbusSelKey(c, kind)); if (isSel) selSet.__matched = (selSet.__matched || 0) + 1; }
             row.clips.push({
                 index: i,
                 name: String(_nimbusTry(function () { return c.name; }, "")),
                 start: _nimbusSecs(c.start), end: _nimbusSecs(c.end),
                 inPoint: _nimbusSecs(c.inPoint), outPoint: _nimbusSecs(c.outPoint),
-                selected: !!_nimbusTry(function () { return c.isSelected(); }, false),
+                selected: isSel, selFlag: flag,
                 enabled: !_nimbusTry(function () { return c.disabled; }, false),
                 speed: Number(_nimbusTry(function () { return c.getSpeed(); }, 1)),
                 mediaPath: String(_nimbusTry(function () { return item ? item.getMediaPath() : ""; }, "")),
@@ -50,6 +77,19 @@ function nimbusTimeline() {
     var timebase = Number(_nimbusTry(function () { return seq.timebase; }, 0));
     var fps = timebase > 0 ? 254016000000 / timebase : 30;
     var settings = _nimbusTry(function () { return seq.getSettings(); }, null);
+    var selSet = _nimbusSelectionSet(seq);
+    var rowsV = _nimbusTrackRows(seq.videoTracks, "video", selSet), rowsA = _nimbusTrackRows(seq.audioTracks, "audio", selSet);
+    var from = selSet ? "getSelection" : "isSelected";
+    if (selSet) {
+        var wanted = 0, key;
+        for (key in selSet) { if (selSet.hasOwnProperty(key) && key !== "__matched") wanted++; }
+        if (wanted > 0 && !selSet.__matched) {
+            // getSelection listed clips but none of them matched a timeline clip: its keys do not fit this build, use the clip flags
+            from = "isSelected";
+            var all = rowsV.concat(rowsA), a, b;
+            for (a = 0; a < all.length; a++) for (b = 0; b < all[a].clips.length; b++) all[a].clips[b].selected = all[a].clips[b].selFlag;
+        }
+    }
     return _ok({
         name: String(seq.name), id: String(_nimbusTry(function () { return seq.sequenceID; }, "")),
         fps: Math.round(fps * 1000) / 1000,
@@ -59,7 +99,8 @@ function nimbusTimeline() {
         playhead: _nimbusSecs(_nimbusTry(function () { return seq.getPlayerPosition(); }, 0)),
         inPoint: _nimbusSecs(_nimbusTry(function () { return seq.getInPointAsTime(); }, 0)),
         outPoint: _nimbusSecs(_nimbusTry(function () { return seq.getOutPointAsTime(); }, 0)),
-        tracks: { video: _nimbusTrackRows(seq.videoTracks, "video"), audio: _nimbusTrackRows(seq.audioTracks, "audio") }
+        selectionFrom: from,
+        tracks: { video: rowsV, audio: rowsA }
     });
 }
 

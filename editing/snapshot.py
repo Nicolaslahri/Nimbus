@@ -187,6 +187,17 @@ def ensure(ctx, label: str, bulk: bool = False, force: bool = False) -> str | No
         return None
 
 
+def discard(ctx, snapshot_id: str) -> bool:
+    """Delete one snapshot sequence (and the 'Nimbus Snapshots' bin once it is empty) after the edit it guarded succeeded.
+    Only ever a Nimbus snapshot (the host refuses any other sequence). True when it is gone."""
+    r = ctx.pp("nimbusSnapshotDelete", {"idsJson": json.dumps([snapshot_id]), "dropEmptyBin": True}, timeout=30)
+    gone = snapshot_id in set(r.get("deleted") or [])
+    if gone:
+        with _LOCK:
+            _save([e for e in _load() if e.get("id") != snapshot_id])
+    return gone
+
+
 def list_snapshots(ctx, include_archived: bool = False) -> list[dict]:
     """Snapshots in the open project, newest first: [{id, name, label, time, when, sequence, clips, archived}]."""
     r = ctx.pp("nimbusSnapshotList", {})

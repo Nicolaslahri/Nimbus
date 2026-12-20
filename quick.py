@@ -1887,6 +1887,8 @@ def _radio(m):
 def _bt(m):
     if re.search(r"wi-?fi|internet|vpn|server|ssh", m.group(2), re.I):
         return None
+    if re.match(r"(?:adobe\s+)?(?:premiere|after\s*effects|ae\b|obs|spotify|chrome|firefox|discord|steam|zoom|teams|slack|vs\s?code|photoshop|illustrator|resolve|blender)", m.group(2).strip(), re.I):
+        return None   # an app, not a Bluetooth device
     return {"do": "bluetooth", "name": m.group(2), "on": m.group(1).lower() == "connect"}
 
 

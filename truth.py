@@ -64,6 +64,9 @@ def is_repeat(new: str, earlier: list[str]) -> bool:
     return False
 
 
+REFUSALS = ("PREMIERE: ", "AE: ", "VIDEO: ")   # nimbusd's own prefix for "the editor said no, and why"
+
+
 class Honesty:
     """Per task: what has been said, what the model last saw, and whether the last step failed."""
 
@@ -71,6 +74,7 @@ class Honesty:
         self.said: list[str] = []
         self.see = ""
         self.step_failed = False      # a step failed and nothing after it worked
+        self.refusal = ""             # the editor's own plain "no, because ..." for that step
         self.asked = False            # the task ended by asking the user
         self.model_ran = False
 
@@ -85,10 +89,14 @@ class Honesty:
     def turn(self, see: str, results: list[str]) -> None:
         self.model_ran = True
         self.see = str(see or "")
-        if any("FAILED" in r for r in results):
+        # a refusal from an editor bridge ("PREMIERE: the playhead is not in a gap...") is not a success either
+        refused = [r.split(": ", 1)[1] for r in results if r.startswith(REFUSALS)]
+        if any("FAILED" in r for r in results) or refused:
             self.step_failed = True
+            self.refusal = refused[0] if refused else ""
         elif results:
             self.step_failed = False
+            self.refusal = ""
 
     def verdict(self, outcome: str, last_say: str = "") -> tuple[str, str]:
         """(outcome, plain reason) after applying the rules; the outcome is unchanged when nothing denies it."""
@@ -98,7 +106,7 @@ class Honesty:
         if why:
             return "failed", why
         if self.step_failed:
-            return "failed", "the last step failed"
+            return "failed", self.refusal or "the last step failed"
         if asks_user(last_say):
             return "needs_you", ""
         return outcome, ""

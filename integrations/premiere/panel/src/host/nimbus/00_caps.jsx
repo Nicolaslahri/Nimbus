@@ -143,8 +143,8 @@ function _nimbusPrFindMedia() {
 
 // No media in the project: ask QE for a generated clip. UNVERIFIED: these QE project calls come from community dumps of the
 // QE object, not Adobe docs; every one is optional and the probe reports "no media" when none works.
-function _nimbusPrMakeMatte() {
-    var before = _nimbusPrCountItems();
+function _nimbusPrMakeMatte(c) {
+    var before = _nimbusPrCountItems(), idsBefore = _nimbusPrRootIds();
     var names = ["newBarsAndTone", "newColorMatte", "newBlackVideo"];
     for (var i = 0; i < names.length; i++) {
         try {
@@ -154,8 +154,25 @@ function _nimbusPrMakeMatte() {
             }
         } catch (e) {}
     }
-    var it = _nimbusPrFindGenerated();
-    return it;
+    // only an item that was NOT in the project before counts as ours (the first clip in the root may be the user's own)
+    var kids = _nimbusTry(function () { return app.project.rootItem.children; }, null);
+    for (var k = 0; kids && k < kids.numItems; k++) {
+        var it = kids[k];
+        if (it.type === ProjectItemType.CLIP && idsBefore.indexOf("|" + _nimbusPrItemId(it) + "|") < 0) { c.matteItem = it; return it; }
+    }
+    return null;
+}
+
+function _nimbusPrItemId(it) {
+    var id = String(_nimbusTry(function () { return it.nodeId; }, ""));
+    return id !== "" ? id : String(_nimbusTry(function () { return it.name; }, "")) + "#" + String(_nimbusTry(function () { return it.type; }, ""));
+}
+
+// "|id|id|" of everything at the root of the project right now (what the probe must leave exactly as it found it).
+function _nimbusPrRootIds() {
+    var s = "|", kids = _nimbusTry(function () { return app.project.rootItem.children; }, null);
+    for (var i = 0; kids && i < kids.numItems; i++) s += _nimbusPrItemId(kids[i]) + "|";
+    return s;
 }
 
 function _nimbusPrCountItems() {
@@ -174,15 +191,17 @@ function _nimbusPrFindGenerated() {
 }
 
 function _nimbusPrSetup(c) {
+    c.rootBefore = _nimbusPrRootIds();       // before anything is made: the probe puts the root back to exactly this
     var prev = app.project.activeSequence;
     c.prevId = prev ? String(_nimbusTry(function () { return prev.sequenceID; }, "")) : "";
     c.media = "none";
     var item = _nimbusPrFindMedia();
     if (item) c.media = "project";
-    else { item = _nimbusPrMakeMatte(); if (item) c.media = "matte"; }
+    else { item = _nimbusPrMakeMatte(c); if (item) c.media = "matte"; }
     if (!item) return { ok: false, error: "no media in this project and a generated clip could not be made: import any clip, then recheck" };
     c.item = item;
     var ids = _nimbusPrSeqIds();
+    c.idsBefore = ids;
     var made;
     try { made = app.project.createNewSequenceFromClips("Nimbus Probe", [item], app.project.rootItem); }
     catch (e) { return { ok: false, error: "could not create the scratch sequence: " + (e.message || e) }; }
@@ -211,25 +230,67 @@ function _nimbusPrSetup(c) {
     return { ok: true };
 }
 
+// Delete one project item (a sequence's project item, or a generated clip) the probe made. True when it is gone.
+function _nimbusPrDeleteItem(it) {
+    if (!it) return true;
+    var id = _nimbusPrItemId(it);
+    try { if (typeof app.project.deleteAsset === "function") app.project.deleteAsset(it); } catch (e) {}
+    return _nimbusPrRootIds().indexOf("|" + id + "|") < 0;
+}
+
+// The probe made a scratch sequence (and maybe a generated clip) in the user's open project. Everything it made goes, and
+// nothing else is touched: no bin is created, moved or deleted. What could not be removed is reported by name.
 function _nimbusPrCleanup(c, out) {
     out.created = !!c.created;
-    if (c.media === "matte") out.leftover = "a generated clip stays in the project root (scripts cannot delete project items)";
     out.deleted = false;
     out.restored = true;
-    if (c.created && c.seq) {
-        var del = false;
-        try { del = !!app.project.deleteSequence(c.seq); } catch (e) { out.deleteError = String(e.message || e); }
-        out.deleted = del;
-        if (!del) {
-            // a sequence left behind is still recognisable by name
-            out.leftover = "sequence 'Nimbus Probe' (delete it by hand)";
-        }
-    }
+    var left = [];
+    // 1. the user's own sequence is the open one again BEFORE the scratch one goes
     if (c.prevId) {
         try { app.project.openSequence(c.prevId); } catch (e2) { out.restored = false; }
         var a = app.project.activeSequence;
         if (!a || String(a.sequenceID) !== String(c.prevId)) out.restored = false;
     }
+    // 2. every sequence that was not there before and is named "Nimbus Probe*" (Premiere may number a duplicate name)
+    if (c.created) {
+        var guard = 0, removed = 0, again = true;
+        while (again && guard++ < 6) {
+            again = false;
+            for (var i = 0; i < app.project.sequences.numSequences; i++) {
+                var sq = app.project.sequences[i];
+                var sid = "|" + String(sq.sequenceID) + "|";
+                if ((c.idsBefore || "|").indexOf(sid) >= 0) continue;
+                if (!/^Nimbus Probe/.test(String(_nimbusTry(function () { return sq.name; }, "")))) continue;
+                var gone = false;
+                try { gone = !!app.project.deleteSequence(sq); } catch (e3) { out.deleteError = String(e3.message || e3); }
+                if (!gone && typeof _mcpDeleteSequenceQuietly === "function") gone = _mcpDeleteSequenceQuietly(sq);
+                if (!gone) {   // some builds only delete a sequence through its project item
+                    var pi = _nimbusTry(function () { return sq.projectItem; }, null);
+                    try { if (pi && typeof app.project.deleteAsset === "function") app.project.deleteAsset(pi); } catch (e4) {}
+                }
+                again = true; removed++;
+                break;           // the collection changed: rescan
+            }
+        }
+        var still = false;
+        for (var j = 0; j < app.project.sequences.numSequences; j++) {
+            var s2 = app.project.sequences[j];
+            if ((c.idsBefore || "|").indexOf("|" + String(s2.sequenceID) + "|") < 0 && /^Nimbus Probe/.test(String(_nimbusTry(function () { return s2.name; }, "")))) still = true;
+        }
+        out.deleted = !still;
+        if (still) left.push("sequence 'Nimbus Probe' (delete it by hand)");
+    }
+    // 3. a generated clip the probe had to make because the project had no media
+    if (c.matteItem && !_nimbusPrDeleteItem(c.matteItem)) left.push("a generated clip in the project root (delete it by hand)");
+    // 4. report anything at the root that was not there before (never delete it: it might be the user's)
+    var rootNow = _nimbusPrRootIds();
+    var kids = _nimbusTry(function () { return app.project.rootItem.children; }, null);
+    for (var k = 0; kids && c.rootBefore && k < kids.numItems; k++) {
+        var rid = _nimbusPrItemId(kids[k]);
+        if (c.rootBefore.indexOf("|" + rid + "|") < 0 && /^Nimbus Probe/.test(String(_nimbusTry(function () { return kids[k].name; }, "")))) left.push("'" + String(kids[k].name) + "' in the project root");
+    }
+    out.rootUnchanged = !!(c.rootBefore) && rootNow === c.rootBefore;
+    if (left.length) out.leftover = left.join("; ");
 }
 
 // Put V1 back to exactly one clip at 0 (between probes).
@@ -485,6 +546,7 @@ function _nimbusPrInterp(c, code, idx) {
     var dgot = _nimbusTry(function () { return Number(p.getInterpolationTypeAtKey(t)); }, NaN);
     try { p.setInterpolationTypeAtKey(t, code, true); } catch (e) { return { ok: false, error: "setInterpolationTypeAtKey(" + code + ") threw: " + (e.message || e) }; }
     var got = _nimbusTry(function () { return Number(p.getInterpolationTypeAtKey(t)); }, NaN);
+    if (isNaN(got) && isNaN(dgot)) return { ok: null, form: "code " + code, detail: "unreadable", error: "this Premiere cannot read the interpolation back (getInterpolationTypeAtKey gave NaN) and the set did not throw: the documented code " + code + " is used, unverified" };
     if (got === code && dgot === code) return { ok: null, error: "read-back says " + code + " even after setting " + decoy + " first: cannot tell whether the set worked" };
     if (got === code) return { ok: true, form: "code " + code };
     return { ok: false, error: "set " + code + ", read back " + got + " (decoy " + decoy + " read back " + dgot + ")" };
@@ -596,7 +658,7 @@ function _nimbusPrDerive(rows) {
     var qeOn = _nimbusPrOk(rows, "qe_enable"), qeSeq = _nimbusPrOk(rows, "qe_sequence");
     var qeCap = (qeOn === false || qeSeq === false) ? false : (qeOk ? true : null);
     caps.qe = qeCap;
-    rungs.qe = { native: qeCap };
+    rungs.qe = { "native": qeCap };
     var rt = _nimbusPrOk(rows, "razor_timecode"), rk = _nimbusPrOk(rows, "razor_ticks");
     rungs.razor_form = { timecode: rt, ticks: rk, clone_trim: null };
     caps.razor_form = (rt === true) ? "timecode" : ((rk === true) ? "ticks" : null);
@@ -607,7 +669,7 @@ function _nimbusPrDerive(rows) {
     for (var i = 0; i < simple.length; i++) {
         var v = _nimbusPrOk(rows, simple[i][0]);
         caps[simple[i][1]] = v;
-        rungs[simple[i][1]] = { native: v };
+        rungs[simple[i][1]] = { "native": v };
     }
     var tvRow = _nimbusPrRow(rows, "time_varying_first");
     caps.keys_time_base = (tvRow && tvRow.detail) ? tvRow.detail : null;
@@ -620,7 +682,9 @@ function _nimbusPrDerive(rows) {
     var codes = {}, irungs = {};
     for (var k = 0; k < names.length; k++) {
         var ok = _nimbusPrOk(rows, "interp_" + names[k][1]);
-        codes[names[k][0]] = (ok === true) ? names[k][1] : null;
+        var irow = _nimbusPrRow(rows, "interp_" + names[k][1]);
+        // a getter that only answers NaN cannot prove the set, but a set that did not throw still takes the documented code
+        codes[names[k][0]] = (ok === true || (ok === null && irow && irow.detail === "unreadable")) ? names[k][1] : null;
         irungs[names[k][0]] = ok;
     }
     caps.interp_codes = codes;
@@ -628,7 +692,7 @@ function _nimbusPrDerive(rows) {
     var eb = _nimbusPrOk(rows, "encoder_batch"), ee = _nimbusPrOk(rows, "encoder_encode");
     var enc = (eb === true && ee === true) ? true : ((eb === false || ee === false) ? false : null);
     caps.encoder_batch = enc;
-    rungs.encoder_batch = { native: enc };
+    rungs.encoder_batch = { "native": enc };
     var lt = _nimbusPrOk(rows, "lut_recipe");
     caps.lut_recipe = (lt === true) ? "path_index" : null;
     rungs.lut_recipe = { path_index: lt };
