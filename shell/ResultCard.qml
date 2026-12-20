@@ -94,7 +94,7 @@ Item {
     implicitWidth: 640
     implicitHeight: body.implicitHeight + 36
 
-    readonly property bool symbols: Qt.fontFamilies().includes("Material Symbols Rounded")
+    readonly property bool symbols: card.ui.iconFont !== false   // asked once by the host (the font list is rebuilt per call)
     readonly property color tile: ui.wash
     readonly property color tileLine: ui.washLine
     property real now: Date.now() / 1000

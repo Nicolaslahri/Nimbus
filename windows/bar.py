@@ -66,7 +66,7 @@ INSTALL_LOG = DATA / "install.log"
 HOTKEYS_FILE = DATA / "hotkeys.json"     # shortcuts the user changed in the wizard: {"toggle": "Ctrl+Space", "talk": ...}
 DEFAULT_HOTKEYS = {"toggle": "Ctrl+Space", "talk": "Ctrl+Alt+Space"}
 # What first-run.json holds and the type each field must have; anything else is dropped, a wrong type is ignored.
-FIRST_RUN_FIELDS = {"fromInstaller": bool, "os": str, "claudeNew": bool, "voice": bool, "elevated": bool,
+FIRST_RUN_FIELDS = {"fromInstaller": bool, "os": str, "claudeNew": bool, "voice": bool, "camera": bool, "elevated": bool,
                     "logPath": str, "installedAt": str, "consumedAt": str}
 
 
