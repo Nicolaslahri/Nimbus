@@ -1563,6 +1563,41 @@ def _hide_empty_special() -> None:
         pass
 
 
+BROWSER_FULLSCREEN = None   # set by the daemon: () -> "exited" | "not" | None (no browser)
+
+
+def exit_fullscreen(target: str = "") -> str:
+    """Leave full screen: the page's own (a YouTube video, via the extension) first, then the window's."""
+    tl = (target or "").lower()
+    browserish = not tl or re.search(r"chrome|chromium|browser|firefox|brave|edge|youtube|video|tab", tl)
+    if browserish and BROWSER_FULLSCREEN is not None:
+        try:
+            r = BROWSER_FULLSCREEN()
+        except Exception:  # noqa: BLE001
+            r = None
+        if r == "exited":
+            return "Left full screen"
+    if WIN:
+        return "Nothing is full screen"
+    try:
+        clients = json.loads(sh("hyprctl", "clients", "-j") or "[]")
+        active = json.loads(sh("hyprctl", "activewindow", "-j") or "{}")
+    except (ValueError, OSError):
+        clients, active = [], {}
+    pick = None
+    if tl and not re.fullmatch(r"(?:the\s+)?(?:video|window|browser|tab)", tl):
+        pick = next((c for c in clients if c.get("fullscreen") and (tl in c.get("class", "").lower() or tl in c.get("title", "").lower())), None)
+    pick = pick or (active if active.get("fullscreen") else None) or next((c for c in clients if c.get("fullscreen")), None)
+    if not pick:
+        return "Nothing is full screen"
+    addr = pick.get("address", "")
+    if addr and addr != active.get("address"):
+        sh("hyprctl", "dispatch", f'hl.dsp.focus({{window="address:{addr}"}})')
+    # the same toggle window_cmd uses, with the mode the window is in (2 full screen -> mode 0, 1 maximized -> mode 1)
+    sh("hyprctl", "dispatch", f'hl.dsp.window.fullscreen({{mode={0 if int(pick.get("fullscreen") or 0) >= 2 else 1}}})')
+    return "Left full screen"
+
+
 def window_cmd(what: str, target: str = "", ws: str = "") -> str:
     """Minimize / maximize / fullscreen / move to workspace / close / force quit, for the active or a named window."""
     if WIN:
@@ -1686,6 +1721,20 @@ def _inbox_rule(m):
 
 
 RULES.insert(0, (re.compile(r"^.+$", re.I | re.S), _inbox_rule))  # first, so "next" means the next email, not the next track
+
+
+_EXIT_FS = re.compile(r"^(?:exit|leave|close|quit|escape|get out of|come out of|turn off|undo|stop|end|cancel|no(?: more)?)\s+(?:the\s+|this\s+)?"
+                      r"full[\s-]?screen(?:\s+mode)?(?:\s+(?:of|in|on|for)\s+(?:the\s+)?(.+?))?(?:\s+(?:video|window|mode))?$", re.I)
+
+
+def _exit_fullscreen_rule(m):
+    """'exit full screen (of Chrome)': leave full screen. Never a window close (live 2026-12-21: it was read as
+    'close the window called full screen of Chrome')."""
+    t = (m.group(1) or "").strip()
+    return {"do": "exit_fullscreen", "target": t}
+
+
+RULES.insert(1, (_EXIT_FS, _exit_fullscreen_rule))
 _THING = r"(?:message|email|e-mail|mail|text|sms|call|link|site|website|page|offer|pop-?up|notification|letter|whatsapp|dm|invoice|screen|one|number)"
 _SCAMMY = r"(?:a\s+)?(?:scam|scams|scammy|phishing|fraud|fraudulent|con)"
 _REAL = r"(?:legit|legitimate|real|fake|genuine|safe|suspicious|trustworthy)"
@@ -3197,7 +3246,7 @@ def match(text: str) -> tuple[str, dict] | None:
         return None
 
 
-LABELS = {"schedule": "Scheduling", "schedule_prompt": "Schedule", "rem_add": "Reminder", "rem_snooze": "Snooze", "rem_list": "Reminders", "rem_cancel": "Cancel reminder",
+LABELS = {"exit_fullscreen": "Full screen", "schedule": "Scheduling", "schedule_prompt": "Schedule", "rem_add": "Reminder", "rem_snooze": "Snooze", "rem_list": "Reminders", "rem_cancel": "Cancel reminder",
           "say_time": "Time", "say_date": "Date", "timer": "Timer", "remind_in": "Reminder", "remind_at": "Reminder",
           "cancel_timer": "Cancel timer", "list_timers": "Timers", "weather": "Weather", "calc": "Calculating",
           "convert": "Converting", "screenshot": "Screenshot", "brightness": "Brightness", "radio": "Switching",
@@ -3674,6 +3723,8 @@ def _run(a: dict, emit, confirm=None) -> str:
         r = meeting_notes.run_action(a, emit)
     elif do == "window":
         r = window_cmd(a["what"], a.get("target", ""), a.get("ws", ""))
+    elif do == "exit_fullscreen":
+        r = exit_fullscreen(a.get("target", ""))
     elif do.startswith("clip_"):
         try:
             r = clipboard_hist.run(a, emit)

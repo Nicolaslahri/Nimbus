@@ -1024,6 +1024,20 @@ def browser_running() -> bool:
         return True
 
 
+def browser_exit_fullscreen(bridge) -> str | None:
+    """The page in the browser leaves its own full screen (a YouTube video). "exited", "not" (it was not), or None."""
+    if bridge is None or not getattr(bridge, "up", False):
+        return None
+    try:
+        st = bridge.call("media", action="status") or {}
+    except Exception:  # noqa: BLE001
+        return None
+    if not (isinstance(st, dict) and st.get("fullscreen")):
+        return "not"
+    bridge.call("media", action="fullscreen")   # the reader exits when the page is full screen
+    return "exited"
+
+
 def media_control(action: str, hint: str = "", bridge=None) -> str:
     """Pause / play / toggle / next / previous on the player the user means: the one on screen unless they name another.
     hint: words from the request ("video", "youtube", "music", "spotify"...). bridge: the browser extension, if up."""
@@ -8759,7 +8773,8 @@ class Daemon:
         self.quiz = quiz.Quiz(emit, self.quiz_model, roots=self.cfg.get("quiz_dirs"))
         self.screen = screen_for(self.cfg, self.cfg["model"])
         self.bridge = Bridge(int(self.cfg["port"]))
-        quick.BROWSER_MEDIA = lambda: browser_media_card(self.bridge)  # r23
+        quick.BROWSER_MEDIA = lambda: browser_media_card(self.bridge)
+        quick.BROWSER_FULLSCREEN = lambda: browser_exit_fullscreen(self.bridge)  # r23
         messaging.set_bridge(self.bridge)
         self.loops = self._make_loops()
         self.task: Task | None = None
