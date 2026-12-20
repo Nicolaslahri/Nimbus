@@ -624,6 +624,9 @@ Item {
     function send(t) {
         t = (t || "").trim()
         if (t === "" || root.busy) return
+        // bloom: once a request is sent the orb shows its progress and reply, then goes back to rest. The Ask box does not
+        // stay open (live 2026-12-21: it sat there idle after every typed or IPC request). Click or the hotkey opens it again.
+        if (root.heroOn !== false) root.expanded = false
         steps.clear()
         root.card = null
         root.lastText = t
