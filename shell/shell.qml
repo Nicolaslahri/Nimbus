@@ -1828,6 +1828,7 @@ ShellRoot {
                 // leave room for a result card or the task tray when a sample command runs inside the wizard
                 maxCardHeight: Math.max(240, 430 - (stack.cardSlot.visible ? stack.cardSlot.height + 10 : 0) - (stack.tray.visible ? stack.tray.height + 10 : 0))
                 onSend: (cmd, payload) => onboard.send(cmd, payload)
+                onOpenSettings: id => settingsApp.open(id)      // the tour's "Set up"
                 onOpened: root.expanded = true
             }
 

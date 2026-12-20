@@ -1514,6 +1514,7 @@ Item {
                 target: wizardHost.item
                 function onSend(cmd, payload) { root.fromWizard(cmd, payload) }
                 function onOpened() { bridge.consumeFirstRun() }
+                function onOpenSettings(section) { root.openFullSettings(section) }      // the tour's "Set up"
                 function onClosed(reason) { if (root.returnTo !== "") { const s = root.returnTo; root.returnTo = ""; root.openSettings(s) } else foldTimer.restart() }
             }
         }

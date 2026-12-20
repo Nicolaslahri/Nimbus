@@ -29,7 +29,8 @@ Item {
     signal closeRequested()
     signal chooseAvatarRequested()      // the host opens its native file dialog, then sends {cmd:"appearance", op:"avatar", path}
 
-    function open(id) { if (id) section = id }
+    function hasSection(id) { for (const s of sections) if (s.id === id) return true; return false }
+    function open(id) { if (id && hasSection(id)) section = id }      // an id this build has no page for is ignored
     function openSection(id, key) { win.open(id); if (view) view.openSection(id, key || "") }
 
     // Providers for the Models page: one per key provider, plus Claude and found servers, with their models.

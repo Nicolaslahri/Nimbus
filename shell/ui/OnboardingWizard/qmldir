@@ -15,6 +15,8 @@ StepHotkey 1.0 StepHotkey.qml
 StepVoiceReply 1.0 StepVoiceReply.qml
 StepConnect 1.0 StepConnect.qml
 StepTry 1.0 StepTry.qml
+StepTour 1.0 StepTour.qml
+TourCard 1.0 TourCard.qml
 MicMeter 1.0 MicMeter.qml
 PermissionPrimer 1.0 PermissionPrimer.qml
 TipCard 1.0 TipCard.qml

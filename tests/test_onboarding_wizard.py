@@ -420,6 +420,7 @@ class WizardStateMachine(unittest.TestCase):
     def test_finishing_the_last_step_completes_onboarding(self):
         res, log, _ = self.run_wiz(self.ob(welcome="ok", brain="ok", mic="ok", hotkey="ok", voicereply="ok", connect="ok"), """
             var fin = 0, closed = []
+            wiz.tourAfterSetup = false          // the tour after setup is tested in test_onboarding_tour
             wiz.finished.connect(function () { fin++ })
             wiz.closed.connect(function (r) { closed.push(r) })
             wiz.openWizard({mode: "full"})
