@@ -125,6 +125,9 @@ _LEAD = re.compile(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?(?:nimbus\s*[,.!]?\s+)?(?:(?:
                    r"kindly|just|then|and|also|and then)\s+)*", re.I)
 
 
+_TIMER_NOISE = set("start starter starts set put begin a an the my us uh ah um er one on of hey ok".split())
+
+
 def looks_like_command(request: str, kind: Any, text: str) -> bool:
     """Is this said TO the assistant (an instruction), or is it ordinary speech that happens to contain a time?
     "pause the music in an hour" is a command; "we are meeting tomorrow at 6pm" and "the movie starts in 20 minutes"
@@ -135,6 +138,8 @@ def looks_like_command(request: str, kind: Any, text: str) -> bool:
         # nothing to do yet: only a remind/schedule word makes it a request that we should ask "what?" about
         return bool(re.search(r"\b(?:remind|reminder|schedule|yaad|yaad dila\w*|alarm|queue)\b", text, re.I))
     first = toks[0]
+    if re.search(r"\btimer\b", text, re.I) and all(t in _TIMER_NOISE for t in toks):
+        return False  # "start us timer for two minutes": leftover of a mangled timer phrase, never a job
     if first in _NOT_IMPERATIVE:
         return False
     if len(first) > 4 and first.endswith("ing") and first not in ("bring", "string", "spring", "sing"):

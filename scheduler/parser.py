@@ -1111,6 +1111,18 @@ def _residual(text: str, spans: list) -> str:
     return " ".join(keep)
 
 
+_TIMER_JUNK_WORDS = set("start starter starts set put begin a an the my us uh ah um er one on of hey ok".split())
+
+
+def _timer_junk_request(text: str, request: str) -> bool:
+    """True when the text names a timer and the request left over is only the verb plus article-like noise
+    (speech-to-text: "start us timer", "starter timer", "set one timer")."""
+    if not re.search(r"\btimer\b", text, re.I):
+        return False
+    toks = re.findall(r"[a-z']+", (request or "").lower())
+    return bool(toks) and all(t in _TIMER_JUNK_WORDS for t in toks)
+
+
 def _split_kind(residual: str, sc: _Scan) -> tuple:
     """-> (request, Kind, flags(list))"""
     flags: list = []
@@ -1788,6 +1800,8 @@ def parse(text: str, now: Any = None, tz: Any = None, lang: str = "auto", _bare:
     if (sc.timer or re.search(r"\btimer\b", text, re.I)) and not request and sc.rel and not sc.rec:
         if re.search(r"\btimer\b", text, re.I):
             return None
+    if _timer_junk_request(text, request) and sc.rel and not sc.rec:
+        return None  # "start us timer for two minutes": the leftover is the mangled verb, not a task: the island timer owns it
     # bare date phrases need a scheduling word
     only_date = bool(sc.date) and not (sc.part or sc.date.get("part")) and not (sc.rel or sc.rec or sc.ev or sc.times or sc.solar)
     if only_date and not _bare and not _INTENT.search(text) and kind == Kind.TASK:

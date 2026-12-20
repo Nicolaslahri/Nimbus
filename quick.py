@@ -1710,8 +1710,21 @@ def _date(m):
     return {"do": "say_date"}
 
 
+# speech-to-text mangles "start a timer" into "start us timer", "starter timer", "set one timer"...: still a timer
+TIMER_VERB = r"(?:set|start|starter|starts|put|begin)"
+TIMER_JUNK = r"(?:a|an|the|my|us|uh|ah|um|er|one|on|of|hey|ok)"
+
+
+@rule(r"^" + TIMER_VERB + r"\s+(?:" + TIMER_JUNK + r"\s+)?timer\s+(?:for|of|to)\s+" + DUR + r"$"
+      r"|^starter\s+timer\s+(?:for|of|to)\s+" + DUR + r"$")
+def _timer_junk(m):
+    return {"do": "timer", "secs": seconds_of(m.group(1) or m.group(2)), "label": ""}
+
+
 @rule(r"^(?:set|start|put)?\s*(?:a|an)?\s*" + DUR + r"\s*timer(?:\s+(?:for|called|named)\s+(.+))?$")
 def _timer1(m):
+    if seconds_of(m.group(1)) is None or re.fullmatch(r"(?:us|uh|ah|um)\s*s?", m.group(1).strip(), re.I):
+        return None
     return {"do": "timer", "secs": seconds_of(m.group(1)), "label": (m.group(2) or "").strip()}
 
 
