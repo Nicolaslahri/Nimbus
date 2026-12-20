@@ -155,7 +155,8 @@ class MailWithoutSetup(unittest.TestCase):
     chat messaging, while "summarize my inbox" worked through the signed-in Gmail in the browser. With no mail setup every mail
     question takes that browser path (the model), never a setup card and never the chat tool."""
     PHRASES = ["do I have any new emails", "check my email", "emails from Sam", "any new email from Sam", "read my latest email",
-               "what's my latest email", "how many unread emails do I have", "show my unread emails", "summarize my inbox"]
+               "what's my latest email", "how many unread emails do I have", "show my unread emails", "summarize my inbox",
+               "check my inbox", "read my emails", "read my unread emails", "how many emails do I have", "who emailed me", "did Sam email me"]
 
     def test_not_an_instant_command_without_setup(self):
         with mock.patch.object(quick, "mail_ready", lambda: False):
@@ -185,3 +186,12 @@ class MailWithoutSetup(unittest.TestCase):
             self.assertFalse(integrations.mail_configured())
         with mock.patch.object(integrations, "_mail_cfg", return_value={"host": "h", "user": "u", "password": "p"}):
             self.assertTrue(integrations.mail_configured())
+
+    def test_inbox_triage_needs_imap_but_a_running_walk_still_works(self):
+        import inbox, integrations
+        with mock.patch.object(integrations, "mail_configured", lambda: False), mock.patch.object(inbox, "active", lambda: False):
+            self.assertIsNone(quick.match("check my inbox"))
+        with mock.patch.object(integrations, "mail_configured", lambda: True), mock.patch.object(inbox, "active", lambda: False):
+            self.assertEqual(quick.match("check my inbox")[1]["do"], "inbox")
+        with mock.patch.object(integrations, "mail_configured", lambda: False), mock.patch.object(inbox, "active", lambda: True):
+            self.assertEqual(quick.match("next")[1]["do"], "inbox")

@@ -1792,7 +1792,12 @@ def _trigger_voice(m):  # event triggers: "when I plug in the monitor, move Chro
 
 def _inbox_rule(m):
     """Inbox triage owns its phrases ("next", "archive", "reply: ...") only while a triage walk is running."""
-    return {"do": "inbox", "text": m.group(0)} if inbox.handles(m.group(0)) else None
+    if not inbox.handles(m.group(0)):
+        return None
+    if (not inbox.active() and inbox.backend_factory is inbox.ImapBackend and not integrations.mail_configured()
+            and inbox.START.match(inbox._norm(m.group(0)))):
+        return None  # triage reads IMAP only; with no IMAP setup "check my inbox" goes to the signed-in webmail in the browser
+    return {"do": "inbox", "text": m.group(0)}
 
 
 RULES.insert(0, (re.compile(r"^.+$", re.I | re.S), _inbox_rule))  # first, so "next" means the next email, not the next track
