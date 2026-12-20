@@ -550,7 +550,8 @@ class _History:
         try:
             with open(history_path(), encoding="utf-8") as f:
                 rows = json.load(f)
-            self._items = [_entry_from_json(r) for r in rows][-50:]
+            # only ops with their own way back outlive the daemon: step counts belong to one Premiere session's undo stack
+            self._items = [e for e in (_entry_from_json(r) for r in rows) if e.inverse][-50:]
         except (OSError, ValueError, KeyError, TypeError):
             self._items = []
 

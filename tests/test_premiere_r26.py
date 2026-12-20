@@ -269,6 +269,21 @@ class UndoIsExactlyOne(unittest.TestCase):
         self.assertIn("undo again", out)
         self.assertEqual([e[0] for e in HISTORY.items], ["Cut"])
 
+    def test_a_speed_inverse_makes_older_step_counts_unsafe_so_they_are_forgotten(self):
+        HISTORY.push("Cut", 2)
+        sim = self.sim
+        sim_tl = sim.tl
+        HISTORY.push("Speed", 1, inverse={"kind": "speed", "sequence": sim_tl.get("id"), "clips": []})
+        e_cut = [e for e in HISTORY.items if e[0] == "Cut"][0]
+        undo._forget_older_steps(HISTORY.items[-1])
+        self.assertEqual([e[0] for e in HISTORY.items], ["Speed"], e_cut)
+
+    def test_step_entries_do_not_survive_a_restart_but_inverse_ones_do(self):
+        HISTORY.push("Cut", 2)
+        HISTORY.push("Marker", 0, inverse={"kind": "markers", "items": []})
+        HISTORY._loaded = False
+        self.assertEqual([e[0] for e in HISTORY.items], ["Marker"])
+
 
 class SnapshotDiscard(unittest.TestCase):
     def test_discard_deletes_the_copy_and_forgets_it(self):

@@ -227,6 +227,12 @@ def _drop_entry(e) -> None:
         HISTORY.items = [x for x in HISTORY.items if x[2] != e[2]]
 
 
+def _forget_older_steps(e) -> None:
+    """Drop the history entries older than `e` that are undone by counting Premiere steps (they would now hit the inverse's steps)."""
+    with _LOCK:
+        HISTORY.items = [x for x in HISTORY.items if x[2] >= e[2] or entry_of(x).inverse]
+
+
 def _undo_speed(ctx, inv: dict) -> str:
     """Put each clip back to the speed and length it had before the op (read from the entry, so it survives a restart), then
     read the timeline back to prove it."""
@@ -299,6 +305,7 @@ def _undo_with_inverses(ctx, entries: list) -> str:
             pending.clear()
 
     stopped = None
+    forgot = False
     for n, e in enumerate(entries):
         inv = e.inverse
         if not inv:
@@ -310,14 +317,20 @@ def _undo_with_inverses(ctx, entries: list) -> str:
         fn = _INVERSES.get(inv.get("kind"))
         if fn is None:
             raise SkillError(f"I do not know how to take back '{e[0]}'.")
+        before_steps = ctx.steps
         text = fn(ctx, inv)
         _drop_entry(e)
+        if ctx.steps > before_steps:
+            _forget_older_steps(e)      # the inverse put its own steps on Premiere's undo stack: older step counts no longer line up
+            forgot = True
         ctx.stale()
         said.append(f"Undid '{e[0]}': {text}.")
         stopped = e      # Premiere's own undo stack still holds what that op did, so older steps are not safe to count back
-    if stopped is not None and any(not x.inverse for x in entries[entries.index(stopped) + 1:]):
+    if stopped is not None and not forgot and any(not x.inverse for x in entries[entries.index(stopped) + 1:]):
         said.append("Say undo again for the earlier change.")
     flush()
+    if forgot:
+        said.append("Edits made before that cannot be counted back safely any more, so use Premiere's own undo for them.")
     return " ".join(said)
 
 
