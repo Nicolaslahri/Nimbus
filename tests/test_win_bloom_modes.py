@@ -30,6 +30,20 @@ class WinModes(W.Host):
         self.settle()
         self.assertEqual(self.js("root.bloomStageForTests().modesObj.current.text")[0], "Usage limit is close")
 
+    def test_the_bridge_is_a_toast_after_it_stays_down_not_the_old_card(self):
+        src = (Path(__file__).resolve().parent.parent / "windows" / "bar.qml").read_text(encoding="utf-8")
+        self.assertIn("conn: null", src[src.index("ConnectionNotice {"):][:700])
+        self.js("root.bloomStageForTests().modesObj.bridgeDelayMs = 1500")
+        self.bridge.feed("conn", {"state": "reconnecting", "detail": "Browser bridge", "fix": {"id": "reconnect_browser", "label": "Reconnect browser"}})
+        W.spin(100)
+        self.assertNotEqual(self.js("root.bloomStageForTests().modesObj.current ? root.bloomStageForTests().modesObj.current.text : ''")[0], "Browser disconnected")
+        W.spin(1700)
+        self.assertEqual(self.js("root.bloomStageForTests().modesObj.current.text")[0], "Browser disconnected")
+        self.assertEqual(self.js("root.bloomStageForTests().modesObj.current.action")[0], "Reconnect")
+        self.bridge.feed("conn", {"state": "ok"})
+        self.settle()
+        self.assertNotEqual(self.js("root.bloomStageForTests().modesObj.current ? root.bloomStageForTests().modesObj.current.text : ''")[0], "Browser disconnected")
+
     def test_take_over_ring_follows_the_steps(self):
         self.bridge.feed("step", {"id": "s1", "label": "Click Export", "icon": "ads_click"})
         self.root.setProperty("busy", True)

@@ -74,10 +74,21 @@ export function register(api = {}) {
   api.emitEvent = emitEvent; // convenience for parts that only see `api`
   if (api.registerHook) api.registerHook("onStop", (ctx) => client.notifyStop(ctx || {}));
 
+  // The 30 s wake-up alarm: recreated whenever it is missing or has a different period (alarms do not survive a browser restart).
+  const ensureAlarm = () => c.alarms.get(ALARM).then((a) => {
+    if (!a || a.periodInMinutes !== ALARM_PERIOD_MIN) c.alarms.create(ALARM, { delayInMinutes: ALARM_PERIOD_MIN, periodInMinutes: ALARM_PERIOD_MIN });
+  }).catch(() => {});
   // --- worker wake-ups: all registered synchronously so a cold-started worker receives the event that woke it
-  c.runtime.onStartup.addListener(() => client.ensureConnected("startup"));
-  c.runtime.onInstalled.addListener(() => client.ensureConnected("startup"));
+  c.runtime.onStartup.addListener(() => { ensureAlarm(); client.ensureConnected("startup"); });
+  c.runtime.onInstalled.addListener(() => { ensureAlarm(); client.ensureConnected("startup"); });
   c.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) client.ensureConnected("alarm"); });
+  // Any browser activity may mean the daemon is back and this worker is the only thing that has not noticed: try at once
+  // (throttled inside the client). The listeners also wake a suspended worker, which then starts and connects.
+  const wake = () => { if (client.started) client.ensureConnected("wake"); else client.start().catch(() => {}); };
+  for (const ev of [c.tabs && c.tabs.onCreated, c.tabs && c.tabs.onActivated, c.tabs && c.tabs.onUpdated, c.tabs && c.tabs.onRemoved,
+                    c.windows && c.windows.onFocusChanged, c.windows && c.windows.onCreated]) {
+    try { if (ev && ev.addListener) ev.addListener(wake); } catch { /* an event this Chrome lacks */ }
+  }
   c.storage.onChanged.addListener((changes, areaName) => { if (areaName === "local" && changes[KEYS.config]) client.reloadConfig(); });
 
   // Chrome profiles: tell the daemon which profile has focus and how many windows (it routes actions by this)
@@ -101,7 +112,7 @@ export function register(api = {}) {
     return true;
   });
 
-  c.alarms.get(ALARM).then((a) => { if (!a) c.alarms.create(ALARM, { delayInMinutes: ALARM_PERIOD_MIN, periodInMinutes: ALARM_PERIOD_MIN }); }).catch(() => {});
+  ensureAlarm();
 
   client.start().catch((e) => api.log && api.log("bridge start failed", e));
   return client;
@@ -110,7 +121,7 @@ export function register(api = {}) {
 async function handleCommand(msg) {
   await client.start(); // no-op once started; makes a command that woke a cold worker wait for stored config
   switch (msg.cmd) {
-    case "status": return { status: client.getStatus() };
+    case "status": client.ensureConnected("wake"); return { status: client.getStatus() }; // opening the popup is a wake-up too
     case "connect": await client.setConfig({ enabled: true }); client.ensureConnected("manual"); return { status: client.getStatus() };
     case "disconnect": return { status: await client.setConfig({ enabled: false }) };
     case "set_config": return { status: await client.setConfig(pick(msg)) };

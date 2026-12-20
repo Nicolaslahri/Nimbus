@@ -977,6 +977,19 @@ class Bridge:
         """One message to one client, outside the request/reply bookkeeping (for example {"op": "reload"})."""
         self._send(c, safe_dumps(obj).encode())
 
+    def poke_reload(self) -> int:
+        """Ask every live extension to reload itself (it reconnects as it starts). Returns how many were asked: 0 means no
+        extension is connected, so nothing can be poked from here (there is no native messaging host to reach a worker that
+        is gone; the extension reconnects by itself every 10 s at most and also on any tab, window or toolbar click)."""
+        n = 0
+        for c, _info in self._live():
+            try:
+                self.send_obj(c, {"id": 0, "op": "reload"})
+                n += 1
+            except Exception:  # noqa: BLE001
+                pass
+        return n
+
     def pay_token(self, client, **payload) -> str:
         """A signed pay token for `client` (the connection the pay click will go to), or ''. The extension's wallet checks it
         under the same per-connection key before it presses a pay control (bridge_auth.mint_pay_token / NimbusWallet.pair)."""

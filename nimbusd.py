@@ -10396,12 +10396,7 @@ class Daemon:
             else:
                 ok, plain = False, "There is nothing to try again."
         elif fid == "reconnect_browser":
-            for c in list(self.bridge.clients):  # the extension reloads and connects again
-                try:
-                    self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
-                except Exception:  # noqa: BLE001
-                    pass
-            plain = "Reconnecting the browser."
+            ok, plain = feedback.reconnect_result(self.bridge.poke_reload())  # the extension reloads and connects again
         elif fid == "take_over" and self.task and getattr(self.task, "_running", False):
             self.task.takeover()
         elif fid == "show_log":

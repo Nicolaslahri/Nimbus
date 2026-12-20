@@ -234,6 +234,18 @@ def conn_state(up: bool, ever_up: bool, port_error: str, down_for: float, restar
     return "reconnecting" if down_for < 60 else "down"
 
 
+RECONNECT_NO_EXT = ("Nimbus can't reach the browser extension from here. Click the Nimbus Hands icon in the browser toolbar "
+                    "once and it reconnects.")
+
+
+def reconnect_result(asked: int) -> tuple[bool, str]:
+    """(ok, plain) for the Reconnect browser fix. asked = extensions the daemon could poke. With none connected the daemon
+    cannot make the extension reconnect, so it says what to do instead of claiming it is reconnecting."""
+    if asked > 0:
+        return True, "Reconnecting the browser."
+    return False, RECONNECT_NO_EXT
+
+
 def conn_event(state: str, since: int, port: str = "") -> dict:
     fix = {"reconnecting": "reconnect_browser", "down": "reconnect_browser", "port_busy": "open_settings"}.get(state)
     detail = "Browser bridge" + (f"  ·  port {port}" if state == "port_busy" and port else "")

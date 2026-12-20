@@ -1513,10 +1513,10 @@ Item {
             ConnectionNotice {
                 id: notice
                 ui: root
-                conn: feedback.conn
-                lost: feedback.restartLost
+                conn: null              // the browser bridge is the orb's toast now (bloom/modes-notices, shown when it stays down)
+                lost: []
                 backOnline: false       // "Back online" is the orb's toast now (bloom/modes-notices)
-                daemonNote: feedback.daemonNote
+                daemonNote: null        // daemon notices and failed fixes are toasts too (ModesState: notice, fix_result)
                 voiceNote: root.voiceNote
                 busyNote: root.busyNote
                 onFixRequested: id => root.noticeFix(id)

@@ -16,7 +16,7 @@ import { backoffDelay } from "./backoff.js";
 import { buildHello, classify, normalizeRequest, serializeReply, toError } from "./protocol.js";
 
 const OPEN = 1;
-// Terminal-ish states: no automatic retry (until the long timer, a manual connect, or a config change).
+// Refused states: the retry timer is short (10 s at most) but it never stops; only a new token / manual connect makes it immediate.
 const HALTED = new Set(["auth_failed", "replaced", "incompatible"]);
 
 export class BridgeClient {
@@ -35,6 +35,8 @@ export class BridgeClient {
     this.connectTimer = null;
     this.pingTimer = null;
     this.stableTimer = null;
+    this.stateSince = 0;
+    this.lastOpenAt = 0;
     this.lastRx = 0;
     this.connectedAt = 0;
     this.lastError = null;
@@ -83,10 +85,11 @@ export class BridgeClient {
     if (!this.started) return;
     if (!this.cfg.enabled) { this._setState("disabled"); return; }
     const manual = reason === "manual" || reason === "config";
-    if (this.ws) {
-      if (reason === "alarm") this._checkLiveness();
-      return;
+    if (this.ws && !manual) {
+      this._checkLiveness(); // a dead socket (closed under us, or stuck connecting) is torn down and retried right away
+      if (this.ws) return;
     }
+    if (this.ws) return;
     if (manual) {
       this.attempts = 0;
       this.haltedUntil = 0;
@@ -95,7 +98,11 @@ export class BridgeClient {
       return;
     }
     if (HALTED.has(this.state) && this.d.now() < this.haltedUntil) return;
-    if (reason === "alarm" && this.retryTimer && this.d.now() < this.nextRetryAt) return; // a live timer will fire
+    // A live timer will fire; an alarm must not cut it short. A tab/window event ("wake") may: the daemon could be back
+    // right now, and one attempt every wakeMinGapMs costs nothing.
+    if (reason === "wake") {
+      if (this.d.now() - this.lastOpenAt < T.wakeMinGapMs) return;
+    } else if (reason === "alarm" && this.retryTimer && this.d.now() < this.nextRetryAt) return;
     this._clearRetry();
     this._open(reason);
   }
@@ -149,6 +156,7 @@ export class BridgeClient {
   _open(reason) {
     if (this.ws) return;
     const gen = ++this.gen;
+    this.lastOpenAt = this.stateSince = this.d.now();
     let ws;
     try { ws = new this.d.WebSocket(wsUrl(this.cfg.port)); } catch (e) { this._failed(gen, { code: "connect", message: String(e.message || e) }); return; }
     this.ws = ws;
@@ -229,6 +237,10 @@ export class BridgeClient {
     this._teardown(err.message);
     this._persistRuntime();
     this._publish();
+    // Never give up: the refusal is retried after retryMs (a daemon restart changes what it accepts). The state stays
+    // visible until the attempt is made.
+    this.nextRetryAt = this.haltedUntil;
+    this.retryTimer = this.d.setTimeout(() => { this.retryTimer = null; this.haltedUntil = 0; this.ensureConnected("retry"); }, retryMs);
   }
 
   _clear(k) { if (this[k] !== null) { (k === "pingTimer" ? this.d.clearInterval : this.d.clearTimeout)(this[k]); this[k] = null; } }
@@ -293,7 +305,6 @@ export class BridgeClient {
     const storm = this.replacedAt.length >= 3;
     this._halt("replaced", { code: "replaced", message: "another connection with this install id took over" },
       storm ? T.replacedStormRetryMs : T.replacedRetryMs);
-    if (!storm) { this.retryTimer = this.d.setTimeout(() => { this.retryTimer = null; this.haltedUntil = 0; this.ensureConnected("retry"); }, T.replacedRetryMs); this.nextRetryAt = now + T.replacedRetryMs; }
   }
 
   /** Handshake settled: mode 2 on welcome, mode 1 when the daemon never greeted. */
@@ -476,14 +487,23 @@ export class BridgeClient {
     this._rawSend(JSON.stringify(this.mode === 2 ? { type: "ping", t: this.d.now() } : { pong: true }));
   }
 
-  /** v2 daemons ping us every 20 s, so silence means a dead link. Returns false if it tore the socket down. */
+  /** Returns false if it tore the socket down. Catches every way a socket can be dead without telling us: v2 daemons ping us
+   *  every 20 s (silence = dead link), a socket that is no longer OPEN, and one stuck connecting / handshaking because the
+   *  timers that guard those died with a suspended worker. */
   _checkLiveness() {
-    if (this.state === "connected" && this.mode === 2 && this.d.now() - this.lastRx > T.deadAfterMs) {
+    if (!this.ws) return true;
+    const now = this.d.now();
+    if (this.state === "connected" && this.mode === 2 && now - this.lastRx > T.deadAfterMs) {
       this._failed(this.gen, { code: "dead", message: "no data from the daemon for 45 s" });
       return false;
     }
-    if (this.ws && this.ws.readyState !== OPEN && this.state === "connected") {
+    const rs = this.ws.readyState;
+    if (rs !== undefined && rs > OPEN && !HALTED.has(this.state)) { // CLOSING / CLOSED but onclose never reached us
       this._failed(this.gen, { code: "dead", message: "socket no longer open" });
+      return false;
+    }
+    if ((this.state === "connecting" || this.state === "handshaking") && this.stateSince && now - this.stateSince > T.stuckHandshakeMs) {
+      this._failed(this.gen, { code: "connect", message: "connection attempt stuck" });
       return false;
     }
     return true;
@@ -494,6 +514,7 @@ export class BridgeClient {
   _setState(s) {
     if (this.state === s) { return; }
     this.state = s;
+    this.stateSince = this.d.now();
     this._publish();
   }
 
