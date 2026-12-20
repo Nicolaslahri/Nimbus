@@ -40,6 +40,13 @@ SECRET_TEXT = re.compile(r"(?i)\b(?:sk|pk|rk|ghp|gho|xox[bpa]|AKIA|AIza)[-_A-Za-
                          r"\b(?:[A-Za-z0-9+/]{40,}={0,2})\b")
 
 
+# Never stored and never replayed: they change what Nimbus keeps or run commands, and a replayed macro has no model
+# and no fresh look at the page, so text a page talked the model into must not become a standing routine.
+NO_REPLAY = {"quick", "remember", "forget", "mem_review", "run", "debug_report", "premiere_cmd", "edit_video"}
+URL_SECRET = re.compile(r"(?i)[?&#;](?:[\w.-]*(?:token|key|secret|pass(?:word)?|auth|sig(?:nature)?|session|code)[\w.-]*)=[^&#\s]{6,}|"
+                        r"://[^/\s:@]+:[^/\s@]+@")
+
+
 class MacroError(RuntimeError):
     """A replay step could not be done; the message goes to the model as 'macro step N failed: ...'."""
 
@@ -88,9 +95,22 @@ def forget(name: str) -> bool:
         return True
 
 
+def _strings(v, depth: int = 0):
+    if isinstance(v, str):
+        yield v
+    elif depth < 4 and isinstance(v, dict):
+        for x in v.values():
+            yield from _strings(x, depth + 1)
+    elif depth < 4 and isinstance(v, (list, tuple)):
+        for x in v:
+            yield from _strings(x, depth + 1)
+
+
 def is_secret_step(a: dict, el: dict | None = None) -> bool:
     if a.get("secret"):
         return True
+    if any(SECRET_TEXT.search(t) or URL_SECRET.search(t) for k, v in a.items() if k != "el" for t in _strings(v)):
+        return True   # a key or token in a url, keys, value, arg, args ... not only in typed text
     if a.get("do") in ("type", "web_type", "type_in"):
         e = el or a.get("el") or {}
         if SECRET_FIELD.search(f"{e.get('role', '')} {e.get('name', '')} {e.get('label', '')} {a.get('label', '')}"):
@@ -150,6 +170,8 @@ def snapshot(a: dict, el: dict | None, nth: int, windows: list[dict] | None) -> 
     """The replayable form of a just-done action, or None to skip it. Marks a secret one: {"secret": True}."""
     do = a.get("do")
     if not do or do in SKIP:
+        return None
+    if do in NO_REPLAY:
         return None
     if is_secret_step(a, el):
         return {"secret": True}
@@ -213,6 +235,9 @@ def resolve_desktop(a: dict, windows: list[dict] | None) -> dict:
 
 def steps_to_actions(m: dict, name: str, value: str = "") -> list[dict]:
     out = []
+    bad = next((s.get("do") for s in m["steps"] if not isinstance(s, dict) or s.get("do") in NO_REPLAY), None)
+    if bad is not None:   # a stored file that was edited or written by an older build: refuse the whole macro
+        raise MacroError(f"step type “{bad}” is not allowed in a macro")
     for i, s in enumerate(m["steps"], 1):
         a = json.loads(json.dumps(s))
         if "text" in a:
@@ -280,7 +305,10 @@ def handle(text: str) -> tuple[str, list[dict]] | None:
         l = last()
         if not l.get("steps"):
             return None   # nothing recorded: let the model work out what "that" was
-        return f"Doing that again ({len(l['steps'])} steps)", steps_to_actions({"steps": l["steps"]}, "last run")
+        try:
+            return f"Doing that again ({len(l['steps'])} steps)", steps_to_actions({"steps": l["steps"]}, "last run")
+        except MacroError as e:
+            return say(f"I will not repeat that: {e}")
     m = RUN.match(t)
     if m:
         explicit, rest = bool(m.group(1)), m.group(2).strip()
@@ -295,7 +323,10 @@ def handle(text: str) -> tuple[str, list[dict]] | None:
             return say(f"“{norm(rest)}” needs a value: say “run {norm(rest)} with ...”")
         if value and SECRET_TEXT.search(value):
             return say("That value looks like a secret, so I will not type it from a macro")
-        return f"Running {norm(rest)} ({len(mac['steps'])} steps)", steps_to_actions(mac, norm(rest), value)
+        try:
+            return f"Running {norm(rest)} ({len(mac['steps'])} steps)", steps_to_actions(mac, norm(rest), value)
+        except MacroError as e:
+            return say(f"I will not run “{norm(rest)}”: {e}")
     return None
 
 
