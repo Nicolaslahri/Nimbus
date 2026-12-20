@@ -134,6 +134,59 @@ class Connectivity:
         self._stop.set()
 
 
+# ---------------------------------------------------------------- is there a network at all?
+_SKIP_IFACES = ("lo", "docker", "veth", "br-", "virbr", "tailscale", "tun", "tap", "zt", "wg")
+
+
+def link_up() -> bool | None:
+    """Is any real network link up (Wi-Fi, Ethernet)? False = this computer is not connected to anything, which is a different
+    story from 'the internet is down' (a router with no uplink still has a link). None = cannot tell."""
+    try:
+        if sys.platform.startswith("linux"):
+            base = "/sys/class/net"
+            for name in os.listdir(base):
+                if name == "lo" or name.startswith(_SKIP_IFACES[1:]):
+                    continue
+                try:
+                    with open(f"{base}/{name}/operstate", encoding="ascii") as f:
+                        if f.read().strip() == "up":
+                            return True
+                except OSError:
+                    continue
+            return False
+        # Windows / macOS: this machine has an address on a real interface (loopback and 169.254 self-assigned do not count)
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith(("127.", "169.254.")):
+                return True
+        return False
+    except OSError:
+        return None
+
+
+_NET_TOOLS = (["nm-connection-editor"], ["gnome-control-center", "network"], ["kcmshell6", "kcm_networkmanagement"],
+              ["kcmshell5", "kcm_networkmanagement"], ["cinnamon-settings", "network"], ["xfce4-settings-manager"])
+
+
+def open_network_settings(platform: str = "", which=shutil.which, popen=subprocess.Popen) -> bool:
+    """Open the system's own network page. True when something was started."""
+    plat = platform or sys.platform
+    try:
+        if plat.startswith("win"):
+            os.startfile("ms-settings:network")  # type: ignore[attr-defined]  # noqa: S606
+            return True
+        if plat == "darwin":
+            popen(["open", "x-apple.systempreferences:com.apple.Network-Settings.extension"])
+            return True
+        for cmd in _NET_TOOLS:
+            if which(cmd[0]):
+                popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                return True
+    except (OSError, AttributeError):
+        return False
+    return False
+
+
 # ---------------------------------------------------------------- what needs the internet?
 _MSG = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:send|text|message|dm|email|e-mail|whatsapp|reply)\b|"
                   r"\b(?:whatsapp|discord|telegram|slack|gmail|e-mail|email)\b", re.I)
@@ -419,6 +472,8 @@ class Offline:
         n = len(self.queue)
         if self.offline:
             parts = ["No internet" if self.net.mode == "auto" else "Offline mode is on"]
+            if self.net.mode == "auto" and link_up() is False:
+                parts = ["No network connection"]
             parts.append(f"using {self.model_label}" if self.model_label else "no local model found")
             parts.append("speech recognition on this PC")
             if self.tts.available():
@@ -428,4 +483,5 @@ class Offline:
             hint = ", ".join(parts)
         else:
             hint = f"{n} waiting: say 'run queued'" if n else ""
-        return {"offline": self.offline, "mode": self.net.mode, "queued": n, "model": self.model_label, "hint": hint}
+        link = link_up() if self.offline else True      # False: not connected to anything (the "No network" pill); only asked while offline
+        return {"offline": self.offline, "mode": self.net.mode, "queued": n, "model": self.model_label, "hint": hint, "link": link}

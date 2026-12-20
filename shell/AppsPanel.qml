@@ -11,7 +11,7 @@ RepoCard {
     readonly property var list: stack.apps || []
     property string confirming: ""     // slug waiting for "Remove"
     property bool purge: false
-    visible: stack.showApps
+    visible: stack.showApps && !stack.bloom      // the bloom pill lists the apps (bloom/screen_beats.js "my-apps")
     pad: 18
     onVisibleChanged: if (!visible) { confirming = ""; purge = false }
 

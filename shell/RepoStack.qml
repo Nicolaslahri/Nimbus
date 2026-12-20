@@ -20,7 +20,7 @@ ColumnLayout {
     readonly property bool wantsKeys: plan !== null || secret !== null || elevate !== null || pick !== null
     Layout.fillWidth: true
     spacing: 10
-    visible: ui.expanded && ((modal && !bloom) || showApps)
+    visible: ui.expanded && ((modal && !bloom) || (showApps && !bloom))   // bloom: install plan and My apps are pills
 
     function reply(cmd, id, extra) { ui.toClient(Object.assign({ cmd: cmd, id: id }, extra || {})) }
     function appCmd(what, slug, extra) { ui.toClient(Object.assign({ cmd: "app", what: what, slug: slug }, extra || {})) }

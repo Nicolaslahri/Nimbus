@@ -9,6 +9,7 @@ QtObject {
     property real screenH: 1080
     property rect workArea: Qt.rect(0, 0, screenW, screenH)   // usable region (Windows: the monitor work area; Linux: the whole screen)
     property real dpr: 1.0                                    // 1.3333 on the Linux display; 1.25 / 1.5 on Windows
+    property point origin: Qt.point(0, 0)                     // the window's top-left on the desktop (logical px), for marks that arrive in desktop coordinates
     property point orbHome: Qt.point(-1, -1)                  // saved orb centre; (-1,-1) = the default spot (bottom centre, 96 px up)
     property point pointer: Qt.point(-1, -1)                  // global pointer in stage coordinates, (-1,-1) = unknown (the eyes wander)
     // ---- environment

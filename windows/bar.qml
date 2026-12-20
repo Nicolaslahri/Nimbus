@@ -14,6 +14,7 @@ import "bloom"
 import "bloom/cards_intent.js" as CardsIntent
 import "bloom/RunGate.js" as RunGate
 import "bloom/answers_intent.js" as AnswersIntent
+import "bloom/screen_intent.js" as ScreenIntent
 import "../shell/HeroLogic.js" as HL
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
@@ -1411,6 +1412,7 @@ Item {
         case "fix": root.noticeFix(d.id); break
         case "cards": CardsIntent.run(root, d); break      // the Cards group (bloom/cards_beats.js)
         case "answers": AnswersIntent.run(root, d); break  // Answers and Panels (bloom/answers_beats.js)
+        case "screen": ScreenIntent.run(root, d); break    // Screen and System (bloom/screen_beats.js)
         }
     }
 
@@ -1465,7 +1467,7 @@ Item {
                 visible: diagnoseCard.visible
                 DiagnoseCard { id: diagnoseCard; ui: root }
             }
-            MicCard { id: micCard; ui: root }
+            MicCard { id: micCard; ui: root; visible: false }   // drawn by the orb's pill now (bloom/screen_beats.js "microphone-setup")
             GoalPill { id: goalPill; ui: root; bloom: true }
             ProfileChip { id: profileChip; ui: root; visible: false }   // old-look mode strip: not part of bloom (as in shell.qml)
             RepoStack { id: repoStack; ui: root; bloom: true }

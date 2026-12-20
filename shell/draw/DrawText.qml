@@ -16,8 +16,9 @@ Item {
     anchors.fill: parent
 
     readonly property bool pillMode: !!spec.box
+    readonly property bool badge: spec.badge === true      // a number to say (voice click): a dark disc edged in the accent, the digits in white
     readonly property color accent: DrawTokens.color(spec.color, "ink")
-    readonly property color textColor: pillMode && P.surfaceContrast(accent, DrawTokens.glass) < 4.5 ? DrawTokens.ink : accent
+    readonly property color textColor: badge ? "#ffffff" : pillMode && P.surfaceContrast(accent, DrawTokens.glass) < 4.5 ? DrawTokens.ink : accent
     readonly property real textContrast: pillMode ? P.surfaceContrast(textColor, DrawTokens.glass)
                                                   : P.contrast(textColor, P.over(DrawTokens.glass, { r: 0, g: 0, b: 0, a: 1 }))
     readonly property var scr: P.screenOf(mon)
@@ -59,9 +60,9 @@ Item {
         Behavior on scale { NumberAnimation { duration: DrawTokens.cardMs; easing.type: Easing.OutCubic } }
         Rectangle {
             visible: root.pillMode
-            anchors.fill: parent; radius: Math.min(24, height / 3)
-            color: DrawTokens.glass
-            border.width: 1.5; border.color: root.accent
+            anchors.fill: parent; radius: root.badge ? height / 2 : Math.min(24, height / 3)
+            color: root.badge ? "#e30a0b10" : DrawTokens.glass
+            border.width: root.badge ? 1 : 1.5; border.color: root.badge ? Qt.alpha(root.accent, 0.8) : root.accent
         }
         Text {
             x: root.pad; y: root.pad; width: root.tw + 1; height: root.th

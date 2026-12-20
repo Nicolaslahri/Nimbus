@@ -10,6 +10,8 @@ import "onboarding-care" as OC
 import "onboarding-care/care_beats.js" as Care
 import "modes_Beats.js" as MB
 import "modes-notices" as MN
+import "screen_beats.js" as SB
+import "screen-system" as SS
 import "cards-widgets" as Cards
 
 Item {
@@ -56,11 +58,13 @@ Item {
     onResultKeyChanged: details = false
     function openTyping() { _menuOpen = false; panel = ""; intent("toggle", { open: true }) }
     function openMenu(on) { _menuOpen = on !== false; if (_menuOpen) Qt.callLater(() => menu.focusBead(0)) }
+    function closeBeat() { if (beat.closeOp) { scr.act(beat.closeOp); emit("screen", beat.closeOp) } else emit("dismiss", {}) }
     function closeAll() {
         if (_menuOpen) { _menuOpen = false; return }
         if (details) { details = false; return }
         if (d0.dismiss()) return                   // design0_beats: the Done receipt goes, a password is left
         if (panel !== "") { panel = ""; intent("dismiss", {}); return }
+        if (beat.closeOp) { closeBeat(); return }
         intent("dismiss", {})
     }
     function snapshotBeats() { return BB.BEAT_IDS.slice() }
@@ -103,7 +107,7 @@ Item {
         id: bstate
         ui: stage.ui
         now: stage.nowMs
-        ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice, modes: modes.ctx, d0: d0.ctx, asleep: d0.asleep, onb: onb.beat, care: stage.ui.card ? Care.fromCard(stage.ui.card, stage.nowMs) : null })
+        ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice, modes: modes.ctx, sys: scr.ctx, d0: d0.ctx, asleep: d0.asleep, onb: onb.beat, care: stage.ui.card ? Care.fromCard(stage.ui.card, stage.nowMs) : null })
     }
     // the design's Asleep, Waking, Looking, A choice, repeating task, goal, install plan, bank check, paying and Done pills (design0_beats.js)
     D0State { id: d0; ui: stage.ui; beat: stage.beat; onIntent: (kind, data) => stage.emit(kind, data) }
@@ -111,6 +115,10 @@ Item {
     // first-run setup: the wizard (shell/ui/OnboardingWizard) said by the orb
     OC.OnboardingFlow { id: onb; ui: stage.ui }
     readonly property var onboardingFlow: onb      // tests and the host read the setup state through this
+    // Screen and System (screen_beats.js): subtitles, the pointer it guides, circle to ask, numbers to say, air draw, marking up, the update, the camera, away ...
+    SS.ScreenState { id: scr; ui: stage.ui }
+    readonly property var screenState: scr         // tests read it through this
+    readonly property var screenKinds: SB.overlays(ui, ({ sys: scr.ctx }))
     // transient notices: shown once when they start, then they fade
     Connections {
         target: stage.ui
@@ -122,11 +130,11 @@ Item {
     Timer { id: eyesTimer; interval: 20000; running: stage.beatId === "resting" && !stage._menuOpen; onTriggered: stage.eyesOn = true }
     Timer { id: panelTimer; interval: 14000; running: stage.panel !== "" && stage.panel !== "quick" && !pill.hovered; onTriggered: stage.panel = "" }
     // wall-clock for countdowns and timers: only ticks while one is on screen
-    readonly property bool live: !!(beat && (beat.countdown || beat.timer || beat.media || beat.elapsed || beat.tick || beatId.startsWith("pairing")))
+    readonly property bool live: !!(beat && (beat.countdown || beat.timer || beat.media || beat.elapsed || beat.tick || beat.subClock || beatId.startsWith("pairing")))
     Timer { interval: 250; repeat: true; running: stage.live && stage.active; onTriggered: stage.nowMs = Date.now() }
 
     // ---- the shared animation clock: one FrameAnimation, only while something moves
-    readonly property bool moving: pill.t > 0.002 || beads.m > 0.01 || eyes.active || _menuOpen || code.grow > 0.01 || cover.opacity > 0.01 || menuTail || modes.toastOn || ring.visible || cardsLayer.moving
+    readonly property bool moving: pill.t > 0.002 || beads.m > 0.01 || eyes.active || _menuOpen || code.grow > 0.01 || cover.opacity > 0.01 || menuTail || modes.toastOn || ring.visible || cardsLayer.moving || screenKinds.length > 0
     // Paced: a FrameAnimation ticks at the display rate (240 Hz here), and while it runs the whole window renders on every
     // tick. A timer at the rate the drawing needs lets the scene rest between frames: beads, strands and menu at 60 fps at
     // most, and idle (only the eyes move, nothing is being said) at 30.
@@ -169,12 +177,13 @@ Item {
     readonly property var tk: beat ? beat.tick : null          // a live clock inside the text or sub (design0_beats.js)
     readonly property string tickLive: tk ? tk.pre + MB.clockText(tk.dir > 0 ? nowMs / 1000 - tk.t0 : Math.ceil(tk.t0 - nowMs / 1000)) + tk.post : ""
     readonly property string textLive: tk && tk.field === "text" ? tickLive : (beat.text || "")
-    readonly property string subLive: (tk && tk.field === "sub" ? tickLive : (beat.sub || "")) + (cd ? ((beat.sub ? "  ·  " : "") + cd.text + " " + leftText(cdLeft)) : "")
+    readonly property string clockSub: beat.subClock ? beat.subClock.prefix + MB.clockText(nowMs / 1000 - beat.subClock.t0) : ""      // "for 2:14" (phone is watching)
+    readonly property string subLive: (tk && tk.field === "sub" ? tickLive : (beat.sub || "")) + (cd ? ((beat.sub ? "  ·  " : "") + cd.text + " " + leftText(cdLeft)) : "") + (clockSub ? ((beat.sub ? "  ·  " : "") + clockSub) : "")
     readonly property real timerLeft: beat && beat.timer ? (beat.timer.paused ? Math.max(0, Math.ceil(beat.timer.left)) : Math.max(0, Math.ceil(beat.timer.end - nowMs / 1000))) : 0
     readonly property string figureText: {
         if (!beat) return ""
         if (beat.figure) return beat.figure
-        if (beat.job) return Math.min(99, Math.round(beat.job.pct)) + "%"
+        if (beat.job) return beat.job.indeterminate ? "" : Math.min(99, Math.round(beat.job.pct)) + "%"
         if (beat.elapsed) return MB.clockText(nowMs / 1000 - beat.elapsed.t0)
         if (beat.timer) return Math.floor(timerLeft / 60) + ":" + String(timerLeft % 60).padStart(2, "0")
         return ""
@@ -193,7 +202,9 @@ Item {
         if (a.k === "modes") { modes.act(a.d); return }
         if (a.k === "onb") { onb.act(a.d || {}); return }
         if (a.k === "d0") { d0.act(a.d || {}); return }
-        if (a.k === "panel") { pill.panelAct(a.d && a.d.op ? a.d.op : ""); return }       // the open panel answers it itself (answers_beats.js)
+        if (a.k === "panel" && a.d && a.d.op) { pill.panelAct(a.d.op); return }       // the open panel answers it itself (answers_beats.js)
+        if (a.k === "panel") { panel = a.d.id; emit("menu", { id: a.d.id }); return }        // "Choose model" on the offline pill: the orb menu's own panel
+        if (a.k === "screen") { scr.act(a.d); emit("screen", a.d || {}); return }            // Screen and System buttons (screen_intent.js is the host side)
         if (a.k === "copy") { host.copyText(a.d && a.d.text !== undefined ? a.d.text : ""); return }
         if (a.k === "pick" && a.d && a.d.via === "model") panel = ""
         emit(a.k, a.d || {})
@@ -238,11 +249,12 @@ Item {
         onPicked: i => { const r = (stage.beat.rows || [])[i]; if (r && r.pick) stage.runAct(r.pick) }
         onSubmitted: s => {
             if (stage.beat.onb) onb.submit(s)
+            else if (stage.beat.walletUnlock) stage.emit("screen", { op: "wallet_unlock", value: s })
             else if (stage.beat.secret) stage.emit("secret", { id: stage.beat.secretId, value: s })
             else if (stage.beat.search) stage.emit("palette", { run: true })
             else if (s.trim() !== "") stage.emit("submit", { text: s })
         }
-        onClicked: if (stage.beat.dismissable && !d0.dismiss()) stage.emit("dismiss", {})
+        onClicked: if (stage.beat.dismissable && !d0.dismiss()) stage.closeBeat()
         onEscaped: stage.closeAll()
         onShownChanged: if (shown && input) Qt.callLater(() => pill.inputField.forceActiveFocus())
         onInputChanged: if (input && shown) Qt.callLater(() => pill.inputField.forceActiveFocus())
@@ -273,6 +285,21 @@ Item {
         onAction: { const a = modes.current ? modes.current.act : null; if (a) stage.runAct({ k: a.k, d: a.d }); modes.advance() }
         onExpired: modes.advance()
         onOpened: { modes.historyRequested(); modes.advance() }
+    }
+
+    // ---- the marks over the screen: subtitles, the ring round the target, the fingertip, the hidden-widgets hint
+    SS.ScreenOverlays {
+        id: screenMarks
+        anchors.fill: parent; z: 3
+        scr: scr
+        kinds: stage.screenKinds
+        origin: stage.host.origin
+        level: stage.ui.feedbackLevel !== undefined ? String(stage.ui.feedbackLevel).toLowerCase() : "normal"
+        tint: stage.ui.hc ? stage.ui.cyan : orb.accent
+        family: stage.host.fontFamily
+        clock: stage._clock
+        hc: stage.ui.hc === true
+        offscreen: stage.offscreen
     }
 
     // ---- the camera-in-use bead: on while any camera feature holds the camera (daemon "camera" event), Stop in its capsule
@@ -441,7 +468,7 @@ Item {
         text: stage.compact ? "" : stage.figureText
         glyph: stage.compact ? "" : stage.beat.glyph || ""
         level: stage.beat.level !== undefined ? stage.beat.level : -1
-        fraction: stage.beat.timer ? Math.max(0, Math.min(1, stage.timerLeft / stage.beat.timer.total)) : stage.beat.job ? Math.min(0.99, stage.beat.job.pct / 100) : -1
+        fraction: stage.beat.timer ? Math.max(0, Math.min(1, stage.timerLeft / stage.beat.timer.total)) : stage.beat.job && !stage.beat.job.indeterminate ? Math.min(0.99, stage.beat.job.pct / 100) : -1
     }
 
     // ---- the Cards group: the profile notice, what keeps running beside the orb, the ring for a beat that needs your eye

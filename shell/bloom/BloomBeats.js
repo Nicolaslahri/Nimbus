@@ -3,6 +3,7 @@
 .import "modes_Beats.js" as MB
 .import "design0_beats.js" as D0
 .import "answers_beats.js" as AN
+.import "screen_beats.js" as SB
 // BloomBeats: turns the host's `ui` state (and a little local UI state) into ONE "beat": what the orb and its pill show right now.
 // Pure logic, no drawing, no Quickshell: node-testable (tests/morph/bloom_beats.test.js) and QML-importable.
 //
@@ -43,7 +44,10 @@ var BEAT_IDS = [
     "in-control", "your-turn", "handing-back", "dictation", "focus-session", "focus-complete", "a-call-started", "recording-a-meeting",
     "meeting-saved", "learning-your-voice", "voice-learned", "notification-history", "no-notifications", "a-tip", "repair-after-an-update",
     // design0_beats.js
-    "next-step", "a-repeating-task", "a-standing-goal", "scheduled-job-about-to-run", "a-reply-to-check", "install-plan", "bank-check", "paying"
+    "next-step", "a-repeating-task", "a-standing-goal", "scheduled-job-about-to-run", "a-reply-to-check", "install-plan", "bank-check", "paying",
+    // screen and system (screen_beats.js)
+    "subtitles", "guiding-the-pointer", "circle-to-ask", "click-by-voice", "air-draw", "marking-up", "no-network", "phone-is-watching",
+    "pay-by-upi-code", "camera-on", "away", "microphone-setup", "wallet-locked", "sound-output", "my-apps"
 ]
 
 function str(v) { return v === undefined || v === null ? "" : String(v) }
@@ -140,6 +144,8 @@ function glance(d, b) {
 function fromCard(d, ui) {
     var mine = MB.card(d, ui)           // Modes and Notices: meeting, focus, the notification digest (modes_Beats.js)
     if (mine) return mine
+    var scr = SB.card(d, ui)            // Screen and System: the audio output list (screen_beats.js)
+    if (scr) return scr
     var own = CW.fromCard(d, ui)        // the Cards group: cards_beats.js
     if (own) return own
     var dz = D0.fromCard(d, ui)         // a scheduled job about to run, a reply to check: design0_beats.js
@@ -255,9 +261,8 @@ function computeBeat(ui, ctx) {
     }
     // 2. connection loss
     if (ui.reconnecting === true) return mk("reconnecting", GROUPS.system, { scene: "reconnecting", label: "Reconnecting", text: "Checking the model server…" })
-    if (ctx.notice === "offline" && ui.offline === true)
-        return mk("offline", GROUPS.system, { scene: "offline", label: "Offline", text: "The model server can’t be reached.",
-            sub: ui.offlineQueued > 0 ? ui.offlineQueued + (ui.offlineQueued === 1 ? " request is" : " requests are") + " waiting" : str(ui.offlineHint), dismissable: true })
+    var offb = SB.offlineNotice(ui, ctx)    // "Offline" / "No network", with Choose model and Reconnect (screen_beats.js)
+    if (offb) return offb
     // 3. something that needs an answer
     var cf = ui.confirm
     if (cf) {
@@ -335,6 +340,8 @@ function computeBeat(ui, ctx) {
     if (qb) return qb
     var mb = MB.mode(ui, ctx)           // your turn, dictation, voice learning, "In control" (modes_Beats.js)
     if (mb) return mb
+    var attn = SB.attention(ui, ctx)    // wallet locked, UPI wait, circle to ask, numbers to say, away, updating, microphone setup (screen_beats.js)
+    if (attn) return attn
     if (ui.stepWait) {
         var w = ui.stepWait
         return mk("next-step", GROUPS.working, { scene: "waiting", label: "Next step?", text: str(w.label),
@@ -349,20 +356,8 @@ function computeBeat(ui, ctx) {
         for (var qi = 0; qi < items.length && qi < 6; qi++) qrows.push({ text: str(items[qi].title || items[qi].text || items[qi].name), note: str(items[qi].hint || items[qi].note || items[qi].sub), state: "pick", pick: { k: "palette", d: { index: qi } } })
         return mk("quick-actions", GROUPS.system, { scene: "ready", label: "Quick actions", input: true, hint: "Search commands, apps and files", rows: qrows, wantsKeys: true, search: true })
     }
-    if (ctx.panel === "model") {
-        var ms = ui.models || [], mrows = []
-        for (var mi = 0; mi < ms.length; mi++) {
-            var cur = ms[mi][0] === ui.model
-            mrows.push({ text: str(ms[mi][2] || ms[mi][0]), note: cur ? "in use" : "", state: cur ? "done" : "pick", pick: { k: "pick", d: { id: ms[mi][0], index: mi, via: "model" } } })
-        }
-        return mk("choosing-a-model", GROUPS.system, { scene: "switching", label: "Model", rows: mrows })
-    }
-    if (ctx.panel === "jobs") {
-        var js = ui.schedJobs || [], jrows = []
-        for (var ji = 0; ji < js.length && ji < 5; ji++) jrows.push({ text: str(js[ji].name || js[ji].request || js[ji].title || js[ji].id), note: str(js[ji].human || js[ji].when || js[ji].state) })
-        return mk("scheduled", GROUPS.system, { scene: "notebook", label: "Scheduled", text: jrows.length ? "" : "Nothing is scheduled.", rows: jrows,
-            acts: [act("New job", "menu", { id: "newjob" })] })
-    }
+    var pnl = SB.panel(ui, ctx)         // the model and scheduled panels, and the apps list (screen_beats.js)
+    if (pnl) return pnl
     if (ctx.panel === "cost") {
         var u = ui.usage || {}, td = u.today || {}, mo = u.month || {}
         var money = function (v) { return "$" + num(v).toFixed(2) }
@@ -383,6 +378,8 @@ function computeBeat(ui, ctx) {
     if (ui.card && ui.showResults !== false && ctx.care) return ctx.care     // ctx.care: the eye / stretch / water / break reminders (onboarding-care/care_beats.js)
     var own2 = CW.fromUi(ui, ctx)       // folder access, setup test, Premiere, a cart warning: cards_beats.js
     if (own2) return own2
+    var wk = SB.working(ui, ctx)        // the pointer it guides, air draw, marking up (screen_beats.js)
+    if (wk) return wk
     // 6. work in progress
     var sm = ui.stepsModel
     var nsteps = sm ? (typeof sm.count === "number" ? sm.count : (sm.length || 0)) : 0
@@ -421,9 +418,10 @@ function computeBeat(ui, ctx) {
     if (ctx.typing === true) return mk("typing-a-request", GROUPS.talking, { scene: "ready", input: true, label: "Ask", hint: "Ask Nimbus anything…", wantsKeys: true })
     var ib = MB.idleMode(ui, ctx)       // a meeting recording, a focus session, released, a repair offer, a tip (modes_Beats.js)
     if (ib) return ib
+    var amb = SB.ambient(ui, ctx)       // subtitles, camera on, phone is watching (screen_beats.js)
+    if (amb) return amb
     // 10. system moments
     if (ui.lstate === "loading" || ui.loadingModel === true) return mk("starting-up", GROUPS.talking, { scene: "ignition", label: "Starting", text: "Getting ready…" })
-    if (ui.updating === true) return mk("updating", GROUPS.system, { scene: "ota", label: "Updating", text: "Installing the update", sub: "it restarts by itself" })
     if (ctx.notice === "muted" && (ui.lstate === "muted" || ui.lstate === "privacy"))
         return mk("microphone-off", GROUPS.system, { scene: "muted", label: "Microphone off", text: "I’m not listening.", acts: [act("Resume listening", "mute", { on: false })], dismissable: true })
     if (ui.lstate === "paused" || ctx.asleep === true) return D0.asleep()

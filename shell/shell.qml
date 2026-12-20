@@ -19,6 +19,7 @@ import "bloom"
 import "bloom/cards_intent.js" as CardsIntent
 import "bloom/RunGate.js" as RunGate
 import "bloom/answers_intent.js" as AnswersIntent
+import "bloom/screen_intent.js" as ScreenIntent
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
 import "HeroLogic.js" as HL
@@ -495,7 +496,7 @@ ShellRoot {
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
             RegionSelect {
                 anchors.fill: parent
-                ui: root; hint: root.regionHint
+                ui: root; hint: root.regionHint; showHint: regionWin.modelData !== root.homeScreen
                 Component.onCompleted: forceActiveFocus()
                 onPicked: (x, y, w, h) => root.regionDone(regionWin.modelData, x, y, w, h)
                 onCancelled: root.regionCancel()
@@ -570,6 +571,7 @@ ShellRoot {
         case "fix": root.noticeFix(d.id); break
         case "cards": CardsIntent.run(root, d); break      // the Cards group (bloom/cards_beats.js)
         case "answers": AnswersIntent.run(root, d); break  // Answers and Panels (bloom/answers_beats.js)
+        case "screen": ScreenIntent.run(root, d); break    // Screen and System (bloom/screen_beats.js)
         }
     }
     function hotkeyAction(a) {
@@ -1374,7 +1376,7 @@ ShellRoot {
     PanelWindow {
         id: phoneBanner
         screen: root.homeScreen
-        visible: root.phoneIndicator !== null && root.phoneIndicator.active === true
+        visible: root.phoneIndicator !== null && root.phoneIndicator.active === true && bloomStage.beatId !== "phone-is-watching"    // the pill says it while it is up; this banner is the fail-closed backstop
         anchors { top: true; left: true }
         margins { top: 14; left: 16 }
         implicitWidth: phoneIndicatorPill.implicitWidth
@@ -1412,11 +1414,12 @@ ShellRoot {
             info: root.reviewBadge
         }
 
-        Subtitles { id: subtitles; family: root.sans }
+        Subtitles { id: subtitles; family: root.sans; visible: false }      // drawn by the bloom stage now (bloom/screen-system/ScreenOverlays.qml)
 
         // what Nimbus is about to act on: a ring 350 ms before the action (Quiet never shows it; Normal for clicks and typing)
         TargetRing {
             id: targetRing
+            visible: false              // the ring is beads now, drawn by the bloom stage (bloom/screen-system/ScreenOverlays.qml)
             family: root.sans
             level: root.feedbackLevel
             origin: Qt.point(pointerWin.screen ? pointerWin.screen.x : 0, pointerWin.screen ? pointerWin.screen.y : 0)
@@ -1425,7 +1428,8 @@ ShellRoot {
         CursorGuide {
             ui: root
             family: root.sans
-            shown: root.pointerShown
+            shown: root.pointerShown && !root.airLive
+            showCaption: false          // the pill says what it is doing ("Pressing Export…")
             live: root.airLive
             x: root.px - (pointerWin.screen ? pointerWin.screen.x : 0)
             y: root.py - (pointerWin.screen ? pointerWin.screen.y : 0)
@@ -1772,6 +1776,7 @@ ShellRoot {
             MicCard {
                 id: micCard
                 ui: root
+                visible: false      // drawn by the orb's pill now (bloom/screen_beats.js "microphone-setup")
             }
 
             // ---- what went wrong, in plain words, with one fix (replaces the raw error line)
