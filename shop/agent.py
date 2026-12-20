@@ -411,6 +411,17 @@ class ModelDriver(AdapterDriver):
 
     @_guarded
     def add_to_cart(self, product_id: str, quantity: int) -> None:
+        # Live 2026-12-21 (Blinkit): the list re-renders between reading it and clicking ADD, so the element ref is
+        # stale. A stale ref means "read the page again": find the same product by name and click again, up to 3 times.
+        for attempt in range(3):
+            try:
+                return self._add_once(product_id, quantity)
+            except RoutineFailed as e:
+                if "stale" not in str(getattr(e, "reason", "")).lower() or attempt == 2:
+                    raise
+                time.sleep(0.4)
+
+    def _add_once(self, product_id: str, quantity: int) -> None:
         c = self._cands.get(product_id)
         if c is None:
             raise _fail("product_not_found")

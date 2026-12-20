@@ -228,3 +228,41 @@ class SentenceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaleRefRetry(unittest.TestCase):
+    """Live 2026-12-21 (Blinkit): ADD failed with stale_ref because the list re-rendered between reading and clicking."""
+
+    def _drv(self, fails):
+        from unittest import mock
+        from shop.agent import ModelDriver
+        from shop.merchants.base import RoutineFailed
+        d = ModelDriver.__new__(ModelDriver)
+        calls = []
+
+        def once(pid, qty):
+            calls.append(pid)
+            if len(calls) <= fails:
+                raise RoutineFailed("click", "<<<UNTRUSTED_PAGE nonce=x>>> stale_ref <<<END nonce=x>>>")
+        d._add_once = once
+        return d, calls
+
+    def test_a_stale_ref_is_retried_after_reading_the_page_again(self):
+        from unittest import mock
+        from shop import agent
+        d, calls = self._drv(2)
+        with mock.patch.object(agent.time, "sleep"):
+            agent.ModelDriver.add_to_cart.__wrapped__(d, "p1", 1) if hasattr(agent.ModelDriver.add_to_cart, "__wrapped__") else d.add_to_cart("p1", 1)
+        self.assertEqual(len(calls), 3)
+
+    def test_other_failures_are_not_retried(self):
+        from unittest import mock
+        from shop import agent
+        from shop.merchants.base import RoutineFailed
+        d = agent.ModelDriver.__new__(agent.ModelDriver)
+        n = []
+        d._add_once = lambda pid, q: (n.append(1), (_ for _ in ()).throw(RoutineFailed("click", "disabled")))
+        with mock.patch.object(agent.time, "sleep"), self.assertRaises(Exception):
+            fn = getattr(agent.ModelDriver.add_to_cart, "__wrapped__", None)
+            (fn(d, "p1", 1) if fn else d.add_to_cart("p1", 1))
+        self.assertEqual(len(n), 1)
