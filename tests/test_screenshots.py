@@ -29,11 +29,56 @@ class TmpCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = self.tmp.name
+        patch = mock.patch.object(screenshots, "shots_folder", lambda: self.dir)  # the one folder pictures may come from
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def shot(self, name="a.png", color="#336699", size=(100, 80)):
         p = os.path.join(self.dir, name)
         Image.new("RGB", size, color).save(p)
         return p
+
+
+class Confinement(TmpCase):
+    """A card action carries a path; it must not turn Nimbus into a copier or sender of arbitrary files."""
+
+    def setUp(self):
+        super().setUp()
+        self.outside = tempfile.TemporaryDirectory()
+        self.addCleanup(self.outside.cleanup)
+
+    def secret(self, name="notes.png"):
+        p = os.path.join(self.outside.name, name)
+        Image.new("RGB", (10, 10), "#ffffff").save(p)
+        return p
+
+    def test_outside_files_are_refused_everywhere(self):
+        p = self.secret()
+        with self.assertRaises(screenshots.ShotError):
+            screenshots.annotate_file(p, [])
+        self.assertEqual(os.listdir(self.outside.name), ["notes.png"])    # nothing written next to it
+        with self.assertRaises(screenshots.ShotError):
+            screenshots.share(p, "clipboard", {}, confirm=lambda s: True)
+        with mock.patch.object(screenshots, "have", lambda t: True), mock.patch.object(screenshots.subprocess, "Popen") as pop:
+            self.assertFalse(screenshots.copy_image(p))
+            pop.assert_not_called()
+
+    def test_symlink_and_dotdot_out_of_the_folder_are_refused(self):
+        p = self.secret()
+        link = os.path.join(self.dir, "link.png")
+        os.symlink(p, link)
+        with self.assertRaises(screenshots.ShotError):
+            screenshots.in_shots_folder(link)
+        with self.assertRaises(screenshots.ShotError):
+            screenshots.in_shots_folder(os.path.join(self.dir, "..", os.path.basename(self.outside.name), "notes.png"))
+
+    def test_only_pictures_inside_the_folder_pass(self):
+        ok = self.shot("fine.png")
+        self.assertEqual(screenshots.in_shots_folder(ok), os.path.realpath(ok))
+        txt = os.path.join(self.dir, "id_rsa.txt")
+        open(txt, "w").close()
+        with self.assertRaises(screenshots.ShotError):
+            screenshots.in_shots_folder(txt)
 
 
 class Paths(TmpCase):

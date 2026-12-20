@@ -87,6 +87,16 @@ def last_shot(folder: str | None = None) -> str | None:
     return max(files, key=os.path.getmtime) if files else None
 
 
+def in_shots_folder(path: str, folder: str | None = None) -> str:
+    """The real path of a picture, only when it is an image inside the screenshots folder. Card actions carry a path;
+    without this a crafted one would have Nimbus copy, annotate (writing next to it) or send any file the user owns."""
+    root = os.path.realpath(folder or shots_folder())
+    real = os.path.realpath(os.path.expanduser(str(path)))
+    if os.path.commonpath([root, real]) != root or not real.lower().endswith((".png", ".jpg", ".jpeg")):
+        raise ShotError("that is not one of your screenshots")
+    return real
+
+
 # ================================================================ capture adapters
 
 def _hypr() -> bool:
@@ -207,6 +217,10 @@ def capture(kind: str = "screen", region: str | None = None, folder: str | None 
 
 def copy_image(path: str) -> bool:
     """Put the picture on the clipboard. False when this machine has no way to do it."""
+    try:
+        path = in_shots_folder(path)
+    except ShotError:
+        return False
     if WIN:
         try:
             import winsys
@@ -336,6 +350,7 @@ def _hex_rgb(c: str) -> tuple[int, int, int]:
 def annotate_file(path: str, ops: list[dict], folder: str | None = None) -> str:
     """Write the annotated picture next to the original (never over it) and return its path."""
     from PIL import Image
+    path = in_shots_folder(path)
     if not os.path.isfile(path):
         raise ShotError("that screenshot is gone")
     out = annotate_image(Image.open(path), ops)
@@ -456,6 +471,7 @@ def share(path: str, target: str, cfg: dict | None = None, confirm=None, open_ur
     ('Rahul', 'rahul@x.com'). A person gets a prefilled email with the picture already on the clipboard (the
     user pastes it and presses Send), so nothing is ever sent by Nimbus itself to a person. Webhooks and commands
     ask first through `confirm(summary) -> bool` and refuse when it is missing."""
+    path = in_shots_folder(path)
     if not os.path.isfile(path):
         raise ShotError("that screenshot is gone")
     name = (target or "clipboard").strip()
