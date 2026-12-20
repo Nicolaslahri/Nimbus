@@ -1977,7 +1977,7 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
     m = SHOP_ORDER_RE.match(low)
     if m and m.group(2).lower() in SHOP_NAMES and not re.search(r"\b(?:app|website|site|page|store|cart|orders|account)\b", m.group(1)):
         shop = SHOP_NAMES[m.group(2).lower()]   # one flow for "order/open/buy X from Blinkit": it stops at the confirmation card
-        return f"Starting a {shop} {m.group(1).strip()} order. It will stop at a confirmation card for you to approve.", [
+        return f"Starting an order for {m.group(1).strip()} on {shop}. It will stop at a confirmation card for you to approve.", [
             {"do": "shop_order", "text": f"order {m.group(1).strip()} from {shop}" + (f" {m.group(3).strip()}" if m.group(3) else "")}]
 
     m = re.match(r"^(?:google|search(?:\s+google)?(?:\s+for)?)\s+(.+)$", low)

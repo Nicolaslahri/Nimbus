@@ -54,6 +54,14 @@ class ShopOrder(unittest.TestCase):
             self.assertEqual(acts, [{"do": "shop_order", "text": "order milk from Blinkit"}], phrase)
             self.assertIn("confirmation card", say)
 
+    def test_say_reads_plainly_and_pay_phrases_go_to_the_model(self):
+        say, _ = nimbusd.fast_path("buy milk from amazon", Bridge())
+        self.assertTrue(say.startswith("Starting an order for milk on Amazon.in."), say)
+        self.assertNotIn("Starting a Amazon", say)
+        for phrase in ("order milk from blinkit and pay", "open it", "open this"):
+            got = nimbusd.fast_path(phrase, Bridge())
+            self.assertFalse(got and got[1] and got[1][0]["do"] in ("shop_order", "open"), phrase)
+
     def test_not_a_shop_is_left_alone(self):
         got = nimbusd.fast_path("open milk from the fridge", Bridge())
         self.assertFalse(got and got[1] and got[1][0]["do"] == "shop_order")
