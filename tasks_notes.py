@@ -23,6 +23,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import safehttp  # noqa: E402,F401  (installs the rule that a redirect never carries a token to another site)
+
 PROVIDERS = ("todoist", "notion", "obsidian")
 UA = "Nimbus desktop assistant"
 

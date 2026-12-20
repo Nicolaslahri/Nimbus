@@ -25,6 +25,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import safehttp  # noqa: E402,F401  (installs the rule that a redirect never carries a token to another site)
+
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
 MAC = sys.platform == "darwin"

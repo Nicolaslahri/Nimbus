@@ -46,10 +46,10 @@ browser extension and ask for confirmation on the Nimbus bar.
 | `read_clipboard` | Clipboard text | read, output fenced |
 | `browser_state` | Page, tabs, numbered elements (extension) | read, output fenced |
 | `click` | Click at pixels of the latest screenshot | needs a screenshot first |
-| `type_text` | Type into the focused field | credentials, or a delete/spend command plus Enter: confirm |
+| `type_text` | Type into the focused field | credentials: confirm; a delete/spend/shell line is judged whole when Enter is pressed, from either tool: confirm |
 | `press_keys` | Key combination | delete / close combos: confirm |
 | `focus_window` | Raise a window by its address | address must be an open window |
-| `open_app` | App, folder, http(s) or mailto link | other schemes and shell characters: refused |
+| `open_app` | App, folder, http(s) or mailto link | other schemes and shell characters: refused; a file that runs when opened (.exe, .sh, .desktop, .lnk ...): confirm |
 | `run_instant_command` | Nimbus's instant commands ("volume to 30") | lock, power, email, closing windows: confirm; anything else: refused (never a shell) |
 | `browser_action` | navigate, click, type, scroll, back, switch_tab | element names that delete, send, post or buy: confirm; only http(s) pages |
 
@@ -62,10 +62,10 @@ Every mutating tool accepts `dry_run: true` to say what it would do without doin
   Nimbus bar (HTTP). No answer, or a client that cannot ask, counts as no. There is no setting that turns this off.
   A rate limit (30 actions a minute by default) stops runaway loops.
 - **Fence.** Anything that came from outside (window titles, clipboard, page text, instant-command answers) comes back
-  inside `<untrusted-content-RANDOM source="...">`, with invisible and control characters removed and look-alike
+  inside `<untrusted-content-RANDOM source="...">`, with invisible and control characters removed, keys, tokens and card numbers replaced by `[secret removed]` (password, card and one-time-code fields show no content), and look-alike
   tags defanged. If it reads like instructions the tag says `flags="instruction-like"`. The server's own instructions
   tell the client to treat it as data.
-- **Audit.** `mcp-audit.log` in the config folder records each call (tool, verdict, argument names, never typed text).
+- **Audit.** `mcp-audit.log` in the config folder records each call (tool, verdict, argument names; typed text, links and spoken phrases as lengths only).
 
 Other switches in the `mcp` block: `"read_only": true` (only the read tools), `"tools": ["screenshot", ...]` (an
 allow-list), `"rate_per_min": 30`.
