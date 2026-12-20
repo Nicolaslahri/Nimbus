@@ -137,7 +137,8 @@ Item {
         function onLstateChanged() { if (stage.ui.lstate === "muted" || stage.ui.lstate === "privacy") { stage.notice = "muted"; noticeTimer.restart() } else if (stage.notice === "muted") stage.notice = "" }
     }
     Timer { id: noticeTimer; interval: 6000; onTriggered: stage.notice = "" }
-    Timer { id: eyesTimer; interval: 20000; running: stage.beatId === "resting" && !stage._menuOpen; onTriggered: stage.eyesOn = true }
+    // the eyes are the idle look (the user: "idle animation should be eyes"): a moment of rest first, then the eyes
+    Timer { id: eyesTimer; interval: 1500; running: stage.beatId === "resting" && !stage._menuOpen; onTriggered: stage.eyesOn = true }
     Timer { id: panelTimer; interval: 14000; running: stage.panel !== "" && stage.panel !== "quick" && !pill.hovered; onTriggered: stage.panel = "" }
     // wall-clock for countdowns and timers: only ticks while one is on screen
     readonly property bool live: !!(beat && (beat.countdown || beat.timer || beat.media || beat.elapsed || beat.tick || beat.subClock || beatId.startsWith("pairing")))
