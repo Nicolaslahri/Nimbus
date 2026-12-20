@@ -90,6 +90,29 @@ FloatingWindow {
             p.setPttKey.connect(function (chord) { ui.setPtt({ key: chord }) })
             p.copyText.connect(function (text) { ui.copyText(text) })
             p.copied.connect(function (text) { ui.copyText(text) })
+        } else if (id === "voice") {   // voice output: tts.py in the daemon (tts / tts_set / tts_preview / tts_read / tts_stop)
+            const v = () => ui.tts || ({})
+            p.engine = Qt.binding(() => v().engine || "auto")
+            p.voice = Qt.binding(() => v().voice || "")
+            p.rate = Qt.binding(() => v().rate || 1.0)
+            p.replies = Qt.binding(() => v().replies === true)
+            p.active = Qt.binding(() => v().active || "")
+            p.engines = Qt.binding(() => v().engines || [])
+            p.voices = Qt.binding(() => v().voices || [])
+            p.voicesDir = Qt.binding(() => v().voices_dir || "")
+            p.hint = Qt.binding(() => v().hint || "")
+            p.message = Qt.binding(() => ui.ttsMsg)
+            p.loading = Qt.binding(() => !ui.tts || v().engines === undefined)
+            p.readAloud = Qt.binding(() => ui.readAnswers)
+            p.ttsSet.connect(function (c) {
+                if (c.readAloud !== undefined) { if (c.readAloud !== ui.readAnswers) ui.a11y("autoread_toggle"); return }
+                ui.ttsMsg = ""
+                ui.toClient(Object.assign({ cmd: "tts_set" }, c))
+            })
+            p.ttsPreview.connect(function () { ui.ttsMsg = ""; ui.toClient({ cmd: "tts_preview" }) })
+            p.ttsRead.connect(function () { ui.toClient({ cmd: "tts_read" }) })
+            p.ttsStop.connect(function () { ui.toClient({ cmd: "tts_stop" }) })
+            ui.toClient({ cmd: "tts" })   // engines and voices are listed when the page opens
         } else if (id === "privacy") {
             p.askBefore = Qt.binding(() => ui.askBefore)
             p.privacy.connect(function (patch) { if (patch.askBefore) { ui.askBefore = patch.askBefore; ui.saveSettings() } })

@@ -331,6 +331,12 @@ def emit(ev: str, data) -> None:
             data = {**data, "scheduled": ctx["id"], "job": ctx["name"]}
     if reliability.is_abandoned():  # a task the watchdog wrote off must not talk over the next one
         return
+    if ev == "say" and isinstance(data, str):  # voice output (tts.py): speaks the reply only when "Speak replies" is on
+        try:
+            import tts
+            tts.speak_reply(data)
+        except Exception:  # noqa: BLE001  (voice must never break a reply)
+            pass
     if ev == "exit" and isinstance(data, dict):
         _exit.ok = bool(data.get("ok"))
     if ev == "card":  # the current mode may keep some widgets off the screen
@@ -463,6 +469,11 @@ class Speaking:
 
 
 SPEAKING = Speaking()
+try:  # tts.py (voice output engines) tells the listener when it makes sound, like any other TTS engine
+    import tts as _tts
+    _tts.ON_SPEAK = SPEAKING.begin
+except Exception:  # noqa: BLE001
+    pass
 
 
 def orb_note(kind: str, on: bool = True, **kw) -> None:  # NIMBUS-ORB
@@ -10193,6 +10204,20 @@ class Daemon:
                         emit("say", r["say"])
                 except (RuntimeError, ValueError, KeyError) as e:
                     emit("say", str(e))
+            elif cmd in ("tts", "tts_set", "tts_preview", "tts_stop", "tts_read"):  # settings: voice output
+                def go_tts(o=o, cmd=cmd):
+                    import tts
+                    if cmd == "tts_set":
+                        emit("tts", tts.apply(o))
+                    elif cmd == "tts_preview":
+                        emit("tts_msg", tts.preview(o))
+                    elif cmd == "tts_stop":
+                        tts.stop()
+                    elif cmd == "tts_read":
+                        emit("say", tts.read_selected())
+                    else:
+                        emit("tts", tts.state())
+                threading.Thread(target=go_tts, daemon=True).start()
             elif cmd == "status":
                 if camera_settings:
                     emit("camera_settings", camera_settings.state())

@@ -83,6 +83,8 @@ ShellRoot {
     property var learnedItems: []    // what Nimbus learned, for the Learned page: [{id, kind, text, status, trust, conf, ...}]
     property var learnedStats: ({})  // {mode, incognito, items, pending_review}
     property string learnedMsg: ""
+    property var tts: ({})           // voice output for settings: {engine, voice, rate, replies, engines, voices, hint}
+    property string ttsMsg: ""
     property string connectMsg: ""   // result of "Connect a server" in settings
     property var mcp: []             // MCP servers for settings: [{name, type, enabled, what, state, error, tools}]
     property string mcpMsg: ""
@@ -982,6 +984,10 @@ ShellRoot {
                                         : (d.name || "Provider") + ": " + d.error
             else
                 root.providerMsg = d.ok ? "Added " + d.name + ": " + d.models + " model" + (d.models === 1 ? "" : "s") + " now in the list" : d.error
+        } else if (o.ev === "tts") {
+            root.tts = d || ({})
+        } else if (o.ev === "tts_msg") {
+            root.ttsMsg = d || ""
         } else if (o.ev === "apikey") {
             root.keyMsg = d.ok ? (d.removed ? "Removed." + (d.note || "") : "Saved: " + d.models + " " + d.name + " model" + (d.models === 1 ? "" : "s") + " now in the list")
                                : d.error
@@ -1353,7 +1359,9 @@ ShellRoot {
     function setA11y(d) {
         root.fs = Math.max(1, Math.min(2, d.text_scale || 1))
         root.hc = d.high_contrast === true
+        root.readAnswers = d.read_answers === true
     }
+    property bool readAnswers: false   // accessibility.py reads answers aloud (the Voice page's "Read results aloud")
     function a11y(op, dir) { toClient({ cmd: "a11y", op: op, dir: dir || 0 }) }
     Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; onActivated: root.a11y("text_step", 1) }
     Shortcut { sequence: "Ctrl+-"; onActivated: root.a11y("text_step", -1) }

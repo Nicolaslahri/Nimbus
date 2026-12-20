@@ -1284,6 +1284,21 @@ bridge tests are `python3 -m unittest tests/test_bridge.py tests/test_bridge_sec
 the store rules and `extension/scripts/package.sh` builds the upload zip. The Web Store listing text, permission justifications and privacy policy draft are
 in [`extension/STORE.md`](extension/STORE.md). Nothing is ever submitted automatically.
 
+## Voice output
+
+Nimbus can read its replies out loud. Open settings, then the **Voice** tab: switch **Speak replies** on, pick an engine
+and a voice, set the speed and press **Preview**. Replies stay silent until you turn the switch on.
+
+| Engine | Where | Needs |
+|---|---|---|
+| Piper (local, natural) | Linux, Windows | the `piper` program and voice files (`.onnx`) in the `voices` folder next to `config.json` |
+| eSpeak, Speech Dispatcher | Linux | `espeak-ng` or `spd-say` |
+| Windows voices | Windows | nothing, they are built in |
+| Edge voices (online) | Linux, Windows | `pip install edge-tts`; the spoken text is sent to Microsoft, so "Automatic" never picks it |
+
+Say "read the selected text aloud" to hear whatever is highlighted (the clipboard if nothing is), "mute replies" or
+"unmute replies", "stop talking", and "speak faster" or "speak slower". The settings are the `tts` entry of `config.json`.
+
 ## Something not working?
 
 | Symptom | Try |
