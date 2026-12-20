@@ -15,6 +15,9 @@ from typing import Callable
 TOLERANCE_PX = 6      # pointer may differ from where the agent left it by this much
 GRACE_S = 0.15        # ignore the pointer this long after the agent moved it
 POLL_HZ = 30
+IDLE_S = 1.5          # the user is done with the mouse after this long without moving it
+YIELD_LIMIT_S = 300.0  # give up waiting for a mouse that never rests
+WAIT_LINE = "Waiting for you to finish with the mouse"
 
 STEP_PHRASE = re.compile(r"\b(?:step[ -]by[ -]step|one step at a time)\b", re.I)
 _PAUSE = re.compile(r"^\W*(?:nimbus\W+)?(?:pause|wait|hold on|hold up)\W*$", re.I)
@@ -125,15 +128,20 @@ class Gate:
 
 
 class MouseWatch:
-    """Pauses the Gate when the pointer is somewhere the agent did not put it."""
+    """Notices when the pointer is somewhere the agent did not put it. It never pauses the Gate: only an action about to
+    use the real pointer or keys calls yield_to_user(), which waits for the user to rest and then carries on."""
 
     def __init__(self, gate: Gate, read_pos: Callable[[], tuple[int, int] | None],
                  clock: Callable[[], float] = time.monotonic, tolerance: int = TOLERANCE_PX,
-                 grace: float = GRACE_S, hz: float = POLL_HZ) -> None:
+                 grace: float = GRACE_S, hz: float = POLL_HZ, idle: float = IDLE_S,
+                 say: Callable[[str], None] | None = None, sleep: Callable[[float], None] = time.sleep,
+                 limit: float = YIELD_LIMIT_S) -> None:
         self.gate, self.read_pos, self.clock = gate, read_pos, clock
         self.tolerance, self.grace, self.period = tolerance, grace, 1.0 / hz
         self.anchor: tuple[int, int] | None = None   # where the pointer should be
         self.grace_until = 0.0
+        self.idle, self.say, self.sleep, self.limit = idle, say, sleep, limit
+        self.user_at: float | None = None            # when the user last moved the pointer
         self._halt = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -150,8 +158,32 @@ class MouseWatch:
         if self.clock() < self.grace_until:
             return
         if max(abs(pos[0] - self.anchor[0]), abs(pos[1] - self.anchor[1])) > self.tolerance:
-            self.gate.pause("You moved the mouse")
+            self.user_at = self.clock()
             self.anchor = pos
+
+    def user_busy(self) -> bool:
+        return self.user_at is not None and self.clock() - self.user_at < self.idle
+
+    def yield_to_user(self) -> None:
+        """Called just before real pointer or key input. Returns at once when the user is not on the mouse; else waits
+        until no movement for `idle` seconds. Raises if the task is stopped, or the mouse never rests."""
+        self.poll()
+        if self.gate.stopped:
+            raise RuntimeError("stopped")
+        if not self.user_busy():
+            return
+        if self.say:
+            self.say(WAIT_LINE)
+        self.gate.pauses += 1          # the step notes "the user took the mouse during this"
+        t0 = self.clock()
+        while self.user_busy():
+            if self.gate.stopped:
+                raise RuntimeError("stopped")
+            if self.clock() - t0 > self.limit:
+                raise RuntimeError("the mouse was never free")
+            self.sleep(self.period)
+            self.poll()
+        self.anchor = None             # the user chose the spot: take the next sample as the start
 
     def start(self) -> None:
         if self._thread:

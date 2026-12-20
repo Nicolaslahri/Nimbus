@@ -4968,7 +4968,8 @@ class Task:
         self.screen = d.screen
         self.hands = Hands(dry)
         self.gate = takeover.Gate(d.cfg.get("step_mode") is True or takeover.wants_step_mode(text), emit)
-        self.watch = takeover.MouseWatch(self.gate, takeover.read_pointer)
+        self.watch = takeover.MouseWatch(self.gate, takeover.read_pointer, say=lambda t: emit("status", t))
+        self.hands.before_input = self.watch.yield_to_user   # only real pointer/key input waits for the user's mouse
         self.hands.on_move = self.watch.note_agent_move  # the pointer is ours until somebody else moves it
         self.stopped = False
         self.why = ""

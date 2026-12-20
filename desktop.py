@@ -350,6 +350,29 @@ for _c, _code in (("-", 12), ("=", 13), ("[", 26), ("]", 27), (";", 39), ("'", 4
     KEYCODES[_c] = _code
 
 
+_REAL_INPUT = ("move", "click", "button", "keys", "type", "scroll", "hscroll", "stroke")
+
+
+def _yielding(cls):
+    """Every method that sends real pointer or key input first lets the user finish with the mouse (takeover.MouseWatch
+    sets `before_input`). Nothing else waits: thinking, shell, API and browser-extension steps never come through here."""
+    import functools
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(self, *a, **k):
+            hook = getattr(self, "before_input", None)
+            if hook and not self.dry:
+                hook()
+            return fn(self, *a, **k)
+        return inner
+    for name in _REAL_INPUT:
+        if name in cls.__dict__:
+            setattr(cls, name, wrap(cls.__dict__[name]))
+    return cls
+
+
+@_yielding
 class Hands:
     """Drive-mode input. Knows where it left the pointer and when it pressed Esc."""
 
@@ -359,6 +382,7 @@ class Hands:
         self.moved = 0.0
         self.esc_at = 0.0
         self.held: list[int] = []
+        self.before_input = None  # takeover.MouseWatch.yield_to_user: waits while the user is on the mouse
         self.on_move = None  # takeover.MouseWatch.note_agent_move: tells the watcher where we put the pointer
 
     def _note(self, x: int, y: int) -> None:
@@ -1032,6 +1056,7 @@ def _win_send_mouse(x: int, y: int) -> None:
         pass
 
 
+@_yielding
 class _WinHands(Hands):
     """Same interface as Hands, driven through SendInput."""
 
