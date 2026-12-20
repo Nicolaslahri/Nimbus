@@ -111,6 +111,17 @@ class Flow(unittest.TestCase):
         # swept senders are skipped on the next scan
         self.assertIn("No newsletters", unsub.scan(FIXTURE)["say"])
 
+    def test_pick_and_go_has_no_confirm_step_and_undoes(self):
+        unsub.scan(FIXTURE)
+        opened, archived = [], []
+        opener = mock.Mock()
+        opener.open.return_value = mock.Mock(status=200)
+        r = unsub.pick_and_go("1", opened.append, opener=opener, archive=lambda a: archived.extend(a) or 5)
+        self.assertNotIn("confirm unsubscribe", r["say"])
+        self.assertEqual(len(unsub.load_rules()), 1)
+        self.assertIn("Undone", unsub.undo_last()["say"])
+        self.assertEqual(unsub.load_rules(), [])
+
     def test_failed_one_click_falls_back_to_mailto(self):
         unsub.scan(FIXTURE)
         unsub.preview("1")

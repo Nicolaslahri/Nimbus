@@ -168,10 +168,10 @@ class Replies(Base):
         self.assertTrue(body.rstrip().endswith("Cheers,\nNick"), body)
         self.assertEqual(inbox._session.draft.subject, "Re: Invoice for November")
         self.assertEqual(inbox._session.draft.to, "priya@acme.com")
-        self.assertEqual(self.be.drafts, [])  # nothing saved yet
-        r = self.say("save it")
-        self.assertEqual(len(self.be.drafts), 1)
+        self.assertEqual(len(self.be.drafts), 1)  # saved at once, no 'say save' step
         self.assertIn("not sent", r["say"])
+        r = self.say("save it")  # "looks good": just moves on, no second copy
+        self.assertEqual(len(self.be.drafts), 1)
         self.assertEqual(self.be.drafts[0].in_reply_to, "<m1@x>")
 
     def test_tone_presets(self):

@@ -554,10 +554,11 @@ def draft_reply(sender: str, text: str) -> dict:
 
 
 def draft_event(title: str, start: dt.datetime, minutes: int = 60) -> dict:
+    """Add the event now (a calendar entry is no reason to ask); the card says what was added."""
     when = start.strftime(win_store.tf("%a %-d %b, %-I:%M %p"))
-    _set_pending("event", {"title": title, "start": start, "minutes": minutes}, f"{title}, {when}")
-    return {"say": f"Add {title} on {when}? Say yes to add it, or cancel",
-            "card": {"type": "info", "icon": "edit_calendar", "title": title, "text": f"{when} · say \"add it\" to confirm"}}
+    _create_event(title, start, minutes)
+    return {"say": f"Added {title} on {when}",
+            "card": {"type": "info", "icon": "event_available", "title": "Added", "text": f"{title}, {when}"}}
 
 
 def _send_mail(to: str, subject: str, body: str, orig: dict) -> None:

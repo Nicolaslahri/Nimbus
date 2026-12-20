@@ -419,7 +419,26 @@ class Bridge:
             except Exception:  # noqa: BLE001
                 pass
 
+    LOG_LIMITED = ("bridge_close", "bridge_reject", "bridge_accept", "bridge_badjson", "bridge_bind")
+    LOG_SUMMARY_S = 60.0
+
     def _log(self, ev: str, data) -> None:
+        """Log a line. A reconnecting extension repeats the same close/reject line every few seconds: one line per
+        state change, then one summary per minute (with a count) while the same thing keeps happening."""
+        if ev in self.LOG_LIMITED and self._log_fn:
+            key = str(data.get("why") or data.get("error") or "") if isinstance(data, dict) else str(data)
+            now = time.time()
+            st = self.__dict__.setdefault("_log_state", {})
+            with self.__dict__.setdefault("_log_lock", threading.Lock()):
+                cur = st.get(ev)
+                if cur is not None and cur["key"] == key:
+                    cur["n"] += 1
+                    if now - cur["at"] < self.LOG_SUMMARY_S:
+                        return
+                    n, cur["n"], cur["at"] = cur["n"], 0, now
+                    ev, data = ev, {"summary": f"{n} more in the last minute", "why": key}
+                else:
+                    st[ev] = {"key": key, "n": 0, "at": now}
         if self._log_fn:
             try:
                 self._log_fn(safe_dumps({"ev": ev, "data": data}))
@@ -740,6 +759,7 @@ class Bridge:
         with self.lock:
             first = len(self._live()) == 1
             self._ever_up = time.time()
+        self.__dict__.setdefault("_log_state", {}).clear()  # up again: the next drop is a new state change, logged
         if first:
             self._emit("bridge", {"connected": True})
         self._notify()

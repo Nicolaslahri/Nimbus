@@ -335,6 +335,7 @@ def confirm(open_url, opener=None, archive=archive_existing) -> dict:
         results[s["address"]] = unsubscribe_one(s, open_url, opener)
     ok = [s for s in chosen if results[s["address"]] != "failed"]
     save_rules(load_rules() + [s["address"] for s in ok])
+    _last_rules[:] = [s["address"] for s in ok]
     try:
         moved = archive([s["address"] for s in ok])
     except Exception:  # noqa: BLE001
@@ -348,3 +349,25 @@ def confirm(open_url, opener=None, archive=archive_existing) -> dict:
     n_done = sum(1 for r in results.values() if r == "unsubscribed")
     return {"say": f"{n_done} unsubscribed, {sum(1 for r in results.values() if r in ('draft', 'page'))} need you to finish",
             "card": {"type": "notes", "icon": "unsubscribe", "title": "Newsletter cleanup done", "items": items}}
+
+
+def pick_and_go(text: str, open_url, opener=None, archive=archive_existing) -> dict:
+    """Choose senders and unsubscribe right away: no second 'confirm' step. The result lists what was done, and
+    'undo unsubscribe' (undo_last) lifts the archive rule again."""
+    r = preview(text)
+    p = _live_plan()
+    if not p or not p.get("chosen"):
+        return r
+    return confirm(open_url, opener, archive)
+
+
+_last_rules: list[str] = []
+
+
+def undo_last() -> dict:
+    """Take the archive rules the last cleanup added back out (mail already archived stays in the archive)."""
+    if not _last_rules:
+        return {"say": "No newsletter cleanup to undo"}
+    gone, _last_rules[:] = list(_last_rules), []
+    save_rules([a for a in load_rules() if a not in gone])
+    return {"say": f"Undone: {len(gone)} sender{'s' if len(gone) != 1 else ''} will land in your inbox again. Mail already archived stays in the archive."}

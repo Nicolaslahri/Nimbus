@@ -2344,6 +2344,11 @@ def _unsub_go(m):
     return {"do": "unsub", "step": "confirm"}
 
 
+@rule(r"^undo (?:the )?(?:unsubscribe|newsletter cleanup)$")
+def _unsub_undo(m):
+    return {"do": "unsub", "step": "undo"}
+
+
 @rule(r"^cancel (?:the )?unsubscribe$|^(?:never ?mind|cancel) (?:the )?newsletter(?: cleanup)?$")
 def _unsub_no(m):
     return {"do": "unsub", "step": "cancel"}
@@ -3018,7 +3023,7 @@ def _fin_confirm(m):
     return {"do": "finance", "what": "confirm"}
 
 
-@rule(r"^(?:cancel|discard|never mind) (?:the |that )?(?:expense|receipt)$")
+@rule(r"^(?:cancel|discard|never mind|undo|remove) (?:the |that )?(?:expense|receipt)$")
 def _fin_cancel(m):
     return {"do": "finance", "what": "cancel"}
 
@@ -3566,8 +3571,9 @@ def _run(a: dict, emit, confirm=None) -> str:
         import unsub
         try:
             step = a["step"]
-            r = (unsub.scan() if step == "scan" else unsub.preview(a["text"]) if step == "pick"
-                 else unsub.confirm(open_path) if step == "confirm" else unsub.cancel())
+            r = (unsub.scan() if step == "scan" else unsub.pick_and_go(a["text"], open_path) if step == "pick"
+                 else unsub.confirm(open_path) if step == "confirm" else unsub.undo_last() if step == "undo"
+                 else unsub.cancel())
         except integrations.NotSetUp as e:
             title, text = integrations.SETUP[e.args[0]]
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}

@@ -752,5 +752,23 @@ class DaemonImport(unittest.TestCase):
         self.assertNotIn("def _frame(", src)
 
 
+
+class LogSpam(unittest.TestCase):
+    def test_repeated_reconnect_lines_are_rate_limited(self):
+        logs = []
+        b = nb.Bridge(0, log=logs.append, token="t")
+        for _ in range(50):
+            b._log("bridge_close", {"why": "closed", "id": "x"})
+        self.assertEqual(len(logs), 1)  # one line, 49 suppressed
+        b._log("bridge_close", {"why": "timeout", "id": "x"})  # a different state: logged
+        self.assertEqual(len(logs), 2)
+        b._log_state["bridge_close"]["at"] -= 61  # a minute later: one summary with the count
+        b._log("bridge_close", {"why": "timeout", "id": "x"})
+        self.assertEqual(len(logs), 3)
+        self.assertIn("more in the last minute", logs[2])
+        b._log("bridge_op", {"op": "x", "ms": 1, "code": "ok"})  # other events are never limited
+        b._log("bridge_op", {"op": "x", "ms": 1, "code": "ok"})
+        self.assertEqual(len(logs), 5)
+
 if __name__ == "__main__":
     unittest.main()

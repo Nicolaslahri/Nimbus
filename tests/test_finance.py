@@ -253,14 +253,14 @@ class Receipts(Base):
         reply = '{"merchant": "Dominos", "date": "2025-12-02", "total": 599, "currency": "INR"}'
         with mock.patch.object(finance, "chat", return_value=reply) as ch, mock.patch.object(finance, "settings", return_value=cfg):
             out = finance.run_quick({"what": "receipt"}, lambda *a: None, lambda: img)
-        self.assertIn("Log", out["say"])
+        self.assertIn("Logged", out["say"])  # logged at once, no 'yes log it' step
         self.assertIn("image_url", json.dumps(ch.call_args[0][1]))
-        self.assertFalse(os.path.exists(self.db) and finance.connect(self.db).execute("select count(*) from txns").fetchone()[0])
-        done = finance.run_quick({"what": "confirm"}, lambda *a: None)
-        self.assertIn("Logged", done["say"])
         row = finance.connect(self.db).execute("select * from txns").fetchone()
         self.assertEqual((row["amount_cents"], row["category"], row["source"]), (-59900, "food", "receipt"))
         self.assertIn("Nothing waiting", finance.run_quick({"what": "confirm"}, lambda *a: None)["say"])
+        undone = finance.run_quick({"what": "cancel"}, lambda *a: None)  # the undo
+        self.assertIn("Removed", undone["say"])
+        self.assertEqual(finance.connect(self.db).execute("select count(*) from txns").fetchone()[0], 0)
 
     def test_cancel(self):
         finance.stage_receipt({"merchant": "x", "date": "2025-12-01", "amount_cents": 100, "currency": "INR"})
