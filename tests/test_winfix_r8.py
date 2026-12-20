@@ -146,3 +146,14 @@ class ClosedBrowserIsNotLost(unittest.TestCase):
         i = src.index("def _conn_watch")
         self.assertIn("browser_running()", src[i:i + 1500])
         self.assertIn('state = "ok"', src[i:i + 1500])
+
+
+class HeardNewTab(unittest.TestCase):
+    def test_misheard_tab_still_opens_a_new_tab(self):
+        b = mock.Mock(up=True)
+        for t in ("Open google.com in new time", "open youtube in a new tap", "open google.com in new tab"):
+            r = nimbusd.fast_path(t, b)
+            self.assertTrue(r and r[1][0].get("new_tab"), (t, r))
+
+    def test_new_time_elsewhere_is_left_alone(self):
+        self.assertEqual(nimbusd.fix_heard_tab("set a new time for the meeting"), "set a new time for the meeting")

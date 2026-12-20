@@ -1376,6 +1376,15 @@ def ae_front(w: dict | None) -> bool:
 
 
 # Words that ask for a new tab or window; without them, web pages open in the tab the user is looking at.
+_HEARD_TAB = re.compile(r"\b(in\s+(?:a\s+)?(?:new|another|separate|second)\s+)(?:time|tap|tub|tag|tav|top|type|tabs)\b", re.I)
+
+
+def fix_heard_tab(text: str) -> str:
+    """Speech recognition hears 'in a new tab' as 'in new time / tap / tub'; read those as tab (live: 'Open google.com
+    in new time' opened google in the same tab)."""
+    return _HEARD_TAB.sub(lambda m: m.group(1) + "tab", text or "")
+
+
 NEW_TAB_ASKED = re.compile(
     r"\b(?:new|another|separate|second|other|fresh|different|extra|additional|background)\s+(?:browser\s+)?(?:tab|window)\b"
     r"|\bin a tab\b|\bin the background\b|\bside[- ]by[- ]side\b"
@@ -1604,6 +1613,7 @@ def collapse_repeat_lead(text: str) -> str:
 
 def fast_path(text: str, bridge: Bridge, *args, **kw) -> tuple[str, list[dict]] | None:
     """_fast_path, and when that has no answer, once more without spoken politeness: "close this window, please"."""
+    text = fix_heard_tab(text)
     got = _fast_path(text, bridge, *args, **kw)
     if got is None:   # winfix-r6: a repeated leading fragment ("what time is what time is it") routes as the clean phrase
         one = collapse_repeat_lead(text.strip())
@@ -4865,7 +4875,7 @@ class Task:
     did = _Lazy(list)
 
     def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False, ask_before: str | None = None) -> None:
-        self.d, self.text, self.dry = d, text, dry
+        self.d, self.text, self.dry = d, fix_heard_tab(text), dry
         # How often to ask: "deletes" (default: only before deleting things, see safety/ask.py) or "more". The old
         # "extreme" value means "deletes"; the old ask_deletes switch means "more".
         cfg = getattr(d, "cfg", None)
