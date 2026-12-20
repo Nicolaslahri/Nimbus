@@ -12,7 +12,9 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
+import time
 
 WIN = sys.platform == "win32"
 
@@ -65,15 +67,26 @@ def detect_terminal(cfg: dict | None = None) -> str | None:
 
 
 def argv_for(term: str, app: str) -> list[str]:
-    """The command line that runs `app` inside terminal `term`."""
+    """The command line that runs `app` inside terminal `term`. The window is titled (and, where the terminal allows,
+    classed) with the program's name, so "close btop" finds it: a bare terminal window is just "foot"."""
     name = os.path.basename(term.split()[0])
     base = shlex.split(term)
     if name == "wezterm":
         return base + ["start", "--", app]
     if name in ("gnome-terminal", "kgx"):
-        return base + ["--", app]
-    if name in ("foot", "footclient", "kitty"):
-        return base + [app]
+        return base + [f"--title={app}", "--", app]
+    if name == "foot":
+        return base + ["-T", app, "-a", app, app]
+    if name == "footclient":
+        return base + ["-T", app, "-a", app, app]
+    if name == "kitty":
+        return base + ["--title", app, "--class", app, app]
+    if name == "alacritty":
+        return base + ["-T", app, "--class", app, "-e", app]
+    if name == "ghostty":
+        return base + [f"--title={app}", "-e", app]
+    if name == "xterm":
+        return base + ["-T", app, "-e", app]
     return base + ["-e", app]
 
 
@@ -107,17 +120,50 @@ def match(low: str) -> tuple[str, list[dict]] | None:
     return f"Opening {app}", [{"do": "open_tui", "app": app}]
 
 
-def launch(app: str, cfg: dict | None = None, run=None) -> str:
-    """Start `app` in the user's terminal. `run(cmd_string)` starts a command through the compositor (desktop.hypr_exec)."""
+def _clients() -> list[dict] | None:
+    """The compositor's window list, or None where it cannot be asked (not Hyprland): then an open cannot be checked."""
+    if WIN or not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return None
+    try:
+        p = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=4)
+        return json.loads(p.stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _is_it(c: dict, app: str) -> bool:
+    want = re.sub(r"[^a-z0-9]", "", app.lower())
+    return any(want in re.sub(r"[^a-z0-9]", "", str(c.get(k, "")).lower())
+               for k in ("class", "title", "initialClass", "initialTitle"))
+
+
+def launch(app: str, cfg: dict | None = None, run=None, clients=None, wait: float = 4.0) -> str:
+    """Start `app` in the user's terminal. `run(cmd_string)` starts a command through the compositor (desktop.hypr_exec).
+    Where the window list can be read, a window for `app` must appear within `wait` seconds: a program that exits at once
+    or a terminal that never opens is an error with a plain reason, never "done"."""
     app = str(app or "").strip()
     if app not in TUI_APPS or not shutil.which(app):
         raise ValueError(f"{app or 'that'} is not a terminal program I can open")
     term = detect_terminal(cfg)
     if not term:
         raise RuntimeError("no terminal found (kitty, foot, alacritty, ghostty, wezterm, konsole)")
+    tname = os.path.basename(term.split()[0])
     cmd = shlex.join(argv_for(term, app))
+    get = clients or _clients
+    before = get()
+    seen = {c.get("address") for c in before} if before is not None else None
     if run is None:
         import desktop
         run = desktop.hypr_exec
     run(cmd)
-    return f"opened {app} in {os.path.basename(term.split()[0])}"
+    if seen is None:
+        return f"opened {app} in {tname}"
+    end = time.monotonic() + wait
+    while True:
+        now = get() or []
+        if any(c.get("address") not in seen and _is_it(c, app) for c in now):
+            return f"opened {app} in {tname}"
+        if time.monotonic() >= end:
+            break
+        time.sleep(0.2)
+    raise RuntimeError(f"{app} did not open a window in {tname}; it may have quit at once or {tname} would not start")
