@@ -214,6 +214,42 @@ class CardRenders(unittest.TestCase):
             self.assertIsNotNone(v.rootObject())
         del app
 
+    def test_mic_card_without_ui_does_not_throw(self):
+        """Visibility flips before `ui` is bound: no 'Cannot call method micSend of undefined' (startup log 12-21)."""
+        try:
+            os.environ["QT_QPA_PLATFORM"] = "offscreen"
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QGuiApplication
+            from PySide6.QtQuick import QQuickView
+        except ImportError:
+            self.skipTest("PySide6 not installed")
+        app = QGuiApplication.instance() or QGuiApplication([])
+        shell = Path(__file__).resolve().parent.parent / "shell"
+        src = "import QtQuick\nItem { width: 100; height: 100; MicCard { id: c; visible: false }\n" \
+              "  Component.onCompleted: { c.visible = true; c.visible = false } }\n"
+        msgs = []
+        from PySide6.QtCore import qInstallMessageHandler
+        old = qInstallMessageHandler(lambda mode, ctx, m: msgs.append(m))
+        try:
+            with tempfile.TemporaryDirectory() as t:
+                for f in shell.glob("*.qml"):
+                    if f.name != "shell.qml":
+                        (Path(t) / f.name).write_text(f.read_text(encoding="utf-8"))
+                (Path(t) / "t.qml").write_text(src, encoding="utf-8")
+                v = QQuickView()
+                v.setSource(QUrl.fromLocalFile(str(Path(t) / "t.qml")))
+                v.rootObject()
+        finally:
+            qInstallMessageHandler(old)
+        self.assertEqual([m for m in msgs if "micSend" in m], [])
+        del app
+
+    def test_mic_card_guards_every_micsend(self):
+        text = (Path(__file__).resolve().parent.parent / "shell" / "MicCard.qml").read_text(encoding="utf-8")
+        calls = [l for l in text.splitlines() if "ui.micSend(" in l and not l.strip().startswith("//")]
+        self.assertEqual(len(calls), 1, calls)   # only the guarded send() helper touches it
+        self.assertIn("card.ui && card.ui.micSend", calls[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -246,7 +246,7 @@ def handle(task, model: str, t0: float, instruction: str, make_brain, emit) -> b
             blocks = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": task.screen.shot()}}]
             text, who, needs = _ask(brain, note, blocks)
     except Exception:  # noqa: BLE001
-        emit("exit", {"ok": False, "error": "I could not write the reply"})
+        emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": "I could not write the reply"})
         return True
     finally:
         try:
@@ -254,7 +254,7 @@ def handle(task, model: str, t0: float, instruction: str, make_brain, emit) -> b
         except Exception:  # noqa: BLE001
             pass
     if not text:
-        emit("exit", {"ok": False, "error": "I could not find a message to reply to. Open the conversation and try again"})
+        emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": "I could not find a message to reply to. Open the conversation and try again"})
         return True
     target = {"app": ctx.get("app", ""), "title": ctx.get("title", ""), "id": next((w["id"] for w in windows if w.get("focused")), ""),
               "kind": "browser" if ctx.get("site") else "app", "url": ""}
@@ -264,7 +264,7 @@ def handle(task, model: str, t0: float, instruction: str, make_brain, emit) -> b
     task.said = "Draft ready. Say send it, or change it."
     emit("card", card(d))
     emit("say", "Here is a draft. Say send it, edit, or cancel.")
-    emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+    emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": round((time.time() - t0) * 1000)})
     return True
 
 
@@ -288,7 +288,7 @@ def revise(task, model: str, t0: float, change: str, make_brain, emit) -> bool:
     try:
         text, who, _ = _ask(brain, note, blocks)
     except Exception:  # noqa: BLE001
-        emit("exit", {"ok": False, "error": "I could not rewrite the reply"})
+        emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": "I could not rewrite the reply"})
         return True
     finally:
         try:
@@ -296,12 +296,12 @@ def revise(task, model: str, t0: float, change: str, make_brain, emit) -> bool:
         except Exception:  # noqa: BLE001
             pass
     if not text:
-        emit("exit", {"ok": False, "error": "I could not rewrite the reply"})
+        emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": "I could not rewrite the reply"})
         return True
     d2 = _store(text, d["target"], d["summary"], d["instruction"], who or d.get("to", ""))
     task.said = "Draft updated."
     emit("card", card(d2))
-    emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+    emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": round((time.time() - t0) * 1000)})
     return True
 
 
@@ -384,5 +384,5 @@ def handle_follow_up(task, model: str, t0: float, kind: str, instruction: str, m
         return revise(task, model, t0, instruction, make_brain, emit)
     what = {"send": "reply_send", "cancel": "reply_cancel", "edit": "reply_edit"}[kind]
     card_action(task.d, what, {"id": d["id"]}, emit, make_task)
-    emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+    emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": round((time.time() - t0) * 1000)})
     return True

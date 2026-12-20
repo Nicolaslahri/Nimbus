@@ -134,18 +134,19 @@ QtObject {
     }
 
     // ---- the microphone setup: the meter runs while the beat is up (it used to run while MicCard was visible)
+    function micSend(line) { if (ss.ui && ss.ui.micSend) ss.ui.micSend(line) }   // the host may not be bound yet
     function micOpen(on) {
         mic = ({ on: on, level: 0, noise: mic.noise, text: "", busy: false }); _level = 0
-        if (on) { ui.micSend("mic list"); ui.micSend("mic meter on") } else ui.micSend("mic meter off")
+        if (on) { ss.micSend("mic list"); ss.micSend("mic meter on") } else ss.micSend("mic meter off")
     }
     function onMic(m) {
         if (!m || ss.ui.showMic !== true) return
         if (m.kind === "devices") { if (Number(m.floor) > 0) mic = Object.assign({}, mic, { noise: Math.round(20 * Math.log(Math.max(Number(m.floor), 1e-5)) / Math.LN10 * 10) / 10 }) }
         else if (m.kind === "level") _level = Math.max(0, Math.min(1, Number(m.level) || 0))
         else if (m.kind === "measuring") mic = Object.assign({}, mic, { busy: m.what === "test", text: m.what === "test" ? "" : mic.text })
-        else if (m.kind === "floor") { mic = Object.assign({}, mic, { noise: Number(m.db), busy: false }); ui.micSend("mic meter on") }
-        else if (m.kind === "speech") { mic = Object.assign({}, mic, { busy: false }); ui.micSend("mic meter on") }
-        else if (m.kind === "test") { mic = Object.assign({}, mic, { busy: false, text: String(m.text || "") === "" ? "I heard nothing. Try again." : String(m.text) }); ui.micSend("mic meter on") }
+        else if (m.kind === "floor") { mic = Object.assign({}, mic, { noise: Number(m.db), busy: false }); ss.micSend("mic meter on") }
+        else if (m.kind === "speech") { mic = Object.assign({}, mic, { busy: false }); ss.micSend("mic meter on") }
+        else if (m.kind === "test") { mic = Object.assign({}, mic, { busy: false, text: String(m.text || "") === "" ? "I heard nothing. Try again." : String(m.text) }); ss.micSend("mic meter on") }
         else if (m.kind === "error") mic = Object.assign({}, mic, { busy: false, text: String(m.error || "") })
     }
 
@@ -154,7 +155,7 @@ QtObject {
         d = d || {}
         switch (d.op) {
         case "wallet_dismiss": walletAsk = false; break
-        case "mic_test": ui.micSend("mic test"); break
+        case "mic_test": ss.micSend("mic test"); break
         case "mic_close": ui.showMic = false; break
         }
     }
