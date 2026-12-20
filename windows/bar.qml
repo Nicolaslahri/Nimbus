@@ -4,9 +4,8 @@
 // same property names as shell/shell.qml) and routes the stage's intents back to the daemon; windows/WinBloomHost.qml
 // is the adapter (mask, keyboard, orb place, DPI).
 // A separate overlay window (overlay.qml) draws the pointer, the target ring and annotations.
-// Feedback: the same FeedbackState reducer and the same cards as shell/shell.qml (StatusLine in the CommandBar,
-// TaskTray, FailureCard, ChangeReceipt, PermissionPrompt, RunControls, ConnectionNotice, BackgroundList), so the
-// two hosts show the same thing for the same daemon events. No Windows-only colours or layouts.
+// Feedback: the same FeedbackState reducer as shell/shell.qml, so the two hosts say the same thing for the same daemon
+// events. No Windows-only colours or layouts.
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
@@ -1235,6 +1234,7 @@ Item {
     // the keyboard, where the orb lives. BloomStage draws everything and says what the user did through intents.
     WinBloomHost {
         id: host
+        objectName: "winHost"
         ui: root
         fontFamily: bloomFont.family
         iconFont: root.iconFont

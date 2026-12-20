@@ -53,10 +53,22 @@ class StubBridge(QObject):
     def loadSettings(self): return "{}"
 
     @Slot()
-    def startMove(self): pass
-
-    @Slot()
     def resetPosition(self): pass
+
+    @Slot(result=str)
+    def screenInfo(self): return json.dumps({"screenW": 1280, "screenH": 720, "workArea": [0, 0, 1280, 720], "dpr": 1.0})
+
+    @Slot(result=str)
+    def orbHome(self): return "[-1, -1]"
+
+    @Slot(float, float)
+    def saveOrb(self, cx, cy): pass
+
+    @Slot(bool, bool)
+    def setKeys(self, on, exclusive): pass
+
+    @Slot(result=str)
+    def pointer(self): return "[-1, -1]"
 
     @Slot(str)
     def saveSettings(self, text): self.settings_saves += 1
@@ -92,7 +104,7 @@ def main() -> int:
     view.setResizeMode(QQuickView.SizeRootObjectToView)
     br = StubBridge()
     view.rootContext().setContextProperty("bridge", br)
-    view.resize(bar.WIN_W, bar.WIN_H)
+    view.resize(1280, 720)      # the bloom window is the monitor's work area
     frames = [0]
     view.frameSwapped.connect(lambda: frames.__setitem__(0, frames[0] + 1))
 
