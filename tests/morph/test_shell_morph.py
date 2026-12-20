@@ -67,19 +67,22 @@ class ShellMorph(unittest.TestCase):
         self.assertEqual(self.h.orb_centre()[1], self.h.q("barWin", "o.y + o.height") - 108)
 
     # ---- expand and collapse
-    def test_click_opens_the_bar_and_the_orb_flies_into_the_avatar_slot(self):
+    def test_click_opens_the_bar_and_the_orb_keeps_its_place(self):
         h = self.h
+        home = h.orb_centre()
         h.run("root.toggle()")
         self.assertTrue(h.run("root.expanded"))
         self.assertTrue(h.run("root.flyExpanded"))
         self.assertTrue(self.bar_visible())
         h.pump(700)
-        # the orb is scaled to the 50 px slot and its centre sits on the slot's centre
+        # the orb neither moves nor shrinks: the bar grows out of it, on the side the cards stack
         cx, cy = h.orb_centre()
-        sx = h.q("heroOrb", "o.avatarSlot.mapToItem(null, o.avatarSlot.width / 2, o.avatarSlot.height / 2)")
-        self.assertAlmostEqual(cx, sx.x(), delta=1.5)
-        self.assertAlmostEqual(cy, sx.y(), delta=1.5)
-        self.assertAlmostEqual(h.q("heroOrb", "o.hit.width"), 112 * 0.92 * 50 / 112, delta=1.0)
+        self.assertAlmostEqual(cx, home[0], delta=1.0)
+        self.assertAlmostEqual(cy, home[1], delta=1.0)
+        self.assertAlmostEqual(h.q("heroOrb", "o.hit.width"), 112 * 0.92, delta=1.0)
+        bars = [r for r in h.q("barWin", "o.mask.rects()") if r["w"] >= 640]
+        self.assertTrue(bars)
+        self.assertLessEqual(bars[0]["y"] + bars[0]["h"], cy - 112 / 2)   # wholly above the orb
         # mask: the bar is clickable, a far corner of the window is not
         bar = h.q("barWin", "o.mask.rects()")
         self.assertTrue(any(r["w"] >= 640 for r in bar))

@@ -24,15 +24,14 @@ def rewrite(src):
     src = re.sub(r"anchors \{ top: true; bottom: true; left: true; right: true \}", "full: true", src)
     src = re.sub(r"anchors \{ bottom: (.+?); top: (.+?); left: true \}", r"aBottom: \1; aTop: \2", src)
     src = re.sub(r"margins \{\s*left: (.+)\n\s*bottom: (.+)\n\s*top: (.+)\n\s*\}", r"mLeft: \1\n        mBottom: \2\n        mTop: \3", src)
+    src = re.sub(r"anchors \{ top: true; left: true \}", "aTop: true", src)
+    src = re.sub(r"margins \{ top: (\d+); left: (\d+) \}", r"mTop: \1; mLeft: \2", src)
     # QQuickItem already has a FINAL `top`; the real PanelWindow does not
     src = src.replace("readonly property bool top:", "readonly property bool isTop:").replace("barWin.top", "barWin.isTop")
     src = src.replace("winY: top ? margins.top", "winY: isTop ? margins.top")
     src = re.sub(r"WlrLayershell\.keyboardFocus:", "kbFocus:", src)
     src = re.sub(r"^\s*WlrLayershell\.(layer|namespace):.*\n", "", src, flags=re.M)
     src = re.sub(r"(\n\s*orbSize: root\.orbSize\n)", r"\1            forceImage: true\n", src)
-    # other small layer windows (phone banner ...): one-line anchors / margins the stand-in PanelWindow cannot take
-    src = re.sub(r"anchors \{ top: true; left: true \}", "aTop: true", src)
-    src = re.sub(r"margins \{ top: ([^;]+); left: ([^}]+) \}", r"mTop: \1; mLeft: \2", src)
     return src
 
 
@@ -50,11 +49,10 @@ def build(tmp):
     with open(p, "w") as f:
         f.write(txt)
     put(os.path.join(dst, "draw", "DrawOverlay.qml"), "import QtQuick\nItem { property string family; signal toDaemon(var msg); function handle(d) {} }\n")
-    put(os.path.join(dst, "Island.qml"), "import QtQuick\nItem { property var ui; property var items }\n")
-    # desktop widgets are layer-shell windows per widget (WlrLayershell attached props): a plain stand-in here
-    put(os.path.join(dst, "VoiceClickOverlay.qml"), "import QtQuick\nItem { property string family; function handle(d) {} }\n")
-    put(os.path.join(dst, "SettingsApp.qml"), "import QtQuick\nItem { property var ui; function open(id) {} }\n")   # a FloatingWindow
-    put(os.path.join(dst, "WidgetLayer.qml"), "import QtQuick\nItem { property var ui; function onEvent(ev, d) { return false } }\n")
+    put(os.path.join(dst, "Island.qml"), "import QtQuick\nItem { property var ui; property var items; property var bg }\n")
+    put(os.path.join(dst, "SettingsApp.qml"), "import QtQuick\nItem { property var ui; property string section: 'general'; visible: false; function open(id) {} function openSection(id, key) {} }\n")
+    put(os.path.join(dst, "VoiceClickOverlay.qml"), "import QtQuick\nItem { property string family; function handle(d) {} function drop(id) {} }\n")
+    put(os.path.join(dst, "WidgetLayer.qml"), "import QtQuick\nItem { property var ui; property var list: []; function onEvent(ev, d) {} }\n")
     main = os.path.join(tmp, "main.qml")
     put(main, """
 import QtQuick

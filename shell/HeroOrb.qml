@@ -33,6 +33,7 @@ Item {
     property real orbSize: 112
     property bool expanded: false
     property Item avatarSlot: null
+    property bool stay: false                  // true: the orb keeps its place and size while the bar is open (the bar grows out of it)
     property bool ghost: false
     property bool cardsDown: false             // true: cards stack below the orb, so the caption sits above it
     property real glow: 1.0                    // 0..1 bloom intensity
@@ -69,7 +70,7 @@ Item {
     activeFocusOnTab: false
 
     // ---------------------------------------------------------------- flight to the avatar slot
-    property real _fly: expanded ? 1 : 0
+    property real _fly: expanded && !stay ? 1 : 0
     property point slotPt: Qt.point(width / 2, height / 2)
     readonly property real slotScale: (avatarSlot && avatarSlot.width > 0) ? avatarSlot.width / orbSize : 0.45
     readonly property bool reduced: !!(ui && ui.reducedMotion)
