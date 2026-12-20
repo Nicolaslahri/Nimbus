@@ -36,8 +36,9 @@ def _reason(e: AdapterError) -> str:
         return "origin_refused"
     if isinstance(e, NotSupported):
         return "not_supported"
-    if isinstance(e, RoutineFailed):
-        return "page_" + re.sub(r"[^a-z0-9]+", "_", e.reason.lower()).strip("_")[:30]
+    if isinstance(e, RoutineFailed):   # the reason can arrive fenced as page text: drop the fence first (engine.clean)
+        from .engine import clean as _clean  # noqa: PLC0415
+        return "page_" + re.sub(r"[^a-z0-9]+", "_", _clean(e.reason).lower()).strip("_")[:30]
     return "adapter_error"
 
 
