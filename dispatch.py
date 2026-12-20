@@ -1037,7 +1037,7 @@ class EchoHost:
             self.feed("step", {"id": "1", "label": "Think about it"})
             time.sleep(1)
             self.feed("say", f"You asked: {text}")
-            self.feed("exit", {"ok": True, "ms": 2000})
+            self.feed("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 2000})
             self._busy = False
         threading.Thread(target=go, daemon=True).start()
 

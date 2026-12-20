@@ -7933,7 +7933,7 @@ class Task:
                 return replies.handle(self, model, t0, ask, brain, emit)
         except Exception:  # noqa: BLE001
             log_error("reply")
-            emit("exit", {"ok": False, "error": "The reply did not work"})
+            emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": "The reply did not work"})
             return True
         return False
 
@@ -7957,7 +7957,7 @@ class Task:
             emit("say", f"That did not work: {e}")
             done = True
         if done:
-            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": round((time.time() - t0) * 1000)})
         return done
 
     def answer_pending(self, t0: float) -> bool:
@@ -7980,7 +7980,7 @@ class Task:
                     emit("say", f"That failed: {e}")
             else:
                 emit("say", "Cancelled, nothing sent")
-            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": round((time.time() - t0) * 1000)})
             return True
         if p["slot"] == "ha_token":
             self.secret = True    # the pasted token must not end up in the history that is sent along with later requests
@@ -7989,7 +7989,7 @@ class Task:
         except quick.Declined as e:
             self.d.pending = None
             emit("say", str(e))
-            emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+            emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": round((time.time() - t0) * 1000)})
             return True
         except ValueError as e:
             if len(self.text.split()) >= 3:  # not a name it knows, and a whole phrase: treat it as a new request
@@ -8317,7 +8317,7 @@ class Task:
                     self.finish("done", t0, verified=True)   # sent to the chat: finish now, no second look, nothing left open
                     return
                 if any("said no" in r for r in results):  # winfix-r3:models  a declined confirm ends the task: no model retry
-                    emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                    emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": round((time.time() - t0) * 1000)})
                     return
                 failed = any("FAILED" in r or "said no" in r for r in results)
                 if getattr(self, "tell", ""):   # the model's step hit a plain reason (wallet locked): say it, stop
@@ -8973,7 +8973,7 @@ class Daemon:
             self.net_changed()
             emit("say", {"on": "Offline mode on: I will work on this PC only.",
                          "auto": "Offline mode is automatic again: I switch when the internet goes."}[mode])
-            emit("exit", {"ok": True, "ms": 0})
+            emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
             return True
         cmd = offline.parse_queue_command(text)
         if cmd:
@@ -8983,23 +8983,23 @@ class Daemon:
                 emit("card", {"type": "info", "icon": "cloud_off", "title": "Waiting for the internet",
                               "text": "\n".join(lines) if lines else "Nothing is waiting."})
                 emit("say", f"{len(lines)} waiting" if lines else "Nothing is waiting")
-                emit("exit", {"ok": True, "ms": 0})
+                emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
                 return True
             if verb == "clear":
                 emit("say", f"Dropped {q.clear()} queued request(s)")
                 emit("card", {"type": "info", "icon": "cloud_off", "title": "Queue cleared", "text": "Nothing is waiting."})
                 self.net_changed()
-                emit("exit", {"ok": True, "ms": 0})
+                emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
                 return True
             if self.net.offline:
                 emit("say", "Still offline: I will run them as soon as the internet is back.")
-                emit("exit", {"ok": True, "ms": 0})
+                emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
                 return True
             item = q.take(n)
             if not item:
                 held = [i for _, i in q.numbered() if i.get("kind") == "message"]
                 emit("say", "Nothing to run" if not held else "Only messages are waiting: say 'run queued 1' to send one")
-                emit("exit", {"ok": True, "ms": 0})
+                emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
                 return True
             task.text = item["text"]  # runs now, as if just asked (it asks before sending or deleting as usual)
             emit("say", f"Running: {item['text']}" + (f" ({len(q)} more waiting)" if len(q) else ""))
@@ -9020,7 +9020,7 @@ class Daemon:
                       "text": f"{text}\n({why})"})
         emit("say", "No internet. I kept that for later.")
         emit("offline", self.net.snapshot())
-        emit("exit", {"ok": True, "ms": 0})
+        emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
         return True
 
     def start_profiles(self) -> None:
@@ -9109,7 +9109,7 @@ class Daemon:
         if "run" in r:
             return {**o, "text": r["run"], "_expanded": True}
         emit("say", r["say"])
-        emit("exit", {"ok": True, "ms": 0})
+        emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
         return None
 
     def _page_loaded(self, page: dict) -> None:
@@ -9350,7 +9350,7 @@ class Daemon:
         if reply is None:
             return False
         emit("say", reply)  # spoken in the new voice or speed when talkback is on
-        emit("exit", {"ok": True, "ms": 0})
+        emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
         return True
 
     def premiere_setup(self) -> None:
@@ -9906,7 +9906,7 @@ class Daemon:
                 why = self.goals.start(spec)
                 if why:
                     emit("say", why)
-                emit("exit", {"ok": not why, "ms": 0})
+                emit("exit", {"ok": not why, "outcome": "failed" if why else "done", "verified": None, "ms": 0})
                 return
         export = phrase in ("export grade as lut","export grade as a cube","export grade as cube")
         if not o.get("read_only") and (export or phrase in ("go","render it","render grade")):
@@ -9943,7 +9943,7 @@ class Daemon:
         if diagnose.wants_diagnose(str(o.get("text", ""))):  # "test my setup": a card, no model involved
             emit("say", "Checking your setup…")
             threading.Thread(target=self.run_diagnose, daemon=True).start()
-            emit("exit", {"ok": True, "ms": 0})
+            emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
             return
         o, again = self.history_request(o)
         if o is None:
@@ -10023,7 +10023,7 @@ class Daemon:
         log_line(f"watchdog: abandoning task {t.text[:60]!r}: {message}")
         t.stopped = True
         t._running = False
-        emit("exit", {"ok": False, "error": message})  # before abandon: this one must get through
+        emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": message})  # before abandon: this one must get through
         reliability.abandon(getattr(t, "_thread", None))
         try:
             t.hands.release()
@@ -10035,7 +10035,7 @@ class Daemon:
         """A command from the bar raised: log it, tell the user, keep running."""
         log_error(f"command {getattr(self, '_cmd', '?')}")
         if getattr(self, "_cmd", "") == "run":
-            emit("exit", {"ok": False, "error": friendly_error(exc)})
+            emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": friendly_error(exc)})
         else:
             emit("say", f"Something went wrong ({friendly_error(exc)}). Nimbus is still running.")
 
@@ -10054,7 +10054,7 @@ class Daemon:
         emit("say", h["say"])
         if h.get("open"):
             emit("history", {**task_history.for_bar(h.get("query", "")), "open": True})
-        emit("exit", {"ok": True, "ms": 0})
+        emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
         return None, None
 
     def history_command(self, o: dict) -> None:

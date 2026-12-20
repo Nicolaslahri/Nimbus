@@ -249,7 +249,7 @@ class Walkthrough:
         if reply.get("say") and event != "first_look":
             self.emit("say", str(reply["say"]))
         self._show()
-        self.emit("exit", {"ok": True, "ms": 0})  # the bar is free to take "next" while the pointer waits
+        self.emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})  # the bar is free to take "next" while the pointer waits
 
     def _ask(self, note: dict) -> dict | None:
         content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": self.host.shot()}},
@@ -329,7 +329,7 @@ class Walkthrough:
         if self._sid:
             self.emit("result", {"id": self._sid, "ok": True})  # lets the bar put the pointer away
         self.emit("say", say)
-        self.emit("exit", {"ok": why in ("done", "stopped"), "ms": 0, **({"error": say} if why in ("error", "limit", "idle") else {})})
+        self.emit("exit", {"ok": why in ("done", "stopped"), "outcome": "done" if why == "done" else ("stopped" if why == "stopped" else "failed"), "verified": None, "ms": 0, **({"error": say} if why in ("error", "limit", "idle") else {})})
 
 
 def _json(o) -> str:
@@ -425,7 +425,7 @@ def route(daemon, o: dict, emit, task_cls) -> bool:
         ok, why = supported()
         if not ok:
             emit("say", why)
-            emit("exit", {"ok": False, "error": why})
+            emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": why})
             return True
         if live:
             wt.stop()
@@ -439,6 +439,6 @@ def route(daemon, o: dict, emit, task_cls) -> bool:
     if cmd:
         wt.send(cmd)
         if cmd != "stop":
-            emit("exit", {"ok": True, "ms": 0})
+            emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
         return True
     return False

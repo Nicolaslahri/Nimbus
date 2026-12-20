@@ -444,17 +444,17 @@ class Engine:
                 region = pick_region(self.picker)
             except Exception as e:  # noqa: BLE001
                 self.emit("say", f"I could not open the region picker: {e}")
-                self.emit("exit", {"ok": False, "error": str(e)})
+                self.emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": str(e)})
                 return
             if region is None:
-                self.emit("exit", {"ok": True, "ms": 0})
+                self.emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": 0})
                 return
             time.sleep(self.settle)  # the dim overlay must be gone from the pixels
             try:
                 im = prepare_crop(self.grab(region))
             except Exception as e:  # noqa: BLE001
                 self.emit("say", f"I could not capture that area: {e}")
-                self.emit("exit", {"ok": False, "error": str(e)})
+                self.emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": str(e)})
                 return
             b64 = encode_jpeg(im)
             self.s.hold(b64, region)
@@ -489,14 +489,14 @@ class Engine:
             r = self.ask(REGION_PROMPT, content)
         except Exception as e:  # noqa: BLE001
             self.emit("say", "I could not read that area.")
-            self.emit("exit", {"ok": False, "error": str(e)})
+            self.emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": str(e)})
             return None
         answer = str(r.get("answer") or r.get("say") or "").strip()
         text = str(r.get("text") or extracted or "").strip()
         query = str(r.get("query") or "").strip()
         if not answer and not text:
             self.emit("say", "I could not make anything out in that area.")
-            self.emit("exit", {"ok": False, "error": "nothing recognised"})
+            self.emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": "nothing recognised"})
             return None
         if intent.kind == "copy_text" and text:
             self.copy(text)
@@ -509,7 +509,7 @@ class Engine:
         self.s.awaiting_until = 0.0
         self.emit("card", card)
         self.emit("say", said or answer)
-        self.emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+        self.emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": round((time.time() - t0) * 1000)})
         return card
 
     def _thumb(self, b64: str) -> str:
@@ -534,18 +534,18 @@ class Engine:
             r = self.ask(DESCRIBE_PROMPT, content)
         except Exception as e:  # noqa: BLE001
             self.emit("say", "I could not look at the screen.")
-            self.emit("exit", {"ok": False, "error": str(e)})
+            self.emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": str(e)})
             return
         spoken, items = screen_description_text(r)
         if not spoken:
             self.emit("say", "I could not make out what is on the screen.")
-            self.emit("exit", {"ok": False, "error": "empty description"})
+            self.emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": "empty description"})
             return
         self.s.answer = spoken
         self.emit("card", {"type": "notes", "title": "Your screen", "items": [
             (f"{i['title']}: {i['detail']}" if i["title"] else i["detail"]) for i in items] or [spoken]})
         self.emit("say", spoken)
-        self.emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+        self.emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": round((time.time() - t0) * 1000)})
 
     # ---- chips
     def card_action(self, what: str, arg) -> None:

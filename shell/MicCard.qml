@@ -8,6 +8,7 @@ import QtQuick.Controls.Basic
 Rectangle {
     id: card
     required property var ui
+    function send(line) { if (card.ui && card.ui.micSend) card.ui.micSend(line) }   // visibility can change before ui is bound
     property var devices: []
     property string selected: ""
     property real gain: 1
@@ -22,7 +23,7 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 36
-    visible: ui.expanded && ui.showMic && !ui.busy && ui.confirm === null && !ui.showSettings
+    visible: !!ui && ui.expanded && ui.showMic && !ui.busy && ui.confirm === null && !ui.showSettings
     radius: 24
     gradient: Gradient {
         GradientStop { position: 0; color: Qt.tint("#1b1d30", Qt.alpha(card.ui.cyan, 0.06)) }
@@ -34,14 +35,14 @@ Rectangle {
         if (visible) {
             arrive.restart()
             problem = ""; phase = ""; testText = ""; speechText = ""; floorText = ""; suggested = 0
-            ui.micSend("mic list")
-            ui.micSend("mic meter on")
+            card.send("mic list")
+            card.send("mic meter on")
         } else {
-            ui.micSend("mic meter off")
+            card.send("mic meter off")
             level = 0
         }
     }
-    readonly property bool icons: ui.iconFont === true   // asked once by the root
+    readonly property bool icons: !!ui && ui.iconFont === true   // asked once by the root
 
     Connections {
         target: card.ui
@@ -55,14 +56,14 @@ Rectangle {
             } else if (m.kind === "floor") {
                 card.phase = ""; card.floorRms = m.floor
                 card.floorText = "Room noise: " + m.quality + " (" + m.db + " dB)"
-                card.ui.micSend("mic meter on")
+                card.send("mic meter on")
             } else if (m.kind === "speech") {
                 card.phase = ""; card.suggested = m.heard ? m.gain : 0
                 card.speechText = m.advice
-                card.ui.micSend("mic meter on")
+                card.send("mic meter on")
             } else if (m.kind === "test") {
                 card.phase = ""; card.testText = m.text === "" ? "I heard nothing. Try the test again." : m.text
-                card.ui.micSend("mic meter on")
+                card.send("mic meter on")
             } else if (m.kind === "error") {
                 card.phase = ""; card.problem = m.error
             }
@@ -100,7 +101,7 @@ Rectangle {
                     symbol: "mic"; fallback: "•"
                     text: modelData.name + (modelData.default ? "  (default)" : "")
                     enabled: card.phase === ""
-                    onClicked: { card.ui.micSend("mic use " + modelData.id); card.ui.micSend("mic meter on") }
+                    onClicked: { card.send("mic use " + modelData.id); card.send("mic meter on") }
                 }
             }
         }
@@ -130,21 +131,21 @@ Rectangle {
             Layout.fillWidth: true; spacing: 8
             NimbusButton {
                 ui: card.ui; implicitHeight: 34; text: "Measure room noise"; enabled: card.phase === ""
-                onClicked: card.ui.micSend("mic floor")
+                onClicked: card.send("mic floor")
             }
             NimbusButton {
                 ui: card.ui; implicitHeight: 34; text: "Check my voice level"; enabled: card.phase === ""
-                onClicked: card.ui.micSend("mic speech")
+                onClicked: card.send("mic speech")
             }
             NimbusButton {
                 ui: card.ui; implicitHeight: 34; primary: true; accent: card.ui.cyan; enabled: card.phase === ""
                 visible: card.suggested > 0 && Math.abs(card.suggested - card.gain) >= 0.1
                 text: "Use " + card.suggested.toFixed(1) + "× gain"
-                onClicked: { card.ui.micSend("mic gain " + card.suggested); card.suggested = 0 }
+                onClicked: { card.send("mic gain " + card.suggested); card.suggested = 0 }
             }
             NimbusButton {
                 ui: card.ui; implicitHeight: 34; text: "Record and transcribe"; enabled: card.phase === ""
-                onClicked: card.ui.micSend("mic test")
+                onClicked: card.send("mic test")
             }
         }
         Caption { text: "Gain " + card.gain.toFixed(1) + "×. Saved automatically; used the next time Nimbus listens." }
