@@ -92,6 +92,36 @@ class WithScheduler(Base):
         self.assertEqual(self.rems.active(), [])
         self.assertEqual(self.eng.store.get(job.id).state.value, "cancelled")
 
+    def test_nearby_phrasings(self):
+        for phrase in ("cancel reminders about water", "cancel all water reminders", "delete the reminder about drinking water",
+                       "cancel the first reminder", "cancel reminder 1", "cancel the reminder for water", "cancel water reminder"):
+            for r in self.rems.items:
+                r["status"] = "active"
+            self.rems.add(R.parse("remind me in 10 minutes to drink water", NOW)) if not self.rems.items else None
+            if len(self.rems.items) < 2:
+                self.rems.add(R.parse("remind me in 3 hours to call mum", NOW))
+            out = self.say(phrase)
+            self.assertIn("Drink water", out, phrase)
+            self.assertEqual([r["text"] for r in self.rems.active()], ["Call mum"], phrase)
+
+    def test_second_and_bare_reminder(self):
+        self.rems.add(R.parse("remind me in 10 minutes to drink water", NOW))
+        self.rems.add(R.parse("remind me in 3 hours to call mum", NOW))
+        out = self.say("cancel the 2nd reminder")
+        self.assertIn("Call mum", out)
+        self.assertEqual([r["text"] for r in self.rems.active()], ["Drink water"])
+        self.rems.add(R.parse("remind me in 3 hours to call mum", NOW))
+        self.assertIn("Which one", self.say("cancel that reminder"))
+        self.assertEqual(len(self.rems.active()), 2)
+
+    def test_all_matching_cancelled_together(self):
+        self.rems.add(R.parse("remind me in 10 minutes to drink water", NOW))
+        self.rems.add(R.parse("remind me in 30 minutes to water the plants", NOW))
+        self.rems.add(R.parse("remind me in 3 hours to call mum", NOW))
+        out = self.say("cancel all water reminders")
+        self.assertIn("Cancelled 2", out)
+        self.assertEqual([r["text"] for r in self.rems.active()], ["Call mum"])
+
     def test_job_only_unchanged(self):
         job = self.add("Water the garden", at=self.NOW + 3600)
         out = self.say("cancel the garden job")

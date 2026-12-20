@@ -1542,16 +1542,53 @@ def _cancel_reminders(rems: list[dict], emit: Callable) -> list[dict]:
     return gone
 
 
+_REM_FILLER = {"all", "every", "of", "the", "my", "that", "this", "a", "an", "reminder", "reminders", "alarm", "alarms", "about", "for",
+               "called", "named", "to", "please", "me", "at", "on", "first", "next", "soonest", "last", "latest"}
+
+
+def _reminders_named(which: str) -> tuple:
+    """Words that include "reminder": "the water reminder", "reminders about water", "all water reminders", "that reminder",
+    "the first reminder". Returns (reminders, user_said_all)."""
+    try:
+        import quick
+        quick.REMINDERS.load()
+        low = which.lower()
+        words = [w for w in re.findall(r"[a-z0-9:]+", low) if w not in _REM_FILLER]
+        rems = quick.REMINDERS.find(" ".join(words)) if words else quick.REMINDERS.active()
+    except Exception:  # noqa: BLE001
+        return [], False
+    if len(words) == 1:  # "the second reminder", "reminder 2": the position in "what are my reminders"
+        n = ORDINALS.get(words[0]) or NUM_WORDS.get(words[0]) or (int(re.sub(r"\D", "", words[0])) if re.fullmatch(r"\d{1,2}(?:st|nd|rd|th)?", words[0]) else None)
+        if n:
+            act = quick.REMINDERS.active()
+            return ([act[n - 1]] if 1 <= n <= len(act) else []), False
+    pos = re.search(r"\b(first|next|soonest|last|latest)\b", low)
+    if pos and rems:
+        rems = [rems[-1]] if pos.group(1) in ("last", "latest") else [rems[0]]
+    return rems, bool(re.search(r"\b(?:all|every)\b", low))
+
+
 def _cancel_with_reminders(action: dict, emit: Callable) -> Optional[str]:
     """"cancel the water reminder": the words may name a reminder in the reminder store as well as a scheduler job.
     Returns None to let the normal job path handle it (no reminder involved)."""
     which = (action.get("which") or "").strip()
-    if not which or action.get("all"):
+    if not which:
         return None
-    ref = parse_ref(which, {j.id for j in _jobs()})
-    if ref.ids or ref.pronoun or ref.number is not None or ref.every:
+    named = bool(re.search(r"\b(?:reminders?|alarms?)\b", which.lower()))
+    if action.get("all") and not named:
         return None
-    rems = _legacy_reminders(which)
+    if named:
+        rems, many = _reminders_named(which)
+        if not rems:
+            return None
+        if (many or action.get("all")) and len(rems) > 1:  # "cancel all water reminders": the user said all
+            gone = _cancel_reminders(rems, emit)
+            return _say(emit, f"Cancelled {len(gone)} reminders: " + ", ".join(_rem_line(r) for r in gone) + ".")
+    else:
+        ref = parse_ref(which, {j.id for j in _jobs()})
+        if ref.ids or ref.pronoun or ref.number is not None or ref.every:
+            return None
+        rems = _legacy_reminders(which)
     if not rems:
         return None
     jobs = []

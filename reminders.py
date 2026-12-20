@@ -405,6 +405,15 @@ class Reminders:
 
     NOISE = {"the", "a", "my", "to", "that", "reminder", "reminders", "alarm", "alarms", "about", "for", "called", "named", "of", "please"}
 
+    @staticmethod
+    def _forms(x: str) -> list[str]:
+        """The word and its plain stems: "drinking" also looks for "drink", "plants" for "plant"."""
+        out = [x]
+        for suf in ("ing", "ed", "es", "s"):
+            if x.endswith(suf) and len(x) - len(suf) >= 3:
+                out.append(x[:-len(suf)])
+        return out
+
     def find(self, which: str) -> list[dict]:
         """Active reminders a phrase points at: every word of it is in the text (or app), and a clock time ("1:23",
         "9 am") matches when the reminder rings. "water", "the 1:23 one", "about the oven"."""
@@ -432,7 +441,7 @@ class Reminders:
                 if not (hour_ok and d.minute == m):
                     continue
             hay = (r["text"] + " " + r["trigger"].get("app", "")).lower()
-            if all(x in hay or (x.endswith("s") and x[:-1] in hay) for x in words):
+            if all(any(v in hay for v in self._forms(x)) for x in words):
                 out.append(r)
         return out
 
