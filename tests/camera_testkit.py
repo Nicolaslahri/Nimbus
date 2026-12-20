@@ -10,7 +10,13 @@ from camera.fakes import FakeCapture, FakeClock, synthetic_frame
 
 
 class CamCase(unittest.TestCase):
+    cloud_default = False   # nimbus_defaults.CAMERA_CLOUD_VISION: off here so older tests keep their "local unless set_cloud" setup; r42 tests set True
+
     def setUp(self):
+        import nimbus_defaults
+        p = mock.patch.object(nimbus_defaults, "CAMERA_CLOUD_VISION", self.cloud_default)
+        p.start()
+        self.addCleanup(p.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = tmp.name

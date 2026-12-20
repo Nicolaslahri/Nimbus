@@ -44,11 +44,9 @@ class Settings(CamCase):
         self.assertIn("Unknown", settings_api.handle({"op": "grant", "feature": "nope"})["error"])
         self.assertFalse(consent.is_granted("nope"))
 
-    def test_cloud_needs_the_notice_and_a_cloud_capable_feature(self):
+    def test_cloud_needs_a_cloud_capable_feature_and_no_notice(self):
         settings_api.handle({"op": "grant", "feature": "look"})
-        self.assertIn("notice", settings_api.handle({"op": "cloud", "feature": "look", "on": True})["error"])
-        self.assertFalse(consent.cloud_allowed("look"))
-        st = settings_api.handle({"op": "cloud", "feature": "look", "on": True, "ack": True})
+        st = settings_api.handle({"op": "cloud", "feature": "look", "on": True})   # r42: the switch is the consent, no ack step
         self.assertEqual(st["error"], "")
         self.assertTrue(consent.cloud_allowed("look"))
         settings_api.handle({"op": "cloud", "feature": "look", "on": False})

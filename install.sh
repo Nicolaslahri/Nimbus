@@ -613,6 +613,8 @@ if [ ! -f "$CONF/config.json" ]; then
 }
 JSON
 else STEP_NOTE="config kept"; fi
+# The install's starting defaults (nimbus_defaults.py: camera cloud vision on, features stay on, no extra confirms).
+[ "$DRY" = 1 ] || python3 "$DIR/nimbus_defaults.py" install "$CONF" >/dev/null 2>&1 || warn "Could not record the default settings (Nimbus still uses them)"
 if have claude; then
   say "Claude Code found: the setup lets you sign in with your Claude plan"
 elif [ "$UI" = 1 ]; then
