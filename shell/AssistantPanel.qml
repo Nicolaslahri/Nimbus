@@ -695,7 +695,7 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         Text {
                             width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
-                            text: srow.modelData.name + (srow.modelData.state === "ready" ? "  ·  " + srow.modelData.tools + " tools" : "")
+                            text: srow.modelData.name + (srow.modelData.state === "ready" ? "  ·  " + (typeof srow.modelData.tools === "number" ? srow.modelData.tools : srow.modelData.tools.length) + " tools" : "")
                             font.family: panel.ui.sans; font.pixelSize: 13; font.weight: Font.Medium; color: panel.ui.ink
                         }
                         Text {

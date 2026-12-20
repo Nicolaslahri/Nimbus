@@ -109,12 +109,33 @@ class IntegrationsWiring(unittest.TestCase):
         self.assertIn({"cmd": "api_secret", "name": "pets", "auth": {"type": "bearer"}, "secret": {"token": "t"}}, got)
         self.assertIn({"cmd": "api_remove", "name": "pets"}, got)
 
+    def test_tool_ops_and_services_become_commands(self):
+        s = self.scene(extra="property var services: []\n        property var serviceEvent: ({})")
+        ui, page = s.find("ui"), s.find("page")
+        page.mcp.emit("tool", {"name": "fs", "tool": "write", "on": False})
+        page.mcp.emit("tools_all", {"name": "fs", "on": True})
+        page.serviceSet.emit("jellyfin", {"url": "http://j:8096", "secret": "k"})
+        page.serviceTest.emit("plex")
+        page.serviceRemove.emit("homeassistant")
+        ui.setProperty("services", [{"id": "plex", "url": "http://p:32400", "has_secret": True}])
+        ui.setProperty("serviceEvent", {"ok": True, "message": "Connected to Plexy.", "id": "plex"})
+        pump(0.05)
+        got = sent(s)
+        self.assertIn({"cmd": "mcp", "action": "tool", "name": "fs", "tool": "write", "on": False}, got)
+        self.assertIn({"cmd": "mcp", "action": "tools_all", "name": "fs", "on": True}, got)
+        self.assertIn({"cmd": "service_set", "id": "jellyfin", "patch": {"url": "http://j:8096", "secret": "k"}}, got)
+        self.assertIn({"cmd": "service_test", "id": "plex"}, got)
+        self.assertIn({"cmd": "service_remove", "id": "homeassistant"}, got)
+        self.assertIn({"cmd": "services"}, got)
+        self.assertEqual(page.property("services")[0]["id"], "plex")
+        self.assertEqual(page.property("serviceEvent")["message"], "Connected to Plexy.")
+
     def test_refresh_asks_again(self):
         s = self.scene()
         before = len(sent(s))
         s.find("page").refresh.emit()
         pump(0.05)
-        self.assertEqual(len(sent(s)), before + 2)
+        self.assertEqual(len(sent(s)), before + 3)
 
 
 class DaemonStructuredAdd(unittest.TestCase):

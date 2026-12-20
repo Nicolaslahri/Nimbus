@@ -154,6 +154,28 @@ class Stdio(Base):
         self.assertTrue(self.hub.remove("fake"))
         self.assertFalse(self.hub.remove("fake"))
 
+    def test_single_tools_can_be_switched_off(self):
+        self.add_fake()
+        self.hub.test("fake")
+        c = self.hub.clients["fake"]
+        st = self.hub.status()[0]
+        self.assertEqual({t["name"]: t["enabled"] for t in st["tools"]}, {"echo": True, "list_notes": True, "delete_note": True})
+        self.assertEqual(self.hub.set_tools("fake", {"delete_note": False}), 1)
+        self.assertEqual(self.hub.clients["fake"], c)   # same running server, no reconnect
+        self.assertEqual({e["tool"] for e in self.hub.entries()}, {"echo", "list_notes"})
+        self.assertEqual([t["name"] for t in self.hub.status()[0]["tools"] if not t["enabled"]], ["delete_note"])
+        with self.assertRaises(m.McpError):
+            self.hub.call("fake", "delete_note", {"id": 1}, approved=True)
+        self.assertEqual(m.load_servers()[0]["disabled_tools"], ["delete_note"])
+        self.assertEqual(self.hub._client("fake"), c)   # a fresh read of the config keeps the connection
+        self.assertEqual(self.hub.set_tools("fake", all_on=False), 3)
+        self.assertEqual(self.hub.entries(), [])
+        self.assertEqual(self.hub.set_tools("fake", all_on=True), 0)
+        self.assertNotIn("disabled_tools", m.load_servers()[0])
+        self.assertEqual(len(self.hub.entries()), 3)
+        with self.assertRaises(m.McpError):
+            self.hub.set_tools("nope", {"x": False})
+
     def test_windows_cmd_shim_goes_through_comspec(self):
         seen = {}
 
