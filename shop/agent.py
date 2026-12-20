@@ -42,6 +42,8 @@ PLUS_RE = re.compile(r"^(\+|plus|add more|increase( quantity)?)$", re.I)
 LOGIN_RE = re.compile(r"^(log ?in|sign ?in|log ?in ?/ ?sign ?up|log ?in or sign ?up|sign ?up|login to .{0,30})$", re.I)
 ACCOUNT_RE = re.compile(r"^(account|my account|profile|log ?out|sign ?out|my orders|orders|hi,?\s)", re.I)
 CART_RES = (re.compile(r"\b(view cart|my cart|go to cart|open cart)\b", re.I), re.compile(r"\bcart\b", re.I), re.compile(r"\b(basket|bag)\b", re.I))
+REMOVE_RE = re.compile(r"^(remove( item| from (cart|bag|basket))?|delete( item)?|trash|clear( item)?|x|\u00d7|\u2715|\u2716|\U0001f5d1\ufe0f?)$", re.I)
+MINUS_RE = re.compile(r"^(-|\u2212|\u2013|minus|decrease( quantity)?|reduce( quantity)?|remove one)$", re.I)
 SEARCH_OPENER_RE = re.compile(r"^search\b", re.I)
 SEARCH_GO_RE = re.compile(r"^(search|go)$", re.I)
 SUBMIT_LOGIN_RE = re.compile(r"^(log ?in|sign ?in|continue|submit|next)$", re.I)
@@ -523,6 +525,39 @@ class ModelDriver(AdapterDriver):
             before = self._sig(views)
             self._click(views, refs, best)
             self._wait_view(require_change_from=before)
+
+    # ---- taking things out of the cart (the user said "remove them" to extra lines the order did not ask for)
+    @_guarded
+    def remove_from_cart(self, name: str, quantity: int, whole_line: bool) -> None:
+        """Take `quantity` units of the cart line called `name` out: its own remove control when the whole line goes, otherwise
+        its minus control once per unit. The model only picks the control for that one line, from remove/minus controls (never a
+        pay control: ``click_numbered`` refuses those); the flow then reads the cart again and verifies it, so a wrong pick cannot
+        reach a card unseen. Nothing found, or a click with no effect: the order stops."""
+        left = max(1, int(quantity))
+        goal_line = f'the cart line "{name}"'
+        opened = False
+        guard = left + 3
+        while left > 0 and guard > 0:
+            guard -= 1
+            views, heads, refs = self._wait_view()
+            pool = [v for v in views if v.kind in ("button", "link") and not v.blocked and v.note not in ("disabled", "offsite")
+                    and (MINUS_RE.search(v.label) or (whole_line and REMOVE_RE.search(v.label)))]
+            if not pool and not opened:                   # not on the cart page: open the cart once and look again
+                opened = True
+                self.go_to_checkout()
+                continue
+            if not pool:
+                raise _fail("no_remove_control")
+            kind = "its remove control or its minus control" if whole_line else "its minus (decrease quantity) control"
+            pick = self._choose(views, heads, f"take one unit out of {goal_line}: choose {kind}", lambda v: v in pool)
+            if pick is None:
+                raise _fail("no_remove_control")
+            before = self._sig(views)
+            self._click(views, refs, pick)
+            self._wait_view(require_change_from=before)
+            if whole_line and REMOVE_RE.search(pick.label):
+                return                                    # the whole line went in one click
+            left -= 1
 
     # ---- reading the cart
     def _parse_cart(self, lines: list[str]) -> Optional[dict]:

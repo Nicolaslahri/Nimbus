@@ -225,3 +225,43 @@ def interpret(text: str, options: Sequence[Option], base_query: str) -> Reading:
         return Reading("unclear")
     q = new_query(t, base_query)
     return Reading("refine", query=q) if q else Reading("unclear")
+
+
+# ---------------------------------------------------------------- the extras question
+EXTRAS_OPTIONS = ("Remove them", "Keep them and order everything", "Stop")
+
+
+def extras_options() -> list[Option]:
+    """Three fixed answers as choice rows (no price: the note stays empty)."""
+    return [Option(t, "", 0) for t in EXTRAS_OPTIONS]
+
+
+def extras_text(extras: Sequence[Any]) -> str:
+    """What the cart holds beyond the order: "Name x2 (Rs 50), Name x1 (Rs 20)". `extras` are shop.cart.ExtraLine."""
+    return ", ".join(f"{e.name[:50]} x{e.quantity} ({format_money(e.price_paise)})" for e in list(extras)[:5]) + (
+        f" and {len(extras) - 5} more" if len(extras) > 5 else "")
+
+
+def extras_question(extras: Sequence[Any]) -> str:
+    """The one sentence spoken: short, numbered, ends as a question so the voice gate expects a short answer."""
+    return (f"Your cart also has: {extras_text(extras)}. 1, remove them. 2, keep them and order everything. 3, stop. Which one?")
+
+
+def read_extras_answer(text: str) -> Reading:
+    """Spoken answer to the extras question -> Reading("pick", 0|1|2) or cancel/unclear. Never a new search: "something else" is unclear."""
+    t = (text or "").strip().lower()
+    if not t:
+        return Reading("unclear")
+    if re.search(r"\b(keep|order everything|order it all|everything|all of it|leave (them|it))\b", t) and not re.search(r"\b(don'?t|do not|not)\b", t):
+        return Reading("pick", 1)
+    if re.search(r"\b(remove|delete|take (them |it )?out|get rid|hata|hatao|nikal)\b", t):
+        return Reading("pick", 0)
+    if re.search(r"\b(stop|cancel|never ?mind|forget it|no)\b", t):
+        return Reading("cancel")
+    opts = extras_options()
+    r = interpret(t, opts, "")
+    if r.kind == "pick":
+        return r
+    if r.kind == "cancel":
+        return r
+    return Reading("unclear")

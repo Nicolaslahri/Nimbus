@@ -4734,6 +4734,11 @@ class _ShopUi:
             return self.link.ask_variant(self.task, item, cands)
         return self._ask_one(item, ranked)
 
+    def ask_extras(self, extras):
+        """The cart has things the order did not ask for: one numbered question on the orb's choice pill (1 remove, 2 keep and
+        order everything, 3 stop), spoken, answered by click or voice. -> "remove" | "keep" | "stop" | None (no answer)."""
+        return self.link.ask_extras(self.task, extras)
+
     def _ask_one(self, item, ranked):
         c = ranked[0][0] if ranked and isinstance(ranked[0], (tuple, list)) else (ranked[0] if ranked else None)
         if c is None:
@@ -4921,6 +4926,53 @@ class ShopLink:
                 if r.kind == "refine" and r.query:
                     return Refine(r.query)
                 emit("say", f"Say a number from 1 to {len(opts)}, or tell me what you want instead. Which one?")   # not understood: ask again
+                listen()
+            return None
+        finally:
+            with self.cv:
+                self.picks_open.pop(cid, None)
+                self.pick_results.pop(cid, None)
+            if conv is not None:
+                conv.drop_expect("shop-pick")
+            emit("choice_done", {"id": cid, "index": None})
+
+    def ask_extras(self, task: str, extras) -> "str | None":
+        """Same pill and voice path as the variant question, with three fixed answers. -> "remove" | "keep" | "stop" | None."""
+        from shop import choice as ch
+        from shop.flow import EXTRAS_KEEP, EXTRAS_REMOVE, EXTRAS_STOP
+        opts = ch.extras_options()
+        answers = (EXTRAS_REMOVE, EXTRAS_KEEP, EXTRAS_STOP)
+        cid = f"x{time.time_ns()}"
+        question = ch.extras_question(extras)
+        with self.cv:
+            self.picks_open[cid] = len(opts)
+        conv = getattr(self.d, "converse", None)
+
+        def voice(ans) -> bool:
+            with self.cv:
+                if cid not in self.picks_open or cid in self.pick_results:
+                    return False
+                self.pick_results[cid] = ch.read_extras_answer(str(getattr(ans, "text", "")))
+                self.cv.notify_all()
+            return True
+
+        def listen() -> None:
+            if conv is not None:
+                conv.expect("pick", skill="shop-pick", question=question, options=[o.name for o in opts], on_answer=voice)
+        try:
+            emit("choice", {"id": cid, "label": "Extra items in the cart", "text": ch.extras_text(extras)[:60], "timeout_s": 120, "cover": "",
+                            "options": [{"text": f"{i}. {o.name}"[:80], "note": "", "image": ""} for i, o in enumerate(opts, 1)]})
+            emit("say", question)
+            listen()
+            for _ in range(4):
+                with self.cv:
+                    self.cv.wait_for(lambda: cid in self.pick_results, timeout=120)
+                    r = self.pick_results.pop(cid, None)
+                if r is None or r.kind == "cancel":
+                    return EXTRAS_STOP if r is not None else None
+                if r.kind == "pick" and 0 <= r.index < len(answers):
+                    return answers[r.index]
+                emit("say", "Say 1 to remove them, 2 to keep them and order everything, or 3 to stop. Which one?")
                 listen()
             return None
         finally:

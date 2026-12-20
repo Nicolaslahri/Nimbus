@@ -11,6 +11,7 @@ intent text and, when the matcher is unsure, nothing more: picks are made by `ca
 cart read. There is no model-facing pay tool (see MODEL_TOOLS)."""
 from __future__ import annotations
 
+import dataclasses
 import enum
 import re
 import threading
@@ -18,11 +19,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional, Protocol, Sequence
 
-from .cart import (AddressExpectation, Candidate, CartParseError, CartSnapshot, Finding, PickDecision, PickedProduct,
-                   Verification, parse_candidates, parse_snapshot, pick_best, verify_cart)
+from .cart import (AddressExpectation, Candidate, CartParseError, CartSnapshot, ExtraLine, Finding, PickDecision, PickedProduct,
+                   Verification, extras_only, find_extras, parse_candidates, parse_snapshot, pick_best, verify_cart)
 from .confirm import (ApprovalRefused, AuditFailure, CardRefused, ConfirmationCard, PayGate, PayPermit, build_card)
 from .history import HistItem, HistoryError, LimitExceeded, OrderHistory
-from .intent import FrozenIntent, IntentError, ItemSpec, OrderIntent, clean_text, format_money
+from .intent import FrozenIntent, IntentError, ItemSpec, OrderIntent, clean_text, format_money, freeze
 from .policy import OVER_DAY_LIMIT, Policy
 
 # What the model may call. Nothing here pays, confirms, or fills a secret.
@@ -114,6 +115,10 @@ class Refine:
 
 MAX_REFINES = 3
 
+# Answers to "your cart also has ...": the user's own choice, read by the UI from a click or a spoken number.
+EXTRAS_REMOVE, EXTRAS_KEEP, EXTRAS_STOP = "remove", "keep", "stop"
+MAX_EXTRA_ASKS = 2         # per order: a cart that grows again after the answer is asked about once more, then stops
+
 
 @dataclass(frozen=True)
 class FlowResult:
@@ -154,6 +159,8 @@ class ShopUi(Protocol):
     def ask_pick(self, item: ItemSpec, ranked: Sequence[Any]) -> "Optional[Candidate | Refine]": ...
     def confirm(self, card: ConfirmationCard) -> UserAnswer: ...
     def cart_changed(self, findings: Sequence[Finding], reasons: Sequence[str]) -> None: ...
+    # Optional: def ask_extras(self, extras: Sequence[ExtraLine]) -> Optional[str]  -> "remove" | "keep" | "stop" | None.
+    # A UI without it keeps today's behaviour: extras stop the order.
     def handoff(self, kind: str, merchant: str) -> bool: ...
     def show_result(self, result: "FlowResult") -> None: ...
 
@@ -200,6 +207,8 @@ class OrderFlow:
         self.picks: dict[int, PickedProduct] = {}
         self._cancel = threading.Event()
         self._past_pay = False
+        self._extra_asks = 0
+        self.approved_extras: list[str] = []       # extras the user chose to keep: "name xN (Rs P)"
 
     # ---- control surface used by the daemon (never by the model for pay)
     def cancel(self) -> bool:
@@ -368,6 +377,16 @@ class OrderFlow:
             addr = self.address_for(intent.address_handle)
             ver = verify_cart(self.frozen, snap, picks=self.picks, address=addr, fee_baseline=baseline)
             decision = self.policy.evaluate(intent, snap, ver.findings, self.history, now=self.wall())
+            while (extras_only(ver.findings) and self._extra_asks < MAX_EXTRA_ASKS
+                   and callable(getattr(self.ui, "ask_extras", None))):
+                new_intent = self._resolve_extras(intent, snap, ver)
+                if new_intent is None:                           # stop (or no answer): the order stops as it always did
+                    break
+                intent = new_intent
+                snap = self._snapshot()                          # whatever the answer did, the cart is read and checked again
+                addr = self.address_for(intent.address_handle)
+                ver = verify_cart(self.frozen, snap, picks=self.picks, address=addr, fee_baseline=baseline)
+                decision = self.policy.evaluate(intent, snap, ver.findings, self.history, now=self.wall())
             last_findings = ver.findings
             if not ver.ok or not decision.allowed:
                 self.ui.cart_changed(ver.findings, decision.blocks)
@@ -421,6 +440,64 @@ class OrderFlow:
                 raise self._stop("cancelled", "user_cancelled", card_id=card.card_id)
             return self._pay(intent, card, rec, res.permit)  # type: ignore[arg-type]
         raise self._stop("blocked", "too_many_cards", findings=last_findings)
+
+    def _resolve_extras(self, intent: OrderIntent, snap: CartSnapshot, ver: Verification) -> Optional[OrderIntent]:
+        """The cart holds things the user did not ask for and nothing else is wrong: ask once (remove / keep / stop).
+        -> the intent to carry on with, or None for stop. Removal and keeping both end in a fresh read and a full verify."""
+        extras = find_extras(intent, snap, self.picks)
+        if not extras:
+            return None
+        self._extra_asks += 1
+        try:
+            choice = self.ui.ask_extras(extras)  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            choice = None
+        self._checkpoint()
+        if choice == EXTRAS_KEEP:
+            return self._keep_extras(intent, extras, ver)
+        if choice == EXTRAS_REMOVE:
+            self._remove_extras(extras, ver)
+            return self.frozen.intent
+        return None
+
+    def _remove_extras(self, extras: Sequence[ExtraLine], ver: Verification) -> None:
+        remover = getattr(self.driver, "remove_from_cart", None)
+        try:
+            if not callable(remover):
+                raise DriverError("no_remove")
+            for ex in extras:
+                remover(ex.name, ex.quantity, ex.whole_line)      # the driver never touches a pay control
+                self._checkpoint()
+        except _Stop:
+            raise
+        except Exception:  # noqa: BLE001
+            self.ui.cart_changed(ver.findings, ("extras_not_removed",))
+            raise self._stop("blocked", "extras_not_removed", findings=ver.findings) from None
+
+    def _keep_extras(self, intent: OrderIntent, extras: Sequence[ExtraLine], ver: Verification) -> OrderIntent:
+        """The user said keep: the intent grows by exactly the lines and quantities seen, so the card, the hashes and the pay
+        token all cover the full cart. The cap, address and fee rules are unchanged."""
+        items = list(intent.items)
+        picks = dict(self.picks)
+        try:
+            for ex in extras:
+                if ex.item_index is not None:
+                    i = ex.item_index
+                    items[i] = dataclasses.replace(items[i], quantity=ex.cart_quantity)
+                    if i in picks:
+                        picks[i] = dataclasses.replace(picks[i], quantity=ex.cart_quantity)
+                else:
+                    items.append(ItemSpec(query=ex.name, quantity=ex.cart_quantity, max_unit_price_paise=ex.unit_price_paise))
+                    i = len(items) - 1
+                    picks[i] = PickedProduct(i, ex.product_id, ex.name, ex.unit_price_paise, ex.cart_quantity)
+            new = dataclasses.replace(intent, items=tuple(items))
+            frozen = freeze(new, approved=True)                       # the user just said yes to exactly these lines
+        except IntentError:
+            self.ui.cart_changed(ver.findings, ("extras_not_acceptable",))
+            raise self._stop("blocked", "extras_not_acceptable", findings=ver.findings) from None
+        self.frozen, self.picks = frozen, picks
+        self.approved_extras.extend(f"{e.name} x{e.quantity} ({format_money(e.price_paise)})" for e in extras)
+        return frozen.intent
 
     def _reserve(self, intent: OrderIntent, card: ConfirmationCard, snap: CartSnapshot) -> Any:
         rec = self.history.new_record(
