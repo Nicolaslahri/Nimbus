@@ -577,6 +577,7 @@ class WindowMover(QObject):
         self.active = False
         self._start = (0, 0)
         self._origin = (0, 0)
+        self._grab = (0, 0)
         self._last = None
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.PreciseTimer)
@@ -585,6 +586,14 @@ class WindowMover(QObject):
 
     @staticmethod
     def _qt_cursor():
+        """The cursor in Qt's global coordinates. On Windows it is read in physical pixels (GetCursorPos, the process is
+        per-monitor aware) and converted with the scale of the monitor it is on, so a mixed-DPI desktop (100% primary,
+        150% panel) cannot skew where a drop lands."""
+        if WIN:
+            try:
+                return _cursor_qt_win()
+            except Exception:  # noqa: BLE001  (fall back to Qt's own answer)
+                pass
         from PySide6.QtGui import QCursor
         p = QCursor.pos()
         return p.x(), p.y()
@@ -601,6 +610,9 @@ class WindowMover(QObject):
             return False
         self._start = self._cursor()
         self._origin = (self.view.x(), self.view.y())
+        # Where the orb's centre is relative to the cursor now: the drop keeps it, whatever the window did on the way
+        # (Qt moves and rescales a window that crosses to a monitor with another scale, so view.x() cannot be trusted).
+        self._grab = (self._origin[0] + ORB["ox"] - self._start[0], self._origin[1] + ORB["oy"] - self._start[1])
         self._last = self._origin
         self.active = True
         self.timer.start()
@@ -624,7 +636,9 @@ class WindowMover(QObject):
         self.timer.stop()
         # The window followed the cursor freely; the drop puts the orb where it was let go, on the monitor under the
         # cursor (never another one), as near that work area's edge or corner as the orb may go.
-        place(self.view, (self.view.x(), self.view.y()), orb=(ORB["ox"], ORB["oy"]), cursor=self._cursor(), areas=self._areas())
+        cur = self._cursor()
+        place(self.view, (self.view.x(), self.view.y()), orb=(ORB["ox"], ORB["oy"]), cursor=cur, areas=self._areas(),
+              centre=(cur[0] + self._grab[0], cur[1] + self._grab[1]))
         save_position(self.view)
         self.finished.emit(self.view.x(), self.view.y())
 
@@ -1761,7 +1775,34 @@ def screen_areas() -> list:
     return out
 
 
-def place(view: QQuickView, pos, orb=None, cursor=None, areas=None) -> dict:
+def _qt_screens() -> list:
+    """[(physical rect, Qt geometry)] of every monitor: the pairs win_dpi.phys_to_qt converts with."""
+    rects = _monitor_rects()
+    out = []
+    for sc in QGuiApplication.instance().screens():
+        g = sc.geometry()
+        geo = (g.x(), g.y(), g.width(), g.height())
+        out.append((win_dpi.match_screen_rect(sc.name(), geo, sc.devicePixelRatio() or 1.0, rects), geo))
+    return out
+
+
+_SCREENS_CACHE = {"at": 0.0, "v": []}
+
+
+def _cursor_qt_win():
+    import ctypes
+    from ctypes import wintypes
+    pt = wintypes.POINT()
+    if not user32().GetCursorPos(ctypes.byref(pt)):
+        raise OSError("GetCursorPos")
+    now = time.monotonic()
+    if now - _SCREENS_CACHE["at"] > 1.0 or not _SCREENS_CACHE["v"]:   # the monitor list rarely changes; not every 4 ms
+        _SCREENS_CACHE.update(at=now, v=_qt_screens())
+    x, y = win_dpi.phys_to_qt(pt.x, pt.y, _SCREENS_CACHE["v"])
+    return int(round(x)), int(round(y))
+
+
+def place(view: QQuickView, pos, orb=None, cursor=None, areas=None, centre=None) -> dict:
     """Put the bar window at pos (x, y) with the orb at `orb` (its centre in the window; default spot when None), kept on
     a screen; None = bottom middle of the main screen. The window always sits inside ONE monitor's work area (the one
     under `cursor`, else the one holding the orb, else the nearest: never another monitor), and the orb may sit off the
@@ -1770,7 +1811,7 @@ def place(view: QQuickView, pos, orb=None, cursor=None, areas=None) -> dict:
     areas = list(areas) if areas else screen_areas()
     if pos:
         ox, oy = orb if orb else (WIN_W / 2, WIN_H - ORB_CY_FROM_BOTTOM)
-        cx, cy = pos[0] + ox, pos[1] + oy
+        cx, cy = centre if centre else (pos[0] + ox, pos[1] + oy)
     else:
         g = app.primaryScreen().availableGeometry()
         areas = [(g.x(), g.y(), g.width(), g.height())]
@@ -1847,6 +1888,79 @@ def in_background(hop: _Hop, work, then) -> None:  # winfix-r2:bar-install
     threading.Thread(target=go, daemon=True).start()
 
 
+def pipe_name() -> str:
+    """The running bar's local-socket name (a named pipe on Windows): one per user and per instance suffix, like the mutex."""
+    return "NimbusBar" + win_proc.instance_suffix()
+
+
+def forward_to_running_bar(req: dict, wait_s: float = 10.0) -> bool:
+    """A second `bar.py --settings camera`: write the request to the running bar's local socket (see BarRequests)."""
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtNetwork import QLocalSocket
+    app = QCoreApplication.instance() or QCoreApplication([])   # noqa: F841  (QLocalSocket wants one to exist)
+
+    def send(data: bytes) -> bool:
+        sock = QLocalSocket()
+        sock.connectToServer(pipe_name())
+        if not sock.waitForConnected(1000):
+            return False
+        sock.write(data)
+        ok = sock.waitForBytesWritten(2000)
+        sock.disconnectFromServer()
+        if sock.state() != QLocalSocket.UnconnectedState:
+            sock.waitForDisconnected(500)
+        return ok
+    return support.forward_request(send, req, wait_s)
+
+
+class BarRequests(QObject):
+    """The running bar's end of the single-instance channel: a second start sends one JSON line and quits; this opens
+    the Settings window at that section (or the wizard) in the bar that is already up."""
+
+    def __init__(self, bridge, name: str | None = None, parent=None):
+        super().__init__(parent)
+        from PySide6.QtNetwork import QLocalServer
+        self.bridge = bridge
+        self.server = QLocalServer(self)
+        self.name = name or pipe_name()
+        QLocalServer.removeServer(self.name)    # a stale socket file (no-op for a Windows pipe)
+        self.listening = self.server.listen(self.name)
+        if not self.listening:
+            print("nimbus bar: single-instance channel not listening:", self.server.errorString(), file=sys.stderr)
+        self.server.newConnection.connect(self._accept)
+
+    def _accept(self) -> None:
+        while self.server.hasPendingConnections():
+            sock = self.server.nextPendingConnection()
+            sock.setParent(self)
+            sock.readyRead.connect(lambda s=sock: self._read(s))
+            sock.disconnected.connect(sock.deleteLater)
+            if sock.bytesAvailable():
+                self._read(sock)
+
+    def _read(self, sock) -> None:
+        self._buf = getattr(self, "_buf", {})
+        buf = self._buf.setdefault(id(sock), bytearray())
+        buf += bytes(sock.readAll())
+        if b"\n" not in buf:
+            return
+        data = bytes(self._buf.pop(id(sock)))
+        self.handle(data)
+
+    def handle(self, data: bytes) -> bool:
+        req = support.decode_request(data)
+        if not req:
+            return False
+        if getattr(self.bridge, "view", None) is not None:
+            bring_to_front(self.bridge.view)
+        if req["cmd"] == "settings":
+            self.bridge.openSettings.emit(req["section"])
+        else:
+            self.bridge.openWizard.emit("")
+        self.bridge.shown.emit()
+        return True
+
+
 def main() -> int:
     setup_logging(crash_log=not WIN)  # winfix-r2:bar-install  winfix-r3:bar: on Windows faulthandler waits until start-up is over
     if WIN:  # one bar at a time
@@ -1858,6 +1972,12 @@ def main() -> int:
         wait = 15.0 if "--relaunched" in sys.argv else 0.0
         if not support.acquire_single_instance(lambda: k.CreateMutexW(None, False, "Local\\NimbusBar" + win_proc.instance_suffix()),
                                                ctypes.get_last_error, wait, close=k.CloseHandle):
+            # Not the only bar: pass what was asked (Settings at a section, the wizard) to the running one.
+            req = support.request_for_args(*(lambda a: (a.settings, a.setup))(parse_args(sys.argv[1:])))
+            if req:
+                ok = forward_to_running_bar(req)
+                print("nimbus bar: already running;", "asked it to open" if ok else "could not reach it for", req,
+                      file=sys.stderr)
             return 0
     args = parse_args(sys.argv[1:])
     voice_on = args.voice
@@ -2230,6 +2350,7 @@ def main() -> int:
     QTimer.singleShot(600, setup_tray)
     if args.settings is not None:
         QTimer.singleShot(800, lambda: bridge.openSettings.emit(args.settings))
+    keep["requests"] = BarRequests(bridge, parent=bridge)   # a second `bar.py --settings x` lands here
 
     app.aboutToQuit.connect(bridge.shutdown)
     return app.exec()

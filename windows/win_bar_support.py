@@ -235,6 +235,52 @@ def acquire_single_instance(create_mutex: Callable[[], int], last_error: Callabl
         sleep(0.25)
 
 
+def request_for_args(settings, setup: bool) -> dict | None:
+    """What a second `bar.py` start asks the running bar to do: open Settings (at a section) or the setup wizard.
+    None when the second start asked for nothing (it just exits, as before)."""
+    if settings is not None:
+        return {"cmd": "settings", "section": str(settings or "setup")}
+    if setup:
+        return {"cmd": "wizard"}
+    return None
+
+
+def encode_request(req: dict) -> bytes:
+    return (json.dumps(req, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def decode_request(data: bytes) -> dict | None:
+    """The first complete line of what a second bar sent, as a dict with a known cmd; None for anything else."""
+    try:
+        line = bytes(data).split(b"\n", 1)[0].decode("utf-8")
+        req = json.loads(line)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(req, dict) or req.get("cmd") not in ("settings", "wizard"):
+        return None
+    if req["cmd"] == "settings":
+        sec = req.get("section")
+        req["section"] = sec if isinstance(sec, str) and sec else "setup"
+    return req
+
+
+def forward_request(send: Callable[[bytes], bool], req: dict, wait_s: float = 10.0,
+                    sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> bool:
+    """Hand `req` to the bar that is already running. `send(bytes)` connects to its pipe and writes; it returns False
+    while the first bar is still starting (its pipe is not up yet), so ask again for up to `wait_s` seconds."""
+    deadline = clock() + max(0.0, wait_s)
+    data = encode_request(req)
+    while True:
+        try:
+            if send(data):
+                return True
+        except OSError:
+            pass
+        if clock() >= deadline:
+            return False
+        sleep(0.25)
+
+
 # ---------------------------------------------------------------- drawings the user clicks away
 
 class DrawTracker:
