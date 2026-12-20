@@ -10,6 +10,7 @@ import "AppearancePage"
 // appearance patch keys: scheme, accentSource, accent (hex, only with source "swatch"), name, persona, avatar ("" = remove),
 //   textScale, reduceMotion, reduceTransparency, rounding ("os" | 8 | 12 | 16).
 // a11y patch keys: announce, soundCues, keyHints, captions.
+// Orb and bar: look(key, value) with key heroOrb | alwaysShowBar | orbSize | orbAdaptiveShade | size | compact | position.
 Item {
     id: root
 
@@ -38,8 +39,24 @@ Item {
     property var a11y: ({ announce: "all", soundCues: true, keyHints: true, captions: false, screenReader: false })
     property bool loading: false
     property string error: ""
+    // orb and bar (the old "Look" popup)
+    property bool heroOrb: true                    // orb only: idle and working show just the orb
+    property bool alwaysShowBar: false
+    property int orbSize: 112                      // 80 .. 160 in steps of 8
+    property bool orbAdaptiveShade: true
+    property string barSize: "medium"              // small | medium | large
+    property bool barCompact: false
+    property string barPosition: "custom"          // custom | bottom | bottom-left | bottom-right | top | top-left | top-right
+    property bool canTop: true                     // the desktop can place the bar at the top
+    readonly property bool orbLook: heroOrb && !alwaysShowBar     // the orb is what shows while idle
+    readonly property var positions: [
+        { value: "custom", label: qsTr("Where I put it") }, { value: "bottom", label: qsTr("Bottom") },
+        { value: "bottom-left", label: qsTr("Bottom left") }, { value: "bottom-right", label: qsTr("Bottom right") },
+        { value: "top", label: qsTr("Top") }, { value: "top-left", label: qsTr("Top left") }, { value: "top-right", label: qsTr("Top right") } ]
+    readonly property var shownPositions: positions.filter(function (o) { return canTop || o.value.indexOf("top") !== 0 })
 
     // ---- out ----
+    signal look(string key, var value)
     signal appearance(var patch)
     signal a11yPatch(var patch)
     signal reloadTheme()
@@ -186,6 +203,104 @@ Item {
                     visible: !root.wide
                     Layout.fillWidth: true
                     name: root.name; avatar: root.avatar; persona: root.persona
+                }
+
+                // ------------------------------------------------ orb and bar
+                ColumnLayout {
+                    objectName: "orbAndBar"
+                    Layout.fillWidth: true
+                    spacing: 0
+                    SectionHeader { Layout.fillWidth: true; Layout.bottomMargin: Theme.sp.xs; title: qsTr("Orb and bar") }
+                    PrefRow {
+                        Layout.fillWidth: true
+                        title: qsTr("Orb only")
+                        description: qsTr("Idle and working show just the orb. Click it to open the bar.")
+                        Toggle {
+                            objectName: "lookHero"; implicitWidth: 40
+                            Binding on checked { value: root.heroOrb }
+                            Accessible.name: qsTr("Orb only")
+                            onToggled: root.look("heroOrb", checked)
+                        }
+                    }
+                    PrefRow {
+                        Layout.fillWidth: true
+                        title: qsTr("Always show the bar")
+                        description: qsTr("Keep the full command bar on screen.")
+                        Toggle {
+                            objectName: "lookBar"; implicitWidth: 40
+                            Binding on checked { value: root.alwaysShowBar }
+                            Accessible.name: qsTr("Always show the bar")
+                            onToggled: root.look("alwaysShowBar", checked)
+                        }
+                    }
+                    PrefRow {
+                        Layout.fillWidth: true; wide: true
+                        enabled: root.orbLook; opacity: root.orbLook ? 1 : 0.45
+                        title: qsTr("Orb size")
+                        description: qsTr("The orb on screen resizes as you drag.")
+                        RowLayout {
+                            width: parent.width; spacing: Theme.sp.md
+                            Slider {
+                                id: orbSlider
+                                objectName: "orbSizeSlider"
+                                Layout.fillWidth: true
+                                label: qsTr("Orb size"); from: 80; to: 160; stepSize: 8
+                                snapMode: T.Slider.SnapAlways
+                                Binding on value { value: root.orbSize; when: !orbSlider.pressed }
+                                onMoved: root.look("orbSize", value)
+                            }
+                            Label { objectName: "orbSizeLabel"; text: root.orbSize + " px"; role: "bodyStrong" }
+                        }
+                    }
+                    PrefRow {
+                        Layout.fillWidth: true
+                        enabled: root.orbLook; opacity: root.orbLook ? 1 : 0.45
+                        title: qsTr("Adapt to the wallpaper")
+                        description: qsTr("A faint shade behind the orb keeps it readable on bright wallpapers.")
+                        Toggle {
+                            objectName: "lookShade"; implicitWidth: 40
+                            Binding on checked { value: root.orbAdaptiveShade }
+                            Accessible.name: qsTr("Adapt to the wallpaper")
+                            onToggled: root.look("orbAdaptiveShade", checked)
+                        }
+                    }
+                    PrefRow {
+                        Layout.fillWidth: true; wide: true
+                        title: qsTr("Bar size")
+                        description: qsTr("How large the command bar is.")
+                        ChipGroup {
+                            objectName: "barSize"
+                            width: parent.width
+                            label: qsTr("Bar size")
+                            options: [ { id: "small", label: qsTr("Small") }, { id: "medium", label: qsTr("Medium") }, { id: "large", label: qsTr("Large") } ]
+                            Binding on current { value: root.barSize }
+                            onChanged: root.look("size", current)
+                        }
+                    }
+                    PrefRow {
+                        Layout.fillWidth: true
+                        title: qsTr("Compact bar")
+                        description: qsTr("Tighter spacing, less height.")
+                        Toggle {
+                            objectName: "barCompact"; implicitWidth: 40
+                            Binding on checked { value: root.barCompact }
+                            Accessible.name: qsTr("Compact bar")
+                            onToggled: root.look("compact", checked)
+                        }
+                    }
+                    PrefRow {
+                        Layout.fillWidth: true; divider: false
+                        title: qsTr("Bar position")
+                        description: qsTr("Where the bar sits on the screen.")
+                        Select {
+                            objectName: "barPosition"
+                            implicitWidth: 200
+                            label: qsTr("Bar position")
+                            model: root.shownPositions
+                            currentIndex: { for (var i = 0; i < root.shownPositions.length; ++i) if (root.shownPositions[i].value === root.barPosition) return i; return -1 }
+                            onActivated: function (i) { root.look("position", root.shownPositions[i].value) }
+                        }
+                    }
                 }
 
                 // ------------------------------------------------ colour scheme

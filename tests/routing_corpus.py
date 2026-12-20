@@ -90,7 +90,7 @@ QUICK = [
     ("log out", ("power", {"what": "log out"})), ("power off", ("power", {"what": "power off"})), ("hibernate", ("power", {"what": "hibernate"})),
     ("go to sleep", ("power", {"what": "sleep"})), ("put my laptop to sleep", ("power", {"what": "sleep"})),
     # settings
-    ("open wifi settings", ("settings", {"page": "wifi"})), ("bluetooth settings", ("settings", {"page": "bluetooth"})), ("open settings", ("settings", {"page": "settings"})),
+    ("open wifi settings", ("settings", {"page": "wifi"})), ("bluetooth settings", ("settings", {"page": "bluetooth"})), ("open settings", ("settings", {"page": "nimbus"})),
     ("open the display settings", ("settings", {"page": "display"})), ("sound settings", ("settings", {"page": "sound"})), ("battery settings", ("settings", {"page": "power"})),
     ("open audio settings", ("settings", {"page": "sound"})),
     # system

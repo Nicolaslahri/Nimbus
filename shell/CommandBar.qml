@@ -261,7 +261,8 @@ Rectangle {
             clip: true
             symbol: "tune"; fallback: "⚙"; hint: "Settings"
             selected: ui.showSettings && ui.page === 0
-            onClicked: bar.openPage(0)
+            // Linux: the full settings window. Windows has no such window, so it keeps the quick popup.
+            onClicked: ui.hasSettingsApp === true ? ui.openFullSettings() : bar.openPage(0)
         }
         NimbusButton {
             ui: bar.ui

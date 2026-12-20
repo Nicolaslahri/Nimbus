@@ -87,6 +87,8 @@ of failing quietly; window commands on Linux need Hyprland.
 | "sleep" | Power (`power`) |
 | "restart" | Power (`power`) |
 | "shut down" | Power (`power`) |
+| "open settings" | Settings (`settings`) |
+| "nimbus settings" | Settings (`settings`) |
 | "open wifi settings" | Settings (`settings`) |
 | "open bluetooth settings" | Settings (`settings`) |
 

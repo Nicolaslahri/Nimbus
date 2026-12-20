@@ -1,0 +1,320 @@
+"""The sliders button opens the full settings window; the quick popup keeps only a few toggles; "open settings" opens the
+window. Offscreen Qt only: nothing opens a real window and no compositor is started.
+
+Run:  QT_QPA_PLATFORM=offscreen python3 -m unittest tests.test_settings_entry
+"""
+from __future__ import annotations
+
+import os
+import re
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+SHELL = ROOT / "shell"
+
+try:
+    from PySide6.QtCore import QMetaObject, QUrl, Qt
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQuick import QQuickView
+    HAVE_QT = True
+except ImportError:  # pragma: no cover
+    HAVE_QT = False
+
+BAR = """
+import QtQuick
+import "file://%(shell)s"
+import "file://%(shell)s/../tests/qml"
+Item {
+    width: 660; height: 140
+    MockUi {
+        id: mock
+        objectName: "mock"
+        property bool hasSettingsApp: %(has)s
+        property int opened: 0
+        property int page: 5
+        property bool showSettings: false
+        function openFullSettings() { opened++ }
+    }
+    CommandBar { ui: mock; width: 640 }
+}
+"""
+
+PANEL = """
+import QtQuick
+import "file://%(shell)s"
+Rectangle {
+    width: 700; height: 900; color: "#0e1018"
+    QtObject {
+        id: ui
+        objectName: "ui"
+        %(has)s
+        property int opened: 0
+        property int page: %(page)d
+        property bool showSettings: true
+        property bool expanded: true
+        property bool busy: false
+        property bool confirm: false
+        property bool listening: false
+        property bool transcribing: false
+        property bool showMic: false
+        property bool alwaysOn: false
+        property bool quiet: false
+        property string askBefore: "extreme"
+        property string feedbackLevel: "normal"
+        property string dockPos: "top"
+        property real islandX: -1
+        property real islandY: -1
+        property real fs: 1
+        property string sans: "sans-serif"
+        property color hairline: "#24ffffff"
+        property color cyan: "#83e4fa"
+        property color violet: "#bdaaff"
+        property color ink: "#f5f5ff"
+        property color dim: "#b0b4ce"
+        property color danger: "#ff899c"
+        property color onAccent: "#121929"
+        property color toggleOff: "#46495d"
+        property var models: []
+        property var reviewSettings: ({})
+        property var appearance: ({ settings: {}, presets: [] })
+        property string appearanceError: ""
+        property var ptt: ({ supported: true, enabled: true, key: "Super+Space", mode: "hold", platform: "hyprland", hypr: ["bind = SUPER, space, exec, x"] })
+        function saveSettings() {}
+        function setReviewSettings(o) {}
+        function setFeedback(l) {}
+        function setAlwaysOn(v) {}
+        function setPtt(o) {}
+        function toClient(o) {}
+        function openFullSettings() { opened++ }
+    }
+    AssistantPanel { objectName: "panel"; x: 10; y: 10; width: 680; ui: ui; field: TextInput {} }
+}
+"""
+
+
+def walk(item):
+    out, stack = [], [item]
+    while stack:
+        it = stack.pop()
+        out.append(it)
+        stack.extend(it.childItems())
+    return out
+
+
+def pump(secs=0.25):
+    end = time.time() + secs
+    while time.time() < end:
+        QGuiApplication.processEvents()
+        time.sleep(0.01)
+
+
+class Scene:
+    def __init__(self, qml, **fmt):
+        self.app = QGuiApplication.instance() or QGuiApplication(sys.argv)
+        self.dir = tempfile.mkdtemp(prefix="settings_entry_")
+        path = os.path.join(self.dir, "S.qml")
+        with open(path, "w") as f:
+            f.write(qml % dict(fmt, shell=str(SHELL)))
+        self.view = QQuickView()
+        self.view.setSource(QUrl.fromLocalFile(path))
+        assert not self.view.errors(), [e.toString() for e in self.view.errors()]
+        self.root = self.view.rootObject()
+        self.view.resize(int(self.root.width()), int(self.root.height()))
+        self.view.show()
+        pump()
+
+    def shown_texts(self):
+        """Texts of every item that is really on screen (it and all its parents visible)."""
+        out = set()
+        for it in walk(self.root):
+            t = it.property("text")
+            if isinstance(t, str) and t and it.isVisible():
+                out.add(t)
+        return out
+
+    def find(self, name):
+        from PySide6.QtCore import QObject
+        return next((i for i in walk(self.root) if i.objectName() == name), None) or self.root.findChild(QObject, name)
+
+
+@unittest.skipUnless(HAVE_QT, "PySide6 missing")
+class SlidersButton(unittest.TestCase):
+    def _button(self, s):
+        return next(i for i in walk(s.root) if i.property("hint") == "Settings")
+
+    def test_calls_settings_app_open_on_linux(self):
+        s = Scene(BAR, has="true")
+        mock = s.find("mock")
+        QMetaObject.invokeMethod(self._button(s), "click")
+        pump(0.05)
+        self.assertEqual(mock.property("opened"), 1)
+        self.assertFalse(mock.property("showSettings"), "the popup must stay closed")
+
+    def test_windows_keeps_the_popup(self):
+        s = Scene(BAR, has="false")
+        mock = s.find("mock")
+        QMetaObject.invokeMethod(self._button(s), "click")
+        pump(0.05)
+        self.assertEqual(mock.property("opened"), 0)
+        self.assertTrue(mock.property("showSettings"))
+        self.assertEqual(mock.property("page"), 0)
+
+    def test_shell_wires_the_button_to_settings_app_open(self):
+        src = (SHELL / "shell.qml").read_text()
+        self.assertRegex(src, r"function openFullSettings\(\)\s*\{\s*settingsApp\.open\(\"\"\)\s*\}")
+        self.assertIn("readonly property bool hasSettingsApp: true", src)
+        self.assertIn("ui.hasSettingsApp === true ? ui.openFullSettings()", (SHELL / "CommandBar.qml").read_text())
+        win = (ROOT / "windows" / "bar.qml").read_text()
+        self.assertIn("readonly property bool hasSettingsApp: false", win)
+
+
+@unittest.skipUnless(HAVE_QT, "PySide6 missing")
+class QuickPopup(unittest.TestCase):
+    KEPT = ("Microphone", "Quiet", "Feedback", "Review pause")
+    MOVED = ("Always listening", "Push-to-talk hotkey", "Ask before", "Timers and music", "Test my setup", "Save debug report")
+
+    def test_linux_keeps_four_toggles_and_all_settings(self):
+        s = Scene(PANEL, has="property bool hasSettingsApp: true", page=0)
+        shown = s.shown_texts()
+        for t in self.KEPT:
+            self.assertIn(t, shown)
+        for t in self.MOVED:
+            self.assertNotIn(t, shown)
+        self.assertIn("All settings", shown)
+        self.assertNotIn("Look", shown, "the Look tab moved into the settings window")
+
+    def test_all_settings_button_opens_the_window(self):
+        s = Scene(PANEL, has="property bool hasSettingsApp: true", page=0)
+        QMetaObject.invokeMethod(s.find("allSettings"), "click")
+        pump(0.05)
+        self.assertEqual(self._opened(s), 1)
+
+    def _opened(self, s):
+        from PySide6.QtCore import QObject
+        return s.find("ui").property("opened")
+
+    def test_look_page_hidden_on_linux(self):
+        s = Scene(PANEL, has="property bool hasSettingsApp: true", page=6)
+        self.assertNotIn("Orb only", s.shown_texts())
+        self.assertFalse(s.find("lookPage").isVisible())
+
+    def test_windows_keeps_every_row_and_the_look_page(self):
+        s = Scene(PANEL, has="", page=0)
+        shown = s.shown_texts()
+        for t in self.KEPT + ("Always listening", "Push-to-talk hotkey", "Ask before", "Test my setup"):
+            self.assertIn(t, shown)
+        self.assertNotIn("All settings", shown)
+        self.assertIn("Look", shown)
+        look = Scene(PANEL, has="", page=6)
+        self.assertTrue(look.find("lookPage").isVisible())
+
+
+PAGE = """
+import QtQuick
+import "file://%(shell)s/ui"
+Item {
+    width: 900; height: 1400
+    property var got: []
+    %(page)s {
+        id: page
+        objectName: "page"
+        anchors.fill: parent
+        %(props)s
+        %(conn)s
+    }
+}
+"""
+
+
+@unittest.skipUnless(HAVE_QT, "PySide6 missing")
+class MovedIntoTheWindow(unittest.TestCase):
+    """Every row the popup lost has a control in the settings window that reports the change."""
+
+    def got(self, s):
+        v = s.root.property("got")
+        return v.toVariant() if hasattr(v, "toVariant") else v
+
+    def test_push_to_talk_copy_button(self):
+        s = Scene(PAGE, page="HotkeysPage", props='backend: "hyprland"; supported: true; actions: [{id: "toggle", label: "Open", chord: "Super+Alt+X", "default": "Super+Alt+X"}]; '
+                  'ptt: ({mode: "hold", state: "up", enabled: true, key: "Super+Space", hypr: ["bind = SUPER, space, exec, a", "bindr = SUPER, space, exec, b"]})',
+                  conn='onCopyText: function (t) { parent.got = parent.got.concat([t]) }')
+        QMetaObject.invokeMethod(s.find("pttCopy"), "click")
+        pump(0.05)
+        self.assertEqual(self.got(s), ["bind = SUPER, space, exec, a\nbindr = SUPER, space, exec, b"])
+        self.assertTrue(s.find("pttCopyRow").isVisible())
+
+    def test_push_to_talk_copy_hidden_without_lines(self):
+        s = Scene(PAGE, page="HotkeysPage", props='backend: "hyprland"; supported: true; ptt: ({mode: "hold", state: "up", enabled: true, key: "Super+Space"})', conn="")
+        self.assertFalse(s.find("pttCopyRow").isVisible())
+
+    def test_ask_before_reports_the_choice(self):
+        s = Scene(PAGE, page="PrivacyPage", props='askBefore: "extreme"', conn='onPrivacy: function (p) { parent.got = parent.got.concat([p]) }')
+        chips = s.find("askBefore")
+        self.assertIsNotNone(chips)
+        self.assertEqual(chips.property("current"), "extreme")
+
+    def test_orb_and_bar_controls_exist_and_report(self):
+        s = Scene(PAGE, page="AppearancePage", props='heroOrb: true; orbSize: 120', conn='onLook: function (k, v) { parent.got = parent.got.concat([[k, v]]) }')
+        for name in ("lookHero", "lookBar", "lookShade", "orbSizeSlider", "orbSizeLabel", "barSize", "barCompact", "barPosition"):
+            self.assertIsNotNone(s.find(name), name)
+        self.assertEqual(s.find("orbSizeLabel").property("text"), "120 px")
+        QMetaObject.invokeMethod(s.find("lookBar"), "click")
+        pump(0.05)
+        self.assertEqual(self.got(s), [["alwaysShowBar", True]])
+
+    def test_system_page_has_the_debug_report(self):
+        s = Scene(PAGE, page="SystemHealthPage", props="", conn='onDebugReport: parent.got = parent.got.concat(["debug"])')
+        QMetaObject.invokeMethod(s.find("debugReport"), "click")
+        pump(0.05)
+        self.assertEqual(self.got(s), ["debug"])
+
+    def test_settings_app_wires_them_to_the_daemon(self):
+        src = (SHELL / "SettingsApp.qml").read_text()
+        for needle in ('id === "hotkeys"', 'id === "privacy"', 'id === "system"', 'id === "appearance"', "ui.copyText(text)",
+                       "ui.askBefore = patch.askBefore", 'cmd: "debug"', "ui.appearanceSend"):
+            self.assertIn(needle, src)
+        self.assertIn('exec(["wl-copy"', (SHELL / "shell.qml").read_text())
+
+
+class OpenSettingsRule(unittest.TestCase):
+    def setUp(self):
+        import quick
+        self.quick = quick
+
+    def test_phrases_open_the_nimbus_window(self):
+        for text in ("open settings", "settings", "nimbus settings", "open nimbus settings", "Open Settings"):
+            m = self.quick.match(text)
+            self.assertEqual(m[1], {"do": "settings", "page": "nimbus"}, text)
+
+    def test_system_pages_still_go_to_the_system(self):
+        self.assertEqual(self.quick.match("open wifi settings")[1], {"do": "settings", "page": "wifi"})
+        self.assertEqual(self.quick.match("bluetooth settings")[1], {"do": "settings", "page": "bluetooth"})
+
+    def test_run_tells_the_shell_to_open_the_window(self):
+        events = []
+        if getattr(self.quick, "WIN", False):
+            self.skipTest("Windows opens the system settings")
+        self.quick.run({"do": "settings", "page": "nimbus"}, lambda *a: events.append(a))
+        self.assertIn(("settings_app", {"section": ""}), events)
+
+    def test_windows_has_no_window_so_it_opens_the_system_settings(self):
+        from unittest import mock
+        calls = []
+        with mock.patch.object(self.quick, "WIN", True), mock.patch.object(self.quick, "open_settings", lambda p: calls.append(p) or "ok"):
+            self.quick.run({"do": "settings", "page": "nimbus"}, lambda *a: None)
+        self.assertEqual(calls, ["settings"])
+
+    def test_both_hosts_handle_the_event_shape(self):
+        self.assertIn('o.ev === "settings_app"', (SHELL / "shell.qml").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

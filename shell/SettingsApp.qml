@@ -2,6 +2,7 @@
 // It maps the daemon's data (models, keys, dock ...) onto the pages and sends their changes back through the
 // bar's own functions, so the old in-bar settings and this window always agree.
 import Quickshell
+import Quickshell.Io
 import QtQuick
 import "ui"
 
@@ -36,6 +37,20 @@ FloatingWindow {
         return out
     }
 
+    // The orb sizes the old Look popup allowed: 80 to 160 in steps of 8, 112 when unset.
+    function snapOrb(v) {
+        const n = (v === null || v === undefined || v === "") ? NaN : Number(v)
+        return isFinite(n) ? Math.max(80, Math.min(160, Math.round(n / 8) * 8)) : 112
+    }
+    // The daemon's "Test my setup" result as the System page's rows.
+    readonly property var healthChecks: ((ui.diagnose && ui.diagnose.checks) || []).map(c => ({
+        id: c.id || c.title, ok: c.status === "ok", msg: (c.title || "") + (c.detail ? ": " + c.detail : ""),
+        fix: c.fix ? (c.fix.label || "Fix") : "" }))
+    Process {
+        id: avatarPicker
+        stdout: SplitParser { onRead: data => { const f = String(data).trim(); if (f !== "") win.ui.toClient({ cmd: "appearance", op: "avatar", path: f }) } }
+    }
+
     // Page wiring: called once per page right after it loads.
     function attach(id, p) {
         if (id === "general") {
@@ -58,6 +73,71 @@ FloatingWindow {
             p.apikey_remove.connect(function (pid) { ui.keyMsg = ""; ui.toClient({ cmd: "apikey_remove", provider: pid }) })
             p.model.connect(function (mid) { ui.chooseModel(mid) })
             p.provider_add.connect(function (spec) { ui.connectMsg = ""; ui.toClient({ cmd: "connect", text: String(spec && (spec.url || spec.text) || spec || "") }) })
+        } else if (id === "hotkeys") {
+            p.actions = Qt.binding(() => ui.hotkeys.actions || [])
+            p.supported = Qt.binding(() => ui.hotkeys.supported === true)
+            p.error = Qt.binding(() => ui.hotkeys.error || "")
+            p.canForce = Qt.binding(() => ui.hotkeys.canForce === true)
+            p.note = Qt.binding(() => ui.hotkeys.note || "")
+            p.backend = Qt.binding(() => ui.hotkeys.backend || "hyprland")
+            p.ptt = Qt.binding(() => ui.ptt)
+            p.setHotkey.connect(function (hid, combo, force) { ui.toClient({ cmd: "hotkeys_set", action: hid, chord: combo, force: force === true }) })
+            p.resetHotkey.connect(function (hid) {
+                for (const a of (ui.hotkeys.actions || [])) if (a.id === hid) { ui.toClient({ cmd: "hotkeys_set", action: hid, chord: a["default"] || "", force: false }); return }
+            })
+            p.setPtt.connect(function (mode) { ui.setPtt({ mode: mode }) })
+            p.setPttEnabled.connect(function (on) { ui.setPtt({ enabled: on }) })
+            p.setPttKey.connect(function (chord) { ui.setPtt({ key: chord }) })
+            p.copyText.connect(function (text) { ui.copyText(text) })
+            p.copied.connect(function (text) { ui.copyText(text) })
+        } else if (id === "privacy") {
+            p.askBefore = Qt.binding(() => ui.askBefore)
+            p.privacy.connect(function (patch) { if (patch.askBefore) { ui.askBefore = patch.askBefore; ui.saveSettings() } })
+        } else if (id === "system") {
+            p.checks = Qt.binding(() => win.healthChecks)
+            p.loading = Qt.binding(() => !!ui.diagnose && ui.diagnose.running === true)
+            p.summary = Qt.binding(() => ui.diagnose && ui.diagnose.summary ? (ui.diagnose.summary.head || "") : "")
+            p.diagnose.connect(function () { ui.diagnose = { running: true, checks: [], summary: { head: "Checking…" } }; ui.toClient({ cmd: "diagnose" }) })
+            p.setupFix.connect(function (cid) {
+                for (const c of ((ui.diagnose && ui.diagnose.checks) || [])) {
+                    if ((c.id || c.title) !== cid || !c.fix) continue
+                    const f = c.fix
+                    if (f.do === "signin") ui.toClient({ cmd: "signin" })
+                    else if (f.do === "settings") win.open("models")
+                    else if (f.do === "extension") ui.send("install your browser extension")
+                    else if (f.do === "rescan") ui.toClient({ cmd: "rescan" })
+                    return
+                }
+            })
+            p.debugReport.connect(function () { ui.toClient({ cmd: "debug" }) })
+        } else if (id === "appearance") {
+            const st = () => (ui.appearance && ui.appearance.settings) || ({})
+            p.heroOrb = Qt.binding(() => ui.heroOrb !== false)
+            p.alwaysShowBar = Qt.binding(() => ui.alwaysShowBar === true)
+            p.orbSize = Qt.binding(() => win.snapOrb(ui.orbSize))
+            p.orbAdaptiveShade = Qt.binding(() => ui.orbAdaptiveShade !== false)
+            p.barSize = Qt.binding(() => st().size || "medium")
+            p.barCompact = Qt.binding(() => st().compact === true)
+            p.barPosition = Qt.binding(() => st().position || "custom")
+            p.canTop = Qt.binding(() => ui.canTop === true)
+            p.name = Qt.binding(() => st().name || "Nimbus")
+            p.persona = Qt.binding(() => st().persona || "")
+            p.look.connect(function (key, value) {
+                if (key === "orbSize") { ui.orbSize = win.snapOrb(value); ui.saveSettings() }
+                else if (key === "heroOrb" || key === "alwaysShowBar" || key === "orbAdaptiveShade") { ui[key] = value; ui.saveSettings() }
+                else { const d = {}; d[key] = value; ui.appearanceSend("set", d) }
+            })
+            p.appearance.connect(function (patch) {
+                const d = {}
+                if (patch.name !== undefined) d.name = patch.name
+                if (patch.persona !== undefined) d.persona = patch.persona
+                if (patch.scheme === "dark" || patch.scheme === "light" || patch.scheme === "auto") d.mode = patch.scheme
+                if (patch.accentSource === "swatch" && patch.accent) d.accent = patch.accent
+                if (patch.avatar === "") ui.toClient({ cmd: "appearance", op: "avatar", path: "" })
+                if (Object.keys(d).length) ui.appearanceSend("set", d)
+            })
+            p.chooseAvatar.connect(function () { avatarPicker.exec(["sh", "-c",
+                "zenity --file-selection --title='Choose a picture' --file-filter='Images | *.png *.jpg *.jpeg *.webp' 2>/dev/null || kdialog --getopenfilename \"$HOME\" 'Images (*.png *.jpg *.jpeg *.webp)' 2>/dev/null"]) })
         }
         // other pages keep their own defaults until the daemon sends their data (see shell/ui/README.md)
     }

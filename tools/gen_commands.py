@@ -51,6 +51,7 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
     "_night": ("Devices", ["turn on night light", "turn off night mode"]),
     "_lock": ("Devices", ["lock the screen"]),
     "_power": ("Devices", ["sleep", "restart", "shut down"]),
+    "_nimbus_settings": ("Devices", ["open settings", "nimbus settings"]),
     "_settings": ("Devices", ["open wifi settings", "open bluetooth settings"]),
     "_top": ("Screen and system", ["what's eating my GPU", "what's hogging my RAM"]),
     "_sys": ("Screen and system", ["battery", "disk space", "cpu usage"]),

@@ -1995,7 +1995,12 @@ def _power(m):
     return {"do": "power", "what": next(x for x in m.groups() if x).lower()}
 
 
-@rule(r"^(?:open\s+(?:the\s+)?)?(wi-?fi|network|bluetooth|sound|audio|display|screen|power|battery)\s+settings$|^open settings$")
+@rule(r"^(?:open\s+(?:the\s+)?)?(?:nimbus\s+)?settings$|^open\s+nimbus\s+settings$")
+def _nimbus_settings(m):  # Nimbus's own settings window; Windows has none, so it opens the system settings as before
+    return {"do": "settings", "page": "nimbus"}
+
+
+@rule(r"^(?:open\s+(?:the\s+)?)?(wi-?fi|network|bluetooth|sound|audio|display|screen|power|battery)\s+settings$")
 def _settings(m):
     g = (m.group(1) or "settings").lower()
     return {"do": "settings", "page": {"wi-fi": "wifi", "audio": "sound", "screen": "display", "battery": "power"}.get(g, g)}
@@ -3296,7 +3301,11 @@ def _run(a: dict, emit, confirm=None) -> str:
         import skillpacks
         r = skillpacks.voice_confirm()
     elif do == "settings":
-        r = open_settings(a["page"])
+        if a["page"] == "nimbus" and not WIN:   # the settings window in the shell (shell/SettingsApp.qml)
+            emit("settings_app", {"section": ""})
+            r = "Opened Nimbus settings"
+        else:
+            r = open_settings("settings" if a["page"] == "nimbus" else a["page"])
     elif do == "system":
         r = system_card(a.get("focus", ""), a.get("top", False))
     elif do == "pc":
