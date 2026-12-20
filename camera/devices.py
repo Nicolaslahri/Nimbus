@@ -337,8 +337,24 @@ def open_device(device_id: str | None = None, w: int = 640, h: int = 480, fps: i
                 c = cv2.VideoCapture(int(dev.path), cv2.CAP_DSHOW)
         return c
 
-    cap = _bounded(open_it, OPEN_TIMEOUT_S)   # a driver that never answers must not hang the caller
+    box: dict = {"abandoned": False}
+    lock = threading.Lock()
+
+    def open_guarded():
+        c = open_it()
+        with lock:
+            if box["abandoned"]:   # the caller gave up: do not leave the camera (and its light) held
+                try:
+                    c.release()
+                except Exception:  # noqa: BLE001
+                    pass
+                return None
+        return c
+
+    cap = _bounded(open_guarded, OPEN_TIMEOUT_S)   # a driver that never answers must not hang the caller
     if cap is None:
+        with lock:
+            box["abandoned"] = True
         raise CameraError("the camera did not respond")
     if not cap.isOpened():
         cap.release()

@@ -2061,6 +2061,7 @@ def main() -> int:
             return hotkey_result(combo, True)
 
         paused = [False]
+        gen = [0]
 
         def register() -> None:
             if paused[0]:   # a key box is recording: resume_hotkeys registers everything afresh
@@ -2088,9 +2089,12 @@ def main() -> int:
             """RegisterHotKey consumes its chord, so a key box recording Ctrl+Alt+S (a live Nimbus hotkey) never saw it. While
             any box records, give every global hotkey back; register them all again when it is done, cancelled, closed or
             after a minute (a page that vanished mid-recording must not leave Nimbus's keys dead)."""
+            gen[0] += 1
+            mine = gen[0]
+            failsafe = lambda: mine == gen[0] and paused[0] and pause_hotkeys(False)   # a newer call cancels an older timer
             if on == paused[0]:
                 if on:
-                    QTimer.singleShot(60000, lambda: paused[0] and pause_hotkeys(False))
+                    QTimer.singleShot(60000, failsafe)
                 return
             paused[0] = on
             if on:
@@ -2098,7 +2102,7 @@ def main() -> int:
                 for hid in list(prompt_actions):
                     bridge.user32.UnregisterHotKey(None, hid)
                 prompt_actions.clear()
-                QTimer.singleShot(60000, lambda: paused[0] and pause_hotkeys(False))
+                QTimer.singleShot(60000, failsafe)
             else:
                 applied.clear()
                 register()
