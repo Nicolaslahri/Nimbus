@@ -548,6 +548,8 @@ class Bridge(nimbus_bridge.Bridge):
         super().__init__(port, emit=emit, log=log_line, token=token or nimbus_bridge.ensure_token(log=log_line), ext_ids=ids,
                          start=serve)
 
+# YouTube result links: the long-standing renderer, and the newer lockup card that search and home now use
+YT_VIDEO_LINKS = "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title"
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
 NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
 ANY_BROWSER = re.compile(r"firefox|zen|librewolf|waterfox|floorp|safari|epiphany|falkon|tor.?browser|mullvad", re.I)   # no page bridge, still a browser
@@ -1114,7 +1116,7 @@ def yt_first(query: str) -> dict:
     if re.search(r"\b(?:album|playlist|ep|mixtape|discography)\b", query, re.I):
         return {"do": "web_click_selector", "label": "First playlist",
                 "selector": 'ytd-section-list-renderer a[href*="/watch"][href*="list="]:not([href*="list=RD"])'}
-    return {"do": "web_click_selector", "selector": "ytd-video-renderer a#video-title, a#video-title", "label": "First video"}
+    return {"do": "web_click_selector", "selector": f"{YT_VIDEO_LINKS}, a#video-title", "label": "First video"}
 
 
 CLAUSE_SPLIT = r"(?:[.;!?]\s+|\s*,?\s+and then\s+|\s*,?\s+then\s+|\s*,\s+and\s+|\s+and\s+(?=(?:turn|put|play|pause|set|open|do not|dnd|mute|unmute|remind|show|what|volume)\b))"
@@ -1298,7 +1300,7 @@ def ordinal_of(group: str) -> int:
     return _ORD[m.group(1)] if m else 0
 
 
-YT_RESULT_LINKS = "ytd-video-renderer a#video-title, ytd-rich-item-renderer a#video-title-link"
+YT_RESULT_LINKS = f"{YT_VIDEO_LINKS}, ytd-rich-item-renderer a#video-title-link"
 
 
 def deictic_media(low: str, ctx: "ScreenCtx | None"):
