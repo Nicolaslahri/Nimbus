@@ -1,4 +1,4 @@
-"""Loads the real shell/shell.qml offscreen with stand-ins for Quickshell (tests/morph/stub), so the orb-only look can be
+"""Loads the real shell/shell.qml offscreen with stand-ins for Quickshell (tests/morph/stub), so the bloom look can be
 driven and rendered end to end without a compositor. Used by test_shell_morph.py and render_morph.py.
 
 The shell is copied to a temp dir and rewritten there: `anchors { ... }` on windows becomes aTop/aBottom/full,
@@ -22,8 +22,8 @@ BACKDROPS = {"dark": ("#0e1018", "#1b1d30"), "mid": ("#5b6b86", "#8b7fa6"), "bri
 
 def rewrite(src):
     src = re.sub(r"anchors \{ top: true; bottom: true; left: true; right: true \}", "full: true", src)
-    src = re.sub(r"anchors \{ bottom: (.+?); top: (.+?); left: true \}", r"aBottom: \1; aTop: \2", src)
-    src = re.sub(r"margins \{\s*left: (.+)\n\s*bottom: (.+)\n\s*top: (.+)\n\s*\}", r"mLeft: \1\n        mBottom: \2\n        mTop: \3", src)
+    src = re.sub(r"anchors \{ bottom: true; left: true \}", "aBottom: true", src)
+    src = re.sub(r"margins \{ left: (.+?); bottom: (.+?) \}", r"mLeft: \1; mBottom: \2", src)
     src = re.sub(r"anchors \{ top: true; left: true \}", "aTop: true", src)
     src = re.sub(r"margins \{ top: (\d+); left: (\d+) \}", r"mTop: \1; mLeft: \2", src)
     # QQuickItem already has a FINAL `top`; the real PanelWindow does not
@@ -31,7 +31,7 @@ def rewrite(src):
     src = src.replace("winY: top ? margins.top", "winY: isTop ? margins.top")
     src = re.sub(r"WlrLayershell\.keyboardFocus:", "kbFocus:", src)
     src = re.sub(r"^\s*WlrLayershell\.(layer|namespace):.*\n", "", src, flags=re.M)
-    src = re.sub(r"(\n\s*orbSize: root\.orbSize\n)", r"\1            forceImage: true\n", src)
+    src = re.sub(r"(\n\s*idleFps: 30\n)", r"\1            offscreen: true\n", src)    # BloomStage: software canvases
     return src
 
 
@@ -73,9 +73,18 @@ Item {
     return main
 
 
+WARNINGS = []
+
+
+def _handler(mode, ctx, msg):
+    if "Unable to assign [undefined]" in msg or "TypeError" in msg or "ReferenceError" in msg or "is not a function" in msg or "Cannot " in msg or "Binding loop" in msg:
+        WARNINGS.append(msg)
+
+
 class Harness:
     def __init__(self, bg="dark", reduced=False, settings=None):
-        from PySide6.QtCore import QUrl, QObject, QEventLoop, QTimer
+        from PySide6.QtCore import QUrl, QObject, QEventLoop, QTimer, qInstallMessageHandler
+        qInstallMessageHandler(_handler)
         from PySide6.QtGui import QGuiApplication
         from PySide6.QtQuick import QQuickView
         self._QEventLoop, self._QTimer = QEventLoop, QTimer
@@ -85,7 +94,7 @@ class Harness:
         self.view = QQuickView()
         eng = self.view.engine()
         eng.addImportPath(STUB)
-        self.warnings = []
+        self.warnings = WARNINGS
         self.view.setSource(QUrl.fromLocalFile(main))
         self.view.resize(1920, 1080)
         self.view.show()
@@ -136,13 +145,17 @@ class Harness:
         return self.run("(function(o){ return %s })(%s)" % (expr, FIND % name))
 
     def mask_rects(self):
-        return self.q("barWin", "o.mask.rects()")
+        return self.q("bloomWin", "o.mask.rects()")
 
     def hits(self, x, y):
-        return bool(self.q("barWin", "o.mask.hits(%s, %s)" % (x, y)))
+        return bool(self.q("bloomWin", "o.mask.hits(%s, %s)" % (x, y)))
+
+    def stage(self, expr):
+        """Evaluate `expr` with `st` bound to the BloomStage."""
+        return self.run("(function(st){ return %s })(root.bloomStageForTests())" % expr)
 
     def orb_centre(self):
-        c = self.q("heroOrb", "o.hit.mapToItem(null, o.hit.width / 2, o.hit.height / 2)")
+        c = self.run("root.bloomStageForTests().orbCenter")
         return c.x(), c.y()
 
     def snap(self, path, rect=None):

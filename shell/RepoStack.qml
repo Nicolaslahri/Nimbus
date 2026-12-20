@@ -14,12 +14,13 @@ ColumnLayout {
     property var elevate: null     // {id, step, command, mode}
     property var apps: []          // rows from repo_setup.uiview
     property bool showApps: false
+    property bool bloom: false      // the bloom pill draws the pick / secret / admin questions, so their cards stay hidden
     property var done: ({})        // job id -> result of the run
     readonly property bool modal: pick !== null || plan !== null || secret !== null || elevate !== null
     readonly property bool wantsKeys: plan !== null || secret !== null || elevate !== null || pick !== null
     Layout.fillWidth: true
     spacing: 10
-    visible: ui.expanded && (modal || showApps)
+    visible: ui.expanded && ((modal && !(bloom && plan === null)) || showApps)
 
     function reply(cmd, id, extra) { ui.toClient(Object.assign({ cmd: cmd, id: id }, extra || {})) }
     function appCmd(what, slug, extra) { ui.toClient(Object.assign({ cmd: "app", what: what, slug: slug }, extra || {})) }
@@ -60,9 +61,9 @@ ColumnLayout {
         return false
     }
 
-    RepoPickCard { ui: host.ui; stack: host }
+    RepoPickCard { ui: host.ui; stack: host; visible: !host.bloom && host.pick !== null }
     RepoPlanCard { ui: host.ui; stack: host }
-    SecretPrompt { ui: host.ui; stack: host }
-    ElevatePrompt { ui: host.ui; stack: host }
+    SecretPrompt { ui: host.ui; stack: host; visible: !host.bloom && host.secret !== null }
+    ElevatePrompt { ui: host.ui; stack: host; visible: !host.bloom && host.elevate !== null }
     AppsPanel { ui: host.ui; stack: host }
 }
