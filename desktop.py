@@ -453,6 +453,23 @@ FOLDERS = {"downloads": "DOWNLOAD", "download": "DOWNLOAD", "documents": "DOCUME
            "pictures": "PICTURES", "photos": "PICTURES", "music": "MUSIC", "videos": "VIDEOS", "home": "HOME"}
 
 
+_CTRL = re.compile(r"[\x00-\x1f\x7f]")
+_WIN_SHELLY = re.compile(r'["&|<>^%`\x00-\x1f\x7f]')   # anything cmd.exe would treat as syntax inside `start "" "<x>"`
+
+
+def _sh_single(s: str) -> str:
+    """s as one POSIX single-quoted word: a ' inside it cannot end the quote (hypr_exec runs the line through sh)."""
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def _url_arg(url: str) -> str:
+    """A URL as `'...'` for the xdg-open line. A ' is %27 and a space %20 (same URL, cannot close the quote);
+    control characters are refused, they are never part of a link a person says or a page links to."""
+    if _CTRL.search(url):
+        raise ValueError(f"not a link I can open: {url[:40]!r}")
+    return "'" + url.replace("'", "%27").replace(" ", "%20") + "'"
+
+
 def open_command(target: str) -> str:
     if WIN:
         return _win_open_command(target)
@@ -460,25 +477,25 @@ def open_command(target: str) -> str:
         import macsys
         return macsys.open_command(target)
     t = target.strip().strip('"')
+    if _CTRL.search(t):
+        raise ValueError("not something I can open")
     low = t.lower().removesuffix(" folder").removeprefix("my ").strip()
     if "://" in t or re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t):
         url = t if "://" in t else "https://" + t
-        if "'" in url or "\n" in url:
-            raise ValueError("that link has characters that are not allowed")
-        return f"xdg-open '{url}'"
+        return f"xdg-open {_url_arg(url)}"
     if low in FOLDERS:
         return f'xdg-open "$(xdg-user-dir {FOLDERS[low]})"'
     if t.startswith(("/", "~/")):
-        return "xdg-open '" + os.path.expanduser(t).replace("'", "'\\''") + "'"
+        return f"xdg-open {_sh_single(os.path.expanduser(t))}"
     want = {"files": "dolphin", "file manager": "dolphin", "browser": "google chrome", "chrome": "google chrome",
             "terminal": "kitty"}.get(low, low)
     apps = desktop_apps()
     for stem, names in apps:
         if want in names:
-            return f"gtk-launch '{stem}'"
+            return f"gtk-launch {_sh_single(stem)}"
     for stem, names in apps:
         if any(want in n for n in names[:4]):
-            return f"gtk-launch '{stem}'"
+            return f"gtk-launch {_sh_single(stem)}"
     raise ValueError(f"no app, folder or link called {t!r}")
 
 
@@ -1165,11 +1182,11 @@ def _win_open_command(target: str) -> str:
     """A command string like the Linux one. URLs and folders keep the `xdg-open '<x>'` shape on purpose: nimbusd
     recognises it to route links through the browser extension, and _win_exec turns it into os.startfile."""
     t = target.strip().strip('"')
+    if re.search(r"[\x00-\x1f\x7f]", t):
+        raise ValueError("not something I can open")
     low = t.lower().removesuffix(" folder").removeprefix("my ").strip()
     if "://" in t or (re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t) and not _WIN_PROGRAM_FILE.search(t)):
-        if "'" in t or "\n" in t:
-            raise ValueError("that link has characters that are not allowed")
-        return f"xdg-open '{t if '://' in t else 'https://' + t}'"
+        return f"xdg-open {_url_arg(t if '://' in t else 'https://' + t)}"
     key = FOLDERS.get(low)
     if key == "HOME":
         return f"xdg-open '{HOME}'"
@@ -1183,7 +1200,7 @@ def _win_open_command(target: str) -> str:
     if re.match(r"^[A-Za-z]:[\\/]", t) or t.startswith(("\\\\", "~")):
         return f"xdg-open '{os.path.expanduser(t)}'"
     want = _WIN_ALIASES.get(low, low)
-    if '"' in want or "%" in want or "\n" in want:  # would break out of the quotes in `start "" "..."`
+    if _WIN_SHELLY.search(want):  # the lines below put `want` inside cmd.exe's `start "" "<want>"`
         raise ValueError(f"no app, folder or link called {t!r}")
     if want in _WIN_SCHEMES or low in _WIN_SCHEMES:
         return f'start "" "{_WIN_SCHEMES.get(want) or _WIN_SCHEMES[low]}"'

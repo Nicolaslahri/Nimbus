@@ -84,8 +84,9 @@ class Urls(unittest.TestCase):
 
     def test_open_command_cannot_inject(self):
         import desktop
-        with self.assertRaises(ValueError):
-            desktop.open_command("https://x.example/'; touch /tmp/pwned; '")
+        cmd0 = desktop.open_command("https://x.example/'; touch /tmp/pwned; '")   # the quote is escaped, never left to close the word
+        self.assertEqual(cmd0.count("'"), 2)
+        self.assertIn("%27", cmd0)
         cmd = desktop.open_command("/tmp/it's here.txt")
         self.assertIn("'\\''", cmd)
 
