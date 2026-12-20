@@ -10,7 +10,7 @@ import "PremierePanel/Timecode.js" as TC
 //   In  : project, sequence {name,fps,dur}, ops [{id,label,status proposed|applied|failed,range {start,end}|[a,b],error?,rating?}],
 //         prompts [{opId?,text}], markers [{t,label}], bridge connected|connecting|disconnected, loading, error
 //   Out : apply(opId) undoOp(opId) rate(opId,verdict,note) askFollowup(text) reconnect()
-// Times are seconds. Host sets the properties from the `bridge` and `premiere` daemon events and routes the
+// Times are seconds (playhead too, -1 when unknown). Host sets the properties from the `premiere_ui` daemon event and routes the
 // signals through ui.send(). Left unset, it reads the context property `fixture` (tools/render_qml.py).
 FocusScope {
     id: root
@@ -21,6 +21,7 @@ FocusScope {
     property var ops: fx.ops || []
     property var prompts: fx.prompts || []
     property var markers: fx.markers || []
+    property real playhead: Number(fx.playhead) > 0 ? Number(fx.playhead) : -1   // seconds; -1 = unknown
     property string bridge: fx.bridge || "connected"      // connected | connecting | disconnected
     property bool loading: fx.loading === true
     property string error: fx.error || ""
@@ -122,7 +123,7 @@ FocusScope {
                 Label {
                     Layout.fillWidth: true
                     visible: root.sequence.name !== undefined
-                    text: (root.sequence.name || "") + (root.dur > 0 ? "  ·  " + (root.fps % 1 === 0 ? root.fps : root.fps.toFixed(3)) + " fps  ·  " + TC.clock(root.dur) : "")
+                    text: (root.sequence.name || "") + (root.dur > 0 ? "  ·  " + (root.fps % 1 === 0 ? root.fps : root.fps.toFixed(3)) + " fps  ·  " + TC.clock(root.dur) : "") + (root.playhead >= 0 ? "  ·  " + qsTr("at") + " " + TC.clock(root.playhead) : "")
                     role: "caption"; dim: true
                     maximumLineCount: 1; elide: Text.ElideRight; wrapMode: Text.NoWrap
                 }

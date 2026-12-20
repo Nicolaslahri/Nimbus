@@ -19,6 +19,7 @@ Protocol (the bar): stdin JSON lines
   {"cmd":"fast_model","model":"..."|""}   cheap model for simple one-step tasks and short answers ("" = off)
   {"cmd":"palette","q":"fire","seq":3} -> {"ev":"palette"}; {"cmd":"palette_run","id":..} (palette.py)
   {"cmd":"dictation","action":"start"|"stop"|"toggle"|"text","text":"...","once":true}   (see dictation.py)
+  {"cmd":"premiere_panel","op":"state"|"apply"|"undo"|"rate"|"reconnect"|"propose"} -> {"ev":"premiere_ui"} (premiere_panel.py)
 stdout JSON lines {"ev": ..., "data": ...}: ready, bridge, status, think, say, step, result, confirm, exit.
 """
 from __future__ import annotations
@@ -70,6 +71,7 @@ import memory  # noqa: E402
 import macros  # noqa: E402
 import palette  # noqa: E402
 import premiere  # noqa: E402
+import premiere_panel  # noqa: E402  (data + commands for the Premiere companion panel)
 import skillpacks  # noqa: E402  (installable SKILL.md packs)
 import setup_checks  # noqa: E402
 import diagnose  # noqa: E402  (the 'test my setup' checks)
@@ -10547,6 +10549,9 @@ class Daemon:
         threading.Thread(target=lh.idle_loop, args=(lambda: bool(self.task and getattr(self.task, "_running", False)),),
                          daemon=True).start()
         self.cli = nimbus_cli.start_for_daemon(self, sys.modules[__name__])  # `nimbus do ...` from a terminal
+        # Premiere companion panel: reads the sequence only while Premiere is the active app (premiere_panel.py)
+        self.premiere_panel = premiere_panel.Panel(emit, front=lambda: premiere.premiere_running() and premiere_front(media_window()))
+        self.premiere_panel.start()
         for line in sys.stdin:
             try:
                 o = json.loads(line)
@@ -10658,6 +10663,8 @@ class Daemon:
                         pass
             elif isinstance(cmd, str) and cmd.startswith("widget_"):
                 self.widgets.handle(o)
+            elif cmd == "premiere_panel" and getattr(self, "premiere_panel", None):  # the panel's buttons (premiere_panel.py)
+                threading.Thread(target=self.premiere_panel.command, args=(o,), daemon=True).start()
             elif cmd == "history":
                 threading.Thread(target=self.history_command, args=(o,), daemon=True).start()
             elif cmd == "job" and "op" in o and scheduler is not None:  # scheduler panel buttons
