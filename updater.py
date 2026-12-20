@@ -53,6 +53,7 @@ MAX_FILES = 5000
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9_./-]{1,100}$")
 LAST: dict = {}                 # outcome of the latest check_and_apply, for the daemon's cards (see card())
+CHECKED: dict = {}              # {"at": epoch seconds, "ok": bool, "message": str}: the latest look at GitHub (check_and_apply or check)
 
 
 class UpdateError(Exception):
@@ -1003,6 +1004,7 @@ def check_and_apply(cfg: dict) -> str:
         if undone:
             LAST.update(status="rolled_back", message=f"An interrupted update to {undone} was undone.")
         sha = latest(repo, branch)
+        CHECKED.update(at=int(time.time()), ok=True, message="")
         cur = version()
         if sha == cur:
             return "pending" if applied else ""
@@ -1021,10 +1023,69 @@ def check_and_apply(cfg: dict) -> str:
         return sha[:7]
     except UpdateError as e:
         LAST.update(status=LAST.get("status") if LAST.get("status") == "rolled_back" else "failed", message=str(e))
+        CHECKED.update(at=int(time.time()), ok=False, message=str(e)[:160])
         return ""
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         LAST.update(status="failed", message=f"update failed: {e}")
         return ""
+
+
+def _target(cfg: dict) -> tuple[str, str]:
+    """(repo, branch) the updater follows: an explicit config branch, else the branch the build came from, else main."""
+    return cfg.get("update_repo", REPO), cfg.get("update_branch") or build_branch() or BRANCH
+
+
+def can_rollback() -> bool:
+    return bool(_read_json(STATE / "last" / "meta.json", {}))
+
+
+def status(cfg: dict) -> dict:
+    """What Settings > System > Updates shows without touching the network: the installed version, the branch it follows,
+    whether a rollback exists and what the last look at GitHub found. 'current' is never '' on an installed copy: a
+    placeholder stamp ('branch-main') is shown as it is, and a git checkout shows its commit."""
+    cur = version()
+    if not cur and (ROOT / ".git").exists():
+        try:
+            cur = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            cur = ""
+    repo, branch = _target(cfg)
+    return {"current": cur[:7] if SHA_RE.match(cur) else cur, "branch": branch, "repo": repo, "mode": mode(cfg),
+            "canRollback": can_rollback(), "checkedAt": CHECKED.get("at", 0), "checkOk": CHECKED.get("ok"),
+            "message": CHECKED.get("message", "")}
+
+
+def check(cfg: dict) -> dict:
+    """Ask GitHub whether the followed branch is ahead of this build, without installing anything. Same rules as
+    check_and_apply (never a downgrade or a sidegrade). Returns status(cfg) plus {"available": short sha or ""}."""
+    out = status(cfg)
+    out["available"] = ""
+    m = mode(cfg)
+    repo, branch = _target(cfg)
+    try:
+        if m != "copy":
+            out["message"] = "Updating is off for this copy." if not m else "This is a git checkout: update it with git."
+            CHECKED.update(at=int(time.time()), ok=True, message=out["message"])
+            return out
+        check_inputs(repo, branch)
+        sha = latest(repo, branch)
+        cur = version()
+        if sha != cur:
+            if SHA_RE.match(cur):
+                if descends(repo, cur, sha):
+                    out["available"] = sha[:7]
+                else:
+                    out["message"] = f"{branch} is not ahead of this build."
+            elif not build_branch() or build_branch() == branch:
+                out["available"] = sha[:7]
+        CHECKED.update(at=int(time.time()), ok=True, message=out["message"])
+    except (UpdateError, OSError, ValueError) as e:
+        out["message"] = str(e)[:160] or "Could not reach GitHub."
+        out["checkOk"] = False
+        CHECKED.update(at=int(time.time()), ok=False, message=out["message"])
+    out["checkedAt"], out["checkOk"] = CHECKED.get("at", 0), CHECKED.get("ok")
+    return out
 
 
 def card(res: dict | None = None) -> dict | None:

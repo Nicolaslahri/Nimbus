@@ -91,6 +91,8 @@ Item {
     property bool micConsent: false
     readonly property bool wizardLive: wizardOpen
     property bool bridgeUp: false
+    property string bridgeError: ""   // why the bridge could not listen (port in use ...), from event bridge; "" while fine
+    property var updateStatus: ({})   // event update_status: installed version, branch, update found, last check (Settings > System)
     property var bridgePair: null     // {code, ttl_s} from event bridge_pair (Settings > Integrations > Browser)
     property bool offline: false        // no internet: Nimbus works on this PC (local model, speech, voice)
     property int offlineQueued: 0           // requests waiting for the internet
@@ -938,11 +940,16 @@ Item {
         } else if (o.ev === "bridge") {
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
+            if (d.connected === true) root.bridgeError = ""
+            else if (d.error) root.bridgeError = String(d.error)
             if (d.forgotten === true) root.bridgePair = null
+        } else if (o.ev === "update_status") {
+            root.updateStatus = d || ({})
         } else if (o.ev === "ptt") {
             root.ptt = d
         } else if (o.ev === "ready") {
             toClient({ cmd: "ptt" })
+            toClient({ cmd: "hotkeys" })   // the Hotkeys page's list (it also asks when opened; this covers a daemon that restarted)
             root.toClient({ cmd: "feedback", level: root.feedbackLevel })     // a fresh daemon starts at Normal
             if (d && d.models && d.models.length) { root.models = d.models; root.fitModel() }
             if (d && d.setup) root.setup = d.setup

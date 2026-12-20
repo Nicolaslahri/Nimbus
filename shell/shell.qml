@@ -729,6 +729,8 @@ ShellRoot {
     }
     Timer { id: restartClient; interval: 1500; onTriggered: client.running = true }
     property bool bridgeUp: false
+    property string bridgeError: ""   // why the bridge could not listen (port in use ...), from event bridge; "" while fine
+    property var updateStatus: ({})   // event update_status: installed version, branch, update found, last check (Settings > System)
     property var bridgePair: null     // {code, ttl_s} from event bridge_pair (Settings > Integrations > Browser)
     property bool offline: false        // no internet: Nimbus works on this PC (local model, speech, voice)
     property int offlineQueued: 0           // requests waiting for the internet
@@ -1123,8 +1125,12 @@ ShellRoot {
                                     if (d.tts) root.onTtsEvent("tts", d.tts) }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
+            if (d.connected === true) root.bridgeError = ""
+            else if (d.error) root.bridgeError = String(d.error)
             if (d.forgotten === true) root.bridgePair = null
             if (o.ev === "ready") root.toClient({ cmd: "widget_list" })
+        } else if (o.ev === "update_status") {
+            root.updateStatus = d || ({})
         } else if (o.ev === "bridge_pair") {
             root.bridgePair = d || null
         } else if (o.ev && o.ev.indexOf("widget") === 0) {

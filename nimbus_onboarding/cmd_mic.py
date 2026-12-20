@@ -118,8 +118,30 @@ def _pid_alive(pid) -> bool:
     if not isinstance(pid, int) or pid <= 0:
         return False
     if WIN:
-        return True  # os.kill(pid, 0) would terminate the process on Windows; trust the file there
+        return _win_pid_alive(pid)  # os.kill(pid, 0) would terminate the process on Windows
     return os.path.exists(f"/proc/{pid}")
+
+
+def _win_pid_alive(pid: int) -> bool:
+    """OpenProcess + GetExitCodeProcess: a status file left by a voice process that crashed or was killed while it said
+    "loading" is not trusted (it used to be, so Setup > Microphone sat on "Loading the speech model" for good).
+    Unknown (the call itself fails) counts as alive: the file is only ignored when the process is known to be gone."""
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = ctypes.c_void_p
+        h = k.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 5 or ctypes.GetLastError() == 5   # access denied: it exists
+        try:
+            code = ctypes.c_ulong(0)
+            if not k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code)):
+                return True
+            return code.value == 259   # STILL_ACTIVE
+        finally:
+            k.CloseHandle(ctypes.c_void_p(h))
+    except Exception:  # noqa: BLE001
+        return True
 
 
 # ----------------------------------------------------------------- errors

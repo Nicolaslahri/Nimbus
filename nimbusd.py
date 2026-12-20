@@ -10540,6 +10540,63 @@ class Daemon:
                               "text": f"Now running version {cur[:7]}."})
             threading.Thread(target=show, daemon=True).start()
 
+    def _restart_when_idle(self) -> None:
+        """After an update was written: wait until no task runs, then exit so the bar starts the new code."""
+        while self.jobs.active() or (self.task and not self.task.stopped and getattr(self.task, "_running", False)):
+            time.sleep(5)
+        time.sleep(2)
+        _end_children()  # os._exit skips atexit: end the model processes ourselves, or they linger
+        emit("notice", {"kind": "updater", "text": "Nimbus is restarting to finish an update.", "fix": None})
+        feedback.mark_state(self.state_path, True, reason="update")
+        time.sleep(0.3)
+        os._exit(0)
+
+    def _update_cmd(self, o: dict) -> None:
+        """Settings > System > Updates: {cmd:"update", op: status | check | apply | rollback} -> event update_status
+        {current, branch, mode, available, canRollback, restartNeeded, checkedAt, checkOk, message, busy, error}.
+        status never touches the network; the page asks for it when it opens, so the row shows the real installed version."""
+        op = str(o.get("op") or "status")
+        try:
+            import updater
+            if op == "status":
+                st = updater.status(self.cfg)
+            elif op == "check":
+                emit("update_status", {**updater.status(self.cfg), "busy": "checking"})
+                st = updater.check(self.cfg)
+            elif op == "apply":
+                if getattr(self, "_update_pending", False):  # "Restart to apply": the files are already in place
+                    threading.Thread(target=self._restart_when_idle, daemon=True).start()
+                    return
+                emit("update_status", {**updater.status(self.cfg), "busy": "applying"})
+                new = updater.check_and_apply(self.cfg)
+                st = updater.status(self.cfg)
+                if new:
+                    self._update_pending = True
+                    st["restartNeeded"] = True
+                    st["available"] = new[:7]
+                    emit("updated", {"version": new})
+                    threading.Thread(target=self._restart_when_idle, daemon=True).start()
+                elif updater.LAST.get("status") in ("failed", "rolled_back"):
+                    st["error"] = str(updater.LAST.get("message") or "The update did not complete.")
+            elif op == "rollback":
+                emit("update_status", {**updater.status(self.cfg), "busy": "rolling_back"})
+                back = updater.rollback()
+                st = updater.status(self.cfg)
+                if back:
+                    self._update_pending = True
+                    st["restartNeeded"] = True
+                    threading.Thread(target=self._restart_when_idle, daemon=True).start()
+                else:
+                    st["error"] = "There is no earlier version to go back to."
+            else:
+                return
+            if getattr(self, "_update_pending", False):
+                st["restartNeeded"] = True
+            emit("update_status", st)
+        except Exception as e:  # noqa: BLE001
+            log_error("update")
+            emit("update_status", {"current": "", "error": "Could not " + op + ": " + str(e)[:120]})
+
     def _updates(self) -> None:
         """Installed copies follow the GitHub repository (see updater.py): check 2 min after start, then hourly;
         after an update, restart once idle so the new code runs (the bar restarts the daemon when it exits)."""
@@ -10557,17 +10614,11 @@ class Daemon:
                 log_line(json.dumps({"ev": "update_refused", "data": str(self._update_told)[:200]}))
                 emit("card", problem)
             if new:
+                self._update_pending = True
                 emit("updated", {"version": new})
                 emit("card", updater.card() or {"type": "info", "icon": "system_update", "title": "Update downloaded",
                                                 "text": f"Version {new[:7]}. Nimbus restarts by itself when it is idle."})
-                while self.jobs.active() or (self.task and not self.task.stopped and getattr(self.task, "_running", False)):
-                    time.sleep(5)
-                time.sleep(2)
-                _end_children()  # os._exit skips atexit: end the model processes ourselves, or they linger
-                emit("notice", {"kind": "updater", "text": "Nimbus is restarting to finish an update.", "fix": None})
-                feedback.mark_state(self.state_path, True, reason="update")
-                time.sleep(0.3)
-                os._exit(0)
+                self._restart_when_idle()
             time.sleep(3600)
 
     def _converse_clock(self) -> None:
@@ -10996,6 +11047,8 @@ class Daemon:
                 threading.Thread(target=go_profile, daemon=True).start()
             elif cmd == "setup":  # first-run checklist: current state
                 emit("setup", setup_state(self.cfg, self.bridge.up))
+            elif cmd == "update":  # settings > System > Updates (updater.status / check / check_and_apply / rollback)
+                threading.Thread(target=self._update_cmd, args=(o,), daemon=True).start()
             elif cmd == "diagnose":  # settings / setup card: "Test my setup"
                 threading.Thread(target=self.run_diagnose, daemon=True).start()
             elif cmd == "rescan":  # look for local model servers and tools again, now
