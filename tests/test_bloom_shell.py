@@ -143,7 +143,7 @@ class BloomShell(unittest.TestCase):
 
     def test_typing_pill_opens_from_expanded_and_submits_to_send(self):
         h = self.h
-        h.exec("root.expanded = true")
+        h.exec("root.expanded = true; root.askWanted = true")   # the user opened it (toggle or hotkey)
         self.settle(300)
         self.assertEqual(self.beat(), "typing-a-request")
         self.assertTrue(h.stage("st.typing"))
@@ -188,3 +188,15 @@ class BloomShell(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class AskBoxOnlyWhenTheUserOpensIt(unittest.TestCase):
+    """Live 2026-12-21: the Ask box sat open, idle, after requests that opened `expanded` for other reasons."""
+
+    def test_expanded_alone_does_not_show_the_ask_box(self):
+        src = open(os.path.join(ROOT, "shell/bloom/BloomStage.qml")).read()
+        self.assertIn("stage.ui.askWanted !== false", src)
+        for host in ("shell/shell.qml", "windows/bar.qml"):
+            s = open(os.path.join(ROOT, host)).read()
+            self.assertIn("root.askWanted = root.expanded", s)          # toggle / hotkey
+            self.assertIn("root.askWanted = false   // a request", s)   # a sent request closes it

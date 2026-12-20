@@ -16,6 +16,7 @@ Item {
     property bool shown: false
     property string label: ""
     property string text: ""
+    readonly property string typed: field.text      // what the user has typed in the Ask box (BloomStage closes an idle empty box)
     property var actions: []            // ["Deny", "Allow once"]: the last one is the main one
     property bool input: false
     property string value: ""           // a big figure (a temperature, a result): the pill's headline

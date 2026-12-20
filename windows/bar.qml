@@ -610,12 +610,15 @@ Item {
     // happening out of the orb. Only the user (click, hotkey) opens the typing pill.
     function openBar() {}
 
+    property bool askWanted: false   // the Ask box: only the user opens it (toggle / hotkey); a sent request or Esc closes it
     function toggle() {
         root.expanded = !root.expanded
+        root.askWanted = root.expanded
         if (root.expanded && !root.busy) Qt.callLater(() => input.forceActiveFocus())
     }
 
     function pressEsc() {
+        root.askWanted = false
         if (paletteModel.open) { paletteModel.close(); return }
         if (root.wizardOpen) return            // the wizard asks "Finish later?" itself
         if (root.reviewLive) { root.reviewAnswer("cancel"); return }     // one Esc ends the pause; two still stop the task
@@ -637,6 +640,7 @@ Item {
 
     function send(t) {
         t = (t || "").trim()
+        root.askWanted = false   // a request (sent, or dropped while busy) closes the Ask box
         if (t === "" || root.busy) return
         // bloom: once a request is sent the orb shows its progress and reply, then goes back to rest. The Ask box does not
         // stay open (live 2026-12-21: it sat there idle after every typed or IPC request). Click or the hotkey opens it again.
@@ -1365,7 +1369,7 @@ Item {
         root.wake()
         switch (kind) {
         case "submit": root.send(d.text); break
-        case "toggle": if (d.open) root.expanded = true; else root.toggle(); break
+        case "toggle": if (d.open) { root.expanded = true; root.askWanted = true } else root.toggle(); break
         case "talk": root.talkDown(); break
         case "stop": root.stop(); break
         case "pause": toClient({ cmd: "pause", mode: "step" }); break
