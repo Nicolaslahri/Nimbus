@@ -11,6 +11,7 @@ function attach(ui, p, Qt) {
     p.loading = Qt.binding(function () { return tips() === null })
     p.error = Qt.binding(function () { var t = tips(); return t && t.error ? String(t.error) : "" })
 
+    if (p.openTour && typeof ui.openWizard === "function") p.openTour.connect(function () { ui.openWizard("tour") })
     p.reload.connect(function () { ui.toClient({ cmd: "tips_list" }) })
     p.setOff.connect(function (id, off) { ui.toClient({ cmd: "tips_off", id: id, off: off === true }) })
     p.tryIt.connect(function (item) {

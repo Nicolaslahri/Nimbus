@@ -17,7 +17,7 @@ FloatingWindow {
     minimumSize: Qt.size(640, 480)
     color: Theme.bg
 
-    function open(id) { if (id) { section = id; body.section = id } visible = true }
+    function open(id) { if (id && body.hasSection(id)) { section = id; body.section = id } visible = true }
     function openSection(id, key) { win.open(id); body.openSection(id, key || "") }
 
     Process {

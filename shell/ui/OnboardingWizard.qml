@@ -31,6 +31,7 @@ FocusScope {
     property bool barExpanded: true
     property bool suppress: false
     property real maxCardHeight: 460
+    property bool tourAfterSetup: true         // after the last step, show "What Nimbus can do" (skippable)
     property url stepBase: Qt.resolvedUrl("OnboardingWizard/")      // where the Step*.qml files live (tests point it elsewhere)
 
     // ---- out ----
@@ -38,6 +39,7 @@ FocusScope {
     signal closed(string reason)
     signal finished()
     signal opened()
+    signal openSettings(string section)    // "Set up" on the tour: the host opens Settings at that section (unknown ids are ignored there)
 
     // ---- state ----
     readonly property var stepItem: loader.item      // the screen on show (hosts and tests read it)
@@ -55,7 +57,8 @@ FocusScope {
     readonly property var order: ["welcome", "brain", "mic", "hotkey", "voicereply", "connect", "try"]
     readonly property var stepUrls: ({
         "welcome": "StepWelcome", "brain": "StepBrain", "mic": "StepMic", "hotkey": "StepHotkey",
-        "voicereply": "StepVoiceReply", "connect": "StepConnect", "try": "StepTry"
+        "voicereply": "StepVoiceReply", "connect": "StepConnect", "try": "StepTry",
+        "tour": "StepTour"      // not in `order`: it is no setup step, only shown after "try" or opened by id
     })
 
     readonly property string phase: (ob && ob.phase) ? ob.phase : ""
@@ -141,7 +144,7 @@ FocusScope {
     }
     function _enter(id) {
         currentId = id
-        if (mode !== "single") send("onboarding_set", { op: "shown", id: id })
+        if (mode !== "single" && id !== "tour") send("onboarding_set", { op: "shown", id: id })
     }
     function _go(id) {
         if (id === "" || id === currentId) return
@@ -150,22 +153,34 @@ FocusScope {
         history = h
         _enter(id)
     }
-    function complete() {
+    function _markDone() {
         send("onboarding_set", { op: "complete" })
         _closedUnfinished = false
         finished()
+    }
+    function complete() {
+        _markDone()
         closeWizard("finished")
+    }
+    // The tour's "Set up": leave the wizard, then ask the host to open that Settings section.
+    function openSettingsSection(id) {
+        if (!open || id === "") return
+        closeWizard(mode === "single" ? "single" : "finished")
+        openSettings(id)
     }
 
     // ---- navigation ----
     function advance() {
         if (!open) return
         if (mode === "single") { closeWizard("single"); return }
+        if (currentId === "tour") { closeWizard("finished"); return }
+        if (currentId === "try" && tourAfterSetup) { _markDone(); _go("tour"); return }     // setup is done; the tour is a bonus
         var n = currentId === "try" ? "" : nextId(currentId)
         if (n === "") complete(); else _go(n)
     }
     function skip() {
         if (!open) return
+        if (currentId === "tour") { closeWizard(mode === "single" ? "single" : "finished"); return }
         if (currentId === "welcome") { closeWizard("skipped"); return }     // "Skip setup": StepWelcome already marked the steps
         if (currentId === "try") { if (mode === "single") closeWizard("single"); else complete(); return }
         send("onboarding_set", { op: "skip", id: currentId })
@@ -242,6 +257,7 @@ FocusScope {
         var now = Date.now()
         if (now - _lastEsc < 250) return
         _lastEsc = now
+        if (currentId === "tour") { skip(); return }          // nothing is half done: Esc just closes the tour
         if (confirming) keepGoing(); else askLeave()
     }
     Keys.onEscapePressed: function (e) { if (open) { handleEsc(); e.accepted = true } }
@@ -284,6 +300,7 @@ FocusScope {
                 function onAdvance() { root.advance() }
                 function onSkip() { root.skip() }
                 function onBack() { root.back() }
+                function onOpenSection(id) { root.openSettingsSection(id) }
             }
             // A step that is not shipped yet or failed to load must never trap the person.
             StepFrame {

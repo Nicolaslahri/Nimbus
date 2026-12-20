@@ -26,6 +26,7 @@ Item {
     signal tryIt(var item)
     signal setOff(string id, bool off)
     signal reload()
+    signal openTour()           // host: ui.openWizard("tour")
 
     readonly property var shownItems: {
         var q = query.trim().toLowerCase()
@@ -81,6 +82,8 @@ Item {
                 id: body
                 anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: Look.pad; rightMargin: Look.pad; topMargin: 4 }
                 spacing: 0
+
+                TourRow { Layout.fillWidth: true; visible: root.query.trim() === ""; onOpen: root.openTour() }
 
                 Repeater {
                     id: rows
