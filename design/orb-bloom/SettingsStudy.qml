@@ -12,6 +12,7 @@ Item {
     focus: true
 
     property bool offline: false
+    property bool hc: false               // high contrast
     property bool embedded: false         // opened from the orb inside the bar study: Esc folds it back
     signal closed()
     property real clock: 0
@@ -58,7 +59,7 @@ Item {
     }
 
     // ---- the window: one dark glass sheet
-    Rectangle { anchors.fill: parent; radius: 30; color: root.embedded ? "#0a0b10" : "#f00a0b10"; border.width: 1; border.color: "#14ffffff" }
+    Rectangle { anchors.fill: parent; radius: 30; color: root.hc ? "#000000" : root.embedded ? "#0a0b10" : "#f00a0b10"; border.width: root.hc ? 2 : 1; border.color: root.hc ? "#ffffff" : "#14ffffff" }
     MouseArea { anchors.fill: parent; z: -1 }                    // the sheet swallows clicks meant for what is under it
     Text {
         visible: root.embedded; z: 5
@@ -138,7 +139,7 @@ Item {
                     Text {          // closed: one quiet line saying what is inside
                         y: 28; text: grp.modelData.d; opacity: grp.open ? 0 : 1
                         Behavior on opacity { NumberAnimation { duration: 180 } }
-                        color: "#6f7690"; font.family: root.family; font.pixelSize: 12
+                        color: root.hc ? "#ffffff" : "#6f7690"; font.family: root.family; font.pixelSize: 12
                     }
                     MouseArea { id: gh; width: parent.width; height: grp.open ? 30 : parent.height; x: -30; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onClicked: root.goId(grp.modelData.ids[0]) }
@@ -177,7 +178,7 @@ Item {
         width: 46; height: 26
         property real p: on ? 1 : 0
         Behavior on p { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-        Rectangle { anchors.fill: parent; radius: 13; color: Qt.alpha(root.tint, 0.20 * sw.p); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.16 * (1 - sw.p)) }
+        Rectangle { anchors.fill: parent; radius: 13; color: Qt.alpha(root.tint, 0.20 * sw.p); border.width: root.hc ? 2 : 1; border.color: root.hc ? "#ffffff" : Qt.rgba(1, 1, 1, 0.16 * (1 - sw.p)) }
         Row { x: 9; anchors.verticalCenter: parent.verticalCenter; spacing: 4; Repeater { model: 5; Rectangle { width: 2; height: 2; radius: 1; color: "#ffffff"; opacity: 0.22 } } }
         Rectangle { x: 4 + 20 * sw.p; y: 4; width: 18; height: 18; radius: 9; color: sw.p > 0.5 ? Qt.lighter(root.tint, 1.25) : "#aab0c6" }
         MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: sw.on = !sw.on }
@@ -219,7 +220,7 @@ Item {
                 width: ct.implicitWidth + (ch.multi ? 34 : 24); height: 30; radius: 15
                 color: lit ? Qt.alpha(root.tint, 0.18) : cm.containsMouse ? "#14ffffff" : ch.multi ? "#0affffff" : "transparent"
                 Behavior on color { ColorAnimation { duration: 160 } }
-                Rectangle { visible: ch.multi; x: 11; anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: parent.lit ? Qt.lighter(root.tint, 1.2) : "transparent"; border.width: parent.lit ? 0 : 1; border.color: "#6f7690" }
+                Rectangle { visible: ch.multi; x: 11; anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: parent.lit ? Qt.lighter(root.tint, 1.2) : "transparent"; border.width: parent.lit ? 0 : 1; border.color: root.hc ? "#ffffff" : "#6f7690" }
                 Text { id: ct; x: ch.multi ? 23 : 12; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData; color: parent.lit ? Qt.lighter(root.tint, 1.15) : "#aab0c6"; font.family: root.family; font.pixelSize: 14; font.weight: parent.lit ? Font.Medium : Font.Normal }
                 MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: {
@@ -237,7 +238,7 @@ Item {
         id: page
         x: 330; y: 0; width: parent.width - 330 - 44; height: parent.height
         Text { id: title; y: 54; text: root.now.n; color: "#ffffff"; font.family: root.family; font.pixelSize: 38; font.weight: Font.ExtraLight; font.letterSpacing: -0.5 }
-        Text { y: 106; text: root.now.d; color: "#9aa1b8"; font.family: root.family; font.pixelSize: 15 }
+        Text { y: 106; text: root.now.d; color: root.hc ? "#ffffff" : "#9aa1b8"; font.family: root.family; font.pixelSize: 15 }
 
         // Appearance shows what it changes: the orb at the chosen size, as a globe or as eyes
         Item {
@@ -301,7 +302,7 @@ Item {
                         Column {
                             visible: !rw.head; anchors.verticalCenter: parent.verticalCenter; spacing: 1
                             Text { text: rw.modelData.t || ""; color: "#eef0f6"; font.family: root.family; font.pixelSize: 16; width: Math.min(implicitWidth, rows.width - ctl.width - 44); elide: Text.ElideRight }
-                            Text { visible: !!rw.modelData.d; text: rw.modelData.d || ""; color: "#8a91a8"; font.family: root.family; font.pixelSize: 13; width: Math.min(implicitWidth, rows.width - ctl.width - 44); elide: Text.ElideRight }
+                            Text { visible: !!rw.modelData.d; text: rw.modelData.d || ""; color: root.hc ? "#ffffff" : "#8a91a8"; font.family: root.family; font.pixelSize: 13; width: Math.min(implicitWidth, rows.width - ctl.width - 44); elide: Text.ElideRight }
                         }
                         Loader {
                             id: ctl
@@ -315,14 +316,14 @@ Item {
         }
     }
     Component { id: cSwitch; BeadSwitch { on: row.v === 1 } }
-    Component { id: cInput; Rectangle { width: 240; height: 34; radius: 17; color: "#0dffffff"; border.width: 1; border.color: "#14ffffff"
-        Text { x: 16; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 32; elide: Text.ElideRight; text: row.v || ""; color: "#8a91a8"; font.family: root.family; font.pixelSize: 14 } } }
+    Component { id: cInput; Rectangle { width: 240; height: 34; radius: 17; color: root.hc ? "#000000" : "#0dffffff"; border.width: root.hc ? 2 : 1; border.color: root.hc ? "#ffffff" : "#14ffffff"
+        Text { x: 16; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 32; elide: Text.ElideRight; text: row.v || ""; color: root.hc ? "#ffffff" : "#8a91a8"; font.family: root.family; font.pixelSize: 14 } } }
     Component { id: cSlider; Row { spacing: 12
-        Text { visible: !!row.u; anchors.verticalCenter: parent.verticalCenter; text: row.u || ""; color: "#c2c7d8"; font.family: root.family; font.pixelSize: 14; font.features: { "tnum": 1 } }
+        Text { visible: !!row.u; anchors.verticalCenter: parent.verticalCenter; text: row.u || ""; color: root.hc ? "#ffffff" : "#c2c7d8"; font.family: root.family; font.pixelSize: 14; font.features: { "tnum": 1 } }
         BeadSlider { value: row.v; onMoved: v => { if (row.bind === "size" || /size/i.test(row.t || "")) root.orbSize = v } } } }
     Component { id: cChoice; Choice { options: row.o; value: row.v; onPicked: i => { if (row.bind === "idle" || /idle/i.test(row.t || "")) root.idleLook = i } } }
     Component { id: cMulti; Choice { multi: true; options: row.o; on: row.v || [] } }
-    Component { id: cValue; Text { text: row.v; color: "#c2c7d8"; font.family: root.family; font.pixelSize: 15; font.features: { "tnum": 1 } } }
+    Component { id: cValue; Text { text: row.v; color: root.hc ? "#ffffff" : "#c2c7d8"; font.family: root.family; font.pixelSize: 15; font.features: { "tnum": 1 } } }
     Component {
         id: cButton
         Row {

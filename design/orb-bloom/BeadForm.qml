@@ -207,7 +207,7 @@ Item {
             const look = Math.sin(T * 0.8) * Math.min(1, Math.abs(Math.sin(T * 0.8)) * 3), lookY = Math.sin(T * 0.53)
             const bt = T % 3.6, blink = bt < 0.22 ? Math.sin(bt / 0.22 * pi) : 0
             const sway = Math.sin(T * 1.25), reach = 0.5 + 0.5 * Math.sin(T * 2.5 - 1.2)
-            const rt = T % 2.6, ring = rt < 1.1 ? Math.sin(rt * 26) * 0.2 * (1 - rt / 1.1) : 0
+            const rt = T % 2.4, ring = rt < 1.6 ? Math.sin(rt * 17) * 0.34 * (1 - rt / 1.6) : 0
             const dt2 = T % 2.2, drop = dt2 > 0.9 && dt2 < 1.15 ? Math.sin((dt2 - 0.9) / 0.25 * pi) : 0
             if (gl === "glass" && m > 0.9 && form.level >= 0 && dt2 < 0.9) {      // a drop falling into the glass
                 const y0 = c - 24 * z - 16 * u, rows = Math.floor((48 * z - 4.5 * u) / (5.2 * u)), ys = c + 24 * z - 4.5 * u - form.lv * rows * 5.2 * u

@@ -11,6 +11,7 @@ Item {
     property string family: "sans-serif"
     property real clock: 0
     property var note: null             // { text, action, tone: "ok" | "warn" | "bad" | "", more }
+    property bool hc: false
     property real t: 0                  // seconds since it came up
     property real life: 4.2
     signal action()
@@ -40,18 +41,18 @@ Item {
         width: row.implicitWidth + 30; height: 38; radius: 19
         x: toast.cx - width / 2; y: toast.cy - toast.r - 22 - 44 * toast.k - Math.sin(toast.clock * 1.2) * 1.5
         scale: 0.3 + 0.7 * toast.k; opacity: Math.min(1, toast.k * 1.6); transformOrigin: Item.Bottom
-        color: "#eb0a0b10"; border.width: 1; border.color: Qt.alpha(toast.ink, 0.35)
+        color: toast.hc ? "#000000" : "#eb0a0b10"; border.width: toast.hc ? 2 : 1; border.color: toast.hc ? "#ffffff" : Qt.alpha(toast.ink, 0.35)
         Row {
             id: row
             anchors.centerIn: parent; anchors.verticalCenterOffset: -1; spacing: 9
             Rectangle { width: 7; height: 7; radius: 3.5; color: toast.ink; anchors.verticalCenter: parent.verticalCenter
                 scale: 1 + 0.25 * Math.sin(toast.clock * 4) }
             Text { text: toast.last.text || ""; color: "#ffffff"; font.family: toast.family; font.pixelSize: 15; anchors.verticalCenter: parent.verticalCenter }
-            Text { visible: !!toast.last.more; text: toast.last.more || ""; color: "#8b91a8"; font.family: toast.family; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
+            Text { visible: !!toast.last.more; text: toast.last.more || ""; color: toast.hc ? "#ffffff" : "#8b91a8"; font.family: toast.family; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
             Rectangle {
                 visible: !!toast.last.action; anchors.verticalCenter: parent.verticalCenter
-                width: at.implicitWidth + 20; height: 26; radius: 13; color: ah.containsMouse ? Qt.alpha(toast.ink, 0.3) : Qt.alpha(toast.ink, 0.16)
-                Text { id: at; anchors.centerIn: parent; text: toast.last.action || ""; color: Qt.lighter(toast.ink, 1.3); font.family: toast.family; font.pixelSize: 13; font.weight: Font.Medium }
+                width: at.implicitWidth + 20; height: 26; radius: 13; color: toast.hc ? "#ffffff" : ah.containsMouse ? Qt.alpha(toast.ink, 0.3) : Qt.alpha(toast.ink, 0.16)
+                Text { id: at; anchors.centerIn: parent; text: toast.last.action || ""; color: toast.hc ? "#000000" : Qt.lighter(toast.ink, 1.3); font.family: toast.family; font.pixelSize: 13; font.weight: Font.Medium }
                 MouseArea { id: ah; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: toast.action() }
             }
         }

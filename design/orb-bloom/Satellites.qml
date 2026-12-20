@@ -12,6 +12,7 @@ Item {
     property string family: "sans-serif"
     property real clock: 0
     property bool mirrored: false       // the pill is on the left: sit on the right
+    property bool hc: false
     property bool shown: true
     property var items: []              // [{ id, kind: "timer" | "music" | "job" | "failed", label, total, left0 | pct0 }]
     signal chosen(string id)
@@ -60,8 +61,8 @@ Item {
             opacity: Math.min(1, k * 1.5); scale: 0.5 + 0.5 * k
             transformOrigin: sats.mirrored ? Item.Left : Item.Right
             visible: k > 0.01
-            color: hot ? "#f2141624" : "#e30a0b10"
-            border.width: 1; border.color: Qt.alpha(ink, hot ? 0.6 : 0.22)
+            color: sats.hc ? "#000000" : hot ? "#f2141624" : "#e30a0b10"
+            border.width: sats.hc ? 2 : 1; border.color: sats.hc ? "#ffffff" : Qt.alpha(ink, hot ? 0.6 : 0.22)
 
             // live values
             readonly property real remain: Math.max(0, (modelData.left0 || 0) - sats.clock)
@@ -112,7 +113,7 @@ Item {
                 }
                 Text {              // hover: what it is
                     visible: cap.hot; anchors.verticalCenter: parent.verticalCenter
-                    text: cap.modelData.label; color: "#aab0c6"
+                    text: cap.modelData.label; color: sats.hc ? "#ffffff" : "#aab0c6"
                     font.family: sats.family; font.pixelSize: 13
                 }
             }

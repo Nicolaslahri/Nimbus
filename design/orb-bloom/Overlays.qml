@@ -9,6 +9,8 @@ Item {
     property color tint: "#83e4fa"
     property string family: "sans-serif"
     property real clock: 0
+    property bool hc: false
+    property bool widgetsHidden: false   // all of them, from the orb's menu
     property real ox: 0
     property real oy: 0
     property real t: 0                  // seconds since this overlay came up
@@ -141,7 +143,7 @@ Item {
                 Rectangle { width: 20; height: 20; radius: 10; color: ov.tint; Text { anchors.centerIn: parent; text: "1"; color: "#0a0b10"; font.family: ov.family; font.pixelSize: 12; font.weight: Font.Bold } }
                 Text { text: "Press this to finish"; color: "#ffffff"; font.family: ov.family; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter } } }
         Rectangle {         // a blur patch over something private: a field of soft beads
-            x: stage.x + 430; y: stage.y + 168; width: 188; height: 96; radius: 12; color: "#d914161f"; clip: true; opacity: Math.min(1, Math.max(0, ov.t - 3.4) * 3)
+            x: stage.x + 430; y: stage.y + 56; width: 188; height: 96; radius: 12; color: "#d914161f"; clip: true; opacity: Math.min(1, Math.max(0, ov.t - 3.4) * 3)
             Grid { anchors.centerIn: parent; columns: 16; spacing: 7
                 Repeater { model: 112; Rectangle { required property int index; width: 4; height: 4; radius: 2; color: ov.tint; opacity: 0.12 + 0.2 * Math.abs(Math.sin(index * 1.7 + ov.clock)) } } }
             Text { anchors.centerIn: parent; text: "Hidden"; color: "#c2c7d8"; font.family: ov.family; font.pixelSize: 12 } }
@@ -153,8 +155,24 @@ Item {
         property string title: ""
         default property alias body: inner.data
         readonly property real k: Math.max(0, Math.min(1, (ov.t - delay) / 0.6))
-        opacity: k; scale: 0.9 + 0.1 * k
-        Rectangle { anchors.fill: parent; radius: 22; color: "#e30a0b10" }
+        property bool gone: false           // hidden by its own cross; the menu's "Show widgets" brings all back
+        property real on: gone || ov.widgetsHidden ? 0 : 1
+        Behavior on on { NumberAnimation { duration: 280; easing.type: Easing.InOutCubic } }
+        Connections { target: ov; function onWidgetsHiddenChanged() { if (!ov.widgetsHidden) tile.gone = false } }
+        opacity: k * on; scale: (0.9 + 0.1 * k) * (0.8 + 0.2 * on) * (drag.active ? 1.03 : 1)
+        Behavior on scale { NumberAnimation { duration: 140 } }
+        enabled: on > 0.5
+        z: drag.active ? 2 : 0
+        DragHandler { id: drag; target: tile; cursorShape: Qt.ClosedHandCursor }       // anywhere: no grid, no slots
+        HoverHandler { id: over; cursorShape: Qt.OpenHandCursor }
+        Rectangle { anchors.fill: parent; radius: 22; color: ov.hc ? "#000000" : drag.active ? "#f2141624" : "#e30a0b10"; border.width: ov.hc ? 2 : 0; border.color: "#ffffff" }
+        Rectangle {         // hide this one
+            z: 3; x: parent.width - 30; y: 8; width: 22; height: 22; radius: 11
+            opacity: over.hovered && !drag.active ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 140 } }
+            color: xh.containsMouse ? Qt.alpha(ov.tint, 0.3) : "#1fffffff"
+            Text { anchors.centerIn: parent; text: "✕"; color: "#ffffff"; font.pixelSize: 11 }
+            MouseArea { id: xh; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tile.gone = true }
+        }
         Canvas {
             anchors.fill: parent; anchors.margins: -3
             property real c: ov.clock
@@ -209,6 +227,11 @@ Item {
             Row { y: 26; spacing: 6
                 Repeater { model: ["No", "Yes"]; Rectangle { required property string modelData; required property int index; width: 54; height: 26; radius: 13; color: index ? Qt.alpha(ov.tint, 0.18) : "#12ffffff"
                     Text { anchors.centerIn: parent; text: parent.modelData; color: parent.index ? Qt.lighter(ov.tint, 1.2) : "#c2c7d8"; font.family: ov.family; font.pixelSize: 13 } } } } }
+    }
+    Text {
+        visible: ov.shown === "widgets"; anchors.horizontalCenter: parent.horizontalCenter; y: 190
+        opacity: ov.widgetsHidden ? 0.8 : 0; Behavior on opacity { NumberAnimation { duration: 300 } }
+        text: "Widgets hidden  ·  the orb’s menu brings them back"; color: "#aab0c6"; font.family: ov.family; font.pixelSize: 14
     }
     // the size of the dragged box
     Rectangle {

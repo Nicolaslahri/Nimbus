@@ -16,6 +16,7 @@ Item {
     property bool backdrop: false
     property bool hcKey: false              // H: high contrast on every state
     readonly property bool hc: hcKey || now.hc === true
+    property bool widgetsHidden: false      // W, or the widgets bead in the orb's menu
     property int tabAt: -1                  // Tab walks the pill's actions, Enter presses the one in the ring
     property bool paused: false
     property bool offline: false          // offscreen rendering: software canvas, fixed time step
@@ -200,7 +201,7 @@ Item {
         { g: "Cards", n: "What I changed", scene: "notebook", ms: 6000, label: "What I changed today", sub: "Pick one to undo it",
           rows: [{ text: "Renamed 14 photos", note: "10:12", state: "pick" }, { text: "Moved 12 files to Archive", note: "11:40", state: "pick" }, { text: "Edited hosts file", note: "13:02", state: "pick" }], actions: ["Undo all"] },
         { g: "Cards", n: "Clipped", scene: "screenshot", ms: 5200, label: "Clipped  ·  Valorant", text: "The last 30 seconds are saved.", sub: "1080p  ·  42 MB", actions: ["Delete", "Folder", "Premiere", "Open"] },
-        { g: "Cards", n: "Scam check", scene: "fault", ms: 6000, label: "This looks like a scam", text: "“Your account is locked. Call this number now.”", sub: "Pressure to act fast  ·  asks for remote access", actions: ["Not now, I started it", "Write to my contact", "End session"] },
+        { g: "Cards", n: "Scam check", scene: "fault", ms: 6000, label: "This looks like a scam", text: "“Your account is locked. Call this number now.”", sub: "Pressure to act fast  ·  asks for remote access", actions: ["I started it", "Tell my contact", "End session"] },
         { g: "Cards", n: "Scam guard", scene: "fault", ms: 5200, label: "Someone may be controlling this computer", text: "AnyDesk is connected from another country.", actions: ["I started it", "End session"], hot: true },
         { g: "Cards", n: "Price watch", scene: "pay", ms: 5200, label: "Wishlist  ·  Sony WH-1000XM5", plain: true, value: "₹24,990", sub: "Lowest ₹22,490  ·  highest ₹29,990  ·  down 8% this week", actions: ["Stop watching", "Open page"] },
         { g: "Cards", n: "Home", scene: "wifi", scene2: "ready", ms: 6000, label: "Home",
@@ -230,7 +231,10 @@ Item {
         { g: "Access", n: "High contrast", scene: "vault", ms: 5600, hc: true, label: "Permission", text: "Delete both clips for good?", sub: "8.6 GB  ·  this cannot be undone", actions: ["Deny", "Allow once"] },
         { g: "Access", n: "High contrast: a list", scene: "thinking", ms: 5600, hc: true, label: "Which one?", rows: [{ text: "Coast · Final", note: "edited today", state: "pick" }, { text: "Coast · Draft", note: "3 weeks ago", state: "pick" }], actions: ["Cancel"] },
         { g: "Access", n: "Keyboard focus", scene: "waiting", ms: 5600, focusAt: 1, label: "Reminder", text: "Call the dentist.", sub: "Tab moves the ring  ·  Enter presses it", actions: ["In an hour", "Done"] },
-        { g: "Access", n: "Keyboard focus, high contrast", scene: "waiting", ms: 5600, hc: true, focusAt: 0, label: "Reminder", text: "Call the dentist.", sub: "Tab moves the ring  ·  Enter presses it", actions: ["In an hour", "Done"] }
+        { g: "Access", n: "Keyboard focus, high contrast", scene: "waiting", ms: 5600, hc: true, focusAt: 0, label: "Reminder", text: "Call the dentist.", sub: "Tab moves the ring  ·  Enter presses it", actions: ["In an hour", "Done"] },
+        { g: "Access", n: "High contrast: a notice and running things", scene: "thinking", ms: 5600, hc: true, sats: true, label: "Working", text: "Reading the three reports…", toast: { text: "Usage limit is close", tone: "warn", action: "Why" } },
+        { g: "Access", n: "High contrast: the menu", scene: "ready", ms: 5200, hc: true, menu: true },
+        { g: "Access", n: "High contrast: widgets", scene: "ready", ms: 5600, hc: true, over: "widgets" }
     ]
     readonly property var qrSample: ["11111110010000101010101111111","10000010110101011000101000001","10111010010100101001101011101","10111010010001010101001011101","10111010111111111110001011101","10000010001010111001001000001","11111110101010101010101111111","00000000001000001111000000000","10101010000100001000100010010","10101101101111010000011001001","10001010001010100111010110111","01001100111101100011111101010","10101010000100111010010110011","10001001010000111111110111001","11010010001101010010111110111","01001100111100010111000101110","11010011000110000011110100011","01101001100011000010000110101","10011111001110100110100101011","01010101001101111111100010110","10110011111000100001111110000","00000000101010111011100010011","11111110011111010011101011011","10000010010000010010100010110","10111010100110001100111111011","10111010010100010000010001010","10111010110110100010101110001","10000010011110010011000111010","11111110111001010110110110111"]
     readonly property var now: beats[beat]
@@ -268,6 +272,7 @@ Item {
         else if (e.key === Qt.Key_Space && !now.input) paused = !paused
         else if (e.key === Qt.Key_B && !now.input) backdrop = !backdrop
         else if (e.key === Qt.Key_H && !now.input) hcKey = !hcKey
+        else if (e.key === Qt.Key_W && !now.input) widgetsHidden = !widgetsHidden
         else if (e.key === Qt.Key_Tab && (now.actions || []).length) tabAt = (tabAt + 1) % now.actions.length
         else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && tabAt >= 0 && !now.input) go(beat + 1)
         else if (e.key === Qt.Key_BracketRight) orbD = Math.min(280, orbD + 16)
@@ -370,7 +375,7 @@ Item {
     }
     Overlays {
         anchors.fill: parent
-        kind: root.now.over || ""; t: root.beatT; ox: root.ox; oy: root.oy; clock: root.clock; tint: orb.accent
+        kind: root.now.over || ""; t: root.beatT; ox: root.ox; oy: root.oy; hc: root.hc; widgetsHidden: root.widgetsHidden; clock: root.clock; tint: orb.accent
         family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
     }
     // take-over: an amber ring of beads turns round the orb for as long as Nimbus holds the mouse and keyboard
@@ -395,6 +400,7 @@ Item {
         anchors.fill: parent; z: 5
         cx: root.ox; cy: root.oy; r: bubble.r; tint: orb.accent; clock: root.clock
         family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
+        hc: root.hc
         note: root.now.toast || null; t: Math.max(0, root.beatT - 0.5)
         onAction: root.go(root.beat + 1)
     }
@@ -514,6 +520,7 @@ Item {
         anchors.fill: parent
         cx: root.ox; cy: root.oy; r: root.orbD / 2 * (bubble.r / (root.orbD / 2)); tint: orb.accent; clock: root.clock
         family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
+        hc: root.hc
         mirrored: bubble.side === "left"
         shown: root.now.sats !== false && !root.menuOpen && !root.settingsOpen && (root.now.sats === true || ["Working", "Answers", "Panels", "Care"].indexOf(root.now.g) >= 0)
         items: root.running.filter(x => x.beat !== root.now.n && (root.now.sats === true || x.id !== "failed"))
@@ -526,6 +533,7 @@ Item {
     MouseArea { anchors.fill: parent; enabled: root.menuOpen; z: -1; onClicked: root.menuOpen = false }     // click away
     OrbMenu {
         id: orbMenu
+        hc: root.hc; widgetsHidden: root.widgetsHidden
         anchors.fill: parent
         cx: root.ox; cy: root.oy; r: root.orbD / 2; tint: orb.accent; clock: root.clock
         family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
@@ -533,6 +541,7 @@ Item {
         onChosen: id => {
             root.menuOpen = false
             if (id === "settings") { root.paused = true; root.settingsOpen = true }
+            else if (id === "widgets") { root.widgetsHidden = !root.widgetsHidden; root.go(root.beats.findIndex(b => b.n === "Widgets on the desktop")) }
             else root.go(root.beats.findIndex(b => b.n === ({ quick: "Quick actions", model: "Choosing a model", jobs: "Scheduled", cost: "Usage" })[id]))
         }
     }
@@ -547,7 +556,7 @@ Item {
         x: root.ox + ((root.width - 1180) / 2 + 590 - root.ox) * grown - 590
         y: root.oy + (380 - root.oy) * grown - 380
         scale: 0.08 + 0.92 * grown; opacity: Math.min(1, grown * 1.8)
-        onLoaded: { item.embedded = true; item.offline = root.offline; item.closed.connect(() => { root.settingsOpen = false; root.paused = false; root.forceActiveFocus() }); item.forceActiveFocus() }
+        onLoaded: { item.embedded = true; item.hc = Qt.binding(() => root.hc); item.offline = root.offline; item.closed.connect(() => { root.settingsOpen = false; root.paused = false; root.forceActiveFocus() }); item.forceActiveFocus() }
     }
     MouseArea {
         x: root.ox - root.orbD / 2; y: root.oy - root.orbD / 2; width: root.orbD; height: root.orbD
