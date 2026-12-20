@@ -111,6 +111,13 @@ class Decide(unittest.TestCase):
         self.t[0] += 601
         self.assertTrue(self.s.decide("0.4.0+old", "i")[0])
 
+    def test_extension_that_stays_stale_is_given_up_on(self):
+        for _ in range(eb.MAX_AUTO):
+            self.assertTrue(self.s.decide("0.4.0+old", "i")[0])
+            self.t[0] += 601
+        self.assertEqual(self.s.decide("0.4.0+old", "i"), (False, "still stale after reloads"))
+        self.assertTrue(self.s.decide("0.4.0+old", "other")[0])   # another install is judged on its own
+
     def test_unwritable_stamp_means_no_reload(self):
         os.makedirs(os.path.join(self.root, eb.STAMP_REL))   # a directory where the file should be
         self.assertEqual(self.s.decide("", "i"), (False, "stamp not writable"))

@@ -17,6 +17,7 @@ import threading
 import time
 
 RELOAD_EVERY = 600.0
+MAX_AUTO = 2   # automatic reloads per (build, install) per daemon run; Chrome loading a different folder must not reload every 10 min forever
 STAMP_REL = os.path.join("src", "build.js")
 _SKIP_DIRS = {"node_modules", "test", "tests", "scripts", "store", "dist", "coverage", ".git", "__pycache__"}
 _SKIP_FILES = {"package.json", "package-lock.json", "nimbus-secret.json", "STORE.md", "README.md"}
@@ -137,6 +138,8 @@ class ExtSync:
     def __init__(self, root: str, gate: ReloadGate | None = None) -> None:
         self.root = root
         self.gate = gate or ReloadGate()
+        self._tries: dict = {}
+        self._tlock = threading.Lock()
 
     def current(self) -> str:
         return folder_build(self.root)
@@ -148,8 +151,14 @@ class ExtSync:
             return False, "same build" if cur else "no extension folder"
         if not write_stamp(self.root, cur):
             return False, "stamp not writable"
-        if not self.gate.allow((cur, install_id or "")):
+        key = (cur, install_id or "")
+        with self._tlock:
+            if self._tries.get(key, 0) >= MAX_AUTO:
+                return False, "still stale after reloads"
+        if not self.gate.allow(key):
             return False, "rate limited"
+        with self._tlock:
+            self._tries[key] = self._tries.get(key, 0) + 1
         return True, f"loaded {reported or 'unstamped'}, on disk {cur}"
 
     def prepare_manual(self, install_id=None) -> str:
