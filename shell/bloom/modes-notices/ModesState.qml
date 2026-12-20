@@ -88,6 +88,7 @@ QtObject {
         push({ key: "bridge", text: "Browser disconnected", tone: "warn", action: "Reconnect", life: 1800,
                act: { k: "fix", d: { id: "reconnect_browser" } } })
     }
+    Component.onCompleted: bridgeChanged()          // the shell may start while the bridge is already down
     function bridgeChanged() {
         if (bridgeBad()) { if (!bridgeShown && !bridgeTimer.running) bridgeTimer.start(); return }
         bridgeTimer.stop()

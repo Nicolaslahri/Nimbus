@@ -709,6 +709,14 @@ def replay():
         h.stack.close()
 
 
+class ConnWatchRestartTests(unittest.TestCase):
+    def test_a_bridge_seen_before_still_counts_after_a_daemon_restart(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nimbusd.py"), encoding="utf-8").read()
+        body = src[src.index("def _conn_watch"):][:2200]
+        self.assertIn('"bridge-seen"', body)
+        self.assertIn("ever_up, down_at, since = os.path.exists(seen)", body)
+
+
 if __name__ == "__main__":
     if "--replay" in sys.argv:
         replay()
