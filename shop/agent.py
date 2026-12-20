@@ -37,6 +37,7 @@ POLL_S = 0.5
 MAX_ADVANCE = 3                           # "Proceed"/"Continue" steps taken to get from a cart to the pay step
 PRODUCT_LIMIT = 5
 
+FINAL_PAY = re.compile(FINAL_PAY_RE, re.I)
 ADD_RE = re.compile(r"^(add( to (cart|bag|basket))?)$", re.I)
 PLUS_RE = re.compile(r"^(\+|plus|add more|increase( quantity)?)$", re.I)
 LOGIN_RE = re.compile(r"^(log ?in|sign ?in|log ?in ?/ ?sign ?up|log ?in or sign ?up|sign ?up|login to .{0,30})$", re.I)
@@ -644,6 +645,14 @@ class ModelDriver(AdapterDriver):
                 return parsed
             views, heads, refs = self._wait_view()
             adv = next((v for v in views if v.cls == "advance" and ADV_STEP_RE.search(v.label) and not v.blocked and v.note not in ("disabled", "offsite")), None)
+            if adv is None and step < MAX_ADVANCE:
+                # Hybrid: the word list did not find the next step (every shop words it its own way), so the AI picks it
+                # from the page. It never sees a pay control (blocked in the page, and refused again below), and it may
+                # answer that there is none.
+                adv = self._choose(views, heads, "the control that moves this order one step forward toward the final review "
+                                   "page (choose address, choose delivery, choose payment method, continue). NEVER a control "
+                                   "that pays, places or confirms the order. Answer null if there is none.",
+                                   lambda v: v.cls != "pay" and not FINAL_PAY.search(v.label) and v.kind in ("button", "link", "choice"))
             if adv is None or step == MAX_ADVANCE:
                 break
             before = self._sig(views)
