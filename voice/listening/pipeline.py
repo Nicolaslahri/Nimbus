@@ -71,6 +71,7 @@ __all__ = ["Pipeline", "build", "main", "pipeline", "PROVIDER_ORDER", "STAGE_NAM
            "BARE_WAKE_ID_BASE", "SHUTDOWN_BUDGET_S"]
 
 SHUTDOWN_BUDGET_S = 3.0
+MIC_WAIT_S = 20.0   # after the speech model is warm, how long boot waits for the first microphone frame
 PROVIDER_BUDGET_S = 0.12        # a provider that times out costs evidence (tts echo, wake text): be generous
 WARMUP_BUDGET_S = 0.6           # first call of a provider: lazy imports / model loads
 MAX_MUTE_S = 4 * 3600.0         # "mute until unmute" still ends if the unmute line is ever lost
@@ -1066,12 +1067,18 @@ class Pipeline:
             limit = max(1.0, self.cfg.timeouts.boot_s - 5.0)
             t0 = self.clock.now()
             asr_ok = self.asr.warm(0.0 if self.sync else limit)
+            asr_done_at = self.clock.now() - t0
             last_status = -1e9
             while not self._stop.is_set():
                 if self._capture_running() or self.sync:
                     break
                 elapsed = self.clock.now() - t0
                 if elapsed >= limit:
+                    break
+                # The speech model is warm now: a microphone that has not produced a frame MIC_WAIT_S after the start is a
+                # problem to report ("ready" with a status, retried in the background), not a reason to leave the setup
+                # screen on "Loading the speech model" for the rest of the 2 minute boot budget.
+                if asr_ok is True and elapsed >= max(MIC_WAIT_S, asr_done_at + 3.0):  # the mic has been opening since the start
                     break
                 if elapsed - last_status >= 5.0:
                     last_status = elapsed

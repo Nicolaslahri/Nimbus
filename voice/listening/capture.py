@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import collections
 import importlib
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -601,12 +602,26 @@ class Capture(StageBase):
                     self._degraded = True
                     self.counters["degraded_entries"] += 1
                     self._announce_degraded(kind)
+            self._note_failure(kind, exc)
             delay = self._backoff(count)
             self.backoffs.append(delay)
             self._retry_at = now + delay
             self._state = "degraded" if self._degraded else "reconnecting"
             degraded = self._degraded
         self._status("mic: unavailable, retrying" if degraded else "mic: reconnecting", False)
+
+    def _note_failure(self, kind: str, exc: Optional[BaseException]) -> None:
+        """One line on stderr (voice-errors.log on Windows) per failure kind and message, so a mic that never opens
+        leaves its reason behind. Counted per distinct text: the same failure repeating does not flood the log."""
+        text = f"{kind}: {type(exc).__name__}: {exc}" if exc is not None else kind
+        seen = self.__dict__.setdefault("_noted", {})
+        n = seen[text] = seen.get(text, 0) + 1
+        if n <= 2 or n % 50 == 0:
+            try:
+                sys.stderr.write(f"[nimbus-capture] mic failure #{n}: {text}\n")
+                sys.stderr.flush()
+            except Exception:
+                pass
 
     def _announce_degraded(self, why: str) -> None:
         try:
@@ -638,7 +653,15 @@ class Capture(StageBase):
             self._fail(sess, kind, exc, now)
             return
         grace = FIRST_FRAME_GRACE if first_t is None else 1.0
-        if now - last_rx > float(ctx.cfg.audio.stall_s) * grace:
+        limit = float(ctx.cfg.audio.stall_s) * grace
+        if first_t is None:
+            # A source that is slow to open on purpose (Windows: PortAudio import, a Bluetooth headset waking up, the
+            # WASAPI start bound of 5 s) says how long it needs: 3 s killed every attempt before its first frame.
+            try:
+                limit = max(limit, float(getattr(sess.src, "first_frame_s", 0) or 0))
+            except (TypeError, ValueError):
+                pass
+        if now - last_rx > limit:
             self._fail(sess, "stall", None, now)
             return
         if win_start is not None and now - win_start >= WINDOW_S:

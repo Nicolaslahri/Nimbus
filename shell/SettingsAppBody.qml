@@ -30,6 +30,9 @@ Item {
     signal closeRequested()
     signal chooseAvatarRequested()      // the host opens its native file dialog, then sends {cmd:"appearance", op:"avatar", path}
 
+    property bool hotkeysAsked: false   // the Hotkeys page asked the daemon for its list and has not given up waiting
+    Timer { id: hotkeysWait; interval: 6000; onTriggered: win.hotkeysAsked = false }
+
     function hasSection(id) { for (const s of sections) if (s.id === id) return true; return false }
     function open(id) { if (id && hasSection(id)) section = id }      // an id this build has no page for is ignored
     function openSection(id, key) { win.open(id); if (view) view.openSection(id, key || "") }
@@ -59,6 +62,9 @@ Item {
     readonly property var healthChecks: ((ui.diagnose && ui.diagnose.checks) || []).map(c => ({
         id: c.id || c.title, ok: c.status === "ok", msg: (c.title || "") + (c.detail ? ": " + c.detail : ""),
         fix: c.fix ? (c.fix.label || "Fix") : "" }))
+    // The System page's "Browser and app bridge" row: connected, or not (with the reason when the daemon gave one).
+    readonly property var bridgeInfo: ui.bridgeUp === true ? { state: "connected", detail: qsTr("The browser extension is connected.") }
+        : { state: "down", detail: ui.bridgeError ? String(ui.bridgeError) : qsTr("No browser extension is connected. Add or pair it from Integrations.") }
     VoiceBridge { id: voiceBridge; ui: win.ui }
 
     // Page wiring: called once per page right after it loads.
@@ -98,6 +104,12 @@ Item {
             p.canForce = Qt.binding(() => ui.hotkeys.canForce === true)
             p.note = Qt.binding(() => ui.hotkeys.note || "")
             p.backend = Qt.binding(() => ui.hotkeys.backend || "hyprland")
+            // Nothing else asks the daemon for the list on the Windows host (AssistantPanel does it on Linux), so the page
+            // sat on its empty default ("This desktop cannot bind global keys") until a restart. Ask now, and spin meanwhile.
+            win.hotkeysAsked = true
+            hotkeysWait.restart()
+            p.loading = Qt.binding(() => win.hotkeysAsked && (ui.hotkeys.actions || []).length === 0 && !ui.hotkeys.error)
+            ui.toClient({ cmd: "hotkeys" })
             p.ptt = Qt.binding(() => ui.ptt)
             p.setHotkey.connect(function (hid, combo, force) { ui.toClient({ cmd: "hotkeys_set", action: hid, chord: combo, force: force === true }) })
             p.resetHotkey.connect(function (hid) {
@@ -130,6 +142,13 @@ Item {
                 }
             })
             p.debugReport.connect(function () { ui.toClient({ cmd: "debug" }) })
+            // Connections and Updates rows: the daemon's bridge events (ui.bridgeUp / bridgeError) and update_status (updater.py)
+            p.bridge = Qt.binding(() => win.bridgeInfo)
+            p.update = Qt.binding(() => ui.updateStatus || ({}))
+            p.updateBusy = Qt.binding(() => (ui.updateStatus && ui.updateStatus.busy) || "")
+            p.updateError = Qt.binding(() => (ui.updateStatus && ui.updateStatus.error) || "")
+            p.updateOp.connect(function (op) { ui.toClient({ cmd: "update", op: op }) })
+            ui.toClient({ cmd: "update", op: "status" })
             WParts.attach(ui, p, Qt)
         } else if (id === "appearance") {
             const st = () => (ui.appearance && ui.appearance.settings) || ({})

@@ -23,7 +23,7 @@ __all__ = ["SoundDeviceSource", "CaptureStall", "CaptureUnavailable"]
 QUEUE_MAX = 100
 POLL_S = 3.0
 CLOSE_BOUND_S = 1.0
-OPEN_BOUND_S = 5.0
+OPEN_BOUND_S = 10.0
 XRUN_LIMIT = 5
 XRUN_WINDOW_S = 10.0
 
@@ -74,6 +74,10 @@ class SoundDeviceSource(StageBase):
     """core.Source: 16 kHz mono int16 frames of 320 samples from the default mic."""
 
     name = "capture_win"
+    # How long Capture waits for the first frame of a new stream before it calls the attempt stalled (capture.py reads it).
+    # Importing PortAudio, waking a Bluetooth headset and the WASAPI start (bounded at OPEN_BOUND_S) take longer than the
+    # 3 s a wired mic needs; a laptop that cold-started the listener never got a stream through that window.
+    first_frame_s = 15.0
 
     def __init__(self, ctx=None, *, sd=None, device=None, stall_s: Optional[float] = None,
                  poll_s: float = POLL_S, poller: bool = True, loopback: bool = False,
@@ -242,12 +246,27 @@ class SoundDeviceSource(StageBase):
                 extra = None
         kw = dict(samplerate=SR, channels=1, dtype="int16", blocksize=FRAME_SAMPLES,
                   device=dev, callback=self._callback)
+        errors: list = []
         if extra is not None:
             try:
                 return sd.RawInputStream(extra_settings=extra, **kw)
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 self.counters["wasapi_fallback"] += 1
-        return sd.RawInputStream(**kw)
+                errors.append(f"WASAPI auto-convert on {dev!r}: {e}")
+        try:
+            return sd.RawInputStream(**kw)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"plain stream on {dev!r}: {e}")
+            # WASAPI shared mode only takes the device's own rate. The Windows default input of the default host API
+            # (MME) converts to 16 kHz itself, and it is what the setup meter opens, so it is the last resort.
+            if dev is None or self._device_arg not in (None, "default") or self._loopback:
+                raise
+            self.counters["default_fallback"] += 1
+            try:
+                return sd.RawInputStream(**{**kw, "device": None})
+            except Exception as e2:  # noqa: BLE001
+                errors.append(f"default input: {e2}")
+                raise CaptureUnavailable("; ".join(errors)) from e2
 
     def _open(self) -> None:
         self._hit("capture.open")

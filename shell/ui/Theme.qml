@@ -84,7 +84,10 @@ QtObject {
         if (hc) return accentDefault
         if (accentCustom.a > 0) return accentCustom
         if (accentTheme.a > 0) return accentTheme
-        if (accentOS.a > 0) return accentOS
+        // The system accent is not something the user picked in Nimbus, and Windows hands over its darker shades
+        // (a deep blue measured 2.2 to 1 on the dark cards, under the 3 to 1 minimum for sliders and rings), so it is
+        // lifted until shapes in it can be seen. A swatch (accentCustom) or theme.json colour is used exactly as chosen.
+        if (accentOS.a > 0) return ensure(accentOS, surfaceBase, 3.2)
         return accentDefault
     }
     readonly property color accentText: ensure(accent, surfaceBase, 4.5)

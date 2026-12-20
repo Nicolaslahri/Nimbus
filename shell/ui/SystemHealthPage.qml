@@ -47,6 +47,16 @@ Item {
     readonly property bool restartNeeded: !!update && update.restartNeeded === true
     readonly property bool canRollback: !!update && update.canRollback === true
     readonly property string currentVersion: update && update.current ? update.current : ""
+    readonly property bool checkFailed: !!update && update.checkOk === false
+    readonly property real checkedAt: update && update.checkedAt ? Number(update.checkedAt) : 0
+    // "Following main, checked 14:05" (branch and the last look at GitHub) plus why a check failed
+    readonly property string updateDetail: {
+        var bits = []
+        if (update && update.branch) bits.push(qsTr("Following %1").arg(update.branch))
+        if (checkedAt > 0) bits.push(qsTr("checked %1").arg(Qt.formatDateTime(new Date(checkedAt * 1000), "d MMM, hh:mm")))
+        var m = update && update.message ? String(update.message) : ""
+        return bits.join(", ") + (m !== "" ? (bits.length ? ". " : "") + m : "")
+    }
     readonly property var noteLines: {
         var n = update ? update.notes : ""
         if (!n) return []
@@ -253,12 +263,19 @@ Item {
                                 Layout.fillWidth: true; role: "bodyStrong"
                                 text: root.restartNeeded ? qsTr("Restart to finish updating to %1").arg(root.update.available || "")
                                     : root.hasUpdate ? qsTr("Version %1 is available").arg(root.update.available)
-                                    : root.currentVersion === "" ? qsTr("Update status unknown") : qsTr("Nimbus is up to date")
+                                    : root.currentVersion === "" ? qsTr("Update status unknown")
+                                    : root.checkFailed ? qsTr("Could not check for updates")
+                                    : root.checkedAt === 0 ? qsTr("Not checked yet") : qsTr("Nimbus is up to date")
                             }
                             Label {
                                 visible: root.currentVersion !== ""
                                 Layout.fillWidth: true; role: "caption"; dim: true
                                 text: qsTr("Installed: %1").arg(root.currentVersion)
+                            }
+                            Label {
+                                visible: root.updateDetail !== ""
+                                Layout.fillWidth: true; role: "caption"; dim: true
+                                text: root.updateDetail
                             }
                         }
                         Badge {
