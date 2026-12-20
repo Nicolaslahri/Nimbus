@@ -9660,15 +9660,17 @@ class Daemon:
         return claude_warm.system_key(system_prompt(self.screen))
 
     def _translate_brain(self, system: str, user: str) -> str:
-        """translate.py's fallback when no translation endpoint is configured: the model Nimbus already uses. A small
-        Claude is enough for translation; the brain is renewed every 20 uses so its history stays short."""
-        model = "claude-haiku-5-5" if self.model.startswith("claude") else self.model
+        """translate.py's main engine: the same model and client Nimbus answers with (self.model), with the strict
+        translation prompt as its system prompt. The brain is kept warm between translations and renewed every 20 uses
+        so its history stays short."""
+        model = self.model
         with self._tr["lock"]:
             b = self._tr["brain"]
-            if not b or not b.alive() or self._tr["uses"] >= 20 or b.model != model:
+            if not b or not b.alive() or self._tr["uses"] >= 20 or b.model != model or getattr(b, "tr_system", None) != system:
                 if b:
                     b.close()
                 b = self._tr["brain"] = make_brain(self.cfg, model, None, system)
+                b.tr_system = system
                 self._tr["uses"] = 0
             self._tr["uses"] += 1
             return json.dumps(b.ask([{"type": "text", "text": user}]), ensure_ascii=False)
