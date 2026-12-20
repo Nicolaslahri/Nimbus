@@ -1,0 +1,11 @@
+# Nimbus "Wake word" option (needs voice): say the wake word instead of pressing a key (voice/listening/wakeword.py).
+# Installed by install.ps1 unless -NoWakeWord or -NoVoice (Setup: /NOWAKEWORD), and installable later from Settings, System.
+# openwakeword runs on onnxruntime here; its tflite-runtime dependency is Linux-only and is not needed on Windows.
+# Echo cancelling (speexdsp, webrtc-audio-processing) has no Windows wheels (both build from source with SWIG and a C
+# compiler), so it is not listed: voice/listening/aec.py falls back to its own software canceller.
+openwakeword>=0.6
+onnxruntime>=1.17
+scipy>=1.10
+scikit-learn>=1.3
+tqdm>=4
+requests>=2.31

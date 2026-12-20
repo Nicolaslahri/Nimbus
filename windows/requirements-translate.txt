@@ -1,0 +1,5 @@
+# Nimbus "Offline translation" option: translate with no internet (translate.py, argostranslate).
+# Installed by install.ps1 unless -NoTranslate (Setup: /NOTRANSLATE), and installable later from Settings, System.
+# The language pair is NOT downloaded here: optional_parts.ensure_argos_pair fetches it the first time it is needed.
+# argostranslate brings ctranslate2, sentencepiece, spacy and stanza (which needs torch, the CPU build on Windows).
+argostranslate>=1.9

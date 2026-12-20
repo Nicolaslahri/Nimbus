@@ -1,0 +1,8 @@
+# Nimbus "Natural voice" option: the talk-back voices (voice/talkback). Installed by install.ps1 unless -NoNaturalVoice
+# (Setup: the Natural voice option, /NONATURALVOICE), kept current by the updater when already present, and installable
+# later from Settings, System, Install missing parts. Nothing here speaks by itself: talk-back stays off until switched on.
+# torch from PyPI on Windows is the CPU build (a few hundred MB); Kokoro and Pocket TTS both run well on the CPU.
+kokoro>=0.9.4,<1; python_version < "3.13"   # Kokoro-82M (Apache-2.0); kokoro and misaki support Python up to 3.12 only
+torch>=2.5                                    # shared by Kokoro and Pocket TTS
+edge-tts>=7.0                                 # Microsoft Edge online voices (talk-back "edge" engine)
+pocket-tts>=4.0                               # Pocket TTS, a small local voice (voice/talkback/engines.py, "pocket")

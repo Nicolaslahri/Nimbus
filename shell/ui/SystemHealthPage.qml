@@ -24,6 +24,7 @@ Item {
     property string updateError: ""
     property bool offline: false
     property var offlineQueue: []              // [{id, text, kind?: task|message}]  event offline
+    property var parts: ({})                   // optional parts that are not installed  event parts_state
 
     // ---- out ----
     signal diagnose()
@@ -32,6 +33,8 @@ Item {
     signal updateOp(string op)                 // check | apply | rollback
     signal queueOp(string op, string id)       // run | drop | send; id "" = all
     signal dismissError()
+    signal installPart(string id)              // install one optional part (Natural voice, Wake word ...)
+    signal refreshParts()
 
     readonly property int total: checks.length
     readonly property int failed: { var n = 0; for (var i = 0; i < checks.length; ++i) if (!checks[i].ok) ++n; return n }
@@ -202,6 +205,15 @@ Item {
                         stateText: root.brainHung ? qsTr("Restarting") : qsTr("Running")
                     }
                 }
+            }
+
+            // ------------------------------------------------ optional parts
+            PartsSection {
+                objectName: "partsSection"
+                Layout.fillWidth: true
+                parts: root.parts
+                onInstall: id => root.installPart(id)
+                onRefresh: root.refreshParts()
             }
 
             // ------------------------------------------------ updates

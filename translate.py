@@ -281,6 +281,11 @@ def _via_argos(text: str, src: str | None, dst: str) -> tuple[str | None, str] |
     if not src:
         return None
     try:
+        import optional_parts  # noqa: PLC0415
+        optional_parts.ensure_argos_pair(src, dst)   # the language pair is fetched the first time it is needed, not at install
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         out = at.translate(text, src, dst)
     except Exception:  # noqa: BLE001
         return None

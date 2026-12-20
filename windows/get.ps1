@@ -194,6 +194,11 @@ try {
     $o.Camera = -not $env:NIMBUS_NO_CAMERA
     $o.Startup = -not $env:NIMBUS_NO_STARTUP
     $o.Claude = -not $env:NIMBUS_NO_CLAUDE
+    $o.Natural = -not $env:NIMBUS_NO_NATURAL_VOICE      # the optional parts: all on by default
+    $o.Wake = -not $env:NIMBUS_NO_WAKE_WORD
+    $o.Translate = -not $env:NIMBUS_NO_TRANSLATE
+    $o.Ocr = -not $env:NIMBUS_NO_OCR
+    $o.Extras = -not $env:NIMBUS_NO_EXTRAS
     $o.Elevated = ($env:NIMBUS_ELEVATED -eq '1')
     if ($Ask) { Write-Rule 'Choose what to install (press Enter to keep the answer in brackets)' }
     $o.Voice = Ask-YesNo 'Voice control (talk to Nimbus; downloads a speech model)?' $o.Voice
@@ -212,6 +217,11 @@ try {
     $o.Camera = Ask-YesNo 'Camera features (OpenCV and MediaPipe for gestures, posture and more; the camera stays off until you switch a feature on)?' $o.Camera
     $o.Ext = Ask-YesNo 'Register the browser extension host (wallet fill in Chrome, Edge, Brave)?' $o.Ext
     $o.Startup = Ask-YesNo 'Start Nimbus when you sign in to Windows?' $o.Startup
+    $o.Natural = Ask-YesNo 'Natural voice (Kokoro and Pocket TTS talk-back voices; adds PyTorch, a few hundred MB)?' $o.Natural
+    if ($o.Voice) { $o.Wake = Ask-YesNo 'Wake word (say the wake word instead of pressing a key)?' $o.Wake } else { $o.Wake = $false }
+    $o.Translate = Ask-YesNo 'Offline translation (the language pair downloads the first time you translate)?' $o.Translate
+    $o.Ocr = Ask-YesNo 'Screen text reading (installs the Tesseract program with winget)?' $o.Ocr
+    $o.Extras = Ask-YesNo 'Extra integrations (YouTube Music, your Telegram account, meeting search)?' $o.Extras
     if ($facts.Claude) {
         Write-Host '  Claude Code is already installed: nothing to do there.'
         $o.Claude = $false
@@ -226,6 +236,11 @@ try {
     Write-Host ("  Camera features   " + $(if ($o.Camera) { 'install (camera stays off by default)' } else { 'skip' }))
     Write-Host ("  Browser ext. host " + $(if ($o.Ext) { 'register' } else { 'skip' }))
     Write-Host ("  Start with Windows " + $(if ($o.Startup) { 'yes' } else { 'no' }))
+    Write-Host ("  Natural voice     " + $(if ($o.Natural) { 'install' } else { 'skip' }))
+    Write-Host ("  Wake word         " + $(if ($o.Wake) { 'install' } else { 'skip' }))
+    Write-Host ("  Offline translation " + $(if ($o.Translate) { 'install' } else { 'skip' }))
+    Write-Host ("  Screen text reading " + $(if ($o.Ocr) { 'install' } else { 'skip' }))
+    Write-Host ("  Extra integrations " + $(if ($o.Extras) { 'install' } else { 'skip' }))
     Write-Host ("  Claude Code       " + $(if ($facts.Claude) { 'already installed' } elseif ($o.Claude) { 'install' } else { 'skip' }))
     Write-Host ("  Run as admin task " + $(if ($o.Elevated) { 'yes (one Windows permission prompt)' } else { 'no' }))
     if (-not $Ask) { Write-Host '  (not asking: NIMBUS_YES=1, CI, or no interactive console; using the defaults above)' -ForegroundColor DarkGray }
@@ -302,6 +317,11 @@ try {
     if (-not $o.Ext) { $psArgs += '-NoExtensionHost' }
     if (-not $o.Startup) { $psArgs += '-NoStartup' }
     if (-not $o.Claude) { $psArgs += '-NoClaude' }
+    if (-not $o.Natural) { $psArgs += '-NoNaturalVoice' }
+    if (-not $o.Wake) { $psArgs += '-NoWakeWord' }
+    if (-not $o.Translate) { $psArgs += '-NoTranslate' }
+    if (-not $o.Ocr) { $psArgs += '-NoOcr' }
+    if (-not $o.Extras) { $psArgs += '-NoExtras' }
     if ($o.Elevated) { $psArgs += '-Elevated' }
     if (-not $IsConsole -or $env:CI) { $psArgs += '-NoSignIn' }   # nobody there to answer a Windows permission prompt
     if ($o.Voice -and $o.Model) { $env:NIMBUS_WHISPER = $o.Model }
