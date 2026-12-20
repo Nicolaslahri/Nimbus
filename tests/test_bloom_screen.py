@@ -125,6 +125,19 @@ class ScreenInTheShell(unittest.TestCase):
         self.settle()
         self.assertEqual(self.beat(), "resting")
 
+    def test_click_by_voice_pill_lapses_and_ignores_a_foreign_clear(self):
+        h = self.h
+        h.exec(ev("draw", {"id": "vc1", "shape": "text", "at": [10, 20], "text": "1", "size": 17, "box": True, "badge": True, "color": "#83e4fa"}))
+        self.settle()
+        h.exec(ev("draw", {"clear": True, "id": "other-drawing"}))
+        self.settle()
+        self.assertEqual(self.beat(), "click-by-voice")
+        src = (ROOT / "shell/bloom/screen-system/ScreenState.qml").read_text(encoding="utf-8")
+        self.assertIn("badgeLapse", src)      # voice_click's overlay lapses after 120 s without a clear event: the pill must not outlive it
+        h.exec(ev("draw", {"clear": True}))
+        self.settle()
+        self.assertEqual(self.beat(), "resting")
+
     def test_air_draw_pill_and_the_fingertip(self):
         h = self.h
         h.exec(ev("card", {"type": "airdraw", "id": "airdraw", "state": "on", "label": "Air draw", "quiet": True}))

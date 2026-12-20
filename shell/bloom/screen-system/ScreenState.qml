@@ -41,6 +41,7 @@ QtObject {
     readonly property Timer subFade: Timer { id: subFade; interval: 4500; onTriggered: ss.sub = null }
     readonly property Timer ptrHide: Timer { interval: 1600; onTriggered: ss.ptr = null }
     readonly property Timer airHide: Timer { interval: 1600; onTriggered: { ss.airDown = false; ss.airX = -1 } }
+    readonly property Timer badgeLapse: Timer { interval: 125000; onTriggered: { ss.badgeIds = ({}); ss.badgeN = 0 } }   // voice_click's overlay lapses by itself after 120 s without a clear event
     readonly property Timer camHide: Timer { interval: 6000; onTriggered: ss.cam = false }
     readonly property Timer widgetsHide: Timer { interval: 6000; onTriggered: ss.widgetsNote = false }
     readonly property Timer levelTick: Timer { interval: 250; repeat: true; running: ss.mic.on === true; onTriggered: ss.flushLevel() }
@@ -105,10 +106,13 @@ QtObject {
     }
     // legacy "draw" events carry the numbers for voice click and the grid: text shapes with a box, one per number
     function drawEvent(d) {
-        if (d.clear) { badgeIds = ({}); badgeN = 0; return }
+        if (d.clear) {
+            if (d.id !== undefined && d.id !== null && !badgeIds[String(d.id)]) return    // another overlay's single drawing went away, not the numbers
+            badgeIds = ({}); badgeN = 0; badgeLapse.stop(); return
+        }
         if (d.shape === "text" && d.box === true && /^\d+$/.test(String(d.text || ""))) {
             const m = Object.assign({}, badgeIds); m[String(d.id || badgeN)] = true
-            badgeIds = m; badgeN = Object.keys(m).length
+            badgeIds = m; badgeN = Object.keys(m).length; badgeLapse.restart()
         }
     }
     function ink2(e) {
