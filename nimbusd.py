@@ -621,11 +621,14 @@ YT_VIDEO_LINKS = ("ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-l
 CLICK_WAIT_MS = 10000   # a results page renders late (YouTube took >3 s): wait this long for a selector to appear before failing
 
 
-def click_selector_call(br, a: dict):
+def click_selector_call(br, a: dict, tab: int | None = None):
     """web_click_selector: the extension polls for the selector up to wait_ms (a late-rendering results page), and the
-    bridge call is allowed that long plus its usual slack."""
+    bridge call is allowed that long plus its usual slack. `tab` is the tab the last navigate returned: without it the
+    extension acts on the browser's focused tab, which is not the page just loaded when the browser sits on another
+    workspace or the load went to a new tab."""
     wait_ms = max(0, min(int(a.get("wait_ms", CLICK_WAIT_MS)), 30000))
-    return br.call("click_selector", timeout=12 + wait_ms / 1000.0, selector=a["selector"], nth=int(a.get("nth") or 1), wait_ms=wait_ms)
+    extra = {"tab": int(tab)} if isinstance(tab, int) and not isinstance(tab, bool) else {}
+    return br.call("click_selector", timeout=12 + wait_ms / 1000.0, selector=a["selector"], nth=int(a.get("nth") or 1), wait_ms=wait_ms, **extra)
 
 
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
@@ -5534,6 +5537,14 @@ class Task:
             if do != "key" or re.search(r"enter|return|space", str(a.get("keys", "")), re.I):
                 raise PermissionError("this is a checkout page: use the order flow, Nimbus does not click by position here")
 
+    def navigate(self, br, **kw):
+        """br.call("navigate") that remembers the tab it loaded, so a click on this page's result lands in that tab."""
+        r = br.call("navigate", **kw)
+        tid = r.get("tabId", r.get("tab")) if isinstance(r, dict) else None
+        if isinstance(tid, int) and not isinstance(tid, bool):
+            self.nav_tab = tid
+        return r
+
     def ticket_for(self, url: str) -> dict:
         """A navigation ticket (the wallet may fill on this origin) only for a site the user named in their own
         request, or a shop they have ordered from. The model's own detours, redirects and popups get none."""
@@ -6669,7 +6680,7 @@ class Task:
             # load the page there in the background and say where it is.
             far = browser_window(windows)
             if far:
-                br.call("navigate", url=a["url"], newTab=True, focus=False, timeout=15, **self.window_arg(far["id"], windows))
+                self.navigate(br, url=a["url"], newTab=True, focus=False, timeout=15, **self.window_arg(far["id"], windows))
                 return f"ok (page is on workspace {far['workspace']})"
         if here == "":
             # No browser anywhere: open one here and load the page in it.
@@ -6684,7 +6695,7 @@ class Task:
                         break
                 br.wait_focus(t_focus, 0.3)  # the extension hears the new window's focus
                 with self.waiting("page", "Waiting for the page to load", 15):
-                    br.call("navigate", url=a["url"], newTab=False, focus=False, timeout=15)
+                    self.navigate(br, url=a["url"], newTab=False, focus=False, timeout=15)
                 return "ok"
         if do == "web_go" and a.get("new_tab") and not br.has_window:
             # The extension's Chrome profile has no window: a tab there would open a new window in a profile the user
@@ -6694,14 +6705,14 @@ class Task:
             return "ok"
         if do == "web_go":
             with self.waiting("page", "Waiting for the page to load", 15):
-                br.call("navigate", url=a["url"], newTab=bool(a.get("new_tab")), focus=False, timeout=15,
+                self.navigate(br, url=a["url"], newTab=bool(a.get("new_tab")), focus=False, timeout=15,
                         **self.ticket_for(str(a["url"])), **self.window_arg(here or self.browser_window_here() or None, windows))
             return "ok"
         if do == "web_click":
             r = br.call("click", n=a["n"])
             return f"clicked {r.get('clicked', '')!r}"
         if do == "web_click_selector":
-            r = click_selector_call(br, a)
+            r = click_selector_call(br, a, getattr(self, "nav_tab", None))
             if not r:
                 raise RuntimeError(f"nothing on the page matches {a['selector']}")
             return f"clicked {r.get('clicked', '')!r}"
@@ -6847,7 +6858,7 @@ class Task:
             near = self.browser_window_here()
             wa = self.window_arg(near or (bw["id"] if bw else None), windows)  # that window's tab, without focusing it
             typed = bool((st.get("page") or {}).get("typed"))  # text typed into this page: leaving would lose it
-            br.call("navigate", url=url, newTab=typed, focus=False, timeout=15, **wa)
+            self.navigate(br, url=url, newTab=typed, focus=False, timeout=15, **wa)
             if typed:
                 return "ok (new tab: the page you are on has text typed into it)"
             if near is None:
@@ -7065,7 +7076,7 @@ class Task:
                 br.call("switch_tab", tab=int(tab["id"]))
             else:
                 with self.waiting("page", "Waiting for WhatsApp to load", 25):
-                    br.call("navigate", url="https://web.whatsapp.com", newTab=bool(NEW_TAB_ASKED.search(self.text)), focus=True, timeout=20)
+                    self.navigate(br, url="https://web.whatsapp.com", newTab=bool(NEW_TAB_ASKED.search(self.text)), focus=True, timeout=20)
                     time.sleep(5)  # WhatsApp Web loads its chats after the page itself
             self.raise_browser(self.windows(), named=True)  # the user asked for WhatsApp
             time.sleep(0.3)
