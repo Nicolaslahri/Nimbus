@@ -5781,7 +5781,10 @@ class Task:
             return "opened, not verified"
         if st is None:
             raise RuntimeError(f"the YouTube page for {query!r} is not playing")
-        title = re.sub(r"\s*[-|]\s*YouTube\s*$", "", str(st.get("title") or "")).strip() or query
+        raw = str(st.get("title") or "")   # page text comes fenced (<<<UNTRUSTED_PAGE nonce=...>>): never say the fence
+        raw = re.sub(r"<<<UNTRUSTED_PAGE[^\n]*?nonce=\S*\s*", "", raw)
+        raw = re.sub(r"\s*<<<END[^\n]*", "", raw)
+        title = re.sub(r"^\(\d+\)\s*", "", re.sub(r"\s*[-|]\s*YouTube\s*$", "", raw).strip()).strip() or query
         said = f"Playing {title}"
         emit("say", said)
         self.said = said
