@@ -147,6 +147,12 @@ def words_from_rapid(result, shot: ShotMap) -> list[Word]:
             quad, txt, conf = item[0], str(item[1]).strip(), float(item[2])
             if not txt:
                 continue
+            if len(item) > 3 and item[3]:       # the GPU worker sends each word with its own box
+                for wd, wx0, wy0, wx1, wy1, wc in item[3]:
+                    b = _to_layout(shot, wx0, wy0, wx1 - wx0, wy1 - wy0)
+                    if b:
+                        out.append(Word(str(wd), b, float(wc)))
+                continue
             xs, ys = [p[0] for p in quad], [p[1] for p in quad]
             x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
             toks = txt.split()
@@ -162,6 +168,32 @@ def words_from_rapid(result, shot: ShotMap) -> list[Word]:
         except (ValueError, TypeError, IndexError, KeyError):
             continue
     return out
+
+
+def words_from_rapid_layout(result, shot: ShotMap, scale: float) -> list[Word]:
+    """words_from_rapid for a grab of the whole monitor (image px; scale = image px per layout point)."""
+    out = []
+    for w in words_from_rapid(result, ShotMap.plain(shot.name, 0, 0, shot.w * scale, shot.h * scale)):
+        b = w.box
+        out.append(Word(w.text, Box(shot.x + b.x / scale, shot.y + b.y / scale, max(b.w / scale, 1.0),
+                                    max(b.h / scale, 1.0), shot.name, "ocr"), w.conf))
+    return out
+
+
+def gpu_words(image_path: str, shot: ShotMap) -> list[Word] | None:
+    """The screenshot read on the GPU (warm worker), or None when that is not available right now."""
+    try:
+        from . import gpu_ocr
+        lines = gpu_ocr.engine().read(image_path)
+    except Exception:  # noqa: BLE001
+        return None
+    return None if lines is None else words_from_rapid(lines, shot)
+
+
+def auto_backend(image_path: str, shot: ShotMap, timeout: float = 12.0) -> list[Word]:
+    """GPU first, tesseract when there is no usable GPU worker (or it is still loading)."""
+    got = gpu_words(image_path, shot)
+    return got if got is not None else tesseract_backend(image_path, shot, timeout)
 
 
 def tesseract_backend(image_path: str, shot: ShotMap, timeout: float = 12.0) -> list[Word]:

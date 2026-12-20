@@ -130,7 +130,8 @@ OCR_INSTALL_HINT = "sudo pacman -S tesseract tesseract-data-eng (Arch) or sudo a
 
 
 def ocr_available() -> bool:
-    """Text search on the screen needs the tesseract program (called directly: no pytesseract, no gi) and grim."""
+    """Text search on the screen needs grim and an engine: the tesseract program (called directly: no pytesseract, no
+    gi) or the GPU worker (it has tesseract as the fallback, so the program stays the requirement)."""
     return bool(shutil.which("tesseract") and shutil.which("grim"))
 
 
@@ -174,6 +175,16 @@ def screen_ocr_provider(shot: ShotMap, run=subprocess.run, timeout: float = 20.0
                 with tempfile.NamedTemporaryFile(suffix=".png") as f:
                     f.write(png)
                     f.flush()
+                    from . import resolve_ocr
+                    try:
+                        from . import gpu_ocr
+                        lines = gpu_ocr.engine().read(f.name)      # warm GPU worker; None -> tesseract below
+                    except Exception:  # noqa: BLE001
+                        lines = None
+                    if lines is not None:
+                        words = resolve_ocr.words_from_rapid_layout(lines, shot, width / max(shot.w, 1.0))
+                        cache[:] = [time.time(), words]
+                        return words
                     tsv = run([shutil.which("tesseract") or "tesseract", f.name, "-", "--psm", "11", "tsv"], capture_output=True,
                               text=True, timeout=timeout, encoding="utf-8", errors="replace").stdout
                 words = words_from_tsv_layout(tsv, shot, width / max(shot.w, 1.0))
