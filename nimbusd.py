@@ -11351,6 +11351,11 @@ def main() -> None:
     d.wallet.autostart = True
     threading.Thread(target=d.wallet.ensure_running, name="wallet-start", daemon=True).start()
     threading.Thread(target=warm_loop, args=(d,), name="first-cmd-warm", daemon=True).start()
+    try:    # GPU screen reading ("where is X"): load the OCR model in the background, tesseract answers until it is up
+        from drawing import gpu_ocr
+        gpu_ocr.warm()
+    except Exception as e:  # noqa: BLE001
+        log_line(f"gpu ocr: not started ({e.__class__.__name__})")
     d.loop()
 
 

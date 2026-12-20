@@ -3,3 +3,9 @@
 # unless -NoOcr, and Settings, System, Install missing parts can do it later. Without winget, download the installer
 # from https://github.com/UB-Mannheim/tesseract/wiki. screen_text.find_tesseract also looks in Program Files.
 pytesseract>=0.3.10
+# GPU reading (drawing/gpu_ocr.py): RapidOCR on DirectML, so the laptop's RTX 3060 (or any DX12 GPU) reads the screen.
+# rapidocr-onnxruntime pulls the CPU onnxruntime, which shares its files with onnxruntime-directml: install.ps1
+# reinstalls onnxruntime-directml last. Without a DirectML provider the worker reports "not ready" and tesseract is used.
+rapidocr-onnxruntime>=1.3.24
+onnxruntime-directml>=1.18
+opencv-python-headless

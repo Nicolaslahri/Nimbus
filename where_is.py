@@ -186,23 +186,52 @@ def window_finder(windows: list[dict]):
     return find
 
 
-def ocr_finder(shot_fn: Callable[[], str], shot_map, backend: Callable | None = None):
-    """OCR of one screenshot (written to a temp file for tesseract); empty when no engine is installed."""
+def _gpu_words(full_fn: Callable, shot_map):
+    """Words of the full-resolution screen read by the warm GPU worker, or None when it is not up (tesseract then)."""
+    try:
+        from drawing import gpu_ocr, resolve_ocr as ro
+        eng = gpu_ocr.engine()
+        if not eng.ready:
+            return None
+        got = full_fn()
+        lines = eng.read(got[0]) if got else None
+        if lines is None:
+            return None
+        return ro.words_from_rapid_layout(lines, shot_map, got[1] / max(shot_map.w, 1.0))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def ocr_finder(shot_fn: Callable[[], str], shot_map, backend: Callable | None = None, full_fn: Callable | None = None):
+    """OCR of one screenshot (written to a temp file): the warm GPU worker when it is up, else tesseract; empty when
+    no engine is installed. The words of the last image are kept for 2 s, so a second look at the same screen is free."""
+    seen: list = []
+
     def find(target: str):
         from drawing import resolve_ocr as ro
+        if backend is None and full_fn is not None:
+            if seen and seen[0] == "gpu" and time.time() - seen[1] < 1.0:
+                return ro.match_words(target, seen[2], strict=True)
+            gw = _gpu_words(full_fn, shot_map)
+            if gw is not None:
+                seen[:] = ["gpu", time.time(), gw]
+                return ro.match_words(target, gw, strict=True)
         b64 = shot_fn()
         if not b64:
             return None
+        if seen and seen[0] == hash(b64) and time.time() - seen[1] < 2.0:
+            return ro.match_words(target, seen[2], strict=True)
         fd, path = tempfile.mkstemp(suffix=".jpg", prefix="nimbus-where-")
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(base64.b64decode(b64))
-            words = (backend or ro.tesseract_backend)(path, shot_map)
+            words = (backend or ro.auto_backend)(path, shot_map)
         finally:
             try:
                 os.unlink(path)
             except OSError:
                 pass
+        seen[:] = [hash(b64), time.time(), words]
         return ro.match_words(target, words, strict=True)
     return find
 
@@ -237,7 +266,7 @@ def handle(task, t0: float, emit, shot_map_fn: Callable | None = None) -> bool:
     if not sem:
         finders.append(("window", window_finder(windows)))
     if shot_map_fn and not sem:
-        finders.append(("ocr", ocr_finder(task.screen.shot, shot_map_fn())))
+        finders.append(("ocr", ocr_finder(task.screen.shot, shot_map_fn(), full_fn=getattr(task.screen, "grab_full", None))))
     got = locate(target, finders)
     act = action_for(got[1], task.screen, target, "box" if got and got[0] == "window" else "circle") if got else None
     if not act:

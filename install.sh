@@ -206,7 +206,7 @@ choose_options() {
     if ask_yn "Natural voice: Kokoro and Pocket TTS talk-back voices (adds PyTorch, a few hundred MB)?" 1; then NATURAL=1; else NATURAL=0; fi
     if [ "$VOICE" = 1 ]; then if ask_yn "Wake word: say the wake word instead of pressing a key?" 1; then WAKE=1; else WAKE=0; fi; else WAKE=0; fi
     if ask_yn "Offline translation (the language pair is downloaded the first time you translate)?" 1; then TRANSLATE=1; else TRANSLATE=0; fi
-    if ask_yn "Screen text reading (Python bindings for Tesseract)?" 1; then OCR=1; else OCR=0; fi
+    if ask_yn "Screen text reading (Tesseract; with an NVIDIA card also a GPU reader, about 2 GB)?" 1; then OCR=1; else OCR=0; fi
     if ask_yn "Extra integrations: YouTube Music, your Telegram account, meeting search?" 1; then EXTRAS=1; else EXTRAS=0; fi
   fi
   if [ "$SET_AUTOSTART" = 0 ]; then if ask_yn "Start Nimbus with your computer (edits your Hyprland config, with a backup)?" 1; then AUTOSTART=1; else AUTOSTART=0; fi; fi
@@ -229,7 +229,7 @@ confirm_screen() {
   ui '    %-18s %s\n' "Natural voice" "$([ "$NATURAL" = 1 ] && echo 'Kokoro, Pocket TTS, Edge voices' || echo off)"
   ui '    %-18s %s\n' "Wake word" "$([ "$WAKE" = 1 ] && [ "$VOICE" = 1 ] && echo 'openwakeword' || echo off)"
   ui '    %-18s %s\n' "Offline translation" "$([ "$TRANSLATE" = 1 ] && echo 'argostranslate (language pair downloaded on first use)' || echo off)"
-  ui '    %-18s %s\n' "Screen text reading" "$([ "$OCR" = 1 ] && echo 'pytesseract' || echo off)"
+  ui '    %-18s %s\n' "Screen text reading" "$([ "$OCR" = 1 ] && echo 'pytesseract, GPU reading with an NVIDIA card' || echo off)"
   ui '    %-18s %s\n' "Extra integrations" "$([ "$EXTRAS" = 1 ] && echo 'ytmusicapi, telethon, fastembed' || echo off)"
   ui '    %-18s %s\n' "Claude Code" "$(if have claude; then echo 'already installed'; elif [ "$CLAUDE" = 1 ]; then echo 'install'; else echo 'skip'; fi)"
   [ "$DRY" = 1 ] && ui '    %-18s %s\n' "Dry run" "nothing will be changed"
@@ -551,7 +551,30 @@ step_ocr() {
     warn "The tesseract program is missing, so screen text reading cannot work yet"
     todo "Install the Tesseract program (screen text reading needs it)" "sudo pacman -S tesseract tesseract-data-eng   (Debian/Ubuntu: sudo apt install tesseract-ocr)"
   fi
+  step_gpu_ocr
   return 0
+}
+# GPU screen reading: RapidOCR on onnxruntime-gpu in its own venv (never the voice venv: onnxruntime-gpu must not
+# replace the CPU onnxruntime other parts use). drawing/gpu_ocr.py starts the warm worker from it; tesseract stays the
+# fallback, so every failure here is only a note.
+step_gpu_ocr() {
+  local ov="${NIMBUS_OCR_VENV:-$HOME/.local/share/nimbus/ocr-venv}" nv
+  if [ "$USE_CUDA" != 1 ] && ! have nvidia-smi; then STEP_NOTE="${STEP_NOTE:+$STEP_NOTE; }no NVIDIA card: tesseract reads the screen"; return 0; fi
+  if [ -x "$ov/bin/python" ] && [ "$DRY" = 0 ] && "$ov/bin/python" -c 'import onnxruntime as o,rapidocr_onnxruntime;assert "CUDAExecutionProvider" in o.get_available_providers()' 2>/dev/null; then
+    STEP_NOTE="${STEP_NOTE:+$STEP_NOTE; }GPU reader already installed"; return 0
+  fi
+  say "Installing the GPU screen reader (RapidOCR + onnxruntime-gpu) in $ov"
+  if have uv; then do_ uv venv --python 3.12 "$ov" >/dev/null 2>&1 || do_ uv venv "$ov" >/dev/null 2>&1 || true
+  else do_ python3 -m venv "$ov" || true; fi
+  if [ "$DRY" = 0 ] && [ ! -x "$ov/bin/python" ]; then warn "GPU screen reader: no environment, tesseract stays"; return 0; fi
+  local pi=("$ov/bin/python" -m pip install "${PIPQ[@]}")
+  if have uv; then pi=(uv pip install -p "$ov/bin/python"); fi
+  if [ "$DRY" = 1 ]; then say "(dry run) would install onnxruntime-gpu nvidia cuda 12 wheels, rapidocr-onnxruntime into $ov"; return 0; fi
+  "${pi[@]}" onnxruntime-gpu nvidia-cudnn-cu12 nvidia-cublas-cu12 nvidia-cuda-runtime-cu12 nvidia-cufft-cu12 \
+      nvidia-curand-cu12 nvidia-cuda-nvrtc-cu12 opencv-python-headless pyclipper Shapely six PyYAML Pillow numpy \
+    && "${pi[@]}" --no-deps rapidocr-onnxruntime \
+    || { warn "The GPU screen reader did not install (tesseract stays)"; todo "GPU screen reading did not install (optional)" "see install.sh step_gpu_ocr"; return 0; }
+  STEP_NOTE="${STEP_NOTE:+$STEP_NOTE; }GPU reader installed"
 }
 step_extras() {
   local pair

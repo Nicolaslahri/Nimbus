@@ -419,6 +419,10 @@ if ($PartsOn) {
         if (-not (Test-Path $req)) { continue }
         try { Pip @('-r', $req) }
         catch { Warn "$($pt.name) did not install ($($_.Exception.Message)); Settings, System, Install missing parts can retry." }
+        if ($pt.file -eq 'requirements-ocr.txt') {   # GPU screen reading: DirectML must be the onnxruntime that is left
+            try { Pip @('--reinstall', '--no-deps', 'onnxruntime-directml') }
+            catch { Warn "The GPU screen reader (DirectML) did not install; tesseract reads the screen instead." }
+        }
     }
     if (-not $NoOcr -and -not (Find-Tesseract)) {
         $wg = Get-Command winget -ErrorAction SilentlyContinue

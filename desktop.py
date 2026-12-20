@@ -238,6 +238,40 @@ class Screen:
                       "size": [self.iw, self.ih]}
         return out, self.stats
 
+    _full: tuple | None = None
+    _full_dir: str = ""     # one folder and file per process: a Screen is made per task, the 20 MB grab must not pile up
+
+    def grab_full(self, max_age: float = 1.0) -> tuple[str, int] | None:
+        """The monitor at full resolution as a file for the GPU reader: (path, width in px), or None. The model's
+        screenshot is shrunk to ~1400 px, which loses small text; the GPU reads the real pixels in the same time.
+        A grab younger than max_age seconds is reused. The file is overwritten by the next grab."""
+        now = time.time()
+        last = Screen._full
+        if last and now - last[0] < max_age and last[3] == self.name and os.path.isfile(last[1]):
+            return last[1], last[2]
+        try:
+            import tempfile
+            raw = b""
+            if WIN:
+                import win_capture
+                im, ext = win_capture.grab((self.x, self.y, self.x + self.w, self.y + self.h)), ".bmp"
+            else:
+                raw = subprocess.run(["grim", "-o", self.name, "-t", "ppm", "-"], capture_output=True, check=True,
+                                     timeout=15).stdout
+                im, ext = vision.ppm_image(raw), ".ppm"
+            if not Screen._full_dir:
+                Screen._full_dir = tempfile.mkdtemp(prefix="nimbus-ocr-")
+            path = os.path.join(Screen._full_dir, "screen" + ext)
+            if raw[:2] == b"P6":
+                with open(path, "wb") as f:
+                    f.write(raw)            # grim's own bytes: no re-encode
+            else:
+                im.save(path)
+        except Exception:  # noqa: BLE001
+            return None
+        Screen._full = (now, path, im.size[0], self.name)
+        return path, im.size[0]
+
     def windows(self) -> list[dict]:
         out = []
         if WIN:
