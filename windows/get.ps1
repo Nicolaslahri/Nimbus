@@ -191,6 +191,7 @@ try {
     $o.Model = ''                       # '' = let install.ps1 pick (large-v3-turbo with CUDA, else small)
     $o.Cuda = $null                     # $null = let install.ps1 detect; $true / $false = forced
     $o.Ext = -not $env:NIMBUS_NO_EXTENSION_HOST
+    $o.Camera = -not $env:NIMBUS_NO_CAMERA
     $o.Startup = -not $env:NIMBUS_NO_STARTUP
     $o.Claude = -not $env:NIMBUS_NO_CLAUDE
     $o.Elevated = ($env:NIMBUS_ELEVATED -eq '1')
@@ -208,6 +209,7 @@ try {
             $o.Cuda = Ask-YesNo 'Use your NVIDIA GPU for voice (adds about 1 GB of CUDA libraries)?' (-not $env:NIMBUS_NO_CUDA)
         }
     }
+    $o.Camera = Ask-YesNo 'Camera features (OpenCV and MediaPipe for gestures, posture and more; the camera stays off until you switch a feature on)?' $o.Camera
     $o.Ext = Ask-YesNo 'Register the browser extension host (wallet fill in Chrome, Edge, Brave)?' $o.Ext
     $o.Startup = Ask-YesNo 'Start Nimbus when you sign in to Windows?' $o.Startup
     if ($facts.Claude) {
@@ -221,6 +223,7 @@ try {
     # ---- 3. confirm
     Write-Rule 'Ready to install'
     Write-Host ("  Voice             " + $(if ($o.Voice) { 'on' + $(if ($o.Model) { ", speech model $($o.Model)" } else { ', speech model chosen for your PC' }) + $(if ($o.Cuda -eq $true) { ', NVIDIA CUDA' } elseif ($o.Cuda -eq $false) { ', no CUDA' } else { '' }) } else { 'off (typing only)' }))
+    Write-Host ("  Camera features   " + $(if ($o.Camera) { 'install (camera stays off by default)' } else { 'skip' }))
     Write-Host ("  Browser ext. host " + $(if ($o.Ext) { 'register' } else { 'skip' }))
     Write-Host ("  Start with Windows " + $(if ($o.Startup) { 'yes' } else { 'no' }))
     Write-Host ("  Claude Code       " + $(if ($facts.Claude) { 'already installed' } elseif ($o.Claude) { 'install' } else { 'skip' }))
@@ -295,6 +298,7 @@ try {
     if (-not $o.Voice) { $psArgs += '-NoVoice' }
     elseif ($o.Cuda -eq $true) { $psArgs += '-Cuda' }
     elseif ($o.Cuda -eq $false) { $psArgs += '-NoCuda' }
+    if (-not $o.Camera) { $psArgs += '-NoCamera' }
     if (-not $o.Ext) { $psArgs += '-NoExtensionHost' }
     if (-not $o.Startup) { $psArgs += '-NoStartup' }
     if (-not $o.Claude) { $psArgs += '-NoClaude' }

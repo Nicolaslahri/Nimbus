@@ -8,12 +8,14 @@ import "GeneralPage"
 // Settings > Camera. One switch per camera feature, all off by default: nothing here is granted by a feature itself.
 // Instant apply: each change goes to the daemon ({cmd:"camera", op, ...}) and it answers with camera_settings,
 // which the host binds back into `st`.
-// Out: camera({op:"grant"|"revoke"|"cloud"|"ledger_persist"|"ledger_clear"|"forget_face"|"kill"|"clear"|"state", ...}).
+// Out: camera({op:"grant"|"revoke"|"cloud"|"ledger_persist"|"ledger_clear"|"forget_face"|"kill"|"clear"|"state"|"start"|"stop"|"install_deps", ...}).
+// start/stop: {op, feature}. install_deps: {op:"install_deps"}.
 Item {
     id: root
 
     // ---- in ----
-    property var st: ({ features: [], killed: false, cloud_target: null, error: "", ledger: { persist: false } })
+    property var st: ({ features: [], killed: false, cloud_target: null, error: "", ledger: { persist: false },
+        deps: { cv2: true, mediapipe: true, cameras: 1, missing: [], install_hint: "", installing: false, error: "" } })
     property bool loading: false
 
     // ---- out ----
@@ -22,6 +24,10 @@ Item {
     property string cloudAsk: ""   // the feature whose "frames leave this computer" notice is open
     readonly property var features: (st && st.features) || []
     readonly property var asked: features.find(f => f.id === cloudAsk) || null
+    readonly property var deps: (st && st.deps) || ({})
+    readonly property bool depsMissing: !!(deps.missing && deps.missing.length > 0)
+    readonly property bool installing: deps.installing === true
+    readonly property bool noCamera: !!st && st.deps !== undefined && !depsMissing && deps.cameras === 0
     readonly property var target: (st && st.cloud_target) || null
     implicitWidth: 640
     implicitHeight: 900
@@ -65,6 +71,48 @@ Item {
                 onAction: root.camera({ op: "clear", confirmed: true })
             }
 
+            // Camera support (cv2 / mediapipe) not installed: features can never start, so say it and offer the fix.
+            ColumnLayout {
+                objectName: "depsBox"
+                visible: root.depsMissing || root.installing
+                Layout.fillWidth: true
+                spacing: Theme.sp.sm
+                Banner {
+                    objectName: "depsBanner"
+                    Layout.fillWidth: true
+                    severity: "warning"
+                    title: root.installing ? qsTr("Installing camera support...") : qsTr("Camera support is not installed")
+                    text: root.installing ? qsTr("This can take a minute. You can keep using Nimbus.")
+                        : qsTr("Missing: %1. %2").arg((root.deps.missing || []).join(", ")).arg(root.deps.install_hint || "")
+                    actionText: root.installing ? "" : qsTr("Install")
+                    onAction: if (!root.installing) root.camera({ op: "install_deps" })
+                }
+                Button {
+                    objectName: "depsBusy"
+                    visible: root.installing
+                    busy: true
+                    enabled: false
+                    text: qsTr("Installing")
+                }
+                Banner {
+                    objectName: "depsError"
+                    visible: !!root.deps.error
+                    Layout.fillWidth: true
+                    severity: "danger"
+                    title: qsTr("Install failed")
+                    text: root.deps.error || ""
+                }
+            }
+
+            Banner {
+                objectName: "noCameraBanner"
+                visible: root.noCamera
+                Layout.fillWidth: true
+                severity: "warning"
+                title: qsTr("No camera found")
+                text: qsTr("Plug in or enable a camera, then reopen this page.")
+            }
+
             Banner {
                 visible: !!root.st.error
                 Layout.fillWidth: true
@@ -89,7 +137,8 @@ Item {
                         SettingRow {
                             Layout.fillWidth: true
                             title: feat.modelData.title || feat.modelData.id
-                            description: feat.modelData.description || ""
+                            description: (feat.modelData.description || "")
+                                + (feat.modelData.how ? ((feat.modelData.description ? " " : "") + feat.modelData.how) : "")
                             enabled: !root.st.killed
                             onActivated: sw.toggle()
                             Toggle {
@@ -100,6 +149,38 @@ Item {
                                 Accessible.name: feat.modelData.title || feat.modelData.id
                                 onToggled: root.camera({ op: checked ? "grant" : "revoke", feature: feat.modelData.id })
                             }
+                        }
+                        RowLayout {
+                            visible: feat.modelData.enabled === true && (feat.modelData.running === true || feat.modelData.can_start === true)
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Theme.sp.xl
+                            Layout.bottomMargin: Theme.sp.sm
+                            spacing: Theme.sp.md
+                            Badge {
+                                objectName: "camRunning_" + feat.modelData.id
+                                visible: feat.modelData.running === true
+                                text: qsTr("Running")
+                                tone: "success"
+                                icon: "videocam"
+                            }
+                            Button {
+                                objectName: "camStart_" + feat.modelData.id
+                                visible: feat.modelData.running !== true && feat.modelData.can_start === true
+                                enabled: !root.st.killed
+                                text: qsTr("Start")
+                                iconName: "play_arrow"
+                                variant: "secondary"
+                                onClicked: root.camera({ op: "start", feature: feat.modelData.id })
+                            }
+                            Button {
+                                objectName: "camStop_" + feat.modelData.id
+                                visible: feat.modelData.running === true
+                                text: qsTr("Stop")
+                                iconName: "stop"
+                                variant: "secondary"
+                                onClicked: root.camera({ op: "stop", feature: feat.modelData.id })
+                            }
+                            Item { Layout.fillWidth: true }
                         }
                         SettingRow {
                             visible: feat.modelData.enabled === true && feat.modelData.cloud_capable === true

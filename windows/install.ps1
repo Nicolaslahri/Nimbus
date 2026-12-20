@@ -9,6 +9,7 @@
   Packages (uv pip, into the venv only): everything in windows\requirements.txt (Qt, Pillow, mss, psutil, pycaw, comtypes, winrt, ...), and for voice
   windows\requirements-voice.txt (sounddevice, faster-whisper; plus NVIDIA's CUDA libraries with -Cuda).
 .PARAMETER NoVoice    Skip the speech packages (typed commands only).
+.PARAMETER NoCamera     Skip the camera packages (MediaPipe and OpenCV, windows\requirements-camera.txt). Camera features then say what is missing.
 .PARAMETER Cuda       Also install NVIDIA's cuBLAS/cuDNN wheels (about 1 GB) so voice can use an NVIDIA GPU.
 .PARAMETER NoCuda     Do not install NVIDIA's CUDA libraries even when an NVIDIA GPU is found (voice then runs on the CPU).
 .PARAMETER NoExtensionHost
@@ -33,9 +34,9 @@
   wizard opens by itself. Everything it prints is also in %LOCALAPPDATA%\nimbus\install.log.
 #>
 [CmdletBinding()]
-param([switch]$NoVoice, [switch]$Cuda, [switch]$NoCuda, [switch]$NoExtensionHost, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
+param([switch]$NoVoice, [switch]$NoCamera, [switch]$Cuda, [switch]$NoCuda, [switch]$NoExtensionHost, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
       [switch]$Elevated, [switch]$DryRun, [switch]$NoPause, [switch]$OpenClaudeSignin, [switch]$NoSignIn, [switch]$Uninstall, [switch]$Purge)
-# Switches can also come from the environment: NIMBUS_NO_VOICE, NIMBUS_NO_CLAUDE, NIMBUS_NO_LAUNCH, NIMBUS_NO_CUDA, NIMBUS_NO_EXTENSION_HOST.
+# Switches can also come from the environment: NIMBUS_NO_VOICE, NIMBUS_NO_CAMERA, NIMBUS_NO_CLAUDE, NIMBUS_NO_LAUNCH, NIMBUS_NO_CUDA, NIMBUS_NO_EXTENSION_HOST.
 # NIMBUS_WHISPER picks the speech model (small, large-v3-turbo, ...). The setup wizard and get.ps1 also set two variables that
 # only report progress: NIMBUS_PROGRESS (a file that gets one machine-readable line per step) and NIMBUS_MARKERS=1 (the same
 # lines on the console, for get.ps1).
@@ -43,6 +44,7 @@ if ($env:NIMBUS_NO_VOICE) { $NoVoice = $true }
 if ($env:NIMBUS_NO_CLAUDE) { $NoClaude = $true }
 if ($env:NIMBUS_NO_LAUNCH) { $Launch = $false }
 if ($env:NIMBUS_NO_CUDA) { $NoCuda = $true }
+if ($env:NIMBUS_NO_CAMERA) { $NoCamera = $true }
 if ($env:NIMBUS_NO_EXTENSION_HOST) { $NoExtensionHost = $true }
 if ($NoCuda) { $Cuda = $false }
 # TLS 1.2 is the floor (Windows PowerShell 5.1 defaults to older); take 1.3 too where this build knows it.
@@ -338,6 +340,15 @@ Pip @('-r', (Join-Path $Here 'requirements.txt'))           # the updater instal
 # The wallet's own list too (argon2, pynacl, keyring ...), so a dependency added there never needs a second edit here.
 $WalletReq = Join-Path $Repo 'wallet\requirements.txt'
 if (Test-Path $WalletReq) { Pip @('-r', $WalletReq) }
+# Camera features (gestures, posture coach, presence pause ...): OpenCV reads the camera, MediaPipe finds hands and faces.
+# Installing them opens nothing: each feature still needs its own switch in Settings, Camera. A failure here is not fatal.
+if (-not $NoCamera) {
+    $CamReq = Join-Path $Here 'requirements-camera.txt'
+    if (Test-Path $CamReq) {
+        try { Pip @('-r', $CamReq) }
+        catch { Warn "The camera packages did not install ($($_.Exception.Message)); Settings, Camera can retry with Install." }
+    }
+} else { Say 'Skipping camera packages (-NoCamera). Settings, Camera can install them later.' }
 # An NVIDIA card makes speech recognition several times faster: take the CUDA libraries when one is there.
 if (-not $NoVoice -and -not $Cuda -and -not $NoCuda) {
     $nv = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*NVIDIA*' }
@@ -519,6 +530,7 @@ if (-not $DryRun -and -not (Test-Path $ObState)) {
         os            = 'windows'
         claudeNew     = [bool]$ClaudeNew
         voice         = (-not $NoVoice)
+        camera        = (-not $NoCamera)
         elevated      = [bool]$Elevated
         logPath       = $Log
         installedAt   = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')

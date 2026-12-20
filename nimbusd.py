@@ -8445,6 +8445,7 @@ class Daemon:
                 camera.configure(emit=camera_emit)
                 from camera.features import gesture_keys  # noqa: PLC0415
                 gesture_keys.set_actions(gesture_keys.daemon_actions(self, emit, media_control, toggle_sink_mute))
+                camera_settings.set_notifier(lambda st: emit("camera_settings", st))   # package install progress
                 camera_router.boot()
             except Exception:  # noqa: BLE001
                 log_error("camera boot")

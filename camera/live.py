@@ -1,0 +1,145 @@
+"""Starting and stopping camera features from Settings, the same way their voice phrases do.
+
+A switch in Settings only records consent. Features that are meant to keep running (gestures, presence pause, posture
+coach) are started right after the user switches them on, and stopped when they switch them off; the others say how to
+start them by voice. Starting runs the feature's own spec.run() with the router's context and the feature's own phrase,
+which is exactly what the voice path does after its consent and kill-switch checks. Nothing here opens a camera by
+itself: spec.run() takes a lease, and the broker refuses one without consent or while the kill switch is tripped.
+"""
+import dataclasses
+import threading
+
+from . import consent, kill
+from . import features as feat
+from .errors import CameraError
+
+# id -> (how: what to say, start phrase or None, stop phrase or None, keeps running by design)
+# The phrases are checked against the real feature specs in tests/test_camera_settings_live.py.
+TABLE = {
+    "gesture-keys": ("enable gestures", "enable gestures", "gestures off", True),
+    "presence-pause": ("pause when I leave", "pause when I leave", "stop watching", True),
+    "posture-coach": ("start posture coach", "start posture coach", "stop posture coach", True),
+    "air-draw": ("air draw", "air draw", "stop air draw", False),
+    "call-check": ("check my camera", "check my camera", "stop preview", False),
+    "look-at-this": ("what am I holding", "what am I holding", None, False),
+    "doc-scan": ("scan this", "scan this", None, False),
+    "lens-translate": ("translate this", None, None, False),
+    "sketch-to-ui": ("turn this sketch into a web page", None, None, False),
+    "reframe-track": ("track my face in a video file", None, None, False),
+    "maker-helper": ("start a build session", None, None, False),
+}
+START_WAIT_S = 5.0
+
+
+def how(fid: str) -> str:
+    return TABLE.get(fid, ("", None, None, False))[0]
+
+
+def continuous_ids() -> list:
+    return [f for f, row in TABLE.items() if row[3]]
+
+
+def is_continuous(fid: str) -> bool:
+    return bool(TABLE.get(fid, ("", None, None, False))[3])
+
+
+def has_start(fid: str) -> bool:
+    return TABLE.get(fid, ("", None, None, False))[1] is not None
+
+
+def _broker():
+    from . import router  # noqa: PLC0415
+    from .broker import get_broker  # noqa: PLC0415
+    return router._env["broker"] or get_broker()
+
+
+def running(fid: str) -> bool:
+    """True while the feature holds the camera (the indicator is showing for it)."""
+    try:
+        return any(l["feature_id"] == fid for l in _broker().active_leases())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _run_phrase(fid: str, phrase: str) -> tuple:
+    """Run the feature with `phrase` through the router's context. -> (ok, what it said)."""
+    from . import router  # noqa: PLC0415
+    spec = feat.registry.get(fid)
+    if spec is None:
+        return False, "Unknown camera feature."
+    said = []
+    ctx = router.make_context(spec)
+    real_say = ctx.say
+
+    def say(text):
+        said.append(str(text))
+        real_say(text)
+
+    try:
+        res = spec.run(dataclasses.replace(ctx, say=say), phrase)
+        ok = bool(getattr(res, "ok", True))
+        text = (getattr(res, "text", "") or (said[-1] if said else "")).strip()
+    except CameraError as e:
+        ok, text = False, {"killed": "The camera is switched off.", "no consent": f"{spec.title} is not turned on."}.get(
+            str(e), f"The camera is not available: {e}.")
+        router._info(spec.title, text)
+    except Exception as e:  # noqa: BLE001
+        ok, text = False, f"{spec.title} hit a problem: {type(e).__name__}."
+        router._info(spec.title, text)
+    return ok, text
+
+
+def _with_timeout(fn, *args) -> tuple:
+    out, done = [], threading.Event()
+
+    def work():
+        try:
+            out.append(fn(*args))
+        finally:
+            done.set()
+
+    threading.Thread(target=work, name="camera-live", daemon=True).start()
+    if not done.wait(START_WAIT_S) or not out:
+        return True, ""   # still starting (the recognizer or camera is slow): the state shows it once it runs
+    return out[0]
+
+
+def start(fid: str) -> str:
+    """Start one feature the way its voice phrase does. Returns "" on success, else a sentence for the user."""
+    feat.discover()
+    spec = feat.registry.get(fid)
+    if spec is None or not spec.uses_camera:
+        return "Unknown camera feature."
+    row = TABLE.get(fid)
+    if row is None or row[1] is None:
+        return f"Say \"{how(fid)}\" to use this one." if how(fid) else "Start this one by voice."
+    if kill.is_tripped():
+        return "The camera is switched off. Switch it back on first."
+    if not consent.is_granted(fid):
+        return f"Turn on {spec.title} first."
+    if running(fid):
+        return ""
+    ok, text = _with_timeout(_run_phrase, fid, row[1])
+    return "" if ok else (text or f"{spec.title} could not start.")
+
+
+def stop(fid: str) -> str:
+    """Stop a running feature (its own stop phrase; stopping never needs consent). Returns "" or a sentence."""
+    spec = feat.registry.get(fid)
+    row = TABLE.get(fid)
+    if spec is None or row is None or row[2] is None:
+        return "" if spec is not None else "Unknown camera feature."
+    ok, text = _run_phrase(fid, row[2])
+    return "" if ok else text
+
+
+def on_grant(fid: str) -> str:
+    """The user switched a feature on: start it if it is meant to keep running. Returns "" or a sentence."""
+    return start(fid) if is_continuous(fid) else ""
+
+
+def on_revoke(fid: str) -> None:
+    """The user switched a feature off: it must not keep running. (Most loops stop on the consent event themselves; this
+    is the second hand, for a loop that has not seen the event yet.)"""
+    if is_continuous(fid) and running(fid):
+        stop(fid)

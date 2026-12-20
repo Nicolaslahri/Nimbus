@@ -8,7 +8,7 @@
 ; files in place (it first stops a running Nimbus), re-runs install.ps1 (which skips what is already there) and
 ; leaves settings, memory and the Python environment alone. Task choices from the last run are remembered.
 ; Unattended: Nimbus-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/TASKS="elevated"] [/NOVOICE] [/NOCLAUDE]
-;   [/NOLAUNCH] [/NOCUDA] [/NOEXTHOST]. To drop a default task: /TASKS="!startup".
+;   [/NOLAUNCH] [/NOCUDA] [/NOEXTHOST] [/NOCAMERA]. To drop a default task: /TASKS="!startup".
 ;   (A silent run asks nothing and shows nothing; install.ps1 picks the speech model and CUDA from the PC itself.)
 ; Interactive: Welcome, "Your PC" (what was detected), "What to install" (voice and model size, NVIDIA CUDA, browser
 ;   extension host, start with Windows, Claude Code, the administrator task), Ready (the choices to confirm), then Install
@@ -171,7 +171,7 @@ var
   NvidiaName: String;
   // pages and controls
   SysPage, OptPage, SumPage: TWizardPage;
-  ChkVoice, ChkCuda, ChkExt, ChkStartup, ChkClaude, ChkElevated: TNewCheckBox;
+  ChkVoice, ChkCuda, ChkCamera, ChkExt, ChkStartup, ChkClaude, ChkElevated: TNewCheckBox;
   RadSmall, RadLarge: TNewRadioButton;
   LiveMemo, SumMemo: TNewMemo;
   // what the install script reported while it ran
@@ -339,6 +339,14 @@ begin
   Result := ChkCuda.Checked and HasNvidia;
 end;
 
+function OptCamera: Boolean;
+begin
+  if WizardSilent then
+    Result := not HasSwitch('NOCAMERA')
+  else
+    Result := ChkCamera.Checked;
+end;
+
 function OptExt: Boolean;
 begin
   if WizardSilent then
@@ -395,6 +403,8 @@ begin
     Result := Result + ' -NoCuda';
   if not OptClaude then
     Result := Result + ' -NoClaude';
+  if not OptCamera then
+    Result := Result + ' -NoCamera';
   if not OptExt then
     Result := Result + ' -NoExtensionHost';
   // No sign-in window in an unattended install: nobody is there to use it.
@@ -535,6 +545,12 @@ begin
     ChkCuda := MakeCheck(OptPage, 'Use an NVIDIA GPU for voice (none found on this PC)', Y, ScaleX(20));
   ChkCuda.Checked := PrevBool('cuda', HasNvidia) and HasNvidia;
   Y := Y + Step + ScaleY(6);
+
+  ChkCamera := MakeCheck(OptPage, 'Camera features: gestures, posture coach and more (the camera stays off until you switch a feature on)', Y, 0);
+  ChkCamera.Checked := PrevBool('camera', True);
+  if HasSwitch('NOCAMERA') then
+    ChkCamera.Checked := False;
+  Y := Y + Step;
 
   ChkExt := MakeCheck(OptPage, 'Browser extension host: lets Nimbus work with web pages and the wallet', Y, 0);
   ChkExt.Checked := PrevBool('exthost', True);
@@ -835,6 +851,7 @@ begin
   if ChkVoice.Checked then
     Result := Result + Space + 'NVIDIA GPU for voice: ' + YesNo(OptCuda, 'yes (adds about 1 GB of CUDA libraries)', 'no') + NewLine;
   Result := Result +
+            Space + 'Camera features: ' + YesNo(ChkCamera.Checked, 'install (the camera stays off until you switch a feature on)', 'skip') + NewLine +
             Space + 'Browser extension host: ' + YesNo(ChkExt.Checked, 'register it', 'skip') + NewLine +
             Space + 'Start with Windows: ' + YesNo(ChkStartup.Checked, 'yes', 'no') + NewLine +
             Space + 'Claude Code: ' + YesNo(ClaudeFound, 'already installed', YesNo(ChkClaude.Checked, 'install it', 'skip')) + NewLine +
@@ -857,6 +874,7 @@ begin
     KeepChoice(PreviousDataKey, 'voice', GetPreviousData('voice', ''));
     KeepChoice(PreviousDataKey, 'model', GetPreviousData('model', ''));
     KeepChoice(PreviousDataKey, 'cuda', GetPreviousData('cuda', ''));
+    KeepChoice(PreviousDataKey, 'camera', GetPreviousData('camera', ''));
     KeepChoice(PreviousDataKey, 'exthost', GetPreviousData('exthost', ''));
     KeepChoice(PreviousDataKey, 'startup', GetPreviousData('startup', ''));
     KeepChoice(PreviousDataKey, 'claude', GetPreviousData('claude', ''));
@@ -867,6 +885,7 @@ begin
     KeepChoice(PreviousDataKey, 'voice', BoolData(ChkVoice.Checked));
     KeepChoice(PreviousDataKey, 'model', YesNo(RadLarge.Checked, 'large', 'small'));
     KeepChoice(PreviousDataKey, 'cuda', BoolData(ChkCuda.Checked));
+    KeepChoice(PreviousDataKey, 'camera', BoolData(ChkCamera.Checked));
     KeepChoice(PreviousDataKey, 'exthost', BoolData(ChkExt.Checked));
     KeepChoice(PreviousDataKey, 'startup', BoolData(ChkStartup.Checked));
     KeepChoice(PreviousDataKey, 'claude', BoolData(ChkClaude.Checked));
