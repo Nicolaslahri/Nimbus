@@ -175,6 +175,7 @@ ShellRoot {
     readonly property bool heroOn: heroOrb && !alwaysShowBar
     readonly property bool heroCollapsed: heroOn && !expanded
     readonly property real heroInset: HL.orbInset(orbSize)   // orb centre, from the bar-side window edge
+    readonly property real barInset: heroOn ? heroInset + HL.cardGap(orbSize) : 24   // the open bar's near edge, from the same window edge
     Behavior on orbShade { NumberAnimation { duration: 700; easing.type: Easing.InOutSine } }
 
     // ---- live state
@@ -1725,7 +1726,7 @@ ShellRoot {
             down: barWin.top
             orbInset: root.heroInset
             gap: HL.cardGap(root.orbSize)
-            edgeMargin: 24 + 116 + 10      // the open bar's height and gap, so cards sit just above it
+            edgeMargin: root.barInset + composer.implicitHeight + 10      // the open bar's height and gap, so cards sit just above it
             composerField: composer.field
 
             // ---- cards that live in this stack but not in CardStack.qml (setup wizard, repo setup, feedback, loops, palette,
@@ -1922,10 +1923,11 @@ ShellRoot {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: barWin.top ? undefined : parent.bottom
             anchors.top: barWin.top ? parent.top : undefined
-            anchors.bottomMargin: 24
-            anchors.topMargin: 24
+            // orb-only look: the orb keeps its place, so the bar opens on its far side, where the cards start
+            anchors.bottomMargin: root.barInset
+            anchors.topMargin: root.barInset
             width: root.heroOn || root.expanded ? root.barWidth : 60
-            height: root.heroOn || root.expanded ? 116 : 60
+            height: root.heroOn || root.expanded ? composer.implicitHeight : 60
             opacity: root.idleHidden ? 0 : 1
             scale: root.idleHidden ? 0.7 : 1
             Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
@@ -2011,6 +2013,7 @@ ShellRoot {
             orbSize: root.orbSize
             expanded: root.flyExpanded
             avatarSlot: composer.avatarSlot
+            stay: true
             cardsDown: barWin.top
             x: barWin.implicitWidth / 2 - width / 2
             y: (barWin.top ? root.heroInset : barWin.implicitHeight - root.heroInset) - height / 2

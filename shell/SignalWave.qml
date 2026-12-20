@@ -10,6 +10,7 @@ Canvas {
                            : talking ? 6 + Math.min(1, ui.speakLevel) * 8 : ui.busy ? 12 : 8
     Behavior on amplitude { NumberAnimation { duration: 100 } }
     property real phase: 0
+    property real gain: 1   // scales the ribbons so a short canvas does not clip them
     Timer {
         // Animates only while listening, hearing or working; idle it is drawn once and stays still (a Canvas is
         // painted on the CPU, and repainting it 20 times a second for nothing made the Windows bar sluggish).
@@ -40,7 +41,7 @@ Canvas {
             for (let x = 0; x <= width; x += 3) {
                 const t = x / width
                 const a = Math.sin(Math.PI * t)
-                const y = height / 2 + amplitude * a * a * (Math.sin(16 * t + phase + j * 0.39)
+                const y = height / 2 + amplitude * gain * a * a * (Math.sin(16 * t + phase + j * 0.39)
                         + 0.44 * Math.sin(27 * t - phase * 1.5 + j * 0.15))
                 if (x === 0) ctx.moveTo(x, y)
                 else ctx.lineTo(x, y)

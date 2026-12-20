@@ -11,6 +11,7 @@ Button {
     property bool selected: false
     property bool floating: false
     property bool primary: false
+    property bool ring: false     // round, dark, with a thin ring and icon in the accent colour (the bar's main button)
     property color accent: ui.cyan
     property int iconSize: 18
     readonly property bool symbols: ui.iconFont   // asked once by the root: Qt.fontFamilies() lists every font
@@ -33,13 +34,14 @@ Button {
     Behavior on scale { NumberAnimation { duration: 90 } }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     background: Rectangle {
-        radius: control.primary || control.floating ? height / 2 : 10
-        color: control.primary ? (control.hovered ? Qt.lighter(control.accent, 1.1) : control.accent)
+        radius: control.primary || control.floating || control.ring ? height / 2 : 10
+        color: control.ring ? Qt.alpha(control.accent, control.hovered ? 0.22 : 0.10)
+             : control.primary ? (control.hovered ? Qt.lighter(control.accent, 1.1) : control.accent)
              : control.floating ? (control.hovered ? "#283950" : "#eb0b1424")
              : control.selected ? Qt.alpha(control.accent, control.hovered ? 0.22 : 0.13)
              : control.hovered ? "#19ffffff" : "transparent"
-        border.width: control.visualFocus ? (control.ui.hc ? 3 : 2) : (control.ui.hc ? 1 : 0)
-        border.color: control.visualFocus ? control.ui.ink : control.ui.hc ? control.ui.dim : control.floating ? Qt.alpha(control.accent,.4) : "transparent"
+        border.width: control.visualFocus ? (control.ui.hc ? 3 : 2) : (control.ui.hc || control.ring ? 1 : 0)
+        border.color: control.visualFocus ? control.ui.ink : control.ui.hc ? control.ui.dim : control.floating ? Qt.alpha(control.accent,.4) : control.ring ? Qt.alpha(control.accent, .5) : "transparent"
         Behavior on color { ColorAnimation { duration: 120 } }
         Behavior on border.color { ColorAnimation { duration: 120 } }
     }
@@ -50,7 +52,7 @@ Button {
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width)
             spacing: 6
-            readonly property color ink: control.primary ? "#121929" : control.selected ? control.accent
+            readonly property color ink: control.ring ? (control.ui.hc ? control.ui.ink : control.accent) : control.primary ? "#121929" : control.selected ? control.accent
                                       : control.hovered || control.text ? control.ui.ink : control.ui.dim
             Text {
                 visible: text !== ""
