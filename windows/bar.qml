@@ -1274,6 +1274,10 @@ Item {
         ui: root
         host: host
         idleFps: root.calm ? 12 : 30
+        // The bar window is a full-work-area layered window: Windows copies the whole surface on every frame, so the orb
+        // at 60 fps (eq while media plays, listening) cost ~1.3 cores on a 2560x1528 panel. Cap it: 30 while something
+        // happens, idle rate once calm. Speech keeps 30, which still reads as live.
+        maxFps: root.calm ? 12 : 30
     }
     Connections {
         target: bridge
@@ -1431,7 +1435,7 @@ Item {
             }
             MicCard { id: micCard; ui: root }
             GoalPill { id: goalPill; ui: root }
-            ProfileChip { id: profileChip; ui: root }
+            ProfileChip { id: profileChip; ui: root; visible: false }   // old-look mode strip: not part of bloom (as in shell.qml)
             RepoStack { id: repoStack; ui: root; bloom: true }
             Rectangle {   // the review pause's learning offer ("you usually skip the pause for emails, shorten it?")
                 id: suggestCard

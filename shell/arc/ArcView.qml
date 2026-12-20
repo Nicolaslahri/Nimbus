@@ -48,13 +48,14 @@ Item {
     property real shade: 0.4               // 0..1 faint dark vignette strength (see Hero.shadeForLuma), 0 = none
     property real hover: 0                 // 0..1 pointer hover boost
     property int idleFps: 30               // paint rate of the resting scenes (ready, dormant, paired, muted, offline)
+    property int maxFps: 60                // ceiling for every scene (a host whose frames are costly, such as a Windows layered window, lowers it)
     property bool adaptive: false          // true: drop detail when the JS frame cost stays high (never in hero mode: the look must not change)
 
     // ---- outputs
     readonly property string effectivePreset: hero ? "hero" : (preset !== "auto" ? preset
                                               : (Math.min(width, height) <= 64 ? "orb" : (Math.min(width, height) <= 200 ? "card" : "full")))
     readonly property real canvasSize: hero ? Math.round(orbD * Hero.CANVAS_K) : Math.min(width, height)
-    readonly property int targetFps: Hero.fpsFor(scene, hover > 0.01, idleFps, reducedMotion)
+    readonly property int targetFps: Math.min(maxFps, Hero.fpsFor(scene, hover > 0.01, idleFps, reducedMotion))
     readonly property var entry: Scenes.get(scene)
     readonly property string title: entry.title
     readonly property string subtitle: entry.subtitle

@@ -21,6 +21,7 @@ Item {
     required property BloomHost host
     property bool active: host.visible && !host.screenLocked
     property int idleFps: 30
+    property int maxFps: 60       // the orb's ceiling in every scene (the host lowers it where frames are costly)
     property bool offscreen: false              // software canvases, no wall-clock animation (stills, tests)
     property real fixedDt: 0
     property var beatOverride: null             // a prototype-style beat: draws it instead of what `ui` says (stills, design tests)
@@ -111,8 +112,23 @@ Item {
     // ---- the shared animation clock: one FrameAnimation, only while something moves
     readonly property bool moving: pill.t > 0.002 || beads.m > 0.01 || eyes.active || _menuOpen || code.grow > 0.01 || cover.opacity > 0.01 || menuTail || modes.toastOn || ring.visible || cardsLayer.moving
     FrameAnimation {
-        running: stage.active && stage.moving && !stage.offscreen
+        running: stage.active && stage.moving && !stage.offscreen && stage.maxFps >= 60
         onTriggered: stage.step(Math.min(0.05, frameTime) * (stage.ui.reducedMotion ? 0.3 : 1))
+    }
+    // A host with a frame ceiling (Windows: every frame of the full-screen layered window is copied whole) gets a timer at
+    // that rate instead: a running FrameAnimation makes the window render at the display rate (60-240 Hz) even when the
+    // step itself changes little, and the idle eyes keep `moving` true for good.
+    Timer {
+        property real last: 0
+        running: stage.active && stage.moving && !stage.offscreen && stage.maxFps < 60
+        repeat: true
+        interval: Math.max(8, Math.round(1000 / Math.max(1, stage.maxFps)))
+        onRunningChanged: last = 0
+        onTriggered: {
+            const now = Date.now(), dt = last > 0 ? (now - last) / 1000 : interval / 1000
+            last = now
+            stage.step(Math.min(0.1, dt) * (stage.ui.reducedMotion ? 0.3 : 1))
+        }
     }
 
     // ---- what the beat says, with the live parts filled in
@@ -235,6 +251,7 @@ Item {
         shade: 0
         glow: 0.55
         idleFps: stage.idleFps
+        maxFps: stage.maxFps
         forceImage: stage.offscreen
         fixedDt: stage.fixedDt > 0 ? stage.fixedDt : (stage.offscreen ? 1 / 30 : 0)
         animate: stage.active && opacity > 0.01

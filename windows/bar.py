@@ -873,8 +873,15 @@ class Bridge(QObject):
         window's edge on another monitor moves the window there); the spot is kept for the next start."""
         x, y, w, h = self._area()
         ax, ay = x + float(cx), y + float(cy)
+        cur = _cursor()
+        # The stage keeps the dragged orb inside this window, so a drag onto another monitor ends with the orb stuck at
+        # this window's edge. Qt's logical desktop also places a monitor with other scaling at its scaled origin (a 150%
+        # panel right of a 2560 px monitor starts at x 1707), so that edge point lands far from the pointer on the new
+        # monitor. A drop with the pointer outside this window goes under the pointer instead (the old WindowMover rule).
+        if cx >= 0 and cy >= 0 and not (x <= cur[0] < x + w and y <= cur[1] < y + h):
+            ax, ay = float(cur[0]), float(cur[1])
         areas = screen_areas()
-        plan = support.plan_bloom(areas, (ax, ay), ORB_PX * ORB_HIT / 2, cursor=_cursor())
+        plan = support.plan_bloom(areas, (ax, ay), ORB_PX * ORB_HIT / 2, cursor=cur)
         ORB["cx"], ORB["cy"] = plan["orb"]
         save_orb(*plan["orb"])
         if self.view is not None and plan["area"] != (x, y, w, h):
