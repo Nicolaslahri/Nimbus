@@ -9817,7 +9817,7 @@ class Daemon:
         cur = getattr(self, "task", None)
         busy = bool(cur and not cur.stopped and getattr(cur, "_running", False))
         run = FB.new_id() if busy else FB.begin()   # a turned-away request gets its own id: the live run is not touched
-        emit("ack", {"run": run})                    # the bar knows Nimbus has it, within milliseconds
+        emit("ack", {"run": run, "side": bool(busy)})   # the bar knows Nimbus has it, within milliseconds; side: a request turned away or queued, the live run is not its
         if o.get("text"):
             self.last_request = dict(o)
         if dictation.START_RE.match(str(o.get("text", ""))) or dictation.STOP_RE.match(str(o.get("text", ""))):
@@ -9923,6 +9923,7 @@ class Daemon:
 
         def go():
             listen_cmd("task running")
+            FB.bind(getattr(t, "run", "") or "")   # everything this thread says carries this run, not whichever run is live later
             t._thread = threading.get_ident()
             reliability.clear_exit()
             reliability.touch()
@@ -9944,6 +9945,7 @@ class Daemon:
                         t.finish("stopped" if t.stopped else "done")
             finally:
                 listen_cmd("task idle")
+                FB.unbind()
                 if _exit.ok and not t.stopped and (t.recorded or t.rec_secret):   # "save that as ..." keeps this
                     macros.set_last(t.text, t.recorded, t.rec_secret)
                 t.watch.close()

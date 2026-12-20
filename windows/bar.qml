@@ -12,6 +12,7 @@ import QtQuick.Window
 import "../shell/arc"
 import "bloom"
 import "bloom/cards_intent.js" as CardsIntent
+import "bloom/RunGate.js" as RunGate
 import "../shell/HeroLogic.js" as HL
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
@@ -224,6 +225,15 @@ Item {
     property string partial: ""
     property string status: ""
     property string sayText: ""
+    // Who owns the orb: the newest command. Text of an older run goes to the history, never over the newest command (bloom/RunGate.js).
+    property var runGate: RunGate.make()
+    property int briefMs: 0                   // a late text of an older run may stay up this long only (0 = the normal time)
+    function runStale(run) { return RunGate.verdict(root.runGate, "exit", run) === "stale" }
+    function toHistory(text) { if (String(text || "").trim() !== "") root.daemonEvent("stale_text", { text: String(text) }) }
+    // The user said something new: what the last command showed is gone at once, not when the new run starts.
+    function clearOldAnswer() { root.sayText = ""; root.errorText = ""; root.card = null; root.partial = ""; root.briefMs = 0; cardFade.stop() }
+    // The daemon went away (or came back): nothing on screen belongs to a run any more.
+    function daemonLost() { RunGate.reset(root.runGate); root.clearOldAnswer(); root.queued = "" }
     property string errorText: ""
     property string queued: ""
     property real islandX: -1                // shared panel code reads these (the Linux island's position)
@@ -629,8 +639,9 @@ Item {
         if (root.heroOn !== false) root.expanded = false
         steps.clear()
         root.card = null
+        RunGate.command(root.runGate)   // from here the run that owned the orb is older; the new run's id comes with its ack
         root.lastText = t
-        root.sayText = ""; root.errorText = ""; root.partial = t
+        root.sayText = ""; root.errorText = ""; root.partial = t; root.briefMs = 0
         root.rawChange = null; root.rawExit = null; root.undoRes = null; root.busyNote = ""
         root.status = "Thinking…"
         root.busy = true
@@ -649,6 +660,7 @@ Item {
         reviewGuard.stop(); reviewClear.stop()
         root.status = st
         root.busyNote = ""
+        if (!root.listening && !root.transcribing) root.partial = ""   // the request's own words are not what the next "Listening" shows
         const closing = outcome === "stopped" ? "not_run" : (outcome === "failed" || outcome === "timeout") ? "fail"
                       : outcome === "done" && verified === true ? "ok" : "skip"
         for (let i = 0; i < steps.count; i++)
@@ -721,6 +733,9 @@ Item {
         if (o.ev) root.daemonEvent(o.ev, o.data)
         feedback.onClient(line)   // the reducer sees every line first (heard, thinking, waits, failures, conn, bg...)
         const d = o.data
+        if (o.ev === "ack" && d) RunGate.ack(root.runGate, d.run, d.side === true)
+        else if (o.ev === "ready") RunGate.ready(root.runGate)
+        else if (o.ev === "conn" && d && d.state === "restarted" && d.detail === "Nimbus") root.daemonLost()
         if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
         root.routeLive(o.ev, d)
         if (walletHostObj.handles(o.ev)) { walletHostObj.onEvent(o.ev, d); return }
@@ -745,6 +760,10 @@ Item {
         } else if (o.ev === "a11y") {
             root.setA11y(d)
         } else if (o.ev === "say") {
+            const sv = RunGate.say(root.runGate, o.run, d, root.busy, Date.now())
+            if (sv.where === "history") { root.toHistory(d); return }       // an older run's late words, or a replay: never over the newest command
+            if (sv.where === "drop") return                                  // the same words again
+            root.briefMs = sv.ms
             root.sayText = d
         } else if (o.ev === "job") {
             const fresh = !root.jobs[d.id]
@@ -762,6 +781,8 @@ Item {
                 if (fresh || d.state === "preview") root.openBar()
             }
         } else if (o.ev === "card") {
+            const cv = d.quiet ? { where: "pill", ms: 0 } : RunGate.card(root.runGate, o.run, d, root.busy)
+            if (cv.where === "history") { root.toHistory(RunGate.line(d)); return }
             if (d.type === "cancelled") {
                 if (root.card && (!d.id || root.card.id === d.id)) root.card = null
                 liveRemove(d.id || ""); return
@@ -782,6 +803,7 @@ Item {
             if (lives) { dockTimer.interval = 10000; dockTimer.restart() }
             root.openBar(); root.trayShown = true
             cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "actions" ? 30000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
+            if (cv.ms > 0) cardFade.interval = Math.min(cardFade.interval, cv.ms)   // a late card of an older run: briefly
             cardFade.restart()
         } else if (o.ev === "jobs") {
             // scheduler snapshot (scheduler/ui.py): rows for the Scheduled panel, optional open flag
@@ -867,6 +889,7 @@ Item {
             if (d.consumed) { root.status = ""; return }   // a skill took the answer ("yes", "the second one")
             if (d.listener) return          // "stop listening for 10 minutes" and friends: already handled
             if (d.how === "wake") { root.openBar(); root.status = "Listening…"; heardClear.interval = 10000; heardClear.restart(); return }
+            if (d.addressed && d.request) root.clearOldAnswer()   // the new words replace the old answer now, not when the run starts
             if (d.addressed && d.request && root.busy) {   // a new request replaces the running one: say so while it stops
                 root.queued = d.request
                 root.setBusyNote("Stopping, then running “" + root.clip(d.request, 48) + "”", 0)
@@ -892,7 +915,7 @@ Item {
         } else if (o.ev === "history") {
             root.history = d
             root.historyNote = d.error ? d.error : (d.note || "")
-            if (d.open) root.openFullSettings("history")
+            if (d.open && RunGate.verdict(root.runGate, "history", o.run) === "main") root.openFullSettings("history")   // an older run's reply never opens the page
         } else if (o.ev === "hotkeys") {
             root.hotkeys = d || root.hotkeys
         } else if (o.ev === "learned") {
@@ -1020,6 +1043,7 @@ Item {
         } else if (o.ev === "confirm_result") {
             if (root.confirm && (!d.id || d.id === root.confirm.id)) root.confirm = null
         } else if (o.ev === "exit") {
+            if (!RunGate.exitIsCurrent(root.runGate, o.run)) return        // an older (or turned-away) run ended: the newest one goes on
             // The outcome decides the words, never ok alone. A stop is not an error; an exit with no reason still gets a
             // card from the reducer; raw error text stays in the log and never reaches the screen.
             root.rawExit = d
@@ -1220,8 +1244,10 @@ Item {
     Timer { id: cardFade; interval: 14000; onTriggered: if (stage.pillHovered) restart(); else root.card = null }
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; const ms = Math.max(6000, Math.min(15000, 2500 + w * 330)); return /\?\s*$/.test(String(t || "")) ? Math.max(ms, 30000) : ms }   // a question waits longer
-    function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
-    Timer { id: trayFade; interval: 6000; onTriggered: if (stage.pillHovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
+    function trayFadeMsForTests() { return trayFade.interval }
+    function fadeTray() { trayFade.interval = root.briefMs > 0 ? root.briefMs : readMs(root.errorText || root.sayText); root.briefMs = 0; trayFade.restart() }
+    // A reply that has had its time is spent: it must not come back when something else (a card, a pause) raises the tray again.
+    Timer { id: trayFade; interval: 6000; onTriggered: if (stage.pillHovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; root.sayText = ""; root.errorText = ""; foldTimer.restart() } }
     // something from the feedback layer is still on screen: a failure, a receipt, a notice, a run state: the pill stays
     readonly property bool feedbackBusy: feedback.failure !== null || notice.visible || (receiptSlot.visible && receiptCard.relevant && !receiptCard.parked)
                                          || ["stopped", "finished-verified", "finished-unverified", "queued", "heard-miss", "heard-ignored"].indexOf(feedback.runState) >= 0

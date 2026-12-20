@@ -52,16 +52,34 @@ QtObject {
                                   tip: tip, tipGone: tipGone, repair: repair, repairGone: repairGone, intro: intro, released: released,
                                   history: history })
 
+    // A burst of old notices must not become a queue of toasts: at most this many wait, and one waits at most this long.
+    property int pendingMax: 2
+    property int pendingTtlMs: 20000
+    // Words that belong in the history only (a late text of an older run, a reply seen before the daemon was back): no toast.
+    function remember(text) {
+        text = String(text || "")
+        if (text.trim() === "") return
+        if (history.length > 0 && history[0].text === text) return
+        history = [{ text: text, ts: Date.now(), unread: true }].concat(history).slice(0, 20)
+    }
     function push(n) {
         if (!n || !n.text) return
         for (var i = 0; i < pending.length; i++) if (pending[i].text === n.text) return
         if (current && current.text === n.text) return
-        history = [{ text: n.text, ts: Date.now(), unread: true }].concat(history).slice(0, 20)
+        remember(n.text)
+        n = Object.assign({}, n, { at: Date.now() })
         if (current === null) { current = n; serial++ }
-        else pending = pending.concat([n])
+        else {
+            // the oldest waiting ones go (they stay in the history): the toast shows what is new, not a backlog
+            const q = pending.concat([n])
+            while (q.length > pendingMax) { const k = q.findIndex(function (x) { return x.key !== "bridge" }); if (k < 0) break; q.splice(k, 1) }
+            pending = q
+        }
     }
     function advance() {            // the toast has run its time
         const wasBridge = current !== null && current.key === "bridge"
+        const t = Date.now()
+        pending = pending.filter(function (x) { return x.key === "bridge" || t - (x.at || t) < pendingTtlMs })
         if (pending.length > 0) { current = pending[0]; pending = pending.slice(1); serial++ }
         else current = null
         if (wasBridge) { bridgeShown = false; if (bridgeBad()) bridgeTimer.restart() }   // dismissed or acted on while it is still down: ask again later
@@ -111,6 +129,7 @@ QtObject {
             if (d.type === "timer" && d.focus === true) focus = { id: d.id, label: d.label, ends: d.ends || d.at, total: d.total, music: d.music }
             else if (focus && ((d.type === "cancelled" && d.id === focus.id) || (d.type === "ring" && /^Focus/i.test(String(d.label || ""))))) focus = null
             break
+        case "stale_text": remember(d.text); break         // the host sent an older run's late words here: history only, no toast
         case "tip": tip = d; tipGone = false; tipTimer.restart(); break
         case "onboarding": {
             var ob = d && d.onboarding !== undefined ? d.onboarding : d
@@ -126,7 +145,12 @@ QtObject {
         case "camera_paused":       // the daemon says it at boot and again when a window connects: once a minute is enough
             if (Date.now() - cameraPausedAt < 60000) break
             cameraPausedAt = Date.now(); push(MB.notice(ev, d, ui)); break
-        default: push(MB.notice(ev, d, ui))
+        default: {
+            var nn = MB.notice(ev, d, ui)
+            // a notice of a run that is not the newest, while the newest is still running: the history, not a toast over it
+            if (nn && d.run && ui.busy === true && ui.runStale && ui.runStale(d.run)) remember(nn.text)
+            else push(nn)
+        }
         }
     }
     readonly property Connections hostEvents: Connections {
