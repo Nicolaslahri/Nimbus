@@ -10,6 +10,10 @@
 // The fill broker decides where secrets go; this file never sees one.
 (function (root) {
   "use strict";
+  // The broker injects this file before every routine. Loading it again must not throw away the element refs of the
+  // page read before: that made every click "stale_ref" on a page that had not changed (live 2026-12-21, Blinkit ADD).
+  // Keep the first instance for the life of the page.
+  if (root.NimbusRoutines && root.NimbusRoutines.__keepRefs === true) return;
   const MAX_LIST = 60, MAX_TEXT = 160, MAX_TEXT_CAP = 400, MAX_REFS = 400;
   const STRIP = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb]/g;
   const NEVER = new Set(["head", "script", "style", "template", "noscript", "title", "meta", "link"]);
@@ -377,7 +381,7 @@
     }
     return Object.assign(base, { ok: false, reason: "unknown_op" });
   }
-  const api = { run, clean, fnv1a, _locate: locate };
+  const api = { run, clean, fnv1a, _locate: locate, __keepRefs: true };
   root.NimbusRoutines = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
