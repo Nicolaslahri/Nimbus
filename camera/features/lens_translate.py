@@ -177,13 +177,21 @@ def _lines_with_columns(words) -> list:
 def _tesseract(img) -> OcrResult | None:
     """Tesseract with word confidences, when it is installed. None when it is not (the caller falls back)."""
     import shutil  # noqa: PLC0415
-    if not shutil.which("tesseract"):
+    exe = shutil.which("tesseract")
+    if not exe:
+        try:
+            import optional_parts  # noqa: PLC0415
+            exe = optional_parts.find_tesseract()   # Windows: Program Files, which is not on PATH
+        except Exception:  # noqa: BLE001
+            exe = ""
+    if not exe:
         return None
     try:
         import pytesseract  # noqa: PLC0415
         from PIL import Image  # noqa: PLC0415
     except ImportError:
         return None
+    pytesseract.pytesseract.tesseract_cmd = exe
     d = pytesseract.image_to_data(Image.fromarray(img[:, :, ::-1]), output_type=pytesseract.Output.DICT)
     words, confs = [], []
     for i, w in enumerate(d["text"]):

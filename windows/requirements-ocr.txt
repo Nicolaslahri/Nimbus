@@ -1,0 +1,5 @@
+# Nimbus "Screen text reading" option: the Python side of OCR (camera/vision.py, camera/features/lens_translate.py).
+# The Tesseract program itself is not a Python package: install.ps1 installs it with winget (UB-Mannheim.TesseractOCR)
+# unless -NoOcr, and Settings, System, Install missing parts can do it later. Without winget, download the installer
+# from https://github.com/UB-Mannheim/tesseract/wiki. screen_text.find_tesseract also looks in Program Files.
+pytesseract>=0.3.10

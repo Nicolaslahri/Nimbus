@@ -389,6 +389,27 @@ def _wait_pid(pid: int, timeout: float = 60.0) -> None:  # winfix-r3:updater
         time.sleep(0.2)
 
 
+# Optional parts (optional_parts.py, the installer's options): one requirements file each, kept current only when that
+# part is already installed in the venv (its marker module is importable), so declining an option stays declined.
+PART_REQS = (("windows/requirements-natural-voice.txt", "kokoro"), ("windows/requirements-wakeword.txt", "openwakeword"),
+             ("windows/requirements-translate.txt", "argostranslate"), ("windows/requirements-ocr.txt", "pytesseract"),
+             ("windows/requirements-extras.txt", "ytmusicapi"))
+REQ_FILES = REQ_FILES + tuple(f for f, _ in PART_REQS)
+
+
+def _part_requirements(py: Path, root: Path, flags: int) -> list:
+    """The optional-part requirement files (in `root`) whose part is installed in the venv `py`."""
+    mods = [m for _, m in PART_REQS]
+    try:
+        r = subprocess.run([str(py), "-c", "import importlib.util as u,sys;print(' '.join(m for m in sys.argv[1:] if u.find_spec(m)))", *mods],
+                           capture_output=True, text=True, timeout=60, creationflags=flags)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    out = r.stdout if isinstance(r.stdout, str) else ""
+    have = set(out.split()) if r.returncode == 0 else set()
+    return [root / f for f, m in PART_REQS if m in have]
+
+
 def _unlink(p: Path) -> None:
     try:
         p.unlink()
@@ -411,6 +432,7 @@ def _sync_packages(root: Path | None = None) -> bool:
         return True
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     files = [root / "windows" / "requirements.txt"]
+    files += _part_requirements(py, root, flags)   # Natural voice, Wake word ... the options that were installed
     voice = subprocess.run([str(py), "-c", "import faster_whisper"], capture_output=True, creationflags=flags).returncode == 0
     if voice:
         files.append(root / "windows" / "requirements-voice.txt")

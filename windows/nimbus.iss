@@ -10,6 +10,7 @@
 ; Unattended: Nimbus-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/TASKS="elevated"] [/NOVOICE] [/NOCLAUDE]
 ;   [/NOLAUNCH] [/NOCUDA] [/NOEXTHOST]. To drop a default task: /TASKS="!startup".
 ;   (A silent run asks nothing and shows nothing; install.ps1 picks the speech model and CUDA from the PC itself.)
+;   Optional parts, all on by default: /NONATURALVOICE /NOWAKEWORD /NOTRANSLATE /NOOCR /NOEXTRAS drop one (interactive: the "Optional parts" page).
 ; Interactive: Welcome, "Your PC" (what was detected), "What to install" (voice and model size, NVIDIA CUDA, browser
 ;   extension host, start with Windows, Claude Code, the administrator task), Ready (the choices to confirm), then Install
 ;   with a live step counter and the script's own output, and a summary page: what worked, what failed, what is left for you.
@@ -371,6 +372,68 @@ begin
     Result := ChkElevated.Checked;
 end;
 
+// The optional parts: Natural voice, Wake word, Offline translation, Screen text reading, Extra integrations. All on by
+// default; a silent run drops one with /NONATURALVOICE /NOWAKEWORD /NOTRANSLATE /NOOCR /NOEXTRAS. install.ps1 installs each from
+// its own windows\requirements-*.txt, and Nimbus itself (Settings, System, Install missing parts) can add any later.
+var
+  PartsPage: TWizardPage;
+  ChkNatural, ChkWake, ChkTranslate, ChkOcr, ChkExtras: TNewCheckBox;
+
+function OptNatural: Boolean;
+begin
+  if WizardSilent then
+    Result := not HasSwitch('NONATURALVOICE')
+  else
+    Result := ChkNatural.Checked;
+end;
+
+function OptWake: Boolean;
+begin
+  if WizardSilent then
+    Result := not HasSwitch('NOWAKEWORD')
+  else
+    Result := ChkWake.Checked;
+end;
+
+function OptTranslate: Boolean;
+begin
+  if WizardSilent then
+    Result := not HasSwitch('NOTRANSLATE')
+  else
+    Result := ChkTranslate.Checked;
+end;
+
+function OptOcr: Boolean;
+begin
+  if WizardSilent then
+    Result := not HasSwitch('NOOCR')
+  else
+    Result := ChkOcr.Checked;
+end;
+
+function OptExtras: Boolean;
+begin
+  if WizardSilent then
+    Result := not HasSwitch('NOEXTRAS')
+  else
+    Result := ChkExtras.Checked;
+end;
+
+function PartsFlags: String;
+begin
+  Result := '';
+  if not OptNatural then
+    Result := Result + ' -NoNaturalVoice';
+  if not OptWake then
+    Result := Result + ' -NoWakeWord';
+  if not OptTranslate then
+    Result := Result + ' -NoTranslate';
+  if not OptOcr then
+    Result := Result + ' -NoOcr';
+  if not OptExtras then
+    Result := Result + ' -NoExtras';
+end;
+
 // The switches for install.ps1.
 function InstallFlags: String;
 begin
@@ -397,6 +460,7 @@ begin
     Result := Result + ' -NoClaude';
   if not OptExt then
     Result := Result + ' -NoExtensionHost';
+  Result := Result + PartsFlags;
   // No sign-in window in an unattended install: nobody is there to use it.
   if WizardSilent then
     Result := Result + ' -NoSignIn';
@@ -497,6 +561,44 @@ begin
   L.Width := SysPage.SurfaceWidth;
   L.Height := SysPage.SurfaceHeight;
   L.Caption := T;
+end;
+
+procedure BuildPartsPage;
+var
+  Y, Step: Integer;
+begin
+  PartsPage := CreateCustomPage(OptPage.ID, 'Optional parts', 'These add features and download extra packages. All are on by default; Nimbus can install any of them later (Settings, System).');
+  Step := ScaleY(23);
+  Y := 0;
+
+  ChkNatural := MakeCheck(PartsPage, 'Natural voice: Kokoro and Pocket TTS voices (a few hundred MB)', Y, 0);
+  ChkNatural.Checked := PrevBool('natural', True);
+  if HasSwitch('NONATURALVOICE') then
+    ChkNatural.Checked := False;
+  Y := Y + Step;
+
+  ChkWake := MakeCheck(PartsPage, 'Wake word: say the wake word instead of pressing a key (needs voice)', Y, 0);
+  ChkWake.Checked := PrevBool('wake', True);
+  if HasSwitch('NOWAKEWORD') then
+    ChkWake.Checked := False;
+  Y := Y + Step;
+
+  ChkTranslate := MakeCheck(PartsPage, 'Offline translation (the language pair downloads on first use)', Y, 0);
+  ChkTranslate.Checked := PrevBool('translate', True);
+  if HasSwitch('NOTRANSLATE') then
+    ChkTranslate.Checked := False;
+  Y := Y + Step;
+
+  ChkOcr := MakeCheck(PartsPage, 'Screen text reading (installs the Tesseract program with winget)', Y, 0);
+  ChkOcr.Checked := PrevBool('ocr', True);
+  if HasSwitch('NOOCR') then
+    ChkOcr.Checked := False;
+  Y := Y + Step;
+
+  ChkExtras := MakeCheck(PartsPage, 'Extra integrations: YouTube Music, Telegram account, meeting search', Y, 0);
+  ChkExtras.Checked := PrevBool('extras', True);
+  if HasSwitch('NOEXTRAS') then
+    ChkExtras.Checked := False;
 end;
 
 procedure BuildOptionsPage;
@@ -790,6 +892,7 @@ begin
   ClaudeFound := FindClaude;
   BuildSystemPage;
   BuildOptionsPage;
+  BuildPartsPage;
   SumPage := CreateCustomPage(wpInstalling, 'Setup finished', 'This is what worked, what did not, and what is left for you.');
   SumMemo := TNewMemo.Create(SumPage);
   SumMemo.Parent := SumPage.Surface;
@@ -837,6 +940,11 @@ begin
   Result := Result +
             Space + 'Browser extension host: ' + YesNo(ChkExt.Checked, 'register it', 'skip') + NewLine +
             Space + 'Start with Windows: ' + YesNo(ChkStartup.Checked, 'yes', 'no') + NewLine +
+            Space + 'Natural voice: ' + YesNo(ChkNatural.Checked, 'install', 'skip') + NewLine +
+            Space + 'Wake word: ' + YesNo(ChkWake.Checked and ChkVoice.Checked, 'install', 'skip') + NewLine +
+            Space + 'Offline translation: ' + YesNo(ChkTranslate.Checked, 'install', 'skip') + NewLine +
+            Space + 'Screen text reading: ' + YesNo(ChkOcr.Checked, 'install (with the Tesseract program)', 'skip') + NewLine +
+            Space + 'Extra integrations: ' + YesNo(ChkExtras.Checked, 'install', 'skip') + NewLine +
             Space + 'Claude Code: ' + YesNo(ClaudeFound, 'already installed', YesNo(ChkClaude.Checked, 'install it', 'skip')) + NewLine +
             Space + 'Controls apps that run as administrator: ' + YesNo(ChkElevated.Checked, 'yes (Windows asks for permission once)', 'no') + NewLine + NewLine +
             'Click Install to start. Every step is shown as it happens.';
@@ -861,6 +969,11 @@ begin
     KeepChoice(PreviousDataKey, 'startup', GetPreviousData('startup', ''));
     KeepChoice(PreviousDataKey, 'claude', GetPreviousData('claude', ''));
     KeepChoice(PreviousDataKey, 'elevated', GetPreviousData('elevated', ''));
+    KeepChoice(PreviousDataKey, 'natural', GetPreviousData('natural', ''));
+    KeepChoice(PreviousDataKey, 'wake', GetPreviousData('wake', ''));
+    KeepChoice(PreviousDataKey, 'translate', GetPreviousData('translate', ''));
+    KeepChoice(PreviousDataKey, 'ocr', GetPreviousData('ocr', ''));
+    KeepChoice(PreviousDataKey, 'extras', GetPreviousData('extras', ''));
   end
   else
   begin
@@ -871,6 +984,11 @@ begin
     KeepChoice(PreviousDataKey, 'startup', BoolData(ChkStartup.Checked));
     KeepChoice(PreviousDataKey, 'claude', BoolData(ChkClaude.Checked));
     KeepChoice(PreviousDataKey, 'elevated', BoolData(ChkElevated.Checked));
+    KeepChoice(PreviousDataKey, 'natural', BoolData(ChkNatural.Checked));
+    KeepChoice(PreviousDataKey, 'wake', BoolData(ChkWake.Checked));
+    KeepChoice(PreviousDataKey, 'translate', BoolData(ChkTranslate.Checked));
+    KeepChoice(PreviousDataKey, 'ocr', BoolData(ChkOcr.Checked));
+    KeepChoice(PreviousDataKey, 'extras', BoolData(ChkExtras.Checked));
   end;
 end;
 

@@ -1,0 +1,6 @@
+# Nimbus "Extra integrations" option: packages that single features import (each feature says what is missing without them).
+# Installed by install.ps1 unless -NoExtras (Setup: /NOEXTRAS), and installable later from Settings, System.
+ytmusicapi>=1.7        # YouTube Music search (ytmusic.py)
+telethon>=1.36         # your own Telegram account for messages (phonesend.py); bot tokens work without it
+fastembed>=0.3         # search meeting notes by meaning (meeting_archive.py); the small model downloads on first use
+# dateparser is in windows/requirements.txt already (scheduler phrases).

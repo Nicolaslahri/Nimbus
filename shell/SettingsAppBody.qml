@@ -17,6 +17,7 @@ import "settings_wiring2/models_extra.js" as WModelsExtra
 import "settings_wiring2/meetings.js" as WMeetings
 import "settings_wiring2/setup.js" as WSetup
 import "settings_wiring2/discover.js" as WDiscover
+import "settings_wiring3/parts.js" as WParts
 
 Item {
     id: win
@@ -123,6 +124,7 @@ Item {
                 }
             })
             p.debugReport.connect(function () { ui.toClient({ cmd: "debug" }) })
+            WParts.attach(ui, p, Qt)
         } else if (id === "appearance") {
             const st = () => (ui.appearance && ui.appearance.settings) || ({})
             p.heroOrb = Qt.binding(() => ui.heroOrb !== false)

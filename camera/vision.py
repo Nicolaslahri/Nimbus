@@ -27,6 +27,14 @@ DEFAULT_SYSTEM = ("You look at a single camera frame for the user, who asked you
                   "not infer anyone's emotions.")
 
 
+def _tesseract_exe() -> str:
+    try:
+        import optional_parts  # noqa: PLC0415
+        return optional_parts.find_tesseract()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 @dataclass(frozen=True)
 class Endpoint:
     model: str
@@ -150,10 +158,12 @@ class Vision:
 
     def ocr(self, image_bgr, *, feature_id: str = "ocr") -> str:
         """Tesseract when it is installed (fully local), else the vision model with an OCR prompt."""
-        if shutil.which("tesseract"):
+        exe = shutil.which("tesseract") or _tesseract_exe()   # Windows: the installer puts it in Program Files, not on PATH
+        if exe:
             try:
                 import pytesseract  # noqa: PLC0415
                 from PIL import Image  # noqa: PLC0415
+                pytesseract.pytesseract.tesseract_cmd = exe
                 return pytesseract.image_to_string(Image.fromarray(image_bgr[:, :, ::-1])).strip()
             except ImportError:
                 pass

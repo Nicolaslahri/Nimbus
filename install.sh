@@ -3,6 +3,7 @@
 # config it edits (*.bak-nimbus). Usage: ./install.sh [--yes] [--dry-run] [--no-voice] [--model NAME] [--no-cuda]
 #   [--no-extension] [--no-autostart] [--claude|--no-claude] [--no-color]. On a terminal it asks first, then shows each
 #   step live; --yes (or no terminal) keeps the plain, question-free run. Env: NIMBUS_DATA NIMBUS_CONFIG NIMBUS_VENV NIMBUS_WHISPER NO_COLOR.
+#   Optional parts, each on by default: [--no-natural-voice] [--no-wake-word] [--no-translate] [--no-ocr] [--no-extras] (Settings, System can add them later).
 # The last thing it writes is first-run.json in the config folder: the shell sees it and opens the setup wizard.
 set -euo pipefail
 
@@ -13,6 +14,9 @@ VENV="${VENV:-$HOME/.local/share/nimbus/venv}"
 CONF="${NIMBUS_CONFIG:-${NIMBUS_DATA:+$NIMBUS_DATA/config}}"
 CONF="${CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/nimbus}"
 UINPUT="${NIMBUS_UINPUT:-/dev/uinput}"
+# Optional parts, each on by default and skipped with --no-<name>: natural talk-back voice, wake word, offline translation,
+# screen text reading, extra integrations. They need no root: pip into the right Python (see pip_daemon / pip_voice below).
+NATURAL=1; WAKE=1; TRANSLATE=1; OCR=1; EXTRAS=1; SET_PARTS=0
 LOG="${NIMBUS_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/nimbus}/install.log"
 DRY=0; VOICE=1; ASSUME_YES=0; CUDA=auto; EXT=1; AUTOSTART=1; CLAUDE=auto; WM_OPT=""
 SET_VOICE=0; SET_CUDA=0; SET_EXT=0; SET_AUTOSTART=0; SET_CLAUDE=0; SET_MODEL=0
@@ -24,13 +28,18 @@ while [ $# -gt 0 ]; do
     --no-cuda) CUDA=0; SET_CUDA=1 ;;
     --no-extension) EXT=0; SET_EXT=1 ;;
     --no-autostart) AUTOSTART=0; SET_AUTOSTART=1 ;;
+    --no-natural-voice) NATURAL=0; SET_PARTS=1 ;;
+    --no-wake-word) WAKE=0; SET_PARTS=1 ;;
+    --no-translate) TRANSLATE=0; SET_PARTS=1 ;;
+    --no-ocr) OCR=0; SET_PARTS=1 ;;
+    --no-extras) EXTRAS=0; SET_PARTS=1 ;;
     --claude) CLAUDE=1; SET_CLAUDE=1 ;;
     --no-claude) CLAUDE=0; SET_CLAUDE=1 ;;
     --model) [ $# -ge 2 ] || { echo "--model needs a name (tiny, base, small, medium, large-v3-turbo)"; exit 1; }
              WM_OPT="$2"; SET_MODEL=1; shift ;;
     --model=*) WM_OPT="${1#--model=}"; SET_MODEL=1 ;;
     --no-color) NO_COLOR=1 ;;
-    -h|--help) sed -n 2,5p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,6p "$0"; exit 0 ;;
     *) echo "unknown option: $1"; exit 1 ;;
   esac
   shift
@@ -190,6 +199,13 @@ choose_options() {
     if [ "$SET_MODEL" = 0 ]; then ask_model; fi
   fi
   if [ "$SET_EXT" = 0 ]; then if ask_yn "Register the browser extension host (Chrome, Chromium, Brave, Edge)?" 1; then EXT=1; else EXT=0; fi; fi
+  if [ "$SET_PARTS" = 0 ]; then
+    if ask_yn "Natural voice: Kokoro and Pocket TTS talk-back voices (adds PyTorch, a few hundred MB)?" 1; then NATURAL=1; else NATURAL=0; fi
+    if [ "$VOICE" = 1 ]; then if ask_yn "Wake word: say the wake word instead of pressing a key?" 1; then WAKE=1; else WAKE=0; fi; else WAKE=0; fi
+    if ask_yn "Offline translation (the language pair is downloaded the first time you translate)?" 1; then TRANSLATE=1; else TRANSLATE=0; fi
+    if ask_yn "Screen text reading (Python bindings for Tesseract)?" 1; then OCR=1; else OCR=0; fi
+    if ask_yn "Extra integrations: YouTube Music, your Telegram account, meeting search?" 1; then EXTRAS=1; else EXTRAS=0; fi
+  fi
   if [ "$SET_AUTOSTART" = 0 ]; then if ask_yn "Start Nimbus with your computer (edits your Hyprland config, with a backup)?" 1; then AUTOSTART=1; else AUTOSTART=0; fi; fi
   if [ "$SET_CLAUDE" = 0 ]; then
     if have claude; then CLAUDE=0
@@ -206,6 +222,11 @@ confirm_screen() {
   else ui '    %-18s %s\n' "Voice" "off"; fi
   ui '    %-18s %s\n' "Browser extension" "$([ "$EXT" = 1 ] && echo 'register the native host' || echo off)"
   ui '    %-18s %s\n' "Start at login" "$([ "$AUTOSTART" = 1 ] && echo yes || echo no)"
+  ui '    %-18s %s\n' "Natural voice" "$([ "$NATURAL" = 1 ] && echo 'Kokoro, Pocket TTS, Edge voices' || echo off)"
+  ui '    %-18s %s\n' "Wake word" "$([ "$WAKE" = 1 ] && [ "$VOICE" = 1 ] && echo 'openwakeword' || echo off)"
+  ui '    %-18s %s\n' "Offline translation" "$([ "$TRANSLATE" = 1 ] && echo 'argostranslate (language pair downloaded on first use)' || echo off)"
+  ui '    %-18s %s\n' "Screen text reading" "$([ "$OCR" = 1 ] && echo 'pytesseract' || echo off)"
+  ui '    %-18s %s\n' "Extra integrations" "$([ "$EXTRAS" = 1 ] && echo 'ytmusicapi, telethon, fastembed' || echo off)"
   ui '    %-18s %s\n' "Claude Code" "$(if have claude; then echo 'already installed'; elif [ "$CLAUDE" = 1 ]; then echo 'install'; else echo 'skip'; fi)"
   [ "$DRY" = 1 ] && ui '    %-18s %s\n' "Dry run" "nothing will be changed"
   ui '    %-18s %s\n\n' "Log" "$LOG"
@@ -226,7 +247,7 @@ get_sudo() {
 }
 
 # ---------------------------------------------------------------- running steps, each with its own live view
-STEP_N=0; STEP_TOTAL=10; S_TITLE=(); S_ST=(); S_SEC=(); S_NOTE=(); LAST_RC=0; SPIN_PID=""
+STEP_N=0; STEP_TOTAL=15; S_TITLE=(); S_ST=(); S_SEC=(); S_NOTE=(); LAST_RC=0; SPIN_PID=""
 step_line() {  # step_line <n> <title> <status> <seconds> <note>
   local sym col t=""
   case "$3" in ok) sym=$OKS; col=$G ;; warn) sym=$WARNS_; col=$Y ;; fail) sym=$BADS; col=$R ;; *) sym=$DASHS; col=$D ;; esac
@@ -305,6 +326,7 @@ if have pacman; then
   local PKGS=(python python-pip python-pillow python-packaging python-numpy python-cryptography python-dateutil python-tzlocal python-yaml python-pypdf python-psutil python-evdev
         grim slurp ydotool wtype wl-clipboard libpulse libnotify xdg-utils dbus ffmpeg git openssl qrencode tesseract tesseract-data-eng
         python-argon2-cffi python-pynacl python-keyring)
+  PKGS+=(python-gobject at-spi2-core python-dateparser espeak-ng)   # screen reading by name (PyGObject + AT-SPI), date phrases, the phonemiser Kokoro uses
   local missing=() p; for p in "${PKGS[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || missing+=("$p"); done
   if [ ${#missing[@]} -gt 0 ]; then say "Installing: ${missing[*]}"; pm_each sudo pacman -S --needed --noconfirm -- "${missing[@]}"; else STEP_NOTE="already installed"; fi
   if ! have_qs; then
@@ -318,6 +340,7 @@ elif have apt-get; then
   pm_each sudo apt-get install -y -- python3 python3-pip python3-venv python3-pil python3-numpy python3-packaging python3-cryptography python3-dateutil python3-tzlocal python3-yaml python3-pypdf python3-psutil python3-evdev \
     grim slurp ydotool wtype wl-clipboard pulseaudio-utils libnotify-bin xdg-utils dbus ffmpeg git openssl qrencode tesseract-ocr \
     python3-argon2 python3-nacl python3-keyring
+  pm_each sudo apt-get install -y -- python3-gi gir1.2-atspi-2.0 python3-dateparser espeak-ng
   have_qs || QS_FIX="build it from https://quickshell.org (it is not packaged for this distro)"
 elif have dnf; then
   PM=dnf
@@ -325,6 +348,7 @@ elif have dnf; then
   pm_each sudo dnf install -y -- python3 python3-pip python3-pillow python3-numpy python3-packaging python3-cryptography python3-dateutil python3-tzlocal python3-pyyaml python3-pypdf python3-psutil python3-evdev \
     grim slurp ydotool wtype wl-clipboard pulseaudio-utils libnotify xdg-utils dbus-tools ffmpeg-free git openssl qrencode tesseract \
     python3-argon2-cffi python3-pynacl python3-keyring
+  pm_each sudo dnf install -y -- python3-gobject at-spi2-core python3-dateparser espeak-ng
   have_qs || QS_FIX="install it from the Fedora COPR errornointernet/quickshell, or https://quickshell.org"
 else
   PM=none
@@ -340,7 +364,7 @@ step_pip() {
 if have python3; then
   local pipmiss=() pipfail=() pair p
   for pair in cryptography:cryptography dateutil:python-dateutil tzlocal:tzlocal yaml:pyyaml argon2:argon2-cffi nacl:pynacl keyring:keyring \
-              pypdf:pypdf psutil:psutil PIL:pillow numpy:numpy packaging:packaging pyrage:pyrage; do
+              pypdf:pypdf psutil:psutil PIL:pillow numpy:numpy packaging:packaging pyrage:pyrage dateparser:dateparser; do
     python3 -c "import ${pair%%:*}" 2>/dev/null || pipmiss+=("${pair##*:}")
   done
   if [ ${#pipmiss[@]} -gt 0 ]; then
@@ -413,6 +437,116 @@ step_model() {
     warn "The speech model did not download; Nimbus fetches it the first time you talk to it."
     todo "The speech model did not download (Nimbus retries on first use)" "$VENV/bin/python -c \"from faster_whisper import download_model; download_model('$wm')\""
   fi
+  return 0
+}
+
+# ---------------------------------------------------------------- optional parts (natural voice, wake word, translation, OCR, extras)
+# Two Pythons are involved. nimbusd.py runs on the system python3, so what the daemon imports goes there (pip --user).
+# voice/listen.py (wake word, echo cancelling) and the talk-back worker (Kokoro) run on the voice venv, so those go there.
+# None of these steps may stop the install: a failure becomes a warning and a line in "Still to do". Settings, System
+# ("Install missing parts") can install any of them later.
+py_minor() { "$1" -c 'import sys; print(sys.version_info[0] * 100 + sys.version_info[1])' 2>/dev/null || echo 0; }
+torch_args() {  # CPU PyTorch unless an NVIDIA card is used: the default Linux wheel carries gigabytes of CUDA libraries
+  if [ "$USE_CUDA" = 1 ]; then return 0; fi
+  printf '%s\n' --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+}
+ensure_voice_env() {
+  if [ -x "$VENV/bin/python" ] || [ "$DRY" = 1 ]; then return 0; fi
+  say "Creating the Python environment in $VENV"
+  do_ python3 -m venv "$VENV" || { todo "The Python environment could not be created" "python3 -m venv $VENV   (Debian/Ubuntu: sudo apt install python3-venv first)"; return 1; }
+}
+pip_daemon() {  # pip install into the system python3 (user site). usage: pip_daemon <what it is for> <pip args...>
+  local what="$1"; shift
+  if ! have python3 || ! python3 -m pip --version >/dev/null 2>&1; then
+    warn "pip for python3 is missing, so $what was not installed"; todo "Install pip, then $what" "python3 -m pip install --user $*"; return 1
+  fi
+  do_ python3 -m pip install "${PIPQ[@]}" --user --break-system-packages "$@" 2>/dev/null \
+    || do_ python3 -m pip install "${PIPQ[@]}" --user "$@" \
+    || { warn "Could not install $what (the feature stays off)"; todo "$what did not install (Settings, System can retry)" "python3 -m pip install --user $*"; return 1; }
+}
+daemon_missing() {  # daemon_missing pip-name:module ... -> MISS = the pip names whose module the system python3 cannot import
+  MISS=(); local pair
+  for pair in "$@"; do python3 -c "import ${pair#*:}" 2>/dev/null || MISS+=("${pair%%:*}"); done
+}
+step_natural() {
+  local targs=() tv="$VENV" done_one=0
+  mapfile -t targs < <(torch_args)
+  ensure_voice_env || return 0
+  # Kokoro supports Python 3.12 and older. A newer venv gets a sibling venv (<venv>-tts) that the talk-back finder also searches.
+  if [ "$DRY" = 0 ] && [ "$(py_minor "$VENV/bin/python")" -gt 312 ]; then
+    tv="$VENV-tts"
+    if [ ! -x "$tv/bin/python" ]; then
+      if have uv; then do_ uv venv --python 3.12 --seed "$tv" >/dev/null 2>&1 || true
+      else local alt; for alt in python3.12 python3.11 python3.10; do if have "$alt"; then do_ "$alt" -m venv "$tv" && break; fi; done; fi
+    fi
+    if [ ! -x "$tv/bin/python" ]; then
+      warn "Kokoro needs Python 3.12 or older and only a newer one was found: the Kokoro voice was skipped"
+      todo "Natural voice (Kokoro): install uv or python3.12, then run this installer again" "uv venv --python 3.12 --seed $tv && $tv/bin/pip install ${targs[*]} torch kokoro"
+      tv=""
+    fi
+  fi
+  if [ -n "$tv" ]; then
+    if [ "$DRY" = 1 ] || ! "$tv/bin/python" -c "import torch, kokoro" 2>/dev/null; then
+      say "Installing Kokoro with CPU PyTorch (several hundred MB)"
+      do_ "$tv/bin/pip" install "${PIPQ[@]}" "${targs[@]}" torch "kokoro>=0.9.4" \
+        || { warn "Kokoro did not install (the Edge and Pocket voices may still work)"; todo "Kokoro did not install (Settings, System can retry)" "$tv/bin/pip install ${targs[*]} torch kokoro"; }
+    else done_one=1; fi
+  fi
+  daemon_missing edge-tts:edge_tts pocket-tts:pocket_tts
+  if [ "$DRY" = 1 ] || [ ${#MISS[@]} -gt 0 ]; then
+    local want=("${MISS[@]}"); [ "${#want[@]}" -gt 0 ] || want=(edge-tts pocket-tts)
+    say "Installing the Edge and Pocket voices (python3, user): ${want[*]}"
+    pip_daemon "the Edge and Pocket voices" "${targs[@]}" "${want[@]}" || true
+  elif [ "$done_one" = 1 ]; then STEP_NOTE="already installed"; fi
+  return 0
+}
+step_wake() {
+  ensure_voice_env || return 0
+  # openwakeword pins tflite-runtime on Linux, which has no wheel for Python 3.12 and newer; Nimbus runs it on onnx, so it is
+  # installed alone, after the packages it really needs.
+  if [ "$DRY" = 1 ] || ! "$VENV/bin/python" -c "import openwakeword" 2>/dev/null; then
+    say "Installing openwakeword (wake word)"
+    do_ "$VENV/bin/pip" install "${PIPQ[@]}" onnxruntime scipy scikit-learn tqdm requests \
+      && do_ "$VENV/bin/pip" install "${PIPQ[@]}" --no-deps "openwakeword>=0.6" \
+      || { warn "openwakeword did not install (the wake word stays off)"; todo "openwakeword did not install (Settings, System can retry)" "$VENV/bin/pip install onnxruntime scipy scikit-learn tqdm requests && $VENV/bin/pip install --no-deps openwakeword"; return 0; }
+  else STEP_NOTE="already installed"; fi
+  # Echo cancelling: the speexdsp Python module is built from source (swig, a C compiler and the speexdsp headers). Best effort;
+  # without it Nimbus uses PipeWire's echo cancel or its own software canceller.
+  if [ "$DRY" = 0 ] && ! "$VENV/bin/python" -c "import speexdsp" 2>/dev/null; then
+    if have swig && have gcc && have pkg-config && pkg-config --exists speexdsp 2>/dev/null; then
+      "$VENV/bin/pip" install "${PIPQ[@]}" speexdsp || STEP_NOTE="echo cancelling module did not build (built-in canceller is used)"
+    else STEP_NOTE="${STEP_NOTE:+$STEP_NOTE; }echo cancelling module skipped (needs swig, gcc, speexdsp headers)"; fi
+  fi
+  return 0
+}
+step_translate() {
+  local targs=(); mapfile -t targs < <(torch_args)
+  daemon_missing argostranslate:argostranslate
+  if [ "$DRY" = 1 ] || [ ${#MISS[@]} -gt 0 ]; then
+    say "Installing argostranslate (offline translation, CPU PyTorch inside)"
+    pip_daemon "offline translation" "${targs[@]}" argostranslate || true
+  else STEP_NOTE="already installed"; fi
+  STEP_NOTE="${STEP_NOTE:+$STEP_NOTE; }the language pair downloads the first time you translate"
+  return 0
+}
+step_ocr() {
+  daemon_missing pytesseract:pytesseract
+  if [ "$DRY" = 1 ] || [ ${#MISS[@]} -gt 0 ]; then
+    say "Installing pytesseract (screen text reading)"
+    pip_daemon "screen text reading" pytesseract || true
+  else STEP_NOTE="already installed"; fi
+  if ! have tesseract && [ "$DRY" = 0 ]; then
+    warn "The tesseract program is missing, so screen text reading cannot work yet"
+    todo "Install the Tesseract program (screen text reading needs it)" "sudo pacman -S tesseract tesseract-data-eng   (Debian/Ubuntu: sudo apt install tesseract-ocr)"
+  fi
+  return 0
+}
+step_extras() {
+  local pair
+  for pair in ytmusicapi:ytmusicapi telethon:telethon fastembed:fastembed; do
+    daemon_missing "$pair"
+    if [ "$DRY" = 1 ] || [ ${#MISS[@]} -gt 0 ]; then say "Installing ${pair%%:*}"; pip_daemon "${pair%%:*}" "${pair%%:*}" || true; fi
+  done
   return 0
 }
 
@@ -612,6 +746,11 @@ run_step "Setting up typing and clicking" step_input
 run_step "Creating the voice environment" step_voice_env "$VOICE"
 if [ "$LAST_RC" != 0 ] && [ "$VOICE" = 1 ]; then VOICE_OK=0; fi
 run_step "Downloading the speech model"  step_model "$([ "$VOICE" = 1 ] && [ "$VOICE_OK" = 1 ] && echo 1 || echo 0)" "$([ "$VOICE" = 1 ] && echo 'the voice environment failed' || echo 'voice is off')"
+run_step "Installing natural voice"      step_natural "$NATURAL"
+run_step "Installing wake word"          step_wake "$([ "$WAKE" = 1 ] && [ "$VOICE" = 1 ] && echo 1 || echo 0)" "$([ "$VOICE" = 1 ] && echo 'you chose not to' || echo 'voice is off')"
+run_step "Installing offline translation" step_translate "$TRANSLATE"
+run_step "Installing screen text reading" step_ocr "$OCR"
+run_step "Installing extra integrations" step_extras "$EXTRAS"
 run_step "Installing Claude Code"        step_claude "$([ "$CLAUDE" = 1 ] && echo 1 || echo 0)" "$(have claude && echo 'already installed' || echo 'you chose not to')"
 run_step "Saving Nimbus settings"        step_config
 run_step "Starting Nimbus with your desktop" step_autostart "$AUTOSTART"

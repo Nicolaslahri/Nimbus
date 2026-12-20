@@ -319,6 +319,8 @@ def _venv_dirs() -> List[Path]:
     c = [os.environ.get("NIMBUS_VENV", ""),
          str(Path(os.environ.get("LOCALAPPDATA", "")) / "nimbus" / "venv") if win and os.environ.get("LOCALAPPDATA") else "",
          str(Path.home() / ".local/share/nimbus/venv"), str(Path.home() / "AI/caller/.venv")]
+    # Kokoro supports Python 3.12 and older: a Linux whose python3 is newer gets it in "<venv>-tts" (optional_parts.py, install.sh).
+    c += [x + "-tts" for x in c[:1] + c[2:3] if x]
     return [Path(x) for x in c if x]
 
 

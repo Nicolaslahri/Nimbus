@@ -13,6 +13,13 @@
 .PARAMETER NoCuda     Do not install NVIDIA's CUDA libraries even when an NVIDIA GPU is found (voice then runs on the CPU).
 .PARAMETER NoExtensionHost
                       Do not register the native-messaging host the Nimbus browser extension uses (wallet fill).
+.PARAMETER NoNaturalVoice
+                      Skip the natural talk-back voices (Kokoro, Pocket TTS, Edge voices and PyTorch, windows\requirements-natural-voice.txt).
+.PARAMETER NoWakeWord Skip the wake word (openwakeword, windows\requirements-wakeword.txt). Also skipped by -NoVoice.
+.PARAMETER NoTranslate
+                      Skip offline translation (argostranslate, windows\requirements-translate.txt). Its language pair downloads on first use anyway.
+.PARAMETER NoOcr      Skip screen text reading (pytesseract, windows\requirements-ocr.txt, and the Tesseract program from winget).
+.PARAMETER NoExtras   Skip the extra integrations (ytmusicapi, telethon, fastembed, windows\requirements-extras.txt).
 .PARAMETER NoFont     Do not download the icon font.
 .PARAMETER NoStartup  Do not create the Start-up shortcut.
 .PARAMETER Elevated   Start Nimbus with administrator rights at sign-in (a scheduled task; asks for admin once), so it
@@ -34,7 +41,8 @@
 #>
 [CmdletBinding()]
 param([switch]$NoVoice, [switch]$Cuda, [switch]$NoCuda, [switch]$NoExtensionHost, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
-      [switch]$Elevated, [switch]$DryRun, [switch]$NoPause, [switch]$OpenClaudeSignin, [switch]$NoSignIn, [switch]$Uninstall, [switch]$Purge)
+      [switch]$Elevated, [switch]$DryRun, [switch]$NoPause, [switch]$OpenClaudeSignin, [switch]$NoSignIn, [switch]$Uninstall, [switch]$Purge,
+      [switch]$NoNaturalVoice, [switch]$NoWakeWord, [switch]$NoTranslate, [switch]$NoOcr, [switch]$NoExtras)
 # Switches can also come from the environment: NIMBUS_NO_VOICE, NIMBUS_NO_CLAUDE, NIMBUS_NO_LAUNCH, NIMBUS_NO_CUDA, NIMBUS_NO_EXTENSION_HOST.
 # NIMBUS_WHISPER picks the speech model (small, large-v3-turbo, ...). The setup wizard and get.ps1 also set two variables that
 # only report progress: NIMBUS_PROGRESS (a file that gets one machine-readable line per step) and NIMBUS_MARKERS=1 (the same
@@ -44,6 +52,12 @@ if ($env:NIMBUS_NO_CLAUDE) { $NoClaude = $true }
 if ($env:NIMBUS_NO_LAUNCH) { $Launch = $false }
 if ($env:NIMBUS_NO_CUDA) { $NoCuda = $true }
 if ($env:NIMBUS_NO_EXTENSION_HOST) { $NoExtensionHost = $true }
+# Optional parts: NIMBUS_NO_NATURAL_VOICE, NIMBUS_NO_WAKE_WORD, NIMBUS_NO_TRANSLATE, NIMBUS_NO_OCR, NIMBUS_NO_EXTRAS.
+if ($env:NIMBUS_NO_NATURAL_VOICE) { $NoNaturalVoice = $true }
+if ($env:NIMBUS_NO_WAKE_WORD) { $NoWakeWord = $true }
+if ($env:NIMBUS_NO_TRANSLATE) { $NoTranslate = $true }
+if ($env:NIMBUS_NO_OCR) { $NoOcr = $true }
+if ($env:NIMBUS_NO_EXTRAS) { $NoExtras = $true }
 if ($NoCuda) { $Cuda = $false }
 # TLS 1.2 is the floor (Windows PowerShell 5.1 defaults to older); take 1.3 too where this build knows it.
 $tls = [Net.SecurityProtocolType]::Tls12
@@ -240,6 +254,9 @@ if ($Uninstall) {
 # ---------------------------------------------------------------- the steps of this run (for the "step 3 of 9" counters)
 $StepPlan = @('check', 'uv', 'python', 'packages')
 if (-not $NoVoice) { $StepPlan += 'voice', 'model' }
+$WakeOn = (-not $NoWakeWord) -and (-not $NoVoice)      # the wake word listens through the voice stack
+$PartsOn = (-not $NoNaturalVoice) -or $WakeOn -or (-not $NoTranslate) -or (-not $NoOcr) -or (-not $NoExtras)
+if ($PartsOn) { $StepPlan += 'parts' }
 if (-not $NoFont) { $StepPlan += 'font' }
 $StepPlan += 'shortcuts'
 if (-not $NoClaude) { $StepPlan += 'claude' }
@@ -356,6 +373,48 @@ if (-not $NoVoice) {
         if ($LASTEXITCODE -ne 0) { Warn 'The speech model did not download; Nimbus fetches it on first start instead.' }
     }
 } else { Say 'Skipping voice packages (-NoVoice). The bar then runs with typing only.' }
+
+# ---------------------------------------------------------------- optional parts
+# Natural voice, Wake word, Offline translation, Screen text reading, Extra integrations: one requirements file each
+# (windows\requirements-*.txt), all on by default. None of them may stop the install: a failure is a warning, and
+# Settings, System, "Install missing parts" can retry any of them. The offline translation language pair is not
+# downloaded here (it is fetched the first time it is needed).
+function Find-Tesseract {
+    $c = Get-Command tesseract -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    foreach ($b in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if ($b) { $p = Join-Path $b 'Tesseract-OCR\tesseract.exe'; if (Test-Path $p) { return $p } }
+    }
+    return $null
+}
+if ($PartsOn) {
+    Step 'parts' 'Installing the optional parts (natural voice, wake word, translation, text reading, integrations)'
+    $parts = @(
+        @{ on = (-not $NoNaturalVoice); name = 'Natural voice';        file = 'requirements-natural-voice.txt' },
+        @{ on = $WakeOn;                name = 'Wake word';            file = 'requirements-wakeword.txt' },
+        @{ on = (-not $NoTranslate);    name = 'Offline translation';  file = 'requirements-translate.txt' },
+        @{ on = (-not $NoOcr);          name = 'Screen text reading';  file = 'requirements-ocr.txt' },
+        @{ on = (-not $NoExtras);       name = 'Extra integrations';   file = 'requirements-extras.txt' })
+    foreach ($pt in $parts) {
+        if (-not $pt.on) { Say "Skipping $($pt.name)."; continue }
+        $req = Join-Path $Here $pt.file
+        if (-not (Test-Path $req)) { continue }
+        try { Pip @('-r', $req) }
+        catch { Warn "$($pt.name) did not install ($($_.Exception.Message)); Settings, System, Install missing parts can retry." }
+    }
+    if (-not $NoOcr -and -not (Find-Tesseract)) {
+        $wg = Get-Command winget -ErrorAction SilentlyContinue
+        if ($wg) {
+            Say 'Installing the Tesseract program (winget, UB-Mannheim.TesseractOCR) for screen text reading'
+            Do-It 'winget install UB-Mannheim.TesseractOCR' {
+                Live { & winget install -e --id UB-Mannheim.TesseractOCR --silent --accept-package-agreements --accept-source-agreements }
+                if ($LASTEXITCODE -ne 0 -and -not (Find-Tesseract)) { Warn 'The Tesseract program did not install; Settings, System, Install missing parts can retry.' }
+            }
+        } else {
+            Warn 'winget is not available, so the Tesseract program was not installed. Download its installer from https://github.com/UB-Mannheim/tesseract/wiki and run it.'
+        }
+    }
+}
 
 # ---------------------------------------------------------------- ffmpeg (video editing)
 # Nimbus uses an existing FFmpeg or the bundled copy and fetches missing filters per user.
