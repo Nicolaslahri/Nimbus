@@ -205,6 +205,26 @@ class Buttons(PanelCase):
         self.panel.command({"op": "apply", "id": oid})               # a second click on an applied edit does nothing
         self.assertEqual(len(self.ran), 1)
 
+    def test_a_double_click_on_apply_runs_the_edit_once(self):
+        oid = self.panel.propose({"label": "Cut the silences", "name": "cut_silences"})
+        entered, release = threading.Event(), threading.Event()
+        inner = self.panel._run_edit
+
+        def slow(p):
+            entered.set()
+            release.wait(5)
+            return inner(p)
+        self.panel._run_edit = slow
+        first = threading.Thread(target=self.panel.command, args=({"op": "apply", "id": oid},))
+        first.start()
+        self.assertTrue(entered.wait(5))
+        self.panel.command({"op": "apply", "id": oid})               # the second click lands while the first still runs
+        release.set()
+        first.join(5)
+        self.assertEqual(len(self.ran), 1)
+        op = next(o for o in self.last()["ops"] if o["label"] == "Cut the silences")
+        self.assertEqual(op["status"], "applied")
+
     def test_undo_takes_back_the_edit_and_the_newer_ones(self):
         self._push_history("First", ts=100.0)
         oid = self.panel.propose({"label": "Second", "name": "x"})

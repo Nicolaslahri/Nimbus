@@ -93,6 +93,7 @@ class Panel:
         self.sequence_name = ""
         self.playhead = 0.0
         self._serial = 0
+        self._running: set[str] = set()          # ids whose apply / undo is in flight (a double click must not run it twice)
         self._stop = threading.Event()
 
     # ---------------------------------------------------------------- history
@@ -232,10 +233,17 @@ class Panel:
         op = str(o.get("op") or "state")
         oid = _clean(o.get("id"), 60)
         try:
-            if op == "apply":
-                self._apply(oid)
-            elif op == "undo":
-                self._undo_op(oid)
+            if op in ("apply", "undo"):
+                with self.lock:
+                    busy = oid in self._running
+                    self._running.add(oid)
+                if busy:
+                    return                           # a second click while the first still runs: ignore it
+                try:
+                    self._apply(oid) if op == "apply" else self._undo_op(oid)
+                finally:
+                    with self.lock:
+                        self._running.discard(oid)
             elif op == "rate":
                 self._rate(oid, str(o.get("verdict") or ""), _clean(o.get("note"), 500))
             elif op == "reconnect":
