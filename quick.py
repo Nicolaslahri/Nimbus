@@ -1826,10 +1826,12 @@ def _shot(m):
 
 
 @rule(r"^(?:set\s+)?(?:the\s+)?(?:screen\s+)?brightness\s+(?:to\s+)?(\d+)\s*%?$|^(?:turn|make|set)\s+(?:the\s+)?(?:screen\s+)?brightness\s+(up|down|max|min)$"
-      r"|^(brighter|dimmer|dim the screen|brighten the screen)$|^brightness\s+(up|down|max|min)$")
+      r"|^(brighter|dimmer|dim the screen|brighten the screen)$|^brightness\s+(up|down|max|min)$"
+      r"|^(?:(?:set|turn|make)\s+)?(?:the\s+)?(?:screen\s+)?brightness\s+(?:to\s+)?(low(?:est)?|high(?:est)?|minimum|maximum|full|medium|half)$")
 def _bright(m):
     g = next(x for x in m.groups() if x).lower()
-    return {"do": "brightness", "arg": {"brighter": "up", "brighten the screen": "up", "dimmer": "down", "dim the screen": "down"}.get(g, g)}
+    words = {"low": "20", "lowest": "min", "minimum": "min", "high": "80", "highest": "max", "maximum": "max", "full": "max", "medium": "50", "half": "50"}
+    return {"do": "brightness", "arg": {"brighter": "up", "brighten the screen": "up", "dimmer": "down", "dim the screen": "down", **words}.get(g, g)}
 
 
 @rule(r"^(?:turn|switch|toggle)\s+(on|off)\s+(?:the\s+)?(wi-?fi|wifi|bluetooth|airplane mode|flight mode)$"
@@ -2032,7 +2034,7 @@ def _ip(m):
     return {"do": "ip"}
 
 
-@rule(r"^(?:(?:show|play|run|start|do|give|cycle through|go through|demo)(?: me)?(?: all| every)?(?: of)?(?: your| the| all your| all the)?(?: orb| arc)? (?:animations?|scenes|visuals|moods)(?: demo)?"
+@rule(r"^(?:(?:show|play|run|start|do|give|cycle through|go through|demo)(?: me)?(?: all| every| more)?(?: of)?(?: your| the| all your| all the)?(?: orb| arc)? (?:animations?|scenes|visuals|moods)(?: demo)?"
       r"|(?:orb|animation|animations) demo|(?:show(?: me)?|let me see) what (?:the|your) orb can do)\??$")
 def _demo(m):
     return {"do": "demo"}
@@ -2548,6 +2550,8 @@ def _kill(m):
 
 @rule(r"^(?:quit|close[ds]?|exit)\s+(?!this\b|that\b|the window\b|tab\b|the tab\b|it\b|window\b)(?:the\s+)?(.+?)(?:\s+app)?$")
 def _closeapp(m):
+    if re.search(r"\btab$", m.group(1), re.I):  # "close the GTA 6 official tab", "close the previous tab": a browser tab, not an app called that
+        return None
     return {"do": "window", "what": "close", "target": m.group(1)}
 
 
@@ -2898,6 +2902,9 @@ def _tl_search(m):
 @rule(r"^(.{4,120})$")
 def _rewrite(m):  # "make this shorter", "proofread this", "undo the rewrite": the selection, rewritten in place
     import rewrite
+    if re.search(r"@|\b(?:gmail|yahoo|outlook|hotmail|zoho|proton)\b|\bdot (?:com|in|org|net)\b|\bat (?:the )?rate\b|"
+                 r"\b(?:e-?mail|mail|message)\s+(?:to|for)\s+(?!be\b|sound\b|read\b|look\b|feel\b|more\b|less\b|make\b|say\b|a\b|an\b|the\b)\w", m.group(1), re.I):
+        return None  # "make this email to manish at gmail dot com" addresses an email: it is not a rewrite of the selection
     if rewrite.is_undo_request(m.group(1)):
         return {"do": "rewrite", "undo": True}
     q = rewrite.parse_request(m.group(1))
@@ -3010,6 +3017,11 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"\s+", " ", text.strip().rstrip(".!?").strip())
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
+    t = re.sub(r"^((?:open|launch|go to|visit)\s+.+?)\s+(?:again|now|once more)$", r"\1", t, flags=re.I)  # "open YouTube again"
+    glued = re.fullmatch(r"(?:Open|Visit|Launch|Go to|Goto)\s?([A-Z][A-Za-z0-9-]*\.(?:com|org|net|in|io|co|dev|app|ai|tv|me))", t)
+    if glued:  # speech-to-text glues the verb to the site: "OpenGoogle.com", "OpenChess.com"
+        site = glued.group(1).lower()
+        return "Quicklink", {"do": "custom", "kind": "link", "name": site, "url": f"https://{site}/", "query": ""}
     sched = _sched_match(t)  # jobs: "in an hour ...", "every weekday ...", "cancel the 9 am one", "list my jobs"
     if sched:
         return LABELS["schedule"], sched

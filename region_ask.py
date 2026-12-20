@@ -121,7 +121,7 @@ _TRIGGER = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:(?:let me |i want to |i'
 _DESCRIBE_SCREEN = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:(?:can|could) you |please )?(?:describe|read|narrate|explain) "
                               r"(?:to me |for me )?(?:my |the |this )?(?:whole |entire )?(?:screen|desktop|monitor|display)"
                               r"(?: for me| to me| out loud| aloud)?\W*$|"
-                              r"^\W*(?:what(?:'s| is) (?:on|in) (?:my |the )?(?:screen|display|monitor)\W*$)", re.I)
+                              r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:so\s+)?what(?:'s| is) (?:on|in) (?:my |the )?(?:screen|display|monitor)\W*$", re.I)
 
 
 _NOT_A_QUESTION = re.compile(r"^\W*(?:nimbus\W+)?(?:open|close|launch|play|pause|resume|skip|mute|unmute|volume|turn|set|stop|cancel|"

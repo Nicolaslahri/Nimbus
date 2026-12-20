@@ -53,6 +53,9 @@ _DOMAIN_RE = re.compile(r"\b[\w-]+\.(?:com|org|net|in|io|co|tv|app|dev|ai|gov|ed
 _VOICE_CTL_RE = re.compile(r"^(?:(?:hey |ok |okay )?nimbus[,.]? )?(?:please )?(?:talk to me|speak to me|talk back(?: to me)?|"
                            r"start (?:talking|speaking)|stop (?:talking|speaking)|be quiet|shut up|speak (?:up|faster|slower|louder|softer)|"
                            r"talk (?:faster|slower|louder|softer)|mute your voice|unmute your voice)(?: please)?[.!?]*$", re.I)
+# Whole-utterance player controls that start with a word the lexicon files under hesitation ("like"): "like the video".
+_PLAYER_CTL_RE = re.compile(r"^(?:(?:hey |ok |okay )?nimbus[,.]? )?(?:please )?(?:like|dislike|subscribe to|save) "
+                            r"(?:the|this|that) (?:video|channel|song|track|playlist)(?: please)?[.!?]*$", re.I)
 _PRESENCE_RE = re.compile(
     r"^(?:(?:hey|hi|hello|ok|okay|yo|oye)[\s,]+)*(?:nimbus[\s,]+)?"
     r"(?:can you hear me|could you hear me|do you hear me|are you (?:there|listening|awake|up|alive|"
@@ -84,7 +87,10 @@ _HI_Q = frozenset("kya kaun kab kahan kyun kyu kyon kaise kaisa kaisi kitna kitn
 _YOU_WORDS = frozenset("you your you're yourself yours you've you'd you'll tune tumne tujhe tumhe "
                        "tera teri tumhara tumhari".split())
 _YOU_OK_BEFORE = frozenset("can could would will let tell help thank love for remind show give ask need "
-                           "see want to do did does are is please".split())
+                           "see want to do did does are is please install uninstall update open close check fix "
+                           "remove delete restart reset change connect stop start use clear set".split())  # real use: "install your browser extension"
+# "add a walk-in": a hyphenated compound is one word, its last piece is not a dangling "in"/"up"/"on"
+_HYPHEN_END_RE = re.compile(r"\w-\w+[.!?\s]*$")
 _BARGE_FALLBACK = ("stop", "wait", "hold on", "ruko", "bas", "cancel", "quiet", "enough",
                    "never mind", "chup")
 
@@ -439,7 +445,7 @@ def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Le
         inc = 0.0 if addressed else 0.4                 # "hey nimbus" is a bare wake; "yeah" is filler
     elif rn <= 1 and not known1:
         inc = 0.9 if (r and (S["trailing"].has_token(r[0]) or S["stopwords"].has_token(r[0]))) else 0.7
-    tk = S["trailing"].ends_at(toks, n)
+    tk = 0 if _HYPHEN_END_RE.search(raw) else S["trailing"].ends_at(toks, n)
     okt = ok_tail.ends_at(toks, n) if n >= 2 else 0
     if tk and not okt and not verb_final:
         inc = max(inc, 0.95 if n <= 2 else 0.85)
@@ -459,6 +465,9 @@ def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Le
 
     if _VOICE_CTL_RE.match((text or "").strip()):    # "talk to me", "stop talking", "speak faster": short but complete
         out["lex.cmd"] = max(out["lex.cmd"], 0.95)
+        out["lex.incomplete"] = 0.0
+    if _PLAYER_CTL_RE.match((text or "").strip()):    # "like the video": 'like' is a hesitation word elsewhere, a command here
+        out["lex.cmd"] = max(out["lex.cmd"], 0.9)
         out["lex.incomplete"] = 0.0
     if _PRESENCE_RE.match((text or "").strip()):
         out["lex.presence"] = 0.95

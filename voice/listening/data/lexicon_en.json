@@ -56,7 +56,17 @@
   "paste",
   "delete",
   "rename",
-  "zoom"
+  "zoom",
+  "click",
+  "tap",
+  "press",
+  "highlight",
+  "circle",
+  "reply",
+  "fill",
+  "draw",
+  "install",
+  "enter"
  ],
  "weak_verbs": [
   "go",
@@ -169,7 +179,17 @@
   "write",
   "type",
   "look",
-  "play something"
+  "play something",
+  "click",
+  "tap",
+  "press",
+  "highlight",
+  "circle",
+  "reply",
+  "fill",
+  "draw",
+  "install",
+  "enter"
  ],
  "apps": [
   "chrome",
@@ -289,7 +309,23 @@
   "dnd",
   "do not disturb",
   "night light",
-  "brightness"
+  "brightness",
+  "screenshot",
+  "screenshots",
+  "folder",
+  "folders",
+  "game",
+  "chess",
+  "match",
+  "homepage",
+  "home page",
+  "email",
+  "audio",
+  "output",
+  "headphone",
+  "headphones",
+  "speaker",
+  "speakers"
  ],
  "info": [
   "weather",
@@ -403,7 +439,17 @@
   "tell me a fact",
   "tell me the time",
   "tell me the weather",
-  "good night nimbus"
+  "good night nimbus",
+  "keep playing",
+  "keep scrolling",
+  "where is the",
+  "where are the",
+  "where is my",
+  "where are my",
+  "where's the",
+  "take screenshot",
+  "send it",
+  "send that"
  ],
  "polite_prefix": [
   "hey",
