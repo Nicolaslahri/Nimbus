@@ -62,6 +62,11 @@ Item {
         { g: "Answers", n: "Timer", scene: "ready", ms: 6500, label: "Focus timer", text: "I’ll tell you when it’s up.", actions: ["Cancel", "Pause"], timer: 1500 },
         { g: "Answers", n: "Timer finished", scene: "ready", ms: 4600, label: "Time’s up", text: "Your focus timer has finished.", actions: ["Snooze 5 min", "Stop"], scene2: "alarm" },
         { g: "Answers", n: "Reminder", scene: "ready", ms: 4600, label: "Reminder", text: "Call the dentist.", sub: "set this morning", actions: ["In an hour", "Done"], glyph: "bell" },
+        // ---- looking after you: the break, eye, posture and water reminders (Settings › Behaviour)
+        { g: "Care", n: "Water", scene: "ready", ms: 7000, label: "Water", text: "Time for a glass of water.", cups: 5, goal: 8, actions: ["Later", "Had one"], glyph: "glass" },
+        { g: "Care", n: "Eye break", scene: "ready", ms: 6000, label: "Eye break", text: "Look at something far away.", sub: "20 metres, 20 seconds", count: "back in", actions: ["Skip"], glyph: "eye" },
+        { g: "Care", n: "Stretch and posture", scene: "ready", ms: 5200, label: "Stretch", text: "Stand up and roll your shoulders.", sub: "2 hours sitting", actions: ["Later", "Done"], glyph: "stretch" },
+        { g: "Care", n: "Take a break", scene: "ready", ms: 5200, label: "Break", text: "50 minutes at the screen. Take five?", sub: "Your work is saved", actions: ["Not now", "Start a 5 min break"], glyph: "cup" },
         { g: "Answers", n: "Weather", scene: "ready", ms: 5200, label: "Lisbon · tomorrow", plain: true, value: "22°", sub: "Sunny spells  ·  high 24°  ·  low 15°", glyph: "partly" },
         { g: "Answers", n: "Rain", scene: "ready", ms: 4600, label: "Porto · tonight", plain: true, value: "14°", sub: "Rain until midnight  ·  wind 30 km/h", glyph: "rain" },
         { g: "Answers", n: "Now playing", scene: "eq", ms: 6500, label: "Now playing", text: "Heartless (Alex Wann Remix)", sub: "WhoMadeWho", transport: ["previous", "pause", "next"], song: [204, 345] },
@@ -131,12 +136,22 @@ Item {
     readonly property var now: beats[beat]
     readonly property int stepAt: now.steps ? Math.min(now.steps.length - 1, Math.floor(beatT / (now.ms / 1000) * now.steps.length)) : 0
     property real beatT: 0                // seconds into this beat
-    function go(i) { beat = (i + beats.length) % beats.length; beatT = 0 }
+    function go(i) { beat = (i + beats.length) % beats.length; beatT = 0; fN = 0; fSum = 0; fMax = 0; fSlow = 0 }
     function env(t) { return Math.max(0, 0.42 + 0.3 * Math.sin(t * 7.3) * Math.sin(t * 2.1) + 0.18 * Math.sin(t * 13)) }
 
+    // frame timing per state, for finding the ones that stutter (launch.py --bench FILE)
+    // water: the glass shows today's count against the goal; half way through the beat one more is logged ("Had one")
+    readonly property int cupsNow: now.goal ? now.cups + (beatT > now.ms / 2000 ? 1 : 0) : 0
+    property int fN: 0
+    property real fSum: 0
+    property real fMax: 0
+    property int fSlow: 0                 // frames longer than 25 ms
     FrameAnimation {
         running: !root.offline
-        onTriggered: root.step(Math.min(0.05, frameTime))
+        onTriggered: {
+            if (root.beatT > 0.5) { root.fN++; root.fSum += frameTime; root.fMax = Math.max(root.fMax, frameTime); if (frameTime > 0.025) root.fSlow++ }
+            root.step(Math.min(0.05, frameTime))
+        }
     }
     function step(dt) {
         clock += dt
@@ -208,7 +223,7 @@ Item {
         caps: root.now.plain !== true
         family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
         value: root.now.value || ""
-        sub: (root.now.sub || "") + (root.now.count ? (root.now.sub ? "  ·  " : "") + root.now.count + " " + Math.ceil((root.now.ms / 1000) - root.beatT) + " s" : "")
+        sub: (root.now.goal ? root.cupsNow + " of " + root.now.goal + " glasses today" : root.now.sub || "") + (root.now.count ? (root.now.sub ? "  ·  " : "") + root.now.count + " " + Math.ceil((root.now.ms / 1000) - root.beatT) + " s" : "")
         transport: root.now.transport || []
         progress: root.now.song ? (root.now.song[0] + root.beatT) / root.now.song[1] : -1
         input: root.now.input === true
@@ -224,6 +239,7 @@ Item {
         opacity: beads.active || code.on || eyes.active ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: beads.active ? 420 : 620; easing.type: Easing.InOutSine } }
         hero: true
+        idleFps: 60                           // the resting scenes too: at this size 30 a second reads as stutter
         orbD: root.orbD
         showTitle: false
         shade: 0
@@ -353,6 +369,7 @@ Item {
             return Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")
         }
         glyph: root.now.glyph || ""
+        level: root.now.goal ? root.cupsNow / root.now.goal : -1
         fraction: root.now.timer ? 1 - root.beatT / 20            // drains fast here so the track can be seen moving
                  : root.now.job ? Math.min(0.99, 0.61 + Math.floor(root.beatT / 1.2) / 100) : -1
     }
@@ -368,7 +385,7 @@ Item {
         cx: root.ox; cy: root.oy; r: root.orbD / 2 * (bubble.r / (root.orbD / 2)); tint: orb.accent; clock: root.clock
         family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
         mirrored: bubble.side === "left"
-        shown: root.now.sats !== false && !root.menuOpen && !root.settingsOpen && (root.now.sats === true || ["Working", "Answers", "Panels"].indexOf(root.now.g) >= 0)
+        shown: root.now.sats !== false && !root.menuOpen && !root.settingsOpen && (root.now.sats === true || ["Working", "Answers", "Panels", "Care"].indexOf(root.now.g) >= 0)
         items: root.running.filter(x => x.beat !== root.now.n && (root.now.sats === true || x.id !== "failed"))
         onChosen: id => root.go(root.beats.findIndex(b => b.n === root.running.find(x => x.id === id).beat))
     }

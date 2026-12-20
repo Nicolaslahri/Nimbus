@@ -13,6 +13,9 @@ Item {
     property color tint: "#8fe5ff"
     property color tint2: "#b9a8ff"
     property real clock: 0
+    property real level: -1             // glyph "glass": how full, 0..1 (glasses had today / the daily goal); < 0 leaves it empty
+    property real lv: Math.max(0, level)
+    Behavior on lv { NumberAnimation { duration: 1100; easing.type: Easing.InOutCubic } }
     property real fraction: -1          // 0..1 lights a bead track under the numerals (time left); < 0 hides it
     property bool active: text !== "" || glyph !== ""
     property real m: active ? 1 : 0     // 0 scattered in the orb, 1 gathered
@@ -87,6 +90,32 @@ Item {
                     g.beginPath(); g.arc(c, c - 2 * u, rr * u, sgn > 0 ? -0.5 : pi - 0.5 + 0.0, sgn > 0 ? 0.35 : pi + 0.35 - 0.0); g.stroke()
                 }
             }
+            else if (k === "glass") {               // a tumbler, open at the top; the water is drawn live, see onPaint
+                g.lineWidth = 2.6 * u; g.lineJoin = "round"
+                g.beginPath(); g.moveTo(c - 17 * u, c - 24 * u); g.lineTo(c - 12 * u, c + 24 * u); g.lineTo(c + 12 * u, c + 24 * u); g.lineTo(c + 17 * u, c - 24 * u); g.stroke()
+            }
+            else if (k === "eye") {                 // look away: an eye, wide open
+                g.lineWidth = 2.6 * u
+                g.beginPath(); g.moveTo(c - 30 * u, c); g.quadraticCurveTo(c, c - 26 * u, c + 30 * u, c); g.quadraticCurveTo(c, c + 26 * u, c - 30 * u, c); g.stroke()
+                g.beginPath(); g.arc(c, c, 8.5 * u, 0, 2 * pi); g.stroke()
+                g.beginPath(); g.arc(c, c, 2.6 * u, 0, 2 * pi); g.fill()
+            }
+            else if (k === "stretch") {             // someone standing, arms up
+                g.lineWidth = 2.6 * u; g.lineJoin = "round"
+                g.beginPath(); g.arc(c, c - 19 * u, 5.5 * u, 0, 2 * pi); g.stroke()
+                g.beginPath(); g.moveTo(c, c - 11 * u); g.lineTo(c, c + 8 * u); g.stroke()
+                g.beginPath(); g.moveTo(c - 15 * u, c - 27 * u); g.lineTo(c - 9 * u, c - 9 * u); g.lineTo(c + 9 * u, c - 9 * u); g.lineTo(c + 15 * u, c - 27 * u); g.stroke()
+                g.beginPath(); g.moveTo(c - 10 * u, c + 28 * u); g.lineTo(c, c + 8 * u); g.lineTo(c + 10 * u, c + 28 * u); g.stroke()
+            }
+            else if (k === "cup") {                 // a break: a cup, steam rising
+                g.lineWidth = 2.6 * u; g.lineJoin = "round"
+                g.beginPath(); g.moveTo(c - 19 * u, c - 4 * u); g.lineTo(c - 15 * u, c + 20 * u); g.lineTo(c + 9 * u, c + 20 * u); g.lineTo(c + 13 * u, c - 4 * u); g.closePath(); g.stroke()
+                g.beginPath(); g.arc(c + 13 * u, c + 7 * u, 7 * u, -1.2, 1.4); g.stroke()
+                g.beginPath(); g.moveTo(c - 24 * u, c + 27 * u); g.lineTo(c + 18 * u, c + 27 * u); g.stroke()
+                for (const dx of [-10, -3, 4]) {
+                    g.beginPath(); g.moveTo(c + dx * u, c - 11 * u); g.bezierCurveTo(c + (dx - 5) * u, c - 17 * u, c + (dx + 5) * u, c - 21 * u, c + dx * u, c - 28 * u); g.stroke()
+                }
+            }
             else if (k === "sun") sun(c, c, 19 * u)
             else if (k === "moon") {
                 g.beginPath(); g.arc(c, c, 26 * u, 0, 2 * pi); g.fill()
@@ -156,6 +185,21 @@ Item {
                     g.globalAlpha = (on ? 0.9 : 0.22) * Math.min(1, (m - 0.3) * 2.5)
                     g.fillStyle = head ? "#ffffff" : on ? c1 : "#aab4c8"
                     g.beginPath(); g.arc(x0 + (x1 - x0) * i / n, y + Math.sin(T * 2 + i * 0.5) * (on ? 0.6 : 0), (head ? 2.3 : on ? 1.2 : 0.9) * Math.max(0.8, u), 0, 2 * pi); g.fill()
+                }
+            }
+            if (form.glyph === "glass" && m > 0.3) {
+                // the water: rows of beads up to today's level, the top row rocking a little. Figure units are doubled (2.05).
+                const z = 2.05 * u, bot = c + 24 * z - 4.5 * u, top = c - 24 * z, sp = 5.2 * u, rows = Math.floor((bot - top) / sp)
+                const full = form.lv * rows, vis = Math.min(1, (m - 0.3) * 2.5)
+                for (let r = 0; r < Math.ceil(full); r++) {
+                    const y = bot - r * sp, f = (c + 24 * z - y) / (48 * z), half = (12 + 5 * f) * z - 5.5 * u
+                    const n = Math.max(1, Math.round(2 * half / sp)), last = r >= Math.ceil(full) - 1, part = last ? full - Math.floor(full) || 1 : 1
+                    for (let i = 0; i <= n; i++) {
+                        const x = c - half + 2 * half * i / n, wob = last ? Math.sin(T * 2.4 + i * 0.9) * 1.3 * u : Math.sin(T * 1.3 + i * 0.7 + r) * 0.35 * u
+                        g.globalAlpha = (last ? 1 : 0.62 + 0.3 * r / rows) * vis * part
+                        g.fillStyle = last ? "#ffffff" : (i + r) % 5 === 0 ? c2 : c1
+                        g.beginPath(); g.arc(x, y + wob, (last ? 1.9 : 1.55) * Math.max(0.8, u), 0, 2 * pi); g.fill()
+                    }
                 }
             }
             const pull = Math.min(1, dt * 9)
