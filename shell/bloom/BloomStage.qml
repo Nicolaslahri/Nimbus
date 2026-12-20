@@ -6,6 +6,11 @@ import QtQuick
 import "../arc" as Arc
 import "BloomLogic.js" as BL
 import "BloomBeats.js" as BB
+import "onboarding-care" as OC
+import "onboarding-care/care_beats.js" as Care
+import "modes_Beats.js" as MB
+import "modes-notices" as MN
+import "cards-widgets" as Cards
 
 Item {
     id: stage
@@ -33,6 +38,7 @@ Item {
     readonly property string hitRects: host.hitRects
     readonly property real clock: _clock
     readonly property var pillItem: pill
+    readonly property var modesObj: modes          // Modes and Notices state (shell/bloom/modes-notices), for tests
     readonly property var orbView: orb
     readonly property var beadsItem: beads
     readonly property var eyesItem: eyes
@@ -83,7 +89,7 @@ Item {
         id: bstate
         ui: stage.ui
         now: stage.nowMs
-        ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice })
+        ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice, modes: modes.ctx, onb: onb.beat, care: stage.ui.card ? Care.fromCard(stage.ui.card, stage.nowMs) : null })
     }
     // transient notices: shown once when they start, then they fade
     Connections {
@@ -96,11 +102,11 @@ Item {
     Timer { id: eyesTimer; interval: 20000; running: stage.beatId === "resting" && !stage._menuOpen; onTriggered: stage.eyesOn = true }
     Timer { id: panelTimer; interval: 14000; running: stage.panel !== "" && stage.panel !== "quick" && !pill.hovered; onTriggered: stage.panel = "" }
     // wall-clock for countdowns and timers: only ticks while one is on screen
-    readonly property bool live: !!(beat && (beat.countdown || beat.timer || beat.media || beatId.startsWith("pairing")))
+    readonly property bool live: !!(beat && (beat.countdown || beat.timer || beat.media || beat.elapsed || beatId.startsWith("pairing")))
     Timer { interval: 250; repeat: true; running: stage.live && stage.active; onTriggered: stage.nowMs = Date.now() }
 
     // ---- the shared animation clock: one FrameAnimation, only while something moves
-    readonly property bool moving: pill.t > 0.002 || beads.m > 0.01 || eyes.active || _menuOpen || code.grow > 0.01 || cover.opacity > 0.01 || menuTail
+    readonly property bool moving: pill.t > 0.002 || beads.m > 0.01 || eyes.active || _menuOpen || code.grow > 0.01 || cover.opacity > 0.01 || menuTail || modes.toastOn || ring.visible || cardsLayer.moving
     FrameAnimation {
         running: stage.active && stage.moving && !stage.offscreen
         onTriggered: stage.step(Math.min(0.05, frameTime) * (stage.ui.reducedMotion ? 0.3 : 1))
@@ -118,6 +124,7 @@ Item {
         if (beat.job) return Math.min(99, Math.round(beat.job.pct)) + "%"
         if (beat.timer) return Math.floor(timerLeft / 60) + ":" + String(timerLeft % 60).padStart(2, "0")
         return ""
+        if (beat.elapsed) return MB.clockText(nowMs / 1000 - beat.elapsed.t0)
     }
     readonly property real mediaProgress: {
         const m = beat ? beat.media : null
@@ -132,6 +139,8 @@ Item {
         if (!a) return
         if (a.k === "copy") { host.copyText(a.d && a.d.text !== undefined ? a.d.text : ""); return }
         if (a.k === "pick" && a.d && a.d.via === "model") panel = ""
+        if (a.k === "modes") { modes.act(a.d); return }
+        if (a.k === "onb") { onb.act(a.d || {}); return }
         emit(a.k, a.d || {})
     }
     function actByName(name) { for (const a of (beat.acts || [])) if (a.t === name) return a; return null }
@@ -188,6 +197,29 @@ Item {
     // ---- the orb: the arc engine's globe, or beads forming a figure / eyes / a code / a record
     readonly property var arc: ui.arcCtl || null
     readonly property bool sim: beatOverride !== null || arc === null
+    // ---- Modes and Notices (shell/bloom/modes-notices): the take-over ring, the notice toast, the state behind both
+    MN.ModesState { id: modes; ui: stage.ui; panelOpen: stage.panel === "notices" }
+    Connections { target: modes; function onHistoryRequested() { stage.panel = "notices" } }
+    MN.ModesRing {
+        id: ring
+        anchors.fill: parent
+        on: stage.active && (modes.hot || stage.beat.hot === true)
+        cx: stage.orbCenter.x; cy: stage.orbCenter.y; r: pill.r
+        clock: stage._clock
+        offscreen: stage.offscreen
+    }
+    MN.ModesToast {
+        id: toast
+        anchors.fill: parent; z: 5
+        cx: stage.orbCenter.x; cy: stage.orbCenter.y; r: pill.r; tint: orb.accent; clock: stage._clock
+        family: stage.host.fontFamily
+        hc: stage.ui.hc === true
+        note: modes.current; more: modes.moreText; serial: modes.serial
+        onAction: { const a = modes.current ? modes.current.act : null; if (a) stage.runAct({ k: a.k, d: a.d }); modes.advance() }
+        onExpired: modes.advance()
+        onOpened: { modes.historyRequested(); modes.advance() }
+    }
+
     Arc.ArcView {
         id: orb
         x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
@@ -389,7 +421,7 @@ Item {
     }
 
     // ---- what the host needs to know: where clicks land, whether it needs the keyboard
-    readonly property var _hits: stage._menuOpen ? [catcher] : [orbHit, pill.hitBox]
+    readonly property var _hits: stage._menuOpen ? [catcher] : [orbHit, pill.hitBox, toast.hitBox].concat(cardsLayer.hitItems)
     Binding { target: stage.host; property: "hitItems"; value: stage._hits }
     Binding { target: stage.host; property: "hitRects"; value: stage._rects() }
     function _rects() {
@@ -407,5 +439,9 @@ Item {
     Keys.onPressed: e => {
         if (e.key === Qt.Key_Escape) { closeAll(); e.accepted = true }
         else if (e.key === Qt.Key_Comma && (e.modifiers & Qt.ControlModifier)) { openMenu(true); e.accepted = true }
+            if (toast.hitBox.width > 0) l.push([toast.hitBox.x, toast.hitBox.y, toast.hitBox.width, toast.hitBox.height])
+            for (const r of cardsLayer.hitRects()) l.push(r)
     }
 }
+        if (onb.keyDown(e)) { e.accepted = true; return }
+        if (beatId === "your-turn" && modes.key(e.key, beat.stepId)) { e.accepted = true; return }

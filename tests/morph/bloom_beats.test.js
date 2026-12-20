@@ -79,7 +79,7 @@ b = B.compute(ui({ busy: true, stepsModel: { count: 3, get: i => steps[i] } }), 
 assert.deepStrictEqual(b.rows.map(r => r.state), ["done", "now", "todo"])
 assert.strictEqual(b.acts[0].k, "stop")
 assert.strictEqual(id({ paused: true }), "paused")
-assert.strictEqual(id({ stepWait: { id: "s", label: "Click Send" } }), "a-choice")
+assert.strictEqual(id({ stepWait: { id: "s", label: "Click Send" } }), "your-turn")      // the Modes group says it (modes_Beats.js)
 
 // menu panels
 b = B.compute(ui({ models: [["a", "x", "Sonnet"], ["b", "x", "Opus"]], model: "a" }), { panel: "model" })

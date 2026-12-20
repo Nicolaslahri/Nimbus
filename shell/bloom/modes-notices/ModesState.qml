@@ -1,0 +1,133 @@
+// modes_State: the state behind the Modes and Notices of the bloom (prototype states 115-133). Host-agnostic, no drawing.
+// It listens to the host's `daemonEvent(ev, data)` signal (one line in shell.qml and bar.qml) and to ui.* for the rest, and hands
+// two things on: `ctx` (what modes_Beats.js needs to pick a beat) and the notice queue (a toast above the orb, one at a time).
+// Sources: dictation, enroll, meeting_state, card (focus timer), tip, onboarding (repair[]), updated, usage_alert, guard, change,
+// notice, fix_result; ui.fb.connBackOnline; ui.stepsModel / ui.busy / ui.fb.controlState for the take-over ring.
+import QtQuick
+import "../modes_Beats.js" as MB
+
+QtObject {
+    id: ms
+    required property var ui
+    property bool panelOpen: false                  // the notification history is open (the stage sets this)
+
+    // ---- Modes
+    property var dictation: null                    // {active, last, app}
+    property var enroll: null                       // {state, have, need, prompt, why}
+    property bool enrollGone: false
+    property var meeting: null                      // the meeting_state payload {recording, current, last}
+    property var focus: null                        // {id, label, ends, total, music}
+    property bool intro: false                      // the "In control" pill, for a moment when the mouse is taken
+    property bool released: false                   // "Nimbus released your mouse and keyboard", for a moment after
+    property bool _wasHot: false
+    readonly property bool hot: { void (ui.stepsModel ? ui.stepsModel.count : 0); return MB.isHot(ui) }
+    onHotChanged: {
+        if (hot) { intro = true; released = false; introTimer.restart() }
+        else if (_wasHot && (ui.busy !== true || MB.control(ui) === "takeover")) { intro = false; released = true; releasedTimer.restart() }
+        else intro = false
+        _wasHot = hot
+    }
+    readonly property Timer introTimer: Timer { interval: 2600; onTriggered: ms.intro = false }
+    readonly property Timer releasedTimer: Timer { interval: 3600; onTriggered: ms.released = false }
+    readonly property Timer enrollTimer: Timer { interval: 4500; onTriggered: ms.enrollGone = true }
+
+    // ---- offers
+    property var tip: null
+    property bool tipGone: false
+    readonly property Timer tipTimer: Timer { interval: 30000; onTriggered: ms.tipGone = true }       // it goes quiet; the daemon counts only a real "Not now"
+    property var repair: []
+    property bool repairGone: false
+
+    // ---- Notices: a queue, one toast at a time; every notice is also kept in the history
+    property var pending: []
+    property var current: null                      // {text, tone, action, act, more}
+    property int serial: 0                          // changes with each new current, so the toast restarts its drain
+    property var history: []                        // newest first: {text, ts, unread}
+    readonly property bool toastOn: current !== null
+    readonly property string moreText: pending.length > 0 ? "+" + pending.length + " more waiting" : (current && current.more ? current.more : "")
+    signal historyRequested()
+
+    readonly property var ctx: ({ dictation: dictation, enroll: enroll, enrollGone: enrollGone, meeting: meeting, focus: focus,
+                                  tip: tip, tipGone: tipGone, repair: repair, repairGone: repairGone, intro: intro, released: released,
+                                  history: history })
+
+    function push(n) {
+        if (!n || !n.text) return
+        for (var i = 0; i < pending.length; i++) if (pending[i].text === n.text) return
+        if (current && current.text === n.text) return
+        history = [{ text: n.text, ts: Date.now(), unread: true }].concat(history).slice(0, 20)
+        if (current === null) { current = n; serial++ }
+        else pending = pending.concat([n])
+    }
+    function advance() {            // the toast has run its time
+        if (pending.length > 0) { current = pending[0]; pending = pending.slice(1); serial++ }
+        else current = null
+    }
+    function markRead() {
+        history = history.map(function (h) { return { text: h.text, ts: h.ts, unread: false } })
+    }
+    onPanelOpenChanged: if (!panelOpen) markRead()
+
+    // ---- daemon events (the host's daemonEvent signal)
+    function onEvent(ev, d) {
+        d = d || {}
+        switch (ev) {
+        case "dictation": dictation = d.active === true ? { active: true, last: String(d.last || ""), app: String(d.app || "") } : null; break
+        case "meeting_state": meeting = d; break
+        case "card":
+            if (d.type === "timer" && d.focus === true) focus = { id: d.id, label: d.label, ends: d.ends || d.at, total: d.total, music: d.music }
+            else if (focus && ((d.type === "cancelled" && d.id === focus.id) || (d.type === "ring" && /^Focus/i.test(String(d.label || ""))))) focus = null
+            break
+        case "tip": tip = d; tipGone = false; tipTimer.restart(); break
+        case "onboarding": {
+            var ob = d && d.onboarding !== undefined ? d.onboarding : d
+            var rep = ob && ob.repair ? ob.repair : []
+            if (JSON.stringify(rep) !== JSON.stringify(repair)) { repair = rep; repairGone = false }
+            break
+        }
+        case "enroll":
+            enroll = d; enrollGone = false
+            if (d.state === "done" || d.state === "failed") enrollTimer.restart()
+            else if (d.state === "timeout" || d.state === "cancelled") enrollGone = true
+            break
+        default: push(MB.notice(ev, d, ui))
+        }
+    }
+    readonly property Connections hostEvents: Connections {
+        target: ms.ui
+        ignoreUnknownSignals: true
+        function onDaemonEvent(ev, data) { ms.onEvent(ev, data) }
+    }
+    readonly property Connections online: Connections {
+        target: ms.ui && ms.ui.fb ? ms.ui.fb : null
+        ignoreUnknownSignals: true
+        function onConnBackOnlineChanged() { if (ms.ui.fb.connBackOnline) ms.push(MB.notice("backonline", {}, ms.ui)) }
+    }
+
+    // ---- what the pills and the toast do (intent kind "modes", data {do: ...}); the rest go through the host's own intents
+    function voiceLine(s) { if (ui.voiceSend) ui.voiceSend(s); else if (ui.toVoice) ui.toVoice(s) }
+    function act(d) {
+        d = d || {}
+        switch (d["do"]) {
+        case "dictation_stop": ui.toClient({ cmd: "dictation", action: "stop" }); break
+        case "enroll_cancel": voiceLine("enroll cancel"); enrollGone = true; break
+        case "undo": if (d.id) ui.toClient({ cmd: "undo", undo_id: d.id }); else if (ui.fb) ui.fb.undo(); break
+        case "clear_notices": history = []; break
+        case "repair_fix": for (var i = 0; i < (d.ids || []).length; i++) ui.toClient({ cmd: "setup_fix", id: d.ids[i] }); repairGone = true; break
+        case "repair_dismiss": for (var j = 0; j < (d.ids || []).length; j++) ui.toClient({ cmd: "onboarding_set", op: "dismiss_repair", id: d.ids[j] }); repairGone = true; break
+        case "tip_never": ui.toClient({ cmd: "tips_dismiss", id: d.id, never: true }); tipGone = true; break
+        case "tip_later": ui.toClient({ cmd: "tips_dismiss", id: d.id }); tipGone = true; break
+        case "tip_try":
+            if (d.cmd) ui.toClient(Object.assign({}, d.payload || ({}), { cmd: d.cmd }))
+            ui.toClient({ cmd: "tips_dismiss", id: d.id, accepted: true }); tipGone = true
+            break
+        }
+    }
+    // keys while "Your turn" is up: Enter continues, S skips (Esc stops, as everywhere)
+    function key(k, stepId) {
+        if (!stepId) return false
+        if (k === Qt.Key_Return || k === Qt.Key_Enter) { ui.toClient({ cmd: "step", id: stepId, "do": "next" }); return true }
+        if (k === Qt.Key_S) { ui.toClient({ cmd: "step", id: stepId, "do": "skip" }); return true }
+        return false
+    }
+}

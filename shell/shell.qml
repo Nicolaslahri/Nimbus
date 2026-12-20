@@ -682,7 +682,7 @@ ShellRoot {
         }
         if (o.enroll !== undefined) {   // "listen to me only": learning the voice
             const e = o.enroll
-            root.expanded = true
+            root.daemonEvent("enroll", e)
             if (e.state === "start") root.status = e.prompt
             else if (e.state === "clip") root.status = "Got it, " + e.have + " of " + e.need + ". Keep talking."
             else if (e.state === "done") root.status = "Done. I only listen to your voice now."
@@ -875,9 +875,11 @@ ShellRoot {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
         feedback.onClient(line)   // the reducer sees every line first (heard, thinking, waits, failures, conn, bg...)
+    signal daemonEvent(string ev, var data)   // every daemon event, for the bloom stage's Modes and Notices (shell/bloom/modes-notices)
         const d = o.data
         if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
         onboard.event(o.ev, d)
+        if (o.ev) root.daemonEvent(o.ev, o.data)
         if (walletHostObj.handles(o.ev)) { walletHostObj.onEvent(o.ev, d); return }
         if (premiereHostObj.handles(o.ev)) { premiereHostObj.onEvent(o.ev, d); return }   // Premiere companion panel
         if (o.ev === "status") {
@@ -1751,6 +1753,7 @@ ShellRoot {
                 suppress: root.busy || root.confirm !== null || root.showSettings
                 // leave room for a result card or the task tray when a sample command runs inside the wizard
                 maxCardHeight: 430
+                visible: false      // the switch is a toast now (bloom/cards_Layer.qml); Settings > Profiles picks one
                 onSend: (cmd, payload) => onboard.send(cmd, payload)
                 onOpenSettings: id => settingsApp.open(id)      // the tour's "Set up"
                 onOpened: root.expanded = true

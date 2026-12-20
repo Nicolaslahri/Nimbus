@@ -1,4 +1,5 @@
 .pragma library
+.import "modes_Beats.js" as MB
 // BloomBeats: turns the host's `ui` state (and a little local UI state) into ONE "beat": what the orb and its pill show right now.
 // Pure logic, no drawing, no Quickshell: node-testable (tests/morph/bloom_beats.test.js) and QML-importable.
 //
@@ -32,7 +33,10 @@ var BEAT_IDS = [
     "timer", "timer-finished", "reminder", "weather", "rain", "now-playing", "a-sum", "converting", "the-time", "files", "your-day",
     "this-computer", "a-long-job", "translation", "alarm", "screenshot", "an-answer",
     "offline", "reconnecting", "microphone-off", "updating", "pairing-scan-the-code", "pairing-approve", "pairing-done",
-    "usage", "quick-actions", "choosing-a-model", "scheduled"
+    "usage", "quick-actions", "choosing-a-model", "scheduled",
+    // modes and notices (modes_Beats.js)
+    "in-control", "your-turn", "handing-back", "dictation", "focus-session", "focus-complete", "a-call-started", "recording-a-meeting",
+    "meeting-saved", "learning-your-voice", "voice-learned", "notification-history", "no-notifications", "a-tip", "repair-after-an-update"
 ]
 
 function str(v) { return v === undefined || v === null ? "" : String(v) }
@@ -104,6 +108,8 @@ function listRows(items, max) {
 
 // ---- cards (ui.card = the daemon's `card` event, d.type is the kind)
 function fromCard(d, ui) {
+    var mine = MB.card(d, ui)           // Modes and Notices: meeting, focus, the notification digest (modes_Beats.js)
+    if (mine) return mine
     var t = str(d.type)
     var id = str(d.id)
     var copy = function (text) { return act("Copy", "copy", { text: str(text) }) }
@@ -194,8 +200,9 @@ function fromCard(d, ui) {
 }
 
 // ---- the main entry
-// ctx: { typing, panel: "" | "quick" | "model" | "jobs" | "cost", eyes, notice: "" | "offline" | "muted" | "updating", now (ms) }
-function compute(ui, ctx) {
+// ctx: { onb (a first-run setup beat), care (a reminder beat for ui.card), typing, panel: "" | "quick" | "model" | "jobs" | "cost", eyes, notice: "" | "offline" | "muted" | "updating", now (ms) }
+function compute(ui, ctx) { return MB.decorate(computeBeat(ui, ctx), ui) }      // decorate: the amber ring while Nimbus holds the mouse
+function computeBeat(ui, ctx) {
     ctx = ctx || {}
     var now = ctx.now || 0
     if (!ui) return mk("resting", GROUPS.talking, { scene: "ready" })
@@ -285,6 +292,8 @@ function compute(ui, ctx) {
         return mk("pairing-done", GROUPS.system, { scene: "fault", label: st === "expired" ? "Code expired" : "Not paired", text: st === "expired" ? "That code ran out of time." : "The phone was declined.",
             acts: [act("Done", "phone", { what: "dismiss" }), act("Try again", "phone", { what: "pair_start", extra: {} })] })
     }
+    var mb = MB.mode(ui, ctx)           // your turn, dictation, voice learning, "In control" (modes_Beats.js)
+    if (mb) return mb
     if (ui.stepWait) {
         var w = ui.stepWait
         return mk("a-choice", GROUPS.working, { scene: "waiting", label: "Next step?", text: str(w.label),
@@ -351,6 +360,8 @@ function compute(ui, ctx) {
     if (ui.updating === true) return mk("updating", GROUPS.system, { scene: "ota", label: "Updating", text: "Installing the update", sub: "it restarts by itself" })
     if (ctx.notice === "muted" && (ui.lstate === "muted" || ui.lstate === "privacy"))
         return mk("microphone-off", GROUPS.system, { scene: "muted", label: "Microphone off", text: "I’m not listening.", acts: [act("Resume listening", "mute", { on: false })], dismissable: true })
+    var ib = MB.idleMode(ui, ctx)       // a meeting recording, a focus session, released, a repair offer, a tip (modes_Beats.js)
+    if (ib) return ib
     if (ui.lstate === "paused" || ui.idleDim === true && ctx.asleep === true) return mk("asleep", GROUPS.talking, { scene: "dormant" })
     if (ctx.eyes === true) return mk("idle-the-eyes", GROUPS.talking, { scene: "ready", eyes: true })
     return mk("resting", GROUPS.talking, { scene: "" })

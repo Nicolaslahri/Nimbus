@@ -696,9 +696,11 @@ Item {
         }
     }
 
+    signal daemonEvent(string ev, var data)   // every daemon event, for the bloom stage's Modes and Notices (shell/bloom/modes-notices)
     function onClient(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
+        if (o.ev) root.daemonEvent(o.ev, o.data)
         feedback.onClient(line)   // the reducer sees every line first (heard, thinking, waits, failures, conn, bg...)
         const d = o.data
         if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
@@ -1136,6 +1138,7 @@ Item {
         if (o.why !== undefined) { root.sayText = o.why; return }
         if (o.enroll !== undefined) {
             const e = o.enroll
+            root.daemonEvent("enroll", e)
             if (e.state === "start") root.status = e.prompt
             else if (e.state === "clip") root.status = "Got it, " + e.have + " of " + e.need + ". Keep talking."
             else if (e.state === "done") root.status = "Done. I only listen to your voice now."
