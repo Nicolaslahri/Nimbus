@@ -117,9 +117,8 @@ extension while you watch.
 3. Press **Ctrl+Space** to open the bar, **Ctrl+Alt+Space** to talk. Updates are automatic.
 
 **Linux (Wayland, Hyprland tested)**
-1. `git clone https://github.com/Nicolaslahri/Nimbus ~/nimbus && cd ~/nimbus`
-2. `./install.sh` (adds grim, ydotool, wl-clipboard, Quickshell and a speech environment, with CUDA if an NVIDIA GPU is present; config files it edits get a `.bak-nimbus` copy).
-3. Press **Super+Alt+X** to open the bar, **Super+Alt+Z** to talk, **Esc** twice to stop a task.
+1. One command, in any terminal: `curl -fsSL https://raw.githubusercontent.com/Nicolaslahri/Nimbus/main/get.sh | bash`. It fetches Nimbus, shows what it found on your PC, asks a few questions (voice and speech model size, NVIDIA CUDA, browser extension, start with the computer, Claude Code), then installs each step live and ends with a summary of what worked and what is left for you. Prefer to read it first? `git clone https://github.com/Nicolaslahri/Nimbus ~/nimbus && cd ~/nimbus && ./install.sh` does the same.
+2. Press **Super+Alt+X** to open the bar, **Super+Alt+Z** to talk, **Esc** twice to stop a task.
 
 **macOS** has groundwork only and has never run on a real Mac: see [docs/MACOS.md](docs/MACOS.md).
 
@@ -129,9 +128,23 @@ Load unpacked → the `extension` folder. More in the [Guide](docs/GUIDE.md); br
 ## Linux install in detail
 
 ```bash
-git clone https://github.com/Nicolaslahri/Nimbus ~/nimbus && cd ~/nimbus
-./install.sh            # --dry-run shows what it would do; --no-voice skips the speech environment
+curl -fsSL https://raw.githubusercontent.com/Nicolaslahri/Nimbus/main/get.sh | bash
+# or, from a clone:  ./install.sh
 ```
+
+On a terminal the installer is interactive: a "your system" summary (distro, package manager, GPU, Wayland/Hyprland,
+Quickshell, browsers), a few questions with sensible defaults, a confirm screen, your `sudo` password once, then every
+step live (`[3/10] Installing system packages`, a spinner and the last lines of its output, ending in a tick, a cross
+or "skipped" with the time taken). A step that fails does not stop the others; the closing box lists what worked and
+what is left for you with the exact commands (for example loading the extension in `chrome://extensions`, or building
+Quickshell on a distro that does not package it). The full output is in `~/.local/share/nimbus/install.log`.
+
+For scripts and CI, `./install.sh --yes` (or any run without a terminal) asks nothing and behaves as before. Options:
+`--dry-run` shows what it would do, `--no-voice` skips the speech environment, `--model small` picks the speech model,
+`--no-cuda`, `--no-extension`, `--no-autostart`, `--claude` or `--no-claude` (Claude Code is only installed on request
+when non-interactive), and `--no-color`. `NO_COLOR` and dumb terminals fall back to plain text. To pick a branch or fork
+with the one-liner: `curl -fsSL .../get.sh | bash -s -- --branch NAME`, or set `NIMBUS_BRANCH` / `NIMBUS_REPO`; the
+clone lives in `~/.local/share/nimbus/app` (`NIMBUS_DATA/app`), and re-running updates it without touching local changes.
 
 Needs a Wayland desktop and Python 3. The installer knows pacman, apt and dnf (anything else: install python3 with
 Pillow and numpy, grim, ydotool, wl-clipboard, parec and Quickshell yourself). It adds those packages, starts the

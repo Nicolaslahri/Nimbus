@@ -10,6 +10,9 @@
   windows\requirements-voice.txt (sounddevice, faster-whisper; plus NVIDIA's CUDA libraries with -Cuda).
 .PARAMETER NoVoice    Skip the speech packages (typed commands only).
 .PARAMETER Cuda       Also install NVIDIA's cuBLAS/cuDNN wheels (about 1 GB) so voice can use an NVIDIA GPU.
+.PARAMETER NoCuda     Do not install NVIDIA's CUDA libraries even when an NVIDIA GPU is found (voice then runs on the CPU).
+.PARAMETER NoExtensionHost
+                      Do not register the native-messaging host the Nimbus browser extension uses (wallet fill).
 .PARAMETER NoFont     Do not download the icon font.
 .PARAMETER NoStartup  Do not create the Start-up shortcut.
 .PARAMETER Elevated   Start Nimbus with administrator rights at sign-in (a scheduled task; asks for admin once), so it
@@ -30,12 +33,18 @@
   wizard opens by itself. Everything it prints is also in %LOCALAPPDATA%\nimbus\install.log.
 #>
 [CmdletBinding()]
-param([switch]$NoVoice, [switch]$Cuda, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
+param([switch]$NoVoice, [switch]$Cuda, [switch]$NoCuda, [switch]$NoExtensionHost, [switch]$NoFont, [switch]$NoStartup, [switch]$NoClaude, [switch]$Launch,
       [switch]$Elevated, [switch]$DryRun, [switch]$NoPause, [switch]$OpenClaudeSignin, [switch]$NoSignIn, [switch]$Uninstall, [switch]$Purge)
-# Switches can also come from the environment (the setup passes none): NIMBUS_NO_VOICE, NIMBUS_NO_CLAUDE, NIMBUS_NO_LAUNCH.
+# Switches can also come from the environment: NIMBUS_NO_VOICE, NIMBUS_NO_CLAUDE, NIMBUS_NO_LAUNCH, NIMBUS_NO_CUDA, NIMBUS_NO_EXTENSION_HOST.
+# NIMBUS_WHISPER picks the speech model (small, large-v3-turbo, ...). The setup wizard and get.ps1 also set two variables that
+# only report progress: NIMBUS_PROGRESS (a file that gets one machine-readable line per step) and NIMBUS_MARKERS=1 (the same
+# lines on the console, for get.ps1).
 if ($env:NIMBUS_NO_VOICE) { $NoVoice = $true }
 if ($env:NIMBUS_NO_CLAUDE) { $NoClaude = $true }
 if ($env:NIMBUS_NO_LAUNCH) { $Launch = $false }
+if ($env:NIMBUS_NO_CUDA) { $NoCuda = $true }
+if ($env:NIMBUS_NO_EXTENSION_HOST) { $NoExtensionHost = $true }
+if ($NoCuda) { $Cuda = $false }
 # TLS 1.2 is the floor (Windows PowerShell 5.1 defaults to older); take 1.3 too where this build knows it.
 $tls = [Net.SecurityProtocolType]::Tls12
 if ([Enum]::GetNames([Net.SecurityProtocolType]) -contains 'Tls13') { $tls = $tls -bor [Net.SecurityProtocolType]::Tls13 }
@@ -73,8 +82,43 @@ try { Start-Transcript -Path $Log -Append | Out-Null } catch { }
 # zero exit code, so a run that dies without a non-zero exit still shows up as a failed install.
 $OkMarker = Join-Path $Data 'install-ok.json'
 if (-not $DryRun) { Remove-Item -Force -ErrorAction SilentlyContinue $OkMarker }
+
+# ---------------------------------------------------------------- progress lines for the setup wizard and get.ps1
+# One line per event, always in this stable form (fields split on |, never any | inside a field, plain ASCII):
+#   @@NIMBUS|STEP|<n>|<of>|<id>|<label>   a step starts           @@NIMBUS|STEPEND|<id>|ok / warn
+#   @@NIMBUS|WARN|<id>|<text>             something non-fatal      @@NIMBUS|FAIL|<id>|<text>    the install stopped here
+#   @@NIMBUS|LOG|<text>                   a line of output         @@NIMBUS|TODO|<text>         something left for the user
+#   @@NIMBUS|INFO|<key>|<value>           a fact (extdir, voice..) (the wizard's own wrapper adds  @@NIMBUS|EXIT|<code>  at the end)
+# They go to the file in NIMBUS_PROGRESS when it is set, and (STEP, STEPEND, FAIL, TODO, INFO only) to the console when
+# NIMBUS_MARKERS=1. Without either variable nothing here prints and the human "==>" lines are the only output.
+$ProgressFile = $env:NIMBUS_PROGRESS
+$MarkersOnConsole = [bool]$env:NIMBUS_MARKERS
+function Send-Progress([string]$line, [bool]$console) {
+    $clean = ($line -replace '[^\x20-\x7E]', '?')
+    if ($clean.Length -gt 400) { $clean = $clean.Substring(0, 400) }
+    if ($console -and $MarkersOnConsole) { Write-Host $clean }
+    if ($ProgressFile) {
+        # Open, append, close: the wizard reads this file while we run. If it has the file open right now, try again.
+        for ($i = 0; $i -lt 5; $i++) {
+            try { [IO.File]::AppendAllText($ProgressFile, $clean + [Environment]::NewLine); break } catch { Start-Sleep -Milliseconds 40 }
+        }
+    }
+}
+function Mark([string]$kind, [string[]]$fields, [bool]$console = $false) {
+    $parts = @($fields | ForEach-Object { ([string]$_).Replace('|', '/').Replace("`r", ' ').Replace("`n", ' ') })
+    Send-Progress ('@@NIMBUS|' + $kind + '|' + ($parts -join '|')) $console
+}
+$script:StepNo = 0
+$script:StepId = 'start'
+$script:StepLabel = ''
+$script:StepOpen = $false
+$script:StepWarned = $false
+$script:WarnCount = 0
+$StepTotal = 0   # set below, once the switches are known
+
 trap {
     Write-Host ''
+    try { Mark 'FAIL' @($script:StepId, $_.Exception.Message) $true } catch { }
     Write-Host "!!  Nimbus could not finish installing: $($_.Exception.Message)" -ForegroundColor Red
     Write-Host "    Everything this run printed is saved in $Log" -ForegroundColor Red
     Write-Host '    Run the setup again; if it fails again, open an issue on GitHub and attach that file.' -ForegroundColor Red
@@ -83,8 +127,40 @@ trap {
     exit 1
 }
 
-function Say($m)  { Write-Host "==> $m" -ForegroundColor Cyan }
-function Warn($m) { Write-Host "!!  $m" -ForegroundColor Yellow }
+function Say($m)  { Write-Host "==> $m" -ForegroundColor Cyan; Mark 'LOG' @("$m") }
+function Warn($m) { Write-Host "!!  $m" -ForegroundColor Yellow; $script:StepWarned = $true; $script:WarnCount++; Mark 'WARN' @($script:StepId, "$m") }
+# A numbered step: the human line keeps the "==>" text; the machine-readable line is what the wizard and get.ps1 read.
+function Step-End {
+    if ($script:StepOpen) {
+        Mark 'STEPEND' @($script:StepId, $(if ($script:StepWarned) { 'warn' } else { 'ok' })) $true
+        $script:StepOpen = $false
+    }
+}
+function Step([string]$id, [string]$label) {
+    Step-End
+    $script:StepNo++
+    $script:StepId = $id; $script:StepLabel = $label; $script:StepOpen = $true; $script:StepWarned = $false
+    if (-not $MarkersOnConsole) { Write-Host "==> [$($script:StepNo)/$StepTotal] $label" -ForegroundColor Cyan }
+    Mark 'STEP' @($script:StepNo, $StepTotal, $id, $label) $true
+}
+# Runs a command (native tools too) and shows its output live: on the console, and as LOG lines for the wizard's output box.
+# Progress bars that redraw one line (huggingface, uv) are thinned out; only the last redraw of a line counts.
+function Live([scriptblock]$block) {
+    $oldPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'   # Windows PowerShell 5.1 turns native stderr into errors when redirected, under 'Stop'
+    $script:LiveLast = [DateTime]::MinValue
+    try {
+        & $block 2>&1 | ForEach-Object {
+            $t = ("$_" -split "`r|`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
+            if ($t) {
+                $t = $t.TrimEnd()
+                Write-Host "    $t"
+                $now = [DateTime]::UtcNow
+                if (($t -notmatch '%') -or (($now - $script:LiveLast).TotalMilliseconds -gt 400)) { Mark 'LOG' @($t); $script:LiveLast = $now }
+            }
+        }
+    } finally { $ErrorActionPreference = $oldPref }
+}
 function Do-It([string]$what, [scriptblock]$block) {
     if ($DryRun) { Write-Host "    would run: $what" } else { & $block }
 }
@@ -133,7 +209,7 @@ if ($Uninstall) {
     foreach ($d in @('qml', 'qml-phone', 'qmlcache', 'state', 'elevated-task-error.txt', 'cache', 'nimbus-agent',
                      'nimbus-last-version', 'nimbus-places.json', 'transcripts', 'media-tools',
                      'first-run.json', 'listening.hb', 'nimbus-daemon.json', 'nimbus-listen-starts.json', 'nimbus-voice-status.json',
-                     'weather.json', 'apps', 'timeline', 'install-ok.json')) {   # winfix-r5: what a real Windows 11 run left behind
+                     'weather.json', 'apps', 'timeline', 'install-ok.json', 'install-progress.log')) {   # winfix-r5: what a real Windows 11 run left behind
         Do-It "delete $d" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Data $d) }
     }
     Do-It "delete $Venv.pending" { Remove-Item -Force -ErrorAction SilentlyContinue "$Venv.pending" }  # winfix-r3:updater
@@ -161,8 +237,20 @@ if ($Uninstall) {
     exit 0
 }
 
+# ---------------------------------------------------------------- the steps of this run (for the "step 3 of 9" counters)
+$StepPlan = @('check', 'uv', 'python', 'packages')
+if (-not $NoVoice) { $StepPlan += 'voice', 'model' }
+if (-not $NoFont) { $StepPlan += 'font' }
+$StepPlan += 'shortcuts'
+if (-not $NoClaude) { $StepPlan += 'claude' }
+$StepPlan += 'verify'
+if (-not $NoExtensionHost) { $StepPlan += 'exthost' }
+$StepPlan += 'finish'
+$StepTotal = $StepPlan.Count
+
 # ---------------------------------------------------------------- room to work in
 # Python and the packages take about 1.5 GB, the speech model up to 1.6 GB, the CUDA libraries 1 GB more.
+Step 'check' 'Checking this PC (Windows version, free disk space)'
 try {
     $free = (Get-PSDrive -Name (Split-Path -Qualifier $Data).TrimEnd(':') -ErrorAction Stop).Free
     $need = if ($NoVoice) { 2GB } else { 5GB }
@@ -174,6 +262,7 @@ try {
 # rights are needed; it also installs packages several times faster than pip.
 $UvDir = Join-Path $Data 'uv'
 $Uv = Join-Path $UvDir 'uv.exe'
+Step 'uv' 'Getting uv, the Python manager Nimbus uses'
 if (-not (Test-Path $Uv)) {
     Say 'Downloading uv (the Python manager Nimbus uses)'
     Do-It "download uv to $Uv" {
@@ -199,11 +288,12 @@ if (-not (Test-Path $Uv)) {
         $found = Get-ChildItem -Recurse $UvDir -Filter uv.exe | Select-Object -First 1
         if ($found -and $found.FullName -ne $Uv) { Move-Item -Force $found.FullName $Uv }
     }
-}
+} else { Say 'uv is already there' }
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $Data 'python'
 
 # ---------------------------------------------------------------- venv
 $VenvPy = Join-Path $Venv 'Scripts\python.exe'
+Step 'python' 'Setting up Python 3.12 and its environment'
 # A venv whose Python is gone (uv's Python folder cleaned, a half-finished earlier run) has the file but cannot run: rebuild it.
 if ((Test-Path $VenvPy) -and -not $DryRun) {
     $ok = $false
@@ -218,13 +308,13 @@ if (-not (Test-Path $VenvPy)) {
         # goes (uv makes them again) and uv gets one more try.
         $gone = Clear-PythonLinks $env:UV_PYTHON_INSTALL_DIR
         if ($gone) { Say "Removed stale Python links: $($gone -join ', ')" }
-        & $Uv venv --python 3.12 --seed $Venv
+        Live { & $Uv venv --python 3.12 --seed $Venv }
         if ($LASTEXITCODE -ne 0) {
             Warn 'uv could not create the Python environment; clearing its Python links and trying once more.'
             $gone = Clear-PythonLinks $env:UV_PYTHON_INSTALL_DIR -All
             if ($gone) { Say "Removed Python links: $($gone -join ', ')" }
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Venv
-            & $Uv venv --python 3.12 --seed $Venv
+            Live { & $Uv venv --python 3.12 --seed $Venv }
             if ($LASTEXITCODE -ne 0) { throw "uv could not create the Python environment (exit code $LASTEXITCODE)" }
         }
         if (-not (Test-Path $VenvPy)) { throw "uv reported success but there is no Python in $Venv" }
@@ -234,32 +324,35 @@ if (-not (Test-Path $VenvPy)) {
 function Pip([string[]]$pkgs) {
     Say "pip install $($pkgs -join ' ')"
     Do-It "pip install $($pkgs -join ' ')" {
-        & $Uv pip install --python $VenvPy --upgrade @pkgs
+        Live { & $Uv pip install --python $VenvPy --upgrade @pkgs }
         if ($LASTEXITCODE -ne 0) {
             Warn 'The package install failed; trying once more.'
             Start-Sleep -Seconds 3
-            & $Uv pip install --python $VenvPy --upgrade @pkgs
+            Live { & $Uv pip install --python $VenvPy --upgrade @pkgs }
             if ($LASTEXITCODE -ne 0) { throw "installing failed for: $($pkgs -join ' ')" }
         }
     }
 }
+Step 'packages' 'Installing the Python packages (Qt, Pillow, psutil, the wallet libraries, ...)'
 Pip @('-r', (Join-Path $Here 'requirements.txt'))           # the updater installs from the same lists
 # The wallet's own list too (argon2, pynacl, keyring ...), so a dependency added there never needs a second edit here.
 $WalletReq = Join-Path $Repo 'wallet\requirements.txt'
 if (Test-Path $WalletReq) { Pip @('-r', $WalletReq) }
 # An NVIDIA card makes speech recognition several times faster: take the CUDA libraries when one is there.
-if (-not $NoVoice -and -not $Cuda) {
+if (-not $NoVoice -and -not $Cuda -and -not $NoCuda) {
     $nv = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*NVIDIA*' }
     if ($nv) { Say "Found $($nv[0].Name): voice will run on the GPU"; $Cuda = $true }
 }
 if (-not $NoVoice) {
+    Step 'voice' $(if ($Cuda) { 'Installing the voice packages and the NVIDIA CUDA libraries' } else { 'Installing the voice packages' })
     Pip @('-r', (Join-Path $Here 'requirements-voice.txt'))
     if ($Cuda) { Pip @('nvidia-cublas-cu12', 'nvidia-cudnn-cu12') }
     # The speech model itself (not a package): fetch it now, so voice works the moment Nimbus starts.
     $wm = if ($env:NIMBUS_WHISPER) { $env:NIMBUS_WHISPER } elseif ($Cuda) { 'large-v3-turbo' } else { 'small' }
-    Say "Downloading the speech model ($wm; about $(if ($wm -eq 'small') { '0.5' } else { '1.6' }) GB, once)"
+    Step 'model' "Downloading the speech model ($wm, about $(if ($wm -eq 'small') { '0.5' } else { '1.6' }) GB, once)"
+    Mark 'INFO' @('voice', $wm)
     Do-It "download whisper model $wm" {
-        & $VenvPy -c "from faster_whisper import download_model; download_model('$wm')"
+        Live { & $VenvPy -c "from faster_whisper import download_model; download_model('$wm')" }
         if ($LASTEXITCODE -ne 0) { Warn 'The speech model did not download; Nimbus fetches it on first start instead.' }
     }
 } else { Say 'Skipping voice packages (-NoVoice). The bar then runs with typing only.' }
@@ -270,6 +363,7 @@ if (-not $NoVoice) {
 # ---------------------------------------------------------------- icon font (optional)
 $FontDir = Join-Path $Here 'fonts'
 $FontFile = Join-Path $FontDir 'MaterialSymbolsRounded.ttf'
+if (-not $NoFont) { Step 'font' 'Getting the icon font' }
 if (-not $NoFont -and -not (Test-Path $FontFile)) {
     Say 'Downloading the Material Symbols Rounded icon font (Apache 2.0, from github.com/google/material-design-icons) into windows\fonts'
     Do-It "download font to $FontFile" {
@@ -285,6 +379,7 @@ if (-not $NoFont -and -not (Test-Path $FontFile)) {
 }
 
 # ---------------------------------------------------------------- shortcuts: Start menu, and Start-up
+Step 'shortcuts' $(if ($NoStartup) { 'Adding the Start menu shortcut' } elseif ($Elevated) { 'Adding the shortcuts and the administrator sign-in task' } else { 'Adding the Start menu and start-up shortcuts' })
 $Pyw = Join-Path $Venv 'Scripts\pythonw.exe'
 $BarArgs = '"' + (Join-Path $Here 'bar.py') + '"' + $(if ($NoVoice) { ' --no-voice' } else { '' })
 function Shortcut([string]$lnk) {
@@ -356,6 +451,7 @@ if (-not $NoStartup -and -not $Elevated) {
 
 # ---------------------------------------------------------------- Claude Code (the default brain)
 $ClaudeNew = $false
+if (-not $NoClaude) { Step 'claude' 'Checking Claude Code, the default brain' }
 if (-not $NoClaude -and -not (Get-Command claude -ErrorAction SilentlyContinue) `
         -and -not (Test-Path (Join-Path $HOME '.local\bin\claude.exe'))) {
     Say "Installing Claude Code with Anthropic's own installer (https://claude.ai/install.ps1)"
@@ -367,6 +463,7 @@ if (-not $NoClaude -and -not (Get-Command claude -ErrorAction SilentlyContinue) 
     }
 }
 $env:Path = (Join-Path $HOME '.local\bin') + ';' + $env:Path
+if (-not $NoClaude -and -not $ClaudeNew -and -not $DryRun) { Say 'Claude Code is already installed (or could not be installed; see above)' }
 if ($ClaudeNew -and $OpenClaudeSignin -and -not $DryRun -and -not $NoSignIn) {
     # Opt-in only (scripted installs). Normally the first-run wizard inside Nimbus does the sign-in.
     Say 'Opening Claude Code so you can sign in with your Claude account (Pro or Max). Close that window when done.'
@@ -376,6 +473,7 @@ if ($ClaudeNew -and $OpenClaudeSignin -and -not $DryRun -and -not $NoSignIn) {
 # ---------------------------------------------------------------- did it really work?
 # winfix-r5: never report success without a working venv. A failed step above throws (exit code 1); this is the net for
 # whatever slipped through.
+Step 'verify' 'Checking that the Python environment works'
 if (-not $DryRun) {
     $verified = $false
     try { & $VenvPy -c 'import PySide6, psutil, cryptography, argon2, nacl' 2>&1 | Out-Null; $verified = ($LASTEXITCODE -eq 0) } catch { }
@@ -386,7 +484,8 @@ if (-not $DryRun) {
 # Registers (HKCU, no admin) the host that hands wallet secrets to the Nimbus Hands extension, for every Chromium browser
 # found. The extension id is derived from the "key" in extension\manifest.json, so it is the same on every machine.
 # Not fatal: without it only the browser wallet fill is off, and the command can be re-run by hand.
-if (-not $DryRun) {
+if (-not $NoExtensionHost) { Step 'exthost' 'Registering the browser extension host (wallet fill in Chrome, Edge, Brave)' }
+if (-not $DryRun -and -not $NoExtensionHost) {
     try {
         $idPy = "import sys,json,base64,hashlib; k=json.load(open(sys.argv[1],encoding='utf-8'))['key']; h=hashlib.sha256(base64.b64decode(k)).hexdigest()[:32]; print(''.join(chr(ord('a')+int(c,16)) for c in h))"
         $extId = (& $VenvPy -c $idPy (Join-Path $Repo 'extension\manifest.json') 2>$null | Select-Object -First 1)
@@ -404,6 +503,7 @@ if (-not $DryRun) {
 # ---------------------------------------------------------------- hand-off to the first-run wizard
 # bar.py reads this file on start and opens the setup wizard by itself; the wizard's Settings > Setup page links to
 # the log. Written only while onboarding is not finished, so repairing an install never replays the wizard.
+Step 'finish' $(if ($DryRun -or -not $Launch) { 'Finishing up' } else { 'Finishing up and starting Nimbus' })
 $FirstRun = Join-Path $Data 'first-run.json'
 $ObState = Join-Path (Join-Path $env:APPDATA 'nimbus') 'onboarding.json'
 if (-not $DryRun -and -not (Test-Path $ObState)) {
@@ -451,6 +551,11 @@ try {
     if ($LASTEXITCODE -eq 0 -and $found) { $BrowserNames = ($found | Select-Object -First 1).Trim() }
 } catch { }
 if (-not $DryRun) { try { Set-Clipboard -Value $ExtDir } catch { } }
+# What is left for the user, for the summary the wizard / get.ps1 show at the end.
+Mark 'INFO' @('extdir', $ExtDir) $true
+Mark 'TODO' @("Load the browser extension: open chrome://extensions (Edge: edge://extensions, Brave: brave://extensions), switch on Developer mode, press Load unpacked and pick $ExtDir (the path is on your clipboard).") $true
+if ($ClaudeNew) { Mark 'TODO' @('Sign in to Claude in the setup window Nimbus opens (Claude Code was just installed).') $true }
+if ($DryRun -or -not $Launch) { Mark 'TODO' @('Start Nimbus from the Start menu, then press Ctrl+Alt+Space to talk.') $true }
 Write-Host ''
 Write-Host 'Optional, by hand:'
 Write-Host @"
@@ -464,6 +569,7 @@ Write-Host @"
 "@
 
 # ---------------------------------------------------------------- done
+Step-End
 Write-Host ''
 if ($Launch -and -not $DryRun) { Say 'Nimbus is open. Press Ctrl+Alt+Space to talk.' }
 else { Say 'Nimbus is installed. Start it from the Start menu, then press Ctrl+Alt+Space to talk.' }
