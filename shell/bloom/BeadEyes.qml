@@ -13,6 +13,7 @@ Item {
     property bool following: false      // the pointer is near: look at it
     property real lookX: 0              // -1..1, where the pointer is
     property real lookY: 0
+    property bool asleep: false         // eyes shut, breathing slowly
 
     // what is drawn now; each value drifts toward its target so every change is a soft move
     property real open: 0               // 0: one bead cluster in the middle, 1: two eyes apart
@@ -49,8 +50,9 @@ Item {
         const blink = pulse(c, 4.25, 4.4) + pulse(c, 7.9, 8.05) + pulse(c, 10.6, 10.74) + pulse(c, 10.95, 11.1) + pulse(c, 15.2, 15.35)
         const k = 1 - Math.exp(-dt * 11), kf = 1 - Math.exp(-dt * 26)
         open += ((t > 0.15 ? 1 : 0) - open) * (1 - Math.exp(-dt * 6))
-        gx += (tx - gx) * k; gy += (ty - gy) * k
-        lid += (Math.min(1, blink) - lid) * kf
+        gx += ((asleep ? 0 : tx) - gx) * k; gy += ((asleep ? 0.6 : ty) - gy) * k
+        lid += ((asleep ? 1 : Math.min(1, blink)) - lid) * (asleep ? 1 - Math.exp(-dt * 3) : kf)
+        if (asleep) { tx = 0; ty = 0.5 }
         wink += (pulse(c, 9.3, 9.6) - wink) * kf
         smile += ((following ? 0 : pulse(c, 6.4, 7.7)) - smile) * k
         curious += (pulse(c, 8.6, 9.9) - curious) * k
@@ -95,7 +97,7 @@ Item {
         const u = orbD / 184, cx = width / 2, cy = height / 2
         const step = 5.6 * u, rad = 1.65 * u
         const gap = 56 * u * open
-        const bob = Math.sin(t * 1.7) * 2.2 * u * (1 - sleepy) + sleepy * 5 * u       // a slow breath; a droop when dozing
+        const bob = asleep ? Math.sin(t * 0.9) * 4 * u + 6 * u : Math.sin(t * 1.7) * 2.2 * u * (1 - sleepy) + sleepy * 5 * u       // a slow breath; a droop when dozing
         for (const sgn of [-1, 1]) {
             const big = 1 + curious * 0.16 * sgn * -1                                 // the left one grows, the right one narrows
             const w = (64 + 8 * smile) * u * big * (0.35 + 0.65 * open), h = 88 * u * big * (0.35 + 0.65 * open)

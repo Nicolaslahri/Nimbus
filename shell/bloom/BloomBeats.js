@@ -1,6 +1,7 @@
 .pragma library
 .import "cards_beats.js" as CW
 .import "modes_Beats.js" as MB
+.import "design0_beats.js" as D0
 // BloomBeats: turns the host's `ui` state (and a little local UI state) into ONE "beat": what the orb and its pill show right now.
 // Pure logic, no drawing, no Quickshell: node-testable (tests/morph/bloom_beats.test.js) and QML-importable.
 //
@@ -37,7 +38,9 @@ var BEAT_IDS = [
     "usage", "quick-actions", "choosing-a-model", "scheduled",
     // modes and notices (modes_Beats.js)
     "in-control", "your-turn", "handing-back", "dictation", "focus-session", "focus-complete", "a-call-started", "recording-a-meeting",
-    "meeting-saved", "learning-your-voice", "voice-learned", "notification-history", "no-notifications", "a-tip", "repair-after-an-update"
+    "meeting-saved", "learning-your-voice", "voice-learned", "notification-history", "no-notifications", "a-tip", "repair-after-an-update",
+    // design0_beats.js
+    "next-step", "a-repeating-task", "a-standing-goal", "scheduled-job-about-to-run", "a-reply-to-check", "install-plan", "bank-check", "paying"
 ]
 
 function str(v) { return v === undefined || v === null ? "" : String(v) }
@@ -136,6 +139,8 @@ function fromCard(d, ui) {
     if (mine) return mine
     var own = CW.fromCard(d, ui)        // the Cards group: cards_beats.js
     if (own) return own
+    var dz = D0.fromCard(d, ui)         // a scheduled job about to run, a reply to check: design0_beats.js
+    if (dz) return dz
     var t = str(d.type)
     var id = str(d.id)
     var copy = function (text) { return act("Copy", "copy", { text: str(text) }) }
@@ -253,10 +258,11 @@ function computeBeat(ui, ctx) {
     if (cf) {
         var total = Math.max(1, num(cf.countdown || cf.countdown_s || cf.timeout_s, 60))
         var acts2 = [act("Deny", "confirm", { id: cf.id, ok: false, always: false })]
-        acts2.push(act("Always allow", "confirm", { id: cf.id, ok: true, always: true }))
+        if (cf.always) acts2.push(act("Always allow", "confirm", { id: cf.id, ok: true, always: true }))     // only when the daemon offers it (a folder)
         acts2.push(act("Allow once", "confirm", { id: cf.id, ok: true, always: false }))
-        return mk("permission", GROUPS.working, { scene: "vault", label: "Permission", text: str(cf.intent || cf.summary || "Allow this action?"),
-            sub: cf.irreversible ? "this cannot be undone" : "", acts: acts2,
+        var cfLines = str(cf.summary).split("\n"), cfMore = cfLines.slice(1).map(function (x) { return x.trim() }).filter(function (x) { return x !== "" }).join("  ·  ")
+        return mk("permission", GROUPS.working, { scene: "vault", label: "Permission", text: str(cf.intent || cfLines[0] || "Allow this action?"),
+            sub: [cfMore.length > 70 ? cfMore.slice(0, 69) + "…" : cfMore, cf.irreversible ? "this cannot be undone" : ""].filter(function (x) { return x !== "" }).join("  ·  "), acts: acts2,
             countdown: { end: num(cf.t0) + total * 1000, total: total, text: "Denies itself in" }, needsAnswer: true, exclusive: true, wantsKeys: true })
     }
     if (ui.reviewLive === true && ui.review) {
@@ -275,7 +281,7 @@ function computeBeat(ui, ctx) {
     if (repo && repo.secret) {
         var s = repo.secret
         return mk("password", GROUPS.working, { scene: "otp", label: str(s.label) || ("Needs " + (str(s.key) || "a key")), sub: str(s.hint), input: true, secret: true,
-            hint: str(s.key) || "Value", acts: [act(s.optional ? "Skip" : "Not now", "secret", { id: s.id, cancel: true })],
+            hint: str(s.key) || "Password", acts: [],        // no buttons in the design: Esc leaves it (BloomStage -> secret cancel)
             needsAnswer: true, exclusive: true, wantsKeys: true, secretId: s.id })
     }
     if (repo && repo.elevate) {
@@ -318,11 +324,13 @@ function computeBeat(ui, ctx) {
         return mk("pairing-done", GROUPS.system, { scene: "fault", label: st === "expired" ? "Code expired" : "Not paired", text: st === "expired" ? "That code ran out of time." : "The phone was declined.",
             acts: [act("Done", "phone", { what: "dismiss" }), act("Try again", "phone", { what: "pair_start", extra: {} })] })
     }
+    var qb = D0.ask(ui, ctx)            // a payment, a bank check, an install plan, a choice: design0_beats.js
+    if (qb) return qb
     var mb = MB.mode(ui, ctx)           // your turn, dictation, voice learning, "In control" (modes_Beats.js)
     if (mb) return mb
     if (ui.stepWait) {
         var w = ui.stepWait
-        return mk("a-choice", GROUPS.working, { scene: "waiting", label: "Next step?", text: str(w.label),
+        return mk("next-step", GROUPS.working, { scene: "waiting", label: "Next step?", text: str(w.label),
             acts: [act("Stop", "step", { id: w.id, "do": "stop" }), act("Skip", "step", { id: w.id, "do": "skip" }), act("Next", "step", { id: w.id, "do": "next" })], needsAnswer: true })
     }
     // 3b. first-run setup: the wizard's current step, said by the orb (onboarding-care/OnboardingFlow.qml builds ctx.onb)
@@ -369,6 +377,8 @@ function computeBeat(ui, ctx) {
     // 6. work in progress
     var sm = ui.stepsModel
     var nsteps = sm ? (typeof sm.count === "number" ? sm.count : (sm.length || 0)) : 0
+    var lb = D0.looking(ctx)            // a screenshot is on its way to the model
+    if (lb) return lb
     if (ui.paused === true)
         return mk("paused", GROUPS.working, { scene: "muted", label: "Paused", text: str(ui.pauseReason) || "Waiting after this step.", acts: [act("Stop", "stop", {}), act("Carry on", "resume", {})] })
     if (ui.busy === true && nsteps > 0) {
@@ -385,6 +395,8 @@ function computeBeat(ui, ctx) {
     // a hand gesture: the design's "A gesture" state (label Gesture, scene complete, ~2.6 s): armed, or what it did
     var gb = gestureBeat(ui.gesture, ctx && ctx.now ? ctx.now : Date.now())
     if (gb) return gb
+    var bgb = D0.background(ui, ctx)    // the Done receipt, a standing goal, a repeating task
+    if (bgb) return bgb
     // 7. the reply, and a finished task
     if (trayUp && ui.sayText && ui.sayText !== "")
         return mk("reply", GROUPS.talking, { scene: "", label: "Nimbus", text: str(ui.sayText), dismissable: true })
@@ -392,6 +404,8 @@ function computeBeat(ui, ctx) {
     if (ui.transcribing === true) return mk("transcribing", GROUPS.talking, { scene: "loop-scroll", label: "Transcribing", text: str(ui.partial) })
     if (ui.hearing === true || ui.lstate === "hearing")
         return mk("hearing-you", GROUPS.talking, { scene: "userspeaking", label: "Hearing you", text: str(ui.partial) })
+    var wb = D0.waking(ctx)             // the wake word was heard: "Yes?"
+    if (wb) return wb
     if (ui.listening === true || ui.followUp === true)
         return mk("listening", GROUPS.talking, { scene: "listening", label: "Listening", text: str(ui.partial) || "Go ahead, I’m listening." })
     // 9. the user typing
@@ -403,7 +417,7 @@ function computeBeat(ui, ctx) {
     if (ui.updating === true) return mk("updating", GROUPS.system, { scene: "ota", label: "Updating", text: "Installing the update", sub: "it restarts by itself" })
     if (ctx.notice === "muted" && (ui.lstate === "muted" || ui.lstate === "privacy"))
         return mk("microphone-off", GROUPS.system, { scene: "muted", label: "Microphone off", text: "I’m not listening.", acts: [act("Resume listening", "mute", { on: false })], dismissable: true })
-    if (ui.lstate === "paused" || ui.idleDim === true && ctx.asleep === true) return mk("asleep", GROUPS.talking, { scene: "dormant" })
+    if (ui.lstate === "paused" || ctx.asleep === true) return D0.asleep()
     if (ctx.eyes === true) return mk("idle-the-eyes", GROUPS.talking, { scene: "ready", eyes: true })
     return mk("resting", GROUPS.talking, { scene: "" })
 }

@@ -178,8 +178,9 @@ class ModesInTheShell(unittest.TestCase):
         self.settle(100, 160)
         h.exec(ev("change", {"summary": "Moved 12 files to Archive", "undo_id": "u1", "undo_until": time.time() + 1800}))
         self.settle(300, 10)
-        self.assertEqual(self.modes("m.current.action"), "Undo")
-        h.exec("root.bloomStageForTests().modesObj.act(root.bloomStageForTests().modesObj.current.act.d)")
+        self.assertEqual(self.beat(), "done")                               # the Done pill says a change, with Undo (no toast as well)
+        self.assertEqual(h.run("root.bloomStageForTests().beat.acts[0].t"), "Undo")
+        h.exec("root.bloomStageForTests().runAct(root.bloomStageForTests().beat.acts[0])")
         self.assertIn({"cmd": "undo", "undo_id": "u1"}, self.sent())      # from the notice's own undo id, whatever the feedback layer holds
 
     def test_bridge_toast_only_when_it_stays_down_and_goes_when_back(self):

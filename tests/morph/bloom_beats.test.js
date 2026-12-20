@@ -29,9 +29,13 @@ assert.strictEqual(id({ lstate: "listening" }, { eyes: true }), "idle-the-eyes")
 const conf = { id: "c1", summary: "Delete the clips?", countdown_s: 30, t0: 1000 }
 let b = B.compute(ui({ confirm: conf, sayText: "x", busy: true }), {})
 assert.strictEqual(b.id, "permission")
-assert.strictEqual(b.acts.length, 3)
-assert.strictEqual(b.acts[2].t, "Allow once")                       // the main action is last
-assert.deepStrictEqual(b.acts[2].d, { id: "c1", ok: true, always: false })
+assert.deepStrictEqual(b.acts.map(a => a.t), ["Deny", "Allow once"])      // "Always allow" only when the daemon offers it (a folder)
+assert.strictEqual(b.acts[1].t, "Allow once")                       // the main action is last
+assert.deepStrictEqual(b.acts[1].d, { id: "c1", ok: true, always: false })
+assert.deepStrictEqual(B.compute(ui({ confirm: Object.assign({ always: "/home/a/Projects" }, conf) }), {}).acts.map(a => a.t), ["Deny", "Always allow", "Allow once"])
+b = B.compute(ui({ confirm: Object.assign({ summary: "Delete 2 clips\nclip1.mov  4.1 GB\nclip2.mov  4.5 GB", intent: "Delete both clips for good?", irreversible: true }, { id: "c2", countdown_s: 30, t0: 1 }) }), {})
+assert.strictEqual(b.text, "Delete both clips for good?"); assert.strictEqual(b.sub, "clip1.mov  4.1 GB  ·  clip2.mov  4.5 GB  ·  this cannot be undone")
+b = B.compute(ui({ confirm: conf }), {})
 assert.strictEqual(b.countdown.end, 1000 + 30000)
 assert.ok(b.needsAnswer && b.exclusive)
 assert.strictEqual(id({ errorText: "boom", confirm: conf }), "could-not-finish")

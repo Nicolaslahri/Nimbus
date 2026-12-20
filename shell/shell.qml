@@ -1745,7 +1745,7 @@ ShellRoot {
             width: 640
             spacing: 10
 
-            UI.WalletCards { id: walletCards; ui: root; host: walletHostObj;  }
+            UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; bloom: true }
             UI.PremiereHost { id: premiereHostObj; ui: root;  }   // shows only while Premiere is the active app
 
             PhoneDevices {
@@ -1777,6 +1777,7 @@ ShellRoot {
             GoalPill {
                 id: goalPill
                 ui: root
+                bloom: true
             }
 
 
@@ -1815,7 +1816,7 @@ ShellRoot {
             Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
                 id: loopSlot
                 Layout.alignment: Qt.AlignHCenter
-                visible: root.loopList.length > 0
+                visible: root.loopList.length > 1       // one loop is the orb's "A repeating task" pill (bloom/design0_beats.js)
                 implicitWidth: loopPill.implicitWidth
                 implicitHeight: loopPill.implicitHeight
                 LoopPill {

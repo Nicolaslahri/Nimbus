@@ -41,6 +41,7 @@ Item {
     readonly property var pillItem: pill
     readonly property var camBeadObj: camBead       // the camera-in-use bead, for tests
     readonly property var modesObj: modes          // Modes and Notices state (shell/bloom/modes-notices), for tests
+    readonly property var design0Obj: d0           // the design0_beats.js state (asleep, waking, looking, choice ...), for tests
     readonly property var orbView: orb
     readonly property var beadsItem: beads
     readonly property var eyesItem: eyes
@@ -58,6 +59,7 @@ Item {
     function closeAll() {
         if (_menuOpen) { _menuOpen = false; return }
         if (details) { details = false; return }
+        if (d0.dismiss()) return                   // design0_beats: the Done receipt goes, a password is left
         if (panel !== "") { panel = ""; intent("dismiss", {}); return }
         intent("dismiss", {})
     }
@@ -87,21 +89,25 @@ Item {
         const c = BL.orbCenter(home, orbD, { x: wa.x, y: wa.y, w: wa.width, h: wa.height })
         return Qt.point(c.x, c.y)
     }
-    onBeatIdChanged: { eyesOn = false; if (beatId !== "resting") eyesTimer.stop(); else eyesTimer.restart(); beatEntered(beatId) }
+    onBeatIdChanged: { eyesOn = false; if (beatId !== "resting") eyesTimer.stop(); else eyesTimer.restart(); if (beatId !== "idle-the-eyes" && beatId !== "asleep") d0.asleep = false; beatEntered(beatId) }
     Connections {
         target: host
         function onFocusRequested() { stage.openTyping() }
         function onMenuRequested() { stage.openMenu(true) }
         function onScreenChanged() { stage._dragAt = Qt.point(-1, -1) }
         function onOrbHomeChanged() { stage._dragAt = Qt.point(-1, -1) }
+        function onPointerChanged() { d0.asleep = false }      // the pointer wakes the sleeping eyes
     }
 
     BloomState {
         id: bstate
         ui: stage.ui
         now: stage.nowMs
-        ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice, modes: modes.ctx, onb: onb.beat, care: stage.ui.card ? Care.fromCard(stage.ui.card, stage.nowMs) : null })
+        ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice, modes: modes.ctx, d0: d0.ctx, asleep: d0.asleep, onb: onb.beat, care: stage.ui.card ? Care.fromCard(stage.ui.card, stage.nowMs) : null })
     }
+    // the design's Asleep, Waking, Looking, A choice, repeating task, goal, install plan, bank check, paying and Done pills (design0_beats.js)
+    D0State { id: d0; ui: stage.ui; beat: stage.beat; onIntent: (kind, data) => stage.emit(kind, data) }
+    Timer { id: asleepTimer; interval: 45000; running: stage.beatId === "idle-the-eyes"; onTriggered: d0.asleep = true }
     // first-run setup: the wizard (shell/ui/OnboardingWizard) said by the orb
     OC.OnboardingFlow { id: onb; ui: stage.ui }
     readonly property var onboardingFlow: onb      // tests and the host read the setup state through this
@@ -116,7 +122,7 @@ Item {
     Timer { id: eyesTimer; interval: 20000; running: stage.beatId === "resting" && !stage._menuOpen; onTriggered: stage.eyesOn = true }
     Timer { id: panelTimer; interval: 14000; running: stage.panel !== "" && stage.panel !== "quick" && !pill.hovered; onTriggered: stage.panel = "" }
     // wall-clock for countdowns and timers: only ticks while one is on screen
-    readonly property bool live: !!(beat && (beat.countdown || beat.timer || beat.media || beat.elapsed || beatId.startsWith("pairing")))
+    readonly property bool live: !!(beat && (beat.countdown || beat.timer || beat.media || beat.elapsed || beat.tick || beatId.startsWith("pairing")))
     Timer { interval: 250; repeat: true; running: stage.live && stage.active; onTriggered: stage.nowMs = Date.now() }
 
     // ---- the shared animation clock: one FrameAnimation, only while something moves
@@ -160,7 +166,10 @@ Item {
     readonly property var cd: beat ? beat.countdown : null
     readonly property real cdLeft: cd ? Math.max(0, (cd.end - nowMs) / 1000) : 0
     function leftText(s) { s = Math.ceil(s); return s >= 60 ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : s + " s" }
-    readonly property string subLive: (beat.sub || "") + (cd ? ((beat.sub ? "  ·  " : "") + cd.text + " " + leftText(cdLeft)) : "")
+    readonly property var tk: beat ? beat.tick : null          // a live clock inside the text or sub (design0_beats.js)
+    readonly property string tickLive: tk ? tk.pre + MB.clockText(tk.dir > 0 ? nowMs / 1000 - tk.t0 : Math.ceil(tk.t0 - nowMs / 1000)) + tk.post : ""
+    readonly property string textLive: tk && tk.field === "text" ? tickLive : (beat.text || "")
+    readonly property string subLive: (tk && tk.field === "sub" ? tickLive : (beat.sub || "")) + (cd ? ((beat.sub ? "  ·  " : "") + cd.text + " " + leftText(cdLeft)) : "")
     readonly property real timerLeft: beat && beat.timer ? Math.max(0, Math.ceil(beat.timer.end - nowMs / 1000)) : 0
     readonly property string figureText: {
         if (!beat) return ""
@@ -183,6 +192,7 @@ Item {
         if (!a) return
         if (a.k === "modes") { modes.act(a.d); return }
         if (a.k === "onb") { onb.act(a.d || {}); return }
+        if (a.k === "d0") { d0.act(a.d || {}); return }
         if (a.k === "copy") { host.copyText(a.d && a.d.text !== undefined ? a.d.text : ""); return }
         if (a.k === "pick" && a.d && a.d.via === "model") panel = ""
         emit(a.k, a.d || {})
@@ -205,7 +215,7 @@ Item {
         reduced: stage.ui.reducedMotion === true
         family: stage.host.fontFamily
         label: stage.beat.label || ""
-        text: stage.beat.text || ""
+        text: stage.textLive
         sub: stage.subLive
         value: stage.beat.value || ""
         rows: stage.beat.rows || []
@@ -229,7 +239,7 @@ Item {
             else if (stage.beat.search) stage.emit("palette", { run: true })
             else if (s.trim() !== "") stage.emit("submit", { text: s })
         }
-        onClicked: if (stage.beat.dismissable) stage.emit("dismiss", {})
+        onClicked: if (stage.beat.dismissable && !d0.dismiss()) stage.emit("dismiss", {})
         onEscaped: stage.closeAll()
         onShownChanged: if (shown && input) Qt.callLater(() => pill.inputField.forceActiveFocus())
         onInputChanged: if (input && shown) Qt.callLater(() => pill.inputField.forceActiveFocus())
@@ -334,6 +344,7 @@ Item {
     BeadEyes {
         id: eyes
         active: stage.active && stage.beat.eyes === true
+        asleep: stage.beat.asleep === true
         gpu: stage.host.gpuDraw
         x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
         orbD: stage.orbD; clock: stage._clock; tint: orb.accent

@@ -103,7 +103,7 @@ assert.deepStrictEqual(M.notice("updated", { version: "0.9.4" }), { text: "Nimbu
 assert.strictEqual(M.notice("usage_alert", { text: "80% of today's budget" }).text, "80% of today's budget"); assert.strictEqual(M.notice("usage_alert", {}).tone, "warn")
 assert.strictEqual(M.notice("guard", { verdict: "allow" }), null); assert.strictEqual(M.notice("guard", { verdict: "block", why: "permanent delete declined" }).more, "permanent delete declined")
 let n = M.notice("change", { summary: "Moved 12 files to Archive", undo_id: "u1" })
-assert.strictEqual(n.action, "Undo"); assert.deepStrictEqual(n.act, { k: "modes", d: { "do": "undo", id: "u1" } }); assert.strictEqual(M.notice("change", { summary: "x" }), null)
+assert.strictEqual(n, null)     // a change is the Done pill now (design0_beats.js), not a toast
 n = M.notice("notice", { text: "The browser extension did not connect", fix: { id: "open_ext", label: "Open settings" } })
 assert.strictEqual(n.action, "Open settings"); assert.deepStrictEqual(n.act, { k: "fix", d: { id: "open_ext" } })
 assert.strictEqual(M.notice("notice", { text: "x", fix: { id: "dismiss" } }).action, "")
