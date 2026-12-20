@@ -304,6 +304,9 @@ QtObject {
         case "conn":
             _onConn(d, t)
             break
+        case "bridge":   // the extension is connected right now: any "down / restarted" shown before is stale
+            if (d.connected === true && conn.state !== "ok" && conn.state !== "port_busy") _onConn({ state: "ok" }, t)
+            break
         case "notice":
             if (d.text) { daemonNote = { kind: d.kind || "info", text: String(d.text), fix: d.fix || null }; _noteUntil = t + 20000 }
             break

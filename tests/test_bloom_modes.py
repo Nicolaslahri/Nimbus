@@ -211,6 +211,18 @@ class ModesInTheShell(unittest.TestCase):
         self.assertNotEqual(self.modes("m.current ? m.current.text : ''"), "Browser disconnected")
         self.assertFalse(self.modes("m.bridgeShown"))
 
+    def test_a_daemon_restart_with_the_browser_back_never_shows_the_toast(self):
+        # live 2026-12-20: ready{restarted} left conn at "restarted / Nimbus restarted" and the extension came back with
+        # only a `bridge` event, so "Browser disconnected" sat there while the browser was connected
+        h = self.h
+        h.exec("root.bloomStageForTests().modesObj.bridgeDelayMs = 300")
+        h.exec(ev("ready", {"restarted": True, "lost": [], "bridge": False}))
+        self.settle(100, 4)
+        h.exec(ev("bridge", {"connected": True}))
+        self.settle(700, 20)
+        self.assertFalse(any(x["text"] == "Browser disconnected" for x in self.modes("m.history")))
+        self.assertFalse(self.modes("m.bridgeShown"))
+
     def test_bridge_toast_reappears_if_dismissed_while_still_down(self):
         h = self.h
         h.exec("root.bloomStageForTests().modesObj.bridgeDelayMs = 300")

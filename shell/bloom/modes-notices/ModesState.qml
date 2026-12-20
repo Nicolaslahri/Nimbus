@@ -80,6 +80,7 @@ QtObject {
     function bridgeBad() {
         const c = ui && ui.fb ? ui.fb.conn : null
         const s = c && c.state ? String(c.state) : "ok"
+        if (s === "restarted" && String(c.detail || "") === "Nimbus restarted") return false   // the daemon restarted, not the browser
         return s === "reconnecting" || s === "down" || s === "restarted"
     }
     function bridgeCheck() {
