@@ -9,7 +9,7 @@ The rules, all enforced here:
   of before it can fire again, so holding a thumb up does not repeat.
 - One dropped or wrong frame does not reset a hold; two in a row (or a gap over 0.25 s) do.
 - A thumbs up never confirms a destructive prompt (delete guard, money): it is refused and nothing is answered.
-- 15 minutes without any gesture firing stops the loop.
+- It keeps running until the user turns it off (no idle stop: a switch the user flips stays flipped).
 - Only the labels are seen here. No landmarks, no frames. The only record is a per-action count in memory, gone on reset.
 """
 import re
@@ -20,7 +20,7 @@ ARM_HOLD_S = 1.0
 ARMED_S = 8.0
 HOLD_S = 0.8
 COOLDOWN_S = 1.5
-IDLE_STOP_S = 15 * 60
+IDLE_STOP_S = 0.0                 
 MAX_GAP_S = 0.25        # a hold survives one missed frame at 10 fps (0.2 s) but not two
 MAX_MISS_FRAMES = 1
 MIN_CONF = 0.6
@@ -130,7 +130,7 @@ class GestureMachine:
             ev.append(Event("disarmed"))
         if self._cur and ts - self._last > MAX_GAP_S + EPS:
             self._drop(ev)
-        if ts - self.last_fire + EPS >= IDLE_STOP_S:
+        if IDLE_STOP_S and ts - self.last_fire + EPS >= IDLE_STOP_S:   # 0: never (the user decides when it goes off)
             self.stopped = True
             self._drop(ev)
             ev.append(Event("idle_stop", caption="Gestures turned off after 15 minutes without use"))

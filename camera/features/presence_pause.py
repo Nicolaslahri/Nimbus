@@ -7,7 +7,7 @@ What it does, in plain terms
 - Away for 20 s (10 to 120, setting "away_s"): pause the media and mute speech, once.
 - Away for 120 s and the user said "lock when I leave": lock the screen, once. Nimbus never unlocks anything.
 - Back and staying for 3 s: resume only what Nimbus itself paused. Something you had already paused stays paused.
-- It does not run while a call app is open (it would pause your call), and it stops by itself at midnight, when the
+- It does not run while a call app is open (it would pause your call), and it stops when the
   camera switch is thrown, or when the user takes the permission back.
 
 Privacy: no image is stored, no presence history is written anywhere (state lives in this object, in memory), and this
@@ -376,10 +376,6 @@ class PresenceWatcher:
                 return "off"
             if not consent.is_granted(FEATURE_ID):
                 self.stop("permission taken back")
-                return "off"
-            if self.wall().date() != self._day0:
-                self.stop("midnight")
-                self.say("Presence watching stopped for the night. Say pause when I leave to start it again.")
                 return "off"
             if now - self._call_checked + EPS >= CALL_CHECK_S:
                 self._call_checked = now

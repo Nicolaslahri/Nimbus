@@ -13,7 +13,7 @@ The card is spoken only if the user turned on voice nudges. Copy says "a stretch
 
 What is kept: the user's baseline from "calibrate posture" (three numbers, in memory), and a daily total of nudges shown
 and breaks taken (in memory, cleared at midnight). Nothing is written to disk unless the user says "save my break
-stats". No per-minute data, no log, and nothing is inferred about the person beyond those numbers. It auto-stops after 2 hours.
+stats". No per-minute data, no log, and nothing is inferred about the person beyond those numbers. It runs until the user turns it off.
 """
 import datetime
 import json
@@ -34,7 +34,7 @@ MIN_GAP_S = 1800.0          # at most one nudge per 30 minutes
 EYE_INTERVAL_S = 1200.0     # 20 minutes without a look away -> 20-20-20 reminder
 LOOK_AWAY_S = 20.0          # a look away counts once it has lasted this long
 GOOD_RESET_S = 10.0         # a bad state is forgotten after this long of being fine (one noisy look does not reset it)
-MAX_SESSION_S = 7200.0      # auto-stop after 2 hours
+MAX_SESSION_S = 0.0         # 0: never stops by itself; it runs until the user turns it off
 CALIBRATE_S = 3.0
 CALIBRATE_FPS = 4.0
 DEFAULT_SNOOZE_S = 1800.0
@@ -236,7 +236,7 @@ class Coach:
         if not self.running or lease is None:
             return False
         now = self._clock()
-        if now - self._started >= MAX_SESSION_S:
+        if MAX_SESSION_S and now - self._started >= MAX_SESSION_S:
             self.stop("Posture coach stopped after 2 hours. Say start posture coach if you want it again.")
             return False
         try:
@@ -448,7 +448,7 @@ def run(ctx, text: str) -> Result:
         c.start()
         _current["coach"] = c
         return reply("Posture coach is on. I look at you every couple of seconds, on this computer, and keep nothing. "
-                     "It stops by itself after two hours. Say stop posture coach any time.")
+                     "Say stop posture coach any time to turn it off.")
     return Result(ok=False, text="")
 
 

@@ -427,14 +427,13 @@ class Coaching(CoachCase):
         self.assertFalse(c.step_once())
         self.assertIn("turned off in Settings", self.said[-1])
 
-    def test_stops_by_itself_after_two_hours_with_a_notice(self):
+    def test_never_stops_by_itself(self):
+        # the user: "nothing stops if it's on until I turn it off myself" (2026-12-21)
         c = self.coach()
         c.start()
         self.assertTrue(self.run_for(c, 7000))
-        self.assertFalse(self.run_for(c, 400))
-        self.assertFalse(c.running)
-        self.assertEqual(self.broker.active_leases(), [])
-        self.assertIn("2 hours", self.said[-1])
+        self.assertTrue(self.run_for(c, 4000))
+        self.assertTrue(c.running)
 
     def test_daily_counters_are_cleared_at_midnight(self):
         c = self.coach()

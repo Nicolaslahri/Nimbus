@@ -298,16 +298,12 @@ class StopsAndPrivacy(Presence):
         self.assertEqual(self.media.status["spotify"], "Paused")   # stays paused; the toast's Resume still works
         self.assertEqual(w.resume_now(), ["spotify"])
 
-    def test_stops_at_midnight(self):
+    def test_keeps_watching_past_midnight(self):
+        # the user: "nothing stops if it's on until I turn it off myself" (2026-12-21)
         self.start_wall = dt.datetime(2026, 12, 19, 23, 59, 50)
         w = self.make()
-        self.walk(w, [1] * 5)
+        self.walk(w, [1] * 15)
         self.assertTrue(w.running)
-        self.walk(w, [1] * 10)
-        self.assertFalse(w.running)
-        self.assertEqual(w.stop_reason, "midnight")
-        self.assertEqual(self.broker.active_leases(), [])
-        self.assertTrue(self.said)
 
     def test_no_call_app_no_watching(self):
         w = self.make(away_s=10)

@@ -1,7 +1,7 @@
 """Gestures: hold a hand sign for a second to answer Nimbus without touching anything.
 
 Off until the user turns it on (Settings, Camera, or "turn on the camera for gestures") and then says "enable gestures".
-This is the only camera loop that keeps running; it reads 10 frames a second and stops by itself after 15 minutes
+This is the only camera loop that keeps running; it reads 10 frames a second and runs until the user turns it off
 without a gesture, on "gestures off", on "camera off", and when the user revokes the feature.
 
 Privacy: hand landmarks exist only for the length of one recognizer call. Nothing is stored, and nothing here logs

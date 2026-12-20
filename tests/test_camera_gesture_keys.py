@@ -288,30 +288,11 @@ class Destructive(unittest.TestCase):
 
 
 class Idle(unittest.TestCase):
-    def test_stops_after_fifteen_minutes_without_a_gesture(self):
+    def test_never_stops_without_use(self):
+        # the user: "nothing stops if it's on until I turn it off myself" (2026-12-21)
         r = Rig(PROMPT)
-        ev = r.m.tick(r.clock() + 14 * 60 + 59)
-        self.assertEqual(ev, [])
-        ev = r.m.tick(r.clock() + 15 * 60)
-        self.assertEqual([e.kind for e in ev], ["idle_stop"])
-        self.assertTrue(r.m.stopped)
-        self.assertEqual(r.m.feed("Open_Palm", 0.9, r.clock() + 15 * 60 + 1), [])
-
-    def test_a_fired_gesture_restarts_the_idle_timer(self):
-        r = Rig(PROMPT)
-        r.clock.advance(10 * 60)
-        r.arm()
-        r.hold("Closed_Fist", 0.8)
-        t = r.clock()
-        self.assertNotIn("idle_stop", [e.kind for e in r.m.tick(t + 14 * 60)])
-        self.assertIn("idle_stop", [e.kind for e in r.m.tick(t + 15 * 60)])
-
-    def test_arming_alone_does_not_count_as_use(self):
-        r = Rig()
-        r.clock.advance(14 * 60 + 50)
-        r.arm()
-        ev = r.m.tick(r.clock() + 20)
-        self.assertIn("idle_stop", [e.kind for e in ev])
+        self.assertNotIn("idle_stop", [e.kind for e in r.m.tick(r.clock() + 3 * 3600)])
+        self.assertFalse(r.m.stopped)
 
 
 class Helpers(unittest.TestCase):
@@ -511,15 +492,13 @@ class Loop(LoopCase):
         self.assertEqual(self.broker.stats()["leases"], 0)
         self.assertIn("Settings", lp.reason)
 
-    def test_fifteen_idle_minutes_stop_it_and_say_so(self):
+    def test_idle_hours_do_not_stop_it(self):
+        # the user: "nothing stops if it's on until I turn it off myself" (2026-12-21)
         lp = self.loop(script()).open()
         self.drive(lp, 1.0)
-        self.clock.advance(15 * 60)
-        self.assertFalse(lp.step())
-        self.assertFalse(lp.running)
-        self.assertEqual(self.broker.stats()["leases"], 0)
-        self.assertEqual(len(self.ctx.said), 1)
-        self.assertIn("15 minutes", self.ctx.said[0])
+        self.clock.advance(3 * 3600)
+        lp.step()
+        self.assertTrue(lp.running)
 
     def test_nothing_is_logged_stored_or_left_behind(self):
         before = set(os.listdir(self.tmp))
