@@ -35,7 +35,7 @@ ROW_BAND = 30             # elements within this many pixels of height read as o
 BADGE_W, BADGE_H = 30, 24  # approximate size of a badge, used to keep neighbours from covering each other
 MIN_SIDE = 6              # elements thinner than this are not clickable targets
 
-BADGE_COLOR = "#ffd84d"
+BADGE_COLOR = "#83e4fa"      # the bloom's cyan: a dark disc edged in it, the number in white (shell/draw/DrawText.qml "badge")
 GRID_COLOR = "#7bdfff"
 
 
@@ -262,7 +262,7 @@ def badge_draws(elements: list[Element], monitors: list[Monitor], rel: bool) -> 
     by = {m.name: m for m in monitors}
     out = []
     for e in elements:
-        out.append(_draw("text", pos[e.n], by[e.monitor], rel, text=str(e.n), size=17, box=True, color=BADGE_COLOR,
+        out.append(_draw("text", pos[e.n], by[e.monitor], rel, text=str(e.n), size=17, box=True, badge=True, color=BADGE_COLOR,
                          align="center"))
     return out
 
@@ -274,7 +274,7 @@ def grid_draws(state: GridState, rel: bool) -> list[dict]:
         m = mons[c.monitor]
         out.append(_draw("box", (c.rect.x, c.rect.y), m, rel, size2=[c.rect.w, c.rect.h], color=GRID_COLOR, width=2))
         out.append(_draw("text", c.rect.center, m, rel, text=str(c.n), size=max(14, min(72, c.rect.h // 3)),
-                         box=True, color=BADGE_COLOR, align="center"))
+                         box=True, badge=True, color=BADGE_COLOR, align="center"))
     return out
 
 

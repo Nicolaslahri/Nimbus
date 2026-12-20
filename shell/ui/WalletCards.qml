@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import ".." as Shell   // shell/NimbusButton.qml, the button the wallet cards use
+import "../bloom/screen_beats.js" as SB   // isUpiWait: the orb's pill says the UPI wait
 
 // The cards that ask the user for a local yes while Nimbus orders something or uses a saved login or card. One mount point
 // for both hosts: it shows whichever of these the daemon is waiting on, drawn by the existing card files
@@ -129,7 +130,7 @@ Item {
             id: handoff
             objectName: "handoffLoader"
             Layout.fillWidth: true
-            active: root.host.handoff !== null
+            active: root.host.handoff !== null && !SB.isUpiWait(root.host.handoff)
             visible: active
             Component.onCompleted: setSource("../shop_handoff_card.qml", { ui: root.ui })
             onLoaded: {

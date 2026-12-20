@@ -10,6 +10,7 @@ BloomHost {
     screenW: win ? win.width : 1920
     screenH: win ? win.height : 1080
     dpr: win && win.screen && win.screen.devicePixelRatio ? win.screen.devicePixelRatio : 1
+    origin: win && win.screen ? Qt.point(win.screen.x, win.screen.y) : Qt.point(0, 0)
     orbHome: Qt.point(ui.orbCX, ui.orbCY)
     fontFamily: ui.sans
     iconFont: ui.iconFont === true

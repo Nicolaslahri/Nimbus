@@ -12,7 +12,6 @@ import "bloom"
 BloomHost {
     id: host
     property var ui: null
-    property point origin: Qt.point(0, 0)      // the window's top-left on the desktop (logical px), for windows of their own
 
     // ---- geometry and environment, read from bar.py
     function reload() {

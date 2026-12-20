@@ -7,6 +7,7 @@ Item {
     required property var ui
     required property string family
     required property bool shown
+    property bool showCaption: true
     property bool live: false   // following a fingertip: no easing, the position is already smoothed
     opacity: shown ? 1 : 0
     Behavior on x { enabled: !guide.live; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
@@ -52,7 +53,7 @@ Item {
         }
     }
     Rectangle {
-        visible: guide.ui.pointerLabel !== ""
+        visible: guide.showCaption && guide.ui.pointerLabel !== ""
         x: Math.max(6 - guide.x, Math.min(24, guide.parent.width - guide.x - width - 6))
         y: guide.y + height + 24 > guide.parent.height ? -height - 12 : 18
         width: Math.min(caption.implicitWidth + 43, 380, guide.parent.width - 12)

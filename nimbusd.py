@@ -11376,6 +11376,19 @@ class Daemon:
                 emit("ready", {**self.ready_payload(), "usage": self.meter.summary(), "onboarding": _onboarding_snapshot()})
                 emit("offline", self.net.snapshot())
                 emit("profile", PROFILES.payload())
+            elif cmd == "net_recheck":  # the offline pill's Reconnect: probe the net now instead of waiting for the next check
+                def _recheck():
+                    try:
+                        if self.net.net.check():
+                            self.net_changed(self.net.offline)
+                        else:
+                            emit("offline", self.net.snapshot())
+                    except Exception:  # noqa: BLE001
+                        log_error("net_recheck")
+                threading.Thread(target=_recheck, daemon=True, name="nimbus-net-recheck").start()
+            elif cmd == "open_network_settings":  # the No network pill: the system's own network page
+                if not offline.open_network_settings():
+                    emit("say", "I could not open the network settings on this system.")
             elif cmd == "hotkeys_record":  # a key box is recording: Hyprland's binds step aside (Windows is answered in the bar)
                 def _rec(on=o.get("on") is True):
                     try:
