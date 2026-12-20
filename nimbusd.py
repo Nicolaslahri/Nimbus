@@ -10695,6 +10695,9 @@ class Daemon:
             elif cmd == "behaviour":  # Settings > Behaviour: {op: state|set, key, value}; answers with the behaviour_state event
                 import behaviour_settings
                 threading.Thread(target=behaviour_settings.handle, args=(self, o, emit, save_config_value, t), daemon=True).start()
+            elif cmd == "accounts":  # Settings > Accounts: {op: state|connect|test|disconnect|cancel|business_save}; answers accounts_state
+                import accounts
+                threading.Thread(target=accounts.handle, args=(self, o, emit, save_config_value), daemon=True).start()
             elif cmd == "review_settings":  # settings: a partial update (or none: just report the current ones)
                 review_pause.apply_settings(self.cfg, o.get("settings"), save_config_value, emit)
             elif cmd == "review_suggest_answer":  # "You usually skip the pause for emails. Shorten to 2 s?"

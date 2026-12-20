@@ -17,6 +17,7 @@ import "settings_wiring2/models_extra.js" as WModelsExtra
 import "settings_wiring2/meetings.js" as WMeetings
 import "settings_wiring2/setup.js" as WSetup
 import "settings_wiring2/discover.js" as WDiscover
+import "settings_wiring2/accounts.js" as WAccounts
 
 Item {
     id: win
@@ -166,6 +167,7 @@ Item {
         } else if (id === "meetings") { WMeetings.attach(ui, p, Qt)
         } else if (id === "setup") { WSetup.attach(ui, p, Qt)
         } else if (id === "discover") { WDiscover.attach(ui, p, Qt)
+        } else if (id === "accounts") { WAccounts.attach(ui, p, Qt)
         }
         // other pages keep their own defaults until the daemon sends their data (see shell/ui/README.md)
     }
@@ -178,6 +180,7 @@ Item {
         {id: "hotkeys", label: qsTr("Hotkeys"), icon: "keyboard", source: "HotkeysPage.qml"},
         {id: "behaviour", label: qsTr("Behaviour"), icon: "tune", source: "BehaviourPage.qml"},
         {id: "integrations", label: qsTr("Integrations"), icon: "extension", source: "IntegrationsPage.qml"},
+        {id: "accounts", label: qsTr("Accounts"), icon: "manage_accounts", source: "AccountsPage.qml"},
         {id: "phone", label: qsTr("Phone"), icon: "smartphone", source: "PhonePage.qml"},
         {id: "wallet", label: qsTr("Wallet"), icon: "account_balance_wallet", source: "WalletPage.qml"},
         {id: "meetings", label: qsTr("Meetings"), icon: "event_note", source: "MeetingsPage.qml"},
