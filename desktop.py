@@ -355,20 +355,30 @@ _REAL_INPUT = ("move", "click", "button", "keys", "type", "scroll", "hscroll", "
 
 def _yielding(cls):
     """Every method that sends real pointer or key input first lets the user finish with the mouse (takeover.MouseWatch
-    sets `before_input`). Nothing else waits: thinking, shell, API and browser-extension steps never come through here."""
+    sets `before_input`). Nothing else waits: thinking, shell, API and browser-extension steps never come through here.
+    A button release never waits (the button must not stay down under the user's hand), nor does anything while we hold
+    a button. If the user moved the pointer since we placed it, a click/press/scroll first goes back to our own spot."""
     import functools
 
-    def wrap(fn):
+    raw_move = cls.__dict__.get("move")
+
+    def wrap(name, fn):
         @functools.wraps(fn)
         def inner(self, *a, **k):
             hook = getattr(self, "before_input", None)
             if hook and not self.dry:
-                hook()
+                releasing = name == "button" and not (a[0] if a else k.get("down", True))
+                if not releasing and not getattr(self, "_btn_held", False):
+                    displaced = hook()
+                    if displaced and name in ("click", "button", "scroll", "hscroll") and self.at and raw_move:
+                        raw_move(self, *self.at)
+            if name == "button" and not self.dry:
+                self._btn_held = bool(a[0] if a else k.get("down", True))
             return fn(self, *a, **k)
         return inner
     for name in _REAL_INPUT:
         if name in cls.__dict__:
-            setattr(cls, name, wrap(cls.__dict__[name]))
+            setattr(cls, name, wrap(name, cls.__dict__[name]))
     return cls
 
 
@@ -469,6 +479,7 @@ class Hands:
             run("ydotool", "click", f"0x{0x80 | button:02X}")
 
     def release(self) -> None:
+        self._btn_held = False
         if not self.dry:
             for c in reversed(self.held):
                 run("ydotool", "key", f"{c}:0", check=False)
@@ -1169,8 +1180,9 @@ class _WinHands(Hands):
             for p in pts[1:]:
                 steps = max(1, int(max(abs(p[0] - last[0]), abs(p[1] - last[1])) // 12))
                 for i in range(1, steps + 1):
-                    _win_send_mouse(round(last[0] + (p[0] - last[0]) * i / steps),
-                                    round(last[1] + (p[1] - last[1]) * i / steps))
+                    x, y = round(last[0] + (p[0] - last[0]) * i / steps), round(last[1] + (p[1] - last[1]) * i / steps)
+                    _win_send_mouse(x, y)
+                    self._note(x, y)
                     time.sleep(0.002)
                 last = p
             self.at, self.moved = last, time.time()
@@ -1179,6 +1191,7 @@ class _WinHands(Hands):
             self._btn(button, False)
 
     def release(self) -> None:
+        self._btn_held = False
         if not self.dry:
             for n in list(self.btns):
                 self._btn(n, False)

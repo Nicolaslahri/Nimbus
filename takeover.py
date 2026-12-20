@@ -142,11 +142,13 @@ class MouseWatch:
         self.grace_until = 0.0
         self.idle, self.say, self.sleep, self.limit = idle, say, sleep, limit
         self.user_at: float | None = None            # when the user last moved the pointer
+        self.displaced = False                       # the user moved the pointer since the agent last put it somewhere
         self._halt = threading.Event()
         self._thread: threading.Thread | None = None
 
     def note_agent_move(self, x: int, y: int) -> None:
         self.anchor, self.grace_until = (int(x), int(y)), self.clock() + self.grace
+        self.displaced = False
 
     def poll(self) -> None:
         pos = self.read_pos()
@@ -159,19 +161,21 @@ class MouseWatch:
             return
         if max(abs(pos[0] - self.anchor[0]), abs(pos[1] - self.anchor[1])) > self.tolerance:
             self.user_at = self.clock()
+            self.displaced = True
             self.anchor = pos
 
     def user_busy(self) -> bool:
         return self.user_at is not None and self.clock() - self.user_at < self.idle
 
-    def yield_to_user(self) -> None:
+    def yield_to_user(self) -> bool:
         """Called just before real pointer or key input. Returns at once when the user is not on the mouse; else waits
-        until no movement for `idle` seconds. Raises if the task is stopped, or the mouse never rests."""
+        until no movement for `idle` seconds. Raises if the task is stopped, or the mouse never rests. Returns True when
+        the user has moved the pointer since the agent last placed it (a click must then go back to its own spot)."""
         self.poll()
         if self.gate.stopped:
             raise RuntimeError("stopped")
         if not self.user_busy():
-            return
+            return self.displaced
         if self.say:
             self.say(WAIT_LINE)
         self.gate.pauses += 1          # the step notes "the user took the mouse during this"
@@ -183,7 +187,10 @@ class MouseWatch:
                 raise RuntimeError("the mouse was never free")
             self.sleep(self.period)
             self.poll()
+        if not self.gate.wait_turn(None):   # Stop (or an explicit Pause) arrived during the last wait: no input
+            raise RuntimeError("stopped")
         self.anchor = None             # the user chose the spot: take the next sample as the start
+        return self.displaced
 
     def start(self) -> None:
         if self._thread:

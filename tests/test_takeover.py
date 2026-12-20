@@ -229,6 +229,110 @@ class HandsYield(unittest.TestCase):
         self.assertIn("self.hands.before_input = self.watch.yield_to_user", src)
 
 
+class BreakIt(unittest.TestCase):
+    """Review round: a click never lands on the user's pointer, Stop races, held buttons, Windows drag."""
+
+    def setUp(self):
+        self.clock, self.pos = Clock(), [(500, 500)]
+        self.gate = Gate()
+        self.w = MouseWatch(self.gate, lambda: self.pos[0], self.clock, sleep=self.tick)
+
+    def tick(self, dt):
+        self.clock.t += dt
+
+    def moved_by_user(self, to):
+        self.pos[0] = to
+        self.clock.t += 0.3
+        self.w.poll()
+
+    def test_stop_during_last_wait_blocks_input(self):
+        self.w.poll(); self.moved_by_user((900, 900))
+        calls = []
+
+        def sleep(dt):
+            self.clock.t += dt
+            if self.clock.t - self.w.user_at > 1.4:
+                self.gate.stop()
+        self.w.sleep = sleep
+        with self.assertRaises(RuntimeError):
+            self.w.yield_to_user()
+
+    def test_pause_during_wait_holds_input_until_resume(self):
+        self.w.poll(); self.moved_by_user((900, 900))
+        self.gate.pause("user")
+        later(self.gate.resume, 0.05)
+        self.w.sleep = lambda dt: setattr(self.clock, "t", self.clock.t + dt)
+        t0 = time.time()
+        self.w.yield_to_user()
+        self.assertGreaterEqual(time.time() - t0, 0.04)
+
+    def test_displaced_flag_cleared_by_agent_move(self):
+        self.w.poll(); self.moved_by_user((900, 900))
+        self.assertTrue(self.w.displaced)
+        self.w.note_agent_move(10, 10)
+        self.assertFalse(self.w.displaced)
+
+    def _hands(self, cls_name):
+        import desktop
+        h = getattr(desktop, cls_name)(False)
+        h.before_input = self.w.yield_to_user
+        h.on_move = self.w.note_agent_move
+        return desktop, h
+
+    def test_click_after_user_grabbed_mouse_goes_back_to_target(self):
+        import desktop
+        for name in ("Hands", "_WinHands"):
+            self.setUp()
+            desk, h = self._hands(name)
+            moves = []
+            with mock.patch.object(desk, "run"), mock.patch.object(desk, "dispatch", side_effect=lambda c: moves.append(c)), \
+                    mock.patch.object(desk, "_win_send_mouse", side_effect=lambda x, y: moves.append((x, y))), \
+                    mock.patch.object(h, "_btn", create=True), mock.patch.object(desk.time, "sleep"):
+                self.w.poll()
+                h.move(200, 300)
+                self.clock.t += 0.5
+                self.pos[0] = (800, 800)      # the user grabs the mouse after we aimed
+                self.clock.t += 0.3
+                self.w.poll()
+                moves.clear()
+                h.click()
+            self.assertTrue(moves, name)      # re-aimed at (200, 300) before the click
+            self.assertIn("x=200,y=300" if name == "Hands" else (200, 300),
+                          [m if name != "Hands" else m[m.index("x="):m.index("}")] for m in moves], name)
+            self.assertFalse(self.w.displaced)
+
+    def test_release_never_waits_and_nothing_waits_while_button_held(self):
+        desk, h = self._hands("_WinHands")
+        calls = []
+        h.before_input = lambda: calls.append(1)
+        with mock.patch.object(desk, "_win_send_mouse"), mock.patch.object(desk, "_win_input"), \
+                mock.patch.object(desk, "_win_mouse_item"), mock.patch.object(h, "_btn"), mock.patch.object(desk.time, "sleep"):
+            h.button(True)
+            self.assertEqual(len(calls), 1)
+            h.move(5, 5); h.scroll(1)
+            h.button(False)
+            self.assertEqual(len(calls), 1)    # held: no waiting, so the user cannot drag with our button
+            h.button(True)
+            self.assertEqual(len(calls), 2)
+
+    def test_release_resets_held_flag(self):
+        desk, h = self._hands("Hands")
+        calls = []
+        h.before_input = lambda: calls.append(1)
+        with mock.patch.object(desk, "run"):
+            h.button(True)
+            h.release()
+            h.keys("a")
+        self.assertEqual(len(calls), 2)
+
+    def test_windows_stroke_tells_the_watcher(self):
+        desk, h = self._hands("_WinHands")
+        self.w.poll()
+        with mock.patch.object(desk, "_win_send_mouse"), mock.patch.object(h, "_btn"), mock.patch.object(desk.time, "sleep"):
+            h.stroke([(100, 100), (600, 100)])
+        self.assertEqual(self.w.anchor, (600, 100))
+
+
 class StepMode(unittest.TestCase):
     def run_steps(self, g, labels, answers):
         """Run stub actions through the gate the way Task.run_actions does; answers feed the 'bar'."""
