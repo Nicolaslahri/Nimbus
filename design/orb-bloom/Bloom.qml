@@ -24,6 +24,7 @@ Item {
         { g: "Talking", n: "Starting up", scene: "ignition", ms: 2600, label: "Starting", text: "Getting ready…" },
         { g: "Talking", n: "Resting", scene: "ready", ms: 2400 },
         { g: "Talking", n: "Idle: the eyes", scene: "ready", ms: 16500, eyes: true },
+        { g: "Talking", n: "The orb’s menu", scene: "ready", ms: 6000, menu: true },
         { g: "Talking", n: "Asleep", scene: "dormant", ms: 2400 },
         { g: "Talking", n: "Waking", scene: "waking", ms: 1800, label: "Yes?", text: "I heard my name." },
         { g: "Talking", n: "Listening", scene: "listening", ms: 2600, label: "Listening", text: "Go ahead, I’m listening." },
@@ -133,13 +134,14 @@ Item {
     }
     function step(dt) {
         clock += dt
-        if (!paused) { beatT += dt; if (beatT * 1000 >= now.ms && !(now.input && bubble.inputBusy)) go(beat + 1) }
+        if (!paused && !(menuOpen && !now.menu)) { beatT += dt; if (beatT * 1000 >= now.ms && !(now.input && bubble.inputBusy)) go(beat + 1) }
         bubble.paint()
         beads.step(dt)
     }
 
     Keys.onPressed: e => {
-        if (e.key === Qt.Key_Escape) Qt.quit()
+        if (e.key === Qt.Key_Escape) { if (menuOpen) menuOpen = false; else Qt.quit() }
+        else if (e.key === Qt.Key_Comma && (e.modifiers & Qt.ControlModifier)) { paused = true; settingsOpen = true }
         else if (e.key === Qt.Key_Right) go(beat + 1)
         else if (e.key === Qt.Key_Left) go(beat - 1)
         else if (e.key === Qt.Key_Space && !now.input) paused = !paused
@@ -325,25 +327,58 @@ Item {
         fraction: root.now.timer ? 1 - root.beatT / 20            // drains fast here so the track can be seen moving
                  : root.now.job ? Math.min(0.99, 0.61 + Math.floor(root.beatT / 1.2) / 100) : -1
     }
+    // ---- the orb's menu, and the settings window that grows out of the orb
+    property bool menuOpen: now.menu === true
+    property bool settingsOpen: false
+    onBeatChanged: menuOpen = Qt.binding(() => now.menu === true)
+    MouseArea { anchors.fill: parent; enabled: root.menuOpen; z: -1; onClicked: root.menuOpen = false }     // click away
+    OrbMenu {
+        id: orbMenu
+        anchors.fill: parent
+        cx: root.ox; cy: root.oy; r: root.orbD / 2; tint: orb.accent; clock: root.clock
+        family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
+        open: root.menuOpen && !root.settingsOpen
+        onChosen: id => {
+            root.menuOpen = false
+            if (id === "settings") { root.paused = true; root.settingsOpen = true }
+            else root.go(root.beats.findIndex(b => b.n === ({ quick: "Quick actions", model: "Choosing a model", jobs: "Scheduled", cost: "Usage" })[id]))
+        }
+    }
+    Loader {
+        id: settingsWin
+        active: root.settingsOpen || grown > 0.01
+        property real grown: root.settingsOpen ? 1 : 0
+        Behavior on grown { NumberAnimation { duration: 520; easing.type: Easing.InOutCubic } }
+        source: "SettingsStudy.qml"
+        z: 20
+        // it opens from where the orb is, and folds back into it
+        x: root.ox + ((root.width - 1180) / 2 + 590 - root.ox) * grown - 590
+        y: root.oy + (380 - root.oy) * grown - 380
+        scale: 0.08 + 0.92 * grown; opacity: Math.min(1, grown * 1.8)
+        onLoaded: { item.embedded = true; item.offline = root.offline; item.closed.connect(() => { root.settingsOpen = false; root.paused = false; root.forceActiveFocus() }); item.forceActiveFocus() }
+    }
     MouseArea {
         x: root.ox - root.orbD / 2; y: root.oy - root.orbD / 2; width: root.orbD; height: root.orbD
         cursorShape: drag ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        enabled: !root.settingsOpen
         property bool drag: false
         property point at
-        onPressed: m => { at = mapToItem(root, m.x, m.y); drag = false }
+        onPressAndHold: if (!drag) { root.menuOpen = true; drag = true }
+        onPressed: m => { at = mapToItem(root, m.x, m.y); drag = false; if (m.button === Qt.RightButton) { root.menuOpen = !root.menuOpen; drag = true } }
         onPositionChanged: m => {
             const p = mapToItem(root, m.x, m.y)
-            if (!drag && Math.abs(p.x - at.x) + Math.abs(p.y - at.y) < 6) return
+            if (root.menuOpen || !drag && Math.abs(p.x - at.x) + Math.abs(p.y - at.y) < 6) return
             drag = true
             root.ox = Math.max(root.orbD / 2, Math.min(root.width - root.orbD / 2, root.ox + p.x - at.x))
             root.oy = Math.max(root.orbD / 2, Math.min(root.height - root.orbD / 2, root.oy + p.y - at.y))
             at = p
         }
-        onReleased: { if (!drag) root.go(root.beat + 1); drag = false }
+        onReleased: { if (!drag) { if (root.menuOpen) root.menuOpen = false; else root.go(root.beat + 1) } drag = false }
     }
     Text {
         x: 18; y: root.height - height - 14
-        text: (root.beat + 1) + " / " + root.beats.length + "   " + root.now.g + ": " + root.now.n + "        click orb: next   ·   drag orb: move   ·   ← →: step   ·   space: pause   ·   [ ]: size   ·   B: backdrop   ·   Esc: quit"
+        text: (root.beat + 1) + " / " + root.beats.length + "   " + root.now.g + ": " + root.now.n + "        click orb: next   ·   right-click or hold: menu   ·   drag orb: move   ·   ← →: step   ·   space: pause   ·   [ ]: size   ·   B: backdrop   ·   Esc: quit"
         color: "#8a90a8"; font.pixelSize: 12; opacity: 0.75
     }
 }

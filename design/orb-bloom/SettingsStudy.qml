@@ -12,6 +12,8 @@ Item {
     focus: true
 
     property bool offline: false
+    property bool embedded: false         // opened from the orb inside the bar study: Esc folds it back
+    signal closed()
     property real clock: 0
     property int at: 0
     property real atT: 0
@@ -52,11 +54,18 @@ Item {
     Keys.onPressed: e => {
         if (e.key === Qt.Key_Down) go(at + 1)
         else if (e.key === Qt.Key_Up) go(at - 1)
-        else if (e.key === Qt.Key_Escape) Qt.quit()
+        else if (e.key === Qt.Key_Escape) { if (embedded) closed(); else Qt.quit() }
     }
 
     // ---- the window: one dark glass sheet
-    Rectangle { anchors.fill: parent; radius: 30; color: "#f00a0b10"; border.width: 1; border.color: "#14ffffff" }
+    Rectangle { anchors.fill: parent; radius: 30; color: root.embedded ? "#fa0a0b10" : "#f00a0b10"; border.width: 1; border.color: "#14ffffff" }
+    MouseArea { anchors.fill: parent; z: -1 }                    // the sheet swallows clicks meant for what is under it
+    Text {
+        visible: root.embedded; z: 5
+        anchors.right: parent.right; anchors.rightMargin: 26; y: 22
+        text: "Esc  ✕"; color: xh.containsMouse ? "#ffffff" : "#8a91a8"; font.family: root.family; font.pixelSize: 13
+        MouseArea { id: xh; anchors.fill: parent; anchors.margins: -8; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.closed() }
+    }
 
     // ---- the rail
     Item {
@@ -229,7 +238,26 @@ Item {
 
         Flickable {
             y: 150; width: parent.width; height: parent.height - 170
+            id: flick
             contentHeight: rows.implicitHeight + 20; clip: true; boundsBehavior: Flickable.StopAtBounds
+            // the wheel moves a good step per notch, and glides there
+            property real aim: 0
+            NumberAnimation on contentY { id: glide; duration: 180; easing.type: Easing.OutCubic; running: false }
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: e => {
+                    const px = e.pixelDelta.y !== 0 ? e.pixelDelta.y * 1.4 : e.angleDelta.y / 120 * 110
+                    const base = glide.running ? flick.aim : flick.contentY
+                    flick.aim = Math.max(0, Math.min(Math.max(0, flick.contentHeight - flick.height), base - px))
+                    glide.stop(); glide.from = flick.contentY; glide.to = flick.aim; glide.start()
+                }
+            }
+            Connections { target: root; function onAtChanged() { glide.stop(); flick.contentY = 0 } }
+            Rectangle {          // where you are in the page
+                parent: flick; visible: flick.contentHeight > flick.height
+                x: flick.width + 14; width: 3; radius: 1.5; color: Qt.alpha(root.tint, 0.5)
+                y: flick.contentY / flick.contentHeight * flick.height; height: flick.height / flick.contentHeight * flick.height
+            }
             Column {
                 id: rows
                 width: parent.width

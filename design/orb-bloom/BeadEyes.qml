@@ -71,8 +71,8 @@ Canvas {
             const bot = ey + h / 2 - h * 0.5 * shut
             const r = Math.min(w, h) * 0.46
             // soft light under the eye
-            const gl = g.createRadialGradient(ex, ey, 0, ex, ey, h * 0.95)
-            gl.addColorStop(0, Qt.alpha(tint, 0.20 * (1 - shut * 0.7))); gl.addColorStop(1, "rgba(0,0,0,0)")
+            const gl = g.createRadialGradient(ex, ey, 0, ex, ey, h * 0.62)          // only a faint trace: eyes, not lamps
+            gl.addColorStop(0, Qt.alpha(tint, 0.05 * (1 - shut))); gl.addColorStop(1, "rgba(0,0,0,0)")
             g.globalAlpha = 1; g.fillStyle = gl; g.fillRect(ex - h, ey - h, 2 * h, 2 * h); g.fillStyle = col
             const nx = Math.ceil(w / 2 / step), ny = Math.ceil(h / 2 / step)
             for (let j = -ny; j <= ny; j++) for (let i = -nx; i <= nx; i++) {
