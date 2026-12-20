@@ -51,3 +51,30 @@ class NothingPlaying(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlainReasonsAreTold(unittest.TestCase):
+    def test_nothing_playing_is_told_not_failed(self):
+        e = nimbusd.NothingPlaying()
+        self.assertIsInstance(e, nimbusd.TellUser)
+        self.assertEqual(e.say, "Nothing is playing right now.")
+
+    def _task(self, err):
+        t = nimbusd.Task.__new__(nimbusd.Task)
+        t.d = mock.Mock()
+        t.d.wallet.call.side_effect = RuntimeError(err)
+        return t
+
+    def test_locked_wallet_is_told(self):
+        with self.assertRaises(nimbusd.TellUser) as c:
+            self._task("wallet: locked").wallet_list({})
+        self.assertIn("locked", c.exception.say)
+
+    def test_not_running_wallet_is_told(self):
+        with self.assertRaises(nimbusd.TellUser):
+            self._task("the wallet is not running").wallet_list({})
+
+    def test_other_wallet_errors_still_raise(self):
+        with self.assertRaises(RuntimeError) as c:
+            self._task("wallet: auth").wallet_list({})
+        self.assertNotIsInstance(c.exception, nimbusd.TellUser)

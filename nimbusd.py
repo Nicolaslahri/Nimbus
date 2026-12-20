@@ -326,9 +326,20 @@ NOT_SIGNED_IN_ERR = re.compile(r"not logged in|not signed in|please run /login|r
 NOT_SIGNED_IN_MSG = "Claude is not signed in: run claude login"
 
 
-class NothingPlaying(RuntimeError):
-    """pause/play/next with no media player at all: say so at once, never hand it to the model (which would go
-    looking for something to press, e.g. Premiere's play button)."""
+class TellUser(RuntimeError):
+    """An action that cannot go ahead for a plain reason the user should just hear (nothing playing, wallet locked):
+    say `say` at once and end the task as done. Never a model retry, never a traceback."""
+
+    def __init__(self, raw: str, say: str) -> None:
+        super().__init__(raw)
+        self.say = say
+
+
+class NothingPlaying(TellUser):
+    """pause/play/next with no media player at all (the model would go pressing Premiere's play button)."""
+
+    def __init__(self, raw: str = "no media player is running") -> None:
+        super().__init__(raw, "Nothing is playing right now.")
 
 
 class NotSignedIn(RuntimeError):
@@ -4689,6 +4700,7 @@ class Task:
         self.user_paused, self.pause_req, self.control = False, "", "running"  # the bar's Pause (self.paused is the players the quiet step paused)
         self.finished = False
         self.hard_fail = ""   # winfix-r6: set when a failure must end the task now (no model retry)
+        self.tell = ""        # a TellUser reply: said at once, the task ends done (no model retry)
         self.task_id = uuid.uuid4().hex[:8]  # provenance for memories learned during this task
 
     def page_state(self) -> dict:
@@ -5301,7 +5313,14 @@ class Task:
         return {}
 
     def wallet_list(self, a: dict) -> str:
-        hints = self.d.wallet.call("list_hints")
+        try:
+            hints = self.d.wallet.call("list_hints")
+        except RuntimeError as e:
+            if "locked" in str(e):
+                raise TellUser(str(e), "Your wallet is locked. Unlock it in Nimbus, then ask again.") from None
+            if "not running" in str(e):
+                raise TellUser(str(e), "The wallet is not running right now. Try again in a moment.") from None
+            raise
         return "; ".join(f"{h.get('handle')} = {h.get('text')}" for h in hints[:40]) or "the wallet is empty"
 
     def wallet_fill(self, a: dict) -> str:
@@ -7182,11 +7201,11 @@ class Task:
                 self.hard_fail = "I could not tell what to draw on. Tell me which thing, or point at it."
                 results.append(f"{label}: FAILED {e}")
                 break
-            except NothingPlaying as e:   # nothing to pause or play: say so now (was a 4-7 s model detour)
+            except TellUser as e:   # nothing playing, wallet locked: say so now (was a 4-7 s model detour)
                 lh.observe(self.lctx, self.seen_action(a), str(e), False)
-                self.close_step(sid, "fail", "Nothing is playing right now.", raw=str(e))
-                self.hard_fail = "Nothing is playing right now."
-                results.append(f"{label}: FAILED {e}")
+                self.close_step(sid, "done", e.say, raw=str(e))
+                self.tell = e.say
+                results.append(f"{label}: {e.say}")
                 break
             except PermissionError as e:
                 lh.observe(self.lctx, self.seen_action(a), str(e), False)
@@ -7388,6 +7407,10 @@ class Task:
                 self.finish("failed", t0, plain=next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: ", "MESSAGES: ", "AE: "))).split(": ", 1)[1])
             elif any("said no" in r for r in res):  # the user answered no (or not at all): nothing more to try
                 self.finish("timeout" if self.last_confirm == "timeout" else "stopped", t0, error="you said no")
+            elif getattr(self, "tell", ""):   # nothing playing, wallet locked: the reply is the answer
+                emit("say", self.tell)
+                self.said = self.tell
+                self.finish("done", t0, verified=True)
             elif getattr(self, "hard_fail", ""):   # winfix-r6: nothing to point at: say so, do not ask the model again
                 self.finish("failed", t0, plain=self.hard_fail, raw=self.hard_fail)
             elif any("FAILED" in r for r in res):
@@ -7806,6 +7829,12 @@ class Task:
                     emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                     return
                 failed = any("FAILED" in r or "said no" in r for r in results)
+                if getattr(self, "tell", ""):   # the model's step hit a plain reason (wallet locked): say it, stop
+                    if self.said != self.tell:
+                        emit("say", self.tell)
+                        self.said = self.tell
+                    self.finish("done", t0, verified=True)
+                    return
                 if getattr(self, "hard_fail", ""):   # winfix-r6: a failure retrying cannot fix (a draw with no target)
                     self.finish("failed", t0, plain=self.hard_fail, raw=self.hard_fail)
                     return
@@ -10861,6 +10890,8 @@ def main() -> None:
     d = Daemon()
     d.wallet.autostart = True
     threading.Thread(target=d.wallet.ensure_running, name="wallet-start", daemon=True).start()
+    if WIN:  # the first media-session query on Windows is slow (~300 ms): pay it at boot, not on the first "pause"
+        threading.Thread(target=mpris_players, name="media-warm", daemon=True).start()
     d.loop()
 
 
