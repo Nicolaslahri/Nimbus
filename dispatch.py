@@ -998,7 +998,8 @@ class Controller:
             return self.disable()
         if what == "revoke" and self.svc:
             ok = self.svc.auth.revoke(str(o.get("id", "")))
-            return self.emit("say", "Phone forgotten." if ok else "No such phone.")
+            self.emit("say", "Phone forgotten." if ok else "No such phone.")
+            return self.emit("dispatch", {"on": True, "url": self.svc.url, "devices": self.svc.auth.devices(), "keep_awake": self.svc.keep.mode})
         svc = self.enable() if what in ("enable", "pair") else self.svc
         if not svc:
             return self.emit("dispatch", {"on": False}) if what == "status" else None

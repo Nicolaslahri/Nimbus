@@ -11,7 +11,8 @@ import "WidgetsPage"
 //
 // In : widgets [{id,type,enabled,pos:{x,y},size:{w,h},config, name?, description?, params?}],
 //      stickies [{id,text,tint: neutral1|neutral2|neutral3|accent, checklist:[{t,done}], pinned, pos?}],
-//      layerVisible, loading, error.
+//      layerVisible, loading, error,
+//      confirmAsk (the widget runtime wants a yes/no: {token, id, kind: delete|host|..., prompt} or null).
 // Out: widgetSet(id, enabled), move(id, pos), resize(id, size), config(id, cfg), sticky(op),
 //      layerToggled(on), arrangeRequested(), dismissError().
 //      sticky op is {op: new|text|tint|pin|item|add_item|move|delete, id, ...}.
@@ -24,6 +25,7 @@ Item {
     property bool layerVisible: true
     property bool loading: false
     property string error: ""
+    property var confirmAsk: null
 
     // ---- out ----
     signal widgetSet(string id, bool enabled)
@@ -34,6 +36,7 @@ Item {
     signal layerToggled(bool on)
     signal arrangeRequested()
     signal dismissError()
+    signal answer(string token, bool ok)
 
     property string editingId: ""
     property string confirmId: ""
@@ -256,5 +259,18 @@ Item {
         destructive: true
         onAccepted: { root.sticky({ op: "delete", id: root.confirmId }); root.confirmId = ""; close() }
         onRejected: { root.confirmId = ""; close() }
+    }
+
+    // the widget runtime asks before it deletes a widget or lets one read a device on the network
+    onConfirmAskChanged: if (confirmAsk && confirmAsk.token) ask.open(); else ask.close()
+    Dialog {
+        id: ask
+        title: qsTr("Widgets")
+        body: root.confirmAsk ? String(root.confirmAsk.prompt || "") : ""
+        confirmText: qsTr("Yes")
+        cancelText: qsTr("No")
+        destructive: !!root.confirmAsk && root.confirmAsk.kind === "delete"
+        onAccepted: if (root.confirmAsk) root.answer(root.confirmAsk.token, true)
+        onRejected: if (root.confirmAsk) root.answer(root.confirmAsk.token, false)
     }
 }

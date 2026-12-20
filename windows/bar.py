@@ -1291,6 +1291,12 @@ def build_qml(dest: Path) -> Path:
             keep.add(rel)
             (ui / rel).parent.mkdir(parents=True, exist_ok=True)
             _copy_if_changed(src, ui / rel)
+    # the settings pages' wiring (shell/settings_wiring*/<page>.js, imported by SettingsAppBody.qml) sits beside bar.qml
+    for wdir in sorted((ROOT / "shell").glob("settings_wiring*")):
+        for src in sorted(wdir.rglob("*.js")):
+            out = dest / wdir.name / src.relative_to(wdir)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            _copy_if_changed(src, out)
     for name, text in WRAPPERS.items():
         keep.add(Path(name))
         _write_if_changed(ui / name, text.encode("utf-8"))

@@ -3,6 +3,20 @@
 // (FloatingWindow on Linux) and the Windows bar host. The host owns the OS window and the native file picker.
 import QtQuick
 import "ui"
+import "settings_wiring/audio.js" as WAudio
+import "settings_wiring/integrations.js" as WIntegrations
+import "settings_wiring/learned.js" as WLearned
+import "settings_wiring/widgets.js" as WWidgets
+import "settings_wiring/profiles.js" as WProfiles
+import "settings_wiring/history.js" as WHistory
+import "settings_wiring/usage.js" as WUsage
+import "settings_wiring2/wallet.js" as WWallet
+import "settings_wiring2/phone.js" as WPhone
+import "settings_wiring2/behaviour.js" as WBehaviour
+import "settings_wiring2/models_extra.js" as WModelsExtra
+import "settings_wiring2/meetings.js" as WMeetings
+import "settings_wiring2/setup.js" as WSetup
+import "settings_wiring2/discover.js" as WDiscover
 
 Item {
     id: win
@@ -69,6 +83,7 @@ Item {
             p.apikey_remove.connect(function (pid) { ui.keyMsg = ""; ui.toClient({ cmd: "apikey_remove", provider: pid }) })
             p.model.connect(function (mid) { ui.chooseModel(mid) })
             p.provider_add.connect(function (spec) { ui.connectMsg = ""; ui.toClient({ cmd: "connect", text: String(spec && (spec.url || spec.text) || spec || "") }) })
+            WModelsExtra.attach(ui, p, Qt)
         } else if (id === "hotkeys") {
             p.actions = Qt.binding(() => ui.hotkeys.actions || [])
             p.supported = Qt.binding(() => ui.hotkeys.supported === true)
@@ -135,6 +150,19 @@ Item {
                 if (Object.keys(d).length) ui.appearanceSend("set", d)
             })
             p.chooseAvatar.connect(function () { win.chooseAvatarRequested() })
+        } else if (id === "audio") { WAudio.attach(ui, p, Qt)
+        } else if (id === "integrations") { WIntegrations.attach(ui, p, Qt)
+        } else if (id === "learned") { WLearned.attach(ui, p, Qt)
+        } else if (id === "widgets") { WWidgets.attach(ui, p, Qt)
+        } else if (id === "profiles") { WProfiles.attach(ui, p, Qt)
+        } else if (id === "history") { WHistory.attach(ui, p, Qt, win.open)
+        } else if (id === "usage") { WUsage.attach(ui, p, Qt)
+        } else if (id === "wallet") { WWallet.attach(ui, p, Qt)
+        } else if (id === "phone") { WPhone.attach(ui, p, Qt)
+        } else if (id === "behaviour") { WBehaviour.attach(ui, p, Qt)
+        } else if (id === "meetings") { WMeetings.attach(ui, p, Qt)
+        } else if (id === "setup") { WSetup.attach(ui, p, Qt)
+        } else if (id === "discover") { WDiscover.attach(ui, p, Qt)
         }
         // other pages keep their own defaults until the daemon sends their data (see shell/ui/README.md)
     }
@@ -145,7 +173,11 @@ Item {
         {id: "voice", label: qsTr("Voice"), icon: "volume_up", source: "VoicePage.qml"},
         {id: "audio", label: qsTr("Audio"), icon: "mic", source: "AudioPage.qml"},
         {id: "hotkeys", label: qsTr("Hotkeys"), icon: "keyboard", source: "HotkeysPage.qml"},
+        {id: "behaviour", label: qsTr("Behaviour"), icon: "tune", source: "BehaviourPage.qml"},
         {id: "integrations", label: qsTr("Integrations"), icon: "extension", source: "IntegrationsPage.qml"},
+        {id: "phone", label: qsTr("Phone"), icon: "smartphone", source: "PhonePage.qml"},
+        {id: "wallet", label: qsTr("Wallet"), icon: "account_balance_wallet", source: "WalletPage.qml"},
+        {id: "meetings", label: qsTr("Meetings"), icon: "event_note", source: "MeetingsPage.qml"},
         {id: "learned", label: qsTr("Learned"), icon: "psychology", source: "LearnedPage.qml"},
         {id: "widgets", label: qsTr("Widgets"), icon: "widgets", source: "WidgetsPage.qml"},
         {id: "profiles", label: qsTr("Profiles"), icon: "person", source: "ProfilesPage.qml"},
@@ -154,6 +186,8 @@ Item {
         {id: "camera", label: qsTr("Camera"), icon: "videocam", source: "CameraPage.qml"},
         {id: "history", label: qsTr("History"), icon: "history", source: "HistoryPage.qml"},
         {id: "usage", label: qsTr("Usage"), icon: "monitoring", source: "UsagePage.qml"},
+        {id: "discover", label: qsTr("Discover"), icon: "explore", source: "DiscoverPage.qml"},
+        {id: "setup", label: qsTr("Setup"), icon: "checklist", source: "SetupPage.qml"},
         {id: "system", label: qsTr("System"), icon: "memory", source: "SystemHealthPage.qml"}
     ]
 

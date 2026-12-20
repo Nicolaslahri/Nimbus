@@ -55,6 +55,13 @@ def _clean_item(i) -> dict | None:
     return {"t": t, "done": bool(i.get("done"))} if t else None
 
 
+def _pos(p) -> dict | None:
+    try:
+        return {"x": int(p["x"]), "y": int(p["y"])} if isinstance(p, dict) else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _clean_note(n) -> dict | None:
     if not isinstance(n, dict):
         return None
@@ -62,7 +69,7 @@ def _clean_note(n) -> dict | None:
     now = time.time()
     return {"id": str(n.get("id") or uuid.uuid4().hex[:8]), "title": str(n.get("title", "")).strip()[:MAX_TITLE],
             "text": str(n.get("text", ""))[:MAX_TEXT], "color": colour(n.get("color")), "pinned": bool(n.get("pinned")),
-            "items": items, "created": float(n.get("created") or now), "updated": float(n.get("updated") or now)}
+            "items": items, "pos": _pos(n.get("pos")), "created": float(n.get("created") or now), "updated": float(n.get("updated") or now)}
 
 
 def load() -> list[dict]:
@@ -176,6 +183,8 @@ def update(nid: str, **kw) -> dict:
             n["color"] = colour(kw["color"], n["color"])
         if "pinned" in kw:
             n["pinned"] = bool(kw["pinned"])
+        if "pos" in kw:
+            n["pos"] = _pos(kw["pos"])
         if kw.get("new_item"):
             n["items"] += [{"t": str(kw["new_item"]).strip()[:MAX_ITEM], "done": False}][:max(MAX_ITEMS - len(n["items"]), 0)]
         if "item" in kw:
@@ -389,3 +398,30 @@ def action(arg, emit) -> None:
         emit("say", str(e))
         return
     emit("card", card(focus=focus, confirm=confirm))
+
+
+def ui_command(o: dict, emit) -> None:
+    """Settings > Widgets > sticky notes. {"cmd":"sticky","op":...,"id":...}; answers with a "stickies" event (the notes), never a card.
+    ops: list | new{color} | text{text} | tint{color} | pin{pinned} | item{index,done} | add_item{text} | move{pos:{x,y}} | delete."""
+    op, nid = str(o.get("op", "list")), str(o.get("id", ""))
+    try:
+        if op == "new":
+            create("", colour(o.get("color")))
+        elif op == "text":
+            update(nid, text=o.get("text", ""))
+        elif op == "tint":
+            update(nid, color=o.get("color"))
+        elif op == "pin":
+            update(nid, pinned=bool(o.get("pinned")))
+        elif op == "item":
+            update(nid, item=int(o["index"]), done=bool(o.get("done")))
+        elif op == "add_item":
+            if str(o.get("text", "")).strip():
+                update(nid, new_item=o["text"])
+        elif op == "move":
+            update(nid, pos=o.get("pos"))
+        elif op == "delete":
+            delete(nid, confirm=True)
+    except (ValueError, KeyError, TypeError) as e:
+        emit("widget_error", {"id": "", "error": str(e)})
+    emit("stickies", {"notes": [{k: n.get(k) for k in ("id", "title", "text", "color", "pinned", "items", "pos")} for n in ordered(load())]})

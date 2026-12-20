@@ -669,3 +669,31 @@ def card_action(what: str, arg, emit) -> None:
         emit("card", c)
     except AudioError as e:
         emit("say", str(e))
+
+
+# ================================================================ settings page (Settings > Audio)
+
+def settings_outputs() -> list[dict]:
+    """The outputs as Settings > Audio shows them: volume 0..1, bt flag."""
+    return [{"id": d["id"], "name": d["name"], "default": bool(d["default"]), "bt": d.get("kind") == "bluetooth",
+             "volume": (d["volume"] / 100.0) if d.get("volume") is not None else 0.5}
+            for d in backend().outputs()]
+
+
+def settings_command(o: dict, emit) -> None:
+    """{"cmd":"audio","op":"list"|"default"|"volume","id":..,"volume":0..1} -> emit("audio_outputs", {outputs[, error]}).
+    Every op answers with the fresh list, so the page shows what the system now says."""
+    err = ""
+    try:
+        b = backend()
+        op = str(o.get("op") or "list")
+        if op == "default":
+            b.set_default(str(o["id"]))
+        elif op == "volume":
+            b.set_volume(str(o["id"]), max(0, min(100, round(float(o["volume"]) * 100))))
+    except (AudioError, KeyError, ValueError, TypeError) as e:
+        err = "Couldn't change the audio output: " + str(e)
+    try:
+        emit("audio_outputs", {"outputs": settings_outputs(), "error": err})
+    except (AudioError, json.JSONDecodeError, OSError) as e:
+        emit("audio_outputs", {"outputs": [], "error": err or "Couldn't list the audio outputs: " + str(e)})

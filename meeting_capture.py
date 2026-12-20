@@ -805,6 +805,10 @@ def card_action(what: str, arg, emit) -> None:
         emit("card", r["card"])
     if r.get("say"):
         emit("say", r["say"])
+    try:
+        emit("meeting_state", page_state(MANAGER))  # an open Settings > Meetings page follows the hotkey and the card
+    except Exception:  # noqa: BLE001
+        pass
 
 
 class Offerer(threading.Thread):
@@ -816,9 +820,12 @@ class Offerer(threading.Thread):
         self.emit, self.m, self.detect, self.interval, self.cooldown, self.clock = emit, manager, detect, interval, cooldown, clock
         self.offered: dict[str, float] = {}
         self.gone = 0
+        self.follow_config = False  # the daemon's offerer stops offering when the setting is switched off
 
     def step(self) -> str | None:
         """One look: returns the app offered, if any."""
+        if self.follow_config and not self.m.cfg.get("meeting_auto_offer"):
+            return None
         app = self.detect()
         if not app:
             self.gone += 1
@@ -842,12 +849,118 @@ class Offerer(threading.Thread):
                 pass
 
 
+_OFFERER: Offerer | None = None
+
+
 def start_offers(cfg: dict, emit) -> Offerer | None:
+    """Start the call-offer watcher once (no-op when it is off in config or already running)."""
+    global _OFFERER
     if not cfg.get("meeting_auto_offer"):
         return None
+    if _OFFERER is not None:
+        return _OFFERER
     o = Offerer(emit)
+    o.follow_config = True
     o.start()
+    _OFFERER = o
     return o
+
+
+# ================================================================ the Settings > Meetings page
+
+def default_dir() -> str:
+    return os.path.join(HOME, "Documents", "Nimbus meetings")
+
+
+def clean_settings(o: dict) -> dict:
+    """The page's options as config values. Raises ValueError with a sentence the page shows as is."""
+    out: dict = {}
+    if "dir" in o:
+        d = str(o.get("dir") or "").strip()
+        if len(d) > 400 or "\n" in d or "\x00" in d:
+            raise ValueError("That is not a usable folder name.")
+        if d:
+            p = os.path.expanduser(d)
+            if not os.path.isabs(p):
+                raise ValueError("Use a full folder path, for example ~/Documents/Meetings.")
+            if os.path.exists(p) and not os.path.isdir(p):
+                raise ValueError("That path is a file, not a folder.")
+        out["meeting_dir"] = d
+    if "mic" in o:
+        m = str(o.get("mic") or "").strip()
+        if len(m) > 200 or "\n" in m or "\x00" in m:
+            raise ValueError("That is not a usable microphone name.")
+        out["meeting_mic"] = m
+    if "keep_audio" in o:
+        out["meeting_keep_audio"] = o.get("keep_audio") is True
+    if "auto_offer" in o:
+        out["meeting_auto_offer"] = o.get("auto_offer") is True
+    return out
+
+
+def page_state(m: Manager | None = None, error: str = "", note: str = "") -> dict:
+    """What Settings > Meetings shows. No transcript text: only counts, times and folders."""
+    m = m or MANAGER
+    cfg = m.cfg or {}
+    s = m.session
+    out: dict = {"recording": m.active(), "error": error, "note": note,
+                 "settings": {"dir": str(cfg.get("meeting_dir") or ""), "default_dir": default_dir(), "mic": str(cfg.get("meeting_mic") or ""),
+                              "keep_audio": bool(cfg.get("meeting_keep_audio")), "auto_offer": bool(cfg.get("meeting_auto_offer"))},
+                 "folder_root": m.root, "current": None, "last": None}
+    if s is not None:
+        st = s.status()
+        if st["recording"]:
+            out["current"] = {"title": st["title"], "kind": st["kind"], "started": s.started, "tracks": st["tracks"],
+                              "bookmarks": st["bookmarks"], "lines": st["lines"], "folder": st["folder"], "errors": st["errors"]}
+        elif s.result:
+            out["last"] = {"folder": s.result["folder"], "lines": s.result["lines"], "bookmarks": s.result["bookmarks"],
+                           "seconds": round(s.result["seconds"]), "complete": s.result["complete"]}
+    return out
+
+
+def page_command(o: dict, cfg: dict, save, emit, manager: Manager | None = None) -> None:
+    """{"cmd":"meeting_page","op": state|start|stop|mark|set|open, ...}. Always answers with a meeting_state event.
+    set: dir, mic, keep_audio, auto_offer (new options apply from the next recording)."""
+    m = manager or MANAGER
+    if m.cfg is not cfg:
+        m.configure(cfg)
+    op = str(o.get("op") or "state")
+    err = note = ""
+    try:
+        if op == "set":
+            vals = clean_settings(o)
+            for k, v in vals.items():
+                save(k, v)
+                cfg[k] = v
+            if vals.get("meeting_auto_offer"):
+                start_offers(cfg, emit)
+            note = "Saved. New options apply from the next recording." if m.active() else "Saved."
+        elif op in ("start", "stop", "mark"):
+            kind = str(o.get("kind") or "meeting")
+            r = m.handle({"what": op, "kind": kind if kind in KINDS else "meeting", "title": str(o.get("title") or "")[:80],
+                          "note": str(o.get("note") or "")[:200], "emit": emit})
+            if r.get("card"):
+                emit("card", r["card"])
+            if r.get("say"):
+                emit("say", r["say"])
+                if str(r["say"]).startswith("Couldn't record"):
+                    err = str(r["say"])
+        elif op == "open":
+            target = m.session.folder if m.session is not None and m.session.result else m.root
+            if not os.path.isdir(target):
+                target = m.root
+            if os.path.isdir(target):
+                import quick  # noqa: PLC0415
+                quick.open_path(target)
+            else:
+                err = "There is no meetings folder yet. It is created with the first recording."
+        elif op != "state":
+            err = "Unknown meeting action."
+    except ValueError as e:
+        err = str(e)
+    except Exception as e:  # noqa: BLE001
+        err = f"Meetings: {e}"
+    emit("meeting_state", page_state(m, err, note))
 
 
 if __name__ == "__main__" and "--worker" in sys.argv:

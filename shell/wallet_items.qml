@@ -12,6 +12,8 @@ ColumnLayout {
     required property var ui
     property var items: []
     property var sink: null
+    property bool canDelete: false      // Delete asks the host (action "delete_request"); the host confirms before anything is removed
+    property bool canReveal: true       // the daemon has no reveal command yet: the host turns this off and the buttons go away
     property int revealMs: 10000
     property string asking: ""          // handle being re-authenticated
     property string shownHandle: ""
@@ -96,9 +98,15 @@ ColumnLayout {
                     }
                     NimbusButton {
                         objectName: "reveal"
-                        visible: !row.revealed && view.asking !== row.modelData.handle
+                        visible: view.canReveal && !row.revealed && view.asking !== row.modelData.handle
                         ui: view.ui; implicitHeight: 32; text: "Reveal"
                         onClicked: view.asking = row.modelData.handle
+                    }
+                    NimbusButton {
+                        objectName: "delete"
+                        visible: view.canDelete && !row.revealed
+                        ui: view.ui; implicitHeight: 32; text: "Delete"
+                        onClicked: view.action("delete_request", { handle: row.modelData.handle, hint: row.modelData.hint })
                     }
                     NimbusButton {
                         objectName: "hide"

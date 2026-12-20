@@ -156,8 +156,8 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
-def build_profiles(cfg: dict) -> dict[str, dict]:
-    """Built-in profiles, with the user's overrides and custom profiles applied, all normalized."""
+def raw_profiles(cfg: dict) -> dict[str, dict]:
+    """Built-in profiles with the user's overrides and custom profiles merged in, not yet normalized."""
     pc = cfg.get("profiles") if isinstance(cfg.get("profiles"), dict) else {}
     raw = copy.deepcopy(BUILTIN)
     for pid, over in (pc.get("overrides") or {}).items() if isinstance(pc.get("overrides"), dict) else []:
@@ -168,7 +168,118 @@ def build_profiles(cfg: dict) -> dict[str, dict]:
         pid = re.sub(r"[^a-z0-9_]+", "_", str(pid).lower()).strip("_")
         if pid and isinstance(spec, dict):
             raw[pid] = _merge(raw.get(pid, {}), spec)
-    return {pid: normalize(spec, pid) for pid, spec in raw.items()}
+    return raw
+
+
+def build_profiles(cfg: dict) -> dict[str, dict]:
+    """Built-in profiles, with the user's overrides and custom profiles applied, all normalized."""
+    return {pid: normalize(spec, pid) for pid, spec in raw_profiles(cfg).items()}
+
+
+# ---------------------------------------------------------------- the settings page (shell/ui/ProfilesPage.qml)
+# The page stores only what a profile changes: a field that is None is inherited. Fields the daemon has no
+# equivalent for (allowedActions, accentShift) are left alone on save and always read as None.
+
+def page_view(cfg: dict) -> list[dict]:
+    """Every profile in the shape ProfilesPage wants."""
+    out = []
+    for pid, raw in raw_profiles(cfg).items():
+        p = normalize(raw, pid)
+        w, hk = raw.get("widgets"), raw.get("hotkeys")
+        out.append({"id": pid, "name": p["name"], "icon": p["icon"], "blurb": p["blurb"], "builtin": pid in BUILTIN,
+                    "model": p["model"], "listening": p["voice"], "dnd": p["dnd"],
+                    "widgets": list(p["hide"]) if isinstance(w, dict) and "hide" in w else None,
+                    "hotkeys": list(p["hotkeys_off"]) if isinstance(hk, dict) and hk else None,
+                    "allowedActions": None, "accentShift": None})
+    return out
+
+
+def _page_spec(prof: dict) -> dict:
+    """The config keys the page controls, from a page profile. None means "not set" (inherit)."""
+    voice = prof.get("listening")
+    w, hk = prof.get("widgets"), prof.get("hotkeys")
+    model = prof.get("model")
+    return {"name": str(prof.get("name") or "").strip()[:24],
+            "model": model.strip() if isinstance(model, str) and model.strip() else None,
+            "voice": voice if voice in VOICE_MODES else None,
+            "dnd": prof["dnd"] if isinstance(prof.get("dnd"), bool) else None,
+            "widgets": {"hide": _strs(w)} if isinstance(w, (list, tuple)) else None,
+            "hotkeys": {k: False for k in HOTKEYS if k in _strs(hk)} if isinstance(hk, (list, tuple)) else None}
+
+
+def _free_id(name: str, taken) -> str:
+    base = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_") or "profile"
+    pid, n = base, 2
+    while pid in taken:
+        pid, n = f"{base}_{n}", n + 1
+    return pid
+
+
+def _free_name(name: str, profs: dict, keep: str = "") -> str:
+    used = {p["name"].lower() for i, p in profs.items() if i != keep}
+    out, n = name[:24], 2
+    while out.lower() in used:
+        suffix = f" {n}"
+        out, n = name[:24 - len(suffix)] + suffix, n + 1
+    return out
+
+
+def edit_config(cfg: dict, op: str, data: dict) -> dict:
+    """The new value of config["profiles"] after a page edit (save | delete | duplicate). Raises ValueError with a
+    sentence for the user. Never mutates `cfg`."""
+    pc = copy.deepcopy(cfg.get("profiles")) if isinstance(cfg.get("profiles"), dict) else {}
+    profs = build_profiles(cfg)
+    raw = raw_profiles(cfg)
+    pid = str(data.get("id") or "").strip().lower()
+    custom = pc["custom"] = dict(pc["custom"]) if isinstance(pc.get("custom"), dict) else {}
+    over = pc["overrides"] = dict(pc["overrides"]) if isinstance(pc.get("overrides"), dict) else {}
+    if op == "delete":
+        if pid in BUILTIN:
+            raise ValueError("Built-in profiles can't be deleted")
+        if pid not in custom:
+            raise ValueError("That profile no longer exists")
+        del custom[pid]
+        if pc.get("default") == pid:
+            pc["default"] = "work"
+    elif op == "duplicate":
+        if pid not in raw:
+            raise ValueError("That profile no longer exists")
+        spec = copy.deepcopy(raw[pid])
+        spec["name"] = _free_name(f"{profs[pid]['name'][:19]} copy", profs)
+        custom[_free_id(spec["name"], raw)] = spec
+    elif op == "save":
+        prof = data.get("profile")
+        if not isinstance(prof, dict):
+            raise ValueError("Nothing to save")
+        spec = _page_spec(prof)
+        if not spec["name"]:
+            raise ValueError("Give the profile a name")
+        if any(p["name"].lower() == spec["name"].lower() for i, p in profs.items() if i != pid):
+            if not pid:
+                spec["name"] = _free_name(spec["name"], profs)
+            else:
+                raise ValueError(f"There is already a profile called {spec['name']}")
+        if not pid:   # a new custom profile
+            custom[_free_id(spec["name"], raw)] = {k: v for k, v in spec.items() if v is not None}
+        elif pid not in raw:
+            raise ValueError("That profile no longer exists")
+        elif pid in BUILTIN:   # an override: an explicit None clears what the built-in set
+            over[pid] = _merge(over.get(pid, {}) if isinstance(over.get(pid), dict) else {}, spec)
+        else:
+            cur = dict(custom.get(pid) or {})
+            for k, v in spec.items():
+                if v is None:
+                    cur.pop(k, None)
+                else:
+                    cur[k] = v
+            custom[pid] = cur
+    else:
+        raise ValueError("Unknown profile action")
+    if not custom:
+        del pc["custom"]
+    if not over:
+        del pc["overrides"]
+    return pc
 
 
 def settings(cfg: dict) -> dict:
@@ -409,8 +520,8 @@ class Effects:
 
 class Manager:
     def __init__(self, load_cfg: Callable[[], dict] = load_config, state_path: str | None = None,
-                 snap: Callable[[], Snapshot] = snapshot) -> None:
-        self._load, self._snap = load_cfg, snap
+                 snap: Callable[[], Snapshot] = snapshot, save_cfg: Callable[[str, object], None] | None = None) -> None:
+        self._load, self._snap, self.save_cfg = load_cfg, snap, save_cfg
         self.state_path = state_path or os.path.join(config_dir(), "profile-state.json")
         self.lock = threading.RLock()
         self.effects = Effects()
@@ -622,9 +733,29 @@ class Manager:
             return {"id": self.current, "name": p["name"], "icon": p["icon"], "auto": self.conf["auto"] and not self.pinned,
                     "pinned": self.pinned, "voice": p["voice"], "dnd": p["dnd"], "model": p["model"],
                     "low_resource": p["low_resource"], "hide": p["hide"], "hotkeys_off": p["hotkeys_off"],
-                    "summary": self.summary(p),
+                    "summary": self.summary(p), "defs": page_view(self._load() or {}),
                     "profiles": [{"id": i, "name": q["name"], "icon": q["icon"], "blurb": q["blurb"]}
                                  for i, q in self.profiles.items()]}
+
+    def edit(self, op: str, data: dict) -> None:
+        """The settings page: select | save | delete | duplicate. Answers with a "profile" event; a refusal rides along
+        as its "error": {what, error}."""
+        data = data if isinstance(data, dict) else {}
+        try:
+            if op == "select":
+                self.switch(str(data.get("id", "")))
+                return
+            if self.save_cfg is None:
+                raise ValueError("Profiles can't be saved here")
+            self.save_cfg("profiles", edit_config(self._load() or {}, op, data))
+            with self.lock:
+                self.reload()
+                self._enter(self.current)
+                self._save()
+            self._announce()
+        except ValueError as e:
+            if self.effects.emit:
+                self.effects.emit("profile", {**self.payload(), "error": {"what": op, "error": str(e)}})
 
     @staticmethod
     def summary(p: dict) -> str:
@@ -701,6 +832,9 @@ class Manager:
             return {"say": f"Back to {self.profile['name']} mode", "card": self.card()}
         if what == "auto":
             return {"say": self.set_auto(bool(a.get("on", True)))}
+        if what == "list":  # the settings page asking for a fresh "profile" event; nothing is spoken
+            self._announce()
+            return {}
         p = self.profile
         return {"say": f"{p['name']} mode" + (" (chosen by you)" if self.pinned else " (automatic)" if self.conf["auto"] else ""),
                 "card": self.card()}

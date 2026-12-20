@@ -20,7 +20,7 @@ Nimbus on the phone is a web app (a PWA). You open an address on your PC in the 
 It is off by default. Nothing listens until you turn it on.
 
 1. Install Tailscale on the PC and on the phone, and sign both in to the same tailnet. This is how the phone reaches the PC from anywhere without opening your router.
-2. Open Nimbus settings, choose **Phone access** and turn on **Allow phones to connect** (on Windows it is in the tray menu too). Or set `"phone": {"enabled": true}` in the Nimbus config. Only the literal `true` turns it on.
+2. Open Nimbus settings (the sliders button, or say "open settings"), choose **Phone** and turn on **Allow phones to connect** (on Windows it is in the tray menu too). Or set `"phone": {"enabled": true}` in the Nimbus config. Only the literal `true` turns it on.
 3. For a real HTTPS address (needed to install the app, use the microphone and get notifications), let Tailscale front the gateway. In the config set `"tls": "serve"` and run once on the PC:
 
    ```
@@ -28,11 +28,11 @@ It is off by default. Nothing listens until you turn it on.
    ```
 
    Nimbus can run this for you. It uses `serve`, never `funnel`, so the address is reachable from your tailnet only, never from the public internet. Your phone then opens `https://<pc-name>.<tailnet>.ts.net:8443`. HTTPS certificates must be enabled for the tailnet (Tailscale admin console, DNS page).
-4. Press **Pair a phone** in Phone access. A QR code appears on the PC. It is valid for five minutes and works once.
+4. Press **Pair a phone** on the Phone page. A QR code appears on the PC. It is valid for five minutes and works once.
 5. Scan it with the phone camera. The phone shows a short fingerprint of its key, for example `A1B2-C3D4-E5F6`, and the PC shows a card with the same fingerprint. Check they match, then approve on the PC.
 6. In the phone browser use **Add to Home Screen**.
 
-To remove a phone, open Settings on the PC and revoke it. Its connection is closed immediately and its key stops working.
+To remove a phone, open Settings, Phone, and press **Forget** next to it (press twice to confirm). Its connection is closed immediately and its key stops working.
 
 ### Config reference (`phone` section)
 
@@ -118,3 +118,7 @@ python -W ignore -m unittest tests/phone/e2e/test_e2e.py                # headle
 The browser tests need Chrome or Chromium (`google-chrome-stable`) and skip themselves when it is missing. Set `NIMBUS_E2E_SHOTS=<folder>` to keep screenshots of each screen. They cover pairing (approve, deny, wrong code, lockout, replay, revoke), chat and the step feed, offline queue and replay, confirm and review cards, the hold-to-approve signature, the share target, push-to-talk, and screen view opt-in with the PC-side light.
 
 Tests that are marked `KNOWN_MISMATCH` or `expectedFailure` record a real disagreement between two parts. They start failing the right way the day the disagreement is fixed, and then the marker should be removed.
+
+## The quick task page
+
+Settings, Phone also has **Quick task page**: a plain web page (no app) for sending a task and reading the result. Switch on **Allow the task page**, press **Pair a phone** under it, open the address on the phone and type the one-time code (or scan its QR code). It listens on your Tailscale or home network address only, runs tasks with the delete guard on, and the phone cannot say yes to a payment. **Forget** removes a phone from it.

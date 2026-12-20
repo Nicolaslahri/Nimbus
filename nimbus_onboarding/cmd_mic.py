@@ -244,7 +244,8 @@ def probe_windows_input(device) -> tuple[bool, str]:
         return False, str(e)
 
 
-def _selected(devices: list[dict]) -> str:
+def _pinned() -> str:
+    """The device the user pinned ("" = follow the system default)."""
     want = os.environ.get("NIMBUS_MIC", "")
     if not want:
         try:
@@ -252,6 +253,11 @@ def _selected(devices: list[dict]) -> str:
                 want = str(json.load(f).get("mic") or "")
         except (OSError, ValueError, AttributeError):
             want = ""
+    return want
+
+
+def _selected(devices: list[dict]) -> str:
+    want = _pinned()
     if want and any(d["id"] == want for d in devices):
         return want
     for d in devices:
@@ -264,7 +270,7 @@ def snapshot(probe: bool = False) -> dict:
     """Everything the mic screen needs in one dict (devices, selected, permission, failure code)."""
     devices = list_devices()
     selected = _selected(devices)
-    out = {"devices": devices, "selected": selected, "os": OS, "permission": "unknown", "how": ""}
+    out = {"devices": devices, "selected": selected, "pinned": _pinned(), "os": OS, "permission": "unknown", "how": ""}
     if WIN:
         perm = windows_permission()
         out["how"] = "Windows privacy setting"
@@ -309,7 +315,7 @@ def _go(fn, *a) -> None:
 
 def _list_now(daemon, probe: bool) -> None:
     snap = snapshot(probe)
-    daemon.emit("mic_devices", {k: snap[k] for k in ("devices", "selected", "permission", "os", "code", "detail") if k in snap})
+    daemon.emit("mic_devices", {k: snap[k] for k in ("devices", "selected", "pinned", "permission", "os", "code", "detail") if k in snap})
     daemon.emit("perm", _perm_event(snap))
 
 

@@ -22,7 +22,7 @@ QtObject {
     readonly property var known: [
         "onboarding", "setup", "diagnose", "brain_result", "servers_found", "mic_devices", "mic_level", "voice_status",
         "hotkey_result", "hypr_binds", "tts_voices", "pair", "perm", "perm_needed", "tryit", "first_win", "tip", "tips",
-        "connected", "bridge", "tts_msg", "premiere_status", "signin"
+        "connected", "bridge", "tts_msg", "premiere_status", "signin", "audio_outputs", "provider", "fast_model", "meeting_state"
     ]
 
     signal onboardingArrived(var ob)     // a fresh onboarding object arrived

@@ -100,6 +100,12 @@ ShellRoot {
     property var learnedItems: []    // what Nimbus learned, for the Learned page: [{id, kind, text, status, trust, conf, ...}]
     property var learnedStats: ({})  // {mode, incognito, items, pending_review}
     property string learnedMsg: ""
+    property var learnedReview: []   // drafts waiting for a yes/no (learn review), for the Learned page
+    property var learnedMacros: []   // saved macros: [{id, name, steps, ...}] (macros event)
+    property var stickyNotes: []     // sticky notes for the Widgets page (stickies event)
+    property bool widgetLayerVisible: true   // the Widgets page's "show on desktop" switch; the widget layer reads it
+    property var usageAlert: null    // the daemon's budget warning sentence (usage_alert event), for the Usage page
+    property var apiEvent: ({})      // the last api event {ok, message, name}, so a repeated message still fires
     property string connectMsg: ""   // result of "Connect a server" in settings
     property var mcp: []             // MCP servers for settings: [{name, type, enabled, what, state, error, tools}]
     property string mcpMsg: ""
@@ -189,6 +195,10 @@ ShellRoot {
     property string pauseReason: ""
     property var stepWait: null               // {id, label}: step mode is waiting for Next / Skip / Stop
     property bool stepMode: false
+    property var dispatchState: null          // "dispatch" event payload (Settings > Phone, quick task page)
+    property var behaviourState: ({})         // "behaviour_state" event payload (Settings > Behaviour)
+    UI.WalletHost { id: walletHostObj; ui: root; onAttention: { root.expanded = true; root.wake() } }
+    readonly property var walletHost: walletHostObj   // pay / approval / handoff cards and Settings > Wallet
     // Review pause (a short hold before the final send/post/submit; ReviewPill.qml, ReviewBadge.qml, settings page 3).
     // review: {id, category, label, short, seconds, t0 (ms), kind: pixel|web|keyboard|command, rect [x,y,w,h] in layout
     //          points | null, pointer [x,y] | null, canMouseCancel, instantHint, detail, ended: "" | outcome, source}
@@ -332,6 +342,7 @@ ShellRoot {
 
     // ---------------------------------------------------------------- onboarding
     OB.Router { id: onboard; ui: root }
+    readonly property var obLive: onboard.live  // last payload per event name; the Audio page reads mic/output data from it
     Binding { target: OB.Look; property: "sans"; value: root.sans }
     Binding { target: OB.Look; property: "reducedMotion"; value: Quickshell.env("NIMBUS_REDUCE_MOTION") === "1" }
     // First run: open the wizard by itself, once, and open the bar so the first launch is visible.
@@ -560,6 +571,7 @@ ShellRoot {
         onboard.voiceLine(line)
         let o
         try { o = JSON.parse(line) } catch (e) { return }
+        if (o.ev === "mic_error") onboard._put("mic_error", o)
         feedback.onVoice(line)
         if (o.ev === "status") {   // the speech side talking about itself: a model download, a microphone problem, ready
             if (o.kind === "model_download") root.voiceNote = { kind: "download", text: o.text || "Downloading the speech model…" }
@@ -778,6 +790,7 @@ ShellRoot {
         const d = o.data
         if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
         onboard.event(o.ev, d)
+        if (walletHostObj.handles(o.ev)) { walletHostObj.onEvent(o.ev, d); return }
         if (o.ev === "status") {
             root.status = d
             root.extConnecting = typeof d === "string" && d.indexOf("Installing the browser extension") === 0
@@ -992,6 +1005,7 @@ ShellRoot {
             if (r.error) root.learnedMsg = r.error
             else if (r.op === "list") { root.learnedItems = r.data || []; root.learnedMsg = r.data && r.data.length ? "" : "Nothing learned yet. Teach me with \u201cwhen I say \u2026\u201d or \u201cremember that \u2026\u201d." }
             else if (r.op === "stats") root.learnedStats = r.data || ({})
+            else if (r.op === "review") root.learnedReview = r.data || []
             else { root.learnedMsg = r.op === "undo" ? "Undone." : ""; root.toClient({cmd: "learn", op: "list", limit: 80}); root.toClient({cmd: "learn", op: "stats"}) }
         } else if (o.ev === "tts" || o.ev === "tts_state" || o.ev === "tts_msg") {
             root.onTtsEvent(o.ev, d)
@@ -1001,6 +1015,7 @@ ShellRoot {
             root.apis = d || []
         } else if (o.ev === "api") {
             root.apiMsg = d.message || ""
+            root.apiEvent = d || ({})
         } else if (o.ev === "provider") {
             if (d.action === "detect")
                 root.providerMsg = d.local && d.local.length ? "On this PC: " + d.local.map(x => x.name + " (" + x.models.length + ")").join(", ")
@@ -1029,6 +1044,7 @@ ShellRoot {
         } else if (o.ev === "gesture") {
             root.gesture = d
         } else if (o.ev === "confirm_done") {
+            walletHostObj.confirmDone(d)
             if (root.confirm && d && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture, a phone, a timeout or Stop
         } else if (o.ev === "phone_pair_card") {
             // state "closed" (or no payload) removes the card; anything else shows it
@@ -1036,6 +1052,12 @@ ShellRoot {
             else { root.phonePair = Object.assign({ recv: Date.now() }, d); root.showPhone = false; root.expanded = true }
         } else if (o.ev === "phone_devices") {
             root.phoneDevices = d || null
+        } else if (o.ev === "dispatch") {
+            root.dispatchState = d || null
+        } else if (o.ev === "behaviour_state") {
+            root.behaviourState = d || ({})
+        } else if (o.ev === "open_discover") {   // "what can you do?"
+            settingsApp.open("discover")
         } else if (o.ev === "phone_indicator") {
             root.phoneIndicator = d && d.active === true ? d : null
         } else if (o.ev === "presence") {
@@ -1052,6 +1074,12 @@ ShellRoot {
             root.offline = d.offline === true; root.offlineQueued = d.queued || 0; root.offlineHint = d.hint || ""
         } else if (o.ev === "usage") {
             root.usage = d
+        } else if (o.ev === "usage_alert") {
+            root.usageAlert = d
+        } else if (o.ev === "macros") {
+            root.learnedMacros = (d && d.macros) || []
+        } else if (o.ev === "stickies") {
+            root.stickyNotes = (d && d.notes) || []
         } else if (o.ev === "ready" || o.ev === "bridge") {
             if (o.ev === "ready") { client.write(JSON.stringify({ cmd: "ptt" }) + "\n"); barReport.restart(); root.toClient({ cmd: "feedback", level: root.feedbackLevel }); if (o.data && o.data.models && o.data.models.length) { root.models = o.data.models; root.fitModel() }
                                     if (d.setup) root.setup = d.setup
@@ -1295,7 +1323,12 @@ ShellRoot {
     function openPhone() { root.page = 0; root.showSettings = false; root.showJobs = false; root.showPhone = true; root.expanded = true }
     function closePhone() { root.showPhone = false; if (root.input) root.input.forceActiveFocus() }
     // The daemon went away: nothing it was showing is true any more. The screen banner goes first (fail closed).
-    function phoneReset() { root.phoneIndicator = null; root.phonePair = null; root.phoneDevices = null }
+    // Settings > Setup: "" = the full wizard where it was left, "all" = every step again, a step id = that screen only.
+    function openWizard(step) {
+        root.expanded = true
+        wizard.openWizard(step && step !== "all" ? { mode: "single", step: step } : { mode: "full", showAll: step === "all" })
+    }
+    function phoneReset() { root.phoneIndicator = null; root.phonePair = null; root.phoneDevices = null; root.dispatchState = null }
     property var schedJobs: []       // scheduler rows for JobsPanel
     property int schedCount: 0
     property bool showJobs: false    // the Scheduled panel
@@ -1353,7 +1386,7 @@ ShellRoot {
     readonly property color onAccent: lk("onAccent", "#121929")
     // Rows for the cards shell.qml adds to the CardStack (CardStack's own cards use 0-3, 49-53 and 97-99). i = 1..12, far to near the bar.
     function cardRow(i) { return barWin.top ? 48 - i : 3 + i }
-    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, failSlot, goalPill, usageCard, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, controls, notice, paletteCard, jobsPanel, phonePairCard, phoneDevicesCard]
+    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, failSlot, goalPill, usageCard, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, controls, notice, paletteCard, jobsPanel, phonePairCard, phoneDevicesCard, walletCards]
     Binding { target: stack.tray; property: "fb"; value: fbView }   // TaskTray reads the feedback view (CardStack does not know it)
     readonly property var extraHit: extraCards.filter(i => i && i.visible)
     readonly property int barWidth: Math.round(640 * lk("scale", 1))
@@ -1602,7 +1635,7 @@ ShellRoot {
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus"
-        WlrLayershell.keyboardFocus: (root.confirm || repoStack.wantsKeys) ? WlrKeyboardFocus.Exclusive
+        WlrLayershell.keyboardFocus: (root.confirm || repoStack.wantsKeys || walletHostObj.wantsKeys) ? WlrKeyboardFocus.Exclusive
                                    : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand
                                    : (root.heroOn && root.orbHovered) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         // Clickable: the orb's ellipse (never its glow), its stop chip and every visible card, plus the bar while it is open.
@@ -1645,6 +1678,7 @@ ShellRoot {
             Region { item: root.extraHit.length > 15 ? root.extraHit[15] : null }
             Region { item: root.extraHit.length > 16 ? root.extraHit[16] : null }
             Region { item: root.extraHit.length > 17 ? root.extraHit[17] : null }
+            Region { item: root.extraHit.length > 18 ? root.extraHit[18] : null }
         }
 
         HoverHandler { id: barHover; enabled: root.barShown }
@@ -1669,6 +1703,8 @@ ShellRoot {
                 visible: root.expanded && root.phonePair !== null
                 Layout.row: root.cardRow(13)
             }
+
+            UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; Layout.row: root.cardRow(15) }
 
             PhoneDevices {
                 id: phoneDevicesCard

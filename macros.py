@@ -365,3 +365,36 @@ def record(task, a: dict, windows: list[dict], el: dict | None) -> None:
         task.rec_secret = True
         return
     task.recorded.append(s)
+
+
+# ---- Settings > Learned > Macros: {"cmd":"macro","op":"list|rename|delete","id":name,"name":new}; running goes through the normal
+# request path ("run <name>") so params, secrets and confirmations behave as when spoken.
+def ui_list() -> list[dict]:
+    return [{"id": k, "name": k, "steps": len(m.get("steps") or []), "request": m.get("request", ""), "lastRun": m.get("at", ""),
+             "param": bool(m.get("param"))} for k, m in sorted(_load()["macros"].items())]
+
+
+def rename(old: str, new: str) -> tuple[bool, str]:
+    a, b = norm(old), norm(new)
+    if not b:
+        return False, "Give the macro a name"
+    with _lock:
+        d = _load()
+        if a not in d["macros"]:
+            return False, f"No macro called \u201c{a}\u201d"
+        if b != a and b in d["macros"]:
+            return False, f"There is already a macro called \u201c{b}\u201d"
+        d["macros"][b] = d["macros"].pop(a)
+        _save(d)
+    return True, b
+
+
+def ui_command(o: dict, emit) -> None:
+    op, mid = str(o.get("op", "list")), str(o.get("id", ""))
+    if op == "rename":
+        ok, msg = rename(mid, str(o.get("name", "")))
+        if not ok:
+            emit("widget_error", {"id": "", "error": msg})
+    elif op == "delete":
+        forget(mid)
+    emit("macros", {"macros": ui_list()})

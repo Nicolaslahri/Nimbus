@@ -15,8 +15,13 @@ Rectangle {
     required property var ui
     property var model: null
     property var sink: null
+    property bool canContinue: false        // the daemon waits for "I have finished" (shop.confirm action=continue): the host turns this on
+    property bool canShowBrowser: true      // hosts without a way to raise the browser window turn this off
     readonly property string st: model && model.state ? model.state : "idle"
     readonly property bool waiting: st.indexOf("waiting_user_") === 0
+    // The native CVV field exists only when the backend says it can take one (secure_input). The daemon does not: the
+    // CVV is typed into the shop's own page, so then this card just waits for Continue.
+    readonly property bool cvvField: st === "waiting_user_cvv" && model !== null && model.secure_input === true
     readonly property bool finished: st === "done" || st === "cancelled" || st === "unconfirmed"
     readonly property bool withId: st === "done" && model !== null && !!model.order_id
     // The handoff event may carry no order_id; the backend's fixed "Order placed." wording (sent only after it read the
@@ -170,7 +175,7 @@ Rectangle {
             id: cvv
             objectName: "cvvLoader"
             Layout.fillWidth: true
-            active: card.st === "waiting_user_cvv"
+            active: card.cvvField
             Component.onCompleted: setSource("wallet_secure_input.qml", { ui: card.ui })
             onLoaded: {
                 item.kind = "cvv"
@@ -198,10 +203,17 @@ Rectangle {
             Item { Layout.fillWidth: true }
             NimbusButton {
                 objectName: "showBrowser"
-                visible: card.waiting && card.st !== "waiting_user_cvv"
+                visible: card.canShowBrowser && card.waiting && !card.cvvField
                 ui: card.ui; implicitHeight: 38
                 text: card.st === "waiting_user_upi" && card.model && card.model.upi_view === "qr" ? "Show the QR" : "Show browser"
                 onClicked: card.action("show_browser")
+            }
+            NimbusButton {
+                objectName: "continue"
+                visible: card.canContinue && ((card.waiting && !card.cvvField) || card.st === "confirming_result")
+                ui: card.ui; primary: true; accent: card.tint; implicitHeight: 38
+                text: "I have finished"
+                onClicked: card.action("continue")
             }
             NimbusButton {
                 objectName: "cancel"

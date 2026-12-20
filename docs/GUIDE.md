@@ -284,7 +284,7 @@ Nimbus never asks for your passwords. If a site wants you to sign in, do it your
 
 ## 8. Nimbus on your phone
 
-This part is built but is not in the main version yet. When it arrives, you will find it under **Phone access** in
+This part is built but is not in the main version yet. When it arrives, you will find it under **Phone** in
 Settings, and it is off until you turn it on.
 
 What it does: type or hold-to-talk a request from your phone, watch Nimbus work, answer its questions, cancel or

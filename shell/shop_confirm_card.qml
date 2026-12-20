@@ -19,6 +19,7 @@ Rectangle {
     property bool armed: false
     property bool acknowledged: false         // the extra-confirm switch
     property bool sent: false
+    property bool canReview: true             // hosts that cannot open the cart page turn this off
     readonly property bool icons: ui.iconFont === true   // asked once by the root: Qt.fontFamilies() lists every font
     readonly property var lines: model && model.lines ? model.lines : []
     readonly property var fees: model && model.fees ? model.fees : []
@@ -311,6 +312,7 @@ Rectangle {
             spacing: 10
             NimbusButton {
                 objectName: "review"
+                visible: card.canReview
                 ui: card.ui; implicitHeight: 38
                 text: "Review cart"
                 onClicked: card.answer("review")

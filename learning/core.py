@@ -1878,7 +1878,10 @@ class Learner:
         by: dict[str, dict] = {}
         for k, s, n in rows:
             by.setdefault(k, {})[s] = n
+        with self.store.lock:
+            undo_depth, redo_depth = len(self.store._batches(0, 1000)), len(self.store._batches(1, 1000))
         return {"mode": self.mode, "incognito": self.incognito(), "items": by, "episodes": eps,
+                "undo_depth": undo_depth, "redo_depth": redo_depth,
                 "pending_review": len(self.store.quarantine_list("pending", 1000)), "modules": list(self.modules),
                 "errors": len(self.errors)}
 
@@ -1913,6 +1916,15 @@ class Learner:
             return self.set_mode(str(kw.get("mode", "on")))
         if op == "incognito":
             return self.incognito(bool(kw.get("on", True)))
+        if op == "purge_all":   # Settings > Learned > Forget all: hard-deletes every item and rejects what waits in review
+            if kw.get("confirmed") is not True:
+                raise PermissionError("purge_all needs confirmed=True")
+            n = 0
+            for it in self.store.find(limit=1000000, include_dead=True):
+                n += bool(self.store.purge(it.id, True))
+            for q in self.store.quarantine_list("pending", 100000):
+                self.store.quarantine_resolve(q["id"], "rejected")
+            return n
         if op == "export":
             return self.export(str(kw["path"]))
         if op == "import":

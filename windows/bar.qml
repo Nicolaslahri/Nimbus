@@ -60,6 +60,12 @@ Item {
     readonly property bool wizardOpen: wizardHost.item ? wizardHost.item.open : false
     property bool startHandled: false        // the automatic first-run open was decided
     property bool settingsOpen: false
+    property var dispatchState: null          // "dispatch" event payload (Settings > Phone, quick task page)
+    property var behaviourState: ({})         // "behaviour_state" event payload (Settings > Behaviour)
+    property var phoneDevices: null           // "phone_devices" payload (Settings > Phone)
+    property var phonePair: null              // "phone_pair_card" payload + recv, null = no pairing going on
+    UI.WalletHost { id: walletHostObj; ui: root; onAttention: { root.expanded = true; root.wake() } }
+    readonly property var walletHost: walletHostObj   // pay / approval / handoff cards and Settings > Wallet
     // The command bar's sliders button and "open settings" open the full settings window (the same SettingsAppBody.qml
     // pages as shell/SettingsApp.qml), here in a second OS window (settingsWin below). The older Settings card that only
     // hosts the Setup and Discover pages (settingsHost) is kept for those two ids.
@@ -174,6 +180,12 @@ Item {
     property var learnedItems: []    // what Nimbus learned, for the Learned page: [{id, kind, text, status, trust, conf, ...}]
     property var learnedStats: ({})  // {mode, incognito, items, pending_review}
     property string learnedMsg: ""
+    property var learnedReview: []   // drafts waiting for a yes/no (learn review), for the Learned page
+    property var learnedMacros: []   // saved macros: [{id, name, steps, ...}] (macros event)
+    property var stickyNotes: []     // sticky notes for the Widgets page (stickies event)
+    property bool widgetLayerVisible: true   // the Widgets page's "show on desktop" switch; the widget layer reads it
+    property var usageAlert: null    // the daemon's budget warning sentence (usage_alert event), for the Usage page
+    property var apiEvent: ({})      // the last api event {ok, message, name}, so a repeated message still fires
     property string connectMsg: ""
     property var mcp: []             // MCP servers for settings: [{name, type, enabled, what, state, error, tools}]
     property string mcpMsg: ""
@@ -676,6 +688,9 @@ Item {
         const d = o.data
         if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
         root.routeLive(o.ev, d)
+        if (walletHostObj.handles(o.ev)) { walletHostObj.onEvent(o.ev, d); return }
+        if (o.ev === "phone_devices") root.phoneDevices = d || null
+        else if (o.ev === "phone_pair_card") root.phonePair = (!d || d.state === "closed") ? null : Object.assign({ recv: Date.now() }, d)
         if (o.ev === undefined && o.error) {      // a message from bar.py itself (the agent or voice process would not start)
             root.errorText = o.error
         } else if (o.ev === "mentions") {
@@ -827,6 +842,7 @@ Item {
             if (r.error) root.learnedMsg = r.error
             else if (r.op === "list") { root.learnedItems = r.data || []; root.learnedMsg = r.data && r.data.length ? "" : "Nothing learned yet. Teach me with \u201cwhen I say \u2026\u201d or \u201cremember that \u2026\u201d." }
             else if (r.op === "stats") root.learnedStats = r.data || ({})
+            else if (r.op === "review") root.learnedReview = r.data || []
             else { root.learnedMsg = r.op === "undo" ? "Undone." : ""; root.toClient({cmd: "learn", op: "list", limit: 80}); root.toClient({cmd: "learn", op: "stats"}) }
         } else if (o.ev === "tts" || o.ev === "tts_state" || o.ev === "tts_msg") {
             root.onTtsEvent(o.ev, d)
@@ -836,6 +852,7 @@ Item {
             root.apis = d || []
         } else if (o.ev === "api") {
             root.apiMsg = d.message || ""
+            root.apiEvent = d || ({})
         } else if (o.ev === "provider") {
             if (d.action === "detect")
                 root.providerMsg = d.local && d.local.length ? "On this PC: " + d.local.map(x => x.name + " (" + x.models.length + ")").join(", ")
@@ -861,7 +878,12 @@ Item {
             root.camera = d; root.cameraSeen = Date.now()
         } else if (o.ev === "gesture") {
             root.gesture = d
+        } else if (o.ev === "dispatch") {
+            root.dispatchState = d || null
+        } else if (o.ev === "behaviour_state") {
+            root.behaviourState = d || ({})
         } else if (o.ev === "confirm_done") {
+            walletHostObj.confirmDone(d)
             if (root.confirm && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture
         } else if (o.ev === "camera_settings") {
             root.cameraSettings = d
@@ -873,6 +895,12 @@ Item {
             root.offline = d.offline === true; root.offlineQueued = d.queued || 0; root.offlineHint = d.hint || ""
         } else if (o.ev === "usage") {
             root.usage = d
+        } else if (o.ev === "usage_alert") {
+            root.usageAlert = d
+        } else if (o.ev === "macros") {
+            root.learnedMacros = (d && d.macros) || []
+        } else if (o.ev === "stickies") {
+            root.stickyNotes = (d && d.notes) || []
         } else if (o.ev === "appearance") {
             root.onAppearance(d)
         } else if (o.ev === "bridge") {
@@ -1211,7 +1239,7 @@ Item {
     // Event-driven: a change of any piece's shape or place asks for a refresh, at most once per frame. (It used to
     // poll ten times a second for ever, which kept the bar from ever being idle.)
     // The shared cards (permission, result card, tray, settings, review pill ...) are CardStack's: stack.hitItems lists the visible ones.
-    readonly property var maskItems: [orbOnly, wizardHost, settingsHost, liveStrip, repoStack, goalPill, cameraPill, cameraCard, jobStrip, failSlot, receiptSlot, controls, connection, paletteCard, jobsPanel, loopSlot, composer, sheet]
+    readonly property var maskItems: [orbOnly, wizardHost, settingsHost, liveStrip, repoStack, goalPill, cameraPill, cameraCard, jobStrip, failSlot, receiptSlot, controls, connection, paletteCard, jobsPanel, walletCards, loopSlot, composer, sheet]
     readonly property var stackParts: [stack.permission, stack.setup, stack.cardSlot, stack.reviewPill, stack.suggestCard, stack.tray, stack.settings]
     function maskSoon() { if (!maskTimer.running) maskTimer.start() }
     Timer {
@@ -1485,6 +1513,7 @@ Item {
         RepoStack { id: repoStack; ui: root; Layout.row: 10 }
 
         GrantsCard { ui: root; Layout.row: 11 }
+        UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; Layout.row: 25 }
         DiagnoseCard { ui: root; Layout.row: 12 }
         UsageCard { ui: root; Layout.row: 13 }
         ProfileChip { ui: root; Layout.row: 14 }

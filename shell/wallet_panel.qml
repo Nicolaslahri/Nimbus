@@ -14,6 +14,8 @@ Rectangle {
     required property var ui
     property var model: null
     property var sink: null
+    property bool canDelete: false
+    property bool canReveal: true            // passed to the items list; off while the daemon has no reveal command
     property string lockKey: "Ctrl+Alt+L"   // in-window; the daemon's hotkey layer registers the global one
     property int tab: 0                      // 0 items, 1 limits, 2 audit
     property bool forgetting: false
@@ -150,6 +152,8 @@ Rectangle {
                 onLoaded: {
                     item.items = Qt.binding(() => card.model && card.model.items ? card.model.items : [])
                     item.sink = Qt.binding(() => card.sink)
+                    item.canReveal = Qt.binding(() => card.canReveal)
+                    item.canDelete = Qt.binding(() => card.canDelete)
                     item.action.connect((n, p) => card.action(n, p))
                 }
             }

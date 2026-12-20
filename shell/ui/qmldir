@@ -30,6 +30,8 @@ PointerOverlay 1.0 PointerOverlay.qml
 PremierePanel 1.0 PremierePanel.qml
 PrivacyPage 1.0 PrivacyPage.qml
 CameraPage 1.0 CameraPage.qml
+BehaviourPage 1.0 BehaviourPage.qml
+PhonePage 1.0 PhonePage.qml
 ProfilesPage 1.0 ProfilesPage.qml
 RepairCard 1.0 RepairCard.qml
 ReplyDraftCard 1.0 ReplyDraftCard.qml
@@ -42,3 +44,7 @@ ToastHost 1.0 ToastHost.qml
 UsagePage 1.0 UsagePage.qml
 VoicePage 1.0 VoicePage.qml
 WidgetsPage 1.0 WidgetsPage.qml
+WalletPage 1.0 WalletPage.qml
+WalletHost 1.0 WalletHost.qml
+WalletCards 1.0 WalletCards.qml
+MeetingsPage 1.0 MeetingsPage.qml

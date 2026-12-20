@@ -81,7 +81,7 @@ Item {
                 unit: "%"
                 label: qsTr("%1 volume").arg(root.name)
                 Binding on value { value: Math.round(root.volume * 100); when: !vol.pressed }
-                onMoved: root.volumeChanged(value / 100)
+                onMoved: root.volumePicked(value / 100)
             }
             Label { text: Math.round(vol.value) + "%"; role: "caption"; dim: true; Layout.preferredWidth: 36
                 horizontalAlignment: Text.AlignRight; wrapMode: Text.NoWrap }

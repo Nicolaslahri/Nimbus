@@ -157,7 +157,8 @@ class WalletService:
     def m_status(self) -> dict:
         st = self.backend.status()
         return {"backend": st, "locked": st.get("state") != "unlocked", "autolock_s": self.settings.autolock_s,
-                "store_cvv": self.settings.store_cvv, "audit_ok": self.audit.verify()[0]}
+                "store_cvv": self.settings.store_cvv, "audit_ok": self.audit.verify()[0],
+                "settings": self.settings.to_dict()}   # limits, allow-list and switches for Settings > Wallet (no secrets in here)
 
     def m_unlock(self, password: Optional[str] = None, mode: str = "password") -> dict:
         try:
@@ -375,7 +376,7 @@ class WalletService:
         self.settings = new
         self.lockman.set_idle(new.autolock_s)
         save_settings(new)
-        return {"autolock_s": new.autolock_s}
+        return {"autolock_s": new.autolock_s, "settings": new.to_dict()}
 
 
 # ---------------------------------------------------------------- transports

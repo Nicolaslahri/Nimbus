@@ -340,7 +340,7 @@ Item {
                             volume: modelData.volume
                             pos: index; count: root.outputs.length
                             onPicked: root.setOutput(modelData.id)
-                            onVolumeChanged: function (v) { root.setVolume(modelData.id, v) }
+                            onVolumePicked: function (v) { root.setVolume(modelData.id, v) }
                         }
                     }
                 }

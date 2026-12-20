@@ -307,7 +307,8 @@ _exit = threading.local()   # how the current task's thread last ended (macros r
 SAY_HOOK_OFFLINE = None  # set by the daemon: called with every spoken reply (offline mode reads it out loud)
 
 
-PROFILES = profiles.Manager(load_cfg=load_config, state_path=os.path.join(os.path.dirname(CONFIG), "profile-state.json"))
+PROFILES = profiles.Manager(load_cfg=load_config, state_path=os.path.join(os.path.dirname(CONFIG), "profile-state.json"),
+                            save_cfg=lambda k, v: save_config_value(k, v))
 
 
 _REAL_LOG = LOG  # the user's log; tests that point LOG somewhere else may write there
@@ -3543,7 +3544,15 @@ def mcp_command(o: dict) -> dict:
     plural = lambda n: f"{n} tool{'s' if n != 1 else ''}"  # noqa: E731
     try:
         if act == "add":
-            spec = hub.add(mcp_client.parse_spec(str(o.get("text", ""))))
+            raw = o.get("spec")
+            if isinstance(raw, dict):  # the settings window's form: structured fields instead of one typed line
+                nm = str(raw.get("name") or "").strip() or urllib.parse.urlparse(str(raw.get("url") or "")).hostname or os.path.basename(str(raw.get("command") or "")) or "server"
+                spec = mcp_client.normalize_server(nm, raw, "settings")
+                if spec is None:
+                    return {"msg": "Could not read that server: give a command to run or an http(s) address."}
+                spec = hub.add(spec)
+            else:
+                spec = hub.add(mcp_client.parse_spec(str(o.get("text", ""))))
             try:
                 return {"msg": f"Added {spec['name']}: {plural(len(hub.test(spec['name']).tools))}"}
             except mcp_client.McpError as e:
@@ -8774,6 +8783,17 @@ class Daemon:
             if pw is not None:
                 pw.wipe()
 
+    def _answer_checkout_card(self, o: dict, cid: str, source: str) -> None:
+        """The user's answer on a checkout run's card. `acknowledged: true` (the card's "I have checked" box) stands for
+        the extra confirmations that card listed; a list names them one by one. Either way only the card's own ids count."""
+        cards = self.__dict__["_checkout_cards"]
+        extras = self.__dict__.get("_checkout_extras", {}).pop(cid, [])
+        ack = o.get("acknowledged")
+        ack = list(extras) if ack is True else [str(x)[:80] for x in (ack or []) if str(x)[:80] in extras][:20]
+        threading.Thread(target=self._checkout, daemon=True, args=({"cmd": "checkout.confirm", "card_id": cid, "run_id": cards.pop(cid),
+                         "ok": o.get("ok") is True, "source": source, "acknowledged": ack,
+                         "terms_accepted": o.get("terms_accepted") is True},)).start()
+
     def shop_cmd(self, o: dict) -> None:
         """shop.* from the bar (or the phone, for order and status only). Pay is not a command: it exists only
         inside purchase_review and the shop flow, after a local yes bound to the cart hash."""
@@ -8793,7 +8813,10 @@ class Daemon:
             elif cmd == "shop.confirm":
                 cid, ok = str(o.get("id", "")), o.get("ok") is True
                 action = str(o.get("action") or ("pay" if ok else "deny"))
-                if t is not None and cid in t.guarded:
+                if cid in self.__dict__.get("_checkout_cards", {}):   # a checkout run's card: the same answer, its own engine
+                    self._answer_checkout_card(o, cid, src)
+                    r = {"answered": True}
+                elif t is not None and cid in t.guarded:
                     t.answer_confirm(cid, ok, src, o.get("cart_hash"))
                     r = {"answered": True}
                 else:
@@ -10172,8 +10195,12 @@ class Daemon:
             cid = str(c["card_id"])
             cards = self.__dict__.setdefault("_checkout_cards", {})
             cards[cid] = str(data.get("run_id", ""))
+            self.__dict__.setdefault("_checkout_extras", {})[cid] = [str(x) for x in list(c.get("extra_confirms") or [])[:20]]
             while len(cards) > 20:
                 cards.pop(next(iter(cards)))
+            extras = self.__dict__["_checkout_extras"]
+            while len(extras) > 20:
+                extras.pop(next(iter(extras)))
             texts = [f"{x}" for x in list(c.get("lines") or [])[:12]] + [f"Fee: {x}" for x in list(c.get("fees") or [])[:6]]
             warn = [f"{x}" for x in list(c.get("warnings") or [])[:6]] + [f"Needs your OK: {x}" for x in list(c.get("extra_confirms") or [])[:4]]
             try:
@@ -10547,6 +10574,10 @@ class Daemon:
                 threading.Thread(target=self.talkback.handle, args=(o,), daemon=True).start()
             elif cmd == "learn":  # what Nimbus learned: list, edit, forget, undo, review
                 emit("learned", lh.command(o))
+            elif cmd == "macro":  # Settings > Learned > Macros: list, rename, delete (running is a normal "run <name>" request)
+                macros.ui_command(o, emit)
+            elif cmd == "sticky":  # Settings > Widgets > sticky notes: list, new, text, tint, pin, item, add_item, move, delete
+                quick.stickies.ui_command(o, emit)
             elif cmd == "ctl" and self.goals is not None:  # {"cmd":"ctl","op":"pause|resume|stop|set|status","params":{}}
                 self.goal_say(self.goals.control(str(o.get("op", "")), o.get("params") or {}))
             elif cmd == "stop" and self.tutor and self.tutor.active and not (t and getattr(t, "_running", False)):
@@ -10590,11 +10621,7 @@ class Daemon:
             elif cmd == "confirm" and self.mcp and self.mcp.answer(str(o.get("id", "")), o.get("ok") is True):
                 pass  # an MCP client's question; the bar's card answered it
             elif cmd == "confirm" and str(o.get("id", "")) in self.__dict__.get("_checkout_cards", {}):   # a checkout run's Pay card
-                cards = self.__dict__["_checkout_cards"]
-                cid = str(o.get("id", ""))
-                threading.Thread(target=self._checkout, daemon=True, args=({"cmd": "checkout.confirm", "card_id": cid, "run_id": cards.pop(cid),
-                                 "ok": o.get("ok") is True, "source": str(o.get("source") or "local"),
-                                 "acknowledged": o.get("acknowledged") or [], "terms_accepted": o.get("terms_accepted") is True},)).start()
+                self._answer_checkout_card(o, str(o.get("id", "")), str(o.get("source") or "local"))
             elif cmd == "confirm" and self.phone is not None and self.phone.answer_pc_confirm(str(o.get("id", "")), o.get("ok") is True):
                 pass  # PHONE-HOOK: the screen-view card answers the phone service, not a task
             elif cmd == "confirm" and t:
@@ -10606,6 +10633,9 @@ class Daemon:
             # PHONE-HOOK end
             elif cmd == "review" and t:  # the review pill's Cancel / Send now
                 t.answer_review(str(o.get("id", "")), str(o.get("do", "")))
+            elif cmd == "behaviour":  # Settings > Behaviour: {op: state|set, key, value}; answers with the behaviour_state event
+                import behaviour_settings
+                threading.Thread(target=behaviour_settings.handle, args=(self, o, emit, save_config_value, t), daemon=True).start()
             elif cmd == "review_settings":  # settings: a partial update (or none: just report the current ones)
                 review_pause.apply_settings(self.cfg, o.get("settings"), save_config_value, emit)
             elif cmd == "review_suggest_answer":  # "You usually skip the pause for emails. Shorten to 2 s?"
@@ -10649,6 +10679,8 @@ class Daemon:
             elif cmd == "meeting":  # the hotkey: toggle (or start, stop, mark, status)
                 threading.Thread(target=self._card_action, args=({"what": "meeting_" + str(o.get("what") or "toggle"),
                                                                   "arg": o.get("arg")},), daemon=True).start()
+            elif cmd == "meeting_page":  # settings > Meetings: op state|start|stop|mark|set|open; answers with a meeting_state event
+                threading.Thread(target=meeting_capture.page_command, args=(o, self.cfg, save_config_value, emit), daemon=True).start()
             elif cmd == "mention":  # the bar is typing an @mention: send completions
                 threading.Thread(target=self._mention_suggest, args=(str(o.get("text", "")),), daemon=True).start()
             elif cmd == "rewrite":  # {"cmd":"rewrite","preset":"proofread"} or {"cmd":"rewrite","undo":true}
@@ -10658,6 +10690,9 @@ class Daemon:
                 threading.Thread(target=lambda: actions_menu.show_menu(emit), daemon=True).start()
             elif cmd == "card":
                 threading.Thread(target=self._card_action, args=(o,), daemon=True).start()
+            elif cmd == "audio":  # Settings > Audio: speakers and their volume (the microphone goes through mic_*)
+                import audio_devices
+                threading.Thread(target=audio_devices.settings_command, args=(o, emit), daemon=True).start()
             elif cmd == "palette":  # the quick actions box: search as you type
                 threading.Thread(target=self._palette, args=(o,), daemon=True).start()
             elif cmd == "palette_run":
@@ -10695,17 +10730,26 @@ class Daemon:
                 if old:
                     old.close()
                 self.ensure_warm()
-            elif cmd == "fast_model":  # settings: a cheap model for simple tasks ("" turns it off)
-                fm = str(o.get("model") or "").strip()
-                self.cfg["fast_model"] = fm
-                save_config_value("fast_model", fm)
-                if fm:
-                    threading.Thread(target=self._warm_fast, args=(fm,), daemon=True).start()
+            elif cmd == "fast_model":  # settings: {"model": "" = off, "routing": bool}; {"query": true} only reports
+                if o.get("query") is not True:
+                    if "model" in o:
+                        fm = str(o.get("model") or "").strip()
+                        self.cfg["fast_model"] = fm
+                        save_config_value("fast_model", fm)
+                        if fm and o.get("routing") is not False:
+                            threading.Thread(target=self._warm_fast, args=(fm,), daemon=True).start()
+                    if isinstance(o.get("routing"), bool):
+                        self.cfg["routing"] = o["routing"]
+                        save_config_value("routing", o["routing"])
+                emit("fast_model", {"model": str(self.cfg.get("fast_model") or ""), "routing": routing.enabled(self.cfg)})
             elif cmd == "brainstats":  # debug: how long Claude start-up and turns take
                 emit("debug", {"claude": claude_warm.STATS.summary()})
-            elif cmd == "profile":  # the bar's mode switcher: {what: set|off|auto|status, name, on}
+            elif cmd == "profile":  # the bar's mode switcher: {what: set|off|auto|status, name, on}; settings: {op: select|save|delete|duplicate, data}
                 def go_profile(o=o):
                     try:
+                        if o.get("op"):
+                            PROFILES.edit(str(o["op"]), o.get("data"))
+                            return
                         r = PROFILES.command({"what": o.get("what", "status"), "name": o.get("name", ""), "on": o.get("on", True)})
                         if r.get("say"):
                             emit("say", r["say"])
