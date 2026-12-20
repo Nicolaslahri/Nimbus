@@ -22,7 +22,7 @@ var LIVE_CARDS = ["timer", "reminder", "media", "ring", "posture", "maker", "sti
 
 // ready starts true: the shell may meet a daemon that said `ready` long ago. Only a lost connection (reset) waits for the next `ready`.
 function make() {
-    return { owner: "", seen: {}, side: {}, ready: true, lastSay: "", lastSayAt: 0, order: [] }
+    return { owner: "", seen: {}, side: {}, ready: true, lastSay: "", lastSayAt: 0, lastSayRun: "", order: [] }
 }
 function remember(g, run) {
     if (!run || g.seen[run]) return
@@ -32,10 +32,13 @@ function remember(g, run) {
 }
 // A new command (typed or heard): whatever owned the orb is older from now on; the new run's id arrives with its ack.
 function command(g) {
+    g.lastSay = ""                       // a new request: its reply is never "the same reply again" ("Done." twice for two commands is two replies)
     if (g.owner) remember(g, g.owner)
     g.owner = ""
 }
 function ack(g, run, side) {
+    g.lastSay = ""                       // every request the daemon takes starts a fresh reply
+    g.ready = true                       // a daemon that takes a request is alive and talking to us: even if its `ready` was missed, it is back
     if (!run) return
     if (side === true) { g.side[run] = true; return }
     if (g.owner && g.owner !== run) remember(g, g.owner)
@@ -44,7 +47,7 @@ function ack(g, run, side) {
 function ready(g) { g.ready = true }
 // The connection to the daemon was lost: nothing on screen belongs to a run any more, and the next lines are a fresh start.
 function reset(g) {
-    g.owner = ""; g.seen = {}; g.side = {}; g.order = []; g.ready = false; g.lastSay = ""; g.lastSayAt = 0
+    g.owner = ""; g.seen = {}; g.side = {}; g.order = []; g.ready = false; g.lastSay = ""; g.lastSayAt = 0; g.lastSayRun = ""
 }
 // ev: "say" | "card" | "exit" | any. run: the line's run id ("" = not inside a run).
 function verdict(g, ev, run) {
@@ -63,11 +66,11 @@ function say(g, run, text, busy, now) {
     var s = text === undefined || text === null ? "" : String(text)
     if (s.trim() === "") return { where: "drop", ms: 0 }
     var v = verdict(g, "say", run)
-    var dup = s === g.lastSay && now - g.lastSayAt < DUP_MS
+    var dup = s === g.lastSay && (run || "") === g.lastSayRun && now - g.lastSayAt < DUP_MS   // the same run said the same words again
     if (v === "replay") return { where: "history", ms: 0 }
     if (v === "stale") return { where: busy ? "history" : (dup ? "drop" : "pill"), ms: STALE_MS }
     if (dup) return { where: "drop", ms: 0 }
-    g.lastSay = s; g.lastSayAt = now
+    g.lastSay = s; g.lastSayAt = now; g.lastSayRun = run || ""
     return { where: "pill", ms: 0 }
 }
 // The decision for a non-quiet `card`.

@@ -73,6 +73,16 @@ test("(c) the same reply twice is one reply", () => {
     assert.strictEqual(G.say(g, "A", "   ", false, 30000).where, "drop", "empty is nothing")
 })
 
+test("(c) the same words for two different commands are two replies, never one", () => {
+    const g = G.make(); G.command(g); G.ack(g, "A")
+    assert.strictEqual(G.say(g, "A", "Done.", false, 1000).where, "pill")
+    G.command(g); G.ack(g, "B")
+    assert.strictEqual(G.say(g, "B", "Done.", false, 2000).where, "pill", "the second command's answer is not dropped")
+    G.ack(g, "C")                                 // a heard request: no command(), only its ack
+    assert.strictEqual(G.say(g, "C", "Done.", false, 3000).where, "pill")
+    assert.strictEqual(G.say(g, "C", "Done.", false, 3500).where, "drop", "the same run saying it twice is still one")
+})
+
 test("(c) nothing said while the daemon is coming back is shown; after `ready` the lines are live again", () => {
     const g = G.make(); G.command(g); G.ack(g, "A")
     G.reset(g)                                 // the daemon process died and restarts
@@ -82,6 +92,13 @@ test("(c) nothing said while the daemon is coming back is shown; after `ready` t
     G.ready(g)
     assert.strictEqual(G.say(g, "", "Back online.", false, 3).where, "pill")
     assert.strictEqual(G.exitIsCurrent(g, "A"), true, "after a reset no run is known to be older")
+})
+
+test("(c) an ack after a lost daemon makes lines live even if `ready` was missed", () => {
+    const g = G.make(); G.reset(g)
+    assert.strictEqual(G.say(g, "", "x", false, 1).where, "history")
+    G.command(g); G.ack(g, "N")
+    assert.strictEqual(G.say(g, "N", "The answer.", false, 2).where, "pill", "the answer to a command typed after the restart is never hidden")
 })
 
 test("(c) the run memory is bounded", () => {

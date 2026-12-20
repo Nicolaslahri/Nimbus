@@ -172,6 +172,18 @@ class Spec:
         self.assertEqual(self.expr("root.sayText"), "Playing the first video.")
         self.assertFalse(self.expr("root.trayShown"), "the repeat did not raise the pill again")
 
+    def check_the_same_words_for_two_commands_are_two_replies(self):
+        self.expr_exec("root.send('what is done')")
+        self.feed("ack", {}, "A")
+        self.feed("say", "Done.", "A")
+        self.feed("exit", {"ok": True, "outcome": "done", "verified": True}, "A")
+        self.settle()
+        self.expr_exec("root.send('and now')")
+        self.feed("ack", {}, "B")
+        self.feed("say", "Done.", "B")
+        self.settle()
+        self.assertEqual(self.expr("root.sayText"), "Done.", "the second command's answer is shown even when the words are the same")
+
     def check_a_burst_of_notices_is_not_a_queue_of_toasts(self):
         for i in range(7):
             self.feed("usage_alert", {"text": "Notice %d" % i})
@@ -276,6 +288,7 @@ class LinuxShell(Spec, unittest.TestCase):
     def test_with_nothing_newer_running_the_late_say_shows_briefly(self): self.check_with_nothing_newer_running_the_late_say_shows_briefly()
     def test_nothing_is_replayed_after_a_restart(self): self.check_nothing_is_replayed_after_a_restart()
     def test_the_same_reply_twice_is_one(self): self.check_the_same_reply_twice_is_one()
+    def test_the_same_words_for_two_commands_are_two_replies(self): self.check_the_same_words_for_two_commands_are_two_replies()
     def test_a_burst_of_notices_is_not_a_queue_of_toasts(self): self.check_a_burst_of_notices_is_not_a_queue_of_toasts()
     def test_a_notice_of_an_older_run_is_history_only(self): self.check_a_notice_of_an_older_run_while_a_newer_one_runs_is_history_only()
     def test_a_spent_reply_does_not_come_back_when_a_card_ends(self): self.check_a_spent_reply_does_not_come_back_when_a_card_ends()
