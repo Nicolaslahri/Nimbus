@@ -12,16 +12,21 @@ callable progress(stage: str, percent: int); progress_for_job(job) adapts a medi
 """
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
+import logging
 import os
+import queue
 import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from array import array
+from collections import deque
 from pathlib import Path
 from typing import Callable, Iterator, List, Optional, Tuple
 
@@ -302,6 +307,278 @@ class KokoroEngine(Engine):
             pass
 
 
+# ---------------------------------------------------------------------------------------------- Kokoro worker
+
+log = logging.getLogger("nimbus.talkback")
+WORKER_SCRIPT = Path(__file__).with_name("kokoro_worker.py")
+
+
+def _venv_dirs() -> List[Path]:
+    """The same search order the listener uses (shell.qml): $NIMBUS_VENV, the installer's venv, the older one."""
+    win = sys.platform == "win32"
+    c = [os.environ.get("NIMBUS_VENV", ""),
+         str(Path(os.environ.get("LOCALAPPDATA", "")) / "nimbus" / "venv") if win and os.environ.get("LOCALAPPDATA") else "",
+         str(Path.home() / ".local/share/nimbus/venv"), str(Path.home() / "AI/caller/.venv")]
+    return [Path(x) for x in c if x]
+
+
+def _venv_python(venv: Path) -> Optional[Path]:
+    py = venv / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    return py if py.exists() else None
+
+
+def _venv_has(venv: Path, *mods: str) -> bool:
+    roots = [venv / "Lib/site-packages"] if sys.platform == "win32" else sorted(venv.glob("lib/python*/site-packages"))
+    return any(all((r / m).exists() for m in mods) for r in roots)
+
+
+def find_worker_python() -> Optional[Path]:
+    """The python of the first venv in the search order that has both torch and kokoro (a venv without them, such
+    as one made only for speech recognition, is skipped). None when there is none."""
+    for v in _venv_dirs():
+        py = _venv_python(v)
+        if py and _venv_has(v, "torch", "kokoro"):
+            return py
+    return None
+
+
+class KokoroWorkerEngine(Engine):
+    """Kokoro through a child process running a venv python that has torch (see kokoro_worker.py), for a daemon
+    whose own Python has none. The worker starts on first use, stays alive, and is started again if it dies."""
+    name = "kokoro"
+    START_TIMEOUT = 60.0         # the worker prints "ready" after its imports
+    LOAD_TIMEOUT = 300.0         # model load, plus the download on a first run
+    CHUNK_TIMEOUT = 60.0         # silence in the middle of a line
+
+    def __init__(self, device: Optional[str] = None, model_dir: Optional[Path] = None,
+                 progress: Optional[Progress] = None, python: Optional[Path] = None,
+                 script: Optional[Path] = None, env: Optional[dict] = None):
+        self.device_pref = device
+        self.dir = Path(model_dir) if model_dir else models_dir() / "kokoro"
+        self.progress = progress or _noop
+        self._python, self._script, self._env = python, Path(script) if script else WORKER_SCRIPT, env or {}
+        self._local = KokoroEngine(device, model_dir, progress)       # the files on disk, which need no torch
+        self._proc: Optional[subprocess.Popen] = None
+        self._events: "queue.Queue[dict]" = queue.Queue()
+        self._stderr: deque = deque(maxlen=20)
+        self._spawn = threading.RLock()
+        self._wlock = threading.Lock()
+        self._cancel = threading.Event()
+        self._id = 0
+        self._loaded = False
+        self.starts = 0
+
+    # -- availability and files (the same files as the in-process engine)
+
+    def _py(self) -> Optional[Path]:
+        return self._python or find_worker_python()
+
+    def available(self) -> bool:
+        return self._script.exists() and self._py() is not None
+
+    def files_needed(self, voices: Optional[List[Voice]] = None) -> List[str]:
+        return self._local.files_needed(voices)
+
+    def is_downloaded(self, voices: Optional[List[Voice]] = None) -> bool:
+        return self._local.is_downloaded(voices)
+
+    def download(self, voices: Optional[List[Voice]] = None, progress: Optional[Progress] = None) -> None:
+        self._local.download(voices, progress or self.progress)
+
+    # -- the child process
+
+    def _tail(self) -> str:
+        return " | ".join(list(self._stderr)[-3:])
+
+    def _reader(self, proc: subprocess.Popen) -> None:
+        try:
+            for line in proc.stdout:
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(ev, dict):
+                    ev["_p"] = proc.pid
+                    self._events.put(ev)
+        except (OSError, ValueError):
+            pass
+        self._events.put({"ev": "exit", "_p": proc.pid})
+
+    def _drain_stderr(self, proc: subprocess.Popen) -> None:
+        try:
+            for line in proc.stderr:
+                line = line.rstrip()
+                if line:
+                    self._stderr.append(line)
+                    log.debug("kokoro worker: %s", line)
+        except (OSError, ValueError):
+            pass
+
+    def _ensure(self) -> subprocess.Popen:
+        """The running worker; starts it (again) when there is none or it died. Raises EngineUnavailable."""
+        with self._spawn:
+            p = self._proc
+            if p is not None and p.poll() is None:
+                return p
+            if p is not None:
+                log.warning("kokoro worker died (exit %s): %s", p.returncode, self._tail())
+                self._kill(p)
+            py = self._py()
+            if py is None or not self._script.exists():
+                raise EngineUnavailable("no Python with torch and kokoro found (looked in $NIMBUS_VENV, "
+                                        "~/.local/share/nimbus/venv, ~/AI/caller/.venv)")
+            env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", **self._env}
+            if self.device_pref:
+                env["NIMBUS_KOKORO_DEVICE"] = self.device_pref
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+            self._events = queue.Queue()
+            self._stderr.clear()
+            self._loaded = False
+            try:
+                proc = subprocess.Popen([str(py), str(self._script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1, env=env,
+                                        creationflags=flags)
+            except OSError as e:
+                raise EngineUnavailable(f"could not start the voice worker: {e}") from e
+            self._proc = proc
+            self.starts += 1
+            threading.Thread(target=self._reader, args=(proc,), name="kokoro-worker-out", daemon=True).start()
+            threading.Thread(target=self._drain_stderr, args=(proc,), name="kokoro-worker-err", daemon=True).start()
+            log.info("kokoro worker started: %s (pid %s)", py, proc.pid)
+            try:
+                self._wait(lambda ev: ev.get("ev") == "ready", self.START_TIMEOUT, proc, "start")
+            except EngineUnavailable:
+                self._kill(proc)
+                raise
+            return proc
+
+    def _kill(self, proc: Optional[subprocess.Popen] = None) -> None:
+        with self._spawn:
+            proc = proc or self._proc
+            if proc is None:
+                return
+            if proc is self._proc:
+                self._proc = None
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            for f in (proc.stdin, proc.stdout, proc.stderr):
+                try:
+                    f.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def _send(self, **cmd) -> bool:
+        p = self._proc
+        if p is None or p.poll() is not None:
+            return False
+        try:
+            with self._wlock:
+                p.stdin.write(json.dumps(cmd, separators=(",", ":")) + "\n")
+                p.stdin.flush()
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def _wait(self, want: Callable[[dict], bool], timeout: float, proc: subprocess.Popen, what: str) -> dict:
+        end = time.monotonic() + timeout
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise EngineUnavailable(f"the voice worker did not {what} in {int(timeout)} s")
+            try:
+                ev = self._events.get(timeout=min(left, 0.5))
+            except queue.Empty:
+                continue
+            if ev.get("_p") != proc.pid:
+                continue
+            if ev.get("ev") == "exit":
+                raise EngineUnavailable(f"the voice worker stopped while it tried to {what}: " + (self._tail() or "no output"))
+            if ev.get("ev") == "error" and not ev.get("id"):
+                raise EngineUnavailable(str(ev.get("error") or "voice worker error"))
+            if want(ev):
+                return ev
+
+    # -- Engine API
+
+    def warmup(self) -> None:
+        proc = self._ensure()
+        if self._loaded:
+            return
+        self._send(cmd="warm")
+        self._wait(lambda ev: ev.get("ev") == "loaded", self.LOAD_TIMEOUT, proc, "load Kokoro")
+        self._loaded = True
+        log.info("kokoro worker loaded")
+
+    def stream(self, text: str, voice: Voice, speed: float) -> Iterator[Audio]:
+        self._cancel.clear()
+        for attempt in (0, 1):
+            proc = self._ensure()
+            self._id += 1
+            jid = self._id
+            self._send(cmd="synth", id=jid, text=text, voice=voice.id, speed=speed)
+            got = False
+            last = time.monotonic()
+            limit = self.CHUNK_TIMEOUT if (self._loaded or got) else self.LOAD_TIMEOUT
+            while True:
+                if self._cancel.is_set():
+                    return
+                try:
+                    ev = self._events.get(timeout=0.05)
+                except queue.Empty:
+                    if time.monotonic() - last > limit:
+                        self._kill(proc)
+                        raise RuntimeError(f"the voice worker went silent for {int(limit)} s")
+                    continue
+                if ev.get("_p") != proc.pid:
+                    continue
+                kind = ev.get("ev")
+                if kind == "exit":
+                    if got or attempt:
+                        raise RuntimeError("the voice worker stopped: " + (self._tail() or "no output"))
+                    log.warning("kokoro worker died before speaking; starting it again: %s", self._tail())
+                    break
+                if ev.get("id") != jid:
+                    continue
+                last, limit = time.monotonic(), self.CHUNK_TIMEOUT
+                if kind == "chunk":
+                    got = self._loaded = True
+                    yield Audio(base64.b64decode(ev.get("pcm", "")), int(ev.get("rate") or KOKORO_RATE))
+                elif kind == "error":
+                    raise RuntimeError(str(ev.get("error") or "voice worker error"))
+                elif kind == "done":
+                    return
+            # fell out of the loop: the worker died before any audio; the next pass starts a new one
+
+    def cancel(self) -> None:
+        self._cancel.set()
+        self._send(cmd="stop", upto=self._id)
+
+    def close(self) -> None:
+        with self._spawn:
+            p = self._proc
+            if p is None:
+                return
+            self._send(cmd="quit")
+            try:
+                p.wait(timeout=3)
+            except Exception:  # noqa: BLE001
+                pass
+            self._kill(p)
+            self._loaded = False
+
+
+def make_kokoro(device: Optional[str] = None, progress: Optional[Progress] = None) -> Engine:
+    """The Kokoro engine for this Python: in-process when torch and kokoro import here; otherwise the worker that
+    runs them in a venv python; otherwise the in-process one (which then reports itself unavailable)."""
+    local = KokoroEngine(device=device, progress=progress)
+    if local.available():
+        return local
+    w = KokoroWorkerEngine(device=device, progress=progress)
+    return w if w.available() else local
+
+
 # ---------------------------------------------------------------------------------------------- Pocket TTS
 
 
@@ -536,7 +813,7 @@ LOCAL_ENGINES = ("kokoro", "pocket", "system")
 ONLINE_ENGINES = ("edge", "openai")
 ENGINE_NAMES = ("auto",) + LOCAL_ENGINES + ONLINE_ENGINES
 
-register_engine("kokoro", KokoroEngine)
+register_engine("kokoro", make_kokoro)
 register_engine("pocket", PocketEngine)
 register_engine("system", SystemEngine)
 register_engine("edge", EdgeTTSEngine)
@@ -561,7 +838,7 @@ def resolve_engine(preference: str = "auto", online: Optional[dict] = None, devi
             return EdgeTTSEngine()
         kw = cfg if isinstance(cfg, dict) else {}
         return OpenAITTSEngine(**{k: kw[k] for k in ("api_key", "model", "base_url") if kw.get(k)})
-    k = KokoroEngine(device=device, progress=progress)
+    k = make_kokoro(device=device, progress=progress)
     p = PocketEngine(progress=progress)
     s = SystemEngine(system_kind, system_voice)
     if preference == "kokoro":

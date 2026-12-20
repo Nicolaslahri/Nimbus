@@ -259,6 +259,7 @@ class ResolveTests(unittest.TestCase):
     def patch(self, kokoro, pocket, device="cpu"):
         from voice.talkback import system
         ps = [mock.patch.object(engines.KokoroEngine, "available", lambda s: kokoro),
+              mock.patch.object(engines, "find_worker_python", lambda: None),   # no venv worker on this machine
               mock.patch.object(engines.KokoroEngine, "is_downloaded", lambda s, v=None: True),   # automatic only counts downloaded voices
               mock.patch.object(system, "available_kinds", lambda: []),
               mock.patch.object(engines.PocketEngine, "available", lambda s: pocket),

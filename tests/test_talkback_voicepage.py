@@ -230,6 +230,7 @@ class SystemEngines(unittest.TestCase):
 class ResolveEngine(unittest.TestCase):
     def test_automatic_uses_a_system_engine_when_nothing_else_can(self):
         with mock.patch.object(engines.KokoroEngine, "available", return_value=False), \
+                mock.patch.object(engines, "find_worker_python", return_value=None), \
                 mock.patch.object(engines.PocketEngine, "available", return_value=False), \
                 mock.patch.object(system, "available_kinds", return_value=["espeak"]):
             e = engines.resolve_engine("auto")

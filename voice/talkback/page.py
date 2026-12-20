@@ -40,7 +40,7 @@ def _has(mod: str) -> bool:
 
 def kokoro_state() -> Dict[str, bool]:
     """installed = the python packages are there; downloaded = the voices are on disk; hub = the download can run."""
-    k = _engines.KokoroEngine()
+    k = _engines.make_kokoro()
     wanted = [v for v in VOICES.values() if v.engine == "kokoro"]
     return {"installed": k.available(), "downloaded": k.is_downloaded(wanted), "hub": _has("huggingface_hub")}
 
@@ -121,4 +121,4 @@ def download_voices(progress: Callable[[str, int], None], voices=None) -> None:
     """Fetch Kokoro's weights and the voice files from the official Hugging Face repo Talkback already uses
     (hexgrad/Kokoro-82M). Blocking: call it off the main thread. Raises EngineUnavailable on failure."""
     wanted = voices or [v for v in VOICES.values() if v.engine == "kokoro"]
-    _engines.KokoroEngine().download(wanted, progress)
+    _engines.make_kokoro().download(wanted, progress)
