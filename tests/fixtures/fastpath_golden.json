@@ -1701,7 +1701,7 @@
     {
      "do": "web_click_selector",
      "label": "First video",
-     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, a#video-title"
+     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, yt-lockup-view-model h3 a[href*='/watch'], ytd-rich-item-renderer a#video-title-link, yt-lockup-view-model a[href*='/watch'], a#video-title"
     }
    ]
   ],
@@ -3713,7 +3713,7 @@
     {
      "do": "web_click_selector",
      "label": "First video",
-     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, a#video-title"
+     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, yt-lockup-view-model h3 a[href*='/watch'], ytd-rich-item-renderer a#video-title-link, yt-lockup-view-model a[href*='/watch'], a#video-title"
     }
    ]
   ],
@@ -3736,7 +3736,7 @@
     {
      "do": "web_click_selector",
      "label": "First video",
-     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, a#video-title"
+     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, yt-lockup-view-model h3 a[href*='/watch'], ytd-rich-item-renderer a#video-title-link, yt-lockup-view-model a[href*='/watch'], a#video-title"
     }
    ]
   ],
@@ -3765,7 +3765,7 @@
     {
      "do": "web_click_selector",
      "label": "First video",
-     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, a#video-title"
+     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, yt-lockup-view-model h3 a[href*='/watch'], ytd-rich-item-renderer a#video-title-link, yt-lockup-view-model a[href*='/watch'], a#video-title"
     }
    ]
   ],
@@ -3960,7 +3960,7 @@
     {
      "do": "web_click_selector",
      "label": "First video",
-     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, a#video-title"
+     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, yt-lockup-view-model h3 a[href*='/watch'], ytd-rich-item-renderer a#video-title-link, yt-lockup-view-model a[href*='/watch'], a#video-title"
     }
    ]
   ],

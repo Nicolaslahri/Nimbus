@@ -614,7 +614,9 @@ class Bridge(nimbus_bridge.Bridge):
                          start=serve)
 
 # YouTube result links: the long-standing renderer, and the newer lockup card that search and home now use
-YT_VIDEO_LINKS = "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title"
+YT_VIDEO_LINKS = ("ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, "
+                  "yt-lockup-view-model h3 a[href*='/watch'], ytd-rich-item-renderer a#video-title-link, "
+                  "yt-lockup-view-model a[href*='/watch']")   # YouTube's 2026 search layout (lockup cards) too
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
 NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
 ANY_BROWSER = re.compile(r"firefox|zen|librewolf|waterfox|floorp|safari|epiphany|falkon|tor.?browser|mullvad", re.I)   # no page bridge, still a browser
