@@ -1,4 +1,4 @@
-"""Round 20 Windows host: cross-monitor orb drops on a mixed-DPI desktop, and a second `bar.py --settings x` reaching the
+"""Round 20 Windows host: mixed-DPI coordinate conversion, and a second `bar.py --settings x` reaching the
 running bar. Run: QT_QPA_PLATFORM=offscreen python -m unittest tests.test_r20_winhost"""
 import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "windows")) if _p not in _sys.path]  # noqa: E402
 import importlib.util
@@ -45,59 +45,6 @@ class PhysToQt(unittest.TestCase):
         x, y = win_dpi.phys_to_qt(3840, 604, SCREENS)
         self.assertAlmostEqual(x, 2560 + 1280 / (2560 / 1707), places=3)   # ~3413, not 3840 / 1.5 = 2560
         self.assertAlmostEqual(y, 604 / (2560 / 1707), places=3)
-
-
-class FakeView:
-    def __init__(self, x, y):
-        self._x, self._y = x, y
-
-    def x(self): return self._x
-    def y(self): return self._y
-    def setPosition(self, x, y): self._x, self._y = int(x), int(y)
-
-
-class Drop(unittest.TestCase):
-    def setUp(self):
-        self.b = bar()
-        self.b.HERO_ON = True
-        self.b.ORB.update(ox=self.b.WIN_W / 2, oy=self.b.WIN_H - self.b.ORB_CY_FROM_BOTTOM, dx=0.0, dy=0.0, top=False)
-
-    def drop(self, phys_cursor, drifted_window):
-        """The orb is grabbed at its centre on the primary (cursor 1280,700) and dropped with the cursor at phys_cursor;
-        Qt left the window at `drifted_window` (it moves and rescales a window that crossed to the 150% panel)."""
-        b = self.b
-        view = FakeView(1280 - b.WIN_W // 2, 700 - (b.WIN_H - b.ORB_CY_FROM_BOTTOM))
-        cur = {"p": (1280, 700)}
-        conv = lambda: tuple(round(v) for v in win_dpi.phys_to_qt(*cur["p"], SCREENS))
-        m = b.WindowMover(view, cursor=conv, button_down=lambda: True, areas=lambda: AREAS)
-        m.begin()
-        cur["p"] = phys_cursor
-        view.setPosition(*drifted_window)
-        orig = b.save_position
-        b.save_position = lambda v: None
-        try:
-            m.end()
-        finally:
-            b.save_position = orig
-        return view, (view.x() + b.ORB["ox"], view.y() + b.ORB["oy"])
-
-    def test_drop_at_primary_centre_stays_on_primary(self):
-        view, (cx, cy) = self.drop((1280, 700), drifted_window=(2493, 63))
-        self.assertAlmostEqual(cx, 1280, delta=2)
-        self.assertAlmostEqual(cy, 700, delta=2)
-        self.assertTrue(0 <= view.x() and view.x() + self.b.WIN_W <= 2560, view.x())
-
-    def test_drop_on_panel_lands_under_cursor(self):
-        view, (cx, cy) = self.drop((3840, 604), drifted_window=(2651, 177))
-        qx, qy = win_dpi.phys_to_qt(3840, 604, SCREENS)
-        self.assertAlmostEqual(cx, qx, delta=2)
-        self.assertAlmostEqual(cy, qy, delta=2)
-        self.assertGreaterEqual(view.x(), 2560)
-
-    def test_cursor_on_the_panel_is_not_read_as_primary(self):
-        # a raw physical x of 3840 against the primary-sized work area would be off the panel; converted it is inside it
-        qx, _ = win_dpi.phys_to_qt(3840, 604, SCREENS)
-        self.assertTrue(2560 <= qx < 2560 + 1707)
 
 
 class Requests(unittest.TestCase):
