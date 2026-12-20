@@ -430,6 +430,19 @@ class ModelDriver(AdapterDriver):
         if card is None:
             raise _fail("product_moved")
         adds = [v for v in self._within(views, card.n) if ADD_RE.search(v.label) and not v.blocked and v.note != "disabled"]
+        # An "ADD" text inside an "ADD" button is the same control twice (live Blinkit: div[role=button] ADD > div ADD):
+        # keep the outermost, so one real button is never sent to the model as a choice between two.
+        ids = {v.n for v in adds}
+        by = {v.n: v for v in views}
+
+        def _nested(v) -> bool:
+            a, hops = v.inside, 0
+            while a and hops < 12:
+                if a in ids:
+                    return True
+                a, hops = (by[a].inside if a in by else 0), hops + 1
+            return False
+        adds = [v for v in adds if not _nested(v)]
         if len(adds) == 1:
             first = adds[0]
         elif adds:

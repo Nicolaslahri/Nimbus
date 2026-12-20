@@ -266,3 +266,30 @@ class StaleRefRetry(unittest.TestCase):
             fn = getattr(agent.ModelDriver.add_to_cart, "__wrapped__", None)
             (fn(d, "p1", 1) if fn else d.add_to_cart("p1", 1))
         self.assertEqual(len(n), 1)
+
+
+class NestedAddIsOneControl(unittest.TestCase):
+    """Live 2026-12-21 (Blinkit): div[role=button] 'ADD' > div 'ADD' was listed twice inside the card; the model was asked to
+    choose between the two and the order stopped with no_add_control."""
+
+    def test_the_inner_add_text_is_dropped(self):
+        from shop.generic import ControlView
+        import inspect
+        from shop import agent
+        src = inspect.getsource(agent.ModelDriver._add_once)
+        self.assertIn("_nested", src)
+        card = ControlView(13, "button", "Amul Cow Milk 1 ltr ₹65 ADD", False, "", "", 0)
+        outer = ControlView(14, "button", "ADD", False, "", "", 13)
+        inner = ControlView(15, "button", "ADD", False, "", "", 14)
+        views = [card, outer, inner]
+        ids = {14, 15}
+        by = {v.n: v for v in views}
+
+        def nested(v):
+            a = v.inside
+            while a:
+                if a in ids:
+                    return True
+                a = by[a].inside if a in by else 0
+            return False
+        self.assertEqual([v.n for v in (outer, inner) if not nested(v)], [14])
