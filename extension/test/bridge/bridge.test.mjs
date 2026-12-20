@@ -7,14 +7,15 @@ import { rig, connectV2, settle, makeArea } from "./helpers.mjs";
 
 // ---------------------------------------------------------------- pure helpers
 
-test("backoff grows, caps at 30 s, jitter stays within 50-100%", () => {
-  assert.equal(backoffDelay(0, () => 1), 500);
-  assert.equal(backoffDelay(3, () => 1), 4000);
-  assert.equal(backoffDelay(20, () => 1), 30000);
-  assert.equal(backoffDelay(20, () => 0), 15000);
-  for (let a = 0; a < 12; a++) {
+test("backoff grows 1 s -> 10 s, caps there for ever, jitter stays within 50-100%", () => {
+  assert.equal(backoffDelay(0, () => 1), 1000);
+  assert.equal(backoffDelay(3, () => 1), 8000);
+  assert.equal(backoffDelay(4, () => 1), 10000);
+  assert.equal(backoffDelay(20, () => 1), 10000);
+  assert.equal(backoffDelay(20, () => 0), 5000);
+  for (let a = 0; a < 40; a++) {
     const d = backoffDelay(a);
-    assert.ok(d >= 250 && d <= 30000);
+    assert.ok(d >= 500 && d <= 10000);
   }
 });
 
@@ -173,10 +174,10 @@ test("close -> backoff retry with growing delay; success resets attempts after s
   r.last().drop();
   assert.equal(r.client.getStatus().state, "backoff");
   assert.equal(r.instances.length, 1);
-  await r.clock.advance(499); assert.equal(r.instances.length, 1);
+  await r.clock.advance(999); assert.equal(r.instances.length, 1);
   await r.clock.advance(2); assert.equal(r.instances.length, 2);
-  r.last().drop(); // second failure: 1000 ms
-  await r.clock.advance(999); assert.equal(r.instances.length, 2);
+  r.last().drop(); // second failure: 2000 ms
+  await r.clock.advance(1999); assert.equal(r.instances.length, 2);
   await r.clock.advance(2); assert.equal(r.instances.length, 3);
   const ws = r.last(); ws.open(); ws.recv({ type: "welcome", v: 2 }); await settle();
   assert.ok(r.client.attempts > 0);
@@ -224,7 +225,7 @@ test("connect timeout in CONNECTING retries", async () => {
   await r.clock.advance(T.connectTimeoutMs + 1);
   assert.equal(r.client.getStatus().state, "backoff");
   assert.equal(r.client.getStatus().lastError.code, "connect");
-  await r.clock.advance(600);
+  await r.clock.advance(1100);
   assert.equal(r.instances.length, 2);
 });
 
@@ -237,13 +238,13 @@ test("constructor throwing is a retry, not a crash", async () => {
 
 // ---------------------------------------------------------------- reject / replaced
 
-test("auth reject halts retries; alarm does not retry; manual connect and new token do", async () => {
+test("auth reject: shown as auth_failed, an alarm inside the 10 s wait does not retry, a new token or manual connect does at once", async () => {
   const r = rig({ config: { token: "bad" } });
   await r.client.start();
   const ws = r.last(); ws.open(); ws.recv({ type: "reject", code: "auth" }); await settle();
   assert.equal(r.client.getStatus().state, "auth_failed");
   assert.match(r.client.getStatus().lastError.hint, /pairing code/);
-  await r.clock.advance(120000); r.client.ensureConnected("alarm");
+  await r.clock.advance(T.authRetryMs - 1000); r.client.ensureConnected("alarm");
   assert.equal(r.instances.length, 1);
   await r.client.setConfig({ token: "good" });
   assert.equal(r.instances.length, 2);
@@ -254,12 +255,26 @@ test("auth reject halts retries; alarm does not retry; manual connect and new to
   assert.equal(r.instances.length, 3);
 });
 
-test("auth_failed is retried slowly (10 min) by the alarm path", async () => {
+test("auth_failed never gives up: it retries by itself every 10 s, hour after hour", async () => {
   const r = rig();
   await r.client.start();
-  const ws = r.last(); ws.open(); ws.recv({ type: "reject", code: "auth" }); await settle();
-  await r.clock.advance(T.authRetryMs + 1);
-  r.client.ensureConnected("alarm");
+  for (let i = 1; i <= 30; i++) {
+    const ws = r.last(); ws.open(); ws.recv({ type: "reject", code: "auth" }); await settle();
+    assert.equal(r.client.getStatus().state, "auth_failed");
+    await r.clock.advance(T.authRetryMs + 1);
+    assert.equal(r.instances.length, i + 1, "retry " + i);
+  }
+  // and it connects as soon as the daemon accepts the code again (a daemon restart changed what it accepts)
+  const ws = r.last(); ws.open(); ws.recv({ type: "welcome", v: 2 }); await settle();
+  assert.equal(r.client.getStatus().state, "connected");
+});
+
+test("incompatible daemon is retried too (the daemon may have been updated)", async () => {
+  const r = rig();
+  await r.client.start();
+  const ws = r.last(); ws.open(); ws.recv({ type: "reject", code: "version" }); await settle();
+  assert.equal(r.client.getStatus().state, "incompatible");
+  await r.clock.advance(T.incompatibleRetryMs + 1);
   assert.equal(r.instances.length, 2);
 });
 
@@ -277,7 +292,7 @@ test("unknown reject code backs off normally", async () => {
   assert.equal(r.client.getStatus().state, "backoff");
 });
 
-test("replaced: wait 30 s then reconnect; a storm of three stops auto-retry", async () => {
+test("replaced: wait 5 s then reconnect; a storm of three slows to 10 s but never stops", async () => {
   const r = rig();
   let ws = await connectV2(r);
   ws.recv({ type: "replaced" }); await settle();
@@ -288,8 +303,8 @@ test("replaced: wait 30 s then reconnect; a storm of three stops auto-retry", as
   for (let i = 0; i < 2; i++) { ws = r.last(); ws.open(); ws.recv({ type: "welcome", v: 2 }); await settle(); ws.recv({ type: "replaced" }); await settle(); await r.clock.advance(T.replacedRetryMs + 1); }
   const n = r.instances.length;
   assert.equal(r.client.getStatus().state, "replaced");
-  await r.clock.advance(60000); r.client.ensureConnected("alarm");
-  assert.equal(r.instances.length, n, "storm: no automatic retry");
+  await r.clock.advance(T.replacedStormRetryMs + 1);
+  assert.equal(r.instances.length, n + 1, "storm: still retried, at the slow rate");
 });
 
 // ---------------------------------------------------------------- keepalive
@@ -347,7 +362,7 @@ test("reply produced while disconnected is queued, persisted, and flushed after 
   assert.equal(r.client.getStatus().queued, 1);
   await r.client.flush();
   assert.equal(r.session.data[KEYS.outbox].length, 1);
-  await r.clock.advance(600);
+  await r.clock.advance(1100);
   const ws2 = r.last(); ws2.open(); ws2.recv({ type: "welcome", v: 2 }); await settle();
   assert.deepEqual(ws2.sent.find((m) => m.id === 5), { id: 5, ok: true, result: { late: true } });
   assert.equal(r.client.getStatus().queued, 0);
@@ -373,7 +388,7 @@ test("ws.send throwing queues the message and triggers a reconnect", async () =>
   assert.equal(r.client.emitEvent("tab", { id: 1 }), "queued");
   assert.equal(r.client.getStatus().state, "backoff");
   assert.equal(r.client.getStatus().queued, 1);
-  await r.clock.advance(600);
+  await r.clock.advance(1100);
   const ws2 = r.last(); ws2.open(); ws2.recv({ type: "welcome", v: 2 }); await settle();
   assert.ok(ws2.sent.some((m) => m.type === "event" && m.name === "tab"));
 });
@@ -514,4 +529,80 @@ test("status is published on each change and persisted for the popup", async () 
   await connectV2(r); await r.client.flush();
   assert.ok(r.statuses.some((s) => s.state === "handshaking"));
   assert.equal(r.session.data[KEYS.status].state, "connected");
+});
+
+// ---------------------------------------------------------------- never give up (r28)
+
+test("keeps reconnecting for ever with the delay capped at 10 s (daemon gone for hours)", async () => {
+  const r = rig();
+  await r.client.start();
+  let tries = r.instances.length;
+  for (let i = 0; i < 400; i++) { // ~ an hour of failures
+    r.last().drop(1006);
+    const before = r.clock.t;
+    let waited = 0;
+    while (r.instances.length === tries && waited < 11000) { await r.clock.advance(250); waited += 250; }
+    assert.equal(r.instances.length, tries + 1, "attempt " + i + " came within 11 s");
+    tries++;
+    assert.ok(r.clock.t - before <= T.backoffCapMs + 250);
+  }
+  // the daemon comes back: the very next attempt connects
+  const ws = r.last(); ws.open(); ws.recv({ type: "welcome", v: 2 }); await settle();
+  assert.equal(r.client.getStatus().state, "connected");
+});
+
+test("a worker killed and restarted (timers lost) reconnects from the 30 s alarm, whatever it was doing", async () => {
+  for (const kill of ["backoff", "auth_failed", "connecting"]) {
+    const r = rig();
+    await r.client.start();
+    const ws = r.last();
+    if (kill === "backoff") ws.drop();
+    if (kill === "auth_failed") { ws.open(); ws.recv({ type: "reject", code: "auth" }); await settle(); }
+    // a fresh worker: same storage, new client object, no timers
+    const r2 = rig({ local: r.local, session: r.session });
+    await r2.client.start();
+    assert.equal(r2.instances.length, 1, kill + ": a new worker connects at once");
+  }
+});
+
+test("alarm with a socket stuck in CONNECTING (its timers died) tears it down and retries", async () => {
+  const r = rig();
+  await r.client.start();
+  r.clock.timers = []; // the worker slept through connectTimeout
+  r.clock.t += T.stuckHandshakeMs + 1000;
+  r.client.ensureConnected("alarm");
+  assert.equal(r.client.getStatus().state, "backoff");
+  await r.clock.advance(1100);
+  assert.equal(r.instances.length, 2);
+});
+
+test("a socket already CLOSED without onclose is replaced on the next wake", async () => {
+  const r = rig();
+  const ws = await connectV2(r);
+  ws.readyState = 3; // closed under us, no event
+  r.client.ensureConnected("alarm");
+  assert.equal(r.client.getStatus().state, "backoff");
+  await r.clock.advance(1100);
+  assert.equal(r.instances.length, 2);
+});
+
+test("wake (tab / window event) connects at once, throttled to one attempt per 2 s, and never opens a second socket", async () => {
+  const r = rig();
+  await r.client.start();
+  r.last().drop(); // backoff, timer pending ~1 s
+  await r.clock.advance(100);
+  r.client.ensureConnected("wake");
+  assert.equal(r.instances.length, 1, "first attempt was under 2 s ago: wait for the timer");
+  await r.clock.advance(T.wakeMinGapMs);
+  r.client.ensureConnected("wake");
+  assert.ok(r.instances.length >= 2);
+  const n = r.instances.length;
+  for (let i = 0; i < 10; i++) r.client.ensureConnected("wake");
+  assert.equal(r.instances.length, n, "a socket is already trying");
+  // a wake never overrides a refusal wait
+  const ws = r.last(); ws.open(); ws.recv({ type: "reject", code: "auth" }); await settle();
+  const m = r.instances.length;
+  await r.clock.advance(T.wakeMinGapMs + 1);
+  r.client.ensureConnected("wake");
+  assert.equal(r.instances.length, m);
 });

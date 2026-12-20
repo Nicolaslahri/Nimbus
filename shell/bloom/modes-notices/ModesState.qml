@@ -61,13 +61,44 @@ QtObject {
         else pending = pending.concat([n])
     }
     function advance() {            // the toast has run its time
+        const wasBridge = current !== null && current.key === "bridge"
         if (pending.length > 0) { current = pending[0]; pending = pending.slice(1); serial++ }
         else current = null
+        if (wasBridge) { bridgeShown = false; if (bridgeBad()) bridgeTimer.restart() }   // dismissed or acted on while it is still down: ask again later
     }
     function markRead() {
         history = history.map(function (h) { return { text: h.text, ts: h.ts, unread: false } })
     }
     onPanelOpenChanged: if (!panelOpen) markRead()
+
+    // ---- the browser bridge: a toast from the orb only when it STAYS down while a browser is running.
+    // The daemon already reports `conn` only after a 3 s debounce and only while a browser is open (a closed browser, or a
+    // flap, is never reported); a normal daemon restart reconnects well inside the delay below, which cancels the timer.
+    property bool bridgeShown: false
+    property int bridgeDelayMs: 12000               // 3 s (daemon debounce) + 12 s = the bridge has been down for 15 s
+    readonly property Timer bridgeTimer: Timer { interval: ms.bridgeDelayMs; onTriggered: ms.bridgeCheck() }
+    function bridgeBad() {
+        const c = ui && ui.fb ? ui.fb.conn : null
+        const s = c && c.state ? String(c.state) : "ok"
+        return s === "reconnecting" || s === "down" || s === "restarted"
+    }
+    function bridgeCheck() {
+        if (!bridgeBad() || bridgeShown) return
+        bridgeShown = true
+        push({ key: "bridge", text: "Browser disconnected", tone: "warn", action: "Reconnect", life: 1800,
+               act: { k: "fix", d: { id: "reconnect_browser" } } })
+    }
+    Component.onCompleted: bridgeChanged()          // the shell may start while the bridge is already down
+    function bridgeChanged() {
+        if (bridgeBad()) { if (!bridgeShown && !bridgeTimer.running) bridgeTimer.start(); return }
+        bridgeTimer.stop()
+        if (!bridgeShown) return
+        bridgeShown = false
+        pending = pending.filter(function (n) { return n.key !== "bridge" })
+        if (current !== null && current.key === "bridge") {      // it is back: the toast goes (a "Back online" toast follows)
+            if (pending.length > 0) { current = pending[0]; pending = pending.slice(1); serial++ } else current = null
+        }
+    }
 
     // ---- daemon events (the host's daemonEvent signal)
     function onEvent(ev, d) {
@@ -105,6 +136,7 @@ QtObject {
     readonly property Connections online: Connections {
         target: ms.ui && ms.ui.fb ? ms.ui.fb : null
         ignoreUnknownSignals: true
+        function onConnChanged() { ms.bridgeChanged() }
         function onConnBackOnlineChanged() { if (ms.ui.fb.connBackOnline) ms.push(MB.notice("backonline", {}, ms.ui)) }
     }
 

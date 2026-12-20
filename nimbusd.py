@@ -10368,12 +10368,18 @@ class Daemon:
         """The browser bridge as one word, reported only after it held for 3 s (a flap inside that is silent).
         A closed browser is not a lost connection: while no browser is running the bridge counts as fine."""
         deb = feedback.Debounce("ok")
-        ever_up, down_at, since = False, time.time(), feedback.ms()
+        seen = os.path.join(os.path.dirname(self.state_path), "bridge-seen")  # the extension paired on this machine before
+        ever_up, down_at, since = os.path.exists(seen), time.time(), feedback.ms()  # a daemon restart must not hide a bridge that never came back
         last_check, browser = 0.0, True
         while True:
             time.sleep(0.5)
             up = self.bridge.up
             if up:
+                if not ever_up:
+                    try:
+                        open(seen, "w").close()
+                    except OSError:
+                        pass
                 ever_up, down_at = True, time.time()
             elif time.time() - last_check > 2.0:
                 last_check, browser = time.time(), browser_running()
@@ -10404,12 +10410,7 @@ class Daemon:
             else:
                 ok, plain = False, "There is nothing to try again."
         elif fid == "reconnect_browser":
-            for c in list(self.bridge.clients):  # the extension reloads and connects again
-                try:
-                    self.bridge._send(c, json.dumps({"id": 0, "op": "reload"}).encode())
-                except Exception:  # noqa: BLE001
-                    pass
-            plain = "Reconnecting the browser."
+            ok, plain = feedback.reconnect_result(self.bridge.poke_reload())  # the extension reloads and connects again
         elif fid == "take_over" and self.task and getattr(self.task, "_running", False):
             self.task.takeover()
         elif fid == "show_log":

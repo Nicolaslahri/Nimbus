@@ -26,6 +26,15 @@ class ModesText(unittest.TestCase):
             self.assertIn("root.daemonEvent(o.ev, o.data)", src, f)
             self.assertIn('root.daemonEvent("enroll", e)', src, f)
 
+    def test_bloom_hosts_do_not_show_the_old_connection_card_for_the_bridge(self):
+        for f in ("shell/shell.qml", "windows/bar.qml"):
+            src = (ROOT / f).read_text(encoding="utf-8")
+            i = src.index("ConnectionNotice {")
+            block = src[i:i + 700]
+            self.assertIn("conn: null", block, f)
+            self.assertIn("daemonNote: null", block, f)
+            self.assertNotIn("feedback.conn", block, f)
+
     def test_the_stage_instantiates_the_modes_parts_and_routes_their_actions(self):
         src = (ROOT / "shell/bloom/BloomStage.qml").read_text(encoding="utf-8")
         for needle in ("MN.ModesState {", "MN.ModesToast {", "MN.ModesRing {", 'a.k === "modes"', "toast.hitBox"):
@@ -172,6 +181,46 @@ class ModesInTheShell(unittest.TestCase):
         self.assertEqual(self.modes("m.current.action"), "Undo")
         h.exec("root.bloomStageForTests().modesObj.act(root.bloomStageForTests().modesObj.current.act.d)")
         self.assertIn({"cmd": "undo", "undo_id": "u1"}, self.sent())      # from the notice's own undo id, whatever the feedback layer holds
+
+    def test_bridge_toast_only_when_it_stays_down_and_goes_when_back(self):
+        h = self.h
+        h.exec("root.bloomStageForTests().modesObj.bridgeDelayMs = 400")
+        # a flap / normal daemon restart: down, then back inside the delay: no toast at all
+        h.exec(ev("conn", {"state": "restarted", "detail": "Nimbus restarted"}))
+        self.settle(100, 6)
+        h.exec(ev("conn", {"state": "ok"}))
+        self.settle(700, 20)
+        self.assertFalse(any(x["text"] == "Browser disconnected" for x in self.modes("m.history")))
+        # it stays down: the toast, with the one Reconnect action
+        h.exec(ev("conn", {"state": "reconnecting", "detail": "Browser bridge", "fix": {"id": "reconnect_browser", "label": "Reconnect browser"}}))
+        self.settle(100, 6)
+        self.assertNotEqual(self.modes("m.current ? m.current.text : ''"), "Browser disconnected", "not before the delay")
+        self.settle(700, 20)
+        if self.modes("m.current.text") == "Back online":      # the flap's own toast is still up: the bridge toast waits its turn
+            self.assertTrue(self.modes("m.pending.some(n => n.key === 'bridge')"))
+            h.exec("root.bloomStageForTests().modesObj.advance()")
+        self.assertEqual(self.modes("m.current.text"), "Browser disconnected")
+        self.assertEqual(self.modes("m.current.action"), "Reconnect")
+        self.assertEqual(self.modes("m.current.act"), {"k": "fix", "d": {"id": "reconnect_browser"}})
+        h.exec(ev("conn", {"state": "down", "detail": "Browser bridge", "fix": {"id": "reconnect_browser", "label": "Reconnect browser"}}))
+        self.settle(100, 6)
+        self.assertEqual(self.modes("m.current.text"), "Browser disconnected", "reconnecting -> down keeps the one toast")
+        # back: the toast leaves by itself ("Back online" follows)
+        h.exec(ev("conn", {"state": "ok"}))
+        self.settle(100, 6)
+        self.assertNotEqual(self.modes("m.current ? m.current.text : ''"), "Browser disconnected")
+        self.assertFalse(self.modes("m.bridgeShown"))
+
+    def test_bridge_toast_reappears_if_dismissed_while_still_down(self):
+        h = self.h
+        h.exec("root.bloomStageForTests().modesObj.bridgeDelayMs = 300")
+        h.exec(ev("conn", {"state": "down", "detail": "Browser bridge", "fix": {"id": "reconnect_browser", "label": "Reconnect browser"}}))
+        self.settle(600, 20)
+        self.assertEqual(self.modes("m.current.text"), "Browser disconnected")
+        h.exec("root.bloomStageForTests().modesObj.advance()")
+        self.assertFalse(self.modes("m.toastOn"))
+        self.settle(600, 20)
+        self.assertEqual(self.modes("m.current.text"), "Browser disconnected")
 
     def test_a_daemon_notice_with_a_fix_runs_the_fix(self):
         h = self.h

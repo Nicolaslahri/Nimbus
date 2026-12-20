@@ -27,16 +27,19 @@ export const T = {
   pingEveryMs: 20000,     // also keeps the MV3 worker alive (ws traffic resets its idle timer)
   deadAfterMs: 45000,     // v2: nothing received for this long means the link is dead
   stableAfterMs: 10000,   // connected this long: reset the backoff counter
-  backoffBaseMs: 500,
-  backoffCapMs: 30000,
+  backoffBaseMs: 1000,    // retries never stop: 1 s, 2 s, 4 s, 8 s, then every 10 s for as long as the daemon is away
+  backoffCapMs: 10000,
+  wakeMinGapMs: 2000,     // a tab/window event may connect at once, but not more often than this
+  stuckHandshakeMs: 15000, // a socket still connecting / handshaking this long is dead (its timers died with the worker)
   replyTtlMs: 30000,      // a queued reply older than this is useless (the caller timed out)
   eventTtlMs: 300000,
   defaultOpTimeoutMs: 30000,
   maxOpTimeoutMs: 180000,
-  authRetryMs: 600000,       // a rejected token is retried this rarely (popup/manual retries at once)
-  replacedRetryMs: 30000,
-  replacedStormRetryMs: 600000,
-  incompatibleRetryMs: 1800000,
+  // A refusal never ends the retrying (a daemon restart changes what it accepts); it only slows it, to 10 s at most.
+  authRetryMs: 10000,
+  replacedRetryMs: 5000,
+  replacedStormRetryMs: 10000,
+  incompatibleRetryMs: 10000,
 };
 
 export const LIMITS = {

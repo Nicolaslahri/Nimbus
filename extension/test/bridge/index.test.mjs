@@ -5,7 +5,7 @@ import { MSG_TYPE, ALARM, KEYS } from "../../src/bridge/config.js";
 
 function fakeChrome() {
   const L = () => { const a = []; return { a, addListener: (f) => a.push(f) }; };
-  const ev = { startup: L(), installed: L(), alarm: L(), storage: L(), focus: L(), created: L(), removed: L(), msg: L() };
+  const ev = { startup: L(), installed: L(), alarm: L(), storage: L(), focus: L(), created: L(), removed: L(), msg: L(), tcreated: L(), tactivated: L(), tupdated: L(), tremoved: L() };
   const alarms = {};
   const sentMessages = [];
   return {
@@ -15,6 +15,7 @@ function fakeChrome() {
         sendMessage: async (m) => { sentMessages.push(m); } },
       alarms: { onAlarm: ev.alarm, get: async (n) => alarms[n], create: (n, o) => { alarms[n] = o; } },
       storage: { local: Object.assign(makeArea(), {}), session: makeArea(), onChanged: ev.storage },
+      tabs: { onCreated: ev.tcreated, onActivated: ev.tactivated, onUpdated: ev.tupdated, onRemoved: ev.tremoved },
       windows: { WINDOW_ID_NONE: -1, onFocusChanged: ev.focus, onCreated: ev.created, onRemoved: ev.removed,
         getAll: async () => [{ focused: true }] },
     },
@@ -31,7 +32,9 @@ test("register wires listeners synchronously, creates the wake alarm, answers po
   const { register, emitEvent } = await import("../../src/bridge/index.js");
   const client = register(api);
   // synchronous registration
-  for (const k of ["startup", "installed", "alarm", "storage", "focus", "created", "removed", "msg"]) assert.equal(fc.ev[k].a.length, 1, k);
+  for (const k of ["startup", "installed", "alarm", "storage", "msg", "tcreated", "tactivated", "tupdated", "tremoved"]) assert.equal(fc.ev[k].a.length, 1, k);
+  for (const k of ["focus", "created"]) assert.equal(fc.ev[k].a.length, 2, k + " (profile report + wake)");
+  assert.equal(fc.ev.removed.a.length, 1);
   assert.equal(typeof hooks.onStop, "function");
   assert.equal(register(api), client, "idempotent");
   await settle();
@@ -72,6 +75,17 @@ test("register wires listeners synchronously, creates the wake alarm, answers po
   fc.chrome.storage.local.data[KEYS.config] = { port: 9556, token: "pair-123", installId: "", enabled: true };
   fc.ev.storage.a[0]({ [KEYS.config]: {} }, "local"); await settle();
   assert.equal(instances.at(-1).url, "ws://127.0.0.1:9556/hands");
+
+  // tab and window activity is a wake-up: a suspended worker that is woken by it reconnects at once
+  const seen = [];
+  const orig = client.ensureConnected.bind(client);
+  client.ensureConnected = (why) => { seen.push(why); return orig(why); };
+  for (const k of ["tcreated", "tactivated", "tupdated", "tremoved", "created"]) fc.ev[k].a[0]({});
+  fc.ev.focus.a[0](5);
+  assert.deepEqual(seen.filter((x) => x === "wake").length, 6);
+  fc.ev.startup.a[0]();
+  assert.ok(seen.includes("startup"));
+  client.ensureConnected = orig;
 
   await ask({ type: MSG_TYPE, cmd: "disconnect" });
   assert.equal(client.getStatus().state, "disabled");

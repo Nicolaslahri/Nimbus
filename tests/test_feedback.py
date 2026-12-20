@@ -179,6 +179,26 @@ class Plain(unittest.TestCase):
         t[0] = 7
         self.assertIsNone(d.feed("reconnecting"))  # said once
 
+    def test_reconnect_browser_says_the_truth_when_nothing_is_connected(self):
+        self.assertEqual(feedback.reconnect_result(2), (True, "Reconnecting the browser."))
+        ok, plain = feedback.reconnect_result(0)
+        self.assertFalse(ok)                               # nothing could be poked: no false "Reconnecting"
+        self.assertIn("Click the Nimbus Hands icon", plain)
+
+    def test_poke_reload_asks_only_live_extensions(self):
+        import nimbus_bridge
+        b = nimbus_bridge.Bridge.__new__(nimbus_bridge.Bridge)
+        b.lock = threading.RLock()
+        a, c, dead = object(), object(), object()
+        b.clients = {a: {"authed": True}, c: {"authed": True}, dead: {"authed": False}}
+        sent = []
+        b.send_obj = lambda sock, obj: sent.append((sock, obj))
+        self.assertEqual(b.poke_reload(), 2)
+        self.assertEqual({id(x[0]) for x in sent}, {id(a), id(c)})
+        self.assertTrue(all(o == {"id": 0, "op": "reload"} for _s, o in sent))
+        b.clients = {}
+        self.assertEqual(b.poke_reload(), 0)
+
     def test_conn_states(self):
         self.assertEqual(feedback.conn_state(False, False, "", 5), "ok")  # never connected is not a fault
         self.assertEqual(feedback.conn_state(False, True, "", 5), "reconnecting")
@@ -687,6 +707,14 @@ def replay():
         print(open(h.log, encoding="utf-8").read(), file=out)
     finally:
         h.stack.close()
+
+
+class ConnWatchRestartTests(unittest.TestCase):
+    def test_a_bridge_seen_before_still_counts_after_a_daemon_restart(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nimbusd.py"), encoding="utf-8").read()
+        body = src[src.index("def _conn_watch"):][:2200]
+        self.assertIn('"bridge-seen"', body)
+        self.assertIn("ever_up, down_at, since = os.path.exists(seen)", body)
 
 
 if __name__ == "__main__":
