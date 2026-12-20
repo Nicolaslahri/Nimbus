@@ -59,6 +59,15 @@ class BloomShell(unittest.TestCase):
             self.h.exec("root.bloomStageForTests().step(1/30)"); self.h.pump(6)
         self.h.pump(ms)
 
+    def test_the_eyes_stay_once_they_come(self):
+        # live 2026-12-21: resting -> eyes -> resting every 1.5 s (the eyes beat switched the eyes off again)
+        seen = []
+        for _ in range(8):
+            self.settle(600)
+            seen.append(self.beat())
+        first = seen.index("idle-the-eyes")
+        self.assertTrue(all(b in ("idle-the-eyes", "asleep") for b in seen[first:]), seen)
+
     def test_boots_as_the_orb_alone_with_only_the_orb_clickable(self):
         h = self.h
         self.assertEqual(self.beat(), "resting")
