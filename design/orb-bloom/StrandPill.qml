@@ -17,6 +17,10 @@ Item {
     property string text: ""
     property var actions: []            // ["Deny", "Allow once"]: the last one is the main one
     property bool input: false
+    property string value: ""           // a big figure (a temperature, a result): the pill's headline
+    property string sub: ""             // one quiet line under it
+    property real progress: -1          // 0..1 draws a thin track (a song, a job); < 0 hides it
+    property var transport: []          // ["previous", "pause", "next"]: drawn as icons
     property real clock: 0              // seconds, driven by the host
     property string family: "sans-serif"
     signal action(string name)
@@ -198,6 +202,14 @@ Item {
             color: pill.tint
             font.family: pill.family; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 2.6
         }
+        Text {
+            visible: pill.value !== ""
+            text: pill.value
+            color: "#f6f8fd"
+            font.family: pill.family; font.pixelSize: 44; font.weight: Font.Light; font.letterSpacing: -0.5
+            font.features: { "tnum": 1 }
+            topPadding: -4; bottomPadding: -4
+        }
         Flow {
             visible: !pill.input && words.count > 0
             width: pill.flowW
@@ -209,7 +221,7 @@ Item {
                     required property int lag
                     text: w + " "
                     font: pill.bodyFont
-                    color: "#f3f5fb"
+                    color: pill.value !== "" ? "#b4bad0" : "#f3f5fb"
                     opacity: 0
                     transform: Translate { id: rise; y: 7 }
                     SequentialAnimation {
@@ -240,23 +252,72 @@ Item {
                 text: "Ask Nimbus anything…"; font: pill.bodyFont; color: "#8d93ab"
             }
         }
+        Text {
+            visible: pill.sub !== ""
+            text: pill.sub
+            color: "#9299b1"
+            font.family: pill.family; font.pixelSize: 14
+        }
+        Item {                                  // a thin track with a bead on it
+            visible: pill.progress >= 0
+            width: Math.max(260, pill.flowW); height: 12
+            Rectangle { y: 5; width: parent.width; height: 2; radius: 1; color: "#26ffffff" }
+            Rectangle { y: 5; width: parent.width * Math.min(1, pill.progress); height: 2; radius: 1; color: pill.tint }
+            Rectangle { x: parent.width * Math.min(1, pill.progress) - 4; y: 2; width: 8; height: 8; radius: 4; color: "#ffffff" }
+        }
+        Row {
+            visible: pill.transport.length > 0
+            spacing: 18
+            topPadding: 2
+            Repeater {
+                model: pill.transport
+                Canvas {
+                    id: tp
+                    required property string modelData
+                    readonly property bool main: modelData === "pause" || modelData === "play"
+                    width: main ? 34 : 28; height: 34
+                    opacity: tph.containsMouse ? 1 : 0.85
+                    property color ink: main ? pill.tint : "#c3c8da"
+                    onInkChanged: requestPaint()
+                    onPaint: {
+                        const g = getContext("2d"); g.reset()
+                        const cx = width / 2, cy = height / 2
+                        g.fillStyle = String(ink); g.strokeStyle = String(ink); g.lineWidth = 1.6; g.lineJoin = "round"; g.lineCap = "round"
+                        if (main) { g.globalAlpha = 0.45; g.beginPath(); g.arc(cx, cy, 16, 0, 2 * Math.PI); g.stroke(); g.globalAlpha = 1 }
+                        if (modelData === "pause") { g.fillRect(cx - 5, cy - 6, 3, 12); g.fillRect(cx + 2, cy - 6, 3, 12) }
+                        else if (modelData === "play") { g.beginPath(); g.moveTo(cx - 4, cy - 7); g.lineTo(cx + 7, cy); g.lineTo(cx - 4, cy + 7); g.closePath(); g.fill() }
+                        else {
+                            const d = modelData === "next" ? 1 : -1
+                            g.beginPath(); g.moveTo(cx - 6 * d, cy - 6); g.lineTo(cx + 3 * d, cy); g.lineTo(cx - 6 * d, cy + 6); g.closePath(); g.fill()
+                            g.beginPath(); g.moveTo(cx + 6 * d, cy - 6); g.lineTo(cx + 6 * d, cy + 6); g.stroke()
+                        }
+                    }
+                    MouseArea { id: tph; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.action(tp.modelData) }
+                }
+            }
+        }
         Row {
             visible: pill.actions.length > 0
-            spacing: 22
-            topPadding: 4
+            spacing: 10
+            topPadding: 6
             Repeater {
                 model: pill.actions
-                Text {
+                Rectangle {
                     id: act
                     required property string modelData
                     required property int index
                     readonly property bool main: index === pill.actions.length - 1
-                    text: modelData
-                    color: main ? pill.tint : "#aab0c6"
-                    font.family: pill.family; font.pixelSize: 15; font.weight: main ? Font.DemiBold : Font.Medium
-                    opacity: hit.containsMouse ? 1 : 0.86
-                    Rectangle { y: parent.height + 1; width: parent.width; height: 1; color: act.color; opacity: hit.containsMouse ? 0.9 : 0 }
-                    MouseArea { id: hit; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.action(act.modelData) }
+                    width: actT.implicitWidth + (main ? 28 : 12); height: 30; radius: 15
+                    color: main ? Qt.alpha(pill.tint, hit.containsMouse ? 0.22 : 0.10) : hit.containsMouse ? "#14ffffff" : "transparent"
+                    border.width: main ? 1 : 0; border.color: Qt.alpha(pill.tint, 0.55)
+                    Text {
+                        id: actT
+                        anchors.centerIn: parent
+                        text: act.modelData
+                        color: act.main ? pill.tint : "#aab0c6"
+                        font.family: pill.family; font.pixelSize: 14; font.weight: Font.Medium
+                    }
+                    MouseArea { id: hit; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.action(act.modelData) }
                 }
             }
         }
