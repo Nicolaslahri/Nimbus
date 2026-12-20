@@ -119,7 +119,8 @@ def _release_leases(fid: str) -> None:
 
 
 def _run_phrase(fid: str, phrase: str) -> tuple:
-    """Run the feature with `phrase` through the router's context. -> (ok, what it said)."""
+    """Run the feature with `phrase` through the router's context. -> (ok, what it said). The feature has already said
+    it aloud and on a card by the time this returns."""
     from . import router  # noqa: PLC0415
     spec = feat.registry.get(fid)
     if spec is None:
@@ -189,26 +190,63 @@ def _tell(fid: str, res: tuple) -> None:
             pass
 
 
-def start(fid: str) -> str:
-    """Start one feature the way its voice phrase does. Returns "" on success, else a sentence for the user."""
+def _start(fid: str) -> tuple:
+    """-> (ok, text, spoken). ok is True / False / None (still starting). spoken: the feature already said `text`."""
     feat.discover()
     spec = feat.registry.get(fid)
     if spec is None or not spec.uses_camera:
-        return "Unknown camera feature."
+        return False, "Unknown camera feature.", False
     clear_paused(fid)   # starting it is the user's own say-so: it is no longer waiting for one
     row = TABLE.get(fid)
     if row is None or row[1] is None:
-        return f"Say \"{how(fid)}\" to use this one." if how(fid) else "Start this one by voice."
+        return False, (f"Say \"{how(fid)}\" to use this one." if how(fid) else "Start this one by voice."), False
     if kill.is_tripped():
-        return "The camera is switched off. Switch it back on first."
+        return False, "The camera is switched off. Switch it back on first.", False
     if not consent.is_granted(fid):
-        return f"Turn on {spec.title} first."
+        return False, f"Turn on {spec.title} first.", False
     if running(fid):
-        return ""
+        return True, "", False
+    if fid in THREADS:   # a lease whose loop is gone (it died, or never got going) would keep the camera held: let it go
+        _release_leases(fid)
     ok, text = _with_timeout(_run_phrase, fid, row[1])
     if ok is None:   # still starting after START_WAIT_S: not a failure, not a success; the outcome is pushed later
-        return text
-    return "" if ok else (text or f"{spec.title} could not start.")
+        return None, text, False
+    if ok and fid in THREADS and not thread_alive(fid):
+        # the feature said "on" but nothing is running (a loop that died in its first moments): never report that as on
+        return False, f"{spec.title} did not start: its camera loop stopped right away.", True
+    return bool(ok), ("" if ok else (text or f"{spec.title} could not start.")), True
+
+
+def start(fid: str) -> str:
+    """Start one feature the way its voice phrase does. Returns "" on success, else a sentence for the user."""
+    ok, text, _spoken = _start(fid)
+    return text if ok is None else ("" if ok else text)
+
+
+def start_reporting(fid: str) -> None:
+    """start() for callers that have nobody to return a sentence to (the Resume button, a spoken grant): the outcome goes
+    to the user, a failure as a card (and aloud when the feature itself did not already say it) and to Settings."""
+    try:
+        ok, text, spoken = _start(fid)
+    except Exception as e:  # noqa: BLE001
+        ok, text, spoken = False, f"The camera is not available: {type(e).__name__}.", False
+    if ok is None:
+        return   # the late outcome is reported by _with_timeout when it arrives
+    if not ok:
+        try:
+            from . import router  # noqa: PLC0415
+            spec = feat.registry.get(fid)
+            if spoken:
+                router._out("card", {"type": "info", "icon": "videocam", "title": spec.title if spec else "Camera", "text": text})
+            else:
+                router._info(spec.title if spec else "Camera", text)
+        except Exception:  # noqa: BLE001
+            pass
+    if _result_sink is not None:
+        try:
+            _result_sink(fid, bool(ok), text)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def stop(fid: str) -> str:

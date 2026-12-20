@@ -157,7 +157,7 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
                 consent.grant(spec.id)
                 _info(spec.title, f"Camera access is on for {spec.title}. Say camera off any time to stop it.")
                 if live.is_continuous(spec.id):   # gestures, presence pause, posture coach: on means running
-                    threading.Thread(target=live.start, args=(spec.id,), name=f"camera-start-{spec.id}", daemon=True).start()
+                    threading.Thread(target=live.start_reporting, args=(spec.id,), name=f"camera-start-{spec.id}", daemon=True).start()
             _finish(done, True)
             return True
     if not feat.registry:   # boot only discovers when something was already on: a feature turned on later must still match
@@ -264,5 +264,5 @@ def resume_paused() -> str:
         return "No camera features are paused."
     titles = [feat.registry[f].title for f in ids]
     for fid in ids:
-        threading.Thread(target=live.start, args=(fid,), name=f"camera-start-{fid}", daemon=True).start()
+        threading.Thread(target=live.start_reporting, args=(fid,), name=f"camera-start-{fid}", daemon=True).start()
     return "Resuming " + ", ".join(titles) + "."

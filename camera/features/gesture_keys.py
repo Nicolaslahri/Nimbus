@@ -169,9 +169,17 @@ class GestureLoop:
         return self
 
     def _run(self) -> None:
-        while not self._stop.wait(POLL_S):
-            if not self.step():
-                return
+        try:
+            while not self._stop.wait(POLL_S):
+                if not self.step():
+                    return
+        except Exception as e:  # noqa: BLE001  (a loop that dies must not keep saying it runs, nor keep the camera)
+            self.stop(f"Gestures stopped: {type(e).__name__} in the gesture loop.")
+
+    def alive(self) -> bool:
+        """Running, and its thread (when it has one) is still there."""
+        t = self._thread
+        return self.running and (t is None or t.is_alive())
 
     def _on_kill(self, tripped: bool) -> None:
         if tripped:
@@ -295,7 +303,8 @@ clock: Callable = time.monotonic
 
 
 def is_running() -> bool:
-    return _loop is not None and _loop.running
+    """True only while the loop really runs: a loop whose thread died (or that never got one) is not running."""
+    return _loop is not None and _loop.alive()
 
 
 def _forget(loop) -> None:

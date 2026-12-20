@@ -3,6 +3,7 @@ be tested without the daemon: handle({"op": ..., ...}) -> the state to show.
 
 Every change here is the user's own click; features cannot call this.
 """
+import threading
 import time
 
 from . import config, consent, deps, enroll, kill, ledger, live
@@ -30,6 +31,41 @@ def set_notifier(fn) -> None:
     global _notifier
     _notifier = fn
     deps.set_notifier(None if fn is None else _push)
+    if fn is not None:
+        _watch_broker()
+
+
+_watched = None
+_push_timer = None
+PUSH_DELAY_S = 0.4
+
+
+def _lease_changed(_ev: dict) -> None:
+    """A camera lease opened or closed (a loop started, stopped itself, or died): tell the page soon, so its Running badge
+    follows what the camera really does and not the last time it was asked. Runs under the broker's lock, so it only
+    sets a timer; the state is read later."""
+    global _push_timer
+    if _notifier is None or _push_timer is not None:
+        return
+
+    def fire():
+        global _push_timer
+        _push_timer = None
+        _push()
+    _push_timer = threading.Timer(PUSH_DELAY_S, fire)
+    _push_timer.daemon = True
+    _push_timer.start()
+
+
+def _watch_broker() -> None:
+    global _watched
+    try:
+        b = live._broker()
+        if b is not _watched:
+            b.add_observer(_lease_changed)
+            _watched = b
+    except Exception:  # noqa: BLE001  (the page then refreshes only when it asks, as before)
+        pass
 
 
 def _push(error: str = "") -> None:

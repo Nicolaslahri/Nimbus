@@ -35,7 +35,7 @@ class BootOpensNothing(CamCase):
         feat.register_feature(_spec("posture-coach", "Posture coach"))
         p = mock.patch.object(feat, "discover", return_value=[])
         p.start(); self.addCleanup(p.stop)
-        p = mock.patch.object(live, "start", side_effect=lambda fid: self.starts.append(fid) or "")
+        p = mock.patch.object(live, "start_reporting", side_effect=lambda fid: self.starts.append(fid) or "")
         p.start(); self.addCleanup(p.stop)
 
     def evs(self, name):

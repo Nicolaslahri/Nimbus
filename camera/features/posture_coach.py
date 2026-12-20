@@ -221,10 +221,13 @@ class Coach:
             self.ctx.card({"type": "cancelled", "id": "posture"})
 
     def _loop(self) -> None:
-        while not self._stop.is_set():
-            if not self.step_once():
-                return
-            self._sleep(0.25)
+        try:
+            while not self._stop.is_set():
+                if not self.step_once():
+                    return
+                self._sleep(0.25)
+        except Exception as e:  # noqa: BLE001  (a loop that dies must not keep the camera or keep saying it is on)
+            self.stop(f"Posture coach stopped: {type(e).__name__} in its loop.")
 
     # ---- one look
     def step_once(self) -> bool:
