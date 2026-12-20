@@ -89,6 +89,11 @@ Item {
         { g: "Panels", n: "Marking up a screenshot", scene: "screenshot", ms: 6500, label: "Screenshot", panel: "shot", actions: ["Cancel", "Undo", "Done"] },
         { g: "Panels", n: "Camera check", scene: "lens", ms: 6000, label: "Camera check", text: "You look good. Raise the camera a little.", panel: "camera", actions: ["Stop", "Check again"] },
         { g: "Panels", n: "A new widget", scene: "learn", ms: 6000, label: "New widget", panel: "widget", actions: ["Discard", "Place"] },
+        // ---- on the screen: the small marks Nimbus draws over other windows
+        { g: "Screen", n: "Subtitles", scene: "speaking", ms: 5200, over: "subtitles", label: "Interpreter", text: "Portuguese → English" },
+        { g: "Screen", n: "Guiding the pointer", scene: "click", ms: 5200, over: "pointer", label: "Working", text: "Pressing Export…" },
+        { g: "Screen", n: "Circle to ask", scene: "lens", ms: 5200, over: "region", label: "Circle to ask", text: "Drag around what you want to ask about." },
+        { g: "Screen", n: "Click by voice", scene: "listening", ms: 5200, over: "badges", label: "Say a number", text: "“Seven” presses Export." },
         // ---- the system
         { g: "System", n: "Offline", scene: "offline", ms: 4600, label: "Offline", text: "The model server can’t be reached.", sub: "2 requests are waiting", actions: ["Choose model", "Reconnect"] },
         { g: "System", n: "No network", scene: "wifi", ms: 3600, label: "No network", text: "This computer is not connected.", actions: ["Open network settings"] },
@@ -223,6 +228,11 @@ Item {
         progress: Math.min(1, root.beatT * 1000 / root.now.ms)
         extra: root.now.timer ? ({ cdLeft: root.now.timer - root.beatT, cdTotal: root.now.timer, fraction: root.beatT / root.now.timer })
                               : ({ cdLeft: Math.ceil(5 * (1 - progress)), cdTotal: 5, fraction: progress, filled: Math.floor(6 * progress) })
+    }
+    Overlays {
+        anchors.fill: parent
+        kind: root.now.over || ""; t: root.beatT; clock: root.clock; tint: orb.accent
+        family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
     }
     // idle: two small eyes instead of the globe. Move the pointer over the window and they follow it.
     BeadEyes {
