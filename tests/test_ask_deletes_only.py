@@ -241,3 +241,17 @@ class DeleteDetection(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpokenTuiNames(unittest.TestCase):
+    """Owner report 2026-12-20: speech-to-text wrote "Open B top in terminal." and the instant path missed it."""
+
+    def test_split_btop(self):
+        import shutil
+        import terminal_apps as T
+        if not shutil.which("btop"):
+            self.skipTest("btop not installed")
+        for t in ("Open B top in terminal.", "open bee top", "open btop"):
+            r = T.match(t.lower())
+            self.assertIsNotNone(r, t)
+            self.assertEqual(r[1][0]["app"], "btop")

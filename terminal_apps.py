@@ -81,6 +81,11 @@ def match(low: str) -> tuple[str, list[dict]] | None:
     """"open btop" -> (say, [open_tui action]). Only a bare program name from TUI_APPS, nothing else in the sentence."""
     if WIN:
         return None
+    # speech-to-text splits the names: "B top", "bee top", "H top", "N v top"
+    low = re.sub(r"\b(?:b|bee)\s+top\b", "btop", low.lower())
+    low = re.sub(r"\b(?:h|aitch|age)\s+top\b", "htop", low)
+    low = re.sub(r"\bn\s*v\s+top\b", "nvtop", low)
+    low = re.sub(r"[.!?]+$", "", low.strip())
     m = re.fullmatch(r"(?:please\s+)?(?:open|launch|start|run|show(?:\s+me)?)(?:\s+up)?\s+(?:the\s+|my\s+)?([a-z][a-z0-9-]*)"
                      r"(?:\s+(?:in\s+(?:a\s+|the\s+|my\s+)?terminal|please))?", low.strip())
     if not m or m.group(1) not in TUI_APPS:
