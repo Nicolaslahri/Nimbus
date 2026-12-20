@@ -110,6 +110,7 @@ import layouts  # noqa: E402  (save and restore workspace layouts)
 import screen_text  # noqa: E402
 import routines  # noqa: E402
 import takeover  # noqa: E402
+import pairing_logsafe  # noqa: E402  (the phone's one-time pairing secret never reaches the log)
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import ptt  # noqa: E402  (push-to-talk hotkey setting and its Hyprland/Windows adapters)
 import apiconnect  # noqa: E402  (any REST API the user adds; see apiconnect.py)
@@ -503,6 +504,11 @@ def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping three old files."""
     if _wallet_events is not None:  # wallet hook
         line = _wallet_events.safe_line(line)
+    try:
+        o = json.loads(line)
+        line = pairing_logsafe.line_for_log(o.get("ev", "") if isinstance(o, dict) else "", line)
+    except ValueError:
+        line = pairing_logsafe.line_for_log("", line)
     if LOG == LOG_DEFAULT and (os.environ.get("NIMBUS_TEST") == "1" or any(m in sys.modules for m in ("unittest", "pytest"))):
         return  # tests drive fake tasks: their steps must not land in the user's real log (a NIMBUS_LOG override is fine)
     reliability.append_log(LOG, guard.redact(line), opener=guard.private_opener)
