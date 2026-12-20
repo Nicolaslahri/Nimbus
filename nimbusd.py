@@ -7626,6 +7626,7 @@ class Task:
             return
         if fp:
             say, actions = fp
+            late_say = ""
             if not actions:  # nothing to do: what is on screen already is the answer ("open YouTube" on YouTube)
                 emit("say", say)
                 self.said = say
@@ -7645,7 +7646,9 @@ class Task:
                 screen_gate.silent_clear(self.d)  # speed-live: a highlight belongs to the view it was drawn on; no visible step
             if actions[0].get("do") not in ("quick", "install", "script", "script_list", "script_new", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd", "ae_cmd", "files", "screen_text", "routine", "widget"):  # these say their own result
                 say = self.honest.say_once(say)  # the model's fallback must not repeat it
-                if say:
+                if say and safety_ask.is_delete_text(say):  # r23: "Deleting x." waits for the answer to the question
+                    late_say, say = say, ""
+                elif say:
                     emit("say", say)
             self.said = say or self.said
             self.lean = "instant"
@@ -7676,6 +7679,9 @@ class Task:
                 self.phase = ("fallback", "quick route failed")
                 return self.claude(model, f"{self.text}\n(A quick attempt failed: {'; '.join(res)})", prior=res)
             else:
+                if late_say:  # r23: the delete went through (no no, no failure): now it may say so
+                    emit("say", late_say)
+                    self.said = late_say
                 self.finish_ok(t0)
             return
         if self.tabs_ask(model, t0):
