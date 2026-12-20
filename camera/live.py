@@ -29,6 +29,13 @@ TABLE = {
     "maker-helper": ("start a build session", None, None, False),
 }
 START_WAIT_S = 5.0
+_result_sink = None
+
+
+def set_result_sink(fn) -> None:
+    """fn(feature_id, ok, text): told when a start that outlived START_WAIT_S finishes (settings_api shows it)."""
+    global _result_sink
+    _result_sink = fn
 
 
 def how(fid: str) -> str:
@@ -90,18 +97,46 @@ def _run_phrase(fid: str, phrase: str) -> tuple:
 
 
 def _with_timeout(fn, *args) -> tuple:
-    out, done = [], threading.Event()
+    """Run fn(fid, phrase) off the caller's thread. Slow (a camera that takes seconds to give a picture): answer "still
+    starting" now and report the real outcome through the result sink when it comes, instead of saying nothing."""
+    out, done, late = [], threading.Event(), []
+    lock = threading.Lock()
 
     def work():
         try:
-            out.append(fn(*args))
-        finally:
-            done.set()
+            res = fn(*args)
+        except Exception as e:  # noqa: BLE001
+            res = (False, f"The camera is not available: {type(e).__name__}.")
+        with lock:
+            out.append(res)
+            was_late = bool(late)
+        done.set()
+        if was_late:
+            _tell(args[0], res)
 
     threading.Thread(target=work, name="camera-live", daemon=True).start()
-    if not done.wait(START_WAIT_S) or not out:
-        return True, ""   # still starting (the recognizer or camera is slow): the state shows it once it runs
+    if not done.wait(START_WAIT_S):
+        with lock:
+            if not out:
+                late.append(1)
+                return None, "Still starting: waiting for the camera to show a picture."
     return out[0]
+
+
+def _tell(fid: str, res: tuple) -> None:
+    ok, text = res
+    spec = feat.registry.get(fid)
+    if not ok:
+        try:
+            from . import router  # noqa: PLC0415
+            router._info(spec.title if spec else "Camera", text or "Could not start.")
+        except Exception:  # noqa: BLE001
+            pass
+    if _result_sink is not None:
+        try:
+            _result_sink(fid, ok, text)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def start(fid: str) -> str:
@@ -120,6 +155,8 @@ def start(fid: str) -> str:
     if running(fid):
         return ""
     ok, text = _with_timeout(_run_phrase, fid, row[1])
+    if ok is None:   # still starting after START_WAIT_S: not a failure, not a success; the outcome is pushed later
+        return text
     return "" if ok else (text or f"{spec.title} could not start.")
 
 

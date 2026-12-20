@@ -16,6 +16,7 @@ from . import providers
 from .engine import DrawEngine
 from .follow import FollowSources, FollowTracker
 from .geometry import Box, Monitor, ShotMap
+from .win_events import norm_addr
 from .prompt import DRAW_PROMPT, your_drawings_note  # noqa: F401
 
 
@@ -39,6 +40,15 @@ def clients_now(hypr) -> list[dict]:
         return [c for c in hypr("clients") if c.get("mapped")]
     except Exception:  # noqa: BLE001
         return []
+
+
+def window_box_of(clients: list[dict], addr: str) -> Box | None:
+    """The box of the mapped client whose address is `addr` (any 0x case), None when no such window is on screen."""
+    want = norm_addr(addr)
+    for c in clients:
+        if want and norm_addr(c.get("address")) == want:
+            return Box(c["at"][0], c["at"][1], c["size"][0], c["size"][1], "", "win")
+    return None
 
 
 def dom_hooks(daemon):
@@ -176,10 +186,7 @@ def start_follow(daemon, hypr, active_window_address) -> None:
     eng = daemon.draw
 
     def window_box(addr: str):
-        for c in clients_now(hypr):
-            if c["address"] == addr:
-                return Box(c["at"][0], c["at"][1], c["size"][0], c["size"][1], "", "win")
-        return None
+        return window_box_of(clients_now(hypr), addr)
 
     def dom_boxes(ids):
         fn = getattr(daemon, "dom_boxes_by_id", None)

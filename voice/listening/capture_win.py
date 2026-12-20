@@ -232,41 +232,55 @@ class SoundDeviceSource(StageBase):
             except queue.Full:
                 pass
 
-    def _make_stream(self):
+    def _mme_twin(self, sd, dev) -> Optional[int]:
+        """The same microphone under MME (it converts to 16 kHz itself), or None."""
+        try:
+            name = str(sd.query_devices(dev).get("name", "")).strip()[:31].lower()
+            apis = list(sd.query_hostapis())
+            for i, d in enumerate(sd.query_devices()):
+                if d.get("max_input_channels", 0) < 1:
+                    continue
+                api = str(apis[d.get("hostapi", 0)].get("name", "")).lower() if 0 <= d.get("hostapi", 0) < len(apis) else ""
+                if api == "mme" and str(d.get("name", "")).strip()[:31].lower() == name and name:
+                    return i
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    def _candidates(self):
+        """(label, factory) in order of preference. Each factory makes a NOT yet started stream."""
         sd = self._get_sd()
         dev, name = self.resolve_device()
         self._sig = (dev, name)
-        extra = None
-        wasapi = hasattr(sd, "WasapiSettings") and self._wasapi_index(sd) is not None
-        if wasapi:
-            try:
-                extra = (sd.WasapiSettings(auto_convert=True, loopback=True) if self._loopback
-                         else sd.WasapiSettings(auto_convert=True))
-            except Exception:  # noqa: BLE001
-                extra = None
         kw = dict(samplerate=SR, channels=1, dtype="int16", blocksize=FRAME_SAMPLES,
                   device=dev, callback=self._callback)
-        errors: list = []
-        if extra is not None:
-            try:
+        out = []
+        if hasattr(sd, "WasapiSettings") and self._wasapi_index(sd) is not None:
+            def wasapi():
+                extra = (sd.WasapiSettings(auto_convert=True, loopback=True) if self._loopback
+                         else sd.WasapiSettings(auto_convert=True))
                 return sd.RawInputStream(extra_settings=extra, **kw)
-            except Exception as e:  # noqa: BLE001
-                self.counters["wasapi_fallback"] += 1
-                errors.append(f"WASAPI auto-convert on {dev!r}: {e}")
-        try:
-            return sd.RawInputStream(**kw)
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"plain stream on {dev!r}: {e}")
-            # WASAPI shared mode only takes the device's own rate. The Windows default input of the default host API
-            # (MME) converts to 16 kHz itself, and it is what the setup meter opens, so it is the last resort.
-            if dev is None or self._device_arg not in (None, "default") or self._loopback:
-                raise
-            self.counters["default_fallback"] += 1
+            out.append((f"WASAPI auto-convert on {dev!r}", wasapi))
+        out.append((f"plain stream on {dev!r}", lambda: sd.RawInputStream(**kw)))
+        if not self._loopback and dev is not None:
+            # Round 17 (real laptop): every WASAPI/WDM start failed with -9999 WdmSyncIoctl at start(), and the old
+            # code only fell back when *creating* the stream. MME for the same mic, then the Windows default input.
+            twin = self._mme_twin(sd, dev)
+            if twin is not None and twin != dev:
+                out.append((f"MME on {twin!r}", lambda: sd.RawInputStream(**{**kw, "device": twin})))
+            if self._device_arg in (None, "default"):
+                out.append(("default input", lambda: sd.RawInputStream(**{**kw, "device": None})))
+        return out
+
+    def _make_stream(self):
+        """First candidate that can be created (kept for callers and tests that only create)."""
+        errors: list = []
+        for label, make in self._candidates():
             try:
-                return sd.RawInputStream(**{**kw, "device": None})
-            except Exception as e2:  # noqa: BLE001
-                errors.append(f"default input: {e2}")
-                raise CaptureUnavailable("; ".join(errors)) from e2
+                return make()
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{label}: {e}")
+        raise CaptureUnavailable("; ".join(errors) or "no input stream")
 
     def _open(self) -> None:
         self._hit("capture.open")
@@ -274,13 +288,20 @@ class SoundDeviceSource(StageBase):
         # another thread fails with -9999 WdmSyncIoctl), so create AND start in one
         # bounded call. A stream that starts late is released by on_late.
         def open_and_start():
-            st = self._make_stream()
-            try:
-                st.start()
-            except BaseException:
-                self._release_late_quiet(st)
-                raise
-            return st
+            errors: list = []
+            for i, (label, make) in enumerate(self._candidates()):   # create AND start each; a start can fail too
+                st = None
+                try:
+                    st = make()
+                    st.start()
+                    if i:
+                        self.counters["fallback_used"] += 1
+                    return st
+                except BaseException as e:  # noqa: BLE001
+                    if st is not None:
+                        self._release_late_quiet(st)
+                    errors.append(f"{label}: {e}")
+            raise CaptureUnavailable("; ".join(errors) or "no input stream")
 
         done, stream, exc = _bounded(open_and_start, OPEN_BOUND_S,
                                      on_late=self._release_late)

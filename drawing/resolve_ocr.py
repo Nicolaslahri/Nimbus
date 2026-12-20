@@ -44,9 +44,16 @@ def label_core(text: str) -> str:
     return s or " ".join(str(text or "").split())
 
 
-def match_words(query: str, words: list[Word], near=None, nth: int = 1, min_conf: float = OCR_MIN_CONF) -> Box | None:
+STRICT_SCORE = 0.9      # strict: the whole token(s) must be (all but) identical, case aside
+
+
+def match_words(query: str, words: list[Word], near=None, nth: int = 1, min_conf: float = OCR_MIN_CONF,
+                strict: bool = False) -> Box | None:
     """Fuzzy match of `query` (one or more words). Consecutive words on one line are joined; the best-scoring
-    distinct boxes are ordered by distance to `near` (layout point) or by reading order; `nth` picks one (1-based)."""
+    distinct boxes are ordered by distance to `near` (layout point) or by reading order; `nth` picks one (1-based).
+    strict: for a 'where is X' answer that is drawn without a model checking it: a run of words only counts when it
+    is the query itself (case aside) or all but a stray OCR character of it. A word that merely looks like the query
+    ("Clone" for "clock", a longer word holding it) is not a hit."""
     q = _norm(query)
     if not q:
         return None
@@ -63,9 +70,14 @@ def match_words(query: str, words: list[Word], near=None, nth: int = 1, min_conf
                 break
             text = _norm(" ".join(r.text for r in run))
             score = SequenceMatcher(None, q, text).ratio()
-            if q in text.split() or (len(q) > 3 and q in text):
+            if strict:
+                if text == q:
+                    score = 1.0
+                elif len(q) < 5:
+                    score = 0.0         # a short word is either exactly right or a different word
+            elif q in text.split() or (len(q) > 3 and q in text):
                 score = max(score, 0.9)
-            if score >= OCR_MIN_SCORE:
+            if score >= (STRICT_SCORE if strict else OCR_MIN_SCORE):
                 x0, y0 = min(r.box.x for r in run), min(r.box.y for r in run)
                 x1, y1 = max(r.box.x2 for r in run), max(r.box.y2 for r in run)
                 cands.append((score, Box(x0, y0, x1 - x0, y1 - y0, run[0].box.screen, "ocr")))

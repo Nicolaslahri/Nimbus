@@ -20,14 +20,14 @@ QtObject {
     readonly property color hairline: "#24ffffff"
     // token: glass #f51b1d30
     readonly property color glass: "#f51b1d30"
-    // token: casing #99101322
-    readonly property color casing: "#99101322"
+    // token: casing #cc101322
+    readonly property color casing: "#cc101322"
     // token: navy #101322
     readonly property color navy: "#101322"
     // token: scrim #99070914
     readonly property color scrim: "#99070914"
 
-    readonly property real casingWidth: 1.5
+    readonly property real casingWidth: 2.0
     readonly property bool reducedMotion: false   // the host overrides this from the user's setting
     // motion, ms (150-320, OutCubic / OutQuint)
     readonly property int fadeMs: 200

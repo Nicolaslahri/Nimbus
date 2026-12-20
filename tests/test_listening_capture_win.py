@@ -297,3 +297,52 @@ class LateOpen(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StartFailureFallsBack(unittest.TestCase):
+    """Round 17, real laptop: WASAPI created fine but every start() failed with -9999 WdmSyncIoctl, and nothing
+    fell back. Each candidate is now created AND started; the same mic under MME is tried next."""
+
+    def test_start_failure_tries_mme_twin(self):
+        import voice.listening.capture_win as cw
+        started = []
+
+        class Stream:
+            def __init__(self, device=None, extra_settings=None, **kw):
+                self.device, self.extra = device, extra_settings
+            def start(self):
+                if self.device == 24:   # WASAPI Kreo Owl: starts fail on that laptop
+                    raise RuntimeError("Error starting stream: Unanticipated host error [PaErrorCode -9999]")
+                started.append(self.device)
+            def stop(self): pass
+            def close(self): pass
+            def abort(self): pass
+
+        apis = [{"name": "MME", "default_input_device": 1}, {"name": "Windows WASAPI", "default_input_device": 24}]
+        devs = [{"name": "x", "max_input_channels": 0, "hostapi": 0}] * 1 + \
+               [{"name": "Microphone (Kreo Owl Audio)", "max_input_channels": 2, "hostapi": 0}] + \
+               [{"name": "y", "max_input_channels": 0, "hostapi": 0}] * 22 + \
+               [{"name": "Microphone (Kreo Owl Audio)", "max_input_channels": 2, "hostapi": 1}]
+
+        class SD:
+            RawInputStream = Stream
+            class WasapiSettings:
+                def __init__(self, **kw): pass
+            default = type("D", (), {"device": [1, 5]})()
+            def query_hostapis(self, i=None): return apis if i is None else apis[i]
+            def query_devices(self, i=None, kind=None):
+                if i is None and kind is None:
+                    return devs
+                if i is None:
+                    return {**devs[24], "index": 24}
+                return devs[i]
+
+        src = cw.SoundDeviceSource(sd=SD())
+        st = None
+        for label, make in src._candidates():
+            try:
+                st = make(); st.start(); break
+            except RuntimeError:
+                st = None
+        self.assertIsNotNone(st)
+        self.assertEqual(started, [1])          # WASAPI 24 failed at start, then plain 24 failed, then the MME twin

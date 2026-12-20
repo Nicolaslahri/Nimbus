@@ -20,7 +20,7 @@ FONTS = ("ui", "mono", "hand", "serif")
 ANCHOR_KEYS = ("n", "mark", "win", "text", "px")
 MAX_BATCH = 24
 MAX_INK_POINTS = 600
-DEFAULT_SECONDS = 30.0
+DEFAULT_SECONDS = 60.0   # where-is / circle answers stay a minute (the model may give its own `seconds`)
 
 
 class SchemaError(ValueError):

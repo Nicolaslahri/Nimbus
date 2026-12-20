@@ -157,7 +157,8 @@ ColumnLayout {
             primary: true; accent: led.ui.danger
             implicitHeight: 36
             hint: "Stop every camera feature now"
-            onClicked: led.ui.toClient({ cmd: "camera", op: "kill" })
+            guarded: true
+            onClicked: if (armed) led.ui.toClient({ cmd: "camera", op: "kill", source: "ledger-card" })
         }
     }
 }

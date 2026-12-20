@@ -1368,7 +1368,8 @@ _KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "backspace": 0x08, "esc": 0x
          "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "insert": 0x2D, "delete": 0x2E, "home": 0x24, "end": 0x23,
          "pageup": 0x21, "pagedown": 0x22}
 # Offered when a default is taken ("Ctrl+Space is used by another program. Pick another."): the first free one wins.
-ALTERNATIVES = {"toggle": ["Ctrl+Shift+Space", "Ctrl+Alt+B", "Ctrl+Alt+N"], "talk": ["Ctrl+Shift+Alt+Space", "Ctrl+Alt+T", "Ctrl+Alt+M"]}
+# Offered when a shortcut is taken: none of these is a default of any other Nimbus key (Hotkeys page) or the hold-to-talk key.
+ALTERNATIVES = {"toggle": ["Ctrl+Shift+Space", "Ctrl+Alt+B", "Ctrl+Alt+G"], "talk": ["Ctrl+Shift+Alt+Space", "Ctrl+Alt+J", "Ctrl+Alt+K"]}
 
 
 def parse_combo(combo: str) -> tuple[int, int] | None:
@@ -1764,6 +1765,79 @@ def in_background(hop: _Hop, work, then) -> None:  # winfix-r2:bar-install
     threading.Thread(target=go, daemon=True).start()
 
 
+def pipe_name() -> str:
+    """The running bar's local-socket name (a named pipe on Windows): one per user and per instance suffix, like the mutex."""
+    return "NimbusBar" + win_proc.instance_suffix()
+
+
+def forward_to_running_bar(req: dict, wait_s: float = 10.0) -> bool:
+    """A second `bar.py --settings camera`: write the request to the running bar's local socket (see BarRequests)."""
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtNetwork import QLocalSocket
+    app = QCoreApplication.instance() or QCoreApplication([])   # noqa: F841  (QLocalSocket wants one to exist)
+
+    def send(data: bytes) -> bool:
+        sock = QLocalSocket()
+        sock.connectToServer(pipe_name())
+        if not sock.waitForConnected(1000):
+            return False
+        sock.write(data)
+        ok = sock.waitForBytesWritten(2000)
+        sock.disconnectFromServer()
+        if sock.state() != QLocalSocket.UnconnectedState:
+            sock.waitForDisconnected(500)
+        return ok
+    return support.forward_request(send, req, wait_s)
+
+
+class BarRequests(QObject):
+    """The running bar's end of the single-instance channel: a second start sends one JSON line and quits; this opens
+    the Settings window at that section (or the wizard) in the bar that is already up."""
+
+    def __init__(self, bridge, name: str | None = None, parent=None):
+        super().__init__(parent)
+        from PySide6.QtNetwork import QLocalServer
+        self.bridge = bridge
+        self.server = QLocalServer(self)
+        self.name = name or pipe_name()
+        QLocalServer.removeServer(self.name)    # a stale socket file (no-op for a Windows pipe)
+        self.listening = self.server.listen(self.name)
+        if not self.listening:
+            print("nimbus bar: single-instance channel not listening:", self.server.errorString(), file=sys.stderr)
+        self.server.newConnection.connect(self._accept)
+
+    def _accept(self) -> None:
+        while self.server.hasPendingConnections():
+            sock = self.server.nextPendingConnection()
+            sock.setParent(self)
+            sock.readyRead.connect(lambda s=sock: self._read(s))
+            sock.disconnected.connect(sock.deleteLater)
+            if sock.bytesAvailable():
+                self._read(sock)
+
+    def _read(self, sock) -> None:
+        self._buf = getattr(self, "_buf", {})
+        buf = self._buf.setdefault(id(sock), bytearray())
+        buf += bytes(sock.readAll())
+        if b"\n" not in buf:
+            return
+        data = bytes(self._buf.pop(id(sock)))
+        self.handle(data)
+
+    def handle(self, data: bytes) -> bool:
+        req = support.decode_request(data)
+        if not req:
+            return False
+        if getattr(self.bridge, "view", None) is not None:
+            bring_to_front(self.bridge.view)
+        if req["cmd"] == "settings":
+            self.bridge.openSettings.emit(req["section"])
+        else:
+            self.bridge.openWizard.emit("")
+        self.bridge.shown.emit()
+        return True
+
+
 def main() -> int:
     setup_logging(crash_log=not WIN)  # winfix-r2:bar-install  winfix-r3:bar: on Windows faulthandler waits until start-up is over
     if WIN:  # one bar at a time
@@ -1775,6 +1849,12 @@ def main() -> int:
         wait = 15.0 if "--relaunched" in sys.argv else 0.0
         if not support.acquire_single_instance(lambda: k.CreateMutexW(None, False, "Local\\NimbusBar" + win_proc.instance_suffix()),
                                                ctypes.get_last_error, wait, close=k.CloseHandle):
+            # Not the only bar: pass what was asked (Settings at a section, the wizard) to the running one.
+            req = support.request_for_args(*(lambda a: (a.settings, a.setup))(parse_args(sys.argv[1:])))
+            if req:
+                ok = forward_to_running_bar(req)
+                print("nimbus bar: already running;", "asked it to open" if ok else "could not reach it for", req,
+                      file=sys.stderr)
             return 0
     args = parse_args(sys.argv[1:])
     voice_on = args.voice
@@ -2140,6 +2220,7 @@ def main() -> int:
     QTimer.singleShot(600, setup_tray)
     if args.settings is not None:
         QTimer.singleShot(800, lambda: bridge.openSettings.emit(args.settings))
+    keep["requests"] = BarRequests(bridge, parent=bridge)   # a second `bar.py --settings x` lands here
 
     app.aboutToQuit.connect(bridge.shutdown)
     return app.exec()

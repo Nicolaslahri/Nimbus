@@ -85,8 +85,9 @@ class KillSwitchIsOnlyTheUsers(CamCase):
         self.assertEqual(consent.hard_off_info()["by"], "phrase")
         settings_api.handle({"op": "clear", "confirmed": True})
         self.assertFalse(kill.is_tripped())
-        settings_api.handle({"op": "kill"})
-        self.assertEqual(consent.hard_off_info()["by"], "settings")
+        settings_api._last_clear = -1e9   # a kill within a second of "turn back on" is treated as a double click
+        settings_api.handle({"op": "kill", "source": "camera-page"})
+        self.assertEqual(consent.hard_off_info()["by"], "settings:camera-page")
 
 
 class OnlyExplicitCallersCanFlipIt(unittest.TestCase):

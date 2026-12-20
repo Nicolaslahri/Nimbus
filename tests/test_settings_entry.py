@@ -275,9 +275,29 @@ class MovedIntoTheWindow(unittest.TestCase):
         QMetaObject.invokeMethod(sw, "toggled")
         pump(0.05)
         self.assertIn({"op": "grant", "feature": "air-draw"}, self.got(s))
+        pump(0.8)   # the Camera off button ignores clicks for its first 0.7 s on screen
         QMetaObject.invokeMethod(s.find("cameraOff"), "click")
         pump(0.05)
-        self.assertIn({"op": "kill"}, self.got(s))
+        self.assertIn({"op": "kill", "source": "camera-page"}, self.got(s))
+
+    def test_camera_off_ignores_a_click_right_after_it_appears_and_the_enter_key(self):
+        from PySide6.QtTest import QTest
+        s = Scene(PAGE, page="CameraPage",
+                  props='st: ({killed: false, error: "", cloud_target: null, ledger: {persist: false}, features: []})',
+                  conn='onCamera: function (m) { parent.got = parent.got.concat([m]) }')
+        pump(0.05)
+        btn = s.find("cameraOff")
+        QMetaObject.invokeMethod(btn, "click")   # the second click of a double click on "Turn camera back on"
+        pump(0.05)
+        self.assertNotIn("kill", [m.get("op") for m in self.got(s)])
+        pump(0.8)
+        QMetaObject.invokeMethod(btn, "forceActiveFocus")
+        pump(0.05)
+        QTest.keyClick(s.view, Qt.Key_Return)    # Enter belongs to the card that is waiting for an answer
+        QTest.keyClick(s.view, Qt.Key_Enter)
+        pump(0.05)
+        self.assertNotIn("kill", [m.get("op") for m in self.got(s)])
+        self.assertFalse(btn.property("focusPolicy") == Qt.StrongFocus)   # a mouse press elsewhere never leaves it focused
 
     def test_camera_page_live_banner_hint_and_start_stop(self):
         s = Scene(PAGE, page="CameraPage",

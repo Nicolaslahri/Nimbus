@@ -72,7 +72,8 @@ Rectangle {
                 text: "Camera off"; symbol: "videocam_off"; fallback: "×"
                 accent: card.ui.danger; selected: true
                 hint: "Stop every camera feature now"
-                onClicked: { card.ui.toClient({ cmd: "camera", op: "kill" }); card.dismissed() }
+                guarded: true
+                onClicked: if (armed) { card.ui.toClient({ cmd: "camera", op: "kill", source: "island-card" }); card.dismissed() }
             }
         }
     }

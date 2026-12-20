@@ -124,3 +124,16 @@ def to_local(x: float, y: float, rect: tuple[int, int, int, int], dpr: float) ->
     """Physical desktop point -> this monitor's own DIP coordinates, with 'on' = the point lies on this monitor."""
     l, t, r, b = rect
     return {"x": (x - l) / dpr, "y": (y - t) / dpr, "on": l <= x < r and t <= y < b}
+
+
+def phys_to_qt(x: float, y: float, screens) -> tuple[float, float]:
+    """A physical desktop point -> Qt's global (device-independent) coordinates, using the scale of the monitor the
+    point is on. screens: [(phys_rect (l, t, r, b), qt_geo (x, y, w, h)), ...]. Each monitor keeps its own origin in Qt
+    space, so a point on a 150% panel right of a 100% primary is NOT simply divided by 1.5."""
+    mons = [(i, r[0], r[1], r[2] - r[0], r[3] - r[1]) for i, (r, _g) in enumerate(screens)]
+    m = monitor_at(mons, x, y)
+    if m is None:
+        return float(x), float(y)
+    rect, geo = screens[m[0]]
+    dpr = screen_dpr(rect, geo)
+    return geo[0] + (x - rect[0]) / dpr, geo[1] + (y - rect[1]) / dpr

@@ -50,6 +50,7 @@ Item {
             readonly property real cw: w + DrawTokens.casingWidth * 2
             readonly property real pat: Math.max(1, (p.len || 1) / Math.max(w, 1)) + 1     // dash units are stroke widths
             readonly property real patC: Math.max(1, (p.len || 1) / Math.max(cw, 1)) + 1
+            readonly property real patG: Math.max(1, (p.len || 1) / Math.max(cw + root.sz(8), 1)) + 1
             readonly property string svg: DM.path(root.mon, p.d)
             property real prog: stroke && root.anim === "draw" ? 0 : 1
             opacity: stroke || root.anim === "none" ? 1 : 0
@@ -61,6 +62,23 @@ Item {
                 running: !pw.stroke && root.anim !== "none"
                 PauseAnimation { duration: root.drawTotal }
                 NumberAnimation { to: 1; duration: DrawTokens.popMs; easing.type: Easing.OutCubic }
+            }
+            Shape {   // soft outer glow: the stroke's own colour, wide and faint, so it shows on light and dark
+                anchors.fill: parent
+                visible: pw.stroke
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    readonly property color glowCol: DrawTokens.color(pw.p.c)
+                    strokeColor: Qt.rgba(glowCol.r, glowCol.g, glowCol.b, 0.30)
+                    strokeWidth: pw.cw + root.sz(8)
+                    fillColor: "transparent"
+                    capStyle: pw.p.cap === "round" ? ShapePath.RoundCap : ShapePath.FlatCap
+                    joinStyle: ShapePath.RoundJoin
+                    strokeStyle: pw.prog >= 1 ? ShapePath.SolidLine : ShapePath.DashLine
+                    dashPattern: [pw.patG, pw.patG]
+                    dashOffset: (1 - pw.prog) * pw.patG
+                    PathSvg { path: pw.svg }
+                }
             }
             Shape {   // casing: keeps the stroke readable on any background
                 anchors.fill: parent
