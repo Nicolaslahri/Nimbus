@@ -11,6 +11,11 @@ Button {
     property bool selected: false
     property bool floating: false
     property bool primary: false
+    // guarded: for a switch-off control (Camera off). It answers only a deliberate press: a mouse click, or Space while it
+    // has been Tab-focused. Enter and Return go to whatever card is waiting for them, and nothing can click it in the first
+    // 0.7 s after it appears (a double click on the control that sat in its place, or a held key).
+    property bool guarded: false
+    property bool armed: !guarded
     property color accent: ui.cyan
     property int iconSize: 18
     readonly property bool symbols: ui.iconFont   // asked once by the root: Qt.fontFamilies() lists every font
@@ -24,8 +29,11 @@ Button {
     Accessible.role: Accessible.Button
     Accessible.name: hint || text
     Accessible.description: hint && text && hint !== text ? hint : ""
-    Keys.onReturnPressed: if (enabled) clicked()
-    Keys.onEnterPressed: if (enabled) clicked()
+    Keys.onReturnPressed: event => { if (guarded) event.accepted = false; else if (enabled && !event.isAutoRepeat) clicked() }
+    Keys.onEnterPressed: event => { if (guarded) event.accepted = false; else if (enabled && !event.isAutoRepeat) clicked() }
+    onVisibleChanged: { if (guarded) { armed = false; if (visible) armTimer.restart() } }
+    Component.onCompleted: if (guarded && visible) armTimer.restart()
+    Timer { id: armTimer; interval: 700; onTriggered: control.armed = true }
     ToolTip.visible: hovered && hint !== "" && !down
     ToolTip.delay: 550
     ToolTip.text: hint

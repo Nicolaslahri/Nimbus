@@ -3,6 +3,8 @@ be tested without the daemon: handle({"op": ..., ...}) -> the state to show.
 
 Every change here is the user's own click; features cannot call this.
 """
+import time
+
 from . import config, consent, deps, enroll, kill, ledger, live
 from . import features as feat
 from . import vision
@@ -15,6 +17,12 @@ def cloud_target():
 
 
 _notifier = None
+_last_error = ""   # a start that failed after handle() had already answered; shown until the next op
+_now = time.monotonic
+_last_clear = -1e9
+CLEAR_KILL_GAP_S = 1.0   # "Turn camera back on" then "Camera off" in this gap is one double click or key repeat, not a choice
+# The UI control that sent "kill": it is stored as hard_off_by ("settings:camera-page") so a trip can be traced.
+KILL_SOURCES = ("camera-page", "assistant-panel", "island-card", "ledger-card")
 
 
 def set_notifier(fn) -> None:
@@ -24,13 +32,24 @@ def set_notifier(fn) -> None:
     deps.set_notifier(None if fn is None else _push)
 
 
-def _push() -> None:
+def _push(error: str = "") -> None:
     fn = _notifier
     if fn is not None:
         try:
-            fn(state())
+            fn(state(error))
         except Exception:  # noqa: BLE001
             pass
+
+
+def report_start_result(fid: str, ok: bool, text: str) -> None:
+    """live.py calls this when a start that was still running after the answer went out finishes: a failure becomes the
+    page's error (and a push), a success clears an old one."""
+    global _last_error
+    _last_error = "" if ok else (text or "A camera feature could not start.")
+    _push()
+
+
+live.set_result_sink(report_start_result)
 
 
 def _feature_row(s, have: dict, d: dict, killed: bool) -> dict:
@@ -48,14 +67,17 @@ def state(error: str = "") -> dict:
     feat.discover()
     have = consent.all_features()
     d, killed = deps.info(), kill.is_tripped()
-    return {"killed": killed, "cloud_target": cloud_target(), "error": error,
+    return {"killed": killed, "cloud_target": cloud_target(), "error": error or _last_error,
             "features": [_feature_row(s, have, d, killed) for s in feat.registry.values() if s.uses_camera],
             "deps": d,
             "ledger": {"persist": ledger.get_ledger().persist}}
 
 
 def handle(o: dict) -> dict:
+    global _last_error, _last_clear
     op, fid, err = o.get("op", "state"), str(o.get("feature", "")), ""
+    if op != "state":
+        _last_error = ""
     try:
         if op in ("grant", "revoke", "cloud"):
             feat.discover()
@@ -93,9 +115,16 @@ def handle(o: dict) -> dict:
             from .features import presence_pause  # noqa: PLC0415
             presence_pause.resume_now() if op == "presence_resume" else presence_pause.stop_watching()
         elif op == "kill":
-            kill.trip("settings")
+            src = o.get("source")
+            if _now() - _last_clear < CLEAR_KILL_GAP_S:
+                err = "Ignored: that came right after turning the camera back on. Press Camera off again to switch it off."
+            else:
+                kill.trip("settings:" + src if src in KILL_SOURCES else "settings")
         elif op == "clear":
+            was = kill.is_tripped()
             kill.clear(confirmed=o.get("confirmed") is True)
+            if was and not kill.is_tripped():
+                _last_clear = _now()
         elif op == "ledger_persist":
             on = o.get("on") is True
             ledger.get_ledger().set_persist(on)

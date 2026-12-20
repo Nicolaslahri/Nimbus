@@ -267,8 +267,9 @@ Item {
                     text: qsTr("Camera off")
                     iconName: "videocam_off"
                     variant: "danger"
+                    guarded: true
                     Accessible.description: qsTr("Switches the camera off for every feature until you turn it back on")
-                    onClicked: root.camera({ op: "kill" })
+                    onClicked: if (armed) root.camera({ op: "kill", source: "camera-page" })
                 }
                 Button {
                     visible: root.st.killed === true

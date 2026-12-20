@@ -7,7 +7,8 @@ import os
 
 from . import paths
 
-DEFAULTS = {"device": None, "width": 640, "height": 480, "max_fps": 15, "ttl_s": 2.0, "hotkey": None, "ledger_persist": False}
+DEFAULTS = {"device": None, "width": 640, "height": 480, "max_fps": 15, "ttl_s": 2.0, "hotkey": None, "ledger_persist": False,
+            "device_auto": None}   # device_auto: the Windows camera that last returned a picture (set by camera.devices, not by the user)
 
 
 def load() -> dict:
@@ -26,7 +27,7 @@ def load() -> dict:
                 cfg[k] = float(v)
             elif k == "ledger_persist" and isinstance(v, bool):
                 cfg[k] = v
-            elif k in ("device", "hotkey") and isinstance(v, str) and v:
+            elif k in ("device", "hotkey", "device_auto") and isinstance(v, str) and v:
                 cfg[k] = v
     cfg["max_fps"] = min(cfg["max_fps"], 15)
     return cfg

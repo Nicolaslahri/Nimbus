@@ -1317,7 +1317,8 @@ Rectangle {
                     visible: cameraPage.st.killed !== true
                     text: "Camera off"; symbol: "videocam_off"; fallback: "×"
                     accent: panel.ui.danger; selected: true
-                    onClicked: panel.ui.toClient({ cmd: "camera", op: "kill" })
+                    guarded: true
+                    onClicked: if (armed) panel.ui.toClient({ cmd: "camera", op: "kill", source: "assistant-panel" })
                 }
             }
         }

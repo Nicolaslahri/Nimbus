@@ -7,6 +7,8 @@ OpenCV is imported lazily; without it list_devices() is [] and open_device() rai
 import os
 import re
 import sys
+import threading
+import time
 from dataclasses import dataclass
 
 from .errors import CameraError
@@ -93,6 +95,118 @@ def list_devices(sys_root: str | None = None, dev_root: str | None = None) -> li
     return _linux_devices(sys_root or SYS_V4L, dev_root or DEV_DIR)
 
 
+# ---------------------------------------------------------------- Windows: choose a camera that really gives pictures
+# On some Windows machines index 0 opens (isOpened() is True) but never returns a frame, for both MSMF and DirectShow,
+# while index 1 works. With no device chosen we therefore try the candidates in order and keep the first that returns a
+# real frame within FRAME_TIMEOUT_S. The remembered one (camera.json "device_auto") goes first. Every attempt runs on its
+# own short-lived thread, so a driver that hangs costs one timeout and never blocks the caller (nor the UI).
+FRAME_TIMEOUT_S = 1.5
+SEARCH_BUDGET_S = 10.0
+WIN_INDEXES = 6
+_PROPS = (("CAP_PROP_FRAME_WIDTH", 0), ("CAP_PROP_FRAME_HEIGHT", 1), ("CAP_PROP_FPS", 2), ("CAP_PROP_BUFFERSIZE", 3))
+
+
+def _is_frame(ok, frame) -> bool:
+    if not ok or frame is None:
+        return False
+    size = getattr(frame, "size", 1)
+    return bool(size)
+
+
+def _apply_props(cv2, cap, w, h, fps) -> None:
+    for (prop, _), val in zip(_PROPS, (w, h, fps, 1)):
+        try:
+            cap.set(getattr(cv2, prop), val)
+        except AttributeError:
+            pass
+
+
+def _win_cap(cv2, backend: str, idx: int):
+    return cv2.VideoCapture(idx, cv2.CAP_MSMF if backend == "msmf" else cv2.CAP_DSHOW)
+
+
+def _try_candidate(cv2, backend: str, idx: int, w: int, h: int, fps: int, timeout_s: float):
+    """An opened capture that has returned a real frame, or None. Opening and the first read share one deadline."""
+    box: dict = {}
+    done = threading.Event()
+    lock = threading.Lock()
+
+    def work():
+        cap = None
+        try:
+            cap = _win_cap(cv2, backend, idx)
+            if not cap.isOpened():
+                return
+            _apply_props(cv2, cap, w, h, fps)
+            end = time.monotonic() + timeout_s
+            while time.monotonic() < end:
+                ok, frame = cap.read()
+                if _is_frame(ok, frame):
+                    box["cap"] = cap
+                    return
+                time.sleep(0.03)
+        except Exception:  # noqa: BLE001  (a driver error is one candidate failing, not the search)
+            pass
+        finally:
+            with lock:
+                late = box.get("abandoned")
+                if "cap" not in box and cap is not None:
+                    try:
+                        cap.release()
+                    except Exception:  # noqa: BLE001
+                        pass
+                elif late and "cap" in box:
+                    try:
+                        box.pop("cap").release()
+                    except Exception:  # noqa: BLE001
+                        pass
+            done.set()
+
+    threading.Thread(target=work, name=f"camera-probe-{backend}{idx}", daemon=True).start()
+    if not done.wait(timeout_s + 0.5):
+        with lock:
+            box["abandoned"] = True   # the worker releases the device itself if it ever wakes up
+            return box.pop("cap", None)
+    return box.get("cap")
+
+
+def _remember_auto(dev_id: str) -> None:
+    try:
+        from . import config  # noqa: PLC0415
+        if config.load().get("device_auto") != dev_id:
+            config.set_option("device_auto", dev_id)
+    except Exception:  # noqa: BLE001  (the camera works without remembering it)
+        pass
+
+
+def _remembered_auto() -> str | None:
+    try:
+        from . import config  # noqa: PLC0415
+        v = config.load().get("device_auto")
+    except Exception:  # noqa: BLE001
+        return None
+    return v if isinstance(v, str) and re.fullmatch(r"(msmf|dshow):\d+", v) else None
+
+
+def _pick_windows(cv2, w: int, h: int, fps: int):
+    """-> (Device, cv2.VideoCapture) for the first candidate that returns a real frame. Raises CameraError if none does."""
+    cands = []
+    mem = _remembered_auto()
+    if mem:
+        cands.append(mem)
+    cands += [f"{b}:{i}" for i in range(WIN_INDEXES) for b in ("msmf", "dshow") if f"{b}:{i}" != mem]
+    deadline = time.monotonic() + SEARCH_BUDGET_S
+    for cid in cands:
+        if time.monotonic() > deadline:
+            break
+        backend, idx = cid.split(":")
+        cap = _try_candidate(cv2, backend, int(idx), w, h, fps, FRAME_TIMEOUT_S)
+        if cap is not None:
+            _remember_auto(cid)
+            return Device(cid, f"Camera {idx}", backend, idx), cap
+    raise CameraError("no camera returned a picture")
+
+
 class Capture:
     """read() -> BGR ndarray or None; close(). Wraps a cv2.VideoCapture."""
 
@@ -116,6 +230,8 @@ def open_device(device_id: str | None = None, w: int = 640, h: int = 480, fps: i
     if cv2 is None:
         raise CameraError("opencv not installed")
     m = re.fullmatch(r"(msmf|dshow):(\d+)", device_id or "") if sys.platform == "win32" else None
+    if sys.platform == "win32" and not device_id:   # nothing chosen: the first camera that really delivers a picture
+        return Capture(_pick_windows(cv2, w, h, fps)[1])
     if m:  # a known Windows id: do not probe (and so briefly open) every camera first
         dev = Device(device_id, f"Camera {m.group(2)}", m.group(1), m.group(2))
     else:

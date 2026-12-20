@@ -10,6 +10,11 @@ T.Button {
     property string iconName: ""
     property bool busy: false
     property string reason: ""            // tooltip when disabled
+    // guarded: a switch-off control (Camera off). Mouse click, or Space once Tab-focused; Enter/Return are left to whatever
+    // card wants them, and it cannot be clicked in the first 0.7 s after it appears (a double click on the control that
+    // sat in its place). The caller checks `armed` in onClicked.
+    property bool guarded: false
+    property bool armed: !guarded
     readonly property bool solid: variant === "primary" || variant === "dangerSolid"
     readonly property color ink: !enabled ? Theme.textDim
         : variant === "primary" ? Theme.textOnAccent
@@ -25,7 +30,7 @@ T.Button {
     leftPadding: iconName !== "" && text === "" ? 0 : 14
     rightPadding: leftPadding
     hoverEnabled: true
-    focusPolicy: Qt.StrongFocus
+    focusPolicy: guarded ? Qt.TabFocus : Qt.StrongFocus
     opacity: enabled ? 1 : 0.38
     scale: down && !Motion.reduced ? Motion.pressScale : 1
     Behavior on scale { NumberAnimation { duration: Motion.fast; easing.type: Motion.enter } }
@@ -71,6 +76,9 @@ T.Button {
     T.ToolTip.visible: !enabled && reason !== "" && hovered
     T.ToolTip.text: reason
     T.ToolTip.delay: 400
-    Keys.onReturnPressed: if (enabled && !busy) clicked()
-    Keys.onEnterPressed: if (enabled && !busy) clicked()
+    Keys.onReturnPressed: event => { if (guarded) event.accepted = false; else if (enabled && !busy && !event.isAutoRepeat) clicked() }
+    Keys.onEnterPressed: event => { if (guarded) event.accepted = false; else if (enabled && !busy && !event.isAutoRepeat) clicked() }
+    onVisibleChanged: { if (guarded) { armed = false; if (visible) armTimer.restart() } }
+    Component.onCompleted: if (guarded && visible) armTimer.restart()
+    Timer { id: armTimer; interval: 700; onTriggered: control.armed = true }
 }
