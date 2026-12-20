@@ -11,6 +11,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import "../shell/arc"
 import "bloom"
+import "bloom/PartialText.js" as PartialText
 import "bloom/cards_intent.js" as CardsIntent
 import "bloom/RunGate.js" as RunGate
 import "bloom/answers_intent.js" as AnswersIntent
@@ -1199,7 +1200,7 @@ Item {
         }
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
-        if (o.partial !== undefined) root.partial = o.partial
+        if (o.partial !== undefined) root.partial = PartialText.clean(o.partial)   // a looping preview shows once
         if (o.error) { root.transcribing = false; root.listening = false }   // the reducer says it in plain words; the raw text stays in the log
         if (o.final !== undefined) {
             root.transcribing = false
