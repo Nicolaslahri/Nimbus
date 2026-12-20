@@ -190,7 +190,7 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }   # usually preinstalled
-          & windows\build-setup.ps1 -Version '${{ github.sha }}' -Iscc $iscc   # winfix-r5: one script stamps the version
+          & windows\build-setup.ps1 -Version '${{ github.sha }}' -Branch '${{ github.head_ref || github.ref_name }}' -Iscc $iscc   # winfix-r5: one script stamps the version
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Test the setup (silent install, then uninstall)

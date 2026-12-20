@@ -37,6 +37,7 @@ import win_store  # noqa: E402
 REPO = "Nicolaslahri/Nimbus"
 BRANCH = "main"
 VERSION_FILE = ROOT / ".version"
+BRANCH_FILE = ROOT / ".branch"  # winfix-r6:updater  the branch this build was made from; updates only follow that branch
 MANIFEST = ROOT / ".files"      # files the last update wrote, so files deleted upstream can be deleted here
 KEEP = ("windows/fonts/",)      # downloaded at install time, not in the repository
 SKIP = ("docs/", "design/", ".github/")  # web page images and build files: not needed by an installed copy
@@ -151,6 +152,27 @@ def version() -> str:
         return VERSION_FILE.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
+
+
+def build_branch() -> str:  # winfix-r6:updater
+    """The branch stamped into this build ('' for an older install that has no stamp)."""
+    try:
+        b = BRANCH_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return b if BRANCH_RE.match(b) and ".." not in b and not b.startswith("-") else ""
+
+
+def descends(repo: str, base: str, head: str) -> bool:  # winfix-r6:updater
+    """True only when `head` is a strict descendant of `base` (GitHub's compare says "ahead").
+    Equal, behind (a downgrade) and diverged (a sidegrade to another line of work) are all False."""
+    check_inputs(repo, BRANCH, base)
+    check_inputs(repo, BRANCH, head)
+    raw = _get(f"{_api()}/repos/{repo}/compare/{base}...{head}?per_page=1", {"Accept": "application/vnd.github+json"}, 20)
+    try:
+        return json.loads(raw.decode("utf-8")).get("status") == "ahead"
+    except ValueError as e:
+        raise UpdateError("GitHub did not answer the comparison") from e
 
 
 def mode(cfg: dict) -> str:
@@ -865,6 +887,8 @@ def _apply_copy(sha: str, repo: str, res: dict | None = None) -> None:
         _write_atomic(MANIFEST, "\n".join(sorted(files)).encode())
         _write_atomic(HASHES, json.dumps({r: hashlib.sha256(v[0]).hexdigest() for r, v in files.items()}).encode())
         _write_atomic(VERSION_FILE, (sha + "\n").encode())
+        if not build_branch():  # winfix-r6:updater  an older install: from now on it is stamped with the branch it follows
+            _write_atomic(BRANCH_FILE, (BRANCH + "\n").encode())
     except BaseException as e:
         _clear_pending()
         _restore(cur_dir)
@@ -939,7 +963,8 @@ def check_and_apply(cfg: dict) -> str:
     applied = 0
     if m == "copy":  # leftovers of an earlier update: locked files and the side venv
         applied = apply_pending_files() + int(apply_pending_venv())
-    repo, branch = cfg.get("update_repo", REPO), cfg.get("update_branch", BRANCH)
+    # winfix-r6:updater  an explicit config branch wins; else the branch the build came from; else main
+    repo, branch = cfg.get("update_repo", REPO), cfg.get("update_branch") or build_branch() or BRANCH
     try:
         check_inputs(repo, branch)
         if m == "git":
@@ -953,7 +978,16 @@ def check_and_apply(cfg: dict) -> str:
         if undone:
             LAST.update(status="rolled_back", message=f"An interrupted update to {undone} was undone.")
         sha = latest(repo, branch)
-        if sha == version():
+        cur = version()
+        if sha == cur:
+            return "pending" if applied else ""
+        # winfix-r6:updater  never downgrade or sidegrade: a test build from another branch must not turn into main.
+        # A placeholder version (branch-main, dev) has no commit to compare; it is only replaced by its own branch.
+        if SHA_RE.match(cur):
+            if not descends(repo, cur, sha):
+                LAST["message"] = f"{branch} is not ahead of this build; staying on it."
+                return "pending" if applied else ""
+        elif build_branch() and build_branch() != branch:
             return "pending" if applied else ""
         LAST["version"] = sha
         with _Lock():

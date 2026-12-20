@@ -73,6 +73,7 @@ try {
         # What the updater needs: the commit this copy is, and which files it wrote. Without a known commit, a
         # placeholder still switches updating on, and the first hourly check then brings the real one in.
         Set-Content -NoNewline -Encoding ASCII -Path (Join-Path $App '.version') -Value $(if ($sha) { $sha } else { 'branch-' + $Branch })
+        Set-Content -NoNewline -Encoding ASCII -Path (Join-Path $App '.branch') -Value $Branch   # winfix-r6: the updater only follows this branch
         [IO.File]::WriteAllText($manifest, ($new -join "`n"), (New-Object Text.UTF8Encoding $false))   # UTF-8 without a BOM: Python reads it
     } finally {
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmp, $zip

@@ -1005,9 +1005,10 @@ class Bridge(QObject):
 
     @Slot(str)
     def saveSettings(self, text: str) -> None:
-        try:
-            self.settings_path.parent.mkdir(parents=True, exist_ok=True)
-            self.settings_path.write_text(text, encoding="utf-8")
+        try:  # winfix-r6: merge into the file, so keys the bar does not own (mode, driveConsent, ...) are never dropped
+            sys.path.insert(0, str(ROOT))
+            import win_settings
+            win_settings.save_settings(self.settings_path, text)
         except OSError:
             pass
 

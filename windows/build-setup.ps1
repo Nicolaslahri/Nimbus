@@ -7,11 +7,13 @@
   VERSION file at the repo root. If none of them gives one the build stops, unless -AllowDev (then it says "dev").
   CI (.github/workflows/windows.yml) passes github.sha through -Version.
 .PARAMETER Version   The commit or version to stamp.
+.PARAMETER Branch    The branch to stamp (winfix-r6: the updater only moves to newer commits of this branch). Default: $env:NIMBUS_BRANCH,
+              then `git rev-parse --abbrev-ref HEAD`, then main.
 .PARAMETER Iscc      Path of ISCC.exe (default: Inno Setup 6 under Program Files, then PATH).
 .PARAMETER AllowDev  Build with the version "dev" when none can be found.
 #>
 [CmdletBinding()]
-param([string]$Version = '', [string]$Iscc = '', [switch]$AllowDev)
+param([string]$Version = '', [string]$Branch = '', [string]$Iscc = '', [switch]$AllowDev)
 $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent $Here
@@ -36,6 +38,15 @@ if (-not $ver) {
     if ($AllowDev) { $ver = 'dev' }
     else { throw 'No version to stamp: pass -Version <sha>, set NIMBUS_VERSION, build from a git checkout, or add a VERSION file. (-AllowDev builds "dev".)' }
 }
+# winfix-r6: the branch this build belongs to. A test build from integ/final must never "update" to main.
+if (-not $Branch.Trim() -and $env:NIMBUS_BRANCH) { $Branch = $env:NIMBUS_BRANCH }
+if (-not $Branch.Trim() -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $b = (& git -C $Repo rev-parse --abbrev-ref HEAD 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $b -and ([string]$b).Trim() -ne 'HEAD') { $Branch = ([string]$b).Trim() }
+}
+if (-not $Branch.Trim()) { $Branch = 'main' }
+$Branch = $Branch.Trim() -replace '^refs/heads/', ''
+if ($Branch -notmatch '^[A-Za-z0-9_./-]{1,100}$' -or $Branch.Contains('..') -or $Branch.StartsWith('-')) { throw "Refusing a branch name with odd characters: $Branch" }
 if ($ver -notmatch '^[0-9A-Za-z._+-]{1,64}$') { throw "Refusing a version with odd characters: $ver" }
 
 if (-not $Iscc) {
@@ -45,8 +56,8 @@ if (-not $Iscc) {
 }
 if (-not $Iscc -or -not (Test-Path $Iscc)) { throw 'ISCC.exe (Inno Setup 6) not found: install it, or pass -Iscc <path>.' }
 
-Write-Host "==> Building Nimbus-Setup.exe, version $ver"
-& $Iscc "/DNimbusVersion=$ver" (Join-Path $Here 'nimbus.iss')
+Write-Host "==> Building Nimbus-Setup.exe, version $ver, branch $Branch"
+& $Iscc "/DNimbusVersion=$ver" "/DNimbusBranch=$Branch" (Join-Path $Here 'nimbus.iss')
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed (exit code $LASTEXITCODE)" }
 $out = Join-Path $Repo 'dist\Nimbus-Setup.exe'
 if (-not (Test-Path $out)) { throw "ISCC finished but $out is missing" }

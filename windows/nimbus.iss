@@ -16,6 +16,10 @@
 
 ; winfix-r5: without /DNimbusVersion the version comes from a VERSION file at the repo root (first line), and only
 ; then falls back to "dev". windows\build-setup.ps1 always passes the full commit, which the updater needs in .version.
+; winfix-r6: the branch the build came from (.branch next to .version). The updater only moves to newer commits of it.
+#ifndef NimbusBranch
+  #define NimbusBranch "main"
+#endif
 #ifndef NimbusVersion
   #if FileExists(SourcePath + "..\VERSION")
     #define VersionFile FileOpen(SourcePath + "..\VERSION")
@@ -65,7 +69,7 @@ DisableFinishedPage=no
 ; No [Run] section, so the finish page has no checkbox (nothing opens a terminal).
 
 [Files]
-Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,extension\node_modules\*,design\*,docs\*,*\__pycache__\*,__pycache__\*,*.pyc,*.log,*.new,.version,.files,.venv\*"; Flags: recursesubdirs ignoreversion
+Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,extension\node_modules\*,design\*,docs\*,*\__pycache__\*,__pycache__\*,*.pyc,*.log,*.new,.version,.branch,.files,.venv\*"; Flags: recursesubdirs ignoreversion
 
 [Tasks]
 Name: "startup"; Description: "Start Nimbus when I sign in to Windows"
@@ -96,6 +100,8 @@ Type: files; Name: "{localappdata}\nimbus\*-errors.log*"
 Type: files; Name: "{localappdata}\nimbus\install-dry.log"
 Type: filesandordirs; Name: "{localappdata}\nimbus\qml"
 Type: filesandordirs; Name: "{localappdata}\nimbus\qmlcache"
+; winfix-r6: the phone QML (NimbusButton, PhoneDevices, PhoneIndicator, PhonePairCard, phone_host) is generated; settings.json stays
+Type: filesandordirs; Name: "{localappdata}\nimbus\qml-phone"
 Type: filesandordirs; Name: "{localappdata}\nimbus\state"
 ; winfix-r2:bar-install  what the daemon, voice and the media tools leave beside the logs
 Type: filesandordirs; Name: "{localappdata}\nimbus\cache"
@@ -192,6 +198,7 @@ begin
   begin
     // Which commit this is, for the updater.
     SaveStringToFile(ExpandConstant('{app}\.version'), '{#NimbusVersion}', False);
+    SaveStringToFile(ExpandConstant('{app}\.branch'), '{#NimbusBranch}', False);
     // Python, the packages, the speech model, shortcuts, Claude Code; then start Nimbus. Visible, because the first
     // run downloads a few hundred MB and the user should see it working.
     WizardForm.StatusLabel.Caption := 'Setting up Python, the packages and the speech model (a few minutes the first time)...';

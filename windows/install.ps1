@@ -130,7 +130,7 @@ if ($Uninstall) {
     }
     # Files Nimbus itself generates (not the user's): the QML build, its cache, state, window position, error logs.
     # winfix-r2:bar-install  also what the daemon and voice write beside the logs, so the folder can go when empty.
-    foreach ($d in @('qml', 'qmlcache', 'state', 'position.json', 'elevated-task-error.txt', 'cache', 'nimbus-agent',
+    foreach ($d in @('qml', 'qml-phone', 'qmlcache', 'state', 'position.json', 'elevated-task-error.txt', 'cache', 'nimbus-agent',
                      'nimbus-last-version', 'nimbus-places.json', 'transcripts', 'media-tools',
                      'first-run.json', 'listening.hb', 'nimbus-daemon.json', 'nimbus-listen-starts.json', 'nimbus-voice-status.json',
                      'weather.json', 'apps', 'timeline', 'install-ok.json')) {   # winfix-r5: what a real Windows 11 run left behind
@@ -405,7 +405,19 @@ if ($Launch -and -not $DryRun) {
         try { Start-ScheduledTask -TaskName $TaskName; $started = $true }
         catch { Warn "Could not start the administrator task ($($_.Exception.Message)); starting normally." }
     }
-    if (-not $started) { Start-Process -FilePath $Pyw -ArgumentList ($BarArgs + ' --first-run') -WorkingDirectory $Repo }
+    if (-not $started) {
+        # winfix-r6: the bar must not stay a child of this script. A caller that does a wait on Setup.exe
+        # waits for the whole process tree, and the bar runs for hours (one real run waited 525 s). Win32_Process.Create
+        # starts it under WMI, outside our tree and job; if that fails, the ordinary start (without waiting) is the fallback.
+        $barCmd = '"' + $Pyw + '" ' + $BarArgs + ' --first-run'
+        try {
+            $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $barCmd; CurrentDirectory = $Repo } -ErrorAction Stop
+            if ($r.ReturnValue -ne 0) { throw "Win32_Process.Create returned $($r.ReturnValue)" }
+        } catch {
+            Warn "Could not start Nimbus detached ($($_.Exception.Message)); starting it normally."
+            Start-Process -FilePath $Pyw -ArgumentList ($BarArgs + ' --first-run') -WorkingDirectory $Repo
+        }
+    }
 }
 
 # ---------------------------------------------------------------- optional, by hand

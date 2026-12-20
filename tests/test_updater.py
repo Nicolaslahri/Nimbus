@@ -56,6 +56,18 @@ class Fake:
                 p = self.path
                 if p == f"/repos/{REPO}/commits/main":
                     return self.send(200, git(fake.repo, "rev-parse", "HEAD").encode())
+                if p.startswith(f"/repos/{REPO}/compare/"):  # winfix-r6: base...head
+                    base, head = p.split("/compare/")[1].split("?")[0].split("...")
+                    ok = lambda a, b: subprocess.run(["git", "-C", str(fake.repo), "merge-base", "--is-ancestor", a, b]).returncode == 0
+                    if base == head:
+                        st = "identical"
+                    elif ok(base, head):
+                        st = "ahead"
+                    elif ok(head, base):
+                        st = "behind"
+                    else:
+                        st = "diverged"
+                    return self.send(200, json.dumps({"status": st}).encode())
                 if p.startswith(f"/repos/{REPO}/git/commits/"):
                     sha = p.rsplit("/", 1)[1]
                     tree = git(fake.repo, "rev-parse", sha + "^{tree}")
@@ -111,9 +123,10 @@ class UpdaterTests(unittest.TestCase):
         self.addCleanup(self.fake.srv.shutdown)
         self.root = self.tmp / "app"
         self.root.mkdir()
-        self.saved = {k: getattr(updater, k) for k in ("ROOT", "VERSION_FILE", "MANIFEST", "STATE", "HASHES")}
+        self.saved = {k: getattr(updater, k) for k in ("ROOT", "VERSION_FILE", "BRANCH_FILE", "MANIFEST", "STATE", "HASHES")}
         updater.ROOT = self.root
         updater.VERSION_FILE = self.root / ".version"
+        updater.BRANCH_FILE = self.root / ".branch"
         updater.MANIFEST = self.root / ".files"
         updater.STATE = self.root / ".update"
         updater.HASHES = self.root / ".filehashes"
@@ -156,6 +169,51 @@ class UpdaterTests(unittest.TestCase):
 
     def run_update(self):
         return updater.check_and_apply({"update_repo": REPO})
+
+    # winfix-r6: only a strict descendant of the installed commit, on the build's own branch
+    def test_never_downgrades_or_sidegrades(self):
+        base = self.fake.commit({"a.py": "A = 2\n"})
+        self.install(base)
+        side_branch = "side"
+        git(self.fake.repo, "checkout", "-q", "-b", side_branch, self.v1)   # a line of work that forked before base
+        side = self.fake.commit({"a.py": "A = 99\n"})
+        git(self.fake.repo, "checkout", "-q", "main")
+        git(self.fake.repo, "reset", "-q", "--hard", side)                   # "main" now points at the sidegrade
+        self.assertEqual(self.run_update(), "")
+        self.assertEqual(updater.version(), base)
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 2\n")
+        self.assertFalse(any("/zip/" in h for h in self.fake.hits))          # nothing was even downloaded
+        self.assertIsNone(updater.card())
+        git(self.fake.repo, "reset", "-q", "--hard", self.v1)           # main behind the installed build: a downgrade
+        self.assertEqual(self.run_update(), "")
+        self.assertEqual(updater.version(), base)
+
+    def test_descendant_still_updates_and_stamps_branch(self):
+        v2 = self.fake.commit({"a.py": "A = 2\n"})
+        self.assertEqual(self.run_update(), v2[:7], updater.LAST)
+        self.assertEqual(updater.build_branch(), "main")                     # an unstamped install is stamped by its first update
+
+    def test_build_follows_its_own_branch(self):
+        git(self.fake.repo, "checkout", "-q", "-b", "integ")
+        (self.root / ".branch").write_text("integ", encoding="utf-8")
+        self.assertEqual(updater.build_branch(), "integ")
+        asked = []
+        real = updater.latest
+        updater.latest = lambda repo=REPO, branch="main": (asked.append(branch), self.v1)[1]
+        self.addCleanup(setattr, updater, "latest", real)
+        self.run_update()
+        self.assertEqual(asked, ["integ"])        # not main
+        (self.root / ".branch").write_text("../x", encoding="utf-8")
+        self.assertEqual(updater.build_branch(), "")
+
+    def test_placeholder_version_only_replaced_by_own_branch(self):
+        (self.root / ".version").write_text("branch-integ", encoding="utf-8")
+        (self.root / ".branch").write_text("integ", encoding="utf-8")
+        v2 = self.fake.commit({"a.py": "A = 2\n"})
+        self.assertEqual(updater.check_and_apply({"update_repo": REPO, "update_branch": "main"}), "")   # main is not integ
+        self.assertEqual(updater.version(), "branch-integ")
+        (self.root / ".branch").write_text("main", encoding="utf-8")
+        self.assertEqual(self.run_update(), v2[:7])
 
     def test_tree_hash_matches_git(self):
         sha = self.fake.commit({"x/y/z.sh": "echo\n"})
