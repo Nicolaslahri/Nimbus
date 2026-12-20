@@ -261,7 +261,7 @@ async def _thumb_file(info, key: str) -> str:
     return url
 
 
-async def _describe(s, current: bool, art: bool) -> dict:
+async def _describe(s, current: bool, art: bool, brief: bool = False) -> dict:
     from datetime import datetime, timezone
     aumid = s.source_app_user_model_id or ""
     ident, name = _app_name(aumid)
@@ -269,6 +269,8 @@ async def _describe(s, current: bool, art: bool) -> dict:
          "status": "Stopped", "pos": 0.0, "len": 0.0, "art": "", "can_shuffle": False, "shuffle": False,
          "can_repeat": False, "repeat": False}
     try:
+        if brief:   # pause/play only need who and the status: skip the slow per-app title lookup
+            raise LookupError
         info = await s.try_get_media_properties_async()
         d["title"], d["artist"], d["album"] = info.title or "", info.artist or "", info.album_title or ""
         if art:
@@ -311,19 +313,20 @@ async def _manager():
     return _MGR[0]
 
 
-async def _sessions_async(art: bool) -> list[dict]:
+async def _sessions_async(art: bool, brief: bool = False) -> list[dict]:
     mgr = await _manager()
     cur = mgr.get_current_session()
     cur_id = cur.source_app_user_model_id if cur else None
     out = []
     for s in mgr.get_sessions():
-        out.append(await _describe(s, s.source_app_user_model_id == cur_id, art))
+        out.append(await _describe(s, s.source_app_user_model_id == cur_id, art, brief))
     return out
 
 
-def media_sessions(art: bool = False) -> list[dict]:
-    """Every app that is showing a media session: [{sid, id, name, title, artist, status, pos, len, art, ...}]."""
-    return run_async(_sessions_async, art)
+def media_sessions(art: bool = False, brief: bool = False) -> list[dict]:
+    """Every app that is showing a media session: [{sid, id, name, title, artist, status, pos, len, art, ...}].
+    brief: no title/artist/album (one slow call per app); enough for pause/play/next."""
+    return run_async(_sessions_async, art, brief)
 
 
 async def _command_async(sid: str, what: str, arg) -> bool:

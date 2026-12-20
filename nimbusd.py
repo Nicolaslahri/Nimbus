@@ -636,7 +636,7 @@ def mpris_players() -> list[dict]:
     if WIN:  # Windows' own media session list; "bus" keeps the shape the rest of this file matches on
         try:
             return [{"bus": "winmedia." + x["id"], "sid": x["sid"], "name": x["name"], "status": x["status"]}
-                    for x in winsys.media_sessions()]
+                    for x in winsys.media_sessions(brief=True)]
         except Exception:  # noqa: BLE001
             return []
     out = _dbus("--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames")
@@ -3991,6 +3991,12 @@ def primary_selection() -> str:
 # ================================================================ one task
 
 # Actions whose own result is the proof (an API answered, a readback matched): finishing them earns the tick.
+# Steps that never touch the pointer or keyboard: a mouse move by the user must not pause them (round 9: "play"
+# paused by a nudge of the mouse hung the task and the bar dropped the next commands).
+HANDS_FREE = {"volume", "media", "web_media", "video", "spotify", "workspace", "window", "quiet", "note", "remember",
+              "wallet_list", "open", "open_verified", "open_tui", "clear_drawing", "web_tab_site", "web_go", "web_back",
+              "web_scroll", "web_click_text", "quick"}
+PAUSE_LIMIT_S = 300.0   # a run paused this long ends instead of holding the bar forever
 DETERMINISTIC = {"open_verified", "open_tui", "quick", "premiere_quick", "premiere_cmd", "premiere_skill", "premiere", "edit_video", "volume", "media",
                  "workspace", "spotify", "video", "web_media", "note", "remember", "draw", "clear_drawing", "quiet"}
 ICONS = {"click": "ads_click", "ui_click": "ads_click", "ui_type": "keyboard", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
@@ -7115,7 +7121,14 @@ class Task:
             self.last_progress = 0.0
             pts = self.point(a)
             label = self.label(a)
-            verdict = self.gate.before_action(sid, label, [pts] if pts else [])  # blocks while paused
+            if self.lean == "instant" and a.get("do") in HANDS_FREE and not self.gate.step:
+                verdict = "stop" if self.gate.stopped else "go"   # a mouse nudge cannot pause a media key
+            else:
+                verdict = self.gate.before_action(sid, label, [pts] if pts else [], timeout=PAUSE_LIMIT_S)  # blocks while paused
+            if verdict == "timeout":
+                if not self.stopped:
+                    self.stop("paused too long")
+                break
             if verdict == "stop":
                 if not self.stopped:
                     self.stop("stopped at a step")
@@ -7652,7 +7665,9 @@ class Task:
         last_sent: str | None = None  # the screenshot the model last got: if the screen is the same, it is not sent again
         try:
             for turn in range(max_turns or self.d.cfg["max_turns"]):
-                if self.stopped or not self.gate.wait_turn():  # a pause holds the next look at the screen too
+                if self.stopped or not self.gate.wait_turn(PAUSE_LIMIT_S):  # a pause holds the next look at the screen too
+                    if not self.stopped and self.gate.paused:
+                        self.stop("paused too long")
                     break
                 moved = self.follow_monitor(turn)
                 t_look = time.time()

@@ -78,3 +78,21 @@ class PlainReasonsAreTold(unittest.TestCase):
         with self.assertRaises(RuntimeError) as c:
             self._task("wallet: auth").wallet_list({})
         self.assertNotIsInstance(c.exception, nimbusd.TellUser)
+
+
+class MouseNudgeCannotHangAMediaKey(unittest.TestCase):
+    def test_hands_free_set(self):
+        for d in ("media", "volume", "web_media", "wallet_list"):
+            self.assertIn(d, nimbusd.HANDS_FREE)
+        for d in ("click", "type", "key", "drag", "web_click", "web_type"):
+            self.assertNotIn(d, nimbusd.HANDS_FREE)
+
+    def test_instant_media_skips_the_paused_gate(self):
+        src = read("nimbusd.py")
+        i = src.index('if self.lean == "instant" and a.get("do") in HANDS_FREE')
+        self.assertLess(i, src.index("self.gate.before_action(sid", i))
+        self.assertIn("timeout=PAUSE_LIMIT_S", src[i:i + 600])
+        self.assertIn('if verdict == "timeout":', src[i:i + 800])
+
+    def test_model_turn_wait_is_bounded(self):
+        self.assertIn("self.gate.wait_turn(PAUSE_LIMIT_S)", read("nimbusd.py"))
