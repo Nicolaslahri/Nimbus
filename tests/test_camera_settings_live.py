@@ -2,7 +2,7 @@ import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirn
 import unittest
 from unittest import mock
 
-from camera import consent, deps, kill, live, models, router, settings_api
+from camera import consent, deps, kill, live, models, router, settings_api, wanted
 from camera import features as feat
 from camera.features import FeatureSpec, Result
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E402  (camera_testkit sits beside this file)
@@ -110,21 +110,24 @@ class Live(CamCase):
         for op in ("start", "stop"):
             self.assertEqual(settings_api.handle({"op": op, "feature": "nope"})["error"], "Unknown camera feature.")
 
-    def test_boot_pauses_granted_continuous_and_resume_runs_them(self):
-        """Round 22: boot opens nothing; the feature waits, paused, until the user resumes it (then it runs its start phrase)."""
+    def test_boot_brings_back_wanted_continuous_and_a_failed_start_waits_for_resume(self):
+        """Round 30: a feature the user had on starts again at boot (its start phrase runs); a failed start is paused."""
+        import time  # noqa: PLC0415
         consent.grant("gesture-keys")
         self.addCleanup(live.clear_paused)
-        self.assertEqual(router.boot(), [])
-        import time; time.sleep(0.1)
+        self.assertEqual(router.boot(), [])   # granted but never started: stays off
+        time.sleep(0.1)
         self.assertEqual(self.ran, [])
-        self.assertEqual(live.paused_ids(), ["gesture-keys"])   # not granted ones (posture-coach) are not waiting
-        self.assertIn("gesture-keys", router.resume_paused())
+        wanted.add("gesture-keys")
+        self.assertEqual(router.boot(), ["gesture-keys"])
         for _ in range(100):
             if self.ran:
                 break
             time.sleep(0.02)
         self.assertEqual(self.ran[0], ("gesture-keys", "enable gestures"))
         self.assertEqual(live.paused_ids(), [])
+        live.set_paused(["gesture-keys"])   # a start that failed at boot
+        self.assertIn("gesture-keys", router.resume_paused())
 
     def test_table_phrases_match_the_real_features(self):
         import importlib, pkgutil, re  # noqa: PLC0415

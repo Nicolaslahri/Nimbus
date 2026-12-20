@@ -6,7 +6,7 @@ feature the user has not enabled gets one sentence pointing at Settings and the 
 import re
 import threading
 
-from . import consent, deps, kill, live
+from . import consent, deps, kill, live, wanted
 from . import features as feat
 from .broker import get_broker
 from .errors import CameraError
@@ -178,6 +178,7 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
         try:
             res = spec.run(make_context(spec), text)
             ok = bool(getattr(res, "ok", True))
+            live.sync_wanted(spec.id)   # its own start/stop phrase: wanted exactly while it runs
         except CameraError as e:
             msg = {"killed": "The camera is switched off.", "no consent": f"{spec.title} is not turned on in Settings."}.get(
                 str(e), f"The camera is not available: {e}.")
@@ -228,23 +229,33 @@ def _start_ledger() -> None:
 
 
 def boot() -> list:
-    """Called once by the daemon at start. Finds the features and opens NOTHING: a continuous feature (gestures, presence
-    pause, posture coach) the user had on before this restart stays granted but starts paused, and paused_event() tells the
-    orb so the user can resume it in one click. The camera light must never come on by itself after a restart. Returns the
-    ids that were started (always none)."""
+    """Called once by the daemon at start. Finds the features and brings back what the user had on: a continuous feature
+    (gestures, presence pause, posture coach) that was running because the user started it (voice phrase, Settings switch,
+    grant, Resume) when Nimbus stopped is started again, on a thread, through live.start_reporting so a failure is
+    visible; the camera indicator shows as usual. A feature the user stopped (stop phrase, Settings off, revoke) or that
+    stopped by itself (posture coach 2 h limit, a crash) is not in the wanted set and stays off. "Camera off" (the kill
+    switch) keeps everything off across restarts. A start that fails here leaves the feature paused, with the one-click
+    Resume toast. Nothing else opens the camera. Returns the ids whose start was launched."""
     _start_ledger()
     live.clear_paused()
+    live.watch_leases()
     if not any(v["enabled"] for v in consent.all_features().values()):
         return []
     feat.discover()
-    if not kill.is_tripped():
-        wait = [s.id for s in feat.registry.values() if s.start_loop and consent.is_granted(s.id)]
-        wait += [f for f in live.continuous_ids() if f in feat.registry and consent.is_granted(f) and f not in wait]
-        live.set_paused(wait)
-        ev = paused_event()
-        if ev:
-            _out("camera_paused", ev)
-    return []
+    if kill.is_tripped():
+        return []
+    want = [f for f in wanted.ids() if live.is_continuous(f) and f in feat.registry and consent.is_granted(f) and live.has_start(f)]
+    for fid in want:
+        threading.Thread(target=live.start_reporting, args=(fid, _boot_start_failed), name=f"camera-start-{fid}", daemon=True).start()
+    return want
+
+
+def _boot_start_failed(fid: str) -> None:
+    """A start at boot did not work: keep it granted and offer the one-click Resume."""
+    live.set_paused(live.paused_ids() + [fid])
+    ev = paused_event()
+    if ev:
+        _out("camera_paused", ev)
 
 
 def paused_event():
