@@ -1701,7 +1701,7 @@
     {
      "do": "web_click_selector",
      "label": "First video",
-     "selector": "ytd-video-renderer a#video-title, a#video-title"
+     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, a#video-title"
     }
    ]
   ],
@@ -3713,7 +3713,7 @@
     {
      "do": "web_click_selector",
      "label": "First video",
-     "selector": "ytd-video-renderer a#video-title, a#video-title"
+     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, a#video-title"
     }
    ]
   ],
@@ -3736,7 +3736,7 @@
     {
      "do": "web_click_selector",
      "label": "First video",
-     "selector": "ytd-video-renderer a#video-title, a#video-title"
+     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, a#video-title"
     }
    ]
   ],
@@ -3765,7 +3765,7 @@
     {
      "do": "web_click_selector",
      "label": "First video",
-     "selector": "ytd-video-renderer a#video-title, a#video-title"
+     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, a#video-title"
     }
    ]
   ],
@@ -3861,9 +3861,25 @@
   ]
  },
  "please turn the volume up": {
-  "command": false,
-  "fast_down": null,
-  "fast_up": null,
+  "command": true,
+  "fast_down": [
+   "Volume up",
+   [
+    {
+     "change": 10,
+     "do": "volume"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Volume up",
+   [
+    {
+     "change": 10,
+     "do": "volume"
+    }
+   ]
+  ],
   "quick": null
  },
  "please what's the date today": {
@@ -3944,7 +3960,7 @@
     {
      "do": "web_click_selector",
      "label": "First video",
-     "selector": "ytd-video-renderer a#video-title, a#video-title"
+     "selector": "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, a#video-title"
     }
    ]
   ],

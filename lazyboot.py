@@ -110,6 +110,17 @@ class _LazyModule(types.ModuleType):
 _PROBES = frozenset(("__loader__", "__package__", "__spec__", "__path__", "__file__", "__cached__", "__wrapped__"))
 _load_lock = threading.RLock()
 _loading: dict = {}  # module name -> real loader, while postponed or being executed
+_after: dict = {}    # module name -> callbacks to run once it has really been loaded
+
+
+def after_load(name: str, fn) -> None:
+    """Run fn() when the lazy module `name` is really loaded (now, if it already is)."""
+    with _load_lock:
+        mod = sys.modules.get(name)
+        if mod is not None and type(mod) is _LazyModule:
+            _after.setdefault(name, []).append(fn)
+            return
+    fn()
 
 
 def _load(mod: types.ModuleType) -> None:
@@ -133,6 +144,11 @@ def _load(mod: types.ModuleType) -> None:
             spec.loader = real
         mod.__class__ = types.ModuleType
         _loading.pop(name, None)
+        for fn in _after.pop(name, []):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001  (a hook must never break the import it waited for)
+                pass
 
 
 class _Deferred:

@@ -541,16 +541,23 @@ class StdioTransport:
                 pass
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """An MCP endpoint answers its own POST. urllib would follow a 301/302/303 as a GET and keep the Authorization and
-    other sign-in headers on the way, to whatever host the Location names (an https server can bounce to plain http or to
-    someone else's site). Nothing is followed; the person is told the address moved."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401, ARG002
-        return None
+_lazy_opener: list = []
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+def _opener():
+    """The opener that follows no redirect, made on first use: subclassing urllib's handler needs urllib.request, which
+    the daemon's start-up keeps unloaded until it is warm (lazyboot)."""
+    if not _lazy_opener:
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            """An MCP endpoint answers its own POST. urllib would follow a 301/302/303 as a GET and keep the Authorization
+            and other sign-in headers on the way, to whatever host the Location names (an https server can bounce to plain
+            http or to someone else's site). Nothing is followed; the person is told the address moved."""
+
+            def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401, ARG002
+                return None
+
+        _lazy_opener.append(urllib.request.build_opener(_NoRedirect))
+    return _lazy_opener[0]
 
 
 def is_private_host(host: str) -> bool:
@@ -596,7 +603,7 @@ class HttpTransport:
         req = urllib.request.Request(self.url, data=json.dumps(msg, ensure_ascii=False).encode("utf-8"),
                                      headers=self._headers(), method="POST")
         try:
-            return _OPENER.open(req, timeout=timeout)
+            return _opener().open(req, timeout=timeout)
         except urllib.error.HTTPError as e:
             if e.code in (301, 302, 303, 307, 308):
                 e.close()
@@ -673,7 +680,7 @@ class HttpTransport:
         if self.session:
             try:
                 req = urllib.request.Request(self.url, headers=self._headers(), method="DELETE")
-                _OPENER.open(req, timeout=3).close()
+                _opener().open(req, timeout=3).close()
             except Exception:  # noqa: BLE001
                 pass
 

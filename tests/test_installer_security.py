@@ -1,9 +1,12 @@
 """Security checks for the installer: PowerShell quoting, a tampered installed.json, the .desktop entry."""
 import json
 import os
+import sys
 import tempfile
 import unittest
 from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # script mode: the repo, not the system "installer" package
 
 from installer import runner, trust
 from installer.backends import appimage, github_repo

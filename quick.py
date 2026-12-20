@@ -3117,7 +3117,7 @@ notifications.install(sys.modules[__name__])  # "what did I miss", quiet hours .
 # ================================================================ doing it
 
 # Quick commands that change what Nimbus keeps. Only the user's own words may start them: the model reads pages and
-# files, so a {"do":"quick","args":{"do":"remember",...}} from it would store text as if the user had said it.
+# files, so a quick-command wrapper around "remember" from it would store text as if the user had said it.
 USER_ONLY = frozenset({"remember", "forget", "set_place", "mem_review"})
 
 

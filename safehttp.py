@@ -13,8 +13,8 @@ hand the token over. Importing this module installs the rule for urllib's defaul
 """
 from __future__ import annotations
 
+import sys
 import urllib.parse
-import urllib.request
 
 KEEP = {"user-agent", "accept", "accept-language", "accept-encoding"}
 DEFAULT_PORT = {"http": 80, "https": 443}
@@ -38,28 +38,61 @@ def same_site(old: str, new: str) -> bool:
     return o[0] == "http" and n[0] == "https" and o[1] == n[1] and n[2] == 443 and o[2] in (80, 0)
 
 
-class SafeRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        old = req.full_url
-        new_abs = urllib.parse.urljoin(old, newurl)
-        if _origin(old)[0] == "https" and _origin(new_abs)[0] != "https":
-            return None  # never downgrade: the caller gets the HTTPError for the redirect
-        out = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if out is None or same_site(old, new_abs):
-            return out
-        for k in list(out.headers):
-            if k.lower() not in KEEP:
-                del out.headers[k]
-        out.unredirected_hdrs.clear()
-        return out
+_cls = None
+
+
+def _redirect_class():
+    """SafeRedirect, built on first use: subclassing urllib's handler needs urllib.request, which the daemon's start-up
+    keeps unloaded until it is warm (lazyboot), so merely importing this module must not load it."""
+    global _cls
+    if _cls is None:
+        import urllib.request
+
+        class SafeRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                old = req.full_url
+                new_abs = urllib.parse.urljoin(old, newurl)
+                if _origin(old)[0] == "https" and _origin(new_abs)[0] != "https":
+                    return None  # never downgrade: the caller gets the HTTPError for the redirect
+                out = super().redirect_request(req, fp, code, msg, headers, newurl)
+                if out is None or same_site(old, new_abs):
+                    return out
+                for k in list(out.headers):
+                    if k.lower() not in KEEP:
+                        del out.headers[k]
+                out.unredirected_hdrs.clear()
+                return out
+
+        _cls = SafeRedirect
+    return _cls
+
+
+def __getattr__(name):  # safehttp.SafeRedirect
+    if name == "SafeRedirect":
+        return _redirect_class()
+    raise AttributeError(name)
 
 
 def install() -> None:
     """Make SafeRedirect the redirect handler of urllib's default opener (once)."""
+    import urllib.request
+    cls = _redirect_class()
     current = getattr(urllib.request, "_opener", None)
-    if current is not None and any(isinstance(h, SafeRedirect) for h in getattr(current, "handlers", [])):
+    if current is not None and any(isinstance(h, cls) for h in getattr(current, "handlers", [])):
         return
-    urllib.request.install_opener(urllib.request.build_opener(SafeRedirect))
+    urllib.request.install_opener(urllib.request.build_opener(cls))
 
 
-install()
+def _install_when_urllib_loads() -> None:
+    mod = sys.modules.get("urllib.request")
+    try:
+        import lazyboot
+        if mod is not None and type(mod).__name__ == "_LazyModule":
+            lazyboot.after_load("urllib.request", install)   # the rule goes in the moment urllib.request is really loaded
+            return
+    except ImportError:
+        pass
+    install()
+
+
+_install_when_urllib_loads()
