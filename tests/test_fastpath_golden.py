@@ -41,6 +41,7 @@ def record() -> dict:
                mock.patch.object(nimbusd, "mpris_players", lambda: []),
                mock.patch.object(nimbusd, "spotify_installed", lambda: True),
                mock.patch.object(desktop, "desktop_apps", lambda: APPS),
+               mock.patch.object(quick, "mail_ready", lambda: True),  # the corpus assumes a mail account; none means the browser path
                mock.patch.object(quick, "sh", lambda *a, **k: ""),
                mock.patch.object(quick.journal, "has_recent", lambda *a, **k: False),  # "undo that" depends on the real change journal
                mock.patch.object(nimbusd.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="", returncode=1))]
