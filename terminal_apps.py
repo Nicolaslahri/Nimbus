@@ -86,8 +86,13 @@ def match(low: str) -> tuple[str, list[dict]] | None:
     low = re.sub(r"\b(?:h|aitch|age)\s+top\b", "htop", low)
     low = re.sub(r"\bn\s*v\s+top\b", "nvtop", low)
     low = re.sub(r"[.!?]+$", "", low.strip())
+    low = low.strip()
+    # "open my terminal with btop", "open a terminal and run htop", "launch terminal running top"
+    low = re.sub(r"^((?:please\s+)?(?:open|launch|start|run))(?:\s+up)?\s+(?:a\s+|the\s+|my\s+)?(?:new\s+)?terminal\s+"
+                 r"(?:with|and\s+(?:run|open|start)|running|and\s+then\s+(?:run|open))\s+(?:the\s+|my\s+)?([a-z][a-z0-9-]*)(?:\s+please)?$",
+                 r"\1 \2", low)
     m = re.fullmatch(r"(?:please\s+)?(?:open|launch|start|run|show(?:\s+me)?)(?:\s+up)?\s+(?:the\s+|my\s+)?([a-z][a-z0-9-]*)"
-                     r"(?:\s+(?:in\s+(?:a\s+|the\s+|my\s+)?terminal|please))?", low.strip())
+                     r"(?:\s+(?:in|on|inside|with)\s+(?:a\s+|the\s+|my\s+)?(?:new\s+)?terminal|\s+please)?", low)
     if not m or m.group(1) not in TUI_APPS:
         return None
     app = m.group(1)

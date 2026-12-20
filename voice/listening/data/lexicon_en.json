@@ -56,7 +56,11 @@
   "paste",
   "delete",
   "rename",
-  "zoom"
+  "zoom",
+  "click",
+  "tap",
+  "double click",
+  "triple click"
  ],
  "weak_verbs": [
   "go",
@@ -169,7 +173,9 @@
   "write",
   "type",
   "look",
-  "play something"
+  "play something",
+  "click",
+  "tap"
  ],
  "apps": [
   "chrome",
@@ -289,7 +295,22 @@
   "dnd",
   "do not disturb",
   "night light",
-  "brightness"
+  "brightness",
+  "button",
+  "link",
+  "menu",
+  "icon",
+  "checkbox",
+  "dropdown",
+  "toggle",
+  "page",
+  "extension",
+  "extensions",
+  "thumbnail",
+  "result",
+  "email",
+  "emails",
+  "videos"
  ],
  "info": [
   "weather",

@@ -11,7 +11,7 @@ import time
 
 # A finished process is handed to the next task only while its conversation is short: every earlier screenshot stays
 # in a process's history and is sent (cached) with each request.
-MAX_REUSE_ASKS = 14        # model turns (incl. the warm-up) one process serves before it is retired
+MAX_REUSE_ASKS = 4         # model turns (incl. the warm-up) one process serves before it is retired (history grows: +70% first-turn latency by 14)
 MAX_AGE = 30 * 60          # seconds
 IDLE_RETIRE = 15 * 60      # an unused spare process is ended after this long (memory); the next activity re-arms it
 

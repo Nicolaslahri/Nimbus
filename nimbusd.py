@@ -151,6 +151,7 @@ import win_uia  # noqa: E402  (UI Automation controls list; inert off Windows)
 import nimbus_onboarding as onboarding  # noqa: E402  (setup detection and first-run state)
 from nimbus_onboarding import detect as _ob_detect  # noqa: E402
 import instant_cmds  # noqa: E402  # speed-live: volume set/read, missing app, clear drawings
+import instant_more  # noqa: E402  # "play the X video", "go back to youtube", "click X": no model
 import terminal_apps  # noqa: E402  # "open btop": a terminal program in the user's terminal, no model
 import screen_gate  # noqa: E402  # speed-live: screenshot gate, draw label, silent clear
 import where_is  # noqa: E402  # speed-live: 'show me where X is' without the model
@@ -209,10 +210,11 @@ else:
 LOG_DEFAULT = LOG  # speed-live: the real log; NIMBUS_LOG may point elsewhere (tests and benchmarks use a temp file)
 LOG = os.environ.get("NIMBUS_LOG") or LOG  # speed-live
 CONFIG_DIR = os.path.dirname(CONFIG)  # also holds the custom providers and their key files
-DEFAULTS = {"model": "claude-sonnet-5-5", "port": 8777, "takeover": False, "max_turns": 30, "step_mode": False,
+DEFAULTS = {"model": "claude-sonnet-5-5", "fast_model": "claude-haiku-5-5", "claude_reuse": False, "port": 8777, "takeover": False, "max_turns": 30, "step_mode": False,
             "max_actions": 40, "max_repeats": 3,
             "goal_max_cycles": 500, "goal_max_minutes": 120, "goal_max_cost": 1.0, "goal_poll_s": 5}
 FLY = 0.22  # the pointer's flight in the bar before input lands
+LEAN_CHECK_CAP = 0.4  # seconds a one-step fast task waits for the screen to show its action had an effect
 TURN_TIMEOUT = 40  # seconds one model turn may take before it counts as stuck
 TURN_MAX = 180     # seconds a streaming API turn may last in all, however steadily it drips tokens
 
@@ -1448,7 +1450,7 @@ def wants_own_extension(text: str) -> bool:
 def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
               whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
     if not isinstance(text, hinglish.Translated):  # "gaana chalao", "5 minute ka timer lagao", Devanagari too
-        hn = hinglish.normalize(text)
+        hn = hinglish.deva_english(text) or hinglish.normalize(text)  # "वॉल्यूम 30" -> "volume 30", no model
         if hn:
             got = fast_path(hn, bridge, overlay, last_app, whole, ctx)
             if got:
@@ -1459,6 +1461,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     dm = deictic_media(low, ctx)
     if dm is not False:
         return dm
+    im = instant_more.match(low, bridge.up, ctx)  # "play the X video", "go back to youtube", "click add a walk-in"
+    if im:
+        return im
     ic = instant_cmds.match(low, overlay)  # speed-live: volume set / read, clear drawings (no model, ~1 ms)
     if ic:
         return ic
@@ -4485,6 +4490,7 @@ class Task:
         self.focus_dirty = False        # an action since the window list was read may have moved the focus
         self.spec = None                # a screenshot started before the route was known (routing.Speculative)
         self.route = None
+        self.lean = ""  # "instant" (a quick-rule action list) or "fast" (one simple step on the cheap model): no 350 ms lead, short after-checks
         self.instant = review_pause.parse_instant(text).instant  # "just send it": no review pause this request
         self.pause = None               # the live review pause (review_pause.Pause), if any
         self.url = ""                   # the page's address, for the review detector
@@ -4531,8 +4537,24 @@ class Task:
             return True
         return bool(self.win and self.d.bridge.up and active_window_address() == self.win.get("id"))
 
-    def goal_check_due(self) -> bool:
-        return not self.dry and bool((self.d.cfg if isinstance(self.d.cfg, dict) else {}).get("goal_check", True)) and self.budget.want_goal_check()
+    lean = ""  # see __init__; a class default so a Task built without __init__ (tests) still reads it
+    GOAL_CHECK_MIN_ACTIONS = 4  # a second model turn (about 3 s) only pays off on a long multi-step task
+
+    def goal_check_due(self, screen_reacted: bool = False) -> bool:
+        """The goal check is a whole extra model round trip. Short tasks (instant / fast route, or under four actions)
+        and tasks whose every step visibly changed the screen are finished without it; only a long full-route task
+        that nothing confirmed gets the second look. "goal_check": false turns it off, "always" restores the old rule."""
+        cfg = self.d.cfg if isinstance(self.d.cfg, dict) else {}
+        mode = cfg.get("goal_check", "auto")
+        if self.dry or mode is False:
+            return False
+        if mode != "always":
+            route = getattr(self, "route", None)
+            if getattr(self, "lean", "") or (route is not None and route.tier != routing.FULL):
+                return False
+            if screen_reacted or self.budget.total < self.GOAL_CHECK_MIN_ACTIONS:
+                return False
+        return self.budget.want_goal_check()
 
     def verified(self, a: dict, before: dict | None, exp) -> "verify.Result | None":
         """The after-check for one action (None when it is not judged). Never raises."""
@@ -4541,7 +4563,8 @@ class Task:
         try:
             geo = before.get("geo") if before else None
             web = self.is_web(a)
-            return verify.wait_check(exp, lambda: self.observer.snap(geo, web), stopped=lambda: self.stopped)
+            return verify.wait_check(exp, lambda: self.observer.snap(geo, web), cap=LEAN_CHECK_CAP if self.lean else None,
+                                     stopped=lambda: self.stopped)
         except Exception:  # noqa: BLE001
             return None
 
@@ -6079,6 +6102,20 @@ class Task:
             act, hint = str(a.get("action", "toggle")), str(a.get("hint", "") or a.get("player", ""))
             return media_control(act, hint, br if br.up else None)
 
+        if do == "web_tab_site":  # instant_more: switch to the tab already on that site, else open it
+            url = str(a.get("url", ""))
+            done = self.reuse_site_tab(url, windows) if br.up else None
+            return done or self.act({"do": "web_go", "url": url, "new_tab": False}, windows)
+        if do == "web_click_text":  # instant_more: press the one element with that visible text, else hand to the model
+            if not br.up:
+                raise RuntimeError("no browser bridge")
+            st = br.call("state", timeout=2.5, max=150) or {}
+            el = instant_more.find_element(st.get("elements") or [], str(a.get("text", "")))
+            if not el:
+                raise RuntimeError(f"no single control called {a.get('text')!r} on the page")
+            self.page = st
+            return self.act({"do": "web_click", "n": el["n"]}, windows)
+
         # ---- browser, by element
         if not do.startswith("web_") and do != "video":
             raise ValueError(f"unknown action {do!r}")
@@ -6803,7 +6840,7 @@ class Task:
                 continue
             tgt = None
             if pts or a.get("do") in ("focus", "close_window", "open_chat", "type_in"):
-                if FB.level != "quiet":
+                if FB.level != "quiet" and not self.lean:
                     tgt = self.target_for(a, pts, windows, sid)
             if tgt:
                 emit("target", {**tgt, "lead_ms": feedback.LEAD_MS, "clear": False})
@@ -6811,7 +6848,8 @@ class Task:
             if pts or tgt:
                 time.sleep(max(FLY, feedback.LEAD_MS / 1000) if tgt else FLY)
             exp, geo = None, None
-            if not self.dry and verify.kind_of(a) != "exempt":
+            # a quick-rule action list has no use for the before/after look: only a "FAILED" result sends it to the model
+            if not self.dry and self.lean != "instant" and verify.kind_of(a) != "exempt":
                 try:
                     geo = self.action_geo(a) or self.observer.window_geo()
                     web = self.is_web(a)
@@ -6994,6 +7032,15 @@ class Task:
             return
         if self.text != asked:  # a queued request is being run now: look for its instant version too
             fp = fast_path(self.text, self.d.bridge, False, "", ctx=screen_ctx(self.d.bridge))
+        if not fp and route and route.tier == routing.INSTANT and "quick-rule" in (route.reasons or []):
+            # the router saw a quick rule but fast_path's own stages returned nothing: run the rule itself, not the model
+            try:
+                qm = quick.match(self.text) or quick.match(fix_names(self.text.strip()))
+            except Exception:  # noqa: BLE001
+                qm = None
+            log_line(f"route quick-rule without fast_path hit text={self.text[:60]!r} direct={bool(qm)}")
+            if qm:
+                fp = (qm[0], [{"do": "quick", "args": qm[1]}])
         if fp:
             self.spec = None  # the screen is about to change under it
         if route:
@@ -7029,7 +7076,11 @@ class Task:
             if actions[0].get("do") not in ("quick", "install", "script", "script_list", "script_new", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd", "files", "screen_text", "routine", "widget"):  # these say their own result
                 emit("say", say)
             self.said = say
-            res = self.run_actions(actions, self.windows())
+            self.lean = "instant"
+            try:
+                res = self.run_actions(actions, self.windows())
+            finally:
+                self.lean = ""
             lh.replay_done(self.lctx, lm[2] if lm else None, res, self.stopped)
             self.total = None
             if self.stopped:
@@ -7269,6 +7320,7 @@ class Task:
     def claude(self, model: str, text: str, prior: list[str] | None = None, fast: bool = False,
                max_turns: int | None = None, escalate: str = "") -> None:
         t0 = time.time()
+        self.lean = "fast" if fast else ""
         brain = self.brain = self.d.take_fast_brain(model) if fast else self.d.take_brain(model)
         results: list[str] = []
         verified = False
@@ -7438,6 +7490,9 @@ class Task:
                     emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                     return
                 failed = any("FAILED" in r or "said no" in r for r in results)
+                if (self.lean == "fast" and turn == 0 and not reply.get("done") and len(results) == 1 and not failed
+                        and "NO EFFECT" not in results[0] and not self.stopped):
+                    reply["done"] = True  # one simple step, ran and checked fine: no second model turn just to say so
                 # Clicks, typing and drags can silently miss: take one more look before calling it done.
                 unsure = any(r.split(": ", 1)[0].startswith(("Click", "Double-click", "Right-click", "Type", "Drag", "Press"))
                              for r in results)
@@ -7447,7 +7502,7 @@ class Task:
                         changed = self.probes_all_changed()
                     if changed:  # the screen visibly reacted to every step: trust "done"
                         screen_reacted = True
-                        if self.goal_check_due():
+                        if self.goal_check_due(screen_reacted):
                             results = results + [self.budget.GOAL_PROMPT]
                             continue
                         self.finish("done", t0, verified=True)
@@ -7457,7 +7512,7 @@ class Task:
                                          "actions; if not, try another way.)"]
                     continue
                 if reply.get("done") and not failed:
-                    if self.goal_check_due():
+                    if self.goal_check_due(screen_reacted):
                         results = results + [self.budget.GOAL_PROMPT]
                         continue
                     if verified:  # only the model's word after a second look: not confirmed by anything Nimbus measured
@@ -7903,6 +7958,7 @@ class Daemon:
 
     def __init__(self) -> None:
         self.cfg = load_config()
+        instant_more.set_aliases(self.cfg.get("site_aliases"))
         try:  # write the migrated "ask before" back once, so config.json no longer says "extreme"
             raw = json.loads(win_store.read_text(CONFIG))
             if isinstance(raw, dict) and safety_settings.migrate(dict(raw)):
@@ -7987,8 +8043,8 @@ class Daemon:
         self.sched_lock = threading.Lock()  # one scheduled prompt claims the task slot at a time
         self.talkback = self._make_talkback()
         self.warm(self.model)
-        if routing.enabled(self.cfg) and self.cfg.get("fast_model"):
-            threading.Thread(target=self._warm_fast, args=(str(self.cfg["fast_model"]),), daemon=True).start()
+        if routing.enabled(self.cfg) and routing.fast_model(self.cfg, self.model):
+            threading.Thread(target=self._warm_fast, args=(routing.fast_model(self.cfg, self.model),), daemon=True).start()
         mcp_client.HUB.start_background(lambda: emit("mcp", {"servers": mcp_client.HUB.status(), "msg": ""}))
 
         self.pending_confirm: dict | None = None  # the permission prompt waiting for a yes or no (gestures read this)
@@ -8474,7 +8530,7 @@ class Daemon:
     def release_brain(self, b, model: str) -> None:
         """A task is done with its Claude. A healthy one goes back as the spare for the next task (no start-up, no
         warm-up turn, and nothing spawned in the background while the task ran); anything else is ended."""
-        if self.cfg.get("claude_reuse", True) and isinstance(b, Brain) and b.reusable(self.model, self._skey()):
+        if self.cfg.get("claude_reuse", False) and isinstance(b, Brain) and b.reusable(self.model, self._skey()):
             b.needs_reset = True
             with self.spare_lock:
                 keep = self.spare is None or not self.spare.alive()
@@ -8484,7 +8540,7 @@ class Daemon:
                 self.arm_retire(b)
                 return
         b.close()
-        if self.cfg.get("claude_reuse", True):
+        if self.cfg.get("claude_reuse", False):
             self.ensure_warm()
 
     def _skey(self) -> str:
@@ -8609,7 +8665,7 @@ class Daemon:
             if b:
                 b.close()
             b = make_brain(self.cfg, model, self.screen)
-        if not (self.cfg.get("claude_reuse", True) and isinstance(b, Brain)):
+        if not (self.cfg.get("claude_reuse", False) and isinstance(b, Brain)):
             self.warm(model)  # the next task's (with reuse, this task's own Claude becomes it when the task ends)
         claude_warm.STATS.add("take", (time.time() - t0) * 1000)
         return b
@@ -8714,6 +8770,27 @@ class Daemon:
         if r.returncode:
             raise RuntimeError((r.stderr or "model call failed")[-200:])
         return r.stdout.strip()
+
+    SIDE_LANE_DO = ("volume", "media", "wheel")  # harmless, instant, no model: they may run beside a task that is working
+
+    def side_lane(self, text: str, run: str) -> bool:
+        """A request that arrives while a task runs and is one of the always-safe instant commands (volume, play, pause,
+        next, scroll) is done right away beside the running task instead of being turned away. The running task and its
+        brain are not touched. False: not such a command, nothing was done."""
+        try:
+            fp = fast_path(text, self.bridge, False, "", ctx=screen_ctx(self.bridge))
+            if not fp or not fp[1] or not all(a.get("do") in self.SIDE_LANE_DO for a in fp[1]):
+                return False
+            side = Task(self, text, False)
+            side.lean = "instant"
+            emit("say", fp[0])
+            for a in fp[1]:
+                side.act(a, [])
+        except Exception:  # noqa: BLE001
+            log_error("side lane")
+            return False
+        self.end_run(run, "done", verified=True)
+        return True
 
     def end_run(self, run: str, outcome: str, error: str = "", plain: str = "", verified=None, raw: str = "") -> None:
         """A request that ended before a Task existed (or was turned away): the same fail + exit the Task sends."""
@@ -8887,6 +8964,8 @@ class Daemon:
         if busy:
             if getattr(cur, "hear", None) and cur.hear(str(o.get("text", "")), typed=True):  # "wait" / "send now" typed while a review pause is up
                 self.end_run(run, "done", verified=True)
+                return
+            if not o.get("read_only") and self.side_lane(str(o.get("text", "")), run):  # "volume 50" while a task runs
                 return
             self.end_run(run, "failed", raw="already busy")
             return
@@ -10033,7 +10112,7 @@ class Daemon:
                 if self.goals is not None:
                     self.goals.stop("stopped")
                 if t:
-                    t.stop("stopped")
+                    t.stop("replaced by a newer request" if o.get("replace") else "stopped")  # the brain closing is not a failure
             elif cmd == "loop" and self.loops is not None:  # the pill's buttons
                 r = loops_pkg.part("controller").handle_cmd(o, self.loops)
                 if r.get("also_stop_task") and t and getattr(t, "_running", False):

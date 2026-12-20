@@ -1544,7 +1544,10 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
         return _win_window_cmd(what, target, ws)
     if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         if what in ("close", "kill") and target:
-            sh("pkill", "-f" if what == "close" else "-9f", target)
+            # only a process that really has this name: `pkill -f scroll` matches nothing useful (or too much)
+            if not sh("pgrep", "-xi", target):
+                return f"No {target} window is open"
+            sh(*(["pkill", "-xi", target] if what == "close" else ["pkill", "-9", "-xi", target]))
             return f"Closed {target}"
         if have("xdotool") and what in ("minimize",):
             sh("xdotool", "getactivewindow", "windowminimize")
@@ -1565,6 +1568,8 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
                 and (want in re.sub(r"[^a-z0-9]", "", c["class"].lower())
                      or want in re.sub(r"[^a-z0-9]", "", c["title"].lower()))]
         if not hits:
+            if what in ("close", "kill"):  # nothing to close: say so now (a model round trip would find the same)
+                return f"No {target} window is open"
             raise RuntimeError(f"no window like {target}")
         best = min(hits, key=lambda c: (c.get("workspace", {}).get("name") != on_screen, c.get("focusHistoryID", 99)))
         sel, pid = best["address"], best["pid"]
