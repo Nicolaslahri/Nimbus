@@ -325,6 +325,69 @@ def _paths_use_venv(out: str, v: Path) -> bool:  # winfix-r4:updater
     return False
 
 
+class _VenvLock:  # r23:updater
+    """Cross-process lock around building / swapping the side venv. On Windows the launcher's venv python and the base
+    python can both run the updater: two _sync_packages (or a sync and an --apply-pending) must never rmtree or
+    rename each other's side venv. O_EXCL lock file holding the pid; a lock older than 40 minutes (longer than the
+    slowest install) or of a dead pid is stale. `wait` seconds to wait for it (0: give up at once)."""
+
+    def __init__(self, v: Path, wait: float = 0.0):
+        self.path, self.wait, self.held = v.with_name(v.name + ".lock"), wait, False
+
+    def _stale(self) -> bool:
+        try:
+            if time.time() - self.path.stat().st_mtime > 2400:
+                return True
+            pid = int(self.path.read_text(encoding="utf-8").strip() or 0)
+        except (OSError, ValueError):
+            return False
+        if not pid or pid == os.getpid():
+            return False
+        try:
+            import psutil
+            return not psutil.pid_exists(pid)
+        except ImportError:
+            return False
+
+    def __enter__(self):
+        end = time.time() + self.wait
+        while True:
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(str(os.getpid()))
+                self.held = True
+                return self
+            except FileExistsError:
+                if self._stale():
+                    _unlink(self.path)
+                    continue
+            except OSError:
+                pass
+            if time.time() >= end:
+                return self
+            time.sleep(0.5)
+
+    def __exit__(self, *a):
+        if self.held:
+            _unlink(self.path)
+            self.held = False
+
+
+LOCK_WAIT = 1800  # seconds a package sync waits for another one's venv lock
+CORE_MODULES = ("PySide6", "psutil", "PIL", "numpy", "yaml", "cryptography", "dateutil", "send2trash")  # windows/requirements.txt
+
+
+def _verify_venv(py: Path, mods, flags: int = 0) -> bool:  # r23:updater
+    """True when the venv python `py` imports every module in `mods`: a side venv that fails this is never swapped in."""
+    code = "import importlib,sys\nfor m in sys.argv[1:]: importlib.import_module(m)"
+    try:
+        r = subprocess.run([str(py), "-c", code, *mods], capture_output=True, timeout=300, creationflags=flags)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
 def apply_pending_venv() -> bool:
     """Swap in the side venv a package update built (see _sync_packages). Only from a process that does not run from
     that venv and only while no Nimbus process does (winfix-r2:updater): the daemon/bar never swaps its own venv, the
@@ -333,6 +396,14 @@ def apply_pending_venv() -> bool:
     if not WIN:
         return False
     v = _venv_dir()
+    with _VenvLock(v) as lk:  # r23:updater  a build or another swap is running: leave the marker alone
+        if not lk.held:
+            _log("venv swap deferred: another updater process holds the venv lock")
+            return False
+        return _apply_pending_venv_locked(v)
+
+
+def _apply_pending_venv_locked(v: Path) -> bool:
     marker, side, old = _venv_marker(v), _venv_side(v), v.with_name(v.name + ".old")
     if old.exists() and not _venv_in_use(old):
         shutil.rmtree(old, ignore_errors=True)  # leftover of an earlier swap
@@ -343,6 +414,11 @@ def apply_pending_venv() -> bool:
         return False
     if _venv_in_use(v):
         _log(f"venv swap deferred: {v} still in use")  # winfix-r4:updater
+        return False
+    if not _verify_venv(_venv_python(side), CORE_MODULES, getattr(subprocess, "CREATE_NO_WINDOW", 0)):  # r23:updater
+        _log(f"venv swap refused: {side} fails the import check; keeping {v}")
+        shutil.rmtree(side, ignore_errors=True)
+        _unlink(marker)
         return False
     shutil.rmtree(old, ignore_errors=True)
     moved = False
@@ -461,41 +537,77 @@ def _sync_packages(root: Path | None = None) -> bool:
     uv, py = _data_dir() / "uv" / "uv.exe", _venv_python(v)
     if not (uv.exists() and py.exists()):
         return True
+    with _VenvLock(v, wait=LOCK_WAIT) as lk:  # r23:updater  one builder at a time, across processes
+        if not lk.held:
+            _log("package sync: could not take the venv lock")
+            return False
+        ok = _sync_packages_locked(root, v, uv, py)
+    if ok:
+        apply_pending_venv()  # no-op while anything runs from the venv (always, from the daemon); the launcher's prelaunch() swaps
+    return ok
+
+
+def _resolve_req(root: Path, rel: str) -> Path:  # r23:updater
+    """A requirements file: the staged copy when the update changed it, else the installed one. The stage only holds
+    the lists that changed, so windows/requirements.txt (core: PySide6 ...) is normally NOT in it."""
+    p = root / rel
+    return p if p.exists() else ROOT / rel
+
+
+def _sync_packages_locked(root: Path, v: Path, uv: Path, py: Path) -> bool:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    files = [root / "windows" / "requirements.txt"]
-    files += _part_requirements(py, root, flags)   # Natural voice, Wake word ... the options that were installed
+    core = _resolve_req(root, "windows/requirements.txt")
+    if not core.exists():  # never build a venv without the core list: it would lack PySide6
+        _log("package sync: windows/requirements.txt not found; update not applied")
+        return False
+    files = [core]
+    mods = list(CORE_MODULES)
+    have = {p.name for p in _part_requirements(py, ROOT, flags)}   # Natural voice, Wake word ... the installed options
+    for f, m in PART_REQS:
+        if Path(f).name in have:
+            files.append(_resolve_req(root, f))
+            mods.append(m)
     voice = subprocess.run([str(py), "-c", "import faster_whisper"], capture_output=True, creationflags=flags).returncode == 0
     if voice:
-        files.append(root / "windows" / "requirements-voice.txt")
+        files.append(_resolve_req(root, "windows/requirements-voice.txt"))
+        mods.append("faster_whisper")
     cam = subprocess.run([str(py), "-c", "import cv2"], capture_output=True, creationflags=flags).returncode == 0
     if cam:   # camera features were installed (or added from Settings): keep them current
-        files.append(root / "windows" / "requirements-camera.txt")
-    side = _venv_side(v)
+        files.append(_resolve_req(root, "windows/requirements-camera.txt"))
+        mods.append("cv2")
+    files = [f for f in files if f.exists()]
+    side, marker = _venv_side(v), _venv_marker(v)
+    tmp = v.with_name(f"{v.name}.build-{os.getpid()}-{int(time.time())}")  # unique: nobody else rmtrees it
+    for stale in v.parent.glob(v.name + ".build-*"):  # dead builds (we hold the lock)
+        shutil.rmtree(stale, ignore_errors=True)
+    _unlink(marker)
     shutil.rmtree(side, ignore_errors=True)
-    _unlink(_venv_marker(v))
-    side_py = _venv_python(side)
+    tmp_py = _venv_python(tmp)
     try:
-        r = subprocess.run([str(uv), "venv", "--python", str(py), "--seed", str(side)],
+        r = subprocess.run([str(uv), "venv", "--python", str(py), "--seed", str(tmp)],
                            capture_output=True, timeout=600, creationflags=flags)
         ok = r.returncode == 0
         for f in files if ok else ():
-            if f.exists():
-                r = subprocess.run([str(uv), "pip", "install", "--python", str(side_py), "-r", str(f)],
-                                   capture_output=True, timeout=1800, creationflags=flags)
-                if r.returncode != 0:
-                    ok = False
-                    break
+            r = subprocess.run([str(uv), "pip", "install", "--python", str(tmp_py), "-r", str(f)],
+                               capture_output=True, timeout=1800, creationflags=flags)
+            if r.returncode != 0:
+                ok = False
+                break
+        if ok and not _verify_venv(tmp_py, mods, flags):  # never mark a venv pending that cannot start Nimbus
+            _log(f"package sync: the new venv fails the import check ({', '.join(mods)}); live venv kept")
+            ok = False
     except (OSError, subprocess.TimeoutExpired):
         ok = False
     if not ok:
-        shutil.rmtree(side, ignore_errors=True)
+        shutil.rmtree(tmp, ignore_errors=True)
         return False
     try:
-        _venv_marker(v).write_text(side.name + "\n", encoding="utf-8")
+        os.replace(tmp, side)  # atomic: <venv>.new is complete or absent
+        marker.write_text(side.name + "\n", encoding="utf-8")
     except OSError:
+        shutil.rmtree(tmp, ignore_errors=True)
         shutil.rmtree(side, ignore_errors=True)
         return False
-    apply_pending_venv()  # no-op while anything runs from the venv (always, from the daemon); the launcher's prelaunch() swaps
     return True
 
 

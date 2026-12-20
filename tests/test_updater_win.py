@@ -136,6 +136,8 @@ class VenvTest(unittest.TestCase):
         (self.venv / "Scripts").mkdir(parents=True)
         (self.venv / "Scripts" / "python.exe").write_text("live", encoding="utf-8")
         self.calls = []
+        vv = mock.patch.object(updater, "_verify_venv", return_value=True)
+        self.verify = vv.start(); self.addCleanup(vv.stop)
 
     def run_fake(self, argv, **kw):
         self.calls.append([str(a) for a in argv])
@@ -151,8 +153,10 @@ class VenvTest(unittest.TestCase):
         with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "apply_pending_venv"):
             self.assertTrue(updater._sync_packages(self.src))
         pip = [c for c in self.calls if "pip" in c][0]
-        side_py = str(self.data / "venv.new" / "Scripts" / "python.exe")
-        self.assertEqual(pip[pip.index("--python") + 1], side_py)
+        build_py = Path(pip[pip.index("--python") + 1])   # r23: a unique build dir, renamed to venv.new once complete
+        self.assertTrue(build_py.parent.parent.name.startswith("venv.build-"))
+        self.assertTrue((self.data / "venv.new" / "Scripts" / "python.exe").exists())
+        self.assertFalse(build_py.parent.parent.exists())
         self.assertNotIn(str(self.venv / "Scripts" / "python.exe"), pip)
         self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
 
@@ -217,6 +221,64 @@ class VenvTest(unittest.TestCase):
         self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
         self.assertTrue((self.data / "venv.pending").exists())
         self.assertFalse((self.data / "venv.old").exists())
+
+    # ---- r23:updater  side venv held only the camera list: stage lacks the unchanged core list, concurrent builders
+    def _pips(self):
+        return [c[c.index("-r") + 1] for c in self.calls if "pip" in c]
+
+    def test_stage_without_core_list_uses_installed_one(self):
+        (self.src / "windows" / "requirements.txt").unlink()   # the stage holds only the lists the update changed
+        (self.src / "windows" / "requirements-camera.txt").write_text("cv\n", encoding="utf-8")
+        def run(argv, **kw):
+            if "cv2" in " ".join(map(str, argv)):
+                self.calls.append([str(a) for a in argv]); return mock.Mock(returncode=0)
+            return self.run_fake(argv, **kw)
+        with mock.patch("subprocess.run", run), mock.patch.object(updater, "apply_pending_venv"):
+            self.assertTrue(updater._sync_packages(self.src))
+        pips = self._pips()
+        self.assertEqual(pips[0], str(updater.ROOT / "windows" / "requirements.txt"))   # core first, from the live copy
+        self.assertIn(str(self.src / "windows" / "requirements-camera.txt"), pips)
+
+    def test_no_core_list_anywhere_builds_nothing(self):
+        (self.src / "windows" / "requirements.txt").unlink()
+        with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "ROOT", Path(self.tmp.name) / "none"):
+            self.assertFalse(updater._sync_packages(self.src))
+        self.assertEqual(self.calls, [])
+        self.assertFalse((self.data / "venv.pending").exists())
+
+    def test_failed_import_check_never_goes_pending(self):
+        self.verify.return_value = False
+        with mock.patch("subprocess.run", self.run_fake):
+            self.assertFalse(updater._sync_packages(self.src))
+        self.assertEqual(list(self.data.glob("venv.*")), [])
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
+
+    def test_swap_refused_when_side_venv_fails_check(self):
+        self._pending()
+        self.verify.return_value = False
+        with mock.patch.object(updater, "_venv_in_use", return_value=False):
+            self.assertFalse(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
+        self.assertFalse((self.data / "venv.new").exists())
+        self.assertFalse((self.data / "venv.pending").exists())
+
+    def test_lock_held_by_live_process_blocks_sync_and_swap(self):
+        self._pending()
+        lock = self.data / "venv.lock"
+        lock.write_text(str(os.getppid()), encoding="utf-8")   # a live other process
+        with mock.patch.object(updater, "LOCK_WAIT", 0), mock.patch("subprocess.run", self.run_fake), \
+                mock.patch.object(updater, "_venv_in_use", return_value=False):
+            self.assertFalse(updater._sync_packages(self.src))
+            self.assertFalse(updater.apply_pending_venv())
+        self.assertTrue((self.data / "venv.new").exists())           # the other builder's work is untouched
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
+
+    def test_lock_of_dead_process_is_taken_over_and_released(self):
+        lock = self.data / "venv.lock"
+        lock.write_text("2147483000", encoding="utf-8")
+        with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "apply_pending_venv"):
+            self.assertTrue(updater._sync_packages(self.src))
+        self.assertFalse(lock.exists())
 
     def test_no_swap_while_other_process_uses_venv(self):  # winfix-r2:updater
         self._pending()
