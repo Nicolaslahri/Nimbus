@@ -214,12 +214,12 @@ def handle(task, t0: float, emit, shot_map_fn: Callable | None = None) -> bool:
         return False
     res = task.run_actions([act], windows)
     if task.stopped:
-        emit("exit", {"ok": False, "error": task.why})
+        task.finish("stopped", t0)    # through the task's own exit: a second, generic 'failed' exit followed otherwise
     elif any("FAILED" in r or '"ok": false' in r for r in res):
         task.where_hint = FALLBACK_HINT.format(t=target)   # the engine could not anchor it: the model can
         return False
     else:
         task.said = f"Here’s the {target}."
         emit("say", task.said)
-        emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000), "via": got[0]})
+        task.finish("done", t0, verified=True)
     return True
