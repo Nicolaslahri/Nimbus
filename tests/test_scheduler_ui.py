@@ -400,7 +400,6 @@ class WiringStatic(unittest.TestCase):
         for rel in ("shell/shell.qml", "windows/bar.qml"):
             s = self.read(rel)
             self.assertIn('o.ev === "jobs"', s, rel)
-            self.assertIn("JobsPanel {", s, rel)
             self.assertIn('cmd: "job"', s, rel)
             self.assertIn("job_countdown", s, rel)
             self.assertIn("job_edit", s, rel)

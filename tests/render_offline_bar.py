@@ -2,7 +2,7 @@
 
     QT_QPA_PLATFORM=offscreen python3 tests/render_offline_bar.py out.png [online|offline|queued]
 
-A stub stands in for the bridge, so no daemon, microphone or desktop is touched.
+A mock bridge (tests/win_bloom_harness.py) stands in for bar.py, so no daemon, microphone or desktop is touched.
 """
 import json
 import os
@@ -16,62 +16,33 @@ sys.path.insert(0, str(ROOT / "windows"))
 
 
 def render(out: str, state: str = "offline") -> dict:
-    from PySide6.QtCore import QObject, QUrl, Signal, Slot, Property
-    from PySide6.QtGui import QGuiApplication
-    from PySide6.QtQuick import QQuickView
+    """Render the bloom bar with the offline state fed in, as a PNG at `out`."""
+    sys.path.insert(0, str(ROOT))
+    from tests import win_bloom_harness as W
 
-    class Stub(QObject):
-        client, voice, toggled, talkPressed, shown, relaunch = (Signal(str), Signal(str), Signal(), Signal(), Signal(), Signal())
-        avatarUrl = Property(str, lambda self: QUrl.fromLocalFile(str(ROOT / "shell" / "assets" / "avatar.png")).toString(), constant=True)
+    class H(W.Host):
+        def runTest(self):
+            pass
 
-        @Slot(str)
-        def send(self, line): pass
-        @Slot(str)
-        def voiceSend(self, line): pass
-        @Slot(result=str)
-        def loadSettings(self): return "{}"
-        @Slot()
-        def startMove(self): pass
-        @Slot()
-        def resetPosition(self): pass
-        @Slot(str)
-        def saveSettings(self, text): pass
-        @Slot(str)
-        def setMask(self, rects_json): pass
-        @Slot()
-        def quit(self): pass
-
-    import bar  # windows/bar.py: only build_qml is used
-    app = QGuiApplication.instance() or QGuiApplication(sys.argv)
-    view = QQuickView()
-    view.setResizeMode(QQuickView.SizeRootObjectToView)
-    stub = Stub()
-    view.rootContext().setContextProperty("bridge", stub)
-    qml = bar.build_qml(Path(tempfile.mkdtemp()) / "qml")
-    view.setSource(QUrl.fromLocalFile(str(qml)))
-    errors = [e.toString() for e in view.errors()]
-    view.setColor("#0e0f1a")
-    view.resize(760, 700)
-    view.show()
-    root = view.rootObject()
-    if root is not None:
-        root.setProperty("expanded", True)
-        ev = {"offline": {"offline": state != "online", "queued": 2 if state != "online" else 0,
-                          "hint": "No internet, using qwen3.8-27b, speech recognition on this PC"},
-              "queued": {"offline": False, "queued": 3, "hint": "3 waiting"}}.get(state if state != "online" else "offline")
-        if state == "online":
-            ev = {"offline": False, "queued": 0, "hint": ""}
-        stub.client.emit(json.dumps({"ev": "offline", "data": ev}))
-    import time
-    for _ in range(40):  # let the arrive animations and the first frame finish
-        app.processEvents()
-        time.sleep(0.03)
-    img = view.grabWindow()
-    img.save(out)
-    info = {"errors": errors, "ok": root is not None, "offline": root.property("offline") if root else None,
-            "queued": root.property("offlineQueued") if root else None, "w": img.width(), "h": img.height()}
-    view.close()
-    return info
+    H.setUpClass()
+    t = H()
+    t.setUp()
+    try:
+        t.root.setProperty("loadingModel", False)      # "Getting ready" would be the beat otherwise
+        t.root.setProperty("lstate", "listening")
+        ev = {"offline": {"offline": True, "queued": 2, "hint": "No internet, using qwen3.8-27b, speech recognition on this PC"},
+              "queued": {"offline": False, "queued": 3, "hint": "3 waiting"},
+              "online": {"offline": False, "queued": 0, "hint": ""}}[state]
+        t.bridge.feed("offline", ev)
+        W.spin(1500)
+        t.grab(out)
+        errors = [e.toString() for e in t.view.errors()]
+        return {"errors": errors, "ok": t.root is not None, "offline": W.plain(t.root.property("offline")),
+                "queued": W.plain(t.root.property("offlineQueued")), "beat": W.plain(t.stage().property("beatId")),
+                "w": t.view.width(), "h": t.view.height()}
+    finally:
+        t.tearDown()
+        H.tearDownClass()
 
 
 if __name__ == "__main__":

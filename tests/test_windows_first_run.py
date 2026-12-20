@@ -515,8 +515,8 @@ class HostInQml(unittest.TestCase):
         from PySide6.QtCore import QMetaObject, Q_ARG, Qt
         QMetaObject.invokeMethod(self.root, "fromWizard", Qt.DirectConnection, Q_ARG("QVariant", "mic_meter"), Q_ARG("QVariant", {"on": True}))
         QMetaObject.invokeMethod(self.root, "fromWizard", Qt.DirectConnection, Q_ARG("QVariant", "mic_select"), Q_ARG("QVariant", {"id": "usb-1"}))
-        self.assertIn({"cmd": "meter", "on": True}, [json.loads(l) for l in self.voice_lines()])
-        self.assertIn({"cmd": "mic", "id": "usb-1"}, [json.loads(l) for l in self.voice_lines()])
+        self.assertIn({"cmd": "meter", "on": True}, [json.loads(l) for l in self.voice_lines() if l.startswith("{")])   # MicCard also sends plain "mic meter off"
+        self.assertIn({"cmd": "mic", "id": "usb-1"}, [json.loads(l) for l in self.voice_lines() if l.startswith("{")])   # MicCard also sends plain "mic meter off"
         self.assertIn("mic_meter", [m["cmd"] for m in self.sent()])
 
     def test_tray_signals_open_the_wizard_and_settings(self):

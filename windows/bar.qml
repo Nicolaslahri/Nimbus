@@ -603,13 +603,13 @@ Item {
     function pressEsc() {
         if (paletteModel.open) { paletteModel.close(); return }
         if (root.wizardOpen) return            // the wizard asks "Finish later?" itself
+        if (root.reviewLive) { root.reviewAnswer("cancel"); return }     // one Esc ends the pause; two still stop the task
         const act = HL.escAction({ busy: root.busy, listening: root.listening, expanded: root.expanded,
                                    settingsOpen: false, blocked: root.confirm !== null || repoStack.modal })
         if (act === "collapse") { root.expanded = false; return }
         if (act === "none") return
         if (act === "voice") { toVoice("cancel"); root.partial = ""; return }
         toClient({ cmd: "esc" })
-        if (root.reviewLive) { root.lastEsc = Date.now(); return }   // one Esc ends the pause; a second within a second still stops the task
         const now = Date.now()
         root.status = (now - root.lastEsc < 1000) ? "Stopping…" : "Press Esc again to stop"
         root.lastEsc = now
@@ -1267,6 +1267,10 @@ Item {
     // BloomStage.closeAll() (Esc, click away) and openTyping() fire the stage's `intent` signal but never call host.intent(),
     // which is what emit() does as well. Until the stage does both, answer a signal the host did not also get (emit's call
     // reaches the host synchronously, so one pass of the event loop tells the two apart).
+    Connections {
+        target: paletteModel
+        function onOpenChanged() { if (!paletteModel.open && stage.panel === "quick") stage.panel = "" }
+    }
     property string hostSaw: ""
     property var sigQueue: []
     Connections {
@@ -1356,8 +1360,20 @@ Item {
         }
     }
 
-    // Esc anywhere that no field took
+    // Keys the stage does not take. Ctrl+K opens the quick palette (as the old bar did); while it is open Up / Down / Tab
+    // move through its rows (the pill draws them, the typing field keeps the focus). Esc anywhere that no field took.
     Keys.onEscapePressed: root.pressEsc()
+    Keys.onPressed: e => {
+        if (e.key === Qt.Key_K && (e.modifiers & Qt.ControlModifier)) {
+            root.expanded = true
+            if (paletteModel.open) paletteModel.close()
+            else { stage.panel = "quick"; paletteModel.show() }      // the pill draws the palette while the stage's panel is "quick"
+            e.accepted = true
+        } else if (paletteModel.open && e.key === Qt.Key_Down) { paletteModel.move(1); e.accepted = true }
+        else if (paletteModel.open && e.key === Qt.Key_Up) { paletteModel.move(-1); e.accepted = true }
+    }
+    Keys.onTabPressed: e => { if (paletteModel.open) { paletteModel.move(1); e.accepted = true } }
+    Keys.onBacktabPressed: e => { if (paletteModel.open) { paletteModel.move(-1); e.accepted = true } }
 
     // ---------------------------------------------------------------- windows of their own
     // Cards the bloom stage does not draw yet (wallet, Premiere, grants, the setup check, repo plan, loops, the undo receipt, the
@@ -1368,7 +1384,7 @@ Item {
         id: extraWin
         objectName: "extraWin"
         readonly property var cards: [walletCards, premiereHostObj, grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack,
-                                      loopSlot, loopFeedback, receiptSlot, notice]
+                                      suggestCard, loopSlot, loopFeedback, receiptSlot, notice]
         readonly property bool wanted: cards.some(i => i && i.visible && i.implicitHeight > 0)   // LoopFeedback is "visible" but empty
         visible: wanted && host.visible && !host.screenLocked
         flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
@@ -1387,7 +1403,7 @@ Item {
             spacing: 10
 
             UI.WalletCards { id: walletCards; ui: root; host: walletHostObj }
-            UI.PremiereHost { id: premiereHostObj; ui: root }   // shows only while Premiere is the active app
+            UI.PremiereHost { id: premiereHostObj; ui: root; }   // shows only while Premiere is the active app
             GrantsCard { id: grantsCard; ui: root }
             ColumnLayout {  // the "test my setup" result
                 id: diagnoseBox
@@ -1399,6 +1415,34 @@ Item {
             GoalPill { id: goalPill; ui: root }
             ProfileChip { id: profileChip; ui: root }
             RepoStack { id: repoStack; ui: root; bloom: true }
+            Rectangle {   // the review pause's learning offer ("you usually skip the pause for emails, shorten it?")
+                id: suggestCard
+                objectName: "suggestCard"
+                visible: root.reviewSuggest !== null && !root.review
+                Layout.fillWidth: true
+                implicitHeight: suggestRow.implicitHeight + 28
+                radius: 20; color: root.glassHi; border.color: root.hairline
+                RowLayout {
+                    id: suggestRow
+                    x: 16; y: 14; width: parent.width - 32; spacing: 10
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                        text: root.reviewSuggest ? root.reviewSuggest.text : ""
+                        color: root.ink; font.family: root.sans; font.pixelSize: 14; lineHeight: 1.2
+                    }
+                    NimbusButton {
+                        ui: root; text: "No thanks"; implicitHeight: 36; selected: true; accent: root.dim
+                        focusPolicy: Qt.NoFocus
+                        onClicked: root.answerReviewSuggest(false)
+                    }
+                    NimbusButton {
+                        ui: root; primary: true; implicitHeight: 36
+                        focusPolicy: Qt.NoFocus
+                        text: root.reviewSuggest && root.reviewSuggest.seconds === 0 ? "Turn off" : "Shorten"
+                        onClicked: root.answerReviewSuggest(true)
+                    }
+                }
+            }
             Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
                 id: loopSlot
                 Layout.alignment: Qt.AlignHCenter

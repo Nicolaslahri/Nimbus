@@ -221,9 +221,8 @@ class WiringTests(unittest.TestCase):
     def test_both_bars_listen_for_appearance_and_share_the_page(self):
         for rel in ("shell/shell.qml", "windows/bar.qml"):
             self.assertIn('o.ev === "appearance"', self.read(rel), rel)
-        self.assertIn("AppearancePage", self.read("shell/AssistantPanel.qml"))
-        self.assertIn('"AppearancePage.qml"', self.read("windows/bar.py"))
-        self.assertTrue((ROOT / "shell/AppearancePage.qml").is_file())
+        self.assertIn("AppearancePage", self.read("shell/SettingsAppBody.qml"))     # the one settings window has the page, on both hosts
+        self.assertTrue((ROOT / "shell/ui/AppearancePage.qml").is_file())
 
     def test_no_secrets_in_look(self):
         blob = json.dumps(themes.payload({}, probe=False)).lower()

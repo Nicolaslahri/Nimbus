@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-QML = ("shell/shell.qml", "shell/ListenChip.qml", "windows/bar.qml", "windows/ListenChip.qml")
+QML = ("shell/shell.qml", "shell/ListenChip.qml", "windows/bar.qml")      # the Windows bar has no chip of its own: the stage draws the state
 
 
 def qmllint6():
@@ -31,12 +31,6 @@ class Lint(unittest.TestCase):
             self.assertNotIn("Error:", out, f)
             if f.endswith("ListenChip.qml"):
                 self.assertEqual(out.strip(), "", f)
-
-    def test_chip_copies_identical(self):
-        a = open(os.path.join(ROOT, "shell/ListenChip.qml"), encoding="utf-8").read()
-        b = open(os.path.join(ROOT, "windows/ListenChip.qml"), encoding="utf-8").read()
-        self.assertEqual(a, b, "shell/ListenChip.qml and windows/ListenChip.qml must stay identical")
-
 
 class Render(unittest.TestCase):
     @unittest.skipUnless(shutil.which("qml6"), "qml6 not installed")

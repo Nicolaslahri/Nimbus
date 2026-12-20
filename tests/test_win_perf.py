@@ -408,8 +408,11 @@ class BarTests(unittest.TestCase):
             bar.build_qml(dest)
             before = {str(p.relative_to(dest)): p.stat().st_mtime_ns for p in dest.rglob("*")}
             shared = {f.name for f in bar.shared_components()} | set(bar.QML_SHARED)  # Quickshell-only hosts (Island ...) are left out
-            # bar.qml + widget_host.qml + LiveStrip.qml + every shared top-level file (qml and js) + the arc and ui folders
-            self.assertEqual(len([n for n in before if "/" not in n and "\\" not in n]), 3 + len(shared) + 2)
+            # bar.qml + widget_host.qml + WinBloomHost.qml + every shared top-level file (qml and js), and the folders (arc, ui,
+            # bloom, fonts, the settings wiring)
+            top = [n for n in before if "/" not in n and "\\" not in n]
+            self.assertEqual(len([n for n in top if (dest / n).is_file()]), 3 + len(shared))
+            self.assertTrue({"arc", "ui", "bloom", "fonts"} <= set(top))
             time.sleep(0.02)
             bar.build_qml(dest)
             self.assertEqual(before, {str(p.relative_to(dest)): p.stat().st_mtime_ns for p in dest.rglob("*")})
