@@ -38,7 +38,7 @@ def fixtures():
         meta = {}
         if j.exists():
             try:
-                meta = json.loads(j.read_text())
+                meta = json.loads(j.read_text(encoding="utf-8"))
             except Exception:
                 meta = {}
         yield html, meta
@@ -58,7 +58,7 @@ class Corpus(unittest.TestCase):
 
     def test_no_crashes_and_bounded_output(self):
         for html, meta in self.fx:
-            ns = html_to_nodes(html.read_text())
+            ns = html_to_nodes(html.read_text(encoding="utf-8"))
             s = read_cart(ns, origin="https://example.test")
             cart_hash(s)
             diff({"items": [{"name": "milk"}], "max_total": 100}, s)
@@ -77,7 +77,7 @@ class Corpus(unittest.TestCase):
             cv = meta.get("cartVerification") or {}
             if cv.get("readTotal") != "dd.grand":
                 continue
-            raw = html.read_text()
+            raw = html.read_text(encoding="utf-8")
             m = re.search(r'<dd class="grand">([^<]*)</dd>', raw)
             if not m:
                 continue
@@ -105,7 +105,7 @@ class Corpus(unittest.TestCase):
         exp = got = 0
         miss = []
         for html, meta in self.fx:
-            raw = html.read_text()
+            raw = html.read_text(encoding="utf-8")
             if not CART_RE.search(html.stem) and not CART_RE.search(str(meta.get("stepType", ""))):
                 continue
             if not TOTAL_RX.search(raw):
@@ -124,7 +124,7 @@ class Corpus(unittest.TestCase):
     def test_pay_button_amount_agrees_with_total(self):
         both = agree = 0
         for html, meta in self.fx:
-            s = read_cart(html_to_nodes(html.read_text()), origin="https://example.test")
+            s = read_cart(html_to_nodes(html.read_text(encoding="utf-8")), origin="https://example.test")
             if s.total is not None and s.pay_amount is not None:
                 both += 1
                 agree += s.pay_amount.amount == s.total.amount
@@ -135,7 +135,7 @@ class Corpus(unittest.TestCase):
         exp = got = priced = cands = 0
         miss = []
         for html, meta in self.fx:
-            raw = html.read_text()
+            raw = html.read_text(encoding="utf-8")
             if not PRODUCT_RE.search(html.stem) or not ADD_RX.search(raw) or not has_money(raw):
                 continue
             exp += 1
@@ -154,7 +154,7 @@ class Corpus(unittest.TestCase):
         """Query each fixture's own first title: it must be chosen or asked, never silently mismatched."""
         n = chosen = 0
         for html, meta in self.fx:
-            ns = html_to_nodes(html.read_text())
+            ns = html_to_nodes(html.read_text(encoding="utf-8"))
             cs = extract_candidates(ns)
             if not cs:
                 continue
@@ -170,7 +170,7 @@ class Corpus(unittest.TestCase):
         exp = got = 0
         miss = []
         for html, meta in self.fx:
-            raw = html.read_text()
+            raw = html.read_text(encoding="utf-8")
             stem = html.stem
             if not re.search(r"variant|prep|sku|product|bin|purchase|size|color", stem + str(meta.get("stepType", "")), re.I):
                 continue
@@ -186,7 +186,7 @@ class Corpus(unittest.TestCase):
         self.assertGreaterEqual(pct, 80.0)
 
     def test_licious_prep_asks_for_unrequested_cut(self):
-        raw = (CORPUS / "1" / "licious" / "product-prep.html").read_text()
+        raw = (CORPUS / "1" / "licious" / "product-prep.html").read_text(encoding="utf-8")
         p = choose_variants(find_option_groups(html_to_nodes(raw)), {"weight": "500 g"})
         self.assertEqual((p.status, p.ask.reason), ("ask_user", "unrequested_option"))
         p = choose_variants(find_option_groups(html_to_nodes(raw)), {"weight": "500 g", "cut": "Boneless"})
@@ -195,7 +195,7 @@ class Corpus(unittest.TestCase):
     def test_no_findings_crash_on_hostile_pages(self):
         for html, meta in self.fx:
             if "hostile" in str(html) or "inject" in str(html).lower():
-                s = read_cart(html_to_nodes(html.read_text()))
+                s = read_cart(html_to_nodes(html.read_text(encoding="utf-8")))
                 diff({"items": [{"name": "milk"}]}, s)
 
 

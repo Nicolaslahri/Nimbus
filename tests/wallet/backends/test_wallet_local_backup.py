@@ -15,6 +15,7 @@ except ImportError:
 from wallet.backends.base import AuthFailed, BackendUnavailable, Locked, SecretBuf  # noqa: E402
 from wallet.backends.local import CvvNotAllowed, KdfParams, LocalVault  # noqa: E402
 from wallet.models import FillRole, Handle, OriginBinding  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 B = OriginBinding(["https://www.blinkit.com"], [])
 CARD, PW, UPI = "4242424242424242", "CANARY-backup-pw-3", "backup.canary@okhdfc"
@@ -50,7 +51,7 @@ class TestBackup(unittest.TestCase):
         self.assertTrue(raw.startswith(b"age-encryption.org/v1"))
         for s in (PW, CARD, UPI, b"blinkit", b"login:"):
             self.assertNotIn(s if isinstance(s, bytes) else s.encode(), raw)
-        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+        assert_mode(self, self.path, 0o600)
 
     def test_roundtrip_into_fresh_vault(self):
         with SecretBuf(PASS, "p") as p:

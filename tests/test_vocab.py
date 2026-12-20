@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import vocab
+from tests.winpaths import assert_mode  # noqa: E402
 
 APPS = ["Spotify", "Kdenlive", "Hyprland", "Firefox", "Visual Studio Code", "Discord", "OBS Studio", "Blender", "Inkscape"]
 
@@ -98,7 +99,7 @@ class Cache(unittest.TestCase):
             ents = vocab.refresh(force=True)
             self.assertIn("Kdenlive", ents)
             self.assertEqual(vocab.read_hotwords().split()[:2], ["Nimbus", "Claude"])
-            self.assertEqual(os.stat(vocab._cache_path()).st_mode & 0o777, 0o600)
+            assert_mode(self, vocab._cache_path(), 0o600)
             vocab.learn("tee ar", "Teeyar")
             self.assertIn("Teeyar", vocab._state["entities"])
             self.assertEqual(vocab._read_json(os.path.join(d, "vocab.json"))["corrected"]["tee ar"], "Teeyar")

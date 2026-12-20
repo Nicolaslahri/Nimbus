@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 import usage
+from tests.winpaths import assert_mode, posix# noqa: E402
 
 
 class Clock:
@@ -121,7 +122,7 @@ class Tracking(unittest.TestCase):
         tr.set_budget(daily=1)
         if os.name == "posix":
             for f in (tr.events_path, tr.budget_path):
-                self.assertEqual(stat.S_IMODE(os.stat(f).st_mode), 0o600)
+                assert_mode(self, f, 0o600)
         with open(tr.events_path, "a") as f:
             f.write("not json\n{\"ts\": \"x\"}\n")
         self.assertEqual(len(usage.Tracker(self.tmp.name, Clock(T0)).events), 1)
@@ -206,7 +207,7 @@ class DataDir(unittest.TestCase):
     def test_linux_uses_xdg(self):
         with mock.patch.object(usage, "WIN", False), mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/x/cfg"}, clear=False):
             os.environ.pop("NIMBUS_USAGE_DIR", None)
-            self.assertEqual(usage.data_dir(), "/x/cfg/nimbus")
+            self.assertEqual(posix(usage.data_dir()), "/x/cfg/nimbus")
 
 
 class ApiBrainHook(unittest.TestCase):

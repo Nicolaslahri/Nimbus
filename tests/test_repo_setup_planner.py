@@ -15,7 +15,7 @@ def tree(files: dict, name="demo") -> Path:
     for rel, text in files.items():
         p = root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text if isinstance(text, str) else json.dumps(text))
+        p.write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
     root.mkdir(parents=True, exist_ok=True)
     return root
 

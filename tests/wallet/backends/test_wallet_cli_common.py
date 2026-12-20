@@ -13,9 +13,28 @@ from wallet.backends._cli import (BinaryChanged, BinaryPins, CliTimeout, SecretI
                                   parse_json_stream, run_cli, split_origins)
 from wallet.backends.base import BackendUnavailable, Locked  # noqa: E402
 from wallet.backends._external import build_binding, origins_from_urls  # noqa: E402
+from tests.winpaths import assert_mode, make_symlink  # noqa: E402
+
+
+POSIX = os.name != "nt"
+posix_only = unittest.skipUnless(POSIX, "POSIX file modes / symlinks (Windows protects the profile by ACL)")
 
 
 def script(d, name, body):
+    """A runnable fake program. POSIX: an extensionless #!python file. Windows cannot run that, so it is <name>.cmd
+    calling <name>.py."""
+    p = os.path.join(d, name)
+    if not POSIX:
+        open(p + ".py", "w").write(body)
+        open(p + ".cmd", "w").write('@"%s" "%s.py" %%*\r\n' % (sys.executable, p))
+        return p + ".cmd"
+    open(p, "w").write("#!%s\n%s" % (sys.executable, body))
+    os.chmod(p, 0o755)
+    return p
+
+
+def plain_file(d, name, body):
+    """A file that is only pinned and hashed, never run: same bytes on every OS."""
     p = os.path.join(d, name)
     open(p, "w").write("#!%s\n%s" % (sys.executable, body))
     os.chmod(p, 0o755)
@@ -51,8 +70,9 @@ class TestRunCli(unittest.TestCase):
         self.assertNotIn("HOME", d["env"])
 
     def test_no_shell_interpretation(self):
-        r = run_cli(self.echo, ["$(touch /tmp/x)", ";", "&&", "`id`"], env={})
-        self.assertEqual(parse_json(r.stdout)["argv"], ["$(touch /tmp/x)", ";", "&&", "`id`"])
+        args = ["$(touch /tmp/x)", ";", "&&", "`id`"] if POSIX else ["$(touch x)", "`id`"]   # cmd.exe parses & | ; < > itself
+        r = run_cli(self.echo, args, env={})
+        self.assertEqual(parse_json(r.stdout)["argv"], args)
 
     def test_timeout_kills_process_group(self):
         marker = os.path.join(self.tmp.name, "child-alive")
@@ -92,7 +112,7 @@ class TestPins(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         os.chmod(self.tmp.name, 0o700)
-        self.bin = script(self.tmp.name, "tool", "print(1)\n")
+        self.bin = plain_file(self.tmp.name, "tool", "print(1)\n")
         self.pins = BinaryPins(os.path.join(self.tmp.name, "pins.json"))
 
     def tearDown(self):
@@ -121,15 +141,17 @@ class TestPins(unittest.TestCase):
 
     def test_path_change_refused(self):
         self.pins.resolve("tool", self.bin)
-        other = script(self.tmp.name, "tool2", "print(1)\n")
+        other = plain_file(self.tmp.name, "tool2", "print(1)\n")
         with self.assertRaises(BinaryChanged):
             self.pins.resolve("tool", other)
 
+    @posix_only
     def test_symlink_is_resolved_to_target(self):
         link = os.path.join(self.tmp.name, "link")
-        os.symlink(self.bin, link)
+        make_symlink(self.bin, link)
         self.assertEqual(self.pins.resolve("tool", link), os.path.realpath(self.bin))
 
+    @posix_only
     def test_refusals(self):
         os.chmod(self.bin, 0o666)
         with self.assertRaises(BackendUnavailable):
@@ -143,9 +165,10 @@ class TestPins(unittest.TestCase):
         with self.assertRaises(BackendUnavailable):
             self.pins.resolve("tool", "/does/not/exist")
 
+    @posix_only
     def test_pin_file_is_private_and_holds_no_secrets(self):
         self.pins.resolve("tool", self.bin)
-        self.assertEqual(stat.S_IMODE(os.stat(self.pins.path).st_mode), 0o600)
+        assert_mode(self, self.pins.path, 0o600)
         self.pins.forget("tool")
         self.assertEqual(open(self.pins.path).read().strip().replace(" ", ""), "{}")
 

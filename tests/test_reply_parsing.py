@@ -46,7 +46,7 @@ class Actions(unittest.TestCase):
         self.assertEqual(replyparse.validate_actions("key")[1], ["actions is not a list"])
 
     def test_known_do_covers_every_action_the_daemon_runs(self):
-        src = (ROOT / "nimbusd.py").read_text()
+        src = (ROOT / "nimbusd.py").read_text(encoding="utf-8")
         body = src[src.index("    def act(self, a: dict, windows"):src.index("    def scroll_target(self)")]
         names = set(re.findall(r'\bdo == "([a-z_]+)"', body))
         for group in re.findall(r"\bdo in \(([^)]*)\)", body):

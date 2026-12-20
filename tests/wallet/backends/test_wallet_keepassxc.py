@@ -200,8 +200,8 @@ class TestKeePassXC(KPBase):
         s = self.shim.state()
         s["root"]["name"] = "x"
         self.shim.set_state(s)
-        src = open(self.shim.path).read().replace("<KeePassFile>", "<!DOCTYPE x [<!ENTITY a 'b'>]><KeePassFile>")
-        open(self.shim.path, "w").write(src)
+        src = open(self.shim.script_path).read().replace("<KeePassFile>", "<!DOCTYPE x [<!ENTITY a 'b'>]><KeePassFile>")
+        open(self.shim.script_path, "w").write(src)
         self.pins.forget("keepassxc-cli")
         with self.assertRaises(BackendUnavailable):
             self.unlock()

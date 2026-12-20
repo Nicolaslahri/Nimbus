@@ -183,7 +183,7 @@ class CacheTests(Base):
         p = self.media()
         A.scenes(p)
         for f in A._entries():
-            pathlib.Path(f).write_text("{not json")
+            pathlib.Path(f).write_text("{not json", encoding="utf-8")
         self.assertIsNone(A.peek(p, "scenes"))
         self.assertEqual(A.scenes(p), [2.0, 5.5])
 

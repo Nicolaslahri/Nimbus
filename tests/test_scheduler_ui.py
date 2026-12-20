@@ -199,7 +199,7 @@ class QmlRender(unittest.TestCase):
         cls.app = QGuiApplication.instance() or QGuiApplication([])
         cls.tmp = tempfile.TemporaryDirectory()
         cls.qml = Path(cls.tmp.name) / "harness.qml"
-        cls.qml.write_text(HARNESS)
+        cls.qml.write_text(HARNESS, encoding="utf-8")
         cls.shots = os.environ.get("NIMBUS_UI_SHOTS")
 
     @classmethod
@@ -394,7 +394,7 @@ class WiringStatic(unittest.TestCase):
     """The hosts must keep the pieces connected (cheap guard against a refactor dropping a hook)."""
 
     def read(self, rel):
-        return (ROOT / rel).read_text()
+        return (ROOT / rel).read_text(encoding="utf-8")
 
     def test_hosts_handle_jobs_event_and_panel(self):
         for rel in ("shell/shell.qml", "windows/bar.qml"):

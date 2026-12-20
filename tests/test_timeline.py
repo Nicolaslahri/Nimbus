@@ -10,6 +10,7 @@ from PIL import Image
 
 import quick
 import timeline
+from tests.winpaths import assert_mode  # noqa: E402
 
 DAY = 86400
 
@@ -125,11 +126,10 @@ class Privacy(Base):
     def test_file_modes(self):
         self.enable()
         self.tl.capture_once()
-        mode = lambda p: stat.S_IMODE(os.stat(p).st_mode)
-        self.assertEqual(mode(self.tl.db_path), 0o600)
-        self.assertEqual(mode(self.tl.data_dir), 0o700)
-        self.assertEqual(mode(self.tl.search("pasta")[0]["thumb"]), 0o600)
-        self.assertEqual(mode(timeline.settings_path(self.conf)), 0o600)
+        assert_mode(self, self.tl.db_path, 0o600)
+        assert_mode(self, self.tl.data_dir, 0o700)
+        assert_mode(self, self.tl.search("pasta")[0]["thumb"], 0o600)
+        assert_mode(self, timeline.settings_path(self.conf), 0o600)
 
 
 class Retention(Base):

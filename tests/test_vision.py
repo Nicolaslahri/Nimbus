@@ -8,6 +8,8 @@ from unittest.mock import Mock, patch
 import numpy as np
 from PIL import Image
 
+from tests import tmp_profile
+tmp_profile.install()   # usage.jsonl must not land in the real profile
 import desktop
 import vision
 
@@ -95,6 +97,12 @@ class Decisions(unittest.TestCase):
 
 
 class ScreenShot(unittest.TestCase):
+    def setUp(self):
+        # these cases drive the grim/PPM capture path (signature cache, own-layer masks); Windows captures through win_capture
+        p = patch.object(desktop, "WIN", False)
+        p.start()
+        self.addCleanup(p.stop)
+
     def grab(self, screen, raw):
         return patch.object(desktop.subprocess, "run", return_value=Mock(stdout=raw))
 

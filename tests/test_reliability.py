@@ -14,6 +14,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from tests import tmp_profile
+tmp_profile.install()   # usage.jsonl / history.db must not land in the real profile
 import nimbusd
 import reliability
 

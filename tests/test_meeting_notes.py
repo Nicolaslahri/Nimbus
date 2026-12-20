@@ -8,6 +8,7 @@ from unittest import mock
 
 import meeting_notes as mn
 import quick
+from tests import tmp_profile
 
 NOTES = {
     "title": "Launch sync",
@@ -51,6 +52,7 @@ def make_meeting(root, name="m1", fmt="jsonl"):
 
 class Transcript(unittest.TestCase):
     def setUp(self):
+        tmp_profile.isolate(self)   # notes, meetings and config land in a temp profile, never ~/Documents
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
@@ -85,6 +87,7 @@ class Transcript(unittest.TestCase):
 
 class Notes(unittest.TestCase):
     def setUp(self):
+        tmp_profile.isolate(self)   # notes, meetings and config land in a temp profile, never ~/Documents
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.d = make_meeting(self.tmp.name)
@@ -125,6 +128,7 @@ class Notes(unittest.TestCase):
 
 class Todos(unittest.TestCase):
     def setUp(self):
+        tmp_profile.isolate(self)   # notes, meetings and config land in a temp profile, never ~/Documents
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.d = make_meeting(self.tmp.name)
@@ -169,6 +173,7 @@ class Todos(unittest.TestCase):
 
 class Recipes(unittest.TestCase):
     def setUp(self):
+        tmp_profile.isolate(self)   # notes, meetings and config land in a temp profile, never ~/Documents
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.rd = os.path.join(self.tmp.name, "recipes")
@@ -215,6 +220,7 @@ class Recipes(unittest.TestCase):
 
 class Actions(unittest.TestCase):
     def setUp(self):
+        tmp_profile.isolate(self)   # notes, meetings and config land in a temp profile, never ~/Documents
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.d = make_meeting(self.tmp.name)

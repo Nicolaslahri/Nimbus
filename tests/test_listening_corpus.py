@@ -317,7 +317,7 @@ class Build(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as rd:
             (Path(rd) / "wake_command").mkdir()
             T.write_wav(Path(rd) / "wake_command" / "mine1.wav", T.speech_like(1.2, seed=2))
-            (Path(rd) / "wake_command" / "mine1.txt").write_text("nimbus open the browser")
+            (Path(rd) / "wake_command" / "mine1.txt").write_text("nimbus open the browser", encoding="utf-8")
             m = self._build(td, max_items=2, real_dir=Path(rd))
             real = [e for e in m["items"] if e["tags"].get("real")]
             self.assertEqual(len(real), 3)

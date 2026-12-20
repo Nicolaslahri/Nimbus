@@ -127,7 +127,7 @@ class DoctorTests(unittest.TestCase):
             rep = A.doctor(Path(d) / "pipewire.conf.d", platform="linux", runner=runner)
             p = Path(rep.conf_path)
             self.assertEqual(p.name, "50-nimbus-aec.conf")
-            txt = p.read_text()
+            txt = p.read_text(encoding="utf-8")
             for needle in ("libpipewire-module-echo-cancel", "aec/libspa-aec-webrtc", "monitor.mode = true",
                            "Nimbus Mic (AEC)", "webrtc.gain_control = false", "webrtc.noise_suppression = true",
                            "webrtc.extended_filter = true", "webrtc.delay_agnostic = true",

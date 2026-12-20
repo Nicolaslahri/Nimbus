@@ -36,18 +36,18 @@ class TestLint(unittest.TestCase):
         self.assertEqual((r.stdout + r.stderr).strip(), "")
 
     def test_secret_field_is_hidden_and_private(self):
-        src = (ROOT / "shell" / "SecretPrompt.qml").read_text()
+        src = (ROOT / "shell" / "SecretPrompt.qml").read_text(encoding="utf-8")
         for needle in ("echoMode: TextInput.Password", "ImhSensitiveData", "ImhNoPredictiveText", "Accessible.passwordEdit"):
             self.assertIn(needle, src)
         self.assertNotIn("console.", src)
 
     def test_hosts_load_the_cards(self):
         for host in ("shell/shell.qml", "windows/bar.qml"):
-            t = (ROOT / host).read_text()
+            t = (ROOT / host).read_text(encoding="utf-8")
             self.assertIn("RepoStack {", t, host)
             self.assertIn("repoStack.handle(o.ev, d)", t, host)
         # windows/bar.py copies every shell/*.qml (except the Linux host) next to bar.qml, so the cards need no list there
-        bar = (ROOT / "windows" / "bar.py").read_text()
+        bar = (ROOT / "windows" / "bar.py").read_text(encoding="utf-8")
         self.assertIn('(ROOT / "shell").glob(pat)', bar)  # shared_components(): every shell/*.qml and *.js
         for n in ("RepoStack.qml", "RepoJobCard.qml", "SecretPrompt.qml", "AppsPanel.qml", "RepoPlanCard.qml"):
             self.assertTrue((ROOT / "shell" / n).is_file(), n)

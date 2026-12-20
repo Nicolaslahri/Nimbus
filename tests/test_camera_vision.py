@@ -113,15 +113,15 @@ class Misc(CamCase):
     def test_config_defaults_and_bad_values(self):
         self.assertEqual(config.load()["width"], 640)
         Path(os.environ["NIMBUS_CAMERA_CONFIG"]).write_text(json.dumps(
-            {"width": 1280, "max_fps": 60, "ttl_s": -1, "device": "v4l2:2", "features": {"x": True}, "enabled": ["x"]}))
+            {"width": 1280, "max_fps": 60, "ttl_s": -1, "device": "v4l2:2", "features": {"x": True}, "enabled": ["x"]}), encoding="utf-8")
         cfg = config.load()
         self.assertEqual((cfg["width"], cfg["max_fps"], cfg["ttl_s"], cfg["device"]), (1280, 15, 2.0, "v4l2:2"))
         self.assertNotIn("features", cfg)
-        Path(os.environ["NIMBUS_CAMERA_CONFIG"]).write_text("{bad")
+        Path(os.environ["NIMBUS_CAMERA_CONFIG"]).write_text("{bad", encoding="utf-8")
         self.assertEqual(config.load()["max_fps"], 15)
 
     def test_no_config_option_can_grant_a_feature(self):
-        Path(os.environ["NIMBUS_CAMERA_CONFIG"]).write_text(json.dumps({"grant": ["a"], "enabled": True, "a": True}))
+        Path(os.environ["NIMBUS_CAMERA_CONFIG"]).write_text(json.dumps({"grant": ["a"], "enabled": True, "a": True}), encoding="utf-8")
         config.load()
         self.assertFalse(consent.is_granted("a"))
 

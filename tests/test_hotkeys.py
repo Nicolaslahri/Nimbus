@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import hotkeys as hk
+from tests.winpaths import assert_mode, make_symlink  # noqa: E402
 
 
 class Chords(unittest.TestCase):
@@ -67,7 +68,7 @@ class Store(unittest.TestCase):
             hk.save(b, d, "linux")
             p = hk.store_path(d)
             if os.name == "posix":
-                self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
+                assert_mode(self, p, 0o600)
             self.assertEqual(set(json.load(open(p))["bindings"]), {"stop", "note"})
             self.assertEqual(hk.load(d, "linux"), b)
 
@@ -178,7 +179,7 @@ class Hyprland(unittest.TestCase):
             os.makedirs(d)
             real = os.path.join(home, "dotfiles.conf")
             open(real, "w").write(CONF)
-            os.symlink(real, os.path.join(d, "hyprland.conf"))
+            make_symlink(real, os.path.join(d, "hyprland.conf"))
             self.assertTrue(hk.HyprlandBackend(home).apply(hk.defaults("linux"))["ok"])
             self.assertTrue(os.path.islink(os.path.join(d, "hyprland.conf")))
             self.assertIn("nimbus:askscreen", open(real).read())

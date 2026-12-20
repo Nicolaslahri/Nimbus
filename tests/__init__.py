@@ -11,3 +11,9 @@ _ROOT = os.path.dirname(_HERE)
 for _p in (_HERE, os.path.join(_ROOT, "voice"), os.path.join(_ROOT, "windows"), _ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+# Whenever the suite is imported as a package, every per-user location (APPDATA, LOCALAPPDATA, USERPROFILE, HOME, XDG_*)
+# already points at a throwaway profile, so no test can write the real one. NIMBUS_TEST_REAL_PROFILE=1 opts out.
+from . import tmp_profile  # noqa: E402
+
+tmp_profile.install()

@@ -6,7 +6,7 @@ The shell is copied to a temp dir and rewritten there: `anchors { ... }` on wind
 stubs, and every HeroOrb gets forceImage (software canvas). Nothing in the repo is touched.
 Always offscreen: QT_QPA_PLATFORM is forced here.
 """
-import os, re, shutil, sys, tempfile
+import os, pathlib, re, shutil, sys, tempfile
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
@@ -60,11 +60,11 @@ Item {
     property string wallpaper: ""
     Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: top.c0 } GradientStop { position: 1; color: top.c1 } } }
     Image { anchors.fill: parent; source: top.wallpaper; fillMode: Image.PreserveAspectCrop; visible: top.wallpaper !== "" }
-    Loader { id: ld; objectName: "ld"; anchors.fill: parent; source: "file://%s" }
+    Loader { id: ld; objectName: "ld"; anchors.fill: parent; source: "%s" }
     function run(src) { return (new Function("root", "return (" + src + ")"))(ld.item) }
     function exec(src) { (new Function("root", src))(ld.item) }
 }
-""" % p)
+""" % pathlib.Path(p).as_uri())
     return main
 
 

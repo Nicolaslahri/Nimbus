@@ -11,6 +11,7 @@ from unittest import mock
 
 import notifications as N
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 SAMPLE = '''method call time=1700000000.1 sender=:1.50 -> destination=org.freedesktop.Notifications serial=12 path=/org/freedesktop/Notifications; interface=org.freedesktop.Notifications; member=Notify
    string "Signal"
@@ -118,7 +119,7 @@ class Rules(unittest.TestCase):
         r = N.Rules(os.path.join(tempfile.mkdtemp(), "r.json"))
         r.save()
         if os.name != "nt":
-            self.assertEqual(stat.S_IMODE(os.stat(r.path).st_mode), 0o600)
+            assert_mode(self, r.path, 0o600)
 
 
 class Log(unittest.TestCase):
@@ -134,7 +135,7 @@ class Log(unittest.TestCase):
         again = N.Center(c.path, c.rules)
         self.assertEqual(len(again.items), 1)
         if os.name != "nt":
-            self.assertEqual(stat.S_IMODE(os.stat(c.path).st_mode), 0o600)
+            assert_mode(self, c.path, 0o600)
 
     def test_capture_off(self):
         c, _ = tmp_center(capture=False)

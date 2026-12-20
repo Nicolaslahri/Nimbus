@@ -7,6 +7,7 @@ from decimal import Decimal
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import risk_gate as rg  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class FakeClock:
@@ -204,7 +205,7 @@ class Commit(unittest.TestCase):
     def test_ledger_private(self):
         self.ledger.record(Decimal("1"), "x")
         if os.name != "nt":
-            self.assertEqual(os.stat(self.ledger.path).st_mode & 0o777, 0o600)
+            assert_mode(self, self.ledger.path, 0o600)
 
 
 class GateBuy(unittest.TestCase):
@@ -247,7 +248,7 @@ class Config(unittest.TestCase):
             p = rg.Policy.from_dict({"plan": "always", "per_order_cap": "50", "categories": {"money": {"countdown_s": 99}}})
             rg.save_policy(p, path)
             if os.name != "nt":
-                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+                assert_mode(self, path, 0o600)
             q = rg.load_policy(path)
             self.assertEqual((q.plan, q.per_order_cap, q.cat("money").countdown_s), ("always", Decimal("50.00"), 5.0))
             with open(path, "w") as f:

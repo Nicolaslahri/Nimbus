@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from tests.winpaths import file_url
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 try:
@@ -16,7 +17,7 @@ except Exception:  # noqa: BLE001
 HARNESS = """
 import QtQuick
 import QtQuick.Layouts
-import "file://%(shell)s"
+import "%(shell)s"
 Rectangle {
     id: root
     width: 560; height: 520; color: "#0d0e18"
@@ -73,10 +74,10 @@ class LearnedPage(unittest.TestCase):
     def test_renders_without_qml_errors_and_asks_for_the_list(self):
         d = tempfile.mkdtemp()
         with open(os.path.join(d, "h.qml"), "w") as f:
-            f.write(HARNESS % {"shell": os.path.join(ROOT, "shell")})
+            f.write(HARNESS % {"shell": file_url(os.path.join(ROOT, "shell"))})
         with open(os.path.join(d, "win.qml"), "w") as f:
             f.write('import QtQuick\nimport QtQuick.Window\nWindow { visible: true; width: 560; height: 520;'
-                    ' Loader { anchors.fill: parent; source: "file://%s/h.qml" } }\n' % d)
+                    ' Loader { anchors.fill: parent; source: "%s" } }\n' % file_url(os.path.join(d, "h.qml")))
         with open(os.path.join(d, "run.py"), "w") as f:
             f.write(RUNNER)
         r = subprocess.run([sys.executable, "-I", os.path.join(d, "run.py"), os.path.join(d, "win.qml")],

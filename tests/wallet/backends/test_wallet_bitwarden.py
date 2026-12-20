@@ -407,6 +407,7 @@ class TestProcessHygiene(BWBase):
         with b.get_fill(Handle.parse("login:blinkit"), FillRole.USERNAME, BLINKIT) as s:
             self.assertEqual(s.expose_str(), "user@example.com")
 
+    @unittest.skipIf(os.name == "nt", "POSIX file modes")
     def test_permissive_appdata_dir_is_tightened(self):
         os.makedirs(self.appdata, mode=0o755)
         os.chmod(self.appdata, 0o755)
@@ -452,11 +453,13 @@ class TestBinaryPinning(BWBase):
         self.unlock(b2)
         self.assertEqual(b2.status()["state"], "unlocked")
 
+    @unittest.skipIf(os.name == "nt", "POSIX file modes")
     def test_world_writable_binary_refused(self):
         os.chmod(self.shim.path, 0o777)
         with self.assertRaises(BackendUnavailable):
             self.unlock()
 
+    @unittest.skipIf(os.name == "nt", "POSIX file modes")
     def test_world_writable_directory_refused(self):
         os.chmod(self.shim.dir, 0o777)
         with self.assertRaises(BackendUnavailable):

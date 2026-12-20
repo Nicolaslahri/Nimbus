@@ -7,6 +7,7 @@ from unittest import mock
 
 import clipboard_hist as ch
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Sandbox(unittest.TestCase):
@@ -103,7 +104,7 @@ class History(Sandbox):
     def test_file_is_private_and_reloads(self):
         ch.add("keep me")
         if os.name == "posix":
-            self.assertEqual(os.stat(ch.PATH).st_mode & 0o777, 0o600)
+            assert_mode(self, ch.PATH, 0o600)
         ch._items = None
         self.assertEqual(ch.items()[0]["t"], "keep me")
 

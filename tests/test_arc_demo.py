@@ -132,7 +132,7 @@ class DemoProxy(unittest.TestCase):
     def setUpClass(cls):
         app()
         cls.tmp = tempfile.mkdtemp(prefix="arc_demo_")
-        Path(cls.tmp, "M.qml").write_text(QML % {"shell": str(ROOT / "shell"), "arc": str(ROOT / "shell" / "arc")})
+        Path(cls.tmp, "M.qml").write_text(QML % {"shell": str(ROOT / "shell"), "arc": str(ROOT / "shell" / "arc")}, encoding="utf-8")
 
     def setUp(self):
         self.view = QQuickView()
@@ -256,15 +256,15 @@ class ShellWiring(unittest.TestCase):
     """shell.qml and the READMEs mention the pieces (the live shell is never started by tests)."""
 
     def test_shell_has_the_ipc_function_and_the_event(self):
-        src = (ROOT / "shell" / "shell.qml").read_text()
+        src = (ROOT / "shell" / "shell.qml").read_text(encoding="utf-8")
         self.assertIn("ArcDemo { id: arcDemo; base: arc; ui: root }", src)
         self.assertRegex(src, r"function demo\(scene: string\): string \{ return arcDemo\.show\(scene\) \}")
         self.assertIn('o.ev === "demo"', src)
         self.assertEqual(len(re.findall(r"arc: arcDemo", src)), 2)       # the orb and its drag ghost both read the demo proxy
 
     def test_readmes_document_the_states_and_the_demo(self):
-        top = (ROOT / "README.md").read_text()
-        arc = (ROOT / "shell" / "arc" / "README.md").read_text()
+        top = (ROOT / "README.md").read_text(encoding="utf-8")
+        arc = (ROOT / "shell" / "arc" / "README.md").read_text(encoding="utf-8")
         for text in (top, arc):
             self.assertIn("show me your animations", text.lower())
         for sid in SCENE_IDS:

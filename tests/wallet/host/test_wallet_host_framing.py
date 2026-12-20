@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 from wallet.host import nimbus_native_host as H  # noqa: E402
+from tests.winpaths import wallet_endpoint  # noqa: E402
 
 NONCE = "n" * 24
 SECRET = "CANARY-secret-9f3a7c!"
@@ -242,9 +243,9 @@ class RealService(unittest.TestCase):
     """Whole path with the real wallet service over a unix socket and a fake in-memory backend."""
 
     def test_fill_through_socket_and_refuse_when_locked(self):
-        if not hasattr(__import__("socket"), "AF_UNIX"):
-            self.skipTest("unix sockets")
         from wallet import service as S
+        if not hasattr(__import__("socket"), "AF_UNIX") and not hasattr(S, "serve"):
+            self.skipTest("unix sockets")
         from wallet.audit import AuditLog
         from wallet.backends.base import Locked, NotFound, SecretBuf, check_origin
         from wallet.config import Settings
@@ -279,11 +280,11 @@ class RealService(unittest.TestCase):
                 svc = S.WalletService(be, Settings(), AuditLog(os.path.join(d, "audit.jsonl")),
                                       lock_manager=LockManager(lambda r: None, 300))
                 S.write_tokens(svc, d)
-                srv, _t = S.serve_unix(svc, os.path.join(d, "wallet.sock"))
+                srv, _t = getattr(S, "serve", S.serve_unix)(svc, wallet_endpoint(d))
                 try:
-                    daemon = S.WalletClient(svc.tokens["daemon"], os.path.join(d, "wallet.sock"))
+                    daemon = S.WalletClient(svc.tokens["daemon"], wallet_endpoint(d))
                     daemon.call("approve_items", task="t1", handles=["login:blinkit"])
-                    transport = lambda m, **p: S.WalletClient(open(os.path.join(d, "host.token")).read(), os.path.join(d, "wallet.sock")).call(m, **p)
+                    transport = lambda m, **p: S.WalletClient(open(os.path.join(d, "host.token")).read(), wallet_endpoint(d)).call(m, **p)
 
                     def go(origin, frame_url, **kw):
                         n = daemon.call("authorize_fill", handle="login:blinkit", role="password", tab=3, frame=0, task="t1")["nonce"]

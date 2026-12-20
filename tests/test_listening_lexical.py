@@ -116,13 +116,13 @@ class OtherAddressee(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "names.json"
-            p.write_text(json.dumps({"names": ["Zubin", "Nimbus"]}))
+            p.write_text(json.dumps({"names": ["Zubin", "Nimbus"]}), encoding="utf-8")
             prov = L.LexicalProvider(names_path=p)
             ev = T.make_evidence(text="hey zubin look at this")
             self.assertGreaterEqual(prov.compute(ev).values["lex.other_addressee"], 0.8)
             ev = T.make_evidence(text="hey nimbus look at this")
             self.assertLess(prov.compute(ev).values["lex.other_addressee"], 0.3)
-            p.write_text("not json")
+            p.write_text("not json", encoding="utf-8")
             prov.reload()                                   # corrupt file must not raise
             self.assertEqual(prov.compute(T.make_evidence(text="open chrome")).values["lex.cmd"] >= 0.6, True)
 

@@ -26,6 +26,7 @@ from goals.limits import CostMeter, Limits
 from goals.loop import GoalLoop
 from goals.manager import GoalManager
 from goals.observe import PollObserver
+from tests.winpaths import assert_mode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX = ROOT / "tests" / "fixtures" / "chess"
@@ -571,7 +572,7 @@ class WindowsPaths(unittest.TestCase):
         with mock.patch("goals.lichess.os", fake):
             self.assertEqual(lichess.load_token(path), "lip_abc")      # modes mean nothing on NTFS: not refused
         self.assertEqual(lichess.load_token(path), "lip_abc")          # posix: tightened, then read
-        self.assertEqual(os.stat(path).st_mode & 0o077, 0)
+        assert_mode(self, path, 0, mask=0o077)
 
 
 if __name__ == "__main__":

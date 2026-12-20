@@ -13,6 +13,7 @@ import re
 import sys
 import time
 import unittest
+from tests.winpaths import file_url
 from pathlib import Path
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -90,7 +91,7 @@ Item {
 PILL_SCENE = r'''
 import QtQuick
 import QtQuick.Layouts
-import "file://%(shell)s"
+import "%(shell)s"
 Rectangle {
     id: stage
     width: 700; height: 260
@@ -110,7 +111,7 @@ Rectangle {
 PANEL_SCENE = r'''
 import QtQuick
 import QtQuick.Layouts
-import "file://%(shell)s"
+import "%(shell)s"
 Rectangle {
     id: stage
     width: 700; height: panel.implicitHeight + 60
@@ -141,8 +142,8 @@ class Scene:
     """One QML scene in an offscreen QQuickView."""
 
     def __init__(self, tmp: Path, qml: str, tag: str):
-        (tmp / "Ui.qml").write_text(MOCK_UI)
-        (tmp / f"{tag}.qml").write_text(qml % {"shell": SHELL})
+        (tmp / "Ui.qml").write_text(MOCK_UI, encoding="utf-8")
+        (tmp / f"{tag}.qml").write_text(qml % {"shell": file_url(SHELL)}, encoding="utf-8")
         self.view = QQuickView()
         self.view.engine().addImportPath(str(tmp))
         self.view.setSource(QUrl.fromLocalFile(str(tmp / f"{tag}.qml")))
@@ -453,13 +454,13 @@ class ReviewUiTests(unittest.TestCase):
 
     # ------------------------------------------------------------------ shell.qml wiring (text checks)
     def test_shell_wiring(self):
-        src = (SHELL / "shell.qml").read_text()
+        src = (SHELL / "shell.qml").read_text(encoding="utf-8")
         for needle in ('o.ev === "review"', 'o.ev === "review_end"', 'o.ev === "review_settings"', 'o.ev === "review_suggest"',
                        "ReviewBadge {", "function reviewAnswer(", "function setReviewSettings(",
                        "function forgetReviewLearning(", "function answerReviewSuggest("):
             self.assertIn(needle, src, needle)
         # the pill lives in CardStack (the cards anchor to the orb)
-        self.assertIn("ReviewPill {", (SHELL / "CardStack.qml").read_text())
+        self.assertIn("ReviewPill {", (SHELL / "CardStack.qml").read_text(encoding="utf-8"))
         # the pill must not request keyboard focus: Exclusive stays tied to the confirm card and the consent card only
         m = re.search(r"keyboardFocus:\s*\(([^)]*)\)\s*\?\s*WlrKeyboardFocus\.Exclusive", src)
         self.assertIsNotNone(m)

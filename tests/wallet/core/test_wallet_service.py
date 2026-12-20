@@ -13,12 +13,17 @@ from wallet import redact  # noqa: E402
 from wallet.audit import AuditLog  # noqa: E402
 from wallet.backends.base import SecretBuf  # noqa: E402
 from wallet.backends.local import KdfParams, LocalVault  # noqa: E402
+from tests import tmp_profile  # noqa: E402
 from wallet.config import Settings  # noqa: E402
 from wallet.keystore import Keystore  # noqa: E402
 from wallet.lock import LockManager  # noqa: E402
 from wallet.models import OriginBinding  # noqa: E402
 from wallet import service as svcmod  # noqa: E402
-from wallet.service import WalletClient, WalletService, origin_of, serve_unix  # noqa: E402
+
+serve = getattr(svcmod, "serve", None) or svcmod.serve_unix   # unix socket, or loopback TCP where Python has no AF_UNIX
+from wallet.service import WalletClient, WalletService, origin_of  # noqa: E402
+from tests.winpaths import wallet_endpoint  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 MASTER = "correct horse battery staple"
 PW = "CANARY-pw-7f3a9c!x"
@@ -40,6 +45,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        tmp_profile.isolate(self, self.tmp.name)   # set_settings writes the wallet config: temp profile only
         self.clock = FakeClock()
         self.audit = AuditLog(os.path.join(self.tmp.name, "audit.jsonl"))
         vault = LocalVault(os.path.join(self.tmp.name, "vault.json"), keystore=Keystore(None), kdf=KdfParams.minimum(),
@@ -300,7 +306,7 @@ class Audit(Base):
 
     def test_file_mode(self):
         self.authorize()
-        self.assertEqual(os.stat(self.audit.path).st_mode & 0o777, 0o600)
+        assert_mode(self, self.audit.path, 0o600)
 
     def test_reopen_continues_chain(self):
         self.authorize()
@@ -311,10 +317,10 @@ class Audit(Base):
 
 class Transport(Base):
     def test_unix_socket_roundtrip_and_perms(self):
-        path = os.path.join(self.tmp.name, "w.sock")
-        srv, _ = serve_unix(self.svc, path)
+        path = wallet_endpoint(self.tmp.name, "w")
+        srv, _ = serve(self.svc, path)
         self.addCleanup(srv.close)
-        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        assert_mode(self, path, 0o600)
         c = WalletClient(self.t["daemon"], path)
         self.assertFalse(c.call("status")["locked"])
         with self.assertRaises(svcmod.WalletRPCError) as cm:
@@ -326,12 +332,10 @@ class Transport(Base):
         self.assertEqual(h.call("release_fill", nonce=n, origin=OK, frame_url=OK + "/", role="password")["value"], PW)
 
     def test_oversized_line_dropped(self):
-        path = os.path.join(self.tmp.name, "w2.sock")
-        srv, _ = serve_unix(self.svc, path)
+        path = wallet_endpoint(self.tmp.name, "w2")
+        srv, _ = serve(self.svc, path)
         self.addCleanup(srv.close)
-        import socket
-        s = socket.socket(socket.AF_UNIX)
-        s.connect(path)
+        s = svcmod._connect(path, 3)
         s.settimeout(3)
         try:
             s.sendall(b"x" * (svcmod.MAX_LINE + 10))

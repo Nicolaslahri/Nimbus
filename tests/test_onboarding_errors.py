@@ -6,6 +6,7 @@ import json
 import re
 import sys
 import unittest
+from tests.winpaths import file_url
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -331,11 +332,11 @@ class QmlSmoke(unittest.TestCase):
         from PySide6.QtQuick import QQuickView
 
         app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
-        ui = (ROOT / "shell" / "ui").as_posix()
+        ui = file_url(ROOT / "shell" / "ui")
         host = """
 import QtQuick
-import "file://%s/OnboardingWizard"
-import "file://%s"
+import "%s"
+import "%s"
 Item {
     width: 700; height: 1400
     SetupPage { id: page; objectName: "page"; width: 640
@@ -349,7 +350,7 @@ Item {
     ErrorPanel { id: panel; objectName: "panel"; y: 950; width: 600; code: "key_invalid"; detail: "401 x-api-key: sk-ant-api03-SECRETSECRET0123" }
     EmptyHint { id: hint; objectName: "hint"; y: 1150; width: 400; kind: "no_servers" }
 }
-""" % (ui, ui)  # ui last: RepairCard lives in shell/ui, not in OnboardingWizard
+""" % (file_url(ROOT / "shell" / "ui" / "OnboardingWizard"), ui)  # ui last: RepairCard lives in shell/ui, not in OnboardingWizard
         with tempfile.NamedTemporaryFile("w", suffix=".qml", delete=False) as f:
             f.write(host)
             path = f.name

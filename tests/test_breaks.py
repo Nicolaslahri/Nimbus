@@ -8,6 +8,7 @@ from unittest import mock
 
 import breaks
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Fake:
@@ -237,8 +238,8 @@ class Stats(unittest.TestCase):
         self.assertEqual(b2.today()["water_ml"], 500)
         self.assertFalse(b2.cfg["eye"])
         if os.name == "posix":
-            self.assertEqual(os.stat(b.cfg_path).st_mode & 0o777, 0o600)
-            self.assertEqual(os.stat(b.state_path).st_mode & 0o777, 0o600)
+            assert_mode(self, b.cfg_path, 0o600)
+            assert_mode(self, b.state_path, 0o600)
 
     def test_old_days_are_pruned(self):
         f = Fake()

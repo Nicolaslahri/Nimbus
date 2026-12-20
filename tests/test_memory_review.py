@@ -8,6 +8,7 @@ from unittest import mock
 import memory
 import memory_review
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -75,8 +76,8 @@ class PendingFlow(Base):
         self.assertEqual([i["text"] for i in data["pending"]], ["Likes tea"])
         self.assertEqual([i["text"] for i in data["approved"]], ["Prefers Celsius"])
         if os.name == "posix":
-            self.assertEqual(os.stat(out).st_mode & 0o777, 0o600)
-            self.assertEqual(os.stat(memory_review._path()).st_mode & 0o777, 0o600)
+            assert_mode(self, out, 0o600)
+            assert_mode(self, memory_review._path(), 0o600)
 
 
 class PromptFilter(Base):

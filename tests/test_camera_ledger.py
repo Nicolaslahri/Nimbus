@@ -4,6 +4,7 @@ import os
 import stat
 import sys
 import unittest
+from tests import tmp_profile
 from unittest import mock
 
 from camera import consent, kill, ledger, router, settings_api
@@ -14,6 +15,7 @@ from camera.features import FeatureContext, FeatureSpec, Result, camera_ledger
 from camera.ledger import Ledger
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
+from tests.winpaths import assert_mode, make_symlink  # noqa: E402
 
 NOON = datetime.datetime(2026, 12, 19, 12, 0, 0).timestamp()
 POSIX = sys.platform != "win32"
@@ -23,7 +25,7 @@ class LedgerCase(CamCase):
     def setUp(self):
         super().setUp()
         self.ledger_file = os.path.join(self.tmp, "camera_ledger.json")
-        env = mock.patch.dict(os.environ, {"NIMBUS_CAMERA_LEDGER": self.ledger_file, "XDG_CONFIG_HOME": self.tmp})
+        env = mock.patch.dict(os.environ, {**tmp_profile.profile_env(self.tmp), "NIMBUS_CAMERA_LEDGER": self.ledger_file})
         env.start()
         self.addCleanup(env.stop)
         self.wall = FakeClock(NOON)
@@ -213,10 +215,10 @@ class Persistence(LedgerCase):
     @unittest.skipUnless(POSIX, "file modes")
     def test_on_writes_a_private_file_with_counters_only(self):
         b, led = self.attached(persist=True)
-        self.assertEqual(stat.S_IMODE(os.stat(self.ledger_file).st_mode), 0o600)
+        assert_mode(self, self.ledger_file, 0o600)
         with b.lease("look", "my secret purpose"):
             self.tick(2)
-        self.assertEqual(stat.S_IMODE(os.stat(self.ledger_file).st_mode), 0o600)
+        assert_mode(self, self.ledger_file, 0o600)
         with open(self.ledger_file, encoding="utf-8") as f:
             text = f.read()
         self.assertNotIn("secret", text)
@@ -353,7 +355,7 @@ class Proc(unittest.TestCase):
             with open(os.path.join(root, str(pid), "comm"), "w") as f:
                 f.write(comm + "\n")
             for i, t in enumerate(targets):
-                os.symlink(t, os.path.join(root, str(pid), "fd", str(i + 3)))
+                make_symlink(t, os.path.join(root, str(pid), "fd", str(i + 3)))
         proc(100, "zoom", ["/dev/null", "/dev/video0"])
         proc(101, "obs", ["/dev/video2"])
         proc(102, "bash", ["/dev/pts/0"])

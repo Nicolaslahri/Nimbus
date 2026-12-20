@@ -3,6 +3,7 @@
 `ui` theme object and a recording secret `sink`, and lets tests read the drawn text, click buttons and type."""
 import json
 import os
+import pathlib
 import tempfile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -135,7 +136,7 @@ class Harness:
     def __init__(self, qml, props=None, width=480, accept=True):
         app()
         self.dir = tempfile.mkdtemp(prefix="nimbus-qml-")
-        src = "file://" + os.path.join(SHELL, qml)
+        src = pathlib.Path(os.path.join(SHELL, qml)).as_uri()
         path = os.path.join(self.dir, "harness.qml")
         with open(path, "w") as f:
             f.write(WRAP % {"width": width, "source": src})

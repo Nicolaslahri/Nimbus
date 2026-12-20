@@ -43,7 +43,7 @@ class DaemonHooks(unittest.TestCase):
         self.assertEqual(actions[0], {"do": "repo_setup", "what": "run", "name": "acme-tool"})
 
     def test_prompt_documents_action(self):
-        self.assertIn('"do":"repo_setup"', Path(nimbusd.__file__).read_text())
+        self.assertIn('"do":"repo_setup"', Path(nimbusd.__file__).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

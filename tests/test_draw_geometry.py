@@ -260,7 +260,7 @@ class DrawMapJsTests(unittest.TestCase):
         os.environ["QT_QPA_PLATFORM"] = "offscreen"; os.environ.pop("QT_QPA_PLATFORMTHEME", None)
         cls.app = QCoreApplication.instance() or QCoreApplication([])
         cls.eng = QJSEngine()
-        src = (ROOT / "shell/draw/DrawMap.js").read_text()
+        src = (ROOT / "shell/draw/DrawMap.js").read_text(encoding="utf-8")
         src = re.sub(r"^\.pragma library\s*$", "", src, flags=re.M)
         res = cls.eng.evaluate(src + "\n;({local, size, rect, abs, absRect, contains, monitorAt, clipRect, path})")
         assert not res.isError(), res.toString()

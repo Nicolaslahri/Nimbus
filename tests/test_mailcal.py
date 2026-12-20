@@ -10,6 +10,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import mailcal  # noqa: E402
 import quick  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 ICS = ("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Standup\r\nDTSTART:{s}\r\nDTEND:{e}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
 
@@ -35,7 +36,7 @@ class Storage(Base):
     def test_secret_is_private_and_not_in_config(self):
         mailcal.add_imap_account("me@icloud.com", "app-pass-123")
         sec = mailcal._secret_path("me@icloud.com")
-        self.assertEqual(stat.S_IMODE(os.stat(sec).st_mode), 0o600)
+        assert_mode(self, sec, 0o600)
         self.assertNotIn("app-pass-123", open(mailcal._conf_path()).read())
         self.assertEqual(mailcal.accounts()["me@icloud.com"]["imap"], "imap.mail.me.com")
 
@@ -118,7 +119,7 @@ class DeviceFlow(Base):
             n = mailcal.finish_device_flow(f, sleep=lambda s: None)
         self.assertEqual(mailcal.accounts()[n]["kind"], "graph")
         if not sys.platform.startswith("win"):
-            self.assertEqual(stat.S_IMODE(os.stat(mailcal._secret_path(n + ".token")).st_mode), 0o600)
+            assert_mode(self, mailcal._secret_path(n + ".token"), 0o600)
 
     def test_needs_client_id(self):
         with self.assertRaises(mailcal.NotConnected):

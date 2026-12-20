@@ -226,9 +226,10 @@ class BarWin32(unittest.TestCase):
             return P()
         with tempfile.TemporaryDirectory() as t, mock.patch.object(self.bar, "DATA", self.bar.Path(t)), \
                 mock.patch.object(self.bar.subprocess, "Popen", popen):
+            before = set(threading.enumerate())   # only join what this test started, not threads other tests leaked
             self.bar.Child("probe", ["x"], lambda line: None, retries=1)
             for th in threading.enumerate():
-                if th is not threading.current_thread() and th.daemon:
+                if th is not threading.current_thread() and th.daemon and th not in before:
                     th.join(5)
         self.assertEqual(seen.get("NIMBUS_BAR_PID"), str(os.getpid()))
 

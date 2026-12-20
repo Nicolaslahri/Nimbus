@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import homeassistant as ha
 import memory
 import quick
+from tests.winpaths import assert_mode, posix# noqa: E402
 
 TOKEN = "eyJhbGciOiJIUzI1NiJ9.testtokentesttokentesttoken.sig123"
 
@@ -161,8 +162,7 @@ class Config(Base):
     @unittest.skipIf(sys.platform.startswith("win"), "POSIX modes")
     def test_config_private(self):
         ha.save_config("x.local", TOKEN)
-        mode = stat.S_IMODE(os.stat(ha._cfg_path()).st_mode)
-        self.assertEqual(mode, 0o600)
+        assert_mode(self, ha._cfg_path(), 0o600)
         self.assertEqual(ha.load_config()["token"], TOKEN)
 
     def test_windows_path_has_no_chmod(self):
@@ -216,10 +216,10 @@ class Platforms(unittest.TestCase):
     def test_mac_and_linux(self):
         win, cfg, state = self.reload_as("darwin", {"XDG_CONFIG_HOME": "/x/cfg"})
         self.assertFalse(win)
-        self.assertEqual(cfg, "/x/cfg/nimbus")
+        self.assertEqual(posix(cfg), "/x/cfg/nimbus")
         self.assertIn("Library", state)
         win, cfg, state = self.reload_as("linux", {"XDG_CONFIG_HOME": "/x/cfg", "XDG_STATE_HOME": "/x/st"})
-        self.assertEqual((cfg, state), ("/x/cfg/nimbus", "/x/st/nimbus"))
+        self.assertEqual((posix(cfg), posix(state)), ("/x/cfg/nimbus", "/x/st/nimbus"))
 
 
 class Discovery(Base):

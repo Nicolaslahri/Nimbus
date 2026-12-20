@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import review_cancel  # noqa: E402
 import review_learn  # noqa: E402
 from review_types import CATEGORIES, Candidate, Ticket  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Clock:
@@ -477,8 +478,7 @@ class Learn(unittest.TestCase):
 
     def test_file_private_and_without_content(self):
         self.L.record("message", "instant", "voice")
-        mode = stat.S_IMODE(os.stat(self.path).st_mode)
-        self.assertEqual(mode, 0o600)
+        assert_mode(self, self.path, 0o600)
         with open(self.path) as f:
             data = json.load(f)
         self.assertEqual(set(data["events"][0]), {"ts", "category", "outcome", "source"})

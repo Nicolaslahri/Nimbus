@@ -11,6 +11,7 @@ from learning import core  # noqa: E402
 from learning.core import Draft, Kind, Op, Origin, Risk, Status, Trust  # noqa: E402
 from learning.testing import (fake_episode, model_ctx, skill_draft, tainted_ctx, temp_learner,  # noqa: E402
                               user_ctx)
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Contexts(unittest.TestCase):
@@ -38,8 +39,8 @@ class StoreTests(unittest.TestCase):
     def test_permissions_and_schema(self):
         with temp_learner() as L:
             p = L.store.path
-            self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
-            self.assertEqual(os.stat(os.path.dirname(p)).st_mode & 0o777, 0o700)
+            assert_mode(self, p, 0o600)
+            assert_mode(self, os.path.dirname(p), 0o700)
             self.assertEqual(L.store.kv_get("schema_version"), core.SCHEMA_VERSION)
 
     def test_put_get_changelog_find(self):

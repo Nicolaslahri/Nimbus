@@ -15,6 +15,7 @@ from wallet.backends.local import (AuthFailed, CvvNotAllowed, KdfParams, LocalVa
                                    totp_now, luhn_ok)
 from wallet.keystore import Keystore, KeystoreUnavailable, is_acceptable_backend  # noqa: E402
 from wallet.models import FillRole, Handle, InvalidHandle, OriginBinding  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 MASTER = "correct horse battery staple"
 PW = "CANARY-pw-7f3a9c!x"
@@ -134,7 +135,7 @@ class AtRest(Base):
 
     def test_file_is_0600(self):
         self.put_basics()
-        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+        assert_mode(self, self.path, 0o600)
 
     def test_header_records_kdf_and_default_floor(self):
         self.assertEqual(json.load(open(self.path))["kdf"]["alg"], "argon2id")

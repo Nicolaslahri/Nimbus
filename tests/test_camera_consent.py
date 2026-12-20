@@ -10,6 +10,7 @@ from camera import consent
 from camera.errors import CameraError
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # noqa: E702  (camera_testkit sits beside this file)
 from camera_testkit import CamCase
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Consent(CamCase):
@@ -35,20 +36,20 @@ class Consent(CamCase):
     @unittest.skipIf(sys.platform == "win32", "posix modes")
     def test_file_is_mode_600_and_atomic(self):
         consent.grant("a")
-        self.assertEqual(stat.S_IMODE(os.stat(self.path()).st_mode), 0o600)
+        assert_mode(self, self.path(), 0o600)
         self.assertEqual([n for n in os.listdir(self.tmp) if n.endswith(".tmp")], [])
-        self.assertEqual(json.loads(Path(self.path()).read_text())["version"], 1)
+        self.assertEqual(json.loads(Path(self.path()).read_text(encoding="utf-8"))["version"], 1)
 
     def test_corrupt_file_means_nothing_granted(self):
         for junk in ("{not json", "[]", '"x"', '{"features": 5}', '{"features": {"a": {"enabled": "yes"}}}', ""):
             with self.subTest(junk=junk):
-                Path(self.path()).write_text(junk)
+                Path(self.path()).write_text(junk, encoding="utf-8")
                 consent._reset_cache()
                 self.assertFalse(consent.is_granted("a"))
                 self.assertFalse(consent.cloud_allowed("a"))
 
     def test_corrupt_file_can_be_written_over(self):
-        Path(self.path()).write_text("{broken")
+        Path(self.path()).write_text("{broken", encoding="utf-8")
         consent._reset_cache()
         consent.grant("a")
         consent._reset_cache()
@@ -64,7 +65,7 @@ class Consent(CamCase):
         self.assertFalse(consent.cloud_allowed("a"))
         consent.set_cloud("a", True, ack={"model": "gpt-x", "host": "api.example.com"})
         self.assertTrue(consent.cloud_allowed("a"))
-        saved = json.loads(Path(self.path()).read_text())["features"]["a"]
+        saved = json.loads(Path(self.path()).read_text(encoding="utf-8"))["features"]["a"]
         self.assertEqual(saved["cloud_ack"]["host"], "api.example.com")
         self.assertEqual(saved["cloud_ack"]["model"], "gpt-x")
         consent.set_cloud("a", False)  # turning it off needs no notice
@@ -78,7 +79,7 @@ class Consent(CamCase):
         self.assertFalse(consent.cloud_allowed("a"))
 
     def test_hand_edited_cloud_flag_without_enabled_is_ignored(self):
-        Path(self.path()).write_text(json.dumps({"version": 1, "features": {"a": {"enabled": False, "cloud_frames": True}}}))
+        Path(self.path()).write_text(json.dumps({"version": 1, "features": {"a": {"enabled": False, "cloud_frames": True}}}), encoding="utf-8")
         consent._reset_cache()
         self.assertFalse(consent.cloud_allowed("a"))
 

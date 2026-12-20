@@ -29,7 +29,11 @@ from wallet.audit import AuditLog  # noqa: E402
 from wallet.backends.local import KdfParams, LocalVault  # noqa: E402
 from wallet.config import Settings, save_settings  # noqa: E402
 from wallet.keystore import Keystore  # noqa: E402
-from wallet.service import WalletClient, WalletService, serve_unix, write_tokens  # noqa: E402
+from wallet import service as _wallet_service  # noqa: E402
+from wallet.service import WalletClient, WalletService, write_tokens  # noqa: E402
+
+# one entry point for both transports (unix socket, loopback TCP on Windows); older trees only have serve_unix
+serve = getattr(_wallet_service, "serve", None) or _wallet_service.serve_unix
 
 import fake_extension  # noqa: E402
 import mockshop  # noqa: E402
@@ -89,7 +93,7 @@ class E2E(unittest.TestCase):
         self.addCleanup(p.stop)
         save_settings(Settings(per_order_limit=1000.0, per_day_limit=3000.0, merchant_allowlist=list(self.allowlist)))
 
-        # ---- the real wallet service on a unix socket
+        # ---- the real wallet service on a unix socket (loopback TCP on Windows)
         self.audit = AuditLog(os.path.join(t, "audit.jsonl"))
         vault = LocalVault(os.path.join(t, "vault.json"), keystore=Keystore(None), kdf=KdfParams.minimum())
         self.svc = WalletService(vault, Settings(), self.audit)
@@ -102,7 +106,7 @@ class E2E(unittest.TestCase):
         self.ui("put_item", handle="addr:home", fields={"line1": ADDR_LINE, "city": "Pune", "postal": "411001", "phone": PHONE},
                 origins=[SHOP], label="Home")
         write_tokens(self.svc)
-        self.srv, self.thread = serve_unix(self.svc)
+        self.srv, self.thread = serve(self.svc)
         self.addCleanup(self._stop_srv)
         self.host = WalletClient(self.svc.tokens["host"])
 

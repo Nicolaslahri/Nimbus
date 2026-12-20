@@ -5,11 +5,13 @@ import sys
 import tempfile
 import threading
 import unittest
+from tests import tmp_profile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import mcp_client as m  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_mcp_server.py")
 
@@ -19,6 +21,7 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         p = mock.patch.dict(os.environ, {"NIMBUS_CONFIG_DIR": os.path.join(self.tmp.name, "nimbus"), "HOME": self.tmp.name,
+                                         **tmp_profile.profile_env(self.tmp.name),
                                          "XDG_CONFIG_HOME": os.path.join(self.tmp.name, "xdg")})
         p.start()
         self.addCleanup(p.stop)
@@ -99,7 +102,7 @@ class Import(Base):
     def test_servers_file_is_private(self):
         self.add_fake()
         if os.name == "posix":
-            self.assertEqual(os.stat(m.servers_path()).st_mode & 0o777, 0o600)
+            assert_mode(self, m.servers_path(), 0o600)
 
 
 class Stdio(Base):

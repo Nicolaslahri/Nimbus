@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 import webwatch as ww
+from tests.winpaths import assert_mode  # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures" / "webwatch"
 
@@ -433,7 +434,7 @@ class Storage(unittest.TestCase):
             e.create("https://shop.example.com/lamp", "price", 10.0)
             e.store.close()
             if os.name == "posix":
-                self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
+                assert_mode(self, p, 0o600)
             e2 = ww.Engine(ww.Store(p), fetcher=lambda u: "")
             self.assertEqual(e2.list()[0]["label"], "Desk Lamp")
             e2.store.close()

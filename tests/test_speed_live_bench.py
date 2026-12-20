@@ -5,10 +5,24 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests import tmp_profile  # noqa: E402
+tmp_profile.install()   # the journal must not land in the real profile
 import bench_speed_live as bench  # noqa: E402  (sets QT_QPA_PLATFORM=offscreen and a temp NIMBUS_LOG first)
 
 
+def setUpModule():
+    if os.name == "nt":
+        # comtypes releases its COM pointers in __del__. A pointer made by a background poll thread (focus.py, quick.py) and
+        # collected later by the cyclic GC on this thread is an access violation that kills the whole run, so the collector
+        # stays off for the rest of this process (refcount frees still happen); a test process is short-lived.
+        import gc
+        gc.collect()
+        gc.disable()
+
+
 class SpeedLive(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "the cases drive the Linux wpctl/ydotool command paths; Windows has its own volume and open-app code")
     def test_every_case(self):
         rows = bench.run_checks(runs=10)
         bench.print_table(rows)

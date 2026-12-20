@@ -25,7 +25,7 @@ WINDOWS = [{"address": f"0x{i}", "class": c, "title": t, "at": [0, 0], "size": [
 
 
 def corpus() -> list[str]:
-    return [l.strip() for l in CORPUS.read_text().splitlines() if l.strip()]
+    return [l.strip() for l in CORPUS.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
 class Calls:

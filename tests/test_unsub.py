@@ -7,6 +7,7 @@ from unittest import mock
 
 import quick
 import unsub
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 def hdr(frm, subj, lu=None, post=None):
@@ -104,8 +105,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(sorted(archived), ["b@blog.example", "deals@shop.example", "hi@news.example"])
         self.assertEqual(sorted(unsub.load_rules()), sorted(archived))
         self.assertIn("1 unsubscribed", r["say"])
-        mode = stat.S_IMODE(os.stat(unsub.rules_path()).st_mode)
-        self.assertEqual(mode, 0o600)
+        assert_mode(self, unsub.rules_path(), 0o600)
         # plan is spent: a second confirm does nothing
         self.assertIn("Nothing to confirm", unsub.confirm(opened.append)["say"])
         # swept senders are skipped on the next scan

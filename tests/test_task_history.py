@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import task_history as th
+from tests.winpaths import assert_mode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CFG = {"history_privacy": "full", "history_days": 90}
@@ -125,7 +126,7 @@ class Recording(Base):
     def test_database_private(self):
         self.run_task("x")
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(th.DB_PATH).st_mode), 0o600)
+            assert_mode(self, th.DB_PATH, 0o600)
 
     def test_step_cap(self):
         th.begin("many", cfg=CFG)
@@ -327,7 +328,7 @@ class Export(Base):
         self.assertTrue(path.endswith(".csv") and os.path.dirname(path) == folder)
         self.assertIn("open spotify", open(path, encoding="utf-8").read())
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            assert_mode(self, path, 0o600)
         self.assertTrue(th.export_file("exe", folder=folder).endswith(".json"))
 
 

@@ -46,7 +46,7 @@ class Base(unittest.TestCase):
 
     def bag(self):
         p = self.dirs.config / adapt.BAG_FILE
-        return json.loads(p.read_text())["entries"] if p.exists() else {}
+        return json.loads(p.read_text(encoding="utf-8"))["entries"] if p.exists() else {}
 
 
 class PatternTests(unittest.TestCase):
@@ -88,7 +88,7 @@ class BagTests(Base):
         e = self.bag()["thanks for watching"]
         self.assertEqual(e["count"], 3)
         self.assertAlmostEqual(e["last_seen"], T0 + 2)
-        compat = json.loads((self.dirs.data / adapt.LEARNED_COMPAT).read_text())
+        compat = json.loads((self.dirs.data / adapt.LEARNED_COMPAT).read_text(encoding="utf-8"))
         self.assertEqual(compat["phrases"], ["thanks for watching"])
 
     def test_two_sightings_not_enough(self):
@@ -181,12 +181,12 @@ class BagTests(Base):
             self.recs.append(self.hall(i, "see you next time", T0 + i))
         self.run_adapt()
         snap = {p.name: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
-        hist_lines = (self.dirs.data / adapt.HISTORY_FILE).read_text().count("\n")
+        hist_lines = (self.dirs.data / adapt.HISTORY_FILE).read_text(encoding="utf-8").count("\n")
         rep = self.run_adapt()
         self.assertFalse(rep.changed)
         self.assertEqual(rep.new_records, 0)
         self.assertEqual(snap, {p.name: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
-        self.assertEqual(hist_lines, (self.dirs.data / adapt.HISTORY_FILE).read_text().count("\n"))
+        self.assertEqual(hist_lines, (self.dirs.data / adapt.HISTORY_FILE).read_text(encoding="utf-8").count("\n"))
 
 
 def calib_logs(n_bad=40, n_good=20, p_lo=0.72, p_hi=0.95, label="wrong_accept", verdict="act", uid0=0, ts0=T0):
@@ -278,14 +278,14 @@ class CalibrationTests(Base):
         ov = self.overlay()["addressee"]["act"]
         self.assertLessEqual(ov, 0.78 + 1e-9)
         self.assertGreaterEqual(ov, v1 - 1e-9)
-        hist = [json.loads(x) for x in (self.dirs.data / adapt.HISTORY_FILE).read_text().splitlines()]
+        hist = [json.loads(x) for x in (self.dirs.data / adapt.HISTORY_FILE).read_text(encoding="utf-8").splitlines()]
         self.assertTrue(all(h["kind"] != "threshold" or abs(h["new"] - 0.7) <= 0.08 + 1e-9 or h["key"] == "ask"
                             for h in hist))
 
     def test_every_change_logged(self):
         self.recs = calib_logs()
         self.run_adapt()
-        hist = [json.loads(x) for x in (self.dirs.data / adapt.HISTORY_FILE).read_text().splitlines()]
+        hist = [json.loads(x) for x in (self.dirs.data / adapt.HISTORY_FILE).read_text(encoding="utf-8").splitlines()]
         th = [h for h in hist if h["kind"] == "threshold"]
         self.assertTrue(th)
         self.assertTrue(all({"key", "old", "new", "ts", "n"} <= set(h) for h in th))
@@ -293,13 +293,13 @@ class CalibrationTests(Base):
     def test_idempotent_without_new_data(self):
         self.recs = calib_logs()
         self.run_adapt()
-        before = (self.dirs.config / adapt.ADAPT_TOML).read_text()
-        hist = (self.dirs.data / adapt.HISTORY_FILE).read_text()
+        before = (self.dirs.config / adapt.ADAPT_TOML).read_text(encoding="utf-8")
+        hist = (self.dirs.data / adapt.HISTORY_FILE).read_text(encoding="utf-8")
         for _ in range(3):
             rep = self.run_adapt(now=T0 + 11 * DAY)
             self.assertFalse(rep.changed)
-        self.assertEqual(before, (self.dirs.config / adapt.ADAPT_TOML).read_text())
-        self.assertEqual(hist, (self.dirs.data / adapt.HISTORY_FILE).read_text())
+        self.assertEqual(before, (self.dirs.config / adapt.ADAPT_TOML).read_text(encoding="utf-8"))
+        self.assertEqual(hist, (self.dirs.data / adapt.HISTORY_FILE).read_text(encoding="utf-8"))
 
     def test_hard_rule_ignores_not_used_implicitly(self):
         recs = [dec(i, "ignore", "um", p=0.9, ts=T0 + i, reasons=("hallucination",)) for i in range(10)]
@@ -312,7 +312,7 @@ class CalibrationTests(Base):
         self.recs = calib_logs()
         self.write()
         adapt.adapt_offline(self.dirs, cfg=cfg, log_paths=[self.log], now=T0 + 10 * DAY)
-        text = (self.dirs.config / adapt.ADAPT_TOML).read_text()
+        text = (self.dirs.config / adapt.ADAPT_TOML).read_text(encoding="utf-8")
         self.assertNotIn("barge", text)
         self.assertNotIn("hall_drop", text)
 
@@ -405,7 +405,7 @@ class ResetTests(Base):
         self.assertEqual(merged.addressee.act, 0.70)
         self.assertEqual(merged.addressee.ask, 0.40)
         self.assertTrue(list(self.dirs.data.glob("adapt_backup_*.json")))
-        hist = (self.dirs.data / adapt.HISTORY_FILE).read_text()
+        hist = (self.dirs.data / adapt.HISTORY_FILE).read_text(encoding="utf-8")
         self.assertIn('"kind": "reset"', hist)
         # old logs are not re-learned after a reset
         rep = self.run_adapt(now=T0 + 12 * DAY)
@@ -442,8 +442,8 @@ class RobustnessTests(Base):
 
     def test_corrupt_state_recovers(self):
         self.dirs.ensure()
-        (self.dirs.data / adapt.STATE_FILE).write_text("{{{")
-        (self.dirs.config / adapt.BAG_FILE).write_text("[]")
+        (self.dirs.data / adapt.STATE_FILE).write_text("{{{", encoding="utf-8")
+        (self.dirs.config / adapt.BAG_FILE).write_text("[]", encoding="utf-8")
         rep = self.run_adapt()
         self.assertEqual(rep.errors, [])
 
@@ -505,7 +505,7 @@ class AdapterBusTests(Base):
         self.say(3, "ignore", "that wasn't for you")
         fbs = [g for g in self.got if g.get("source") == "adapt"]
         self.assertEqual([(g["utt_id"], g["label"]) for g in fbs], [(1, "wrong_accept")])
-        persisted = (self.dirs.data / adapt.FEEDBACK_FILE).read_text()
+        persisted = (self.dirs.data / adapt.FEEDBACK_FILE).read_text(encoding="utf-8")
         self.assertIn('"wrong_accept"', persisted)
 
     def test_wrong_ignore_goes_to_last_ignore_hindi(self):
@@ -544,7 +544,7 @@ class AdapterBusTests(Base):
         self.make()
         self.ctx.bus.publish("feedback", {"utt_id": 9, "label": "wrong_ignore", "source": "ui"})
         self.ctx.bus.drain()
-        self.assertIn('"utt_id": 9', (self.dirs.data / adapt.FEEDBACK_FILE).read_text())
+        self.assertIn('"utt_id": 9', (self.dirs.data / adapt.FEEDBACK_FILE).read_text(encoding="utf-8"))
 
     def test_idle_job_waits_for_idle_and_never_runs_during_speech(self):
         self.make()

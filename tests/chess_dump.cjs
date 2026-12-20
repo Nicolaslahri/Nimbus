@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const { load } = require('./minidom.cjs')
 const read = require('../extension/readers/chess.js')
 const file = process.argv[2]
+if (!file) { console.error('usage: node tests/chess_dump.cjs <fixture.html> [url]'); process.exit(0) }   // a CLI, not a test: no args is not a failure
 const urls = { lichess: 'https://lichess.org/', chesscom: 'https://www.chess.com/' }
 const html = fs.readFileSync(file, 'utf8')
 const m = /<title>(lichess|chess\.com) fixture/.exec(html)

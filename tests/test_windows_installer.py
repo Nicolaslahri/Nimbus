@@ -66,7 +66,7 @@ class TestInstallerScripts(unittest.TestCase):
 
     def test_brackets_balance(self):
         for p in PS_FILES:
-            self.assertTrue(balanced(strip_ps(p.read_text())), p.name)
+            self.assertTrue(balanced(strip_ps(p.read_text(encoding="utf-8"))), p.name)
         self.assertFalse(balanced(strip_ps("function f { if ($x) { 1 }")))
 
     def test_real_parser_when_available(self):
@@ -78,11 +78,11 @@ class TestInstallerScripts(unittest.TestCase):
             self.assertEqual(subprocess.run([exe, "-NoProfile", "-Command", cmd]).returncode, 0, p.name)
 
     def test_switches_passed_by_the_setup_exist(self):
-        ps1 = (WIN / "install.ps1").read_text()
+        ps1 = (WIN / "install.ps1").read_text(encoding="utf-8")
         param_block = ps1[ps1.index("param("):ps1.index(")\n", ps1.index("param("))]
         declared = set(re.findall(r"\[switch\]\$(\w+)", param_block))
-        iss = (WIN / "nimbus.iss").read_text()
-        workflow = (WIN.parent / ".github" / "workflows" / "windows.yml").read_text()
+        iss = (WIN / "nimbus.iss").read_text(encoding="utf-8")
+        workflow = (WIN.parent / ".github" / "workflows" / "windows.yml").read_text(encoding="utf-8")
         used = set(re.findall(r"'?\s-(NoVoice|NoStartup|NoClaude|Launch|NoPause|Elevated|NoSignIn)\b", iss + workflow))
         self.assertTrue(used)
         self.assertLessEqual(used, declared)
@@ -90,7 +90,7 @@ class TestInstallerScripts(unittest.TestCase):
             self.assertIn(needed, declared)
 
     def test_setup_does_not_exclude_runtime_files(self):
-        files = (WIN / "nimbus.iss").read_text()
+        files = (WIN / "nimbus.iss").read_text(encoding="utf-8")
         excludes = re.search(r'Excludes: "([^"]*)"', files).group(1)
         # the Premiere panel ships its ws dependency in the repo; only the browser extension's dev dependencies stay out
         for pat in excludes.split(","):
@@ -100,29 +100,29 @@ class TestInstallerScripts(unittest.TestCase):
 
     def test_get_runs_install_with_policy_bypass(self):
         # The default policy on Windows 10/11 clients refuses .ps1 files; "irm | iex" itself needs none.
-        self.assertIn("-ExecutionPolicy Bypass", (WIN / "get.ps1").read_text())
+        self.assertIn("-ExecutionPolicy Bypass", (WIN / "get.ps1").read_text(encoding="utf-8"))
 
     def test_values_set_inside_do_it_use_script_scope(self):
         # Do-It runs its block in a child scope: a plain assignment there never reaches the later checks.
-        s = (WIN / "install.ps1").read_text()
+        s = (WIN / "install.ps1").read_text(encoding="utf-8")
         self.assertIn("$script:ClaudeNew = $true", s)
         self.assertNotRegex(s, r"\n\s+\$ClaudeNew = \$true")
 
     def test_running_nimbus_filter_is_parenthesised(self):
         # `a -and b -or c` binds wrongly and also matched the installer itself.
-        s = (WIN / "install.ps1").read_text()
+        s = (WIN / "install.ps1").read_text(encoding="utf-8")
         self.assertIn("$_.ProcessId -ne $PID -and (", s)
 
     def test_setup_leaves_settings_unless_asked(self):
-        iss = (WIN / "nimbus.iss").read_text()
+        iss = (WIN / "nimbus.iss").read_text(encoding="utf-8")
         self.assertIn("UninstallSilent", iss)
         self.assertNotRegex(iss, r'Type: filesandordirs; Name: "\{userappdata\}')
 
 
 class TestInstallerFixes(unittest.TestCase):
     def setUp(self):
-        self.iss = (WIN / "nimbus.iss").read_text()
-        self.ps1 = (WIN / "install.ps1").read_text()
+        self.iss = (WIN / "nimbus.iss").read_text(encoding="utf-8")
+        self.ps1 = (WIN / "install.ps1").read_text(encoding="utf-8")
 
     def test_stop_nimbus_matches_only_own_venv_python(self):
         body = self.iss[self.iss.index("procedure StopNimbus"):self.iss.index("function PrepareToInstall")]

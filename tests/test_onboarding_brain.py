@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import unittest
+from tests.winpaths import file_url
 import urllib.error
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -425,7 +426,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WIZ = os.path.join(REPO, "shell", "ui", "OnboardingWizard")
 HOST_QML = """
 import QtQuick
-import "file://%s"
+import "%s"
 Item {
     id: host
     property var sent: []
@@ -441,7 +442,7 @@ Item {
         onSkip: host.skipped++
     }
 }
-""" % WIZ
+""" % file_url(WIZ)
 
 KEYS = [{"id": "openai", "name": "OpenAI", "has": False, "hint": "", "help": "platform.openai.com/api-keys", "env": False},
         {"id": "groq", "name": "Groq", "has": False, "hint": "", "help": "console.groq.com/keys", "env": False}]

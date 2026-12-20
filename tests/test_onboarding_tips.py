@@ -66,10 +66,10 @@ class Base(unittest.TestCase):
         self.tmp.cleanup()
 
     def write(self, doc):
-        Path(self.path).write_text(json.dumps(doc))
+        Path(self.path).write_text(json.dumps(doc), encoding="utf-8")
 
     def read(self):
-        return json.loads(Path(self.path).read_text())
+        return json.loads(Path(self.path).read_text(encoding="utf-8"))
 
     def next(self, key="browser_words", **extra):
         n = len(self.d.tips())
@@ -274,10 +274,10 @@ class Offers(Base):
         self.assertIsNotNone(doc["tips"]["lastOfferAt"])
 
     def test_corrupt_state_is_left_alone(self):
-        Path(self.path).write_text("{not json")
+        Path(self.path).write_text("{not json", encoding="utf-8")
         self.assertIsNone(self.next("browser_words"))
         T.tips_dismiss(self.d, {"id": "browser_extension"})
-        self.assertEqual(Path(self.path).read_text(), "{not json")
+        self.assertEqual(Path(self.path).read_text(encoding="utf-8"), "{not json")
 
 
 class Dismissals(Base):
@@ -493,7 +493,7 @@ class Listing(Base):
 
 class FixtureFile(unittest.TestCase):
     def test_fixture_matches_catalog_shape(self):
-        fx = json.loads(FIXTURE.read_text())
+        fx = json.loads(FIXTURE.read_text(encoding="utf-8"))
         self.assertIn("offer", fx)
         self.assertIn("items", fx)
         for it in fx["items"]:

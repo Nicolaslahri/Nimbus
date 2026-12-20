@@ -16,6 +16,7 @@ from repo_setup import Registry, Services, Settings, launcher, pipeline, safety,
 from repo_setup.interact import Interact
 from repo_setup.model import AppRecord, Check, LaunchSpec, Plan, RepoRef, Stage, Step, TrustReport
 from repo_setup.runner import Executor, Supervisor, pid_alive
+from tests.winpaths import make_symlink  # noqa: E402
 
 PY = sys.executable
 
@@ -121,9 +122,9 @@ class ParsingTests(unittest.TestCase):
 
     def test_dotenv_and_notes(self):
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / ".env").write_text("# c\nA=1\nexport B='two words'\nC=\"x\"\nbad line\n")
+            (Path(d) / ".env").write_text("# c\nA=1\nexport B='two words'\nC=\"x\"\nbad line\n", encoding="utf-8")
             self.assertEqual(verify.read_dotenv(d), {"A": "1", "B": "two words", "C": "x"})
-            (Path(d) / "README.md").write_text("The first user to sign up becomes admin. Download the models first.")
+            (Path(d) / "README.md").write_text("The first user to sign up becomes admin. Download the models first.", encoding="utf-8")
             notes = verify.first_run_notes(d)
             self.assertEqual(len(notes), 2)
             self.assertIn("create the first account", notes[0])
@@ -209,10 +210,10 @@ class ServerStartTests(Base):
         self.assertEqual(plan.launch.check.kind, "http")
         ok, why = self.evaluate(plan)
         self.assertTrue(ok, why)
-        info = json.loads((self.app / "run.json").read_text())
+        info = json.loads((self.app / "run.json").read_text(encoding="utf-8"))
         self.assertEqual((info["port"], info["url"]), (p, plan.launch.url))
         self.assertTrue(Supervisor(self.settings.data_dir).status("acme-tool")["running"])
-        rep = json.loads((self.app / "verify.json").read_text())
+        rep = json.loads((self.app / "verify.json").read_text(encoding="utf-8"))
         self.assertEqual(rep["port"], p)
         stopper()
         self.assertFalse(Supervisor(self.settings.data_dir).status("acme-tool")["running"])
@@ -244,7 +245,7 @@ class ServerStartTests(Base):
         self.assertFalse(ok)
         self.assertIn("ModuleNotFoundError", why)
         self.assertFalse(Supervisor(self.settings.data_dir).status("acme-tool")["running"])
-        self.assertIn("ModuleNotFoundError", json.loads((self.app / "verify.json").read_text())["log_tail"])
+        self.assertIn("ModuleNotFoundError", json.loads((self.app / "verify.json").read_text(encoding="utf-8"))["log_tail"])
 
     def test_never_opens_port_times_out(self):
         port = free_port()
@@ -274,21 +275,21 @@ class ServerStartTests(Base):
         self.assertTrue(self.evaluate(plan)[0])
 
     def test_dotenv_reaches_the_app_and_is_redacted(self):
-        (self.clone / ".env").write_text("APP_TOKEN=supersecret99\n")
+        (self.clone / ".env").write_text("APP_TOKEN=supersecret99\n", encoding="utf-8")
         code = ("import os,http.server\n"
                 "p=int(os.environ['PORT_FILE_PORT']) if 'PORT_FILE_PORT' in os.environ else 0\n"
                 "print('Running on http://127.0.0.1:%d' % p, flush=True)\n"
                 "print('token=' + os.environ['APP_TOKEN'], flush=True)\n"
                 "http.server.HTTPServer(('127.0.0.1', p), http.server.SimpleHTTPRequestHandler).serve_forever()\n")
         p = free_port()
-        (self.clone / ".env").write_text(f"APP_TOKEN=supersecret99\nPORT_FILE_PORT={p}\n")
+        (self.clone / ".env").write_text(f"APP_TOKEN=supersecret99\nPORT_FILE_PORT={p}\n", encoding="utf-8")
         plan, rec = self.rec_plan(argv=[PY, "-c", code], kind="server")
         stopper = verify.start(self.ctx, plan, self.clone, rec)
         self.cleanup.append(stopper)
         self.assertEqual(plan.launch.port, p)
-        self.assertIn("supersecret99", (self.app / "logs" / "run.log").read_text())
+        self.assertIn("supersecret99", (self.app / "logs" / "run.log").read_text(encoding="utf-8"))
         self.assertNotIn("supersecret99", json.dumps(self.log))
-        self.assertNotIn("supersecret99", (self.app / "verify.json").read_text())
+        self.assertNotIn("supersecret99", (self.app / "verify.json").read_text(encoding="utf-8"))
 
     def test_cancel_stops_the_app(self):
         plan, rec = self.rec_plan(argv=[PY, "-c", "import time; time.sleep(60)"], kind="server", port=free_port())
@@ -336,7 +337,7 @@ class GuiStartTests(Base):
 
 class CliCheckTests(Base):
     def test_help_flag_chosen(self):
-        (self.clone / "tool.py").write_text("import argparse; argparse.ArgumentParser(prog='tool').parse_args()\n")
+        (self.clone / "tool.py").write_text("import argparse; argparse.ArgumentParser(prog='tool').parse_args()\n", encoding="utf-8")
         plan, rec = self.rec_plan(argv=[PY, "tool.py"], kind="cli")
         self.assertIsNone(verify.start(self.ctx, plan, self.clone, rec))
         self.assertEqual(plan.launch.check.kind, "cli" if False else "cmd")
@@ -344,7 +345,7 @@ class CliCheckTests(Base):
         self.assertTrue(self.evaluate(plan)[0])
 
     def test_falls_back_to_version(self):
-        (self.clone / "t.py").write_text("import sys\nif sys.argv[1:] == ['--version']: print('1.0')\nelse: sys.exit(2)\n")
+        (self.clone / "t.py").write_text("import sys\nif sys.argv[1:] == ['--version']: print('1.0')\nelse: sys.exit(2)\n", encoding="utf-8")
         plan, rec = self.rec_plan(argv=[PY, "t.py"], kind="cli")
         verify.start(self.ctx, plan, self.clone, rec)
         self.assertEqual(plan.launch.check.spec["argv"][-1], "--version")
@@ -352,14 +353,14 @@ class CliCheckTests(Base):
     def test_subfolder_files_become_absolute(self):
         sub = self.clone / "src"
         sub.mkdir()
-        (sub / "m.py").write_text("print('usage: m')\n")
+        (sub / "m.py").write_text("print('usage: m')\n", encoding="utf-8")
         plan, rec = self.rec_plan(argv=[PY, "m.py"], cwd="src", kind="cli")
         verify.start(self.ctx, plan, self.clone, rec)
         self.assertEqual(plan.launch.check.spec["argv"][1], str(sub / "m.py"))
         self.assertTrue(self.evaluate(plan)[0])
 
     def test_nothing_works_means_no_check_not_a_fake_one(self):
-        (self.clone / "bad.py").write_text("import sys; sys.exit(1)\n")
+        (self.clone / "bad.py").write_text("import sys; sys.exit(1)\n", encoding="utf-8")
         plan, rec = self.rec_plan(argv=[PY, "bad.py"], kind="cli")
         verify.start(self.ctx, plan, self.clone, rec)
         self.assertIsNone(plan.launch.check)
@@ -367,9 +368,9 @@ class CliCheckTests(Base):
 
     def test_pytest_collect_fallback(self):
         (self.clone / ".venv" / "bin").mkdir(parents=True)
-        os.symlink(PY, self.clone / ".venv" / "bin" / "python")
+        make_symlink(PY, self.clone / ".venv" / "bin" / "python")
         (self.clone / "tests").mkdir()
-        (self.clone / "bad.py").write_text("import sys; sys.exit(1)\n")
+        (self.clone / "bad.py").write_text("import sys; sys.exit(1)\n", encoding="utf-8")
         calls = []
 
         class P:
@@ -473,7 +474,7 @@ class LauncherTests(Base):
         files = self.mk().create(self.ctx, plan, rec)
         entry = self.paths.applications / "nimbus-acme-tool.desktop"
         self.assertIn(str(entry), files)
-        text = entry.read_text()
+        text = entry.read_text(encoding="utf-8")
         for want in ("[Desktop Entry]", "Name=tool", "Terminal=false", "Categories=AudioVideo;", "X-Nimbus-Slug=acme-tool",
                      f"Icon={self.app / 'launcher' / 'icon.png'}"):
             self.assertIn(want, text)
@@ -481,7 +482,7 @@ class LauncherTests(Base):
         self.assertIn(f'Exec="{script}"', text)
         self.assertTrue(os.access(script, os.X_OK))
         self.assertTrue((self.app / "launcher" / "app_runner.py").exists())
-        spec = json.loads((self.app / "launcher" / "launch.json").read_text())
+        spec = json.loads((self.app / "launcher" / "launch.json").read_text(encoding="utf-8"))
         self.assertEqual((spec["port"], spec["kind"], spec["clone"]), (8000, "server", str(self.clone)))
         self.assertIn(["update-desktop-database", str(self.paths.applications)], self.calls)
         self.assertEqual(rec.paths["launcher_files"], [])  # the pipeline stores what create returns
@@ -497,8 +498,8 @@ class LauncherTests(Base):
         self.assertIn(str(link), files)
         self.assertTrue(link.is_symlink())
         self.assertEqual(os.path.realpath(link), os.path.realpath(self.app / "launcher" / "run.sh"))
-        self.assertIn("Terminal=true", (self.paths.applications / "nimbus-acme-tool.desktop").read_text())
-        self.assertIn("ConsoleOnly", (self.paths.applications / "nimbus-acme-tool.desktop").read_text())
+        self.assertIn("Terminal=true", (self.paths.applications / "nimbus-acme-tool.desktop").read_text(encoding="utf-8"))
+        self.assertIn("ConsoleOnly", (self.paths.applications / "nimbus-acme-tool.desktop").read_text(encoding="utf-8"))
         self.assertTrue(any("PATH" in n for n in self.notes()))
         again = self.mk().create(self.ctx, plan, rec)  # idempotent
         self.assertIn(str(link), again)
@@ -511,9 +512,9 @@ class LauncherTests(Base):
         self.assertTrue(any("already a command" in n for n in self.notes()))
         # a foreign file in the bin folder is left alone too
         self.paths.bin.mkdir(parents=True, exist_ok=True)
-        (self.paths.bin / "tool").write_text("mine")
+        (self.paths.bin / "tool").write_text("mine", encoding="utf-8")
         self.mk().create(self.ctx, plan, rec)
-        self.assertEqual((self.paths.bin / "tool").read_text(), "mine")
+        self.assertEqual((self.paths.bin / "tool").read_text(encoding="utf-8"), "mine")
 
     def test_no_start_command_writes_no_menu_entry(self):
         plan, rec = self.rec_plan(argv=[], kind="cli")
@@ -582,7 +583,7 @@ class LauncherTests(Base):
         self.assertIn(str(self.paths.start_menu / "tool.lnk"), files)
         shim = self.paths.bin / "tool.cmd"
         self.assertIn(str(shim), files)
-        self.assertIn(str(self.app / "launcher" / "run.cmd"), shim.read_text())
+        self.assertIn(str(self.app / "launcher" / "run.cmd"), shim.read_text(encoding="utf-8"))
         self.assertTrue((self.app / "launcher" / "icon.ico").exists())
 
     def test_remove_files_only_what_was_recorded(self):
@@ -590,9 +591,9 @@ class LauncherTests(Base):
         lc = self.mk()
         rec.paths["launcher_files"] = lc.create(self.ctx, plan, rec)
         outside = self.root / "keep.txt"
-        outside.write_text("x")
+        outside.write_text("x", encoding="utf-8")
         foreign_link = self.paths.bin / "foreign"
-        foreign_link.symlink_to(outside)
+        make_symlink(outside, foreign_link)
         rec.paths["launcher_files"] += [str(outside), str(foreign_link), str(self.root / "missing")]
         removed, kept = lc.remove_files(rec)
         self.assertFalse((self.paths.applications / "nimbus-acme-tool.desktop").exists())
@@ -607,7 +608,7 @@ class LauncherTests(Base):
         plan, rec = self.rec_plan(argv=[PY, "-c", "1"], kind="gui")
         lc = self.mk()
         victim = self.root / "victim.txt"
-        victim.write_text("x")
+        victim.write_text("x", encoding="utf-8")
         self.paths.applications.mkdir(parents=True)
         rec.paths["launcher_files"] = [str(self.paths.applications / ".." / ".." / "victim.txt")]
         removed, kept = lc.remove_files(rec)
@@ -629,13 +630,13 @@ class RunnerScriptTests(Base):
         env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV",)}
         if opener_out:
             op = self.root / "opener.sh"
-            op.write_text(f'#!/bin/sh\necho "$1" >> {opener_out}\n')
+            op.write_text(f'#!/bin/sh\necho "$1" >> {opener_out}\n', encoding="utf-8")
             op.chmod(0o755)
             env["BROWSER"] = f"{op} %s"
         return env
 
     def test_cli_passes_args_and_loads_dotenv_and_venv(self):
-        (self.clone / ".env").write_text("GREETING=hello\n")
+        (self.clone / ".env").write_text("GREETING=hello\n", encoding="utf-8")
         (self.clone / ".venv" / "bin").mkdir(parents=True)
         code = "import os,sys; print(os.environ['GREETING'], sys.argv[1:], os.environ['PATH'].split(os.pathsep)[0])"
         plan, rec = self.rec_plan(argv=[PY, "-c", code], kind="cli")
@@ -644,7 +645,7 @@ class RunnerScriptTests(Base):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("hello ['a', 'b']", p.stdout)
         self.assertIn(str(self.clone / ".venv" / "bin"), p.stdout)
-        self.assertNotIn("hello", (self.app / "launcher" / "launch.json").read_text())  # secrets never in launch.json
+        self.assertNotIn("hello", (self.app / "launcher" / "launch.json").read_text(encoding="utf-8"))  # secrets never in launch.json
 
     def test_cli_exit_code_passes_through(self):
         plan, rec = self.rec_plan(argv=[PY, "-c", "raise SystemExit(7)"], kind="cli")
@@ -665,7 +666,7 @@ class RunnerScriptTests(Base):
             if out.exists():
                 break
             time.sleep(0.1)
-        self.assertIn(f"http://127.0.0.1:{p}/", out.read_text())
+        self.assertIn(f"http://127.0.0.1:{p}/", out.read_text(encoding="utf-8"))
         again = subprocess.run([str(script)], capture_output=True, text=True, env=self.env(out), timeout=30)
         self.assertIn("already running", again.stdout)
         st = subprocess.run([PY, str(runner), "status"], capture_output=True, text=True)
@@ -696,8 +697,8 @@ class EndToEndTests(Base):
 
         def fake_clone(ref, dest):
             dest.mkdir(parents=True)
-            (dest / "README.md").write_text("hi")
-            (dest / "server.py").write_text(SERVER_CODE)
+            (dest / "README.md").write_text("hi", encoding="utf-8")
+            (dest / "server.py").write_text(SERVER_CODE, encoding="utf-8")
             return "abc123"
 
         def make_plan(ref, path, trust, settings):

@@ -194,12 +194,22 @@ class Shim:
 
     def __init__(self, name, script, state):
         self.dir = tempfile.mkdtemp(prefix="nimbus-shim-")
-        os.chmod(self.dir, 0o700)
+        os.chmod(self.dir, 0o700)   # no-op on Windows (the profile ACL protects it)
         self.name = name
         self.path = os.path.join(self.dir, name)
-        with open(self.path, "w") as f:
-            f.write("#!%s\n%s" % (sys.executable, script))
-        os.chmod(self.path, 0o755)
+        if os.name == "nt":
+            # Windows cannot run an extensionless #!python file: the program is <name>.cmd, which calls the real script
+            self.script_path = self.path + ".py"
+            with open(self.script_path, "w") as f:
+                f.write(script)
+            self.path += ".cmd"
+            with open(self.path, "w") as f:
+                f.write('@"%s" "%s" %%*\r\n' % (sys.executable, self.script_path))
+        else:
+            self.script_path = self.path
+            with open(self.path, "w") as f:
+                f.write("#!%s\n%s" % (sys.executable, script))
+            os.chmod(self.path, 0o755)
         self.state_path = os.path.join(self.dir, name + ".state.json")
         self.log_path = os.path.join(self.dir, name + ".log.jsonl")
         self.set_state(state)
@@ -233,4 +243,6 @@ class Shim:
 
 
 def is_private(path):
+    if os.name == "nt":   # POSIX mode bits mean nothing on NTFS; the per-user profile ACL is the protection
+        return True
     return stat.S_IMODE(os.stat(path).st_mode) & 0o077 == 0

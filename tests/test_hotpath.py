@@ -109,7 +109,7 @@ class DesktopApps(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             apps = Path(home, "applications")
             apps.mkdir()
-            (apps / "a.desktop").write_text("[Desktop Entry]\nName=Alpha\n")
+            (apps / "a.desktop").write_text("[Desktop Entry]\nName=Alpha\n", encoding="utf-8")
             calls = []
 
             def scan():
@@ -121,7 +121,7 @@ class DesktopApps(unittest.TestCase):
                 self.assertEqual(f(), [("a", ["a"])])
                 f(), f()
                 self.assertEqual(len(calls), 1)
-                (apps / "b.desktop").write_text("[Desktop Entry]\nName=Beta\n")
+                (apps / "b.desktop").write_text("[Desktop Entry]\nName=Beta\n", encoding="utf-8")
                 os.utime(apps, ns=(time.time_ns(), time.time_ns() + 10**9))  # a coarse filesystem clock must not hide it
                 self.assertEqual([s for s, _ in f()], ["a", "b"])
                 self.assertEqual(len(calls), 2)

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from tests.winpaths import file_url
 from pathlib import Path
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -30,8 +31,8 @@ except ImportError:  # pragma: no cover
 
 BAR = """
 import QtQuick
-import "file://%(shell)s"
-import "file://%(shell)s/../tests/qml"
+import "%(shell)s"
+import "%(tests_qml)s"
 Item {
     width: 660; height: 140
     MockUi {
@@ -49,7 +50,7 @@ Item {
 
 PANEL = """
 import QtQuick
-import "file://%(shell)s"
+import "%(shell)s"
 Rectangle {
     width: 700; height: 900; color: "#0e1018"
     QtObject {
@@ -122,7 +123,7 @@ class Scene:
         self.dir = tempfile.mkdtemp(prefix="settings_entry_")
         path = os.path.join(self.dir, "S.qml")
         with open(path, "w") as f:
-            f.write(qml % dict(fmt, shell=str(SHELL)))
+            f.write(qml % dict(fmt, shell=file_url(SHELL), tests_qml=file_url(SHELL / ".." / "tests" / "qml"), shell_ui=file_url(SHELL / "ui")))
         self.view = QQuickView()
         self.view.setSource(QUrl.fromLocalFile(path))
         assert not self.view.errors(), [e.toString() for e in self.view.errors()]
@@ -168,11 +169,11 @@ class SlidersButton(unittest.TestCase):
         self.assertEqual(mock.property("page"), 0)
 
     def test_shell_wires_the_button_to_settings_app_open(self):
-        src = (SHELL / "shell.qml").read_text()
+        src = (SHELL / "shell.qml").read_text(encoding="utf-8")
         self.assertRegex(src, r"function openFullSettings\(\)\s*\{\s*settingsApp\.open\(\"\"\)\s*\}")
         self.assertIn("readonly property bool hasSettingsApp: true", src)
-        self.assertIn("ui.hasSettingsApp === true ? ui.openFullSettings()", (SHELL / "CommandBar.qml").read_text())
-        win = (ROOT / "windows" / "bar.qml").read_text()
+        self.assertIn("ui.hasSettingsApp === true ? ui.openFullSettings()", (SHELL / "CommandBar.qml").read_text(encoding="utf-8"))
+        win = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")
         self.assertIn("readonly property bool hasSettingsApp: false", win)
 
 
@@ -219,7 +220,7 @@ class QuickPopup(unittest.TestCase):
 
 PAGE = """
 import QtQuick
-import "file://%(shell)s/ui"
+import "%(shell_ui)s"
 Item {
     width: 900; height: 1400
     property var got: []
@@ -277,11 +278,11 @@ class MovedIntoTheWindow(unittest.TestCase):
         self.assertEqual(self.got(s), ["debug"])
 
     def test_settings_app_wires_them_to_the_daemon(self):
-        src = (SHELL / "SettingsApp.qml").read_text()
+        src = (SHELL / "SettingsApp.qml").read_text(encoding="utf-8")
         for needle in ('id === "hotkeys"', 'id === "privacy"', 'id === "system"', 'id === "appearance"', "ui.copyText(text)",
                        "ui.askBefore = patch.askBefore", 'cmd: "debug"', "ui.appearanceSend"):
             self.assertIn(needle, src)
-        self.assertIn('exec(["wl-copy"', (SHELL / "shell.qml").read_text())
+        self.assertIn('exec(["wl-copy"', (SHELL / "shell.qml").read_text(encoding="utf-8"))
 
 
 class OpenSettingsRule(unittest.TestCase):
@@ -313,7 +314,7 @@ class OpenSettingsRule(unittest.TestCase):
         self.assertEqual(calls, ["settings"])
 
     def test_both_hosts_handle_the_event_shape(self):
-        self.assertIn('o.ev === "settings_app"', (SHELL / "shell.qml").read_text())
+        self.assertIn('o.ev === "settings_app"', (SHELL / "shell.qml").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

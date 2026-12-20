@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import nimbus_cli as cli
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class FakeBackend:
@@ -104,7 +105,7 @@ class SocketRoundTrip(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_socket_is_mode_600(self):
-        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+        assert_mode(self, self.path, 0o600)
 
     def test_verbs(self):
         code, out, _ = self.run_cli("do", "volume 30")
@@ -154,7 +155,7 @@ class TcpRoundTrip(unittest.TestCase):
                 self.assertEqual(addr[0], "127.0.0.1")
                 info = json.load(open(cli.tcp_info_path()))
                 if not cli.WIN:
-                    self.assertEqual(stat.S_IMODE(os.stat(cli.tcp_info_path()).st_mode), 0o600)
+                    assert_mode(self, cli.tcp_info_path(), 0o600)
                 self.assertTrue(cli.request({"verb": "status"})["ok"])
                 s = socket.create_connection(("127.0.0.1", info["port"]))  # no token
                 s.sendall(cli.encode({"v": 1, "verb": "status"}))

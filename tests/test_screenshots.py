@@ -16,6 +16,7 @@ from PIL import Image
 
 import screenshots
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 def png_bytes(color="#336699", size=(40, 30)):
@@ -298,7 +299,7 @@ class Share(TmpCase):
             screenshots.share(p, "ok", cfg, confirm=lambda s: True)
         self.assertEqual(post.call_args.args[3], "sekret")
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(key).st_mode), 0o600)
+            assert_mode(self, key, 0o600)
 
     def test_webhook_host_is_matched_exactly_and_redirects_are_refused(self):
         self.assertTrue(screenshots._webhook_ok("https://h.example.com/u"))
@@ -337,7 +338,7 @@ class Share(TmpCase):
             path = screenshots.save_secret("shot-key", "abc")
         self.assertEqual(open(path).read(), "abc")
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            assert_mode(self, path, 0o600)
 
     def test_post_file_builds_multipart_with_bearer(self):
         p = self.shot()

@@ -10,6 +10,7 @@ from unittest import mock
 
 import phone
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 KDE_LIST = "- Pixel 8: abc123 (paired and reachable)\n- Old Tab: dead99 (paired)\n"
 
@@ -183,7 +184,7 @@ class Config(unittest.TestCase):
             phone.set_cfg(mirror=True)
             self.assertTrue(phone.load_cfg()["mirror"])
             if os.name != "nt":
-                self.assertEqual(stat.S_IMODE(os.stat(phone.cfg_path()).st_mode), 0o600)
+                assert_mode(self, phone.cfg_path(), 0o600)
 
 
 class Mirror(Base):

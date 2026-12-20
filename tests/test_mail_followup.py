@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import mail_followup as mf  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 NOW = dt.datetime(2026, 12, 16, 10, 30)  # a Wednesday
 
@@ -190,7 +191,7 @@ class NudgeRoundTrip(Base):
         self.addCleanup(again.close)
         self.assertEqual(len(again.pending()["followups"]), 1)
         if os.name != "nt":
-            self.assertEqual(stat.S_IMODE(os.stat(self.svc.path).st_mode), 0o600)
+            assert_mode(self, self.svc.path, 0o600)
 
 
 class SnoozeRoundTrip(Base):

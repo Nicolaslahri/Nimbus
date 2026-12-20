@@ -9,6 +9,7 @@ import tempfile
 import threading
 import types
 import unittest
+from tests.winpaths import file_url, assert_mode
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -129,7 +130,7 @@ class Engine(unittest.TestCase):
         self.addCleanup(translate.set_backend, None)
 
     def cfg(self, **kw):
-        Path(self.tmp, "config.json").write_text(json.dumps(kw))
+        Path(self.tmp, "config.json").write_text(json.dumps(kw), encoding="utf-8")
 
     def test_english_to_hindi_flips_by_default(self):
         seen = {}
@@ -189,7 +190,7 @@ class Engine(unittest.TestCase):
 
     def test_configured_endpoint_beats_claude_and_key_never_leaks(self):
         keyfile = Path(self.tmp, "k")
-        keyfile.write_text("sk-secret-123\n")
+        keyfile.write_text("sk-secret-123\n", encoding="utf-8")
         self.cfg(translate={"url": "http://127.0.0.1:9/v1", "model": "m", "key_file": str(keyfile)})
         translate.set_backend(lambda s, u: self.fail("claude must not be asked"))
         sent = {}
@@ -221,21 +222,21 @@ class Engine(unittest.TestCase):
 
     def test_set_endpoint_keeps_key_in_a_private_file(self):
         path = translate.set_endpoint("http://x/v1", "m", key="sk-abc", pair=("en", "hi"))
-        cfg = json.loads(Path(self.tmp, "config.json").read_text())
+        cfg = json.loads(Path(self.tmp, "config.json").read_text(encoding="utf-8"))
         self.assertNotIn("sk-abc", json.dumps(cfg))
-        self.assertEqual(Path(path).read_text(), "sk-abc")
+        self.assertEqual(Path(path).read_text(encoding="utf-8"), "sk-abc")
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
-            self.assertEqual(stat.S_IMODE(os.stat(Path(self.tmp, "config.json")).st_mode), 0o600)
+            assert_mode(self, path, 0o600)
+            assert_mode(self, Path(self.tmp, "config.json"), 0o600)
 
     def test_write_private_fixes_existing_wide_file(self):
         p = Path(self.tmp, "wide")
-        p.write_text("x")
+        p.write_text("x", encoding="utf-8")
         os.chmod(p, 0o644)
         translate_os.write_private(str(p), "secret")
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
-        self.assertEqual(p.read_text(), "secret")
+            assert_mode(self, p, 0o600)
+        self.assertEqual(p.read_text(encoding="utf-8"), "secret")
 
 
 class RunCommands(unittest.TestCase):
@@ -433,7 +434,7 @@ class Loopback(unittest.TestCase):
             rel = ("Scripts", "python.exe") if translate_os.WIN else ("bin", "python")
             py = Path(d, *rel)
             py.parent.mkdir(parents=True)
-            py.write_text("")
+            py.write_text("", encoding="utf-8")
             with mock.patch.dict(os.environ, {"NIMBUS_VENV": d}):
                 os.environ.pop("NIMBUS_PYTHON", None)
                 self.assertEqual(translate_os.voice_python(), str(py))
@@ -630,7 +631,7 @@ QTimer.singleShot(900, grab); app.exec()
 '''
         qml = f'''
 import QtQuick
-import "file://{ROOT}/shell" as Nimbus
+import "{file_url(ROOT / 'shell')}" as Nimbus
 Rectangle {{
   width: 900; height: 420; color: "#303040"
   QtObject {{ id: ui; property string sans: "Sans"; property color ink: "#f5f5ff"; property color dim: "#b0b4ce"
@@ -642,7 +643,7 @@ Rectangle {{
 }}'''
         with tempfile.TemporaryDirectory() as d:
             f = Path(d, "t.qml")
-            f.write_text(qml)
+            f.write_text(qml, encoding="utf-8")
             r = subprocess.run([sys.executable, "-I", "-c", script, str(ROOT), str(f)], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertRegex(r.stdout, r"COLORS (\d+)")
@@ -666,8 +667,8 @@ class ReviewFixes(unittest.TestCase):
             kf = translate.set_endpoint("http://x/v1", "m", "k")
             self.assertEqual(json.load(open(path))["translate"]["model"], "m")
             if os.name == "posix":
-                self.assertEqual(stat.S_IMODE(os.stat(kf).st_mode), 0o600)
-                self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+                assert_mode(self, kf, 0o600)
+                assert_mode(self, path, 0o600)
 
     def test_windows_selection_leaves_non_text_clipboard_alone(self):
         fake = types.SimpleNamespace(clipboard_get=mock.Mock(return_value=""), clipboard_set=mock.Mock())

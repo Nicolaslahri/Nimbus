@@ -13,6 +13,7 @@ from goals import chessrules as rules, lichess as L
 from goals.events import GoalSpec, Obs
 from goals.limits import Limits
 from goals.observe import PushObserver
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Resp:
@@ -79,10 +80,10 @@ class TokenTests(unittest.TestCase):
         d = tempfile.mkdtemp()
         p = os.path.join(d, "sub", "tok")
         L.save_token(p, " lip_abc \n")
-        self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
+        assert_mode(self, p, 0o600)
         os.chmod(p, 0o644)
         self.assertEqual(L.load_token(p), "lip_abc")
-        self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
+        assert_mode(self, p, 0o600)
         self.assertEqual(L.load_token(os.path.join(d, "none")), "")
         with self.assertRaises(ValueError):
             L.save_token(p, "  ")

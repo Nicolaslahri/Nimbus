@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 import finance
+from tests.winpaths import assert_mode  # noqa: E402
 
 FIX = os.path.join(os.path.dirname(__file__), "fixtures_finance")
 TODAY = dt.date(2025, 12, 10)
@@ -16,7 +17,7 @@ TODAY = dt.date(2025, 12, 10)
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # an open sqlite handle blocks the delete on Windows
         self.db = os.path.join(self.tmp.name, "f.db")
         p = mock.patch.dict(os.environ, {"NIMBUS_FINANCE_DB": self.db})
         p.start()
@@ -116,7 +117,7 @@ class Importing(Base):
     def test_database_is_private(self):
         self.imp("hdfc.csv")
         if not finance.WIN:
-            self.assertEqual(os.stat(self.db).st_mode & 0o777, 0o600)
+            assert_mode(self, self.db, 0o600)
 
     def test_empty_file_errors(self):
         p = os.path.join(self.tmp.name, "empty.csv")

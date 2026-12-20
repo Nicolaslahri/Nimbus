@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import macros
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -30,7 +31,7 @@ class Storage(Base):
         self.assertTrue(ok, msg)
         self.assertEqual(macros.names(), ["invoice"])
         self.assertEqual(len(macros.get("invoice")["steps"]), 4)
-        self.assertEqual(stat.S_IMODE(os.stat(macros.PATH).st_mode), 0o600)
+        assert_mode(self, macros.PATH, 0o600)
         self.assertFalse(os.path.exists(macros.PATH + ".tmp"))
         self.assertTrue(macros.forget("invoice"))
         self.assertFalse(macros.forget("invoice"))

@@ -150,7 +150,7 @@ class Math(unittest.TestCase):
             n = 5
             p = Path(d) / "x" / "a.cube"
             C.write_cube(p, C.lattice(n), n, 'My "clip"')
-            lines = p.read_text().splitlines()
+            lines = p.read_text(encoding="utf-8").splitlines()
             self.assertEqual(lines[0], 'TITLE "My clip"')
             self.assertIn("LUT_3D_SIZE 5", lines)
             self.assertEqual(len([ln for ln in lines if ln and ln[0].isdigit()]), n ** 3)

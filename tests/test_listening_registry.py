@@ -99,7 +99,7 @@ class PackageLoading(unittest.TestCase):
         for p in (ROOT / "voice" / "listening").glob("*.py"):
             if p.name in ("__init__.py", "core.py", "testing.py"):
                 continue
-            for m in pat.finditer(p.read_text()):
+            for m in pat.finditer(p.read_text(encoding="utf-8")):
                 tgt = m.group(1) or m.group(2) or m.group(3)
                 if tgt not in allowed:
                     bad.append((p.name, tgt))

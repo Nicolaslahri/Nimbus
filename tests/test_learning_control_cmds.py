@@ -9,6 +9,7 @@ from learning import control_cmds as cc  # noqa: E402
 from learning.core import Draft, Kind, Op, Origin, Status, Trust, make_turn_ctx  # noqa: E402
 from learning.testing import (fake_episode, model_ctx, skill_draft, tainted_ctx, temp_learner,  # noqa: E402
                               user_ctx)
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 def teach(L, text="when I say hi open firefox", trigger="hi"):
@@ -440,7 +441,7 @@ class ExportImport(Base):
             data = json.loads(raw)
             self.assertEqual(data["nimbus_learning"], 1)
             self.assertEqual(len(data["items"]), r["count"])
-            self.assertEqual(oct(os.stat(p).st_mode & 0o777), "0o600")
+            assert_mode(self, p, 0o600)
 
     def test_export_kinds_filter_and_skips_forgotten(self):
         teach(self.L)

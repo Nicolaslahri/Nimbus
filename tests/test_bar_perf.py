@@ -76,7 +76,7 @@ class BuildQml(unittest.TestCase):
     def test_a_changed_file_is_rewritten(self):
         d = Path(tempfile.mkdtemp(prefix="nimbus-qml-test-"))
         bar.build_qml(d)
-        (d / "TaskTray.qml").write_text("// stale")
+        (d / "TaskTray.qml").write_text("// stale", encoding="utf-8")
         bar.build_qml(d)
         self.assertEqual((d / "TaskTray.qml").read_bytes(), (ROOT / "shell" / "TaskTray.qml").read_bytes())
 

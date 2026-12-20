@@ -139,6 +139,7 @@ class TokenNeverLogged(Base):
     def test_no_event_log_stderr_or_error_detail_carries_the_code(self):
         d = FakeDaemon(FakeBridge(None))
         err = io.StringIO()
+        before = set(threading.enumerate())   # threads leaked by earlier tests in a shared process must not be joined here
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             cp.pair_code(d, {})
             code = self.code()
@@ -151,7 +152,7 @@ class TokenNeverLogged(Base):
                 pm.return_value.install.side_effect = RuntimeError(f"failed, code {code}")
                 cp.premiere_install(d, {})
                 for t in threading.enumerate():
-                    if t is not threading.current_thread() and t.daemon:
+                    if t is not threading.current_thread() and t.daemon and t not in before:
                         t.join(2)
         old = NB.normalise_token(code)
         blob = "\n".join(d.log) + err.getvalue()
@@ -345,10 +346,11 @@ class PremiereDetection(unittest.TestCase):
         d = FakeDaemon()
         p, m = self.fake(state)
         m.install.return_value = result
+        before = set(threading.enumerate())   # only join what this call started, not threads other tests leaked
         with p:
             cp.premiere_install(d, {})
             for t in threading.enumerate():
-                if t.name != "MainThread" and t.daemon and t is not threading.current_thread():
+                if t.name != "MainThread" and t.daemon and t is not threading.current_thread() and t not in before:
                     t.join(2)
         return d.last("premiere_status"), m
 
@@ -415,7 +417,7 @@ class StepConnectQml(unittest.TestCase):
     def load(self, state, os_name="windows"):
         view = QQuickView()
         path = Path(tempfile.mkdtemp(prefix="nimbus-connect-")) / "Host.qml"
-        path.write_text(HOST % {"wiz": WIZ.as_uri()})
+        path.write_text(HOST % {"wiz": WIZ.as_uri()}, encoding="utf-8")
         view.setSource(QUrl.fromLocalFile(str(path)))
         self.assertEqual(view.status(), QQuickView.Status.Ready, [e.toString() for e in view.errors()])
         view.show()

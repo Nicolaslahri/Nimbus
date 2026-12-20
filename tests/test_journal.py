@@ -9,6 +9,7 @@ from unittest import mock
 
 import journal
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 def rd(p):
@@ -225,7 +226,7 @@ class Storage(Base):
         data = json.loads(rd(journal.PATH))
         self.assertEqual(data["entries"][0]["action"], "note")
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(journal.PATH).st_mode), 0o600)
+            assert_mode(self, journal.PATH, 0o600)
 
     def test_entries_expire_after_14_days(self):
         old = journal.record("move", {"src": "a", "dst": "b"}, "old")

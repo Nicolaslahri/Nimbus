@@ -9,6 +9,7 @@ import unittest
 
 import quick
 import schedule_prompts as sp
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 def at(y, mo, d, h=0, mi=0) -> float:
@@ -286,7 +287,7 @@ class Store(unittest.TestCase):
         self.assertTrue(os.path.exists(h.path))
         self.assertFalse(os.path.exists(h.path + ".tmp"))
         if not sys.platform.startswith("win"):
-            self.assertEqual(stat.S_IMODE(os.stat(h.path).st_mode), 0o600)
+            assert_mode(self, h.path, 0o600)
         with open(h.path) as f:
             data = json.load(f)
         self.assertEqual(data[0]["cron"], "0 9 * * 1-5")

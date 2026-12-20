@@ -95,7 +95,7 @@ class MoverTest(unittest.TestCase):
         self.assertEqual(self.done, [(140, 70)])
         self.assertFalse(self.mover.active)
         self.assertFalse(self.mover.timer.isActive())
-        self.assertEqual(json.loads(self.b.POSITION.read_text()), {"x": 140, "y": 70})
+        self.assertEqual(json.loads(self.b.POSITION.read_text(encoding="utf-8")), {"x": 140, "y": 70})
 
     def test_released_before_the_first_tick_ends_at_once(self):
         self.mover.begin()

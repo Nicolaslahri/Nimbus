@@ -10,6 +10,7 @@ from unittest import mock
 
 import quick
 import stickies
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -98,7 +99,7 @@ class Store(Base):
         stickies.create("hello", "pink")
         self.assertEqual(stickies.load()[0]["text"], "hello")
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(stickies.PATH).st_mode), 0o600)
+            assert_mode(self, stickies.PATH, 0o600)
         self.assertEqual([f for f in os.listdir(os.path.dirname(stickies.PATH)) if f.endswith(".tmp")], [])
 
     def test_corrupt_file_is_kept_and_replaced(self):

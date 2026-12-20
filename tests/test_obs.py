@@ -13,6 +13,7 @@ import unittest
 
 import obs
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -374,7 +375,7 @@ class Auth(Base):
         obs._client = c
         path = obs.set_password("x")
         if os.name == "posix":
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            assert_mode(self, path, 0o600)
 
 
 class Speed(Base):

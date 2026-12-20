@@ -2,6 +2,7 @@ import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirn
 import glob
 import json
 import os
+import re
 import sys
 import tempfile
 import types
@@ -400,6 +401,8 @@ class Feature(CamCase):
         (url,) = opened
         self.assertTrue(url.startswith("file://"))
         path = url[len("file://"):]
+        if re.match(r"^/[A-Za-z]:", path):   # file:///C:/x/y.html on Windows
+            path = path[1:]
         self.assertTrue(path.startswith(other.name))
         self.assertEqual(self.read(path), s._pending[sid]["code"])
         self.assertEqual(self.files(), [], "nothing lands in the user's home")

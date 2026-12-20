@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import palette
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 def make(tmp, **kw):
@@ -206,6 +207,7 @@ class Adapters(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
+    @unittest.skipIf(os.name == "nt", "freedesktop .desktop files")
     def test_linux_desktop_files(self):
         d = os.path.join(self.tmp.name, "applications")
         os.makedirs(d)
@@ -266,7 +268,7 @@ class Adapters(unittest.TestCase):
         path = os.path.join(self.tmp.name, "s", "palette.json")
         s = palette.Store(path)
         s.record({"id": "cmd:t", "kind": "command", "title": "T", "text": "t", "icon": "x"})
-        self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
+        assert_mode(self, path, 0o600)
         self.assertEqual(palette.Store(path).recents()[0]["text"], "t")
 
 

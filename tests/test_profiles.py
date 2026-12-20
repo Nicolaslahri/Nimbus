@@ -12,6 +12,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import profiles  # noqa: E402
 import quick  # noqa: E402
+from tests import tmp_profile  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
+
+
+def _isolate(case):
+    root = tmp_profile.isolate(case)
+    p = mock.patch.object(quick, "STATE", os.path.join(root, "state"))   # quick.STATE is read once at import
+    p.start()
+    case.addCleanup(p.stop)
 
 
 def manager(cfg=None, snaps=None, **kw):
@@ -130,7 +139,7 @@ class OsAdapters(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for pid, comm, cmd in (("10", "bash", b"bash\0"), ("11", "wine64-preloader", b"Z:\\games\\Foo\\foo.exe\0-x\0")):
                 os.makedirs(os.path.join(d, pid))
-                Path(d, pid, "comm").write_text(comm + "\n")
+                Path(d, pid, "comm").write_text(comm + "\n", encoding="utf-8")
                 Path(d, pid, "cmdline").write_bytes(cmd)
             os.makedirs(os.path.join(d, "self"))  # not a pid
             s = profiles._linux_snapshot(d)
@@ -153,6 +162,9 @@ class OsAdapters(unittest.TestCase):
 
 
 class Switching(unittest.TestCase):
+    def setUp(self):
+        _isolate(self)  # gamemode/state files go to a temp profile, never the real one
+
     def test_manual_switch_applies_effects_and_pins(self):
         m = manager()
         m.start_calls = None
@@ -197,19 +209,22 @@ class Switching(unittest.TestCase):
         again = profiles.Manager(load_cfg=lambda: {}, state_path=m.state_path)
         self.assertEqual((again.current, again.pinned, again.dnd_by_us), ("streaming", True, True))
         if os.name == "posix":
-            self.assertEqual(os.stat(m.state_path).st_mode & 0o777, 0o600)
+            assert_mode(self, m.state_path, 0o600)
 
     def test_corrupt_state_falls_back(self):
         d = tempfile.mkdtemp()
         p = os.path.join(d, "s.json")
-        Path(p).write_text("{not json")
+        Path(p).write_text("{not json", encoding="utf-8")
         self.assertEqual(profiles.Manager(load_cfg=lambda: {}, state_path=p).current, "work")
-        Path(p).write_text(json.dumps({"current": "ghost", "pinned": "yes"}))
+        Path(p).write_text(json.dumps({"current": "ghost", "pinned": "yes"}), encoding="utf-8")
         m = profiles.Manager(load_cfg=lambda: {}, state_path=p)
         self.assertEqual((m.current, m.pinned), ("work", False))
 
 
 class Auto(unittest.TestCase):
+    def setUp(self):
+        _isolate(self)  # gamemode/state files go to a temp profile, never the real one
+
     game = profiles.Snapshot(["eldenring"])
     idle = profiles.Snapshot(["firefox"])
 
@@ -261,6 +276,9 @@ class Auto(unittest.TestCase):
 
 
 class Gates(unittest.TestCase):
+    def setUp(self):
+        _isolate(self)  # gamemode/state files go to a temp profile, never the real one
+
     def test_gaming_blocks_screen_driving_and_heavy_work_but_not_instant_commands(self):
         m = manager()
         m.switch("gaming")
@@ -302,6 +320,9 @@ class Gates(unittest.TestCase):
 
 
 class Voice(unittest.TestCase):
+    def setUp(self):
+        _isolate(self)  # gamemode/state files go to a temp profile, never the real one
+
     def test_ptt_and_resource_scale(self):
         m = manager()
         self.assertFalse(m.ptt_only())
@@ -330,6 +351,9 @@ class Voice(unittest.TestCase):
 
 
 class Spoken(unittest.TestCase):
+    def setUp(self):
+        _isolate(self)  # gamemode/state files go to a temp profile, never the real one
+
     def match(self, text):
         return quick.match(text)
 
@@ -384,14 +408,17 @@ class Spoken(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
+    def setUp(self):
+        _isolate(self)  # gamemode/state files go to a temp profile, never the real one
+
     def test_daemon_hooks_exist(self):
-        src = (ROOT / "nimbusd.py").read_text()
+        src = (ROOT / "nimbusd.py").read_text(encoding="utf-8")
         for needle in ("PROFILES.blocked(a)", "PROFILES.filter_card", "PROFILES.ptt_only()", "quick.GATE = PROFILES.gate",
                        'cmd == "profile"', "PROFILES.presence_scale()"):
             self.assertIn(needle, src)
 
     def test_bar_copies_the_chip(self):
-        self.assertIn("ProfileChip.qml", (ROOT / "windows" / "bar.py").read_text())
+        self.assertIn("ProfileChip.qml", (ROOT / "windows" / "bar.py").read_text(encoding="utf-8"))
         self.assertTrue((ROOT / "shell" / "ProfileChip.qml").exists())
 
 
@@ -465,8 +492,8 @@ class ChipRender(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for name in ("ProfileChip.qml", "NimbusButton.qml"):
                 Path(d, name).write_bytes((ROOT / "shell" / name).read_bytes())
-            Path(d, "host.qml").write_text(HOST_QML)
-            Path(d, "check.py").write_text(QML_CHECK)
+            Path(d, "host.qml").write_text(HOST_QML, encoding="utf-8")
+            Path(d, "check.py").write_text(QML_CHECK, encoding="utf-8")
             env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
             r = subprocess.run([sys.executable, "-I", os.path.join(d, "check.py"), os.path.join(d, "host.qml")],
                                capture_output=True, text=True, env=env, timeout=60, cwd=d)

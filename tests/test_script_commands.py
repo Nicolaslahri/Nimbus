@@ -429,7 +429,8 @@ class Writing(Base):
         a = sc.new_template("same", "bash", self.reg)
         b = sc.new_template("same", "bash", self.reg)
         self.assertNotEqual(a, b)
-        self.assertTrue(os.stat(a).st_mode & stat.S_IXUSR)
+        if os.name != "nt":   # no execute bit on NTFS
+            self.assertTrue(os.stat(a).st_mode & stat.S_IXUSR)
 
 
 class Cli(Base):
