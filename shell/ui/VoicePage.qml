@@ -9,7 +9,9 @@ import "VoicePage"
 // Settings > Voice. Instant apply, host echoes truth back.
 // In : events `tts` {engine, voice, rate, replies, active, engines[{id,name,available,online}], voices[], voices_dir, hint}
 //      and `tts_msg` (string), plus sfx settings and a11y state.
-// Out: ttsSet({engine|voice|rate|replies}), ttsPreview(), ttsRead(), ttsStop(), sfxSet(key, value), sfxTest(cue)
+//      voices items are strings, or {id, name, style}; `download` {needed, available, mb, state idle|running|done|error,
+//      percent, stage, error}: when the voices are not on this PC yet the page offers a download instead of a warning.
+// Out: ttsSet({engine|voice|rate|replies}), ttsPreview(), ttsRead(), ttsStop(), ttsDownload(), sfxSet(key, value), sfxTest(cue)
 //      (sfxTest = host calls Sfx.play-equivalent ignoring the master switch; sfxSet keys: enabled, onlyListenCues, volume).
 Item {
     id: root
@@ -22,6 +24,9 @@ Item {
     property string active: ""              // engine that really speaks ("" = none works)
     property var engines: []
     property var voices: []
+    property bool embedded: false           // inside the Settings window: it shows the title and pads the page
+    property bool showReadAloud: true       // hosts without a "read results aloud" switch hide the row
+    property var download: ({ needed: false, available: true, mb: 350, state: "idle", percent: 0, stage: "", error: "" })
     property string voicesDir: ""
     property string hint: ""                // daemon text when no engine works
     property string message: ""             // tts_msg: result of the last preview
@@ -51,12 +56,16 @@ Item {
     signal ttsPreview()
     signal ttsRead()
     signal ttsStop()
+    signal ttsDownload()
     signal sfxSet(string key, var value)
     signal sfxTest(string cue)
     signal dismissError()
 
     readonly property bool narrow: width < 560
-    readonly property bool noEngine: !loading && active === ""
+    readonly property bool downloading: download.state === "running"
+    readonly property bool needsDownload: download.needed === true && download.available !== false
+    readonly property bool noEngine: !loading && active === "" && !needsDownload
+    readonly property int pad: embedded ? 0 : Theme.sp.xxxl
     readonly property var activeInfo: {
         for (var i = 0; i < engines.length; ++i) if (engines[i].id === (engine === "auto" ? active : engine)) return engines[i]
         return null
@@ -73,7 +82,11 @@ Item {
     }
     readonly property var voiceModel: {
         var m = []
-        for (var i = 0; i < voices.length; ++i) m.push({ value: voices[i], label: voices[i] })
+        for (var i = 0; i < voices.length; ++i) {
+            var v = voices[i]
+            if (typeof v === "string") m.push({ value: v, label: v })
+            else m.push({ value: v.id, label: (v.name || v.id) + (v.style ? " (" + v.style + ")" : "") })
+        }
         return m
     }
     function _idx(model, v) {
@@ -104,7 +117,7 @@ Item {
         id: flick
         anchors.fill: parent
         contentWidth: width
-        contentHeight: page.implicitHeight + Theme.sp.xxxl * 2
+        contentHeight: page.implicitHeight + root.pad * 2
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
@@ -112,14 +125,16 @@ Item {
 
         ColumnLayout {
             id: page
-            x: Theme.sp.xxxl; y: Theme.sp.xxxl
-            width: Math.min(flick.width - Theme.sp.xxxl * 2, 760)
+            x: root.pad; y: root.pad
+            width: Math.min(flick.width - root.pad * 2, 760)
             spacing: Theme.sp.xxl
 
             RowLayout {
+                visible: !root.embedded || root.loading
                 Layout.fillWidth: true
                 spacing: Theme.sp.md
-                Label { Layout.fillWidth: true; text: qsTr("Voice"); role: "title"; Accessible.role: Accessible.Heading }
+                Label { Layout.fillWidth: true; visible: !root.embedded; text: qsTr("Voice"); role: "title"; Accessible.role: Accessible.Heading }
+                Item { Layout.fillWidth: true; visible: root.embedded }
                 Spinner { visible: root.loading; Accessible.name: qsTr("Loading voices") }
             }
 
@@ -131,6 +146,24 @@ Item {
                 text: root.error
                 dismissible: true
                 onDismissed: root.dismissError()
+            }
+            Banner {
+                visible: root.needsDownload || root.downloading || root.download.state === "error"
+                Layout.fillWidth: true
+                severity: root.download.state === "error" ? "danger" : "info"
+                title: root.downloading ? qsTr("Downloading voices") : root.download.state === "error" ? qsTr("The voices did not download")
+                       : root.active === "" ? qsTr("Nimbus needs its voices") : qsTr("Better voices are available")
+                text: root.downloading ? (root.download.stage !== "" ? root.download.stage : qsTr("Starting")) + " " + root.download.percent + "%"
+                      : root.download.state === "error" ? root.download.error
+                      : qsTr("Download the Kokoro voices (about %1 MB, once) from Hugging Face. They stay on this computer.").arg(root.download.mb)
+                actionText: root.downloading ? "" : root.download.state === "error" ? qsTr("Try again") : qsTr("Download voices (~%1 MB)").arg(root.download.mb)
+                onAction: root.ttsDownload()
+            }
+            Progress {
+                visible: root.downloading
+                Layout.fillWidth: true
+                value: root.download.percent / 100
+                label: qsTr("Downloading voices")
             }
             Banner {
                 visible: root.noEngine
@@ -187,8 +220,8 @@ Item {
                             text: root.previewing ? qsTr("Playing") : qsTr("Preview")
                             iconName: "play_arrow"
                             busy: root.previewing
-                            enabled: !root.noEngine && !root.previewing
-                            reason: qsTr("Install a voice engine first")
+                            enabled: root.active !== "" && !root.previewing
+                            reason: root.needsDownload ? qsTr("Download the voices first") : qsTr("Install a voice engine first")
                             Accessible.name: qsTr("Preview voice")
                             onClicked: root.ttsPreview()
                         }
@@ -244,6 +277,7 @@ Item {
                     }
                 }
                 SettingRow {
+                    visible: root.showReadAloud
                     Layout.fillWidth: true
                     title: qsTr("Read results aloud")
                     description: root.screenReader
@@ -267,8 +301,8 @@ Item {
                     Button {
                         text: qsTr("Read selected text")
                         iconName: "volume_up"
-                        enabled: !root.noEngine
-                        reason: qsTr("Install a voice engine first")
+                        enabled: root.active !== ""
+                        reason: root.needsDownload ? qsTr("Download the voices first") : qsTr("Install a voice engine first")
                         onClicked: root.ttsRead()
                     }
                     Button {

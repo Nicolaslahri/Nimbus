@@ -168,12 +168,12 @@ Rectangle {
                 id: tabRow
                 spacing: 6
                 Repeater {
-                    model: ["Settings", "Models", "Quick", "Review", "Widgets", "Gallery", "Look", "History", "Tools", "Hotkeys", "APIs", "Learned", "Camera"]
+                    model: ["Settings", "Models", "Quick", "Review", "Widgets", "Gallery", "Look", "History", "Tools", "Hotkeys", "APIs", "Learned", "Camera", "Voice"]
                     Action {
                         required property int index
                         required property string modelData
                         text: modelData
-                        visible: !(panel.full && modelData === "Look")
+                        visible: !(panel.full && (modelData === "Look" || modelData === "Voice"))   // the settings window has both
                         selected: panel.ui.page === index
                         accent: panel.ui.violet
                         onClicked: panel.ui.page = index
@@ -1324,5 +1324,21 @@ Rectangle {
                 }
             }
         }
+        // ---- Voice: the shared Settings > Voice page (on Linux the settings window shows the same one, so this tab hides there)
+        ColumnLayout {
+            visible: panel.ui.page === 13
+            Layout.fillWidth: true; spacing: 0
+            Loader {
+                id: voiceLoader
+                Layout.fillWidth: true
+                Layout.preferredHeight: 470
+                active: panel.ui.page === 13 && !panel.full
+                source: "ui/VoicePage.qml"
+                // qmllint disable missing-property
+                onLoaded: { item.embedded = true; voiceBridge.attach(item) }
+                // qmllint enable missing-property
+            }
+        }
     }
+    VoiceBridge { id: voiceBridge; ui: panel.ui }
 }

@@ -51,6 +51,8 @@ FloatingWindow {
         stdout: SplitParser { onRead: data => { const f = String(data).trim(); if (f !== "") win.ui.toClient({ cmd: "appearance", op: "avatar", path: f }) } }
     }
 
+    VoiceBridge { id: voiceBridge; ui: win.ui }
+
     // Page wiring: called once per page right after it loads.
     function attach(id, p) {
         if (id === "general") {
@@ -90,6 +92,8 @@ FloatingWindow {
             p.setPttKey.connect(function (chord) { ui.setPtt({ key: chord }) })
             p.copyText.connect(function (text) { ui.copyText(text) })
             p.copied.connect(function (text) { ui.copyText(text) })
+        } else if (id === "voice") {
+            voiceBridge.attach(p)
         } else if (id === "privacy") {
             p.askBefore = Qt.binding(() => ui.askBefore)
             p.privacy.connect(function (patch) { if (patch.askBefore) { ui.askBefore = patch.askBefore; ui.saveSettings() } })

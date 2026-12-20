@@ -223,6 +223,7 @@ class Speaker:
 
 
 SPEAKER = Speaker()
+SUPERSEDED = None  # set by the daemon: a callable that is true while Talkback speaks the answers itself
 LAST = {"say": "", "card": ""}  # what the bar is showing, for "read that"
 _lock = threading.Lock()
 
@@ -235,7 +236,7 @@ def on_event(ev: str, data, settings: dict | None = None, speaker: Speaker | Non
             with _lock:
                 LAST["say"] = data
             s = settings if settings is not None else load()
-            if s.get("read_answers"):
+            if s.get("read_answers") and not (SUPERSEDED and SUPERSEDED()):
                 (speaker or SPEAKER).speak(data, s.get("tts_rate"))
         elif ev == "card" and isinstance(data, dict) and not data.get("quiet"):
             if data.get("type") == "cancelled":
