@@ -550,6 +550,7 @@ class Bridge(nimbus_bridge.Bridge):
 
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
 NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
+ANY_BROWSER = re.compile(r"firefox|zen|librewolf|waterfox|floorp|safari|epiphany|falkon|tor.?browser|mullvad", re.I)   # no page bridge, still a browser
 
 
 def norm_url(u: str) -> str:
@@ -1236,7 +1237,7 @@ def premiere_front(w: dict | None) -> bool:
     app = str(w.get("app") or w.get("class") or "")
     if WIN:  # a browser tab titled "Premiere" must not count when the owning exe cannot be read
         return not BROWSERS.search(app) and not NON_PREMIERE_WIN.search(app) and premiere.window_is_premiere(w)
-    return not BROWSERS.search(app) and premiere.is_premiere(app + " " + str(w.get("title", "")))
+    return not (BROWSERS.search(app) or ANY_BROWSER.search(app)) and premiere.is_premiere(app + " " + str(w.get("title", "")))
 
 
 def ae_front(w: dict | None) -> bool:
@@ -1751,11 +1752,12 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
             {"do": "open", "target": f"https://www.youtube.com/results?search_query={q(m.group(1))}",
              "new_tab": bool(NEW_TAB_ASKED.search(text))}]
 
-    m = re.match(r"^(pause|resume|unpause|play|stop|continue)(?:\s+(?:the|this|my|it|that))?"
-                 r"(?:\s+(video|music|song|spotify|youtube|track|podcast|movie|it|everything|all(?: media)?))?(?:\s+(?:again|now|please))?$", low)
+    m = re.match(r"^(?:now\s+)?(pause|resume|unpause|play|stop|continue)(?:\s+(?:the|this|my|it|that))?"
+                 r"(?:\s+(video|music|song|spotify|youtube(?:\s+(?:video|tab))?|track|podcast|movie|it|everything|all(?: media)?))?(?:\s+(?:again|now|please))?$", low)
     if m:
         act = {"pause": "pause", "stop": "pause", "resume": "play", "unpause": "play", "continue": "play", "play": "play"}[m.group(1)]
-        return None if False else (f"{act.capitalize()} {m.group(2) or ''}".strip(), [{"do": "media", "action": act, "hint": m.group(2) or ""}])
+        what = (m.group(2) or "").split(" ")[0] if (m.group(2) or "").startswith("youtube") else (m.group(2) or "")
+        return None if False else (f"{act.capitalize()} {what}".strip(), [{"do": "media", "action": act, "hint": what}])
     m = re.match(r"^(next|skip|previous|prev)(?:\s+(?:the\s+)?(song|track|video|one))?$", low)
     if m:
         act = "next" if m.group(1) in ("next", "skip") else "previous"

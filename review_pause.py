@@ -229,11 +229,11 @@ _POSITIVE_RE = [(re.compile(p), neg_ok) for p, neg_ok in _POSITIVE]
 
 # Only while the pill is up.  Whole utterance, a few filler words around it.
 _NOW_WHOLE = re.compile(
-    r"(?:(?:ok|yes|yeah|yep|haan|theek hai|chalo|ab|bas|bilkul|sure|alright|fine|go ahead and|please) )*"
+    r"(?:(?:ok|yes|yeah|yep|haan|theek hai|chalo|ab|bas|bilkul|sure|alright|fine|good|great|perfect|nice|cool|looks good|that looks good|go ahead and|please) )*"
     r"(?:send(?: it| that| them)?(?: now)?|post(?: it| now)?|submit(?: it| now)?|publish(?: it)?|merge(?: it)?|"
     r"book(?: it)?|accept|go(?: ahead| on| for it)?|do it(?: now)?|now|yes|yeah|yep|ok|sure|done|"
     r"confirm(?:ed)?|bhej(?: do| de| dena| dijiye)?|kar(?: do| de)?|haan|chalo|theek hai|bilkul|go go|"
-    r"yes please|ok please)(?: (?:now|please|ji|abhi|turant))*")
+    r"yes please|ok please|looks good|that looks good|good|great|perfect|lgtm|all good)(?: (?:now|please|ji|abhi|turant))*")
 _NOW_FILL = {"nimbus", "bhai", "yaar", "ji", "please", "zara"}
 
 _NEG = {"dont", "never", "not", "nahi", "mat", "na", "cant", "cannot", "wont"}
@@ -269,17 +269,18 @@ def parse_instant(text: str, scope: str = "request") -> InstantVerdict:
 
 
 # Cancel words.  Whole short utterances, or a strong word at the very start of a longer one.
-_C_FILL = r"(?:please|ok|hey|nimbus|bhai|yaar|zara|thoda|just|oh|uh|um|arre|arey|aree|are|ji|haan|a|it|that|abhi)"
+_C_FILL = r"(?:please|ok|hey|nimbus|bhai|yaar|zara|thoda|just|oh|uh|um|arre|arey|aree|are|ji|haan|a|it|that|abhi|actually|hmm|sorry)"
 _C_ONE = (r"(?:no|nope|nahi|stop|wait|cancel|abort|undo|nevermind|never mind|hold on|hold it|hold up|hang on|"
           r"dont(?= (?:send|post|submit|do|reply|merge|publish|it|that)\b|$)|dont send|dont post|dont submit|"
-          r"dont do it|dont do that|not yet|one sec|one second|a sec|a second|wait a sec|wait a second|"
+          r"dont do it|dont do that|not yet|not now|one sec|one second|a sec|a second|wait a sec|wait a second|"
           r"wait a minute|abhi nahi|nahi bhej|mat bhej|mat kar|ruk|ruk jao|ruk zara|ek minute|ek sec|ek second|thoda ruk|"
           r"rehne do|chhod do|chhod|nahi nahi|no no|nope nope|stop stop|wait wait)")
 _CANCEL_WHOLE = re.compile(rf"(?:{_C_FILL} )*{_C_ONE}(?: (?:{_C_FILL}|{_C_ONE}))*")
 _C_STRONG = re.compile(r"(?:stop|wait|cancel|abort|undo|hold on|hold it|hold up|hang on|ruk|one sec|one second|"
                        r"ek minute|ek sec|ek second|thoda ruk|nevermind|never mind|rehne do|chhod do|chhod|"
-                       r"not yet|abhi nahi)\b")
-_C_LEAD = {"no", "nahi", "nope", "oh", "uh", "um", "hey", "nimbus", "ok", "please", "arre", "arey", "aree", "are",
+                       r"not yet|not now|abhi nahi|let me (?:check|read|see|look|review|edit|change|fix|think|double check)|"
+                       r"(?:just )?(?:one|a) (?:moment|minute))\b")
+_C_LEAD = {"no", "nahi", "nope", "oh", "uh", "um", "hey", "nimbus", "ok", "please", "arre", "arey", "aree", "are", "actually", "hmm", "sorry",
            "bhai", "yaar", "stop", "wait", "hold", "ruk", "ek", "thoda", "zara", "ji"}
 
 
