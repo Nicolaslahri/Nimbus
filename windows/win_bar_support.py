@@ -299,3 +299,10 @@ def clamp_to_work_area(x: int, y: int, w: int, h: int, areas, top_margin: int = 
     else:
         ny = min(max(y, lo_y), hi_y)
     return nx, ny
+
+
+def center_in_area(area, w: int, h: int, top_margin: int = 0):
+    """(x, y) centring a w x h window in one monitor's work area (ax, ay, aw, ah), clamped inside it."""
+    ax, ay, aw, ah = (int(v) for v in area)
+    x, y = ax + (aw - int(w)) // 2, ay + (ah - int(h)) // 2
+    return clamp_to_work_area(x, y, w, h, [(ax, ay, aw, ah)], top_margin=top_margin)

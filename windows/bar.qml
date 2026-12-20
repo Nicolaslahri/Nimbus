@@ -1690,6 +1690,11 @@ Item {
         onVisibleChanged: {
             if (!visible) { root.fullSettingsOpen = false; return }
             // winfix-r6: never open with the title bar off a monitor's work area (undraggable)
+            // and open it on the monitor the bar is on, centred there
+            if (typeof bridge.centerOnBar === "function") {
+                const c = bridge.centerOnBar(width, height)
+                if (c && c.length === 2) { x = c[0]; y = c[1] }
+            }
             if (typeof bridge.fitWindow === "function") {
                 const p = bridge.fitWindow(x, y, width, height)
                 if (p && p.length === 2) { x = p[0]; y = p[1] }

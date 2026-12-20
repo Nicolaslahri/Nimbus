@@ -990,6 +990,15 @@ class Bridge(QObject):
         place(self.view, None)
         save_position(self.view)
 
+    @Slot(int, int, result="QVariantList")
+    def centerOnBar(self, w: int, h: int):
+        """Where a w x h window sits centred in the work area of the monitor the bar is on (primary when unknown)."""
+        app = QGuiApplication.instance()
+        scr = self.view.screen() or app.primaryScreen()
+        g = scr.availableGeometry()
+        nx, ny = support.center_in_area((g.x(), g.y(), g.width(), g.height()), w, h, top_margin=48)
+        return [int(nx), int(ny)]
+
     @Slot(int, int, int, int, result="QVariantList")
     def fitWindow(self, x: int, y: int, w: int, h: int):
         """Where a w x h window wanted at (x, y) may sit: inside a monitor's work area, title bar reachable."""
