@@ -370,10 +370,12 @@ class LoginState:
 
 # Final pay controls: broad on purpose. Anything that looks like it spends money is denied to ``click`` and is only
 # reachable through find_pay_control / press_pay.
-FINAL_PAY_RE = (r"\b(pay(ment)?( now| securely)?|place( your)? order|buy now|confirm (and pay|order|payment)|complete (order|purchase)"
-                r"|proceed to pay|make payment|order now|submit order|pay [₹r])")
+# The controls that spend money. Precise on purpose: "Use this payment method" or "Payment options" choose how to pay and
+# charge nothing (live 2026-12-21, Amazon checkout stopped there), while any of these does charge.
+FINAL_PAY_RE = (r"(^\s*pay\s*$|\bpay( now| securely)\b|\bpay [₹r]|\bplace( your)? order|\bbuy now\b|\bconfirm (and pay|order|payment)\b|"
+                r"\bcomplete (order|purchase|payment)\b|\bproceed to pay\b|\bmake (a )?payment\b|\border now\b|\bsubmit order\b|\bpay and place\b)")
 # Advance controls: a strict allow-list. A label that matches FINAL_PAY_RE or mentions money never qualifies.
-ADVANCE_RE = r"^(proceed( to checkout| to cart)?|checkout|continue|go to cart|view cart|my cart|next|select address|confirm address|save (and|&) (proceed|continue)|save and deliver here|deliver here|use this address|deliver to this address)\b"
+ADVANCE_RE = r"^(proceed( to checkout| to cart)?|checkout|continue|go to cart|view cart|my cart|next|select address|confirm address|save (and|&) (proceed|continue)|save and deliver here|deliver here|use this address|deliver to this address|use this payment method|continue to payment|select (a )?payment method|use this method)\b"
 ADVANCE_DENY_RE = FINAL_PAY_RE + r"|\b(buy now|order|pay|place)\b|₹|\brs\.?"
 
 
