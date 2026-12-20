@@ -75,6 +75,7 @@ import setup_checks  # noqa: E402
 import diagnose  # noqa: E402  (the 'test my setup' checks)
 import grants  # noqa: E402  (folder grants, capability switches, activity log)
 import editing  # noqa: E402  (Premiere editing skills; each module loads on its own)
+import services_settings  # noqa: E402  (settings: Home Assistant, Jellyfin, Plex connect/test)
 import mcp_client  # noqa: E402  (tools from the user's MCP servers)
 import learning_hooks as lh  # noqa: E402  (self-learning; guarded, never raises)
 import feedback  # noqa: E402  (run ids, plain-words failures, heartbeat: what the bar shows)
@@ -3568,6 +3569,12 @@ def mcp_command(o: dict) -> dict:
                 except mcp_client.McpError as e:
                     return {"msg": f"{name} did not start: {e}"}
             return {"msg": ""}
+        if act == "tool":
+            n = hub.set_tools(name, {str(o.get("tool", "")): bool(o.get("on", True))})
+            return {"msg": ""}
+        if act == "tools_all":
+            n = hub.set_tools(name, all_on=bool(o.get("on", True)))
+            return {"msg": f"{name}: {n} tool{'s' if n != 1 else ''} switched off." if n else f"{name}: every tool is on."}
         if act == "test":
             return {"msg": f"{name} works: {plural(len(hub.test(name).tools))}"}
         if act == "import":
@@ -4352,6 +4359,7 @@ class _ShopUi:
     def approve_item(self, handle: str, host: str) -> bool:
         """Use this saved login on the page the order opened: needs the user's local yes on a card, as wallet_fill does."""
         cid = f"a{time.time_ns()}"
+        self.link.expect(cid, "")   # waiting before the card is visible: an instant answer must find it
         emit("confirm_card", {"id": cid, "task": self.task, "merchant": str(host)[:80], "origin": "", "lines": [], "fees": [],
                               "discounts": [], "total": 0, "currency": "", "address_display": "", "payment_hint": str(handle)[:80],
                               "slot_or_eta": "", "cart_hash": "", "needs_extra_confirm": False,
@@ -4362,6 +4370,7 @@ class _ShopUi:
 
     def merchant_notice(self, origin: str, name: str, text: str) -> bool:
         cid = f"m{time.time_ns()}"
+        self.link.expect(cid, "")
         emit("confirm_card", {"id": cid, "task": self.task, "merchant": name[:80], "origin": origin, "lines": [], "fees": [],
                               "discounts": [], "total": 0, "currency": "", "address_display": "", "payment_hint": "",
                               "slot_or_eta": "", "cart_hash": "", "needs_extra_confirm": False, "reasons": [str(text)[:200]],
@@ -4378,6 +4387,7 @@ class _ShopUi:
         if c is None:
             return None
         cid = f"k{time.time_ns()}"
+        self.link.expect(cid, "")
         emit("confirm_card", {"id": cid, "task": self.task, "merchant": "", "origin": "", "lines": [
             {"name": c.title[:120], "qty": item.quantity, "unit_price": c.unit_price_paise / 100, "line_total": item.quantity * c.unit_price_paise / 100}],
             "fees": [], "discounts": [], "total": item.quantity * c.unit_price_paise / 100, "currency": "INR", "address_display": "",
@@ -4400,10 +4410,11 @@ class _ShopUi:
     def handoff(self, kind: str, merchant: str) -> bool:
         """The user's step (phone OTP, UPI, 3-DS). Nimbus shows a card and waits for 'continue' from this computer;
         it never reads the code and never presses anything while waiting."""
+        cid = f"h{self.task}"
+        self.link.expect(cid, "")
         emit("handoff", {"task": self.task, "state": kind if kind in ("waiting_user_otp", "waiting_user_upi", "waiting_user_3ds", "waiting_user_cvv") else "confirming_result",
                          "merchant": merchant[:80], "message": "Finish this in the browser, then press Continue.", "cancellable": True,
                          "at": round(time.time(), 1)})
-        cid = f"h{self.task}"
         a = self._ask(cid, "", 600)
         return bool(a and a["yes"] and a["local"])
 
@@ -4430,9 +4441,15 @@ class ShopLink:
         self._starting = False
 
     # ---- answers from the bar
-    def wait_answer(self, cid: str, cart_hash: str, timeout: float) -> "dict | None":
+    def expect(self, cid: str, cart_hash: str) -> None:
+        """Register a card as waiting BEFORE it is emitted: the bar can answer the instant it sees the card, and an
+        answer for a card that is not yet waiting is refused ("no such card is waiting")."""
         with self.cv:
             self.waiting[cid] = cart_hash
+
+    def wait_answer(self, cid: str, cart_hash: str, timeout: float) -> "dict | None":
+        with self.cv:
+            self.waiting.setdefault(cid, cart_hash)
             self.cv.wait_for(lambda: cid in self.answers, timeout=timeout)
             self.waiting.pop(cid, None)
             return self.answers.pop(cid, None)
@@ -10871,6 +10888,13 @@ class Daemon:
                 emit("grants", self.grants.state(self.task.working or "" if self.task else ""))
             elif cmd == "keys":
                 emit("keys", api_keys(self.cfg))
+            elif cmd in ("services", "service_set", "service_test", "service_remove"):  # settings: Home Assistant, Jellyfin, Plex
+                def go_svc(cmd=cmd, o=o):
+                    ev, st = services_settings.handle(cmd, o)
+                    if cmd != "services":
+                        emit("service", ev)
+                    emit("services", st)
+                threading.Thread(target=go_svc, daemon=True).start()
             elif cmd in ("apis", "api_add", "api_test", "api_remove", "api_secret"):  # settings: connected REST APIs
                 threading.Thread(target=handle_api_command, args=(cmd, o), daemon=True).start()
             elif cmd == "connect":  # settings: a server address (and key) to add

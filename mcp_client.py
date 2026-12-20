@@ -253,6 +253,11 @@ def expand_vars(s: str, env: dict | None = None) -> str:
     return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}", one, str(s))
 
 
+def _disabled_tools(raw: dict) -> list[str]:
+    v = raw.get("disabled_tools")
+    return sorted({str(t) for t in v if _TOOL_NAME_OK.match(str(t))}) if isinstance(v, list) else []
+
+
 def normalize_server(name: str, raw: dict, source: str = "") -> dict | None:
     """One server entry from any of the config formats -> {name,type,command,args,env,url,headers,enabled,source}."""
     if not isinstance(raw, dict):
@@ -267,7 +272,7 @@ def normalize_server(name: str, raw: dict, source: str = "") -> dict | None:
         return {"name": clean_name(name), "type": "http", "url": str(url),
                 "headers": {str(k): str(v) for k, v in hdr.items()},
                 "enabled": raw.get("disabled") is not True and raw.get("enabled", True) is not False,
-                "source": source}
+                "source": source, **({"disabled_tools": _disabled_tools(raw)} if raw.get("disabled_tools") else {})}
     if command and kind in ("", "stdio"):
         args = raw.get("args") if isinstance(raw.get("args"), list) else []
         if isinstance(command, list):  # {"command": ["npx", "-y", "x"]} (some tools)
@@ -276,7 +281,7 @@ def normalize_server(name: str, raw: dict, source: str = "") -> dict | None:
         return {"name": clean_name(name), "type": "stdio", "command": str(command), "args": [str(a) for a in args],
                 "env": {str(k): str(v) for k, v in env.items()},
                 "enabled": raw.get("disabled") is not True and raw.get("enabled", True) is not False,
-                "source": source}
+                "source": source, **({"disabled_tools": _disabled_tools(raw)} if raw.get("disabled_tools") else {})}
     return None
 
 
@@ -894,6 +899,11 @@ def approval_view(args: dict | None, whole: int = 700, head: int = 500, tail: in
     return f"{shown[:head]} … [{len(shown) - head - tail} more characters not shown] … {shown[-tail:]}"
 
 
+def _same_connection(a: dict, b: dict) -> bool:
+    drop = lambda d: {k: v for k, v in d.items() if k != "disabled_tools"}  # noqa: E731
+    return drop(a) == drop(b)
+
+
 class Hub:
     """All configured servers: background connect, tool search, approval-aware calls."""
 
@@ -912,6 +922,8 @@ class Hub:
             if not cfg:
                 raise McpError(f"No MCP server called {name!r}.")
             c = self.clients.get(name)
+            if c is not None and c.cfg != cfg and _same_connection(c.cfg, cfg):
+                c.cfg = cfg   # only the tool switches changed: keep the running server
             if c is None or c.cfg != cfg:
                 if c:
                     c.close()
@@ -955,6 +967,33 @@ class Hub:
                 c.close()
         self.version += 1
 
+    def set_tools(self, name: str, tools: dict[str, bool] | None = None, all_on: bool | None = None) -> int:
+        """Switch single tools off/on ({tool: on}) or every tool of one server (all_on). Returns how many are now off."""
+        servers = load_servers()
+        s = next((x for x in servers if x["name"] == name), None)
+        if s is None:
+            raise McpError(f"No MCP server called {name!r}.")
+        off = set(s.get("disabled_tools") or [])
+        if all_on is not None:
+            c = self.clients.get(name)
+            known = {t["name"] for t in c.tools} if c else set()
+            off = set() if all_on else (known | off)
+        for t, on in (tools or {}).items():
+            if not _TOOL_NAME_OK.match(str(t)):
+                continue
+            (off.discard if on else off.add)(str(t))
+        if off:
+            s["disabled_tools"] = sorted(off)
+        else:
+            s.pop("disabled_tools", None)
+        save_servers(servers)
+        with self.lock:
+            c = self.clients.get(name)
+            if c:
+                c.cfg = s
+        self.version += 1
+        return len(off)
+
     def import_all(self, cwd: str | None = None) -> list[str]:
         found = find_importable(cwd)
         if found:
@@ -994,7 +1033,10 @@ class Hub:
             v = public_view(s)
             v["state"] = (c.state if c else "idle") if s.get("enabled", True) else "off"
             v["error"] = c.error if c else ""
-            v["tools"] = len(c.tools) if c and c.state == "ready" else 0
+            off = set(s.get("disabled_tools") or [])
+            v["tools"] = [{"name": t["name"], "description": clean_text(t.get("description") or t.get("title") or "")[:300],
+                           "enabled": t["name"] not in off, "read_only": is_read_only(t)}
+                          for t in (c.tools if c and c.state == "ready" else [])]
             out.append(v)
         return out
 
@@ -1011,7 +1053,10 @@ class Hub:
             for name, c in self.clients.items():
                 if c.state != "ready" or not c.cfg.get("enabled", True):
                     continue
+                off = set(c.cfg.get("disabled_tools") or [])
                 for t in c.tools:
+                    if t["name"] in off:
+                        continue
                     out.append({"server": name, "tool": t["name"], "description": clean_text(t.get("description") or t.get("title") or "")[:300],
                                 "schema": t.get("inputSchema"), "read_only": is_read_only(t)})
         return out

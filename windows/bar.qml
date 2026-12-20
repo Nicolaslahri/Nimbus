@@ -186,6 +186,8 @@ Item {
     property var stickyNotes: []     // sticky notes for the Widgets page (stickies event)
     property bool widgetLayerVisible: true   // the Widgets page's "show on desktop" switch; the widget layer reads it
     property var usageAlert: null    // the daemon's budget warning sentence (usage_alert event), for the Usage page
+    property var services: []        // Home Assistant / Jellyfin / Plex for settings: [{id, kind, name, url, has_secret, status, detail}]
+    property var serviceEvent: ({})  // the last service event {ok, message, id}
     property var apiEvent: ({})      // the last api event {ok, message, name}, so a repeated message still fires
     property string connectMsg: ""
     property var mcp: []             // MCP servers for settings: [{name, type, enabled, what, state, error, tools}]
@@ -873,6 +875,10 @@ Item {
             root.keys = d || []
         } else if (o.ev === "apis") {
             root.apis = d || []
+        } else if (o.ev === "services") {
+            root.services = d || []
+        } else if (o.ev === "service") {
+            root.serviceEvent = d || ({})
         } else if (o.ev === "api") {
             root.apiMsg = d.message || ""
             root.apiEvent = d || ({})
