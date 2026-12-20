@@ -2462,6 +2462,20 @@ def _agenda(m):
     return {"do": "agenda", "day": day}
 
 
+@rule(r"^what(?:'?s| is) on (?:today|tomorrow)\??$|^what (?:meetings?|events?|appointments?|calls?) (?:do i have|have i got|are (?:on|there))(?: on my calendar)?\s*(?:for\s+)?" + DAYWORD + r"?\??$"
+      r"|^what(?:s| is)(?: on)? my (?:calendar|schedule|agenda)\s*(?:for\s+)?" + DAYWORD + r"?\??$")
+def _agenda_more(m):
+    day = next((g for g in m.groups() if g), "today")
+    return {"do": "agenda", "day": day.replace("on ", "").replace("tonight", "today")}
+
+
+@rule(r"^(?:am i|are we|will i be) (?:free|available|busy|booked)(?: (?:at|around|by))?\s*(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?"
+      r"(?:\s+(?:on\s+)?" + DAYWORD + r")?\??$")
+def _free_at(m):
+    day = (m.group(4) or "today").replace("on ", "").replace("tonight", "today")
+    return {"do": "free_at", "hour": int(m.group(1)), "minute": int(m.group(2) or 0), "ampm": (m.group(3) or "").lower(), "day": day}
+
+
 @rule(r"^(?:what(?:'s| is)|when(?:'s| is)) (?:my |the )?next (?:meeting|event|appointment|call|thing)(?: on my calendar)?\??$"
       r"|^what(?:'s| is) next on my (?:calendar|schedule)\??$")
 def _next_event(m):
@@ -3291,7 +3305,7 @@ def _yt_pick(m):
 def match(text: str) -> tuple[str, dict] | None:
     if not isinstance(text, hinglish.Translated):
         text = hinglish.normalize(text) or text
-    t = re.sub(r"\s+", " ", text.strip().rstrip(".!?").strip())
+    t = re.sub(r"\s+", " ", text.strip().rstrip(".!?").strip()).replace("\u2019", "'").replace("\u2018", "'")
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
     t = re.sub(r"^((?:open|launch|go to|visit)\s+.+?)\s+(?:again|now|once more)$", r"\1", t, flags=re.I)  # "open YouTube again"
@@ -3380,7 +3394,7 @@ LABELS = {"exit_fullscreen": "Full screen", "schedule": "Scheduling", "schedule_
           "read_notes": "Notes", "todo_add": "Todo", "todo_list": "Todos", "todo_done": "Todo done",
           "note_search": "Search notes", "notes_dir": "Notes folder", "clipboard": "Clipboard", "last_download": "Last download", "find_file": "Find file",
           "window": "Window", "remember": "Remember", "forget": "Forget", "unforget": "Forget", "memory": "Memory", "mem_review": "Memory review",
-          "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "add_event": "New event",
+          "set_place": "Home city", "agenda": "Calendar", "next_event": "Next event", "free_at": "Calendar", "add_event": "New event",
           "mail": "Mail", "compose": "New email", "demo": "Animations", "brief": "Daily brief", "focus": "Focus", "pc": "PC check", **clipboard_hist.LABELS,
           "shot_share": "Sharing screenshot", "shot_annotate": "Annotate screenshot", "shot_copy": "Copy screenshot",
           "scroll_shot": "Page screenshot", "media_svc": "Media", "cloud_find": "Cloud files", "send_phone": "Send to phone",
@@ -3733,17 +3747,19 @@ def _run(a: dict, emit, confirm=None) -> str:
     elif do == "meeting_ask":
         import meeting_archive
         r = meeting_archive.ask(a["q"])
-    elif do in ("agenda", "next_event", "mail", "meeting_brief"):
+    elif do in ("agenda", "next_event", "free_at", "mail", "meeting_brief"):
         try:
             if do == "meeting_brief":
                 import meeting_archive
             r = (integrations.agenda(a["day"]) if do == "agenda" else integrations.next_event() if do == "next_event"
+                 else integrations.free_at(a["day"], a["hour"], a["minute"], a.get("ampm", "")) if do == "free_at"
                  else meeting_archive.brief_next() if do == "meeting_brief" else mailcal.mail_from(a.get("from", "")) if mailcal.connected() else integrations.unread(a.get("from", "")))
         except mailcal.NotConnected as e:
             r = {"say": str(e), "card": {"type": "info", "icon": "settings", "title": "Account needs setup", "text": str(e)}}
         except integrations.NotSetUp as e:
             if e.args[0] == "calendar":
-                raise NeedInfo("Paste your calendar's secret iCal address. " + integrations.SETUP["calendar"][1],
+                raise NeedInfo("No calendar is connected yet, so I can't see your events. To connect Google Calendar, paste its secret iCal address here. "
+                               + integrations.SETUP["calendar"][1],
                                "calendar_url", a)
             title, text = integrations.SETUP[e.args[0]]
             r = {"say": title, "card": {"type": "info", "icon": "settings", "title": title, "text": text}}

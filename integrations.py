@@ -238,6 +238,26 @@ def next_event() -> dict:
                      "text": f"{_when(x, x['start'].date() != now.date())} · {rel}" + (f" · {x['where']}" if x["where"] else "")}}
 
 
+def free_at(day: str, hour: int, minute: int = 0, ampm: str = "") -> dict:
+    """"am I free at 3": real events overlapping that time, or a plain yes. Bare 1-6 means afternoon, 7-11 morning."""
+    if not ampm:
+        hour = hour + 12 if 1 <= hour <= 6 else hour
+    elif ampm == "pm" and hour < 12:
+        hour += 12
+    elif ampm == "am" and hour == 12:
+        hour = 0
+    s, _, label = day_bounds(day)
+    at = s.replace(hour=hour % 24, minute=minute % 60)
+    evs = [x for x in events(at - dt.timedelta(hours=12), at + dt.timedelta(hours=12))
+           if not x["all_day"] and x["start"] <= at < x["end"]]
+    when = f"{at.hour % 12 or 12}:{at:%M %p}".replace(":00 ", " ")
+    if not evs:
+        return {"say": f"Yes, nothing on your calendar at {when} {label.lower() if label != 'Today' else 'today'}"}
+    x = evs[0]
+    return {"say": f"No, {x['title']} is on at that time ({_when(x)} to {x['end'].hour % 12 or 12}:{x['end']:%M %p})".replace(":00 ", " "),
+            "card": {"type": "info", "icon": "event", "title": x["title"], "text": f"{_when(x)} · {x['where'] or label}"}}
+
+
 def add_event_url(title: str, start: dt.datetime | None, all_day: bool = False, minutes: int = 60) -> str:
     """Google Calendar's prefilled new-event page (the user presses Save)."""
     q = {"action": "TEMPLATE", "text": title}
