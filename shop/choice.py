@@ -252,9 +252,16 @@ def read_extras_answer(text: str) -> Reading:
     t = (text or "").strip().lower()
     if not t:
         return Reading("unclear")
-    if re.search(r"\b(keep|order everything|order it all|everything|all of it|leave (them|it))\b", t) and not re.search(r"\b(don'?t|do not|not)\b", t):
+    neg = bool(re.search(r"\b(don'?t|do not|dont|not|never|no need)\b", t))
+    keep = bool(re.search(r"\b(keep (them|it|those|everything|all)|order (everything|it all|all of it|all)|leave (them|it))\b|^keep$", t))
+    drop = bool(re.search(r"\b(remove|delete|take (them |it )?out|get rid|hata|hatao|nikal)\b", t))
+    if keep and drop:                                    # both words: unclear, ask again (never guess toward ordering more)
+        return Reading("unclear")
+    if (keep or drop) and neg:                           # "don't remove them" is not an answer to any of the three
+        return Reading("cancel") if re.search(r"\b(stop|cancel|never ?mind|forget it)\b", t) else Reading("unclear")
+    if keep:
         return Reading("pick", 1)
-    if re.search(r"\b(remove|delete|take (them |it )?out|get rid|hata|hatao|nikal)\b", t):
+    if drop:
         return Reading("pick", 0)
     if re.search(r"\b(stop|cancel|never ?mind|forget it|no)\b", t):
         return Reading("cancel")

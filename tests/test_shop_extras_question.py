@@ -91,6 +91,12 @@ class ReadAnswer(unittest.TestCase):
         self.assertEqual(k("blah blah").kind, "unclear")
         self.assertEqual(k("").kind, "unclear")
 
+    def test_ambiguous_or_negated_never_picks(self):
+        k = ch.read_extras_answer
+        for t in ("don't remove them", "keep them and remove", "yeah everything is fine", "do not keep them"):
+            self.assertEqual(k(t).kind, "unclear", t)
+        self.assertEqual(k("don't keep them, stop").kind, "cancel")
+
 
 if __name__ == "__main__":
     unittest.main()
