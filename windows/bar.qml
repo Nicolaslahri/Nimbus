@@ -473,6 +473,18 @@ Item {
         }
     }
 
+    // winfix-r6: the first Enter after a fresh start was lost when something took keyboard focus from the field after the
+    // text went in (the first-run wizard / cards load and grab focus), so the text stayed and the next request merged
+    // into it. While the field holds a draft and has no focus, the window itself sends it; with focus the field's own
+    // Enter does (this one is off then, so nothing is sent twice).
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        context: Qt.WindowShortcut
+        enabled: root.expanded && !root.busy && !root.wizardOpen && !root.settingsOpen && !root.confirm
+                 && !input.activeFocus && input.text.trim() !== ""
+        onActivated: root.send(input.text)
+    }
+
     // ---------------------------------------------------------------- onboarding host
     // The Router (shell/ui/OnboardingWizard/Router.qml) turns daemon events and voice-process lines into the `live`
     // map the wizard's steps read. The wizard never talks to the daemon itself: commands leave through fromWizard().
@@ -1675,7 +1687,14 @@ Item {
         width: 960; height: 700
         minimumWidth: 640; minimumHeight: 480
         color: UI.Theme.bg
-        onVisibleChanged: if (!visible) root.fullSettingsOpen = false
+        onVisibleChanged: {
+            if (!visible) { root.fullSettingsOpen = false; return }
+            // winfix-r6: never open with the title bar off a monitor's work area (undraggable)
+            if (typeof bridge.fitWindow === "function") {
+                const p = bridge.fitWindow(x, y, width, height)
+                if (p && p.length === 2) { x = p[0]; y = p[1] }
+            }
+        }
         Loader {
             id: settingsLoader
             objectName: "settingsLoader"

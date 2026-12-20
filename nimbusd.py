@@ -3954,7 +3954,7 @@ def primary_selection() -> str:
 # ================================================================ one task
 
 # Actions whose own result is the proof (an API answered, a readback matched): finishing them earns the tick.
-DETERMINISTIC = {"open_tui", "quick", "premiere_quick", "premiere_cmd", "premiere_skill", "premiere", "edit_video", "volume", "media",
+DETERMINISTIC = {"open_verified", "open_tui", "quick", "premiere_quick", "premiere_cmd", "premiere_skill", "premiere", "edit_video", "volume", "media",
                  "workspace", "spotify", "video", "web_media", "note", "remember", "draw", "clear_drawing", "quiet"}
 ICONS = {"click": "ads_click", "ui_click": "ads_click", "ui_type": "keyboard", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
          "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
@@ -4604,6 +4604,7 @@ class Task:
         self.last_progress = 0.0
         self.user_paused, self.pause_req, self.control = False, "", "running"  # the bar's Pause (self.paused is the players the quiet step paused)
         self.finished = False
+        self.hard_fail = ""   # winfix-r6: set when a failure must end the task now (no model retry)
         self.task_id = uuid.uuid4().hex[:8]  # provenance for memories learned during this task
 
     def page_state(self) -> dict:
@@ -6233,6 +6234,8 @@ class Task:
                     return f"brought {w['class']} to the front"
             hypr_exec(cmd)
             time.sleep(0.8)
+            if WIN and not re.search(r"[\\/:.]", target) and self.verify_app_opened(target):
+                return f"ok ({cmd}); its window is on screen"
             return f"ok ({cmd})"
         if do == "focus":
             wid = str(a.get("window", ""))
@@ -6637,6 +6640,22 @@ class Task:
         desktop.focus_window(w["address"])
         self.wait_window(w["address"])
         return w
+
+    def verify_app_opened(self, app: str) -> bool:
+        """winfix-r6: an app we launched by name has a window now (waits a few seconds). When it does, the open is
+        measured, not guessed: the task may end verified instead of "unverified"."""
+        for i in range(25):
+            if i:
+                time.sleep(0.2)
+            try:
+                w = find_app_window(app)
+            except Exception:  # noqa: BLE001
+                w = None
+            if w:
+                if self.did and self.did[-1] == "open":
+                    self.did[-1] = "open_verified"
+                return True
+        return False
 
     def open_chat(self, app: str, name: str) -> str:
         """Jump to a chat / conversation / channel by name with the app's own search (Ctrl+K in Claude, ChatGPT,
@@ -7072,6 +7091,13 @@ class Task:
                 results.append(f"{label}: HELD, needs the user's OK")
                 self.stop("held: needs your OK")
                 break
+            except drawing_host.DrawNoTarget as e:   # winfix-r6: nothing to point at: fail once, never retry the same ask
+                log_error(f"action {a.get('do')}")
+                lh.observe(self.lctx, self.seen_action(a), str(e), False)
+                self.close_step(sid, "fail", "There was nothing to point at: say which thing to draw on.", raw=str(e))
+                self.hard_fail = "I could not tell what to draw on. Tell me which thing, or point at it."
+                results.append(f"{label}: FAILED {e}")
+                break
             except PermissionError as e:
                 lh.observe(self.lctx, self.seen_action(a), str(e), False)
                 timed_out = self.last_confirm == "timeout"
@@ -7272,6 +7298,8 @@ class Task:
                 self.finish("failed", t0, plain=next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: ", "MESSAGES: ", "AE: "))).split(": ", 1)[1])
             elif any("said no" in r for r in res):  # the user answered no (or not at all): nothing more to try
                 self.finish("timeout" if self.last_confirm == "timeout" else "stopped", t0, error="you said no")
+            elif getattr(self, "hard_fail", ""):   # winfix-r6: nothing to point at: say so, do not ask the model again
+                self.finish("failed", t0, plain=self.hard_fail, raw=self.hard_fail)
             elif any("FAILED" in r for r in res):
                 emit("status", "Asking Claude…")
                 self.n = 0
@@ -7688,6 +7716,9 @@ class Task:
                     emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                     return
                 failed = any("FAILED" in r or "said no" in r for r in results)
+                if getattr(self, "hard_fail", ""):   # winfix-r6: a failure retrying cannot fix (a draw with no target)
+                    self.finish("failed", t0, plain=self.hard_fail, raw=self.hard_fail)
+                    return
                 if (self.lean == "fast" and turn == 0 and not reply.get("done") and len(results) == 1 and not failed
                         and "NO EFFECT" not in results[0] and not self.stopped):
                     reply["done"] = True  # one simple step, ran and checked fine: no second model turn just to say so

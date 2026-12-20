@@ -251,23 +251,41 @@ class SoundDeviceSource(StageBase):
 
     def _open(self) -> None:
         self._hit("capture.open")
-        done, stream, exc = _bounded(self._make_stream, OPEN_BOUND_S,
+        # WASAPI must be started on the thread that created the stream (a start from
+        # another thread fails with -9999 WdmSyncIoctl), so create AND start in one
+        # bounded call. A stream that starts late is released by on_late.
+        def open_and_start():
+            st = self._make_stream()
+            try:
+                st.start()
+            except BaseException:
+                self._release_late_quiet(st)
+                raise
+            return st
+
+        done, stream, exc = _bounded(open_and_start, OPEN_BOUND_S,
                                      on_late=self._release_late)
         if not done:
             raise CaptureUnavailable("opening input stream timed out")
         if exc is not None:
             raise CaptureUnavailable(f"cannot open input stream: {exc}") from exc
         self._last_cb = self._now()
-        done, _, exc = _bounded(stream.start, OPEN_BOUND_S)
-        if not done or exc is not None:
-            self._abandon(stream)
-            raise CaptureUnavailable(f"cannot start input stream: {exc or 'timeout'}")
         self._stream = stream
         self._state = "running"
         if self._want_poller and (self._poll_thread is None or not self._poll_thread.is_alive()):
             self._poll_thread = threading.Thread(target=self._poll_loop, daemon=True,
                                                  name="capwin-poll")
             self._poll_thread.start()
+
+    @staticmethod
+    def _release_late_quiet(stream) -> None:
+        for m in ("abort", "stop", "close"):
+            fn = getattr(stream, m, None)
+            if fn is not None:
+                try:
+                    fn()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _release_late(self, stream) -> None:
         """A stream whose open outlived its time limit: shut it down, nobody wants it."""

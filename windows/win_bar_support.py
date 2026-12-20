@@ -266,3 +266,36 @@ class DrawTracker:
         with self.lock:
             self.ids.discard(str(did))
             return clicked and not self.ids
+
+
+# ---------------------------------------------------------------- keep a window on a monitor's work area
+
+def clamp_to_work_area(x: int, y: int, w: int, h: int, areas, top_margin: int = 0,
+                       keep_bottom: bool = False):
+    """(x, y) for a w x h window so it sits inside the work area it mostly overlaps.
+
+    areas: [(ax, ay, aw, ah), ...] the monitors' work areas (any of them may have a negative
+    origin, e.g. a laptop panel above the main screen). A window that overlaps none goes to
+    the first area. top_margin keeps room above the window for its title bar. A window taller
+    or wider than the area is pinned to the top-left (title bar reachable), or to the bottom
+    when keep_bottom is set (the bar keeps its orb row on screen)."""
+    areas = [tuple(int(v) for v in a) for a in areas if a]
+    if not areas:
+        return int(x), int(y)
+    x, y, w, h = int(x), int(y), int(w), int(h)
+
+    def overlap(a):
+        ax, ay, aw, ah = a
+        ow = min(x + w, ax + aw) - max(x, ax)
+        oh = min(y + h, ay + ah) - max(y, ay)
+        return ow * oh if ow > 0 and oh > 0 else 0
+
+    ax, ay, aw, ah = max(areas, key=overlap) if any(overlap(a) for a in areas) else areas[0]
+    lo_x, hi_x = ax, ax + aw - w
+    lo_y, hi_y = ay + top_margin, ay + ah - h
+    nx = lo_x if hi_x < lo_x else min(max(x, lo_x), hi_x)
+    if hi_y < lo_y:
+        ny = hi_y if keep_bottom else lo_y
+    else:
+        ny = min(max(y, lo_y), hi_y)
+    return nx, ny

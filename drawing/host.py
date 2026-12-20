@@ -127,6 +127,10 @@ class DrawFailed(RuntimeError):
     """A draw / draw_edit / draw_step the engine could not put on screen: the step must fail, not show a green tick."""
 
 
+class DrawNoTarget(DrawFailed):
+    """A draw that names nothing to point at. Asking again with the same words cannot help: it fails once, no retry."""
+
+
 def act(task, a: dict) -> str:
     """Run a draw / draw_edit / clear_drawing / draw_step action for the model; the result is the action's text."""
     eng = task.d.draw
@@ -140,7 +144,10 @@ def act(task, a: dict) -> str:
     else:
         r = eng.clear(a)
     if isinstance(r, dict) and r.get("ok") is False:
-        raise DrawFailed(str(r.get("why") or "nothing was drawn"))
+        why = str(r.get("why") or "nothing was drawn")
+        if "no usable target" in why:
+            raise DrawNoTarget(why)
+        raise DrawFailed(why)
     task.d.overlay_until = time.time() + 3600 if eng.open() else 0.0
     task.d.overlay = eng.context()
     return json.dumps(r)

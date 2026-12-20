@@ -990,6 +990,24 @@ class Bridge(QObject):
         place(self.view, None)
         save_position(self.view)
 
+    @Slot(int, int, int, int, result="QVariantList")
+    def fitWindow(self, x: int, y: int, w: int, h: int):
+        """Where a w x h window wanted at (x, y) may sit: inside a monitor's work area, title bar reachable."""
+        app = QGuiApplication.instance()
+        areas = []
+        for sc in app.screens():
+            g = sc.availableGeometry()
+            areas.append((g.x(), g.y(), g.width(), g.height()))
+        scr = self.view.screen() or app.primaryScreen()
+        if scr is not None:
+            g = scr.availableGeometry()
+            home = (g.x(), g.y(), g.width(), g.height())
+            if home in areas:       # no overlap with any monitor: fall back to the bar's own
+                areas.remove(home)
+                areas.insert(0, home)
+        nx, ny = support.clamp_to_work_area(x, y, w, h, areas, top_margin=48)
+        return [int(nx), int(ny)]
+
     @Slot(str)
     def placeBar(self, position: str) -> None:
         """Move the bar to a named spot (bottom, bottom-left, bottom-right) on the screen it is on."""
@@ -1647,6 +1665,10 @@ def place(view: QQuickView, pos) -> None:
         for sc in app.screens():
             g = sc.availableGeometry()
             if g.contains(int(x + WIN_W / 2), int(y + WIN_H - ORB_CY_FROM_BOTTOM)):
+                # winfix-r6: also pull the whole window into that monitor's work area (a laptop panel whose work
+                # area starts at a negative y must not leave the window above it)
+                x, y = support.clamp_to_work_area(
+                    x, y, WIN_W, WIN_H, [(g.x(), g.y(), g.width(), g.height())], keep_bottom=True)
                 view.setPosition(int(x), int(y))
                 return
     scr = app.primaryScreen().availableGeometry()
