@@ -193,6 +193,7 @@ var BANK = {
     waiting_user_cvv: { label: "Type your CVV", text: "Type your card CVV in the shop’s page. Nimbus does not keep it." },
     confirming_result: { label: "Checking the order", text: "Checking the order result." }
 }
+var DEFAULT_HANDOFF = "Finish this in the browser, then press Continue."    // nimbusd wait_continue's generic line: the design's own copy says more
 function bankCheck(ui) {
     var wh = ui ? ui.walletHost : null, h = wh ? wh.handoff : null
     if (!h || !BANK[str(h.state)]) return null
@@ -200,7 +201,7 @@ function bankCheck(ui) {
     var acts = []
     if (h.cancellable !== false) acts.push(d0("Cancel", { op: "handoff", what: "cancel" }))
     if (waiting) acts.push(d0("I have finished", { op: "handoff", what: "continue" }))
-    var b = mk("bank-check", WORKING, { scene: "otp", label: k.label, text: str(h.message) || k.text,
+    var b = mk("bank-check", WORKING, { scene: "otp", label: k.label, text: (str(h.message) === "" || str(h.message) === DEFAULT_HANDOFF) ? k.text : str(h.message),
         sub: waiting ? "Nimbus never sees it  ·  waiting for you 0:00" : "Checking  ·  0:00", acts: acts, needsAnswer: true, exclusive: true })
     var t0 = num(h.at, num(wh.nowS, 0))
     if (t0 > 0) b.tick = { field: "sub", pre: waiting ? "Nimbus never sees it  ·  waiting for you " : "Checking  ·  ", post: "", t0: Math.round(t0), dir: 1 }
