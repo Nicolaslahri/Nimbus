@@ -4919,6 +4919,30 @@ class _Lazy:
         return v
 
 
+# r43a: a quick command that only READS something (phone battery, calendar, mail, status). When its own handler fails, the answer
+# is its reason in plain words. The model with a screenshot is never the fallback: it starts clicking around the screen, which
+# is the wrong tool for a question. Screen control stays the fallback for actions (open, click, type, window, install...).
+INFO_QUICK = frozenset({"agenda", "next_event", "mail", "inbox", "meeting_brief", "meeting", "brief", "weather", "system", "finance",
+                        "budget_status", "list_timers", "now_playing", "say_time", "say_date", "ip", "todo_list", "read_notes",
+                        "note_search", "subs_list", "recent", "last_download", "calc", "convert", "timeline", "audio_list"})
+
+
+def is_info_action(a: dict) -> bool:
+    """True for a quick action that answers a question (see INFO_QUICK); every phone_* read counts, phone_send/draft do not."""
+    if not isinstance(a, dict) or a.get("do") != "quick":
+        return False
+    d = str((a.get("args") or {}).get("do", ""))
+    return d in INFO_QUICK or d in ("phone_battery", "phone_status", "phone_texts", "phone_notifs", "phone_find")
+
+
+def info_fail_plain(e: Exception) -> str:
+    """The reason an information question could not be answered, as one plain sentence for the user."""
+    msg = str(e).strip().splitlines()[0][:200] if str(e).strip() else ""
+    if isinstance(e, RuntimeError) and msg:  # PhoneError, mail setup errors: already written for the user
+        return msg
+    return f"I couldn't get that: {msg}." if msg else "I couldn't get that right now."
+
+
 OWN_ANSWER_FAIL = ("PREMIERE: ", "VIDEO: ", "MESSAGES: ", "AE: ")   # a tool's own refusal: the run failed, say why
 
 
@@ -7682,6 +7706,8 @@ class Task:
                 else:
                     self.close_step(sid, "fail", feedback.explain(e, model=self.model_name,
                                                                   port=self.d.cfg.get("port"))["reason"], raw=str(e))
+                    if is_info_action(a):  # r43a: a question's own handler failed: say why, never drive the screen
+                        self.hard_fail = info_fail_plain(e)
                 results.append(f"{label}: FAILED {e}")
                 break
             finally:
@@ -11106,6 +11132,9 @@ class Daemon:
         try:
             from phone import bridge as phone_bridge
             self.phone = phone_bridge.attach(self, emit, EMIT_HOOKS, self.cfg)
+            if self.phone is not None:  # r43a: "is my phone connected" answers from Nimbus's own link
+                import phone_link
+                phone_link.own_online = lambda: [c["device"] for c in self.phone.gateway.connected_devices()] if self.phone.gateway else []
         except Exception:  # noqa: BLE001
             log_error("phone gateway")
         # PHONE-HOOK end
