@@ -142,7 +142,8 @@ def _resolve(anchor: dict, src: Sources, shape: str = "") -> Resolved:
             b = match_words(qq, src.words() if src.words else [], near, anchor.get("nth", 1))
             if b is not None:
                 return _with_window(Resolved(_stamped(b, src, "ocr"), "text", label=q), src)
-        how = "" if src.words else " (this screen has no text search: use px [x,y] or rect [x,y,w,h] from the screenshot)"
+        how = "" if src.words else (" (text search on the screen is not available here, it needs the tesseract OCR program: "
+                                    "use px [x,y] or rect [x,y,w,h] from the screenshot)")
         raise Unresolved(f"text \"{q}\" not found on screen (target not found){how}", anchor)
     if "px" in anchor:
         px, py = anchor["px"]

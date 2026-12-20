@@ -190,6 +190,7 @@ try:  # optional spoken replies (voice/talkback): no audio library is loaded unt
 except Exception:  # noqa: BLE001  (a broken or missing talkback must never stop the assistant)
     talkback_wiring = None
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
+from drawing import commands as drawing_commands  # noqa: E402
 from drawing import host as drawing_host  # noqa: E402  (drawing v2: shapes, anchors, following, pen mode)
 from drawing.prompt import DRAW_PROMPT  # noqa: E402
 desktop.list_windows = hotpath.once_per_request("list_windows", ttl=0.8)(desktop.list_windows)  # one window list per request
@@ -7396,6 +7397,13 @@ class Task:
                 self.stop("held: needs your OK")
                 break
             except drawing_host.DrawNoTarget as e:   # winfix-r6: nothing to point at: fail once, never retry the same ask
+                if not drawing_commands.asks_to_draw(getattr(self, "text", "")):
+                    # r18: a decorative draw the model tacked onto a plain answer: drop it, log one line, no failure
+                    log_line(f"draw dropped (no target, user did not ask to draw): {e}")
+                    lh.observe(self.lctx, self.seen_action(a), str(e), True)
+                    self.close_step(sid, "skip", "")
+                    results.append(f"{label}: skipped, nothing to point at (not needed; answer without drawing)")
+                    continue
                 log_error(f"action {a.get('do')}")
                 lh.observe(self.lctx, self.seen_action(a), str(e), False)
                 self.close_step(sid, "fail", "There was nothing to point at: say which thing to draw on.", raw=str(e))
