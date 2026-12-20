@@ -49,6 +49,10 @@ _CAMEL_RE = re.compile(r"(?<=[a-z])(?=[A-Z])")
 _DOMAIN_RE = re.compile(r"\b[\w-]+\.(?:com|org|net|in|io|co|tv|app|dev|ai|gov|edu|info|me)\b|\bdot\s+(?:com|org|net|in|io|co)\b",
                         re.I)
 # Presence checks: the user is just testing whether Nimbus is there. Anchored, whole utterance.
+# Talkback voice controls (voice/talkback/wiring.py): short phrases that end in "me"/"up" yet are whole commands.
+_VOICE_CTL_RE = re.compile(r"^(?:(?:hey |ok |okay )?nimbus[,.]? )?(?:please )?(?:talk to me|speak to me|talk back(?: to me)?|"
+                           r"start (?:talking|speaking)|stop (?:talking|speaking)|be quiet|shut up|speak (?:up|faster|slower|louder|softer)|"
+                           r"talk (?:faster|slower|louder|softer)|mute your voice|unmute your voice)(?: please)?[.!?]*$", re.I)
 _PRESENCE_RE = re.compile(
     r"^(?:(?:hey|hi|hello|ok|okay|yo|oye)[\s,]+)*(?:nimbus[\s,]+)?"
     r"(?:can you hear me|could you hear me|do you hear me|are you (?:there|listening|awake|up|alive|"
@@ -453,6 +457,9 @@ def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Le
         inc = min(inc, 0.1)
     out["lex.incomplete"] = _clamp(inc)
 
+    if _VOICE_CTL_RE.match((text or "").strip()):    # "talk to me", "stop talking", "speak faster": short but complete
+        out["lex.cmd"] = max(out["lex.cmd"], 0.95)
+        out["lex.incomplete"] = 0.0
     if _PRESENCE_RE.match((text or "").strip()):
         out["lex.presence"] = 0.95
         out["lex.incomplete"] = 0.0

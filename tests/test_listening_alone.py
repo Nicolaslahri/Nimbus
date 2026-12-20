@@ -111,3 +111,14 @@ class AloneCommandActs(unittest.TestCase):
         from tests import test_listening_addressee as TA
         d, _ = TA.run("open youtube", {"lex.cmd": 0.5, "asr.avg_logprob": -0.4, "ctx.media": 1.0})
         self.assertNotEqual(d.verdict, Verdict.ACT)
+
+
+class VoiceControlPhrases(unittest.TestCase):
+    """Owner report 2026-12-20: "talk to me" was dropped three times as incomplete and too short."""
+
+    def test_talk_to_me_is_a_complete_command(self):
+        from voice.listening import lexical as L
+        for t in ("talk to me", "Talk to me.", "stop talking", "Nimbus, speak faster"):
+            f = L.analyze(t)
+            self.assertGreaterEqual(f["lex.cmd"], 0.9, t)
+            self.assertEqual(f["lex.incomplete"], 0.0, t)
