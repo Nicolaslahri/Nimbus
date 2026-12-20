@@ -133,9 +133,10 @@ class TestInstallerFixes(unittest.TestCase):
         self.assertIn("pythonw.exe", body)
 
     def test_uninstall_removes_app_owned_files_not_settings(self):
-        for name in ("qml", "qmlcache", "state", "position.json", "*-errors.log*"):
+        for name in ("qml", "qmlcache", "state", "*-errors.log*"):
             self.assertIn('Name: "{localappdata}\\nimbus\\%s"' % name, self.iss)
         self.assertNotIn('Name: "{localappdata}\\nimbus\\settings.json"', self.iss)  # only after asking
+        self.assertNotIn('Name: "{localappdata}\\nimbus\\position.json"', self.iss)  # kept with settings
         self.assertIn("DeleteFile(ExpandConstant('{localappdata}\\nimbus\\settings.json'))", self.iss)
         self.assertLess(self.iss.index("MsgBox('Also delete"), self.iss.index("DeleteFile(ExpandConstant('{localappdata}"))
 
@@ -159,7 +160,7 @@ class TestInstallerFixes(unittest.TestCase):
         self.assertNotIn("Start-Transcript -Path $Log -Force", self.ps1)
 
     def test_ps_uninstall_cleans_app_owned_data(self):
-        for name in ("'qml'", "'qmlcache'", "'state'", "'position.json'", "*-errors.log*"):
+        for name in ("'qml'", "'qmlcache'", "'state'", "*-errors.log*"):
             self.assertIn(name, self.ps1)
 
     def test_single_autostart(self):

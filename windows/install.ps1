@@ -23,7 +23,7 @@
                       first-run wizard inside Nimbus now handles sign-in. Only for scripted installs that want the old window.
 .PARAMETER NoSignIn   Never open the Claude Code sign-in window (unattended installs), even with -OpenClaudeSignin.
 .PARAMETER Uninstall  Remove what this script made: shortcuts, the sign-in task, the Python environment, uv and its Python.
-                      Your settings (%LOCALAPPDATA%\nimbus\settings.json) and memory (%APPDATA%\nimbus) stay unless you also pass -Purge.
+                      Your settings and bar position (%LOCALAPPDATA%\nimbus\settings.json, position.json) and memory (%APPDATA%\nimbus) stay unless you also pass -Purge.
 .PARAMETER Purge      With -Uninstall: also delete your settings, memory and logs.
 .NOTES
   First run: this script writes %LOCALAPPDATA%\nimbus\first-run.json and starts the bar with --first-run, so the setup
@@ -128,9 +128,9 @@ if ($Uninstall) {
     foreach ($d in @($Venv, "$Venv.new", "$Venv.old", (Join-Path $Data 'uv'), (Join-Path $Data 'python'))) {  # winfix-r3:updater
         Do-It "delete $d" { Remove-TreeSafe $d }
     }
-    # Files Nimbus itself generates (not the user's): the QML build, its cache, state, window position, error logs.
+    # Files Nimbus itself generates (not the user's): the QML build, its cache, state, error logs. position.json stays with settings.json.
     # winfix-r2:bar-install  also what the daemon and voice write beside the logs, so the folder can go when empty.
-    foreach ($d in @('qml', 'qml-phone', 'qmlcache', 'state', 'position.json', 'elevated-task-error.txt', 'cache', 'nimbus-agent',
+    foreach ($d in @('qml', 'qml-phone', 'qmlcache', 'state', 'elevated-task-error.txt', 'cache', 'nimbus-agent',
                      'nimbus-last-version', 'nimbus-places.json', 'transcripts', 'media-tools',
                      'first-run.json', 'listening.hb', 'nimbus-daemon.json', 'nimbus-listen-starts.json', 'nimbus-voice-status.json',
                      'weather.json', 'apps', 'timeline', 'install-ok.json')) {   # winfix-r5: what a real Windows 11 run left behind
@@ -157,7 +157,7 @@ if ($Uninstall) {
     if (-not $DryRun -and ($Repo -like "$Data\*")) {
         Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/c', "ping -n 4 127.0.0.1 >nul & rmdir /s /q `"$Repo`" & rmdir `"$Data`""   # winfix-r2:bar-install  (rmdir without /s: only an empty folder goes)
     }
-    Say ('Nimbus removed.' + $(if ($Purge) { '' } else { ' Your settings (%LOCALAPPDATA%\nimbus\settings.json) and memory (%APPDATA%\nimbus) were kept; pass -Purge to delete them too.' }))
+    Say ('Nimbus removed.' + $(if ($Purge) { '' } else { ' Your settings and bar position (%LOCALAPPDATA%\nimbus\settings.json, position.json) and memory (%APPDATA%\nimbus) were kept; pass -Purge to delete them too.' }))
     exit 0
 }
 

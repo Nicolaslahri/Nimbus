@@ -111,7 +111,7 @@ Type: filesandordirs; Name: "{localappdata}\nimbus\media-tools"
 Type: files; Name: "{localappdata}\nimbus\nimbus-last-version"
 Type: files; Name: "{localappdata}\nimbus\nimbus-places.json"
 Type: files; Name: "{localappdata}\nimbus\nimbus-voice.log*"
-Type: files; Name: "{localappdata}\nimbus\position.json"
+; position.json (where the bar sits) stays with settings.json
 ; winfix-r5: left behind by a real Windows 11 run (settings.json and %APPDATA%\nimbus memory are NOT in this list)
 Type: files; Name: "{localappdata}\nimbus\first-run.json"
 Type: files; Name: "{localappdata}\nimbus\listening.hb"
@@ -297,6 +297,7 @@ begin
                 'Choose No to keep them, for example to reinstall later.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin
         DeleteFile(ExpandConstant('{localappdata}\nimbus\settings.json'));
+        DeleteFile(ExpandConstant('{localappdata}\nimbus\position.json'));
         DelTree(ExpandConstant('{userappdata}\nimbus'), True, True, True);
         RemoveDir(ExpandConstant('{localappdata}\nimbus'));  // only succeeds when empty
       end;
