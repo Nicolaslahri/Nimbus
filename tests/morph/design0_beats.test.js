@@ -95,7 +95,12 @@ assert.deepStrictEqual(b.acts[0].d, { op: "loop", what: "stop", id: "l1" })
 sent.length = 0; D.run(host(), b.acts[1].d, s, 0); assert.deepStrictEqual(sent, [{ cmd: "loop", op: "pause", id: "l1" }])
 b = beat({}, { d0: D.setLoops(D.fresh(), [Object.assign({}, loop, { state: "paused", why: "you took the mouse" })], 0) })
 assert.strictEqual(b.text, "Paused  ·  you took the mouse"); assert.deepStrictEqual(acts(b), ["Stop", "Resume"]); assert.ok(!b.tick)
-assert.strictEqual(beat({}, { d0: D.setLoops(D.fresh(), [loop, Object.assign({}, loop, { id: "l2" })], 0) }).id, "resting")   // two at once: the old list
+// two at once: the same pill, a row per loop (pick to stop it) and Stop all, not a corner list
+b = beat({}, { d0: D.setLoops(D.fresh(), [loop, Object.assign({}, loop, { id: "l2", label: "Skipping ads" })], 0) })
+assert.strictEqual(b.id, "a-repeating-task"); assert.strictEqual(b.label, "2 repeating tasks"); assert.deepStrictEqual(acts(b), ["Stop all"])
+assert.deepStrictEqual(b.rows.map(r => r.text), ["Scrolling slowly", "Skipping ads"])
+sent.length = 0; D.run(host(), b.rows[1].pick.d, s, 0); D.run(host(), b.acts[0].d, s, 0)
+assert.deepStrictEqual(sent, [{ cmd: "loop", op: "stop", id: "l2" }, { cmd: "loop", op: "stop_all", id: "" }])
 assert.strictEqual(beat({ busy: true }, { d0: s }).id, "thinking")                                         // a task in hand comes first
 assert.strictEqual(D.setLoops(s, [loop], 10500), s)                                                       // the same snapshot changes nothing
 assert.strictEqual(D.setLoops(s, [], 1).loops, null)

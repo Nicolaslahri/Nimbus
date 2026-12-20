@@ -420,30 +420,34 @@ class BarHost(unittest.TestCase):
         self.assertEqual(self.bridge.sent[-1], {"cmd": "review_settings", "settings": {"forget": True}})
 
     # -- learning offer
-    def test_suggestion_card_and_both_answers(self):
+    def run_act(self, name):
+        from PySide6.QtCore import QMetaObject, Q_ARG, Qt as QtC
+        beat = plain(self.stage().property("beat"))
+        a = [x for x in beat["acts"] if x["t"] == name][0]
+        QMetaObject.invokeMethod(self.stage(), "runAct", QtC.DirectConnection, Q_ARG("QVariant", a))
+        spin(60)
+
+    def test_suggestion_is_a_permission_pill_and_both_answers(self):
         self.root.setProperty("expanded", True)
         self.bridge.feed("review_suggest", {"id": "s1", "category": "email",
                                             "text": "You usually skip the pause for emails. Shorten to 2 s?", "seconds": 2})
         spin(60)
-        card = self.root.findChild(QQuickItem, "suggestCard")
-        self.assertTrue(card.isVisible())
-        short = find_text(card, "Shorten")
-        self.assertIsNotNone(short)
-        click_button(short)
+        self.assertEqual(plain(self.stage().property("beatId")), "permission")
+        self.assertIsNone(self.root.findChild(QQuickItem, "suggestCard"), "no corner card")
+        self.run_act("Shorten")
         self.assertEqual(self.bridge.sent[-1], {"cmd": "review_suggest_answer", "id": "s1", "accept": True})
         self.assertIsNone(self.prop("reviewSuggest"))
         self.bridge.feed("review_suggest", {"id": "s2", "category": "message",
                                             "text": "Turn the pause off for messages?", "seconds": 0})
         spin(60)
-        self.assertIsNotNone(find_text(card, "Turn off"))
-        click_button(find_text(card, "No thanks"))
+        self.run_act("No thanks")
         self.assertEqual(self.bridge.sent[-1], {"cmd": "review_suggest_answer", "id": "s2", "accept": False})
 
-    def test_suggestion_hides_while_a_pause_runs(self):
+    def test_suggestion_waits_while_a_pause_runs(self):
         self.root.setProperty("expanded", True)
         self.bridge.feed("review_suggest", {"id": "s1", "category": "email", "text": "Shorten to 2 s?", "seconds": 2})
         self.start_review()
-        self.assertFalse(self.root.findChild(QQuickItem, "suggestCard").isVisible())
+        self.assertEqual(plain(self.stage().property("beatId")), "review-pause")
 
     # -- looks
     def test_render_pill_in_the_bar(self):
@@ -581,8 +585,7 @@ class Sources(unittest.TestCase):
     def test_bar_qml_gives_the_pill_and_the_suggestion_a_place(self):
         src = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")
         self.assertIn("BloomStage {", src)                 # the stage draws the pause and reports its own click area
-        self.assertIn('objectName: "suggestCard"', src)    # the learning offer is a card of the cards window
-        self.assertIn("suggestCard,", src)                 # ... and counts for whether that window shows
+        self.assertNotIn("suggestCard", src)               # the learning offer is the orb's Permission pill now (BloomBeats.js)
 
     def test_overlay_mounts_the_badge(self):
         src = (ROOT / "windows" / "overlay.qml").read_text(encoding="utf-8")

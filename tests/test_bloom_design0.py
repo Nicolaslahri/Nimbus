@@ -27,7 +27,7 @@ class Wiring(unittest.TestCase):
             s = (ROOT / f).read_text(encoding="utf-8")
             self.assertNotIn("WalletCards", s, f)          # no wallet / shop card is drawn outside the pill any more
             self.assertRegex(s, r"goalPill[\s\S]{0,60}bloom: true", f)
-            self.assertIn("visible: root.loopList.length > 1", s, f)
+            self.assertNotIn("visible: root.loopList.length > 1", s, f)          # several loops are the repeating pill too
 
     def test_daemon_says_what_the_pills_need(self):
         d = (ROOT / "nimbusd.py").read_text(encoding="utf-8")
@@ -235,6 +235,37 @@ class InTheShell(unittest.TestCase):
         self.assertTrue(any(m.get("cmd") == "shop.cvv" and m.get("task") == "o9" and m.get("value") == "913" and "source" not in m for m in self.sent()))
         self.settle(6)
         self.assertEqual(h.run(ST + ".beat.input === true"), False)       # filled: Continue is next
+
+    def test_the_old_corner_notes_are_toasts_and_the_corner_cards_are_off(self):
+        h = self.h
+        h.exec("root.voiceNote = { kind: 'crash', text: 'Speech recognition keeps stopping' }")
+        self.settle(6)
+        self.assertEqual(h.run(ST + ".modesObj.current.text"), "Speech recognition keeps stopping")
+        h.exec(ST + ".modesObj.advance()")
+        h.exec("root.setBusyNote('Queued: open the mail', 0)")
+        self.settle(6)
+        self.assertEqual(h.run(ST + ".modesObj.current.text"), "Queued: open the mail")
+        h.exec(ST + ".modesObj.advance()")
+        h.exec("root.loopEvent = { kind: 'end', name: 'Scroll', why: 'done' }")
+        self.settle(6)
+        self.assertEqual(h.run(ST + ".modesObj.current.text"), "Scroll stopped: done")
+        h.exec(ST + ".modesObj.advance()")
+        h.event("exit", {"ok": True, "verified": False})
+        self.settle(6)
+        self.assertEqual(h.run(ST + ".modesObj.current.text"), "Finished, not confirmed")
+        # none of the old cards is up: the extra window has nothing to show
+        self.assertEqual(h.run("root.extraHit.length"), 0)
+
+    def test_two_loops_are_one_repeating_pill_with_stop_all(self):
+        h = self.h
+        h.event("loops", {})
+        h.exec("root.loopList = [{id:'l1', label:'Scrolling', state:'running'}, {id:'l2', label:'Skipping ads', state:'running'}]")
+        self.settle(8)
+        self.assertEqual(self.beat(), "a-repeating-task")
+        self.assertEqual(h.run(ST + ".beat.label"), "2 repeating tasks")
+        h.exec(ST + ".runAct(" + ST + ".beat.acts[0])")
+        self.assertIn({"cmd": "loop", "op": "stop_all", "id": ""}, self.sent())
+        self.assertEqual(h.run("root.extraHit.length"), 0)
 
 
 if __name__ == "__main__":

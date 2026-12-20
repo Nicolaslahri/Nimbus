@@ -158,6 +158,15 @@ QtObject {
         ignoreUnknownSignals: true
         function onDaemonEvent(ev, data) { ms.onEvent(ev, data) }
     }
+    // Words the old corner cards said, from host state rather than a daemon event: the voice process, speech heard while busy, loops.
+    readonly property Connections hostNotes: Connections {
+        target: ms.ui
+        ignoreUnknownSignals: true
+        function onVoiceNoteChanged() { ms.push(MB.voiceNotice(ms.ui.voiceNote)) }
+        function onBusyNoteChanged() { ms.push(MB.busyNotice(ms.ui.busyNote)) }
+        function onLoopNoteChanged() { ms.push(MB.loopNotice(ms.ui.loopNote, null)) }
+        function onLoopEventChanged() { ms.push(MB.loopNotice(null, ms.ui.loopEvent)) }
+    }
     readonly property Connections online: Connections {
         target: ms.ui && ms.ui.fb ? ms.ui.fb : null
         ignoreUnknownSignals: true
@@ -174,6 +183,7 @@ QtObject {
         case "enroll_cancel": voiceLine("enroll cancel"); enrollGone = true; break
         case "undo": if (d.id) ui.toClient({ cmd: "undo", undo_id: d.id }); else if (ui.fb) ui.fb.undo(); break
         case "clear_notices": history = []; break
+        case "suggest": ui.answerReviewSuggest(d.accept === true); break               // the review pause's learning offer
         case "guard_why": if (d.why) push({ text: String(d.why), tone: "warn", life: 8 }); break      // the "Why" of a blocked action: the reason, as a notice
         case "camera_resume": ui.toClient({ cmd: "camera", op: "resume" }); break      // one click, no second confirm: the user's own say-so
         case "camera_stop": ui.toClient({ cmd: "camera", op: "stop_all" }); break

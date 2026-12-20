@@ -46,6 +46,12 @@ assert.ok(!b.acts.some(a => /sure|really/i.test(a.t)))
 // review pause
 b = B.compute(ui({ reviewLive: true, review: { id: "r1", seconds: 5, t0: 0, label: "Post this?", short: "Post", canMouseCancel: false } }), {})
 assert.strictEqual(b.id, "review-pause"); assert.strictEqual(b.acts[1].t, "Post now")
+// the learning offer is the Permission layout, not a corner card; the pause itself comes first
+b = B.compute(ui({ reviewSuggest: { id: "s1", text: "Shorten to 2 s?", seconds: 2 } }), {})
+assert.strictEqual(b.id, "permission"); assert.strictEqual(b.label, "Permission"); assert.strictEqual(b.text, "Shorten to 2 s?")
+assert.deepStrictEqual(b.acts.map(a => [a.t, a.k, a.d]), [["No thanks", "modes", { "do": "suggest", accept: false }], ["Shorten", "modes", { "do": "suggest", accept: true }]])
+assert.strictEqual(B.compute(ui({ reviewSuggest: { id: "s2", text: "Pause off?", seconds: 0 } }), {}).acts[1].t, "Turn off")
+assert.strictEqual(B.compute(ui({ reviewSuggest: { id: "s1", text: "x", seconds: 2 }, reviewLive: true, review: { id: "r1", seconds: 5, t0: 0, label: "Post this?", short: "Post" } }), {}).id, "review-pause")
 
 // repo questions and secrets
 b = B.compute(ui({ repo: { secret: { id: "k", key: "API_KEY", hint: "h" } } }), {})

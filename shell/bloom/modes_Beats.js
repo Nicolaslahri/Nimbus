@@ -274,6 +274,36 @@ function notice(ev, d, ui) {
                  act: { k: "modes", d: { "do": "camera_resume" } } }
     }
     case "backonline": return { text: "Back online", tone: "ok" }
+    case "exit": {      // what the change receipt said when the run ended without a confirmed Done (a failure card, or a stop, has its own pill)
+        var oc = str(d.outcome) || (d.ok ? (d.verified === true ? "done" : "unverified") : "failed")
+        if (oc === "unverified" || (oc === "done" && d.verified !== true)) return { text: "Finished, not confirmed", tone: "warn" }
+        if (oc === "queued") return { text: "Queued", tone: "" }
+        if ((oc === "failed" || oc === "timeout") && ui && !str(ui.errorText) && !ui.failData) return { text: "Not finished", tone: "warn" }
+        return null
+    }
     }
     return null
+}
+
+
+// ---- notices that come from host state, not a daemon event (ModesState watches the properties)
+// the voice process: the speech model downloading, restarting, or the microphone out of reach
+function voiceNotice(n) {
+    if (!n || !str(n.text)) return null
+    return { text: str(n.text), tone: str(n.kind) === "download" ? "" : "warn", key: "voice" }
+}
+// speech heard while Nimbus was working ("Queued: …")
+function busyNotice(t) { return str(t) !== "" ? { text: str(t), tone: "" } : null }
+// loops: what Nimbus heard and did ("Faster", "Stopped: done", "ends in 1 min")
+function loopNotice(note, ev) {
+    var text = "", kind = ""
+    if (ev && (str(ev.text) !== "" || ev.kind)) {
+        kind = str(ev.kind); text = str(ev.text)
+        if (!text && kind === "start") text = "Started " + (str(ev.name) || "loop")
+        if (!text && kind === "end") text = (str(ev.name) || "Loop") + " stopped" + (str(ev.why) !== "" ? ": " + str(ev.why) : "")
+    } else if (note && str(note.text) !== "") text = str(note.text)
+    if (text === "") return null
+    var low = text.toLowerCase()
+    var tone = /ends in|stops soon|about to|1 min/.test(low) ? "warn" : /couldn.t|failed|error|can.t/.test(low) ? "bad" : ""
+    return { text: text, tone: tone }
 }

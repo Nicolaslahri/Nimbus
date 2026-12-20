@@ -8,7 +8,7 @@ for (const m of fs.readFileSync(dir + "BloomBeats.js", "utf8").matchAll(/^\.impo
     imports += "var " + m[2] + " = (function () {" + code + ";return { " + names.join(", ") + " } })();\n"
 }
 const B = new Function(imports + lib("BloomBeats.js") + ";return { compute, BEAT_IDS }")()
-const M = new Function(lib("modes_Beats.js") + ";return { notice, isHot, clockText, mode, idleMode, card }")()
+const M = new Function(lib("modes_Beats.js") + ";return { voiceNotice, busyNotice, loopNotice, notice, isHot, clockText, mode, idleMode, card }")()
 const steps = (...icons) => ({ count: icons.length, get: i => ({ icon: icons[i], label: "x", st: "running" }) })
 const ui = (o) => Object.assign({ orbSize: 112, trayShown: true, stepsModel: { count: 0 } }, o || {})
 const beat = (o, ctx) => B.compute(ui(o), ctx || {})
@@ -102,6 +102,19 @@ assert.strictEqual(beat({ card: { type: "notes", title: "GitHub notifications", 
 assert.deepStrictEqual(M.notice("updated", { version: "0.9.4" }), { text: "Nimbus was updated", more: "to 0.9.4", tone: "" })
 assert.strictEqual(M.notice("usage_alert", { text: "80% of today's budget" }).text, "80% of today's budget"); assert.strictEqual(M.notice("usage_alert", {}).tone, "warn")
 assert.strictEqual(M.notice("guard", { verdict: "allow" }), null); assert.strictEqual(M.notice("guard", { verdict: "block", why: "permanent delete declined" }).scene, "vault")      // r31-design-3: "Why", not the reason inline
+// the words the old corner cards said: a run that ended unconfirmed or queued, the voice process, speech heard while busy, loops
+assert.deepStrictEqual(M.notice("exit", { ok: true, verified: false }, {}), { text: "Finished, not confirmed", tone: "warn" })
+assert.strictEqual(M.notice("exit", { outcome: "queued" }, {}).text, "Queued")
+assert.strictEqual(M.notice("exit", { ok: true, verified: true, outcome: "done" }, {}), null)                       // a confirmed Done is the Done pill
+assert.strictEqual(M.notice("exit", { outcome: "stopped" }, {}), null)
+assert.strictEqual(M.notice("exit", { outcome: "failed" }, { errorText: "x" }), null)                              // a failure already has its pill
+assert.strictEqual(M.notice("exit", { outcome: "failed" }, {}).text, "Not finished")
+assert.deepStrictEqual(M.voiceNotice({ kind: "crash", text: "Speech recognition keeps stopping" }), { text: "Speech recognition keeps stopping", tone: "warn", key: "voice" })
+assert.strictEqual(M.voiceNotice({ kind: "download", text: "Downloading the speech model…" }).tone, "")
+assert.strictEqual(M.voiceNotice(null), null); assert.strictEqual(M.busyNotice(""), null); assert.strictEqual(M.busyNotice("Queued: open mail").text, "Queued: open mail")
+assert.deepStrictEqual(M.loopNotice({ text: "Faster", id: "1" }, null), { text: "Faster", tone: "" })
+assert.strictEqual(M.loopNotice(null, { kind: "end", name: "Scroll", why: "done" }).text, "Scroll stopped: done")
+assert.strictEqual(M.loopNotice({ text: "Ends in 1 min" }, null).tone, "warn"); assert.strictEqual(M.loopNotice(null, null), null)
 let n = M.notice("change", { summary: "Moved 12 files to Archive", undo_id: "u1" })
 assert.strictEqual(n, null)     // a change is the Done pill now (design0_beats.js), not a toast
 n = M.notice("notice", { text: "The browser extension did not connect", fix: { id: "open_ext", label: "Open settings" } })

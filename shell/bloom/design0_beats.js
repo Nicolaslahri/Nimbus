@@ -282,7 +282,14 @@ function speedText(l) {
 }
 function repeating(ui, ctx) {
     var s = ctx && ctx.d0, ls = s && s.loops ? s.loops.list : null
-    if (!ls || ls.length !== 1) return null            // several at once stay on the old list
+    if (!ls || ls.length < 1) return null
+    if (ls.length > 1) {                               // several at once: the same pill, a row per loop (pick one to stop it), Stop all
+        var lrows = ls.slice(0, 6).map(function (x) {
+            return { text: str(x.label) || str(x.name) || "Repeating", note: str(x.state) === "paused" ? "paused" : "stop", state: "pick", pick: d0("", { op: "loop", what: "stop", id: str(x.id) }) }
+        })
+        return mk("a-repeating-task", WORKING, { scene: "loop-scroll", label: ls.length + " repeating tasks", sub: "Pick one to stop it  ·  say stop to end them all",
+            rows: lrows, acts: [d0("Stop all", { op: "loop", what: "stop_all", id: "" })] })
+    }
     var l = ls[0], paused = str(l.state) === "paused", sp = speedText(l)
     var kind = str(l.kind)
     var b = mk("a-repeating-task", WORKING, { scene: "loop-scroll", label: str(l.label) || str(l.name) || "Repeating",

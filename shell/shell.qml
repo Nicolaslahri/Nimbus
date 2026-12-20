@@ -1832,7 +1832,7 @@ ShellRoot {
             Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
                 id: loopSlot
                 Layout.alignment: Qt.AlignHCenter
-                visible: root.loopList.length > 1       // one loop is the orb's "A repeating task" pill (bloom/design0_beats.js)
+                visible: false      // drawn by the orb's "A repeating task" pill, one loop or several (bloom/design0_beats.js)
                 implicitWidth: loopPill.implicitWidth
                 implicitHeight: loopPill.implicitHeight
                 LoopPill {
@@ -1850,6 +1850,7 @@ ShellRoot {
 
             LoopFeedback {
                 id: loopFeedback
+                visible: false          // what Nimbus heard and did is a toast now (bloom/modes-notices: loopNotice)
                 note: root.loopNote
                 event: root.loopEvent
                 running: root.loopList.length > 0
@@ -1860,8 +1861,7 @@ ShellRoot {
             // ---- what changed and whether it was confirmed (Undo while it can be)
             Item {
                 id: receiptSlot
-                visible: root.showResults && !root.busy && root.card === null && root.failData === null
-                         && receiptCard.relevant && root.rawChange !== null && !root.rawChange.undo_id   // an undoable change is the orb's Undo toast (bloom/modes-notices)
+                visible: false       // an unconfirmed or queued run is a toast, a change is the Done pill (bloom/modes-notices, design0_beats.js)
                 Layout.fillWidth: true
                 implicitHeight: receiptCard.implicitHeight
                 ChangeReceipt {
@@ -1884,8 +1884,9 @@ ShellRoot {
                 lost: []
                 backOnline: false       // "Back online" is the orb's toast now (bloom/modes-notices)
                 daemonNote: null        // daemon notices and failed fixes are toasts too (ModesState: notice, fix_result)
-                voiceNote: root.voiceNote
-                busyNote: root.busyNote
+                voiceNote: null         // the voice process notes and the speech heard while busy are toasts now (bloom/modes-notices)
+                busyNote: ""
+                visible: false
                 onFixRequested: id => root.noticeFix(id)
             }
 
@@ -1907,7 +1908,7 @@ ShellRoot {
         const c = bloomStage.orbCenter, d = bloomStage.orbD * 1.75
         rects.push({ x: Math.round(ox + c.x - d / 2), y: Math.round(oy + c.y - d / 2), w: Math.round(d), h: Math.round(d) })
         add(bloomStage.pillItem.hitBox)
-        for (const it of root.extraHit) { const q = it.mapToItem(null, 0, 0); const e = extraWin; rects.push({ x: Math.round(ox + e.margins.left + q.x), y: Math.round(oy + e.sh - e.margins.bottom - e.height + q.y), w: Math.round(it.width), h: Math.round(it.height) }) }
+        for (const it of root.extraHit) { const q = it.mapToItem(null, 0, 0); const e = extraWin; rects.push({ x: Math.round(ox + e.margins.left + q.x), y: Math.round(oy + (e.below ? e.margins.top : e.sh - e.margins.bottom - e.height) + q.y), w: Math.round(it.width), h: Math.round(it.height) }) }
         client.write(JSON.stringify({ cmd: "bar", rects: rects }) + "\n")
     }
     Connections {
