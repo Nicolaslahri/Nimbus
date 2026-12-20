@@ -43,7 +43,7 @@ def is_tailnet(s: str) -> bool:
 def run(cmd: list[str], timeout: float = 6) -> str:
     """stdout of `cmd`, or "" when it fails, is missing or times out."""
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, creationflags=CREATE_NO_WINDOW)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, creationflags=CREATE_NO_WINDOW)
         return r.stdout if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -149,7 +149,7 @@ def selfsigned(folder: str, hosts: list[str], runner=run) -> tuple[str, str] | N
     want = ",".join(sorted(set(hosts)))
     try:
         if os.path.exists(cert) and os.path.exists(key):
-            with open(stamp) as f:
+            with open(stamp, encoding="utf-8") as f:
                 if f.read() == want:
                     return cert, key
     except OSError:
@@ -165,7 +165,7 @@ def selfsigned(folder: str, hosts: list[str], runner=run) -> tuple[str, str] | N
     if not made:
         return None
     _private_key_file(key)
-    with open(stamp, "w") as f:
+    with open(stamp, "w", encoding="utf-8") as f:
         f.write(want)
     return cert, key
 

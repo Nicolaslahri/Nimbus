@@ -7843,6 +7843,7 @@ LOGGED_CMDS = {"run", "heard", "confirm", "stop", "esc", "fix", "undo", "pause",
 
 
 class Daemon:
+    phone = None   # the phone gateway (phone/bridge.py), set in loop(); a class default so a bare Daemon works
     def emit(self, ev: str, data) -> None:  # the onboarding package's cmd_*.py modules emit through the daemon
         emit(ev, data)
 

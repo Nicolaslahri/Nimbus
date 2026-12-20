@@ -171,7 +171,7 @@ def piper_model_path(name: str) -> str | None:
 
 def _run(argv: list[str], timeout: float = 8, text_in: str | None = None) -> str:
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input=text_in).stdout
+        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, input=text_in).stdout
     except Exception:  # noqa: BLE001
         return ""
 

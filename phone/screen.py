@@ -246,7 +246,7 @@ def is_locked(platform: str | None = None, run=None) -> bool:
         sid = os.environ.get("XDG_SESSION_ID")
         if not sid or not shutil.which("loginctl"):
             return False
-        out = (run or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=2).stdout))(
+        out = (run or (lambda c: subprocess.run(c, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2).stdout))(
             ["loginctl", "show-session", sid, "-p", "LockedHint", "--value"])
         return out.strip().lower() == "yes"
     except Exception:  # noqa: BLE001
