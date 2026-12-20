@@ -148,7 +148,8 @@ class GestureMachine:
         if self.armed:
             name, need = g, HOLD_S
         else:
-            name, need = ("open_palm" if g == "open_palm" and facing is not False else None), ARM_HOLD_S
+            name, need = ("open_palm" if g == "open_palm" else None), ARM_HOLD_S   # facing is not required: on a raw webcam frame the
+            # palm-or-back test read every real palm as its back (live 2026-12-21: 128 Open_Palm frames, all facing=False)
         self._track(name, ts, ev)
         if not self._cur:
             return ev

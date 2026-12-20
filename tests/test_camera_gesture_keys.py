@@ -81,10 +81,11 @@ class Arming(unittest.TestCase):
         self.assertTrue(r.m.armed)
         self.assertAlmostEqual(r.m.armed_until - r.clock(), gl.ARMED_S, places=6)
 
-    def test_palm_facing_away_does_not_arm(self):
+    def test_open_palm_arms_whatever_the_facing_test_says(self):
+        # live 2026-12-21: on the real webcam every open palm read facing=False, so gestures never armed
         r = Rig()
-        r.hold("Open_Palm", 3.0, facing=False)
-        self.assertFalse(r.m.armed)
+        r.hold("Open_Palm", 1.2, facing=False)
+        self.assertTrue(r.m.armed)
 
     def test_unknown_facing_still_arms(self):
         r = Rig()
