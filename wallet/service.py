@@ -57,6 +57,7 @@ AUTO_UNLOCK_FIX = ("Nimbus could not keep the wallet unlocked on this computer, 
                       else "install and unlock a keyring (GNOME Keyring or KWallet) and log in to it")
                    + ", then unlock the wallet once more. Or turn the switch off in Settings, Wallet.")
 
+AUTO_UNLOCK_WAIT_S = 3.0   # how long start waits for the silent unlock before saying ready
 REVEAL_SHOW_S = 20   # how long Settings > Wallet shows a revealed value before it hides it again
 _REVEAL_ROLE = {ItemKind.LOGIN: FillRole.PASSWORD, ItemKind.CARD: FillRole.CC_NUMBER, ItemKind.UPI: FillRole.UPI_ID,
                 ItemKind.ADDR: FillRole.ADDRESS_LINE1}
@@ -234,7 +235,8 @@ class WalletService:
         except Exception as e:  # noqa: BLE001  (keyring missing, locked, refused: fall back to the master password)
             self._auto_note_set(type(e).__name__.lower())
             return
-        self._auto_note = ""
+        with self._mu:
+            self._auto_note, self._auto_note_said = "", False   # it works again: a later failure may say it again
         self.audit.append("auto_unlock", outcome="stored")
 
     def auto_unlock_at_start(self) -> bool:
@@ -770,7 +772,10 @@ def main(argv: Optional[list] = None) -> int:
     write_tokens(svc)
     srv, t = serve(svc)
     svc.lockman.start()
-    svc.auto_unlock_at_start()
+    # A locked keyring can pop an unlock prompt and wait for the person; never hold up "ready" (or the status calls) on it.
+    au = threading.Thread(target=svc.auto_unlock_at_start, name="wallet-auto-unlock", daemon=True)
+    au.start()
+    au.join(AUTO_UNLOCK_WAIT_S)
     sys.stdout.write(json.dumps({"ready": True, "socket": socket_path()}) + "\n")
     sys.stdout.flush()
     try:

@@ -168,5 +168,59 @@ class AutoUnlock(Base):
         self.assertNotIn(MASTER, raw)
 
 
+class BlockingKeyring(FakeKeyring):
+    """A locked Secret Service waiting on an unlock prompt: get_password does not return until released."""
+    __module__ = "keyring.backends.SecretService"
+    def __init__(self):
+        super().__init__()
+        import threading
+        self.entered, self.release = threading.Event(), threading.Event()
+        self.block = False
+
+    def get_password(self, s, a):
+        if self.block:
+            self.entered.set()
+            self.release.wait(10)
+        return super().get_password(s, a)
+
+
+class KeyringPrompt(Base):
+    def test_waiting_keyring_does_not_freeze_status(self):
+        import threading
+        kr = BlockingKeyring()
+        s = self.svc(kr=kr)
+        self.assertTrue(self.ui(s, "create_vault", password=MASTER)["ok"])
+        self.ui(s, "lock")
+        s2 = self.svc(kr=kr)
+        kr.block = True
+        t = threading.Thread(target=s2.auto_unlock_at_start, daemon=True)
+        t.start()
+        self.assertTrue(kr.entered.wait(5))
+        done = []
+        q = threading.Thread(target=lambda: done.append(self.ui(s2, "status")), daemon=True)
+        q.start()
+        q.join(2)
+        self.assertTrue(done and done[0]["ok"], "status froze while the keyring waited on a prompt")
+        kr.release.set()
+        t.join(5)
+        self.assertEqual(self.ui(s2, "status")["result"]["backend"]["state"], "unlocked")
+
+    def test_typed_password_wins_over_late_keyring(self):
+        import threading
+        kr = BlockingKeyring()
+        s = self.svc(kr=kr)
+        self.assertTrue(self.ui(s, "create_vault", password=MASTER)["ok"])
+        self.ui(s, "lock")
+        s2 = self.svc(kr=kr)
+        kr.block = True
+        t = threading.Thread(target=s2.auto_unlock_at_start, daemon=True)
+        t.start()
+        self.assertTrue(kr.entered.wait(5))
+        self.assertTrue(self.ui(s2, "unlock", password=MASTER)["ok"])
+        kr.release.set()
+        t.join(5)
+        self.assertEqual(self.ui(s2, "status")["result"]["backend"]["state"], "unlocked")
+
+
 if __name__ == "__main__":
     unittest.main()
