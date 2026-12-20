@@ -11,7 +11,11 @@ Item {
     property string family: "sans-serif"
     property bool open: false
     property real clock: 0
-    property bool below: cy < 230       // no room above: fan out underneath
+    property rect wa: Qt.rect(0, 0, 1920, 1080)
+    property bool hc: false
+    property bool below: cy - wa.y < r + 140       // no room above: fan out underneath
+    readonly property var beadItems: { const a = []; for (let i = 0; i < grow.count; i++) a.push(grow.itemAt(i)); return a.filter(x => x && x.visible) }
+    function focusBead(i) { const it = grow.itemAt(Math.max(0, Math.min(items.length - 1, i))); if (it) it.forceActiveFocus() }
     signal chosen(string id)
     readonly property var items: [
         { id: "quick", n: "Quick actions" }, { id: "model", n: "Model" }, { id: "jobs", n: "Scheduled" },
@@ -22,7 +26,9 @@ Item {
 
     // the strands the beads ride out on
     Canvas {
-        anchors.fill: parent
+        id: strands
+        x: menu.cx - menu.reach - 16; y: menu.cy - menu.reach - 16; width: 2 * menu.reach + 32; height: width
+        visible: menu.open || drawn
         property real t: menu.clock
         property bool drawn: false
         onTChanged: {             // keep painting until the last strand has gone, then once more to clear
@@ -33,7 +39,8 @@ Item {
         }
         onPaint: {
             const g = getContext("2d"); g.reset()
-            g.fillStyle = String(menu.tint)
+            g.translate(-strands.x, -strands.y)
+            g.fillStyle = menu.hc ? "#ffffff" : String(menu.tint)
             for (let i = 0; i < menu.items.length; i++) {
                 const it = grow.itemAt(i); if (!it || it.k <= 0.01) continue
                 const a = menu.angle(i)
@@ -62,11 +69,24 @@ Item {
             opacity: Math.min(1, k * 1.6); scale: (0.4 + 0.6 * k) * (hit.pressed ? 0.92 : hit.containsMouse ? 1.1 : 1)
             Behavior on scale { NumberAnimation { duration: 120 } }
             visible: k > 0.01
-            Rectangle { anchors.fill: parent; radius: 23; color: hit.containsMouse ? Qt.alpha(menu.tint, 0.24) : "#e30a0b10"; border.width: 1; border.color: Qt.alpha(menu.tint, hit.containsMouse ? 0.7 : 0.28)
+            activeFocusOnTab: menu.open
+            Accessible.role: Accessible.Button
+            Accessible.name: modelData.n
+            Accessible.onPressAction: menu.chosen(modelData.id)
+            Keys.onReturnPressed: menu.chosen(modelData.id)
+            Keys.onEnterPressed: menu.chosen(modelData.id)
+            Keys.onSpacePressed: menu.chosen(modelData.id)
+            Keys.onRightPressed: menu.focusBead(index + 1)
+            Keys.onDownPressed: menu.focusBead(index + 1)
+            Keys.onLeftPressed: menu.focusBead(index - 1)
+            Keys.onUpPressed: menu.focusBead(index - 1)
+            readonly property bool lit: hit.containsMouse || activeFocus
+            Rectangle { anchors.fill: parent; radius: 23; color: menu.hc ? "#000000" : bead.lit ? Qt.alpha(menu.tint, 0.24) : "#e30a0b10"
+                border.width: menu.hc || bead.activeFocus ? 2 : 1; border.color: menu.hc ? "#ffffff" : bead.activeFocus ? Qt.lighter(menu.tint, 1.3) : Qt.alpha(menu.tint, hit.containsMouse ? 0.7 : 0.28)
                 Behavior on color { ColorAnimation { duration: 140 } } }
             Canvas {
                 anchors.centerIn: parent; width: 24; height: 24
-                property color ink: hit.containsMouse ? "#ffffff" : Qt.lighter(menu.tint, 1.15)
+                property color ink: bead.lit || menu.hc ? "#ffffff" : Qt.lighter(menu.tint, 1.15)
                 onInkChanged: requestPaint()
                 onPaint: {
                     const g = getContext("2d"); g.reset()
@@ -91,7 +111,7 @@ Item {
                 x: mid ? (46 - implicitWidth) / 2 : onLeft ? -implicitWidth - 10 : 56
                 y: mid ? (menu.below ? 52 : -24) : 14
                 text: bead.modelData.n
-                color: "#ffffff"; opacity: hit.containsMouse ? 1 : 0
+                color: "#ffffff"; opacity: bead.lit ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 140 } }
                 font.family: menu.family; font.pixelSize: 14; font.weight: Font.Medium
             }

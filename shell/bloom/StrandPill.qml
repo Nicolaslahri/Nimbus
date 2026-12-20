@@ -1,7 +1,8 @@
 // A pill drawn by the orb: two strands peel off the orb's rim, sweep out on the side with the most room and trace
 // the pill's outline, loose beads follow them, then the glass and the words arrive. Hiding plays it backwards.
-// Design study: nothing here talks to the daemon.
+// Port of the design study: it still talks to nobody, BloomStage feeds it a beat and routes what it emits.
 import QtQuick
+import "BloomLogic.js" as BL
 
 Item {
     id: pill
@@ -28,7 +29,18 @@ Item {
     property bool secret: false         // the input hides what is typed (a password)
     property string placeholder: "Ask Nimbus anything…"
     property real countdown: -1         // 0..1 left: a ring drains round the main action (review pause, auto-deny)
+    property rect wa: Qt.rect(0, 0, width, height)   // the usable area the pill may sit in (stage coordinates)
+    property bool hc: false             // high contrast: solid black glass, a 2 px white outline, no glow
+    property bool offscreen: false      // software canvas (stills, tests)
+    property bool reduced: false        // reduced motion: the pill fades in instead of being drawn
+    property bool dismissable: false    // a click on the glass clears it
+    readonly property alias inputField: field
+    readonly property Item hitBox: hitBox
+    readonly property bool hovered: hoverGlass.hovered
+    readonly property string summary: (label !== "" ? label + ". " : "") + (value !== "" ? value + ". " : "") + text + (sub !== "" ? " " + sub : "")
     signal picked(int index)
+    signal clicked()
+    signal escaped()
     property real clock: 0              // seconds, driven by the host
     property string family: "sans-serif"
     signal action(string name)
@@ -43,7 +55,7 @@ Item {
 
     // ---- growth: 0 nothing, 1 complete
     property real t: shown ? 1 : 0
-    Behavior on t { NumberAnimation { duration: pill.shown ? 900 : 420; easing.type: pill.shown ? Easing.OutCubic : Easing.InCubic } }
+    Behavior on t { NumberAnimation { duration: pill.reduced ? 150 : pill.shown ? 900 : 420; easing.type: pill.shown ? Easing.OutCubic : Easing.InCubic } }
 
     // ---- size, from the content
     TextMetrics { id: tm; font: pill.bodyFont; text: pill.text }
@@ -56,18 +68,12 @@ Item {
     Behavior on ph { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
 
     // ---- side: wherever the screen has room, in this order
-    readonly property string side: {
-        const m = 28
-        if (width - (cx + r + gap) - m >= pwT) return "right"
-        if (cx - r - gap - m >= pwT) return "left"
-        if (cy - r - gap - m >= phT) return "top"
-        return "bottom"
-    }
+    readonly property string side: BL.pickSide(cx, cy, r, { x: wa.x, y: wa.y, w: wa.width, h: wa.height }, pwT, phT)
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
     readonly property real pxT: side === "right" ? cx + r + gap : side === "left" ? cx - r - gap - pw
-                               : clamp(cx - pw / 2, 20, width - pw - 20)
+                               : clamp(cx - pw / 2, wa.x + 20, wa.x + wa.width - pw - 20)
     readonly property real pyT: side === "top" ? cy - r - gap - ph : side === "bottom" ? cy + r + gap
-                               : clamp(cy - ph / 2, 20, height - ph - 20)
+                               : clamp(cy - ph / 2, wa.y + 20, wa.y + wa.height - ph - 20)
     property real px: pxT
     property real py: pyT
     Behavior on px { enabled: pill.t > 0.02; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
@@ -77,11 +83,19 @@ Item {
     readonly property real bodyAlpha: ease((t - 0.46) / 0.46)
 
     // ---- the glass: no border of its own, the strands are its edge
+    // where clicks land (the host's mask): exactly the glass, nothing while there is no pill
+    Item { id: hitBox; x: pill.px; y: pill.py; width: pill.t > 0.02 && pill.shown ? pill.pw : 0; height: pill.t > 0.02 && pill.shown ? pill.ph : 0 }
     Rectangle {
+        id: glass
         x: pill.px; y: pill.py; width: pill.pw; height: pill.ph
         radius: Math.min(height / 2, pill.corner)
-        color: "#e30a0b10"
+        color: pill.hc ? "#000000" : "#e30a0b10"
+        border.width: pill.hc ? 2 : 0; border.color: "#ffffff"
         opacity: pill.bodyAlpha
+        Accessible.role: Accessible.Pane
+        Accessible.name: pill.summary
+        HoverHandler { id: hoverGlass }
+        TapHandler { enabled: pill.shown; onTapped: pill.clicked() }
         scale: 0.94 + 0.06 * pill.bodyAlpha
         transformOrigin: pill.side === "right" ? Item.Left : pill.side === "left" ? Item.Right : pill.side === "top" ? Item.Bottom : Item.Top
     }
@@ -89,12 +103,21 @@ Item {
     // ---- the strands
     Canvas {
         id: ink
-        anchors.fill: parent
+        // only the strip the strands can cover (orb + pill, padded, snapped to 32 px so it rarely resizes), not the whole screen
+        readonly property real bx: Math.floor((Math.min(pill.px, pill.pxT, pill.cx - pill.r * 1.3) - 48) / 32) * 32
+        readonly property real by: Math.floor((Math.min(pill.py, pill.pyT, pill.cy - pill.r * 1.3) - 48) / 32) * 32
+        readonly property real bx1: Math.ceil((Math.max(pill.px + pill.pw, pill.pxT + pill.pwT, pill.cx + pill.r * 1.3) + 48) / 32) * 32
+        readonly property real by1: Math.ceil((Math.max(pill.py + pill.ph, pill.pyT + pill.phT, pill.cy + pill.r * 1.3) + 48) / 32) * 32
+        x: bx; y: by; width: Math.max(32, bx1 - bx); height: Math.max(32, by1 - by)
+        visible: pill.t > 0.002
+        renderTarget: pill.offscreen ? Canvas.Image : Canvas.FramebufferObject
+        renderStrategy: pill.offscreen ? Canvas.Cooperative : Canvas.Threaded
         property var seeds: { const a = []; for (let i = 0; i < 34; i++) a.push([Math.random(), Math.random(), Math.random()]); return a }
         onPaint: {
             const g = getContext("2d"); g.reset()
             const t = pill.t
             if (t <= 0.002) return
+            g.translate(-bx, -by)
             const T = pill.clock, pi = Math.PI
             const x0 = pill.px, y0 = pill.py, w = pill.pw, h = pill.ph, rad = Math.min(h / 2, pill.corner)
             const st = w - 2 * rad, sv = h - 2 * rad, q = pi * rad / 2, L = 2 * st + 2 * sv + 4 * q
@@ -119,7 +142,7 @@ Item {
             const vx = -uy, vy = ux
             const th = Math.atan2(uy, ux), neck = Math.max(8, dist - R)
             const e = pill.ease(t), done = t >= 0.999
-            const c1 = String(pill.tint), c2 = String(pill.tint2)
+            const c1 = pill.hc ? "#ffffff" : String(pill.tint), c2 = pill.hc ? "#ffffff" : String(pill.tint2)
 
             function dot(x, y, rr, a, col) {
                 if (a < 0.01) return
@@ -167,8 +190,9 @@ Item {
                     const crest = Math.pow(0.5 + 0.5 * Math.cos(2 * pi * (p[2] / 210 - T * 0.32)), 8)
                     dot(p[0], p[1], 0.9 + 1.5 * crest, 0.34 + 0.66 * crest, crest > 0.5 ? "#f2fbff" : col)
                 }
-                if (!done) {            // the head: a bright bead with a soft halo
-                    dot(hp[0], hp[1], 9, 0.10, col); dot(hp[0], hp[1], 4.5, 0.22, col); dot(hp[0], hp[1], 2.2, 1, "#ffffff")
+                if (!done) {            // the head: a bright bead with a soft halo (no halo in high contrast)
+                    if (!pill.hc) { dot(hp[0], hp[1], 9, 0.10, col); dot(hp[0], hp[1], 4.5, 0.22, col) }
+                    dot(hp[0], hp[1], 2.2, 1, "#ffffff")
                 }
             }
             // loose beads that leave the orb with the strands and settle on the outline
@@ -258,6 +282,12 @@ Item {
                 anchors.fill: parent
                 font: pill.bodyFont; color: "#f3f5fb"; selectionColor: pill.tint; clip: true
                 focus: pill.input && pill.shown
+                Accessible.role: Accessible.EditableText
+                Accessible.name: pill.secret ? (pill.label || "Password") : "Ask Nimbus anything"
+                Accessible.passwordEdit: pill.secret
+                activeFocusOnTab: true
+                inputMethodHints: pill.secret ? (Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhHiddenText) : Qt.ImhNone
+                Keys.onEscapePressed: pill.escaped()
                 echoMode: pill.secret ? TextInput.Password : TextInput.Normal
                 passwordCharacter: "•"
                 verticalAlignment: TextInput.AlignVCenter
@@ -282,6 +312,12 @@ Item {
                     readonly property string st: modelData.state || ""
                     readonly property bool pick: st === "pick"
                     width: Math.max(300, pill.flowW); height: modelData.bar !== undefined ? 40 : 32
+                    activeFocusOnTab: pick
+                    Accessible.role: pick ? Accessible.Button : Accessible.ListItem
+                    Accessible.name: (modelData.text || "") + (modelData.note ? ", " + modelData.note : "")
+                    Accessible.onPressAction: if (pick) pill.picked(index)
+                    Keys.onReturnPressed: if (pick) pill.picked(index)
+                    Keys.onSpacePressed: if (pick) pill.picked(index)
                     opacity: 0
                     transform: Translate { id: rwRise; y: 8 }
                     SequentialAnimation {
@@ -385,6 +421,12 @@ Item {
                     readonly property bool main: modelData === "pause" || modelData === "play"
                     width: main ? 34 : 28; height: 34
                     opacity: tph.containsMouse ? 1 : 0.85
+                    Accessible.role: Accessible.Button
+                    Accessible.name: ({ previous: "Previous track", next: "Next track", pause: "Pause", play: "Play" })[modelData] || modelData
+                    Accessible.onPressAction: pill.action(modelData)
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: pill.action(modelData)
+                    Keys.onSpacePressed: pill.action(modelData)
                     property color ink: main ? pill.tint : "#c3c8da"
                     onInkChanged: requestPaint()
                     onPaint: {
@@ -416,13 +458,23 @@ Item {
                     required property int index
                     readonly property bool main: index === pill.actions.length - 1
                     width: actT.implicitWidth + 30; height: 32; radius: 16
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData
+                    Accessible.onPressAction: pill.action(modelData)
+                    Keys.onReturnPressed: pill.action(modelData)
+                    Keys.onEnterPressed: pill.action(modelData)
+                    Keys.onSpacePressed: pill.action(modelData)
+                    Rectangle { anchors.fill: parent; anchors.margins: -3; radius: height / 2; color: "transparent"; visible: act.activeFocus
+                        border.width: 2; border.color: pill.hc ? "#ffffff" : Qt.lighter(pill.tint, 1.3) }
                     // no outlines: the main action is a soft wash of the orb's colour, the other a faint grey one
-                    color: main ? Qt.alpha(pill.tint, hit.containsMouse ? 0.30 : 0.16) : hit.containsMouse ? "#1fffffff" : "#0dffffff"
+                    color: pill.hc ? (main ? "#ffffff" : "#000000") : main ? Qt.alpha(pill.tint, hit.containsMouse ? 0.30 : 0.16) : hit.containsMouse ? "#1fffffff" : "#0dffffff"
+                    border.width: pill.hc ? 2 : 0; border.color: "#ffffff"
                     Text {
                         id: actT
                         anchors.centerIn: parent
                         text: act.modelData
-                        color: act.main ? Qt.lighter(pill.tint, 1.12) : "#c2c7d8"
+                        color: pill.hc ? (act.main ? "#000000" : "#ffffff") : act.main ? Qt.lighter(pill.tint, 1.12) : "#c2c7d8"
                         font.family: pill.family; font.pixelSize: 14; font.weight: Font.Medium; font.letterSpacing: 0.1
                     }
                     Canvas {            // time left, drawn as beads running round the main action
