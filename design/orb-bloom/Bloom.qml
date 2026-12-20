@@ -164,7 +164,29 @@ Item {
         { g: "Setup", n: "Try it", scene: "listening", ms: 5600, label: "Setup  ·  7 of 7  ·  Try something", text: "Pick one, or say your own. These run for real.",
           rows: [{ text: "What’s on my screen?", state: "pick" }, { text: "Set a timer for five minutes", state: "pick" }, { text: "Open my downloads", state: "pick" }] },
         { g: "Setup", n: "All set", scene: "complete", ms: 5200, label: "All set", text: "Hold Super + Space and talk.", sub: "Change anything later in Settings › Setup", actions: ["Open settings", "Done"] },
-        { g: "Setup", n: "Finish later", scene: "ready", ms: 4600, label: "Finish later?", text: "Everything you set up so far is saved.", sub: "Nimbus will remind you once", actions: ["Keep going", "Finish later"] }
+        { g: "Setup", n: "Finish later", scene: "ready", ms: 4600, label: "Finish later?", text: "Everything you set up so far is saved.", sub: "Nimbus will remind you once", actions: ["Keep going", "Finish later"] },
+        // ---- modes: the orb is doing one thing for a while
+        { g: "Modes", n: "Taking over", scene: "desktop", ms: 5200, label: "In control", text: "Nimbus is controlling your mouse and keyboard.", sub: "Esc stops it", actions: ["Stop"], hot: true },
+        { g: "Modes", n: "Your turn", scene: "waiting", ms: 5600, label: "Paused. Your turn.", text: "Next action: click Export.", sub: "Enter to continue  ·  S to skip  ·  Esc to stop", actions: ["Skip", "Continue"] },
+        { g: "Modes", n: "Handing back", scene: "complete", ms: 3600, label: "Done", text: "Nimbus released your mouse and keyboard." },
+        { g: "Modes", n: "Dictation", scene: "userspeaking", ms: 6000, label: "Dictation  ·  typing into Notes", say: "and send the draft to Maya before lunch, comma, then book the room for three", sub: "Say “stop dictation” to end", actions: ["Stop"] },
+        { g: "Modes", n: "Focus session", scene: "ready", ms: 6500, label: "Focus  ·  Deep work", text: "Notices are held until you finish.", sub: "Lo-fi playing", actions: ["Add 5 min", "End"], timer: 1500 },
+        { g: "Modes", n: "Focus complete", scene: "complete", ms: 4600, label: "Focus complete  ·  25:00", text: "Three notices were held for you.", actions: ["Show them", "Another round"] },
+        { g: "Modes", n: "A call started", scene: "waiting", ms: 4600, label: "You joined a call", text: "Record it?", sub: "Notes and action items when it ends", actions: ["Not now", "Record"] },
+        { g: "Modes", n: "Recording a meeting", scene: "eq", ms: 5600, label: "Recording meeting", plain: true, value: "Weekly sync", sub: "2 marks  ·  everyone was told", actions: ["Mark", "Stop"], figure: "12:48" },
+        { g: "Modes", n: "Meeting saved", scene: "notebook", ms: 4600, label: "Meeting saved", text: "38 minutes, 6 action items.", sub: "Notes are ready", actions: ["Open"] },
+        { g: "Modes", n: "Learning your voice", scene: "userspeaking", ms: 5600, label: "Learning your voice  ·  2 of 3", text: "Read this aloud: “The harbour lights came on at dusk.”", sub: "After this I listen to you only", actions: ["Cancel"] },
+        // ---- notices: said in passing, above the orb, never in the pill's place
+        { g: "Notices", n: "Back online", scene: "ready", ms: 4800, eyes: true, toast: { text: "Back online", tone: "ok" } },
+        { g: "Notices", n: "Something to undo", scene: "complete", scene2: "ready", ms: 4800, toast: { text: "Moved 12 files to Archive", action: "Undo" } },
+        { g: "Notices", n: "Blocked an action", scene: "vault", ms: 4800, toast: { text: "Blocked an action", tone: "warn", action: "Why" } },
+        { g: "Notices", n: "A notice while busy", scene: "thinking", ms: 5200, label: "Working", text: "Reading the three reports…", toast: { text: "Usage limit is close", tone: "warn", more: "+2 more waiting" } },
+        { g: "Notices", n: "Updated", scene: "ota", scene2: "ready", ms: 4800, toast: { text: "Nimbus was updated", more: "to 0.9.4", action: "What’s new" } },
+        { g: "Notices", n: "Notification history", scene: "notebook", ms: 6000, label: "Notifications  ·  3 unread",
+          rows: [{ text: "Render finished", note: "just now", state: "now" }, { text: "Usage limit is close", note: "12 min ago", state: "now" }, { text: "Blocked an action", note: "1 h ago", state: "now" }, { text: "Nimbus was updated", note: "2 d ago", state: "done" }], actions: ["Clear all"] },
+        { g: "Notices", n: "No notifications", scene: "ready", ms: 3800, label: "No notifications", text: "Things Nimbus tells you will collect here." },
+        { g: "Notices", n: "A tip", scene: "learn", ms: 5200, label: "Tip", text: "After a good moment in a game, say “clip that”.", sub: "Saves the last 30 seconds", actions: ["Never show this", "Not now", "Try it"] },
+        { g: "Notices", n: "Repair after an update", scene: "fault", ms: 5200, label: "After the update", text: "Something stopped working: the microphone.", sub: "One click usually fixes it", actions: ["Dismiss", "Fix"] }
     ]
     readonly property var qrSample: ["11111110010000101010101111111","10000010110101011000101000001","10111010010100101001101011101","10111010010001010101001011101","10111010111111111110001011101","10000010001010111001001000001","11111110101010101010101111111","00000000001000001111000000000","10101010000100001000100010010","10101101101111010000011001001","10001010001010100111010110111","01001100111101100011111101010","10101010000100111010010110011","10001001010000111111110111001","11010010001101010010111110111","01001100111100010111000101110","11010011000110000011110100011","01101001100011000010000110101","10011111001110100110100101011","01010101001101111111100010110","10110011111000100001111110000","00000000101010111011100010011","11111110011111010011101011011","10000010010000010010100010110","10111010100110001100111111011","10111010010100010000010001010","10111010110110100010101110001","10000010011110010011000111010","11111110111001010110110110111"]
     readonly property var now: beats[beat]
@@ -301,6 +323,31 @@ Item {
         anchors.fill: parent
         kind: root.now.over || ""; t: root.beatT; clock: root.clock; tint: orb.accent
         family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
+    }
+    // take-over: an amber ring of beads turns round the orb for as long as Nimbus holds the mouse and keyboard
+    Canvas {
+        anchors.fill: parent
+        property real k: root.now.hot ? 1 : 0
+        Behavior on k { NumberAnimation { duration: 400 } }
+        property real c: root.clock
+        visible: k > 0.01
+        onCChanged: if (visible) requestPaint()
+        onPaint: {
+            const g = getContext("2d"); g.reset(); g.fillStyle = "#ffb26b"
+            const R = bubble.r + 13, n = 54
+            for (let i = 0; i < n; i++) {
+                const a = i / n * 2 * Math.PI + c * 0.5, crest = Math.pow(Math.max(0, Math.cos(a * 2 - c * 3)), 6)
+                g.globalAlpha = (0.3 + 0.7 * crest) * k
+                g.beginPath(); g.arc(root.ox + Math.cos(a) * R, root.oy + Math.sin(a) * R, 1.1 + 1.2 * crest, 0, 2 * Math.PI); g.fill()
+            }
+        }
+    }
+    Toast {
+        anchors.fill: parent; z: 5
+        cx: root.ox; cy: root.oy; r: bubble.r; tint: orb.accent; clock: root.clock
+        family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
+        note: root.now.toast || null; t: Math.max(0, root.beatT - 0.5)
+        onAction: root.go(root.beat + 1)
     }
     // idle: two small eyes instead of the globe. Move the pointer over the window and they follow it.
     BeadEyes {
