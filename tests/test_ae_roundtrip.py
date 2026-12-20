@@ -2,6 +2,9 @@
 
 Mocks match the documented shapes: ae.render.render/status (contract A10), Premiere nimbusBatch/premiere.call, the
 ae2pr/pr2ae handoff files. Nothing here runs real After Effects or Premiere."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import json
 import ntpath
 import os

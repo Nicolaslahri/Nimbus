@@ -1,4 +1,7 @@
 """[A15] The phrase table: every row routes to its command, no two AE modules claim the same phrase, matching is fast."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import os
 import statistics
 import time

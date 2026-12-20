@@ -6,7 +6,8 @@ import types
 import unittest
 from unittest.mock import Mock, patch
 
-import nimbusd
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import nimbusd  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AE_WIN = {"app": "AfterFX.exe", "title": "Adobe After Effects 2026 - Project.aep"}

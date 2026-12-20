@@ -1,5 +1,8 @@
 """[A12] ae/handoff.py: handoff files, live Premiere selection, the host call, phrases, comment tag. No After Effects
 or Premiere needed; the host math is tested by tests/ae_handoff.cjs (run from here too)."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import importlib.util
 import json
 import os

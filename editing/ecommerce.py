@@ -712,14 +712,14 @@ def remember_feed(path: str, template: str | None) -> None:
     try:
         p = _STATE()
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"feed": path, "template": template or "", "at": time.time()}))
+        p.write_text(json.dumps({"feed": path, "template": template or "", "at": time.time()}), encoding="utf-8")
     except OSError:
         pass
 
 
 def last_state() -> dict:
     try:
-        return json.loads(_STATE().read_text())
+        return json.loads(_STATE().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 

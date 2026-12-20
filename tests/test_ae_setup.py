@@ -1,4 +1,7 @@
 """ae/setup.py: the setup checklist, connect, and the live smoke checks run against a fake host."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import importlib.util
 import os
 import unittest

@@ -1,4 +1,7 @@
 """[A15] ae/quick.py: phrases -> one host call with the right spec. No After Effects needed (recorded-response fake)."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import json
 import os
 import shutil

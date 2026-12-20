@@ -729,7 +729,7 @@ def _black_ranges(path: str, start: float, seconds: float):
         if not path or not os.path.isfile(path):
             return None
         r = subprocess.run([video.ffmpeg_path(), "-hide_banner", "-nostdin", "-ss", f"{max(0.0, start):.3f}", "-t", f"{seconds:.3f}", "-i", path, "-an",
-                            "-vf", "blackdetect=d=0.1:pic_th=0.96", "-f", "null", "-"], capture_output=True, text=True, timeout=30)
+                            "-vf", "blackdetect=d=0.1:pic_th=0.96", "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         return [(float(a), float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", r.stderr or "")]
     except Exception:  # noqa: BLE001
         return None

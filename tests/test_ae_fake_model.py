@@ -1,5 +1,8 @@
 """The shared fake After Effects: its own node self-test (index invalidation, ease array sizes, 1-based vs 0-based, undo
 balance, parent maths, ...), the Python-side FakeAE / make_comp helpers, and the GUESS bookkeeping."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import json
 import os
 import re

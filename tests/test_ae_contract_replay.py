@@ -1,6 +1,9 @@
 """Replays what a real After Effects answered (tests/fixtures/real/ae/*.json, recorded by tools/ae_smoke.py on the Windows laptop)
 through the Python parsers. Skips while the folder holds no recordings. The replay logic itself is tested against a synthetic
 fixture so it is known to catch a broken shape."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import glob
 import json
 import os

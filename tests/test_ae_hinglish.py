@@ -1,4 +1,7 @@
 """Hinglish rewriter for After Effects: the phrase table, English no-op, Devanagari, number words, idempotence, timing."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import os
 import time
 import unittest

@@ -5,7 +5,9 @@ import json
 import os
 import unittest
 
-from editing import core
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from editing import core  # noqa: E402
 from editing.bridge import Bridge
 from editing.core import Context
 

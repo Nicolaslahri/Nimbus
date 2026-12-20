@@ -4,6 +4,9 @@ Same idea as tests/test_jsx_es3.py (Premiere), pointed at integrations/aftereffe
 tokenizer (so a '//' inside a string or regex does not hide code) and AE-specific rules: no JSON use before the polyfill
 in 00_core.jsx, and no display-name lookups for properties that have a match name (locale-fragile).
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import os
 import re
 import unittest

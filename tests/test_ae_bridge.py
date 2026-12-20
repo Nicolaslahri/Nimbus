@@ -1,5 +1,8 @@
 """aftereffects.py: the transport (fake WebSocket panel), install, paths, config; plus the node tests of the host core
 and the CEP panel. Nothing here talks to a real After Effects."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import base64
 import hashlib
 import json

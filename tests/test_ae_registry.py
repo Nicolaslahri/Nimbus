@@ -6,6 +6,9 @@
   - tests/ae_host.cjs bundles the same host source as aftereffects.host_source()
   - each tests/ae_*.cjs runs under node as its own subtest
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import glob
 import os
 import shutil

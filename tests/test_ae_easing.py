@@ -1,4 +1,7 @@
 """ae/easing.py: cubic-bezier -> (speed, influence) maths, array-length rules, presets and generated key sequences."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import unittest
 
 from ae import easing as E

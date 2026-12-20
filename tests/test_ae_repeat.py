@@ -1,4 +1,7 @@
 """[A15] ae/repeat.py: what is remembered, the nudge math, and which layers a repeat hits. No After Effects needed."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import json
 import time
 import unittest

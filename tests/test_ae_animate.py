@@ -1,4 +1,7 @@
 """ae/animate.py: phrases -> host specs (ease sides from ae/easing.py), tools, undo grouping, and the node host test."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import json
 import os
 import shutil
