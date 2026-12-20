@@ -105,14 +105,15 @@ class BtopReplay(Base):
             say, acts = nimbusd.fast_path("open btop", mock.Mock(up=False))
             self.assertEqual(acts, [{"do": "open_tui", "app": "btop"}])
             started = []
-            with mock.patch.object(nimbusd.desktop, "hypr_exec", side_effect=started.append):
+            with mock.patch.object(nimbusd.desktop, "hypr_exec", side_effect=started.append), \
+                    mock.patch.object(terminal_apps, "_clients", return_value=None):
                 self.t.act(acts[0], [])
-        self.assertEqual(started, ["foot btop"])
+        self.assertEqual(started, ["foot -T btop -a btop btop"])
         self.assertEqual(self.bar.cards, [])
 
     def test_terminal_detection_order_and_argv(self):
-        self.assertEqual(terminal_apps.argv_for("kitty", "btop"), ["kitty", "btop"])
-        self.assertEqual(terminal_apps.argv_for("alacritty", "btop"), ["alacritty", "-e", "btop"])
+        self.assertEqual(terminal_apps.argv_for("kitty", "btop"), ["kitty", "--title", "btop", "--class", "btop", "btop"])
+        self.assertEqual(terminal_apps.argv_for("alacritty", "btop"), ["alacritty", "-T", "btop", "--class", "btop", "-e", "btop"])
         self.assertEqual(terminal_apps.argv_for("wezterm", "btop"), ["wezterm", "start", "--", "btop"])
         with mock.patch.object(terminal_apps.shutil, "which", side_effect=lambda c: "/usr/bin/" + c if c in ("alacritty", "konsole") else None), \
                 mock.patch.object(terminal_apps, "_cached", None), \
