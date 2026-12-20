@@ -1538,6 +1538,21 @@ def _win_window_cmd(what: str, target: str, ws: str) -> str:
     raise ValueError(what)
 
 
+def _hide_empty_special() -> None:
+    """A scratchpad (special workspace) left on screen with nothing in it dims every monitor and eats every click
+    (owner report 2026-12-20: Spotify lived in special:music, "minimize" moved it out, the empty scratchpad stayed up).
+    Put away any shown special workspace that no window is in any more."""
+    try:
+        time.sleep(0.05)
+        used = {c.get("workspace", {}).get("name", "") for c in json.loads(sh("hyprctl", "clients", "-j") or "[]")}
+        for m in json.loads(sh("hyprctl", "monitors", "-j") or "[]"):
+            sp = (m.get("specialWorkspace") or {}).get("name", "")
+            if sp.startswith("special:") and sp not in used:
+                sh("hyprctl", "dispatch", f'hl.dsp.workspace.toggle_special("{sp[8:]}")')
+    except Exception:  # noqa: BLE001 - best effort; never fail the minimize itself
+        pass
+
+
 def window_cmd(what: str, target: str = "", ws: str = "") -> str:
     """Minimize / maximize / fullscreen / move to workspace / close / force quit, for the active or a named window."""
     if WIN:
@@ -1590,6 +1605,7 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
         journal.note_window_change("mode", address=sel)
     if what == "minimize":
         d(f'hl.dsp.window.move({{workspace="special:minimized", follow=false{", " + win if win else ""}}})')
+        _hide_empty_special()
         return "Minimized"
     if what in ("maximize", "fullscreen"):
         if sel:
@@ -1601,6 +1617,8 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
         return f"Moved to workspace {ws}"
     if what == "close":
         d(f'hl.dsp.window.close({{{win}}})' if win else "hl.dsp.window.close()")
+        time.sleep(0.15)
+        _hide_empty_special()
         return "Closed"
     if what == "kill":
         if sel:

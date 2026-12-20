@@ -255,3 +255,32 @@ class SpokenTuiNames(unittest.TestCase):
             r = T.match(t.lower())
             self.assertIsNotNone(r, t)
             self.assertEqual(r[1][0]["app"], "btop")
+
+
+class EmptyScratchpadIsPutAway(unittest.TestCase):
+    """Owner report 2026-12-20: after "minimize", an empty special:music stayed on screen, dimming everything."""
+
+    def test_hides_only_empty_shown_special(self):
+        import json
+        from unittest import mock
+        import quick
+        calls = []
+        clients = [{"workspace": {"name": "special:minimized"}}, {"workspace": {"name": "3"}}]
+        mons = [{"specialWorkspace": {"name": "special:music"}}]
+
+        def fake_sh(*a):
+            if a[:2] == ("hyprctl", "clients"):
+                return json.dumps(clients)
+            if a[:2] == ("hyprctl", "monitors"):
+                return json.dumps(mons)
+            calls.append(a)
+            return ""
+        with mock.patch.object(quick, "sh", fake_sh):
+            quick._hide_empty_special()
+        self.assertEqual(len(calls), 1)
+        self.assertIn('toggle_special("music")', calls[0][-1])
+        calls.clear()
+        clients.append({"workspace": {"name": "special:music"}})
+        with mock.patch.object(quick, "sh", fake_sh):
+            quick._hide_empty_special()
+        self.assertEqual(calls, [])
