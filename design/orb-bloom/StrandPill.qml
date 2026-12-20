@@ -27,8 +27,11 @@ Item {
     signal submitted(string text)
 
     readonly property real gap: Math.max(26, r * 0.42)
-    readonly property real corner: 30
-    readonly property font bodyFont: Qt.font({ family: pill.family, pixelSize: 19, weight: Font.Normal, letterSpacing: 0.1 })
+    readonly property real corner: 38
+    readonly property font bodyFont: Qt.font({ family: pill.family, pixelSize: 19, weight: Font.Normal })
+    property bool caps: true            // the label as small spaced capitals (a state); false: as written (a sum, a place)
+    // a headline figure with something to do: the action sits beside it, not under it, so the pill stays a pill
+    readonly property bool beside: value !== "" && actions.length > 0
 
     // ---- growth: 0 nothing, 1 complete
     property real t: shown ? 1 : 0
@@ -37,8 +40,8 @@ Item {
     // ---- size, from the content
     TextMetrics { id: tm; font: pill.bodyFont; text: pill.text }
     readonly property real flowW: input ? 360 : Math.min(410, Math.ceil(tm.advanceWidth) + 8)
-    readonly property real pwT: Math.max(150, col.implicitWidth + 56)
-    readonly property real phT: Math.max(54, col.implicitHeight + 30)
+    readonly property real pwT: Math.max(150, row.implicitWidth + 64)
+    readonly property real phT: Math.max(56, row.implicitHeight + 34)
     property real pw: pwT
     property real ph: phT
     Behavior on pw { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
@@ -191,24 +194,28 @@ Item {
         _shown = text
     }
 
+    Row {
+        id: row
+        x: pill.px + 32; y: pill.py + (pill.ph - implicitHeight) / 2
+        spacing: 24
+        opacity: pill.bodyAlpha
     Column {
         id: col
-        x: pill.px + 28; y: pill.py + (pill.ph - implicitHeight) / 2
-        spacing: 5
-        opacity: pill.bodyAlpha
+        spacing: pill.value !== "" ? 1 : 6
         Text {
             visible: pill.label !== ""
-            text: pill.label.toUpperCase()
+            text: pill.caps ? pill.label.toUpperCase() : pill.label
             color: pill.tint
-            font.family: pill.family; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 2.6
+            font.family: pill.family; font.pixelSize: pill.caps ? 11 : 14; font.weight: pill.caps ? Font.DemiBold : Font.Medium
+            font.letterSpacing: pill.caps ? 2.4 : 0.2
         }
         Text {
             visible: pill.value !== ""
             text: pill.value
-            color: "#f6f8fd"
-            font.family: pill.family; font.pixelSize: 44; font.weight: Font.Light; font.letterSpacing: -0.5
+            color: "#ffffff"
+            font.family: pill.family; font.pixelSize: 50; font.weight: Font.ExtraLight; font.letterSpacing: -1
             font.features: { "tnum": 1 }
-            topPadding: -4; bottomPadding: -4
+            topPadding: -6; bottomPadding: -5
         }
         Flow {
             visible: !pill.input && words.count > 0
@@ -297,9 +304,9 @@ Item {
             }
         }
         Row {
-            visible: pill.actions.length > 0
-            spacing: 10
-            topPadding: 6
+            visible: pill.actions.length > 0 && !pill.beside
+            spacing: 8
+            topPadding: 8
             Repeater {
                 model: pill.actions
                 Rectangle {
@@ -307,17 +314,61 @@ Item {
                     required property string modelData
                     required property int index
                     readonly property bool main: index === pill.actions.length - 1
-                    width: actT.implicitWidth + (main ? 28 : 12); height: 30; radius: 15
-                    color: main ? Qt.alpha(pill.tint, hit.containsMouse ? 0.22 : 0.10) : hit.containsMouse ? "#14ffffff" : "transparent"
-                    border.width: main ? 1 : 0; border.color: Qt.alpha(pill.tint, 0.55)
+                    width: actT.implicitWidth + 30; height: 32; radius: 16
+                    // no outlines: the main action is a soft wash of the orb's colour, the other a faint grey one
+                    color: main ? Qt.alpha(pill.tint, hit.containsMouse ? 0.30 : 0.16) : hit.containsMouse ? "#1fffffff" : "#0dffffff"
                     Text {
                         id: actT
                         anchors.centerIn: parent
                         text: act.modelData
-                        color: act.main ? pill.tint : "#aab0c6"
-                        font.family: pill.family; font.pixelSize: 14; font.weight: Font.Medium
+                        color: act.main ? Qt.lighter(pill.tint, 1.12) : "#c2c7d8"
+                        font.family: pill.family; font.pixelSize: 14; font.weight: Font.Medium; font.letterSpacing: 0.1
                     }
                     MouseArea { id: hit; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.action(act.modelData) }
+                }
+            }
+        }
+    }
+        Rectangle {
+            visible: pill.beside
+            width: 1; height: Math.max(28, col.implicitHeight * 0.62); color: "#24ffffff"
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Column {                               // the side action: a drawn icon over one quiet word
+            visible: pill.beside
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 5
+            Repeater {
+                model: pill.beside ? pill.actions : []
+                Item {
+                    id: sa
+                    required property string modelData
+                    width: Math.max(52, saT.implicitWidth + 8); height: 52
+                    opacity: sah.containsMouse ? 1 : 0.9
+                    scale: sah.pressed ? 0.94 : 1
+                    Behavior on scale { NumberAnimation { duration: 90 } }
+                    Canvas {
+                        id: saI
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 26; height: 26
+                        property color ink: pill.tint
+                        onInkChanged: requestPaint()
+                        onPaint: {
+                            const g = getContext("2d"); g.reset()
+                            g.strokeStyle = String(ink); g.lineWidth = 1.6; g.lineJoin = "round"; g.lineCap = "round"
+                            // two sheets: copy
+                            g.beginPath(); g.roundedRect(9, 8, 12, 14, 3, 3); g.stroke()
+                            g.beginPath(); g.moveTo(6, 17); g.lineTo(6, 6.5); g.arcTo(6, 4, 8.5, 4, 2.5); g.lineTo(16, 4); g.stroke()
+                        }
+                    }
+                    Text {
+                        id: saT
+                        anchors.horizontalCenter: parent.horizontalCenter; y: 31
+                        text: sa.modelData
+                        color: "#c2c7d8"
+                        font.family: pill.family; font.pixelSize: 12; font.weight: Font.Medium; font.letterSpacing: 0.3
+                    }
+                    MouseArea { id: sah; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.action(sa.modelData) }
                 }
             }
         }

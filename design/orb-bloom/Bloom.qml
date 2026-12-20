@@ -29,9 +29,9 @@ Item {
         { scene: "complete",     ms: 2600, label: "Done", text: "Moved both clips to Archive." },
         // the orb becomes the widget, out of its own beads: nothing is drawn behind them
         { scene: "ready",        ms: 6500, label: "Focus timer", text: "I’ll tell you when it’s up.", actions: ["Cancel", "Pause"], timer: 1500 },
-        { scene: "ready",        ms: 5600, label: "Lisbon · tomorrow", value: "22°", sub: "Sunny spells  ·  high 24°  ·  low 15°", glyph: "partly" },
+        { scene: "ready",        ms: 5600, label: "Lisbon · tomorrow", plain: true, value: "22°", sub: "Sunny spells  ·  high 24°  ·  low 15°", glyph: "partly" },
         { scene: "eq",           ms: 6500, label: "Now playing", text: "Heartless (Alex Wann Remix)", sub: "WhoMadeWho", transport: ["previous", "pause", "next"], song: [204, 345] },
-        { scene: "complete",     ms: 4600, label: "18% of 240", value: "43.2", actions: ["Copy"] },
+        { scene: "complete",     ms: 4600, label: "18% of 240", plain: true, value: "43.2", actions: ["Copy"] },
         { scene: "fault",        ms: 4600, label: "Couldn’t finish", text: "The page did not load.", actions: ["Dismiss", "Try again"] },
         { scene: "ready",        ms: 6000, label: "", text: "", input: true },
         { scene: "ready",        ms: 2200, label: "", text: "" }
@@ -65,6 +65,8 @@ Item {
     }
 
     Rectangle { anchors.fill: parent; visible: root.backdrop; color: "#06070b" }
+    // the shell's own typeface, when this machine has it
+    FontLoader { id: face; source: "file:///etc/xdg/quickshell/caelestia/assets/google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf" }
 
     StrandPill {
         id: bubble
@@ -82,6 +84,8 @@ Item {
         label: root.now.input ? "Ask" : root.now.label
         text: root.now.say ? spoken : (root.now.text || "")
         actions: root.now.actions || []
+        caps: root.now.plain !== true
+        family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
         value: root.now.value || ""
         sub: root.now.sub || ""
         transport: root.now.transport || []
@@ -111,6 +115,33 @@ Item {
         progress: Math.min(1, root.beatT * 1000 / root.now.ms)
         extra: root.now.timer ? ({ cdLeft: root.now.timer - root.beatT, cdTotal: root.now.timer, fraction: root.beatT / root.now.timer })
                               : ({ cdLeft: Math.ceil(5 * (1 - progress)), cdTotal: 5, fraction: progress, filled: Math.floor(6 * progress) })
+    }
+    // the player: the cover sits inside the sound ring and turns slowly, like a record. A stand-in cover is painted
+    // here; the real bar would show the track's own artwork, cut to the same circle.
+    Canvas {
+        id: cover
+        readonly property bool on: root.now.song !== undefined
+        width: Math.round(root.orbD * 0.66); height: width
+        x: root.ox - width / 2; y: root.oy - height / 2
+        opacity: on ? 1 : 0
+        scale: 0.7 + 0.3 * opacity
+        visible: opacity > 0.01
+        rotation: (root.clock * 9) % 360
+        Behavior on opacity { NumberAnimation { duration: 520; easing.type: Easing.InOutSine } }
+        onWidthChanged: requestPaint()
+        onPaint: {
+            const g = getContext("2d"); g.reset()
+            const w = width, c = w / 2
+            g.beginPath(); g.arc(c, c, c - 1, 0, 2 * Math.PI); g.clip()
+            g.fillStyle = "#b3202a"; g.fillRect(0, 0, w, w)
+            const blobs = [[0.3, 0.35, 0.6, "#ff7a1a"], [0.72, 0.62, 0.55, "#ffc22e"], [0.25, 0.8, 0.45, "#e0265f"], [0.8, 0.2, 0.4, "#7a1fd1"], [0.5, 0.5, 0.25, "#fff1c9"]]
+            for (const b of blobs) {
+                const gr = g.createRadialGradient(b[0] * w, b[1] * w, 0, b[0] * w, b[1] * w, b[2] * w)
+                gr.addColorStop(0, b[3]); gr.addColorStop(1, "rgba(0,0,0,0)")
+                g.fillStyle = gr; g.fillRect(0, 0, w, w)
+            }
+            g.fillStyle = "#0a0b10"; g.beginPath(); g.arc(c, c, w * 0.045, 0, 2 * Math.PI); g.fill()      // the spindle hole
+        }
     }
     BeadForm {
         id: beads

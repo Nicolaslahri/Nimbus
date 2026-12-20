@@ -28,6 +28,25 @@ Item {
         property real dt: 0.016
         property string key: ""
         property var beads: []          // [x, y, tx, ty, seed, live]
+        // How the pixels read back relate to logical ones differs between platforms and display scales, so it is
+        // measured: a square of known place and size is drawn, read back and cleared.
+        property real calW: 0
+        property real calK: 1
+        property real calX: 0
+        property real calY: 0
+        function calibrate(g, w, c) {
+            g.clearRect(0, 0, w, w)
+            g.fillStyle = "#ffffff"; g.fillRect(c - 20, c - 20, 40, 40)
+            const map = g.getImageData(0, 0, w * 3, w * 3), px = map.data, mw = map.width, mh = map.height
+            let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1
+            for (let y = 0; y < mh; y += 1) for (let x = 0; x < mw; x += 1) {
+                if (px[(y * mw + x) * 4 + 3] < 128) continue
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+            }
+            g.clearRect(0, 0, w, w)
+            if (x1 < 0) { calK = 1; calX = c; calY = c } else { calK = (x1 - x0 + 1) / 40; calX = (x0 + x1 + 1) / 2; calY = (y0 + y1 + 1) / 2 }
+            calW = w
+        }
         function figure(g, u, c) {
             const pi = Math.PI
             g.fillStyle = "#ffffff"; g.strokeStyle = "#ffffff"; g.lineCap = "round"
@@ -77,17 +96,19 @@ Item {
             const id = form.text + "|" + form.glyph + "|" + Math.round(form.orbD)
             if (key !== id && form.active) {
                 key = id
+                if (calW !== w) calibrate(g, w, c)
+                g.save()
                 const outline = figure(g, u, c)
-                // the backing store is in device pixels: ask for all of it, then map back to logical ones
-                const dpr = Screen.devicePixelRatio
-                const map = g.getImageData(0, 0, Math.round(w * dpr), Math.round(w * dpr)), px = map.data, mw = map.width
-                const k = mw / w, stepPx = Math.max(2, Math.round((outline ? 3.3 : 2.9) * u * k))
-                const on = (x, y) => x >= 0 && y >= 0 && x < mw && y < mw && px[(y * mw + x) * 4 + 3] > 90
+                g.restore()
+                const need = Math.ceil(w * calK) + 2
+                const map = g.getImageData(0, 0, need, need), px = map.data, mw = map.width, mh = map.height
+                const k = calK, stepPx = Math.max(2, Math.round((outline ? 3.3 : 2.9) * u * k))
+                const on = (x, y) => x >= 0 && y >= 0 && x < mw && y < mh && px[(y * mw + x) * 4 + 3] > 90
                 const pts = []
-                for (let y = 0; y < mw; y += stepPx) for (let x = 0; x < mw; x += stepPx) {
+                for (let y = 0; y < mh; y += stepPx) for (let x = 0; x < mw; x += stepPx) {
                     if (!on(x, y)) continue
                     if (outline && on(x - stepPx, y) && on(x + stepPx, y) && on(x, y - stepPx) && on(x, y + stepPx)) continue
-                    pts.push([x / k, y / k])
+                    pts.push([c + (x - calX) / k, c + (y - calY) / k])
                 }
                 g.clearRect(0, 0, w, w)
                 // keep the beads that exist and give each the nearest free target, so a ticking second barely moves them
