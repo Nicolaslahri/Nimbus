@@ -40,11 +40,13 @@ DEFAULT_ASSISTANT_NAMES = ("nimbus", "nimbas", "nimbos", "nimbuss", "nimbis", "n
 
 _TOKEN_RE = re.compile(r"[\wऀ-ॿ]+(?:'[\wऀ-ॿ]+)*", re.UNICODE)
 _NUM_CMD_RE = re.compile(
-    r"\b(workspace|desktop|tab|volume|brightness|window|screen|monitor)\s+"
-    r"(\d+|one|two|three|four|five|six|seven|eight|nine)\b"
+    r"\b(workspace|desktop|tab|volume|brightness|window|screen|monitor|वॉल्यूम|आवाज़?|ब्राइटनेस)\s+"
+    r"(\d+|[०-९]+|one|two|three|four|five|six|seven|eight|nine)\b"
     r"|\b\d{1,3}\s*(percent|%)|\bset\b.*\bto\s+\d+")
 
 # ASR glues "Open Google.com" into "OpenGoogle.com": split lower->Upper joins, and spoken "dot com".
+_CLICK_VERBS = frozenset(("click", "tap", "क्लिक"))
+
 _CAMEL_RE = re.compile(r"(?<=[a-z])(?=[A-Z])")
 _DOMAIN_RE = re.compile(r"\b[\w-]+\.(?:com|org|net|in|io|co|tv|app|dev|ai|gov|edu|info|me)\b|\bdot\s+(?:com|org|net|in|io|co)\b",
                         re.I)
@@ -455,6 +457,8 @@ def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Le
         inc = max(inc, 0.6)                             # "open" with nothing to open
     if verb_final and cmd >= 0.6 and not tk:
         inc = min(inc, 0.1)
+    if kind == "strong" and verb and verb[-1] in _CLICK_VERBS and len(rest) >= 1:
+        inc = min(inc, 0.1)                             # "click on add a walk-in", "click log in": the target may end in in/on/plus
     out["lex.incomplete"] = _clamp(inc)
 
     if _VOICE_CTL_RE.match((text or "").strip()):    # "talk to me", "stop talking", "speak faster": short but complete

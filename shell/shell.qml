@@ -528,7 +528,7 @@ ShellRoot {
 
     function stop() {
         if (root.listening) { voice.write("cancel\n"); return }
-        if (root.busy) { client.write(JSON.stringify({ cmd: "stop" }) + "\n"); root.status = "Stopping…" }
+        if (root.busy) { client.write(JSON.stringify({ cmd: "stop", replace: root.queued !== "" }) + "\n"); root.status = "Stopping…" }   // replace: a newer request is waiting, so this stop is not a failure
     }
 
     // ---------------------------------------------------------------- voice
@@ -1078,7 +1078,8 @@ ShellRoot {
             // The outcome decides the words, never ok alone. A stop is not an error; an exit with no reason still gets a
             // card from the reducer; raw error text stays in the log and never reaches the screen.
             root.rawExit = d
-            const oc = d.outcome || (d.ok ? (d.verified === true ? "done" : "unverified") : "failed")
+            let oc = d.outcome || (d.ok ? (d.verified === true ? "done" : "unverified") : "failed")
+            if (root.queued !== "" && (oc === "failed" || oc === "timeout")) oc = "stopped"   // cut off by the newer request, which runs next: not an error
             root.finishRun(oc === "done" && d.verified === true ? "Done" + (d.ms ? "  ·  " + (d.ms / 1000).toFixed(1) + " s" : "") : "", oc, d.verified)
         }
     }
