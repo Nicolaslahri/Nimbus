@@ -1292,21 +1292,30 @@ def yt_first_video_id(query: str, timeout: float = 6.0) -> str:
 
 
 _YT = r"(?:youtube|you tube|yt)"
+_YT_CONTROL = (r"(?:search|find|look|for|music|pe|par|mein|me|ko|se|ka|ki|ke|pause|paused|resume|stop|mute|unmute|full ?screen|volume|skip|next|prev|previous|"
+               r"back|forward|rewind|dark|light|theme|channel|like|dislike|subscribe|subscriptions|comments?|speed|captions?|subtitles?|autoplay|quality|"
+               r"close|exit|refresh|reload|scroll|fast|slow|loop|replay|restart|share|save|download|theat(?:er|re)|cinema|mini|picture|pip|settings|"
+               r"sign|log|login|logout|zoom|go|open|show|take|click|tab|window|app|home|history|shorts|studio|library|trending|explore|playlists?|"
+               r"watch later|liked|is|was|has|does|why|how|what|when|who|where|can|will|should|not|keeps?|won't|isn't|doesn't)\b")
 _YT_PLAY_RES = (
     # "play X on/in youtube", "put on X on youtube", "watch X on youtube", "play X on youtube please"
-    re.compile(r"^(?:please\s+)?(?:play|put on|put|watch|start|stream|show me)\s+(.+?)\s+(?:on|in|from|via|using|at)\s+(?:the\s+)?" + _YT + r"(?:\s+(?:please|now|for me))?$"),
+    re.compile(r"^(?:please\s+)?(?:(?:i want to|i wanna|i'd like to|let me|let's)\s+)?(?:play|put on|put|watch|start|stream|show me|listen to|hear)\s+(.+?)\s+(?:on|in|from|via|using|at)\s+(?:the\s+)?" + _YT + r"(?:\s+(?:please|now|for me))?$"),
     # "play X youtube"
-    re.compile(r"^(?:please\s+)?(?:play|put on|watch)\s+(.+?)\s+" + _YT + r"$"),
+    re.compile(r"^(?:please\s+)?(?:play|put on|watch|listen to)\s+(.+?)\s+" + _YT + r"$"),
+    # "play youtube X", "open youtube and play X", "go to youtube then play X"
+    re.compile(r"^(?:please\s+)?(?:play|watch)\s+" + _YT + r"\s+(?!video\b|videos\b|shorts\b|music\b)(.+)$"),
+    re.compile(r"^(?:please\s+)?(?:open|go to|launch|start)\s+(?:the\s+)?" + _YT + r"(?:\.com)?\s*(?:,\s*)?(?:and\s+|then\s+|and then\s+)(?:play|watch|put on)\s+(.+)$"),
     # "on youtube play X", "youtube play X"
     re.compile(r"^(?:(?:on|in)\s+)?" + _YT + r"\s+(?:play|put on|watch)\s+(.+)$"),
     # Hinglish: "X youtube pe chalao", "youtube pe X chalao"
     re.compile(r"^(.+?)\s+(?:on\s+)?" + _YT + r"\s+(?:pe|par|mein|me)\s+(?:play|chalao|chala do|chalaiye|lagao|laga do|chalana)$"),
     re.compile(r"^" + _YT + r"\s+(?:pe|par|mein|me)\s+(.+?)\s+(?:play|chalao|chala do|chalaiye|lagao|laga do|chalana)$"),
     # "youtube X" (not a search verb, not a page of the site)
-    re.compile(r"^" + _YT + r"\s+(?!search\b|find\b|look\b|for\b|music\b|pe\b|par\b|mein\b|me\b|ko\b)(.+)$"),
+    re.compile(r"^" + _YT + r"\s+(?!" + _YT_CONTROL + r")(.+)$"),
 )
 _YT_NOT_A_QUERY = re.compile(
-    r"^(?:(?:the|my)\s+)?(?:it|this|that|these|those|them|here|there|something|anything|music|video|videos|song|songs|the same|same|"
+    r"^(?:(?:the|my|a|an|some|any)\s+)?(?:it|this|that|these|those|them|here|there|something|anything|music|video|videos|song|songs|movie|clip|track|stuff|thing|the same|same|"
+    r"pause|paused|resume|stop|next|previous|prev|back|again|(?:it|this|that|the (?:song|video))\s+again|(?:this|that)\s+(?:song|video|one|track|clip)|"
     r"(?:next|previous|last|current|first|second|third|one)(?:\s+(?:one|video|song|result|track))?|"
     r"home|home ?page|main page|shorts|subscriptions?|history|studio|library|trending|explore|playlists?|watch later|liked videos|"
     r"channel|settings|open|launch|kholo|khol|chalu|shuru|start|please|tv|premium|kids|"
@@ -1319,11 +1328,19 @@ def youtube_play_query(low: str) -> str:
     low = re.sub(r"\s+", " ", (low or "").replace("’", "'").strip().rstrip(".!?,").strip())
     if not low or re.search(r"\b(?:youtube|you tube|yt)\s+music\b|\bspotify\b", low):
         return ""
-    for rx in _YT_PLAY_RES:
+    for i, rx in enumerate(_YT_PLAY_RES):
         m = rx.match(low)
         if not m:
             continue
-        qy = re.sub(r"\s+(?:please|now|for me)$", "", m.group(1).strip().strip("\"“”'")).strip()
+        qy = m.group(1).strip().strip("\"“”'")
+        if i == 1:    # "play it on youtube" also fits "play X youtube" with X = "it on": a dangling preposition is not part of a name
+            qy = re.sub(r"\s+(?:on|in|from|via|using|at)$", "", qy).strip()
+            if qy in ("on", "in", "from"):
+                continue
+        if i in (5, 6):   # Hinglish forms keep the verb in the capture
+            qy = re.sub(r"^(?:play|put on|watch)\s+", "", qy).strip()
+        qy = re.sub(r"\s+(?:please|now|for me)$", "", qy)
+        qy = re.sub(r"^(?:me|some|any)\s+(?=\S)", "", qy).strip()
         if qy and not _YT_NOT_A_QUERY.match(qy) and not is_deictic(qy):
             return qy
     return ""

@@ -44,6 +44,33 @@ class Routing(unittest.TestCase):
         self.assertTrue(r and any(x["do"] == "yt_play" for x in r[1]))
 
 
+class NearbyPhrasings(unittest.TestCase):
+    """reviewer pass: wrong-route risks around the youtube routing."""
+    def q(self, t):
+        r = nimbusd.fast_path(t, nimbusd._NoBridge())
+        ys = [x["query"] for x in (r[1] if r else []) if x["do"] == "yt_play"]
+        return ys[0] if ys else None
+
+    def test_names_that_end_in_prepositions_or_start_with_the(self):
+        self.assertEqual(self.q("play my heart will go on on youtube"), "my heart will go on")
+        self.assertEqual(self.q("play the weeknd on youtube"), "the weeknd")
+
+    def test_polite_filler_and_lead_in(self):
+        for t in ("can you play arijit singh on youtube", "play me arijit singh on youtube", "play some arijit singh on youtube",
+                  "i want to listen to arijit singh on youtube", "listen to arijit singh on youtube", "play youtube arijit singh",
+                  "open youtube and play arijit singh", "play arijit singh songs from youtube", "youtube pe arijit singh ke gaane chalao"):
+            with self.subTest(t=t):
+                self.assertTrue((self.q(t) or "").startswith("arijit singh"), t)
+
+    def test_pointers_and_controls_are_not_queries(self):
+        for t in ("play it on youtube", "play the video on youtube", "play a video on youtube", "play music on youtube", "play songs on youtube",
+                  "play something on youtube", "play on youtube", "play pause on youtube", "play that on youtube", "play my playlist on youtube",
+                  "play watch later on youtube", "play it again on youtube", "youtube pause", "youtube fullscreen", "youtube volume up",
+                  "youtube skip ad", "youtube dark mode", "youtube channel mkbhd", "youtube next", "play youtube video"):
+            with self.subTest(t=t):
+                self.assertIsNone(self.q(t), t)
+
+
 class FakeBridge:
     def __init__(self, statuses, up=True):
         self.up, self.calls, self.statuses = up, [], list(statuses)
