@@ -22,6 +22,9 @@ ADDRESSED_RES = tuple(re.compile(p, re.I) for p in (
     r"\b(?:type|write|say|send|reply)\b.{0,80}?\b(?:there|in\s+(?:the|this|that)\s+chat|in\s+(?:the\s+)?chat\s+box)\b",
     r"\b(?:in|into|on|with)\s+(?:the\s+|my\s+)?" + _CHAT + r"(?:\s+(?:chat|app|window|session|conversation|thread))?\b",
     r"\b(?:to|in)\s+(?:the|my|that|this)\s+" + _CHAT + r"\s+(?:chat|session|conversation|thread|window)\b",
+    r"\b" + _CHAT + r"\b",                                                        # a chat named anywhere: "have claude review it"
+    r"\b(?:the|that|this|my)\s+(?:chat|agent|assistant)(?:\s+(?:box|window|app|session))?\b",   # "tell the agent ...", "in the chat"
+    r"\b(?:ask|tell|message|prompt|ping)\s+(?:the\s+)?(?:agent|assistant|bot)\b",
 ))
 
 

@@ -27,7 +27,9 @@ class Guard(unittest.TestCase):
                   "ask it to run the tests", "type hello in claude", "write hi in the claude chat", "send thanks to claude",
                   "in claude, summarise this page", "claude, what is the weather", "hey nimbus, message claude about the deploy",
                   "type that there", "put this into ChatGPT", "reply in the chat that I am on my way",
-                  "go to the Freefall chat in claude and ask it to run the tests"):
+                  "go to the Freefall chat in claude and ask it to run the tests",
+                  "hey claude fix the bug", "have claude review it", "Claude Code, run tests", "let claude know it passed",
+                  "tell the agent to run tests", "use claude to refactor this", "continue in the chat"):
             with self.subTest(t=t):
                 self.assertEqual(relay_guard.refuse(t, SEND), "")
 
