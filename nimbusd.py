@@ -5740,7 +5740,7 @@ class Task:
             return f"Spotify: {a.get('query', '')}"
         if do == "widget":
             return {"list": "List widgets", "add": "Add a widget", "show": "Show a widget", "hide": "Hide a widget",
-                    "delete": "Delete a widget"}.get(a.get("op"), "Widget")
+                    "delete": "Delete a widget", "hide_all": "Hide widgets", "show_all": "Show widgets"}.get(a.get("op"), "Widget")
         if do == "clipper":
             return {"clip": "Clip this", "cite": "Cite this", "recall": "Recall clips", "export": "Export bibliography"}.get(a.get("op"), "Clipper")
         if do == "quick":
@@ -10532,6 +10532,8 @@ class Daemon:
                 return
             if camera_router and camera_router.card_action(str(o.get("what", "")), o.get("arg")):
                 return  # a button on a camera feature's card
+            if lh.card_action(str(o.get("what", "")), o.get("arg")):  # "Save this as a skill?" buttons
+                return
             if str(o.get("what", "")).startswith("reply_"):
                 replies.card_action(self, str(o["what"]), o.get("arg"), emit, lambda: Task(self, "", False))
                 return

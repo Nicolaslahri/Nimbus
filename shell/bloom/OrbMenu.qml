@@ -1,4 +1,4 @@
-// The orb's own menu: right-click the orb, or hold it, and five beads peel off along an arc on the side with
+// The orb's own menu: right-click the orb, or hold it, and six beads peel off along an arc on the side with
 // room. Each is one of the tools the old bar kept in its bottom row. Hover names it; click runs it.
 import QtQuick
 
@@ -19,10 +19,11 @@ Item {
     signal chosen(string id)
     readonly property var items: [
         { id: "quick", n: "Quick actions" }, { id: "model", n: "Model" }, { id: "jobs", n: "Scheduled" },
-        { id: "cost", n: "Cost today" }, { id: "settings", n: "Settings" }
+        { id: "cost", n: "Cost today" }, { id: "widgets", n: widgetsHidden ? "Show widgets" : "Hide widgets" }, { id: "settings", n: "Settings" }
     ]
+    property bool widgetsHidden: false         // the sixth bead: all desktop widgets away (ui.widgetLayerVisible === false)
     readonly property real reach: r + 58
-    function angle(i) { const a = (-150 + i * 30) * Math.PI / 180; return below ? -a : a }
+    function angle(i) { const a = (-155 + i * 130 / (items.length - 1)) * Math.PI / 180; return below ? -a : a }
 
     // the strands the beads ride out on
     Canvas {
@@ -60,7 +61,7 @@ Item {
             required property int index
             property real k: menu.open ? 1 : 0
             Behavior on k { SequentialAnimation {
-                PauseAnimation { duration: menu.open ? bead.index * 45 : (4 - bead.index) * 25 }
+                PauseAnimation { duration: menu.open ? bead.index * 45 : (menu.items.length - 1 - bead.index) * 25 }
                 NumberAnimation { duration: menu.open ? 420 : 200; easing.type: menu.open ? Easing.OutBack : Easing.InCubic } } }
             readonly property real a: menu.angle(index)
             x: menu.cx + Math.cos(a) * (menu.r + (menu.reach - menu.r) * k) - 23
@@ -99,6 +100,10 @@ Item {
                     }
                     else if (id === "jobs") { g.beginPath(); g.roundedRect(4, 6, 16, 14, 3, 3); g.stroke(); g.beginPath(); g.moveTo(4, 10.5); g.lineTo(20, 10.5); g.moveTo(8.5, 3.5); g.lineTo(8.5, 7); g.moveTo(15.5, 3.5); g.lineTo(15.5, 7); g.stroke()
                         g.beginPath(); g.moveTo(9, 15.5); g.lineTo(11.3, 17.6); g.lineTo(15.2, 13.4); g.stroke() }
+                    else if (id === "widgets") {
+                        g.beginPath(); g.roundedRect(4, 4, 7, 7, 2, 2); g.roundedRect(13, 4, 7, 7, 2, 2); g.roundedRect(4, 13, 7, 7, 2, 2); g.roundedRect(13, 13, 7, 7, 2, 2); g.stroke()
+                        if (menu.widgetsHidden) { g.beginPath(); g.moveTo(3, 21); g.lineTo(21, 3); g.stroke() }
+                    }
                     else if (id === "cost") { for (let i = 0; i < 4; i++) { const h = [6, 10, 8, 14][i]; g.beginPath(); g.moveTo(5.5 + i * 4.5, 20); g.lineTo(5.5 + i * 4.5, 20 - h); g.stroke() } }
                     else { for (let i = 0; i < 3; i++) { const y = 6.5 + i * 5.5, kx = [15, 8, 13][i]; g.beginPath(); g.moveTo(4, y); g.lineTo(20, y); g.stroke()
                         g.fillStyle = "#0a0b10"; g.beginPath(); g.arc(kx, y, 2.6, 0, 2 * Math.PI); g.fill(); g.stroke(); g.fillStyle = String(ink) } }
