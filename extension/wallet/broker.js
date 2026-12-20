@@ -141,7 +141,7 @@
           if (prep.origin !== frame.origin) { await call(req.tab, frameId, () => globalThis.NimbusWallet.fill.cancel()); return refuse("frame_origin_changed", { origin: prep.origin }); }
           let rel;
           try {
-            rel = await native.releaseFill({ nonce: req.nonce, origin: prep.origin, frame_url: prep.frame_url, role: req.role, tab: req.tab, frame: frameId });
+            rel = await native.releaseFill({ nonce: req.nonce, origin: prep.origin, frame_url: prep.frame_url, role: req.role, tab: req.tab, frame: frameId, top_origin: top.origin });
           } catch (e) {
             await call(req.tab, frameId, () => globalThis.NimbusWallet.fill.cancel()).catch(() => {});
             return refuse(e.reason || e.message || "native_error", { origin: prep.origin });
@@ -234,7 +234,7 @@
       let value = null;
       try {
         let rel;
-        try { rel = await native.releaseFill({ nonce: req.nonce, origin: frame.origin, frame_url: frame.url, role, tab: tabId }); }
+        try { rel = await native.releaseFill({ nonce: req.nonce, origin: frame.origin, frame_url: frame.url, role, tab: tabId, top_origin: top.origin }); }
         catch (e) { return refuse(e.reason || e.message || "native_error", { origin: frame.origin }); }
         value = rel && rel.value; rel = null;
         if (typeof value !== "string") return refuse("no_value");

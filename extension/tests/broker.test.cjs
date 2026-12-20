@@ -123,6 +123,7 @@ const fill = (t, handle, role, frame) => broker.run({ op: "wallet.fill", tab: t.
       assert.strictEqual(r.ok, true, role + JSON.stringify(r)); assert.strictEqual(r.cross_origin, true); assert.strictEqual(r.gateway, null);
       assert.strictEqual(await val(t, sel, gw), { "cc-number": FAKE.card, "cc-exp": FAKE.exp, "cc-csc": FAKE.cvv, "cc-name": FAKE.name }[role]);
     }
+    assert.ok(wallet.log.length && wallet.log.every((l) => typeof l.top_origin === "string" && l.top_origin.startsWith("https://")), "the top page origin always goes to the wallet");
     const bad = await fill(t, "card:hdfc", "cc-number", ev);
     assert.strictEqual(bad.ok, false); assert.strictEqual(bad.reason, "origin_mismatch");
     assert.strictEqual(await val(t, "#num", ev), "");
