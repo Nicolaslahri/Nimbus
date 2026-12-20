@@ -245,6 +245,13 @@ function notice(ev, d, ui) {
     }
     case "fix_result":
         return d.ok === false && d.plain ? { text: str(d.plain), tone: "warn" } : null
+    case "camera_paused": {
+        var fs = d.features || []
+        if (fs.length === 0) return null
+        var names = fs.map(function (f) { return str(f.title || f.id) })
+        return { text: "Camera features paused after restart: " + names.join(", "), tone: "warn", life: 14, action: "Resume",
+                 act: { k: "modes", d: { "do": "camera_resume" } } }
+    }
     case "backonline": return { text: "Back online", tone: "ok" }
     }
     return null

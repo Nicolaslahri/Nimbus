@@ -31,6 +31,34 @@ TABLE = {
 START_WAIT_S = 5.0
 _result_sink = None
 
+# Continuous features that were on before a daemon restart. They stay granted but do not run until the user starts them
+# (a switch, the Start button, a voice phrase) or says "resume camera": a restart must never light the camera by itself.
+_paused: list = []
+_paused_lock = threading.Lock()
+
+
+def set_paused(ids) -> None:
+    with _paused_lock:
+        _paused[:] = list(dict.fromkeys(ids))
+
+
+def paused_ids() -> list:
+    with _paused_lock:
+        return list(_paused)
+
+
+def is_paused(fid: str) -> bool:
+    with _paused_lock:
+        return fid in _paused
+
+
+def clear_paused(fid: str | None = None) -> None:
+    with _paused_lock:
+        if fid is None:
+            _paused.clear()
+        elif fid in _paused:
+            _paused.remove(fid)
+
 
 def set_result_sink(fn) -> None:
     """fn(feature_id, ok, text): told when a start that outlived START_WAIT_S finishes (settings_api shows it)."""
@@ -167,6 +195,7 @@ def start(fid: str) -> str:
     spec = feat.registry.get(fid)
     if spec is None or not spec.uses_camera:
         return "Unknown camera feature."
+    clear_paused(fid)   # starting it is the user's own say-so: it is no longer waiting for one
     row = TABLE.get(fid)
     if row is None or row[1] is None:
         return f"Say \"{how(fid)}\" to use this one." if how(fid) else "Start this one by voice."
@@ -188,6 +217,7 @@ def stop(fid: str) -> str:
     spec = feat.registry.get(fid)
     if spec is None:
         return "Unknown camera feature."
+    clear_paused(fid)
     row = TABLE.get(fid)
     err = ""
     if row is not None and row[2] is not None:

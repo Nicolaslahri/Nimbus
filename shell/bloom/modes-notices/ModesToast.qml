@@ -16,7 +16,7 @@ Item {
     property string more: ""            // "+2 more waiting", or the notice's own second part ("to 0.9.4")
     property int serial: 0              // changes with every new notice: the drain starts again
     property bool hc: false
-    property real life: note && note.action ? 6.2 : 4.2
+    property real life: note && note.life ? note.life : note && note.action ? 6.2 : 4.2
     property real birth: 0
     readonly property real t: Math.max(0, clock - birth - 0.5)
     signal action()

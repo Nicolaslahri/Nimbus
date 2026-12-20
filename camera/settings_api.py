@@ -58,6 +58,7 @@ def _feature_row(s, have: dict, d: dict, killed: bool) -> dict:
     return {"id": s.id, "title": s.title, "icon": s.icon, "description": s.description,
             "cloud_capable": s.cloud_capable, "enabled": on, "cloud": have.get(s.id, {}).get("cloud_frames", False),
             "how": live.how(s.id),                       # the phrase to say, in plain words: Say "<how>"
+            "paused": bool(on and not run and live.is_paused(s.id)),   # was on before a restart; waits for Start / Resume
             "running": run,                              # holding the camera right now (the indicator dot is showing)
             "continuous": live.is_continuous(s.id),      # runs by itself once switched on (gestures, presence, posture)
             "can_start": bool(on and not run and not killed and live.has_start(s.id) and d["cv2"])}
@@ -67,7 +68,7 @@ def state(error: str = "") -> dict:
     feat.discover()
     have = consent.all_features()
     d, killed = deps.info(), kill.is_tripped()
-    return {"killed": killed, "cloud_target": cloud_target(), "error": error or _last_error,
+    return {"killed": killed, "paused": live.paused_ids(), "cloud_target": cloud_target(), "error": error or _last_error,
             "features": [_feature_row(s, have, d, killed) for s in feat.registry.values() if s.uses_camera],
             "deps": d,
             "ledger": {"persist": ledger.get_ledger().persist}}
@@ -107,6 +108,14 @@ def handle(o: dict) -> dict:
                 err = "Unknown camera feature."
             else:
                 err = live.start(fid) if op == "start" else live.stop(fid)
+        elif op == "resume":   # the orb's "Camera features paused after restart" toast, or Settings
+            from . import router  # noqa: PLC0415
+            msg = router.resume_paused()
+            err = msg if msg.startswith(("The camera is switched off", "No camera features")) else ""
+        elif op == "stop_all":   # the orb's camera-in-use bead: stop every feature that holds the camera (not the kill switch)
+            ids = [l["feature_id"] for l in live._broker().active_leases(block_s=0.5)]
+            for f in dict.fromkeys(ids):
+                err = live.stop(f) or err
         elif op == "install_deps":   # only ever from the local Settings page: pip into this Python's own environment
             err = deps.install()
         elif op == "download_models":   # the Download model button: MediaPipe's official files into <config>/models

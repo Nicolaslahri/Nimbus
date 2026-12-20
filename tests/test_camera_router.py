@@ -2,7 +2,8 @@ import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirn
 import unittest
 from unittest import mock
 
-from camera import consent, kill, router
+import threading
+from camera import consent, kill, live, router
 from camera import features as feat
 from camera.errors import CameraError
 from camera.fakes import FakeVision
@@ -143,16 +144,21 @@ class Router(CamCase):
         self.assertTrue(ev.wait(2))
         self.assertEqual(done, [True])
 
-    def test_boot_starts_loops_only_for_granted_features(self):
+    def test_boot_starts_nothing_even_for_granted_features(self):
+        """Round 22: a restart must never light the camera. Granted features wait, paused, for the user (see test_r22_camera)."""
         started = []
         feat.register_feature(FeatureSpec(id="gestures", title="Gestures", icon="x", default_fps=5, phrases=[], needs_vision=False,
                                           cloud_capable=False, run=lambda c, t: Result(), start_loop=lambda ctx: started.append(1)))
+        self.addCleanup(live.clear_paused)
         with mock.patch.object(feat, "discover", return_value=[]):
             self.assertEqual(router.boot(), [])
             consent.grant("gestures")
-            self.assertEqual(router.boot(), ["gestures"])
+            self.assertEqual(router.boot(), [])
+            self.assertEqual(live.paused_ids(), ["gestures"])
             kill.trip()
             self.assertEqual(router.boot(), [])
+        threading.Event().wait(0.1)
+        self.assertEqual(started, [])
 
 
 class ExampleFeature(CamCase):

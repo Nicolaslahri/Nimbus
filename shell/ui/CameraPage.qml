@@ -185,6 +185,13 @@ Item {
                                 tone: "success"
                                 icon: "videocam"
                             }
+                            Badge {
+                                objectName: "camPaused_" + feat.modelData.id
+                                visible: feat.modelData.running !== true && feat.modelData.paused === true
+                                text: qsTr("Paused")
+                                tone: "warning"
+                                icon: "pause"
+                            }
                             Button {
                                 objectName: "camStart_" + feat.modelData.id
                                 visible: feat.modelData.running !== true && feat.modelData.can_start === true

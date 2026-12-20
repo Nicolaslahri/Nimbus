@@ -39,6 +39,7 @@ QtObject {
     property bool repairGone: false
 
     // ---- Notices: a queue, one toast at a time; every notice is also kept in the history
+    property real cameraPausedAt: 0
     property var pending: []
     property var current: null                      // {text, tone, action, act, more}
     property int serial: 0                          // changes with each new current, so the toast restarts its drain
@@ -90,6 +91,9 @@ QtObject {
             if (d.state === "done" || d.state === "failed") enrollTimer.restart()
             else if (d.state === "timeout" || d.state === "cancelled") enrollGone = true
             break
+        case "camera_paused":       // the daemon says it at boot and again when a window connects: once a minute is enough
+            if (Date.now() - cameraPausedAt < 60000) break
+            cameraPausedAt = Date.now(); push(MB.notice(ev, d, ui)); break
         default: push(MB.notice(ev, d, ui))
         }
     }
@@ -113,6 +117,8 @@ QtObject {
         case "enroll_cancel": voiceLine("enroll cancel"); enrollGone = true; break
         case "undo": if (d.id) ui.toClient({ cmd: "undo", undo_id: d.id }); else if (ui.fb) ui.fb.undo(); break
         case "clear_notices": history = []; break
+        case "camera_resume": ui.toClient({ cmd: "camera", op: "resume" }); break      // one click, no second confirm: the user's own say-so
+        case "camera_stop": ui.toClient({ cmd: "camera", op: "stop_all" }); break
         case "repair_fix": for (var i = 0; i < (d.ids || []).length; i++) ui.toClient({ cmd: "setup_fix", id: d.ids[i] }); repairGone = true; break
         case "repair_dismiss": for (var j = 0; j < (d.ids || []).length; j++) ui.toClient({ cmd: "onboarding_set", op: "dismiss_repair", id: d.ids[j] }); repairGone = true; break
         case "tip_never": ui.toClient({ cmd: "tips_dismiss", id: d.id, never: true }); tipGone = true; break

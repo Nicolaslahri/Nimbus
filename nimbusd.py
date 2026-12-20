@@ -10815,6 +10815,8 @@ class Daemon:
         threading.Thread(target=self.ae_setup, daemon=True).start()
         models0 = model_list(self.cfg)
         emit("ready", self.ready_payload())
+        if camera_router and camera_router.paused_event():   # boot ran before any window was listening: say it once more
+            emit("camera_paused", camera_router.paused_event())
         _s = accessibility.load()
         emit("a11y", {**_s, "palette": accessibility.palette(_s)})
         discovery_cache.release(then=lambda: self._rediscovered(models0))  # last run's tools and servers, now checked
@@ -11217,6 +11219,8 @@ class Daemon:
             elif cmd == "status":
                 if camera_settings:
                     emit("camera_settings", camera_settings.state())
+                    if camera_router and camera_router.paused_event():   # the UI missed the boot-time toast: say it again
+                        emit("camera_paused", camera_router.paused_event())
                 emit("ready", {**self.ready_payload(), "usage": self.meter.summary(), "onboarding": _onboarding_snapshot()})
                 emit("offline", self.net.snapshot())
                 emit("profile", PROFILES.payload())

@@ -39,6 +39,7 @@ Item {
     readonly property string hitRects: host.hitRects
     readonly property real clock: _clock
     readonly property var pillItem: pill
+    readonly property var camBeadObj: camBead       // the camera-in-use bead, for tests
     readonly property var modesObj: modes          // Modes and Notices state (shell/bloom/modes-notices), for tests
     readonly property var orbView: orb
     readonly property var beadsItem: beads
@@ -235,6 +236,19 @@ Item {
         onAction: { const a = modes.current ? modes.current.act : null; if (a) stage.runAct({ k: a.k, d: a.d }); modes.advance() }
         onExpired: modes.advance()
         onOpened: { modes.historyRequested(); modes.advance() }
+    }
+
+    // ---- the camera-in-use bead: on while any camera feature holds the camera (daemon "camera" event), Stop in its capsule
+    CameraBead {
+        id: camBead
+        anchors.fill: parent; z: 6
+        ui: stage.ui
+        cx: stage.orbCenter.x; cy: stage.orbCenter.y; r: pill.r
+        family: stage.host.fontFamily
+        hc: stage.ui.hc === true
+        offscreen: stage.offscreen
+        clock: stage._clock
+        onStopRequested: modes.act({ "do": "camera_stop" })
     }
 
     // ---- the orb: the arc engine's globe, or beads forming a figure / eyes / a code / a record
@@ -448,7 +462,7 @@ Item {
     }
 
     // ---- what the host needs to know: where clicks land, whether it needs the keyboard
-    readonly property var _hits: stage._menuOpen ? [catcher] : [orbHit, pill.hitBox, toast.hitBox].concat(cardsLayer.hitItems)
+    readonly property var _hits: stage._menuOpen ? [catcher] : [orbHit, pill.hitBox, toast.hitBox, camBead.hitBox].concat(cardsLayer.hitItems)
     Binding { target: stage.host; property: "hitItems"; value: stage._hits }
     Binding { target: stage.host; property: "hitRects"; value: stage._rects() }
     function _rects() {
@@ -458,6 +472,7 @@ Item {
             const o = BL.orbHit(orbCenter.x, orbCenter.y, orbD); l.push(o)
             if (pill.hitBox.width > 0) l.push([pill.hitBox.x, pill.hitBox.y, pill.hitBox.width, pill.hitBox.height])
             if (toast.hitBox.width > 0) l.push([toast.hitBox.x, toast.hitBox.y, toast.hitBox.width, toast.hitBox.height])
+            if (camBead.hitBox.width > 0) l.push([camBead.hitBox.x, camBead.hitBox.y, camBead.hitBox.width, camBead.hitBox.height])
             for (const r of cardsLayer.hitRects()) l.push(r)
         }
         return JSON.stringify(BB.hitList(l))

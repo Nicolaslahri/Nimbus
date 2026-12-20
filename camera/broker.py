@@ -159,6 +159,10 @@ class CameraBroker:
     def _real_factory(self, w, h, fps):
         return devices.open_device(self._cfg.get("device"), w, h, fps)
 
+    def set_device(self, device_id) -> None:
+        """Choose the camera by id for the next time the device opens (one that is open now keeps running until then)."""
+        self._cfg["device"] = device_id
+
     def _device_available(self) -> bool:
         if self._injected_factory is None and sys.platform == "win32":
             # list_devices() would open every index on Windows, with the broker lock held; a driver that hangs there

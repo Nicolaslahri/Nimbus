@@ -19,6 +19,13 @@ CLEAR_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:camera\s+on|(?:turn|swit
 GRANT_RES = (re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:turn\s+on|enable|switch\s+on)\s+(?:the\s+)?camera\s+for\s+(?P<f>.+?)\W*$", re.I),
              re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?allow\s+(?P<f>.+?)\s+to\s+use\s+(?:the\s+|my\s+)?camera\W*$", re.I))
 
+RESUME_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:please\s+)?(?:resume|restart|continue)\s+(?:the\s+|my\s+)?camera(?:\s+features?)?\W*$", re.I)
+_LIST_CAMS_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:please\s+)?(?:(?:list|show)(?:\s+me)?(?:\s+(?:all|the|my|available))*\s+(?:cameras|webcams)"
+                           r"|(?:what|which)\s+(?:cameras|webcams)\s+(?:do\s+i\s+have|are\s+(?:there|available|connected)|can\s+i\s+use))\W*$", re.I)
+_SWITCH_CAM_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:please\s+)?(?:switch|change|use|set|select|choose|swap)\s+(?:the\s+|my\s+)?(?:camera|webcam)\s+(?:to|over to|with)\s+(?:the\s+)?(?P<n>.+?)\W*$"
+                            r"|^\W*(?:(?:hey\s+)?nimbus\W+)?(?:please\s+)?use\s+(?:the\s+)?(?:camera|webcam)\s+(?!to\b)(?P<n3>.+?)\W*$"
+                            r"|^\W*(?:(?:hey\s+)?nimbus\W+)?(?:please\s+)?use\s+(?:the\s+)?(?P<n2>.+?)\s+(?:as\s+(?:the\s+|my\s+)?)?(?:camera|webcam)\W*$", re.I)
+
 LEDGER_ID = "camera-ledger"   # the privacy auditor: answers status questions with a card when it is registered
 _env = {"emit": None, "confirm": None, "broker": None, "vision": None}
 
@@ -58,6 +65,19 @@ def _find_feature(name: str):
             continue
         if key in (re.sub(r"[^a-z0-9]+", "", spec.id.lower()), re.sub(r"[^a-z0-9]+", "", spec.title.lower())):
             return spec
+    return None
+
+
+def _device_command(t: str):
+    """"switch/use/change the camera to <name>" and "list cameras": answered here, no model. None when t is neither."""
+    from . import camdevice  # noqa: PLC0415
+    m = _SWITCH_CAM_RE.match(t)
+    if m:
+        # "use the camera to scan this" is another request: with "use", a name that matches no camera is not ours
+        explicit = not re.match(r"\W*(?:(?:hey\s+)?nimbus\W+)?(?:please\s+)?use\b", t, re.I)
+        return camdevice.switch_to(m.group("n") or m.group("n3") or m.group("n2"), explicit=explicit)
+    if _LIST_CAMS_RE.match(t) and not STATUS_RE.match(t):
+        return camdevice.list_text()
     return None
 
 
@@ -116,6 +136,15 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
                 _info("Camera", "The camera is allowed again. Turn on each feature you want in Settings.")
             else:
                 _info("Camera", "To turn the camera back on, use the Camera switch in Settings.")
+        _finish(done, True)
+        return True
+    if RESUME_RE.match(t):
+        _info("Camera", resume_paused())
+        _finish(done, True)
+        return True
+    sw = _device_command(t)
+    if sw is not None:
+        _info("Camera", sw)
         _finish(done, True)
         return True
     for rx in GRANT_RES:
@@ -197,19 +226,41 @@ def _start_ledger() -> None:
 
 
 def boot() -> list:
-    """Called once by the daemon at start. Finds the features and starts the loop of each one the user has already
-    enabled. With nothing granted this touches no camera and starts nothing."""
-    started = []
+    """Called once by the daemon at start. Finds the features and opens NOTHING: a continuous feature (gestures, presence
+    pause, posture coach) the user had on before this restart stays granted but starts paused, and paused_event() tells the
+    orb so the user can resume it in one click. The camera light must never come on by itself after a restart. Returns the
+    ids that were started (always none)."""
     _start_ledger()
+    live.clear_paused()
     if not any(v["enabled"] for v in consent.all_features().values()):
-        return started
+        return []
     feat.discover()
-    for spec in list(feat.registry.values()):
-        if spec.start_loop and consent.is_granted(spec.id) and not kill.is_tripped():
-            threading.Thread(target=spec.start_loop, args=(make_context(spec),), name=f"camera-loop-{spec.id}", daemon=True).start()
-            started.append(spec.id)
-    for fid in live.continuous_ids():   # granted before this start (a restart): they run again, as they did before
-        if fid in feat.registry and consent.is_granted(fid) and not kill.is_tripped() and fid not in started and deps.have("cv2"):
-            threading.Thread(target=live.start, args=(fid,), name=f"camera-start-{fid}", daemon=True).start()
-            started.append(fid)
-    return started
+    if not kill.is_tripped():
+        wait = [s.id for s in feat.registry.values() if s.start_loop and consent.is_granted(s.id)]
+        wait += [f for f in live.continuous_ids() if f in feat.registry and consent.is_granted(f) and f not in wait]
+        live.set_paused(wait)
+        ev = paused_event()
+        if ev:
+            _out("camera_paused", ev)
+    return []
+
+
+def paused_event():
+    """{"features": [{"id", "title"}]} for the features waiting to be resumed, or None when there are none."""
+    rows = [{"id": f, "title": feat.registry[f].title if f in feat.registry else f} for f in live.paused_ids()
+            if consent.is_granted(f)]
+    return {"features": rows} if rows else None
+
+
+def resume_paused() -> str:
+    """Start every paused feature (the user's one click or "resume camera"). Returns a sentence for the user."""
+    ids = [f for f in live.paused_ids() if consent.is_granted(f) and f in feat.registry]
+    if kill.is_tripped():
+        return "The camera is switched off. Switch it back on first."
+    if not ids:
+        live.clear_paused()
+        return "No camera features are paused."
+    titles = [feat.registry[f].title for f in ids]
+    for fid in ids:
+        threading.Thread(target=live.start, args=(fid,), name=f"camera-start-{fid}", daemon=True).start()
+    return "Resuming " + ", ".join(titles) + "."

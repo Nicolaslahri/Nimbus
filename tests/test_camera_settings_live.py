@@ -110,19 +110,21 @@ class Live(CamCase):
         for op in ("start", "stop"):
             self.assertEqual(settings_api.handle({"op": op, "feature": "nope"})["error"], "Unknown camera feature.")
 
-    def test_boot_restarts_granted_continuous_only_with_opencv(self):
+    def test_boot_pauses_granted_continuous_and_resume_runs_them(self):
+        """Round 22: boot opens nothing; the feature waits, paused, until the user resumes it (then it runs its start phrase)."""
         consent.grant("gesture-keys")
-        self.deps["cv2"] = False
+        self.addCleanup(live.clear_paused)
         self.assertEqual(router.boot(), [])
-        self.deps["cv2"] = True
-        started = router.boot()
-        self.assertIn("gesture-keys", started)
-        self.assertNotIn("posture-coach", started)   # not granted: nothing starts
+        import time; time.sleep(0.1)
+        self.assertEqual(self.ran, [])
+        self.assertEqual(live.paused_ids(), ["gesture-keys"])   # not granted ones (posture-coach) are not waiting
+        self.assertIn("gesture-keys", router.resume_paused())
         for _ in range(100):
             if self.ran:
                 break
-            import time; time.sleep(0.02)
+            time.sleep(0.02)
         self.assertEqual(self.ran[0], ("gesture-keys", "enable gestures"))
+        self.assertEqual(live.paused_ids(), [])
 
     def test_table_phrases_match_the_real_features(self):
         import importlib, pkgutil, re  # noqa: PLC0415
