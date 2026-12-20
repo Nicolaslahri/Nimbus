@@ -299,6 +299,8 @@ function computeBeat(ui, ctx) {
         return mk("a-choice", GROUPS.working, { scene: "waiting", label: "Next step?", text: str(w.label),
             acts: [act("Stop", "step", { id: w.id, "do": "stop" }), act("Skip", "step", { id: w.id, "do": "skip" }), act("Next", "step", { id: w.id, "do": "next" })], needsAnswer: true })
     }
+    // 3b. first-run setup: the wizard's current step, said by the orb (onboarding-care/OnboardingFlow.qml builds ctx.onb)
+    if (ctx.onb) return ctx.onb
     // 4. a menu panel the user opened from the orb
     if (ctx.panel === "quick") {
         var pal = ui.quickPalette, items = pal && pal.items ? pal.items : []
@@ -327,7 +329,7 @@ function computeBeat(ui, ctx) {
             sub: Math.round(num(td.tokens) / 1000) + "k tokens  ·  " + money(mo.cost) + " this month", dismissable: true })
     }
     // 5. a result card
-    if (ui.card && ui.showResults !== false) return fromCard(ui.card, ui)
+    if (ui.card && ui.showResults !== false) return ctx.care || fromCard(ui.card, ui)     // ctx.care: the eye / stretch / water / break reminders (onboarding-care/care_beats.js)
     // 6. work in progress
     var sm = ui.stepsModel
     var nsteps = sm ? (typeof sm.count === "number" ? sm.count : (sm.length || 0)) : 0

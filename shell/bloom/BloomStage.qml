@@ -91,6 +91,9 @@ Item {
         now: stage.nowMs
         ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice, modes: modes.ctx, onb: onb.beat, care: stage.ui.card ? Care.fromCard(stage.ui.card, stage.nowMs) : null })
     }
+    // first-run setup: the wizard (shell/ui/OnboardingWizard) said by the orb
+    OC.OnboardingFlow { id: onb; ui: stage.ui }
+    readonly property var onboardingFlow: onb      // tests and the host read the setup state through this
     // transient notices: shown once when they start, then they fade
     Connections {
         target: stage.ui
@@ -179,7 +182,8 @@ Item {
         onAction: name => { const t = stage.transportByName(name); stage.runAct(t || stage.actByName(name)) }
         onPicked: i => { const r = (stage.beat.rows || [])[i]; if (r && r.pick) stage.runAct(r.pick) }
         onSubmitted: s => {
-            if (stage.beat.secret) stage.emit("secret", { id: stage.beat.secretId, value: s })
+            if (stage.beat.onb) onb.submit(s)
+            else if (stage.beat.secret) stage.emit("secret", { id: stage.beat.secretId, value: s })
             else if (stage.beat.search) stage.emit("palette", { run: true })
             else if (s.trim() !== "") stage.emit("submit", { text: s })
         }
@@ -344,6 +348,7 @@ Item {
         tint: orb.accent
         text: stage.figureText
         glyph: stage.beat.glyph || ""
+        level: stage.beat.level !== undefined ? stage.beat.level : -1
         fraction: stage.beat.timer ? Math.max(0, Math.min(1, stage.timerLeft / stage.beat.timer.total)) : stage.beat.job ? Math.min(0.99, stage.beat.job.pct / 100) : -1
     }
 
@@ -436,6 +441,7 @@ Item {
     Binding { target: stage.host; property: "keyboardWanted"; value: stage.typing || stage._menuOpen || stage.beat.wantsKeys === true }
     Binding { target: stage.host; property: "keyboardExclusive"; value: stage.beat.exclusive === true }
 
+    Keys.onReleased: e => { if (onb.keyUp(e)) e.accepted = true }
     Keys.onPressed: e => {
         if (e.key === Qt.Key_Escape) { closeAll(); e.accepted = true }
         else if (e.key === Qt.Key_Comma && (e.modifiers & Qt.ControlModifier)) { openMenu(true); e.accepted = true }

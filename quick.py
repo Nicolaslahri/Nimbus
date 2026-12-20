@@ -3823,6 +3823,13 @@ def card_action(what: str, arg, emit) -> None:
         scamcheck.card_action(what, arg, emit,
                               copy=lambda t: card_action("copy", t, lambda *_a: None),
                               compose=lambda to, su, body: open_path(integrations.compose_url(to, su, body)))
+    elif str(what).startswith("breaks_"):  # the eye / stretch / water card's buttons: the same answers as saying "later", "skip", "I drank a glass"
+        import breaks
+        a = {"later": {"act": "snooze"}, "skip": {"act": "skip"}, "water": {"act": "water", "ml": None},
+             "done": {"act": "done", "kind": str(arg or "stretch")}}.get(str(what)[7:])
+        if a:
+            r = breaks.handle({"do": "breaks", **a}, emit)
+            emit("say", r if isinstance(r, str) else str(r.get("say", "")))
     elif what == "cancel_timer" and FOCUS.s and FOCUS.s["id"] == arg:
         FOCUS.stop()
         emit("say", "Focus ended")

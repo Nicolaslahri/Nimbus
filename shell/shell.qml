@@ -35,6 +35,7 @@ ShellRoot {
     property bool alwaysOn: false
     property string askBefore: "deletes"     // "deletes" (default, asks only before deleting things) | "more"
     readonly property bool askDeletes: askBefore === "more"   // older name, kept for cards that still read it
+    readonly property var onboardWizard: wizard      // bloom/onboarding-care/OnboardingFlow reads the real wizard through this
     readonly property bool wizardLive: wizard.visible              // the first-run wizard owns the setup nudge, so SetupCard stays hidden
     property var grants: null          // folder access state from nimbusd ("grants" event)
     property bool showGrants: false
@@ -524,6 +525,7 @@ ShellRoot {
         case "card":
             if (d.via === "job") toClient({ cmd: "job", what: d.name, id: d.arg })
             else root.cardAction(d.name, d.arg)
+            if (d.dismiss === true) root.card = null       // a care card's button answers it and clears it
             break
         case "step": toClient({ cmd: "step", id: d.id, "do": d["do"] }); break
         case "pick":
@@ -948,7 +950,7 @@ ShellRoot {
                 dockTimer.restart()
             }
             root.wake(); root.trayShown = true
-            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : d.type === "actions" ? 30000 : d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "maker" ? 20000 : 14000
+            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : d.type === "actions" ? 30000 : (d.type === "break" || d.kind === "eye" || d.kind === "stretch" || d.kind === "water") ? 90000 : d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "maker" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "jobs") {
             // scheduler snapshot (scheduler/ui.py): rows for the Scheduled panel, optional open flag
@@ -1477,7 +1479,7 @@ ShellRoot {
     readonly property color onAccent: lk("onAccent", "#121929")
     // Rows for the cards shell.qml adds to the CardStack (CardStack's own cards use 0-3, 49-53 and 97-99). i = 1..12, far to near the bar.
     readonly property var extraCards: [grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, notice, phoneDevicesCard, walletCards, premiereHostObj]
-    readonly property var extraHit: extraCards.filter(i => i && i.visible)
+    readonly property var extraHit: extraCards.filter(i => i && i.visible && i !== wizard)     // the wizard is said by the orb (bloom/onboarding-care), not drawn here
     readonly property int barWidth: Math.round(640 * lk("scale", 1))
     readonly property string assistantName: lk("name", "Nimbus")
     readonly property string wakeName: lk("wake", "Nimbus")
@@ -1749,14 +1751,16 @@ ShellRoot {
                 live: onboard.live
                 osName: "linux"
                 busy: root.busy
-                barExpanded: root.expanded
+                opacity: 0                // never drawn: the orb says each step (bloom/onboarding-care); the screens keep running unseen
+                Layout.maximumHeight: 0
+                barExpanded: true         // there is no bar: the wizard runs unseen and the orb says each step
+                tourAfterSetup: false     // the tour is not part of the bloom setup: "All set" closes it
                 suppress: root.busy || root.confirm !== null || root.showSettings
                 // leave room for a result card or the task tray when a sample command runs inside the wizard
                 maxCardHeight: 430
                 visible: false      // the switch is a toast now (bloom/cards_Layer.qml); Settings > Profiles picks one
                 onSend: (cmd, payload) => onboard.send(cmd, payload)
                 onOpenSettings: id => settingsApp.open(id)      // the tour's "Set up"
-                onOpened: root.expanded = true
             }
 
             Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible

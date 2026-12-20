@@ -357,7 +357,13 @@ class Breaks:
         if kind == "water":
             d = self.today()["water_ml"]
             text = f"Time for a glass of water. {self.glasses(d)} of {self.glasses(self.cfg['goal_ml'])} glasses today."
-        self.deliver(kind, text, {"title": TEXT[kind][0], "icon": TEXT[kind][1], "snooze_left": not self.pending["snoozed"]})
+        info = {"title": TEXT[kind][0], "icon": TEXT[kind][1], "snooze_left": not self.pending["snoozed"], "kind": kind, "at": now}
+        if kind == "water":  # the bloom card draws a glass filled to today's level, so it needs the numbers, not just the sentence
+            gl = max(1, self.cfg["glass_ml"])
+            info["cups"], info["goal"] = round(self.today()["water_ml"] / gl, 2), round(self.cfg["goal_ml"] / gl, 2)
+        elif kind == "eye":
+            info["seconds"] = 20
+        self.deliver(kind, text, info)
 
     def glasses(self, ml: float) -> str:
         g = ml / max(1, self.cfg["glass_ml"])
@@ -580,8 +586,12 @@ _EMIT = lambda ev, data: None  # noqa: E731
 
 
 def _deliver_default(kind: str, text: str, info: dict) -> None:
-    _EMIT("card", {"type": "info", "icon": info["icon"], "title": info["title"],
-                   "text": text + ("  Say \"later\" or \"skip\"." if kind else "")})
+    card = {"type": "info", "icon": info["icon"], "title": info["title"],
+            "text": text + ("  Say \"later\" or \"skip\"." if kind else "")}
+    for k in ("kind", "at", "snooze_left", "cups", "goal", "seconds"):  # the bloom card's figure and buttons read these
+        if k in info:
+            card[k] = info[k]
+    _EMIT("card", card)
     if engine().cfg.get("notify"):
         try:
             if WIN:
