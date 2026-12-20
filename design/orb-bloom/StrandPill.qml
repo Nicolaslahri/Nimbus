@@ -1,0 +1,265 @@
+// A pill drawn by the orb: two strands peel off the orb's rim, sweep out on the side with the most room and trace
+// the pill's outline, loose beads follow them, then the glass and the words arrive. Hiding plays it backwards.
+// Design study: nothing here talks to the daemon.
+import QtQuick
+
+Item {
+    id: pill
+    anchors.fill: parent
+
+    property real cx: 0                 // orb centre
+    property real cy: 0
+    property real r: 80                 // orb radius
+    property color tint: "#8fe5ff"
+    property color tint2: "#b9a8ff"
+    property bool shown: false
+    property string label: ""
+    property string text: ""
+    property var actions: []            // ["Deny", "Allow once"]: the last one is the main one
+    property bool input: false
+    property real clock: 0              // seconds, driven by the host
+    property string family: "sans-serif"
+    signal action(string name)
+    signal submitted(string text)
+
+    readonly property real gap: Math.max(26, r * 0.42)
+    readonly property real corner: 30
+    readonly property font bodyFont: Qt.font({ family: pill.family, pixelSize: 19, weight: Font.Normal, letterSpacing: 0.1 })
+
+    // ---- growth: 0 nothing, 1 complete
+    property real t: shown ? 1 : 0
+    Behavior on t { NumberAnimation { duration: pill.shown ? 900 : 420; easing.type: pill.shown ? Easing.OutCubic : Easing.InCubic } }
+
+    // ---- size, from the content
+    TextMetrics { id: tm; font: pill.bodyFont; text: pill.text }
+    readonly property real flowW: input ? 360 : Math.min(410, Math.ceil(tm.advanceWidth) + 8)
+    readonly property real pwT: Math.max(150, col.implicitWidth + 56)
+    readonly property real phT: Math.max(54, col.implicitHeight + 30)
+    property real pw: pwT
+    property real ph: phT
+    Behavior on pw { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
+    Behavior on ph { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
+
+    // ---- side: wherever the screen has room, in this order
+    readonly property string side: {
+        const m = 28
+        if (width - (cx + r + gap) - m >= pwT) return "right"
+        if (cx - r - gap - m >= pwT) return "left"
+        if (cy - r - gap - m >= phT) return "top"
+        return "bottom"
+    }
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
+    readonly property real pxT: side === "right" ? cx + r + gap : side === "left" ? cx - r - gap - pw
+                               : clamp(cx - pw / 2, 20, width - pw - 20)
+    readonly property real pyT: side === "top" ? cy - r - gap - ph : side === "bottom" ? cy + r + gap
+                               : clamp(cy - ph / 2, 20, height - ph - 20)
+    property real px: pxT
+    property real py: pyT
+    Behavior on px { enabled: pill.t > 0.02; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+    Behavior on py { enabled: pill.t > 0.02; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+
+    function ease(n) { n = Math.max(0, Math.min(1, n)); return n * n * (3 - 2 * n) }
+    readonly property real bodyAlpha: ease((t - 0.46) / 0.46)
+
+    // ---- the glass: no border of its own, the strands are its edge
+    Rectangle {
+        x: pill.px; y: pill.py; width: pill.pw; height: pill.ph
+        radius: Math.min(height / 2, pill.corner)
+        color: "#e30a0b10"
+        opacity: pill.bodyAlpha
+        scale: 0.94 + 0.06 * pill.bodyAlpha
+        transformOrigin: pill.side === "right" ? Item.Left : pill.side === "left" ? Item.Right : pill.side === "top" ? Item.Bottom : Item.Top
+    }
+
+    // ---- the strands
+    Canvas {
+        id: ink
+        anchors.fill: parent
+        property var seeds: { const a = []; for (let i = 0; i < 34; i++) a.push([Math.random(), Math.random(), Math.random()]); return a }
+        onPaint: {
+            const g = getContext("2d"); g.reset()
+            const t = pill.t
+            if (t <= 0.002) return
+            const T = pill.clock, pi = Math.PI
+            const x0 = pill.px, y0 = pill.py, w = pill.pw, h = pill.ph, rad = Math.min(h / 2, pill.corner)
+            const st = w - 2 * rad, sv = h - 2 * rad, q = pi * rad / 2, L = 2 * st + 2 * sv + 4 * q
+            function per(d) {
+                d = ((d % L) + L) % L
+                if (d < st) return [x0 + rad + d, y0]
+                d -= st; if (d < q) { const a = d / rad; return [x0 + w - rad + rad * Math.sin(a), y0 + rad - rad * Math.cos(a)] }
+                d -= q; if (d < sv) return [x0 + w, y0 + rad + d]
+                d -= sv; if (d < q) { const a = d / rad; return [x0 + w - rad + rad * Math.cos(a), y0 + h - rad + rad * Math.sin(a)] }
+                d -= q; if (d < st) return [x0 + w - rad - d, y0 + h]
+                d -= st; if (d < q) { const a = d / rad; return [x0 + rad - rad * Math.sin(a), y0 + h - rad + rad * Math.cos(a)] }
+                d -= q; if (d < sv) return [x0, y0 + h - rad - d]
+                d -= sv; const a = d / rad; return [x0 + rad - rad * Math.cos(a), y0 + rad - rad * Math.sin(a)]
+            }
+            const mid = { top: st / 2, right: st + q + sv / 2, bottom: st + 2 * q + sv + st / 2, left: 2 * st + 3 * q + sv + sv / 2 }
+            const dN = pill.side === "right" ? mid.left : pill.side === "left" ? mid.right : pill.side === "top" ? mid.bottom : mid.top
+            const N = per(dN)
+            const ox = pill.cx, oy = pill.cy, R = pill.r * 0.9
+            let ux = N[0] - ox, uy = N[1] - oy
+            const dist = Math.hypot(ux, uy) || 1
+            ux /= dist; uy /= dist
+            const vx = -uy, vy = ux
+            const th = Math.atan2(uy, ux), neck = Math.max(8, dist - R)
+            const e = pill.ease(t), done = t >= 0.999
+            const c1 = String(pill.tint), c2 = String(pill.tint2)
+
+            function dot(x, y, rr, a, col) {
+                if (a < 0.01) return
+                g.globalAlpha = Math.min(1, a); g.fillStyle = col
+                g.beginPath(); g.arc(x, y, rr, 0, 2 * pi); g.fill()
+            }
+            for (let k = 0; k < 2; k++) {
+                const s = k ? -1 : 1, col = k ? c2 : c1
+                const a0 = th + s * 0.66
+                const sway = Math.sin(T * 1.25 + k * 2.1) * 3.2
+                const S = [ox + R * Math.cos(a0), oy + R * Math.sin(a0)]
+                // leaves the rim along its tangent, arrives at the pill head-on
+                const tx = s * Math.sin(a0), ty = -s * Math.cos(a0)
+                const P1 = [S[0] + tx * neck * 0.7 + ux * neck * 0.25 + vx * sway, S[1] + ty * neck * 0.7 + uy * neck * 0.25 + vy * sway]
+                const P2 = [N[0] - ux * neck * 0.6 + vx * (s * neck * 0.22 - sway), N[1] - uy * neck * 0.6 + vy * (s * neck * 0.22 - sway)]
+                const pts = []
+                let len = 0, prev = S
+                for (let i = 0; i <= 26; i++) {
+                    const u = i / 26, m = 1 - u
+                    const p = [m * m * m * S[0] + 3 * m * m * u * P1[0] + 3 * m * u * u * P2[0] + u * u * u * N[0],
+                               m * m * m * S[1] + 3 * m * m * u * P1[1] + 3 * m * u * u * P2[1] + u * u * u * N[1]]
+                    len += Math.hypot(p[0] - prev[0], p[1] - prev[1]); prev = p
+                    pts.push([p[0], p[1], len])
+                }
+                const neckLen = len, total = neckLen + L / 2
+                for (let d = 3; d <= L / 2; d += 3) { const p = per(dN + s * d); pts.push([p[0], p[1], neckLen + d]) }
+                const head = e * total
+                // the line
+                g.globalAlpha = 0.5; g.strokeStyle = col; g.lineWidth = 1.15; g.lineCap = "round"
+                g.beginPath()
+                let hp = pts[0]
+                for (let i = 0; i < pts.length; i++) {
+                    if (pts[i][2] > head) break
+                    hp = pts[i]
+                    if (i === 0) g.moveTo(hp[0], hp[1]); else g.lineTo(hp[0], hp[1])
+                }
+                g.stroke()
+                // beads riding it, with a crest that keeps travelling
+                let next = 0
+                for (let i = 0; i < pts.length; i++) {
+                    const p = pts[i]
+                    if (p[2] > head) break
+                    if (p[2] < next) continue
+                    next = p[2] + 8
+                    const crest = Math.pow(0.5 + 0.5 * Math.cos(2 * pi * (p[2] / 210 - T * 0.32)), 8)
+                    dot(p[0], p[1], 0.9 + 1.5 * crest, 0.34 + 0.66 * crest, crest > 0.5 ? "#f2fbff" : col)
+                }
+                if (!done) {            // the head: a bright bead with a soft halo
+                    dot(hp[0], hp[1], 9, 0.10, col); dot(hp[0], hp[1], 4.5, 0.22, col); dot(hp[0], hp[1], 2.2, 1, "#ffffff")
+                }
+            }
+            // loose beads that leave the orb with the strands and settle on the outline
+            if (!done) for (let i = 0; i < seeds.length; i++) {
+                const sd = seeds[i]
+                const u = pill.ease((e - 0.06 - 0.3 * sd[0]) / 0.58)
+                if (u <= 0 || u >= 1) continue
+                const a = th + (sd[1] - 0.5) * 1.7
+                const sx = ox + R * Math.cos(a), sy = oy + R * Math.sin(a)
+                const p = per(dN + (sd[2] - 0.5) * L)
+                const lift = Math.sin(pi * u) * (sd[1] - 0.5) * 70
+                dot(sx + (p[0] - sx) * u + vx * lift, sy + (p[1] - sy) * u + vy * lift, 1.1 + sd[0], Math.sin(pi * u) * 0.85, i % 3 ? c1 : c2)
+            }
+        }
+    }
+
+    // ---- the words
+    ListModel { id: words }
+    property string _shown: ""
+    property int _base: 0
+    onTextChanged: sync()
+    Component.onCompleted: sync()
+    function sync() {
+        const next = text.trim() === "" ? [] : text.trim().split(/\s+/)
+        const old = _shown.trim() === "" ? [] : _shown.trim().split(/\s+/)
+        let keep = 0
+        while (keep < old.length && keep < next.length && old[keep] === next[keep]) keep++
+        while (words.count > keep) words.remove(words.count - 1)
+        _base = pill.t < 0.5 ? 520 : 40          // a pill that is still being drawn gets its words after the glass
+        for (let i = keep; i < next.length; i++) words.append({ w: next[i], lag: i - keep })
+        _shown = text
+    }
+
+    Column {
+        id: col
+        x: pill.px + 28; y: pill.py + (pill.ph - implicitHeight) / 2
+        spacing: 5
+        opacity: pill.bodyAlpha
+        Text {
+            visible: pill.label !== ""
+            text: pill.label.toUpperCase()
+            color: pill.tint
+            font.family: pill.family; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 2.6
+        }
+        Flow {
+            visible: !pill.input && words.count > 0
+            width: pill.flowW
+            Repeater {
+                model: words
+                Text {
+                    id: word
+                    required property string w
+                    required property int lag
+                    text: w + " "
+                    font: pill.bodyFont
+                    color: "#f3f5fb"
+                    opacity: 0
+                    transform: Translate { id: rise; y: 7 }
+                    SequentialAnimation {
+                        running: true
+                        PauseAnimation { duration: pill._base + word.lag * 36 }
+                        ParallelAnimation {
+                            NumberAnimation { target: word; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic }
+                            NumberAnimation { target: rise; property: "y"; to: 0; duration: 320; easing.type: Easing.OutCubic }
+                        }
+                    }
+                }
+            }
+        }
+        Item {
+            visible: pill.input
+            width: 360; height: 28
+            TextInput {
+                id: field
+                anchors.fill: parent
+                font: pill.bodyFont; color: "#f3f5fb"; selectionColor: pill.tint; clip: true
+                focus: pill.input && pill.shown
+                verticalAlignment: TextInput.AlignVCenter
+                onAccepted: { const s = text; text = ""; pill.submitted(s) }
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: field.text === ""
+                text: "Ask Nimbus anything…"; font: pill.bodyFont; color: "#8d93ab"
+            }
+        }
+        Row {
+            visible: pill.actions.length > 0
+            spacing: 22
+            topPadding: 4
+            Repeater {
+                model: pill.actions
+                Text {
+                    id: act
+                    required property string modelData
+                    required property int index
+                    readonly property bool main: index === pill.actions.length - 1
+                    text: modelData
+                    color: main ? pill.tint : "#aab0c6"
+                    font.family: pill.family; font.pixelSize: 15; font.weight: main ? Font.DemiBold : Font.Medium
+                    opacity: hit.containsMouse ? 1 : 0.86
+                    Rectangle { y: parent.height + 1; width: parent.width; height: 1; color: act.color; opacity: hit.containsMouse ? 0.9 : 0 }
+                    MouseArea { id: hit; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.action(act.modelData) }
+                }
+            }
+        }
+    }
+    function paint() { ink.requestPaint() }
+}
