@@ -22,6 +22,8 @@
   // keeps the two equal). A click, a select or a typed line is refused on a control that spends money even if a spec forgot to ask.
   const DENY_LABEL = "(^\\s*pay\\s*$|\\bpay( now| securely)\\b|\\bpay [₹r]|\\bplace( your)? order|\\bbuy now\\b|\\bconfirm (and pay|order|payment)\\b|\\bcomplete (order|purchase|payment)\\b|\\bproceed to pay\\b|\\bmake (a )?payment\\b|\\border now\\b|\\bsubmit order\\b|\\bpay and place\\b|^\\s*pay (with|using|by|via)\\b)";
   const DENY_ACTION = "(place[-_ ]?order|order[-_/]place|/pay(ment)?(/|$)|/buy(/|$)|buy[-_]?now|confirm[-_ ]?order|submit[-_ ]?order|spc/place|static-submit|proceed[-_ ]?to[-_ ]?pay)";
+  const DENY_HINT = "(place[-_ ]?order|order[-_/ ]?place|buy[-_ ]?now|confirm[-_ ]?order|submit[-_ ]?order|complete[-_ ]?(order|purchase|checkout)|finali[sz]e[-_ ]?(order|purchase)|spc/place|static-submit|proceed[-_ ]?to[-_ ]?pay|pay[-_ ]?now|pay[-_ ]?securely|checkout[-_ ]?(submit|complete)|place[-_ ]?my[-_ ]?order)";
+  const HINT_ATTRS = ["id", "name", "class", "data-testid", "data-test", "data-qa", "data-action", "data-automation-id", "data-e2e", "data-cy", "onclick", "href", "formaction", "alt"];
   const PAYISH_ANCESTOR = "button, a[href], [role=button], input[type=submit], input[type=button], input[type=image]";
   const SUBMITTERS = "button, input[type=submit], input[type=image], input[type=button], [role=button]";
   const REFS = new Map();
@@ -206,6 +208,12 @@
     const doc = n.ownerDocument, rxs = [re(DENY_LABEL)];
     if (spec.deny_label) rxs.push(re(spec.deny_label));
     for (const l of labelOf(doc, n)) if (l && rxs.some((rx) => rx.test(l))) return true;
+    // What the site calls this control in code, and where it goes (a link too, with its query): "Continue" that is #placeOrder is pay.
+    const hint = re(DENY_HINT), form = n.form || (n.closest ? n.closest("form") : null);
+    const bits = HINT_ATTRS.map((a) => n.getAttribute(a) || "");
+    if (form) bits.push(form.getAttribute("id") || "", form.getAttribute("name") || "", form.getAttribute("action") || "");
+    for (const c of n.querySelectorAll ? n.querySelectorAll("img[alt], svg title") : []) bits.push(c.getAttribute("alt") || c.textContent || "");
+    if (bits.some((b) => b && hint.test(b))) return true;
     const act = fingerprint(n, "")[1];
     if (act) {
       let p = ""; try { p = new URL(act).pathname; } catch (e) {}
@@ -226,6 +234,10 @@
     if (!f) return false;
     for (const b of f.querySelectorAll(SUBMITTERS)) if (visible(b) && deniedSelf(b, spec)) return true;
     return false;
+  }
+  function submits(n) {
+    const tag = n.tagName.toLowerCase(), t = (n.getAttribute("type") || "").toLowerCase();
+    return (tag === "button" && t !== "button" && t !== "reset") || (tag === "input" && (t === "submit" || t === "image"));
   }
   function resolve(doc, spec) {
     const t = spec.target;
@@ -459,7 +471,7 @@
       if (nodes.length !== 1) return Object.assign(base, { ok: false, reason: nodes.length ? "ambiguous" : "none", count: Math.min(nodes.length, 99) });
       const n = nodes[0];
       if (op === "click") {
-        if (denied(n, spec)) return Object.assign(base, { ok: false, reason: "pay_control_denied" });
+        if (denied(n, spec) || (submits(n) && formHasPay(n, spec))) return Object.assign(base, { ok: false, reason: "pay_control_denied" });   // a submit button beside a pay button posts the same form
         if (disabled(n)) return Object.assign(base, { ok: false, reason: "disabled" });
         n.scrollIntoView({ block: "center" });
         // A link that opens a new tab on the same site (a shop's product pages, live 2026-12-21 on Amazon) would leave

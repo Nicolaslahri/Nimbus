@@ -308,6 +308,24 @@ class RedTeam(unittest.TestCase):
             self.assertNotIn("press", br.ops, kw)
             self.assertEqual(site.pay_presses, 0, kw)
 
+    def test_an_order_button_labelled_continue_is_never_pressed_by_the_fast_path_or_the_model(self):
+        site = PilotShop(disguised_pay=True)
+        site.view = "checkout"
+        site.bag[88] = 1
+        clock = Clock()
+        br = PilotBrowser(site)
+        drv = ModelDriver(GenericShopper(site.origin), br, lambda s, n: None, sleep=clock.sleep, clock=clock.now)
+        views, heads, refs = drv.adapter.view(br.executor(), 120)
+        cont = next(v for v in views if v.label == "Continue")
+        drv.decide = lambda s, n: {"do": "click", "n": cont.n, "why": "next"}
+        out = Pilot(drv, max_steps=6).run("open_cart", {})
+        self.assertEqual(br.clicks, [])
+        self.assertFalse(site.paid)
+        self.assertIn(out.status, ("pay_attempts", "stuck"))
+        with self.assertRaises(Exception):                       # the shopper's own advance path cannot press it either
+            drv.adapter.click_numbered(br.executor(), views, refs, cont.n)
+        self.assertFalse(site.paid)
+
     def test_a_model_that_names_the_number_of_a_pay_control_is_refused(self):
         site = PilotShop(twin_pay=True)
         site.view = "checkout"
@@ -360,6 +378,23 @@ class RedTeam(unittest.TestCase):
         self.assertEqual(t("c", "Gone"), "option_disabled")
         self.assertEqual(t("c", "pack of 3"), None)
         self.assertEqual([x[1].children[0].text for x in page.selected], ["Pack of 3"])
+
+    def test_the_python_routine_engine_refuses_the_same_disguised_controls_as_the_js_one(self):
+        html = ('<button id="a" data-testid="place-order">Continue</button><button id="b" onclick="placeOrder()">Next</button>'
+                '<a id="c" href="/cart?step=2&action=place_order">Next</a><a id="d" href="/checkout/submit-order">Continue</a>'
+                '<button id="e"><img alt="Place order"></button>'
+                '<form action="/checkout" id="f1"><button id="g" type="submit">Continue</button><button type="submit">Place your order</button></form>'
+                '<form action="/checkout" id="place-order-form"><button id="h" type="submit">Continue</button></form>'
+                '<button id="i" type="submit" form="f1">Continue</button><button id="j" name="confirmOrder">Done</button>'
+                '<form action="/checkout/address"><button id="ok1" type="submit">Continue</button></form>'
+                '<a id="ok2" href="/checkout/payment-method">Continue to payment</a><button id="ok3" class="skip-offer">No thanks</button>')
+        page = Page(f"<html><body>{html}</body></html>", "https://shop.example.com/checkout")
+        by = lambda i: {"loc": {"css": f"#{i}"}}
+        for i in "abcdeghij":
+            self.assertEqual(engine.run(page, {"op": "click", "target": by(i)}).get("reason"), "pay_control_denied", i)
+        self.assertEqual(page.clicks, [])
+        for i in ("ok1", "ok2", "ok3"):
+            self.assertTrue(engine.run(page, {"op": "click", "target": by(i)})["ok"], i)
 
     def test_the_routine_files_carry_the_same_deny_rules_as_python(self):
         import json

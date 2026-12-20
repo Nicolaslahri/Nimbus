@@ -218,11 +218,42 @@ def _default_denies() -> tuple[str, str]:
     return FINAL_PAY_RE, ACTION_DENY_RE
 
 
+_HINT_ATTRS = ("id", "name", "class", "data-testid", "data-test", "data-qa", "data-action", "data-automation-id", "data-e2e", "data-cy",
+               "onclick", "href", "formaction", "alt")
+
+
+def _form_of(page: Page, n: Node):
+    fid = n.attrs.get("form")
+    if fid:
+        f = _by_id(page, fid)
+        if f is not None and f.tag == "form":
+            return f
+    return n.closest("form")
+
+
+def _hinted(page: Page, n: Node) -> bool:
+    """Same as the hint check in deniedSelf (routines.js): what the site calls the control in code, and where a link or form goes."""
+    from .base import HINT_DENY_RE
+    rx = _re(HINT_DENY_RE)
+    bits = [n.attrs.get(a, "") for a in _HINT_ATTRS]
+    f = _form_of(page, n)
+    if f is not None:
+        bits += [f.attrs.get("id", ""), f.attrs.get("name", ""), f.attrs.get("action", "")]
+    for c in n.descendants():
+        if c.tag == "img":
+            bits.append(c.attrs.get("alt", ""))
+        elif c.tag == "title":
+            bits.append(_all_text(c))
+    return any(b and rx.search(b) for b in bits)
+
+
 def _denied_self(page: Page, n: Node, spec: dict) -> bool:
     """Same as deniedSelf in routines.js: the built-in pay rules always apply, the spec's come on top."""
     pay, act_re = _default_denies()
     rxs = [_re(pay)] + ([_re(spec["deny_label"])] if spec.get("deny_label") else [])
     if any(rx.search(l) for l in _all_labels(page, n) for rx in rxs):
+        return True
+    if _hinted(page, n):
         return True
     act = _action_of(page, n)
     if act:
@@ -244,8 +275,13 @@ def _denied(page: Page, n: Node, spec: dict) -> bool:
     return False
 
 
+def _submits(n: Node) -> bool:
+    t = n.attrs.get("type", "").lower()
+    return (n.tag == "button" and t not in ("button", "reset")) or (n.tag == "input" and t in ("submit", "image"))
+
+
 def _form_has_pay(page: Page, n: Node, spec: dict) -> bool:
-    f = n.closest("form")
+    f = _form_of(page, n)
     if f is None:
         return False
     return any(is_visible(page.doc, b) and _denied_self(page, b, spec) for b in select_all(f, _SUBMITTERS))
@@ -585,7 +621,7 @@ def run(page: Page, spec: dict) -> dict:
             return {**base, "ok": False, "reason": "none" if not nodes else "ambiguous", "count": min(len(nodes), 99)}
         n = nodes[0]
         if op == "click":
-            if _denied(page, n, spec):
+            if _denied(page, n, spec) or (_submits(n) and _form_has_pay(page, n, spec)):
                 return {**base, "ok": False, "reason": "pay_control_denied"}
             if _disabled(n):
                 return {**base, "ok": False, "reason": "disabled"}

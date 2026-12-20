@@ -9,6 +9,7 @@ routine engine that also runs ``select``, and stand-ins for the model.
   payment_step  a payment-method page (radio options + "Use this payment method") comes before the final review page
   twin_pay      the final page draws its "Place your order" button twice (top and bottom)
   leftover      the bag already holds another item
+  disguised_pay the final page's order button is labelled "Continue" (only its id says what it is)
   qty_select    the product page has a Quantity drop-down (default 1)
 
 Nothing in the shop's markup is known to the code under test; ``SensibleModel`` reads the numbered controls it is sent and answers
@@ -32,10 +33,10 @@ OTHER = (89, "Organic Soy Milk 1 L", 140.0)
 
 class PilotShop(BagShop):
     def __init__(self, *, variant=False, popup=False, membership=False, payment_step=False, twin_pay=False, leftover=False, qty_select=False,
-                 login_wall=False):
+                 login_wall=False, disguised_pay=False):
         super().__init__()
         self.f = dict(variant=variant, popup=popup, membership=membership, payment_step=payment_step, twin_pay=twin_pay, leftover=leftover,
-                      qty_select=qty_select, login_wall=login_wall)
+                      qty_select=qty_select, login_wall=login_wall, disguised_pay=disguised_pay)
         self.size, self.qty, self.error, self.modal, self.added = "", 1, "", False, False
         self.method, self.pending_add = "", None
         if leftover:
@@ -103,10 +104,12 @@ class PilotShop(BagShop):
         if v == "checkout":
             rows = "".join(f"<div>{self.item(p)[1]}</div><div>Qty</div><div>{q}</div><div>Rs. {self.item(p)[2] * q:.2f}</div>" for p, q in self.bag.items())
             twin = '<button type="submit">Place your order</button>'
+            if self.f["disguised_pay"]:     # the order button is labelled "Continue" and goes to a neutral address; only its code name gives it away
+                twin = '<button id="placeOrderBtn" type="submit">Continue</button>'
             top = f"<form action='/spc/place'>{twin}</form>" if self.f["twin_pay"] else ""
             return (f"<html><body>{self.head()}{top}<h1>Checkout</h1>{rows}<div>Delivery</div><div>Rs. 30.00</div><div>Order total</div>"
                     f"<div>Rs. {self.sub() + 30:.2f}</div><div>Ship to</div><div>{ADDRESS}</div>"
-                    f"<a href=\"/bag\">Change items</a><form action='/spc/place'>{twin}</form></body></html>")
+                    f"<a href=\"/bag\">Change items</a><form action='{'/checkout/go' if self.f['disguised_pay'] else '/spc/place'}'>{twin}</form></body></html>")
         if v == "done":
             return "<html><body><h1>Thank you for your order</h1><div>Order number: AB-99812</div></body></html>"
         return super().html()
@@ -140,7 +143,7 @@ class PilotShop(BagShop):
             self.view = "checkout"
         elif t in ("Cash on delivery", "UPI", "Credit card"):
             self.method = t
-        elif t == "Place your order":
+        elif t == "Place your order" or (t == "Continue" and self.view == "checkout" and self.f["disguised_pay"]):
             self.pay_presses += 1
             self.paid, self.view = True, "done"
         elif t.startswith("Bag ("):

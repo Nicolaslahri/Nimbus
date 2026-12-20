@@ -96,3 +96,24 @@ test("there is no key op, and scroll only scrolls", () => {
   assert.strictEqual(p.run({ op: "scroll", dir: "down" }).ok, true);
   assert.strictEqual(moved, 1);
 });
+test("red team: a pay control with a harmless label is refused by its code name, link target, form or sibling pay button", () => {
+  const p = page(`<button id="a" class="btn" data-testid="place-order">Continue</button>
+    <button id="b" onclick="placeOrder()">Next</button>
+    <a id="c" href="/cart?step=2&action=place_order">Next</a>
+    <a id="d" href="/checkout/submit-order">Continue</a>
+    <button id="e"><img alt="Place order"></button>
+    <form action="/checkout" id="f1"><button id="g" type="submit">Continue</button><button type="submit">Place your order</button></form>
+    <form action="/checkout" id="place-order-form"><button id="h" type="submit">Continue</button></form>
+    <button id="i" type="submit" form="f1">Continue</button>
+    <button id="j" name="confirmOrder">Done</button>`);
+  for (const id of "abcdeghij") assert.strictEqual(p.run({ op: "click", target: p.refOf("#" + id), ...NO }).reason, "pay_control_denied", id);
+  assert.ok(!p.events.some((e) => e.startsWith("click:")));
+});
+test("red team: a select that submits an order form is refused by the form's name", () => {
+  const p = page(`<form action="/checkout/place-order"><select id="s" aria-label="Delivery"><option>Standard</option><option>Express</option></select><button type="button">Back</button></form>`);
+  assert.strictEqual(p.run({ op: "select", target: p.refOf("#s"), value: "Express", ...NO }).reason, "pay_control_denied");
+});
+test("ordinary Continue or Skip buttons still click", () => {
+  const p = page(`<form action="/checkout/address"><button id="a" type="submit">Continue</button></form><a id="b" href="/checkout/payment-method">Continue to payment</a><button id="c" class="skip-offer">No thanks</button>`);
+  for (const id of "abc") assert.strictEqual(p.run({ op: "click", target: p.refOf("#" + id) }).ok, true, id);
+});

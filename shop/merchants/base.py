@@ -384,6 +384,12 @@ ADVANCE_DENY_RE = FINAL_PAY_RE + r"|\b(buy now|order|pay|place)\b|₹|\brs\.?"
 ACTION_DENY_RE = r"(place[-_ ]?order|order[-_/]place|/pay(ment)?(/|$)|/buy(/|$)|buy[-_]?now|confirm[-_ ]?order|submit[-_ ]?order|spc/place|static-submit|proceed[-_ ]?to[-_ ]?pay)"
 
 
+# Names a site gives its own order button in code (id, class, data-testid, onclick, a link's address with its query): a control
+# that carries one is a pay control whatever its visible label says ("Continue", "Confirm", a bare icon).
+HINT_DENY_RE = (r"(place[-_ ]?order|order[-_/ ]?place|buy[-_ ]?now|confirm[-_ ]?order|submit[-_ ]?order|complete[-_ ]?(order|purchase|checkout)|"
+                r"finali[sz]e[-_ ]?(order|purchase)|spc/place|static-submit|proceed[-_ ]?to[-_ ]?pay|pay[-_ ]?now|pay[-_ ]?securely|"
+                r"checkout[-_ ]?(submit|complete)|place[-_ ]?my[-_ ]?order)")
+
 def is_final_pay_label(label: str) -> bool:
     return bool(re.search(FINAL_PAY_RE, label or "", re.I))
 
