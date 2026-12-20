@@ -324,7 +324,7 @@ def boot() -> list:
         return []
     want = [f for f in wanted.ids() if live.is_continuous(f) and f in feat.registry and consent.is_granted(f) and live.has_start(f)]
     for fid in want:
-        threading.Thread(target=live.start_reporting, args=(fid, _boot_start_failed), name=f"camera-start-{fid}", daemon=True).start()
+        threading.Thread(target=live.start_reporting, args=(fid, _boot_start_failed, True), name=f"camera-start-{fid}", daemon=True).start()
     return want
 
 
