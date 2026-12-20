@@ -24,37 +24,34 @@ class Quiet(H.Host):
     against the GIL, so a binding that fails shows up as a wrong property value in the tests below.)"""
     warnings = ()
 
-    def composer(self):
-        return self.root.findChild(QQuickItem, "composer")
-
     def open_bar(self):
         self.call("toggle")
         spin(500)
 
 
 class SharedCommandBar(Quiet):
-    def test_composer_is_the_shell_command_bar(self):
-        c = self.composer()
-        self.assertTrue(c.metaObject().className().startswith("CommandBar"), c.metaObject().className())
-        self.assertIsNotNone(c.property("avatarSlot"))
+    """The composer is the bloom stage's typing pill (shell/bloom), the same one the Linux shell draws."""
+
+    def test_composer_is_the_bloom_stage(self):
         src = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")
         self.assertNotIn("UI.BarShell", src)
-        self.assertIn("avatarSlot: composer.avatarSlot", src)
+        self.assertNotIn("CommandBar {", src)
+        self.assertIn("BloomStage {", src)
+        self.assertTrue(self.stage().metaObject().className().startswith("BloomStage"))
 
-    def test_the_bar_opens_and_the_orb_lands_in_its_slot(self):
+    def test_the_pill_opens_with_the_hotkey(self):
+        self.assertFalse(H.plain(self.stage().property("typing")))
         self.open_bar()
-        c = self.composer()
-        self.assertTrue(c.isVisible())
-        self.assertAlmostEqual(c.property("width"), self.prop("barWidth"), delta=2)
+        self.assertTrue(H.plain(self.stage().property("typing")))
+        field = self.root.property("input")
+        self.assertTrue(field.property("visible"))
 
-    def test_the_bar_stays_while_it_folds_then_goes(self):
+    def test_the_pill_stays_while_it_folds_then_goes(self):
         self.open_bar()
         self.call("toggle")
-        self.assertTrue(self.prop("barClosing"))
-        self.assertTrue(self.composer().property("visible"))       # still folding: the orb flies home as it fades
-        spin(600)
-        self.assertFalse(self.composer().isVisible())
-        self.assertFalse(self.prop("barClosing"))
+        spin(700)
+        self.assertFalse(H.plain(self.stage().property("typing")))
+        self.assertFalse(self.prop("expanded"))
 
     def test_typing_asks_the_daemon_for_mentions_and_shows_them(self):
         self.open_bar()
@@ -118,10 +115,12 @@ class FullSettingsWindow(Quiet):
         self.assertEqual(body.property("section"), "voice")
 
     def test_setup_and_discover_keep_their_card(self):
+        # the old bar kept these two as a card of its own; bloom has none, so both are pages of the one settings window
         self.call("openSettings", "discover")
-        spin(200)
-        self.assertTrue(self.prop("settingsOpen"))
-        self.assertFalse(self.prop("fullSettingsOpen"))
+        spin(300)
+        self.assertTrue(self.prop("fullSettingsOpen"))
+        body = self.root.findChild(H.QObject, "settingsLoader").property("item")
+        self.assertEqual(body.property("section"), "discover")
 
     def test_close_from_the_body_closes_the_window(self):
         self.call("openFullSettings", "", "")

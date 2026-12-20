@@ -334,7 +334,7 @@ class QmlFiles(unittest.TestCase):
             self.assertFalse((Path(d) / "qml" / "shell.qml").exists())
             for f in (ROOT / "shell" / "ui").rglob("*.qml"):
                 self.assertTrue((Path(d) / "qml" / "ui" / f.relative_to(ROOT / "shell" / "ui")).is_file(), f)
-            for name in ("NimbusButton.qml", "ResultCard.qml", "AssistantPanel.qml"):
+            for name in ("NimbusButton.qml", "WinBloomHost.qml", "bloom/BloomStage.qml", "bloom/BloomHost.qml", "fonts/GoogleSansFlex.ttf"):
                 self.assertTrue((Path(d) / "qml" / name).is_file())
 
     def test_settings_sections_only_list_pages_that_exist(self):
@@ -420,7 +420,7 @@ class HostInQml(unittest.TestCase):
         self.addCleanup(mock.patch.stopall)
         view.rootContext().setContextProperty("bridge", self.bridge)
         view.setResizeMode(QQuickView.SizeRootObjectToView)
-        view.resize(bar.WIN_W, bar.WIN_H)
+        view.resize(1280, 680)   # the bloom window is the monitor's work area
         view.setSource(QUrl.fromLocalFile(str(bar.build_qml(tmp / "qml"))))
         self.assertEqual([e.toString() for e in view.errors()], [])
         view.show()
@@ -515,8 +515,8 @@ class HostInQml(unittest.TestCase):
         from PySide6.QtCore import QMetaObject, Q_ARG, Qt
         QMetaObject.invokeMethod(self.root, "fromWizard", Qt.DirectConnection, Q_ARG("QVariant", "mic_meter"), Q_ARG("QVariant", {"on": True}))
         QMetaObject.invokeMethod(self.root, "fromWizard", Qt.DirectConnection, Q_ARG("QVariant", "mic_select"), Q_ARG("QVariant", {"id": "usb-1"}))
-        self.assertIn({"cmd": "meter", "on": True}, [json.loads(l) for l in self.voice_lines()])
-        self.assertIn({"cmd": "mic", "id": "usb-1"}, [json.loads(l) for l in self.voice_lines()])
+        self.assertIn({"cmd": "meter", "on": True}, [json.loads(l) for l in self.voice_lines() if l.startswith("{")])   # MicCard also sends plain "mic meter off"
+        self.assertIn({"cmd": "mic", "id": "usb-1"}, [json.loads(l) for l in self.voice_lines() if l.startswith("{")])   # MicCard also sends plain "mic meter off"
         self.assertIn("mic_meter", [m["cmd"] for m in self.sent()])
 
     def test_tray_signals_open_the_wizard_and_settings(self):
@@ -524,18 +524,18 @@ class HostInQml(unittest.TestCase):
         self.ev("onboarding", FIX["onboarding"]["done"])
         self.bridge.openSettings.emit("setup")
         self.pump()
-        self.assertTrue(self.root.property("settingsOpen"))
+        self.assertTrue(self.root.property("fullSettingsOpen"))     # one settings window: Setup is a page of it
+        self.assertEqual(self.root.property("settingsStart"), "setup")
         self.bridge.openWizard.emit("")
         self.pump()
         self.assertTrue(self.root.property("wizardOpen"))
-        self.assertFalse(self.root.property("settingsOpen"))
+        self.assertFalse(self.root.property("fullSettingsOpen"))
 
     def test_open_discover_event_shows_the_discover_page(self):
         self.start(argv=(), first_run=None)
         self.ev("open_discover", {})
         # the full settings window (same as Linux), not the older card: it opens on the Discover section
         self.assertTrue(self.root.property("fullSettingsOpen"))
-        self.assertFalse(self.root.property("settingsOpen"))
         self.assertEqual(self.root.property("settingsStart"), "discover")
 
     def test_launch_at_login_shows_and_sets_the_real_autostart(self):

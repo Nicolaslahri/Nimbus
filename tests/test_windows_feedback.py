@@ -99,7 +99,7 @@ class BridgeTests(unittest.TestCase):
 
     def test_every_shared_card_reaches_the_windows_qml_dir(self):
         names = {p.name for p in self.bar.shared_components()}
-        for want in ("CommandBar.qml", "TaskTray.qml", "FailureCard.qml", "NimbusButton.qml", "TargetRing.qml", "Annotation.qml"):
+        for want in ("FailureCard.qml", "NimbusButton.qml", "TargetRing.qml", "Annotation.qml"):
             self.assertIn(want, names)
         self.assertNotIn("shell.qml", names)
         self.assertNotIn("Island.qml", names)                    # imports Quickshell
@@ -109,7 +109,8 @@ class BridgeTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, dest, True)
         qml = self.bar.build_qml(dest)
         self.assertTrue(qml.exists())
-        self.assertTrue((dest / "LiveStrip.qml").exists())
+        self.assertTrue((dest / "WinBloomHost.qml").exists())
+        self.assertTrue((dest / "bloom" / "BloomStage.qml").exists())
         for n in names:
             self.assertTrue((dest / n).exists(), n)
 
@@ -281,7 +282,7 @@ class BarQmlTests(unittest.TestCase):
         self.assertEqual([m["text"] for m in runs], ["send the report"])            # run again here, not a daemon fix
         self.assertFalse([m for m in self.br.sent[n:] if m.get("cmd") == "fix"])
         QMetaObject.invokeMethod(self.root, "toClient", Q_ARG("QVariant", {"cmd": "fix", "id": "open_settings"}))
-        self.assertTrue(self.root.property("showSettings"))
+        self.assertTrue(self.root.property("fullSettingsOpen"))                      # the one settings window
         QMetaObject.invokeMethod(self.root, "toClient", Q_ARG("QVariant", {"cmd": "fix", "id": "reconnect_browser", "run": ""}))
         self.assertEqual(self.br.sent[-1]["cmd"], "fix")                              # the rest is the daemon's
 

@@ -308,7 +308,7 @@ def center_in_area(area, w: int, h: int, top_margin: int = 0):
     return clamp_to_work_area(x, y, w, h, [(ax, ay, aw, ah)], top_margin=top_margin)
 
 
-# ---------------------------------------------------------------- the orb may sit off the window's middle
+# ---------------------------------------------------------------- which monitor a point belongs to
 
 def _rect_distance(area, px: float, py: float) -> float:
     ax, ay, aw, ah = area
@@ -336,36 +336,68 @@ def pick_area(areas, cx: float, cy: float, cursor=None):
     return min(areas, key=lambda a: _rect_distance(a, ref[0], ref[1]))
 
 
-def plan_orb_window(cx: float, cy: float, areas, win_w: int, win_h: int, inset: int, radius: float, cursor=None,
-                    centred: bool = False):
-    """Where a win_w x win_h bar window goes so the orb centre lands at (cx, cy), and where the orb is in it.
+# ---------------------------------------------------------------- bloom: one see-through window over a monitor's work area
 
-    The window always stays inside one monitor's work area; the orb may leave the window's middle (and its bottom
-    edge), so its centre reaches radius + 12 px from any edge of that work area, the corners included. In the top half
-    the window hangs from the top edge (top=True) and the bar and cards open downward, otherwise upward.
-    Returns dict: x, y (window), cx, cy (orb centre, clamped), ox, oy (orb centre in the window), top, area,
-    dx (ox - win_w / 2), dy (oy - inset from the bar-side edge: 0 at the default spot). centred=True keeps the orb in
-    the window's middle at the bottom (dx = dy = 0, top=False)."""
-    area = pick_area(areas, cx, cy, cursor)
-    if area is None:
-        area = (0, 0, win_w, win_h)
-    ax, ay, aw, ah = area
-    m = radius + 12
-    cx = min(max(cx, ax + m), max(ax + m, ax + aw - m))
-    cy = min(max(cy, ay + m), max(ay + m, ay + ah - m))
-    top = cy < ay + ah / 2
-    lo_x, hi_x = ax, ax + aw - win_w
-    x = ax if hi_x < lo_x else min(max(round(cx - win_w / 2), lo_x), hi_x)
-    lo_y, hi_y = ay, ay + ah - win_h
-    want = round(cy - inset) if top else round(cy + inset - win_h)
-    if hi_y < lo_y:
-        y = lo_y if top else hi_y
-    else:
-        y = min(max(want, lo_y), hi_y)
-    if centred:   # the old small orb is fixed in the window's middle, bottom: the window follows it, nothing is off-centre
-        top = False
-        y = hi_y if hi_y < lo_y else min(max(round(cy + inset - win_h), lo_y), hi_y)
-        cx, cy = x + win_w / 2, y + win_h - inset
-    ox, oy = cx - x, cy - y
-    return {"x": int(x), "y": int(y), "cx": cx, "cy": cy, "ox": ox, "oy": oy, "top": top, "area": area,
-            "dx": ox - win_w / 2, "dy": (oy - inset) if top else (oy - (win_h - inset))}
+def clamp_orb(area, cx: float, cy: float, radius: float, margin: float = 12.0):
+    """The orb centre (cx, cy) pulled inside a work area (ax, ay, aw, ah) so its whole disc stays on it."""
+    ax, ay, aw, ah = (float(v) for v in area)
+    m = float(radius) + margin
+    lo_x, hi_x = ax + m, ax + aw - m
+    lo_y, hi_y = ay + m, ay + ah - m
+    return (ax + aw / 2 if hi_x < lo_x else min(max(cx, lo_x), hi_x),
+            ay + ah / 2 if hi_y < lo_y else min(max(cy, lo_y), hi_y))
+
+
+def plan_bloom(areas, orb=None, radius: float = 24.0, cursor=None):
+    """The bloom window and where the orb sits in it.
+
+    areas: every monitor's work area (x, y, w, h), Qt logical pixels. orb: the orb centre in desktop pixels, or None
+    (never placed: the first area, the main screen's, with the orb at its default spot). The window IS the chosen work
+    area (frameless, see-through, click-through except the hit rectangles), so it never covers the taskbar. The monitor
+    is the one under the cursor, else the one holding the orb, else the nearest (pick_area): never another monitor
+    just because a drop ended past an edge.
+    Returns {"area": (x, y, w, h), "home": (hx, hy) | None, "orb": (cx, cy) | None}: home is the orb centre in window
+    coordinates (None = the stage's default spot, bottom centre), orb the same in desktop pixels."""
+    areas = [tuple(int(v) for v in a) for a in areas if a]
+    if not areas:
+        return {"area": (0, 0, 1280, 720), "home": None, "orb": None}
+    if orb is None:
+        return {"area": areas[0], "home": None, "orb": None}
+    area = pick_area(areas, orb[0], orb[1], cursor)
+    cx, cy = clamp_orb(area, orb[0], orb[1], radius)
+    return {"area": area, "home": (cx - area[0], cy - area[1]), "orb": (cx, cy)}
+
+
+def orb_from_position(d: dict | None):
+    """The saved orb centre in desktop pixels from position.json. New files hold cx / cy; an old (pre-bloom) file held
+    the window's x / y and, when the orb was off the default spot, its place in the window (ox / oy)."""
+    if not isinstance(d, dict):
+        return None
+    try:
+        if "cx" in d and "cy" in d:
+            return float(d["cx"]), float(d["cy"])
+        if "x" in d and "y" in d:
+            if "ox" in d and "oy" in d:
+                return float(d["x"]) + float(d["ox"]), float(d["y"]) + float(d["oy"])
+            return float(d["x"]) + 760 / 2, float(d["y"]) + 700 - 84
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
+WS_EX_NOACTIVATE = 0x08000000
+GWL_EXSTYLE = -20
+
+
+def set_no_activate(user32, hwnd: int, on: bool) -> bool:
+    """Windows: add or remove WS_EX_NOACTIVATE on a window, so a click on the orb does not take the keyboard away from
+    the user's app, but a typing pill can have it. `user32` has GetWindowLongPtrW / SetWindowLongPtrW. Returns whether
+    the style changed."""
+    if not hwnd:
+        return False
+    cur = int(user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)) & 0xFFFFFFFF
+    want = (cur | WS_EX_NOACTIVATE) if on else (cur & ~WS_EX_NOACTIVATE)
+    if want == cur:
+        return False
+    user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want)
+    return True

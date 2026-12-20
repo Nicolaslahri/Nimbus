@@ -77,7 +77,7 @@ DisableFinishedPage=no
 ; No [Run] section, so the finish page has no checkbox (nothing opens a terminal).
 
 [Files]
-Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,extension\node_modules\*,design\*,docs\*,*\__pycache__\*,__pycache__\*,*.pyc,*.log,*.new,.version,.branch,.files,.venv\*"; Flags: recursesubdirs ignoreversion
+Source: "..\*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,dist\*,extension\node_modules\*,design\*,docs\*,bloom-shots\*,.ptest\*,*\__pycache__\*,__pycache__\*,*.pyc,*.log,*.new,.version,.branch,.files,.venv\*"; Flags: recursesubdirs ignoreversion
 
 [Tasks]
 Name: "startup"; Description: "Start Nimbus when I sign in to Windows"

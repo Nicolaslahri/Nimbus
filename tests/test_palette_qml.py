@@ -27,67 +27,31 @@ ITEMS = [
 ]
 
 
-if HAVE:
-    class Bridge(QObject):
-        client = Signal(str)
-        voice = Signal(str)
-        toggled = Signal()
-        talkPressed = Signal()
-        shown = Signal()
-
-        def __init__(self):
-            super().__init__()
-            self.sent, self.masks = [], []
-
-        @Slot(str)
-        def send(self, line): self.sent.append(json.loads(line))
-
-        @Slot(str)
-        def voiceSend(self, line): pass
-
-        @Slot(result=str)
-        def loadSettings(self): return json.dumps({"driveConsent": True, "mode": "drive"})
-
-        @Slot(str)
-        def saveSettings(self, t): pass
-
-        @Slot(str)
-        def setMask(self, t): self.masks.append(t)
-
-        @Slot()
-        def startMove(self): pass
-
-        @Slot()
-        def resetPosition(self): pass
-
-        @Slot()
-        def quit(self): pass
-
-        @Property(str, constant=True)
-        def avatarUrl(self): return ""
-
-
 @unittest.skipUnless(HAVE, "PySide6 not installed")
 class PaletteQml(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         sys.path.insert(0, str(ROOT / "windows"))
+        sys.path.insert(0, str(ROOT))
         import bar
+        from tests.win_bloom_harness import MockBridge
         cls.app = QGuiApplication.instance() or QGuiApplication([])
         cls.tmp = tempfile.TemporaryDirectory()
         qml = bar.build_qml(Path(cls.tmp.name))
         cls.view = QQuickView()
-        cls.bridge = Bridge()
+        cls.bridge = MockBridge({"driveConsent": True, "mode": "drive"})
         cls.view.rootContext().setContextProperty("bridge", cls.bridge)
         cls.view.setResizeMode(QQuickView.SizeRootObjectToView)
-        cls.view.resize(760, 700)
+        cls.view.resize(1280, 680)
         cls.view.setSource(QUrl.fromLocalFile(str(qml)))
         errs = [e.toString() for e in cls.view.errors()]
         assert not errs, errs
         cls.view.show()
         cls.root = cls.view.rootObject()
+        cls.root.setProperty("loadingModel", False)
+        cls.root.setProperty("lstate", "listening")
         cls.root.setProperty("expanded", True)
-        cls.pump()
+        cls.pump(40)
 
     @classmethod
     def tearDownClass(cls):
@@ -104,6 +68,7 @@ class PaletteQml(unittest.TestCase):
         self.root.setProperty("status", "")
         self.root.property("input").setProperty("text", "")
         self.pal().setProperty("open", False)
+        self.root.setProperty("expanded", True)
         self.pump(10)
 
     def key(self, key, mods=Qt.NoModifier, text=""):
@@ -135,9 +100,9 @@ class PaletteQml(unittest.TestCase):
         self.assertEqual(pal.property("index"), 2)
         self.key(Qt.Key_Up)
         self.assertEqual(pal.property("index"), 1)
-        self.key(Qt.Key_Tab)
-        self.key(Qt.Key_Tab)
-        self.key(Qt.Key_Tab)
+        self.key(Qt.Key_Down)       # (Tab is the stage's own focus order through the rows, not a step here)
+        self.key(Qt.Key_Down)
+        self.key(Qt.Key_Down)
         self.assertEqual(pal.property("index"), 0)  # wraps around
         # Enter runs the highlighted command through the normal send path
         self.bridge.sent.clear()
@@ -188,7 +153,7 @@ class PaletteQml(unittest.TestCase):
         while time.time() < end and not any(r[3] >= 200 for r in rects):
             self.pump(); time.sleep(0.05)
             if self.bridge.masks:
-                rects = json.loads(self.bridge.masks[-1])
+                rects = self.bridge.masks[-1]
         self.assertTrue(any(r[3] >= 200 for r in rects), rects)  # the palette (4 rows) is inside the click area
         img = self.view.grabWindow()
         self.assertFalse(img.isNull())

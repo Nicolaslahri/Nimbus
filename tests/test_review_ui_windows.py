@@ -93,53 +93,8 @@ def mirror(tmp: Path) -> Path:
     return root
 
 
-class MockBridge(QObject):
-    client = Signal(str)
-    voice = Signal(str)
-    toggled = Signal()
-    talkPressed = Signal()
-    shown = Signal()
-
-    def __init__(self):
-        super().__init__()
-        self.sent, self.masks, self.voice_sent = [], [], []
-
-    avatarUrl = Property(str, lambda self: "", constant=True)
-
-    @Slot(str)
-    def send(self, line):
-        self.sent.append(json.loads(line))
-
-    @Slot(str)
-    def voiceSend(self, line):
-        self.voice_sent.append(line)
-
-    @Slot(result=str)
-    def loadSettings(self):
-        return json.dumps({"v": 2, "mode": "dry-run", "driveConsent": True})
-
-    @Slot(str)
-    def saveSettings(self, text):
-        pass
-
-    @Slot(str)
-    def setMask(self, rects_json):
-        self.masks.append(json.loads(rects_json))
-
-    @Slot()
-    def startMove(self):
-        pass
-
-    @Slot()
-    def resetPosition(self):
-        pass
-
-    @Slot()
-    def quit(self):
-        pass
-
-    def feed(self, ev, data=None):
-        self.client.emit(json.dumps({"ev": ev, "data": data}))
+sys.path.insert(0, str(ROOT))
+from tests.win_bloom_harness import MockBridge      # noqa: E402  the bar's bridge, with the bloom slots (screenInfo, setMask, ...)
 
 
 class MockOverlayScreen(QObject):
@@ -183,8 +138,9 @@ def descendants(item):
 
 
 def find_text(root_item, text):
+    """The visible item carrying `text` (a NimbusButton, or a label of the stage's pill)."""
     for it in descendants(root_item):
-        if it.property("text") == text and it.property("hovered") is not None:   # a Button
+        if it.property("text") == text and it.property("visible") and it.property("width") > 0:
             return it
     return None
 
@@ -192,6 +148,12 @@ def find_text(root_item, text):
 def click(view, item):
     p = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
     QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, p)
+    spin(30)
+
+
+def click_button(item):
+    """The cards window is a window of its own (not the view), so press the button by its signal."""
+    assert QMetaObject.invokeMethod(item, "clicked", Qt.DirectConnection)
     spin(30)
 
 
@@ -228,9 +190,11 @@ class BarHost(unittest.TestCase):
         self.view.setSource(QUrl.fromLocalFile(str(self.qml)))
         self.assertEqual([e.toString() for e in self.view.errors()], [])
         self.view.setResizeMode(QQuickView.SizeRootObjectToView)
-        self.view.resize(760, 700)
+        self.view.resize(1280, 680)
         self.view.show()
         self.root = self.view.rootObject()
+        self.root.setProperty("loadingModel", False)      # "Getting ready" would be the beat otherwise
+        self.root.setProperty("lstate", "listening")
         spin(80)
         self.bridge.sent.clear()
 
@@ -252,19 +216,24 @@ class BarHost(unittest.TestCase):
         spin(60)
         return d
 
+    def stage(self):
+        return self.root.findChild(QObject, "stage")
+
     def pill(self):
-        return self.root.findChild(QQuickItem, "reviewPill")
+        """The stage's pill: where the review pause's text and buttons are drawn."""
+        return self.stage().property("pillItem")
 
     # -- packaging
     def test_copy_list_has_the_pill_and_badge(self):
+        # the stage draws the pause (a beat of the strand pill); the on-target badge belongs to the overlay window
         names = {p.name for p in self.qml.parent.iterdir()}
-        self.assertIn("ReviewPill.qml", names)
-        self.assertIn("ReviewBadge.qml", names)
-        self.assertIsNotNone(self.pill())            # the type resolved from the copied file
+        self.assertIn("WinBloomHost.qml", names)
+        self.assertIn("bloom", names)
+        self.assertIsNotNone(self.pill())
 
     # -- event handling
     def test_review_event_sets_state_and_shows_pill(self):
-        self.assertFalse(self.pill().isVisible())
+        self.assertEqual(plain(self.stage().property("beatId")), "resting")
         self.start_review()
         r = self.prop("review")
         self.assertEqual(r["id"], "r1")
@@ -277,7 +246,8 @@ class BarHost(unittest.TestCase):
         self.assertEqual(list(r["pointer"]), [145, 215])
         self.assertTrue(r["canMouseCancel"])
         self.assertFalse(self.prop("expanded"))         # the big orb stays alone: the pill shows beside it
-        self.assertTrue(self.pill().isVisible())
+        spin(200)
+        self.assertEqual(plain(self.stage().property("beatId")), "review-pause")      # the stage's pill, beside the orb
         self.assertFalse(self.prop("showResults"))      # result card and tray step aside, like confirm
 
     def test_seconds_are_clamped_and_clock_skew_falls_back_to_arrival(self):
@@ -369,7 +339,8 @@ class BarHost(unittest.TestCase):
 
     def test_buttons_click_through_to_the_daemon(self):
         self.start_review()
-        cancel = find_text(self.pill(), "Cancel  ·  Esc")
+        spin(500)
+        cancel = find_text(self.pill(), "Cancel")
         now = find_text(self.pill(), "Send now")
         self.assertIsNotNone(cancel)
         self.assertIsNotNone(now)
@@ -378,6 +349,7 @@ class BarHost(unittest.TestCase):
         self.bridge.feed("review_end", {"id": "r1", "outcome": "cancelled", "source": "button"})
         spin(550)
         self.start_review(id="r2")
+        spin(500)
         now = find_text(self.pill(), "Send now")
         click(self.view, now)
         self.assertEqual(self.bridge.sent[-1], {"cmd": "review", "id": "r2", "do": "now"})
@@ -413,11 +385,11 @@ class BarHost(unittest.TestCase):
         self.start_review()
         spin(300)
         rects = self.bridge.masks[-1]
-        pill = self.pill()
-        p = pill.mapToItem(self.root, QPointF(0, 0))
-        want = [round(p.x()), round(p.y()), round(pill.width()), round(pill.height())]
-        self.assertIn(want, rects)
-        self.assertEqual(want[2], 640)
+        box = self.pill().property("hitBox")
+        p = box.mapToItem(self.root, QPointF(0, 0))
+        want = [round(p.x()), round(p.y()), round(box.width()), round(box.height())]
+        near = [r for r in rects if len(r) == 4 and all(abs(a - b) <= 2 for a, b in zip(r, want))]
+        self.assertTrue(near, (want, rects))                 # the pill takes clicks: the buttons are in it
         self.bridge.feed("review_end", {"id": "r1", "outcome": "fired", "source": "timeout"})
         spin(900)
         self.assertNotIn(want, self.bridge.masks[-1])
@@ -457,14 +429,14 @@ class BarHost(unittest.TestCase):
         self.assertTrue(card.isVisible())
         short = find_text(card, "Shorten")
         self.assertIsNotNone(short)
-        click(self.view, short)
+        click_button(short)
         self.assertEqual(self.bridge.sent[-1], {"cmd": "review_suggest_answer", "id": "s1", "accept": True})
         self.assertIsNone(self.prop("reviewSuggest"))
         self.bridge.feed("review_suggest", {"id": "s2", "category": "message",
                                             "text": "Turn the pause off for messages?", "seconds": 0})
         spin(60)
         self.assertIsNotNone(find_text(card, "Turn off"))
-        click(self.view, find_text(card, "No thanks"))
+        click_button(find_text(card, "No thanks"))
         self.assertEqual(self.bridge.sent[-1], {"cmd": "review_suggest_answer", "id": "s2", "accept": False})
 
     def test_suggestion_hides_while_a_pause_runs(self):
@@ -482,9 +454,9 @@ class BarHost(unittest.TestCase):
         self.assertFalse(img.isNull())
         out = (ROOT / "docs" / "img" / "ui" / "review-pill-windows.png") if REAL_PILL else (self.tmp / "review-pill-windows.png")
         out.parent.mkdir(parents=True, exist_ok=True)
-        pill = self.pill()
+        pill = self.pill().property("hitBox")
         top = int(pill.mapToScene(QPointF(0, 0)).y())
-        inside = img.pixelColor(int(pill.mapToScene(QPointF(pill.width() / 2, 6)).x()), top + 6)
+        inside = img.pixelColor(int(pill.mapToScene(QPointF(pill.width() / 2, 12)).x()), top + 12)
         empty = img.pixelColor(5, 5)
         self.assertNotEqual(inside.name(), empty.name())      # the card is drawn over the backdrop
         self.assertTrue(img.copy(0, max(0, top - 30), img.width(), img.height() - max(0, top - 30)).save(str(out)))
@@ -606,14 +578,11 @@ class Sources(unittest.TestCase):
             self.assertTrue(f.exists())
             self.assertNotIn("import Quickshell", f.read_text(encoding="utf-8"))
 
-    def test_bar_qml_masks_the_pill_and_the_suggestion(self):
+    def test_bar_qml_gives_the_pill_and_the_suggestion_a_place(self):
         src = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")
-        mask = src.split("id: maskTimer")[1].split("const s = JSON")[0]
-        self.assertIn("stack.hitItems", mask)           # the shared CardStack lists every visible card for the mask
-        stack = (ROOT / "shell" / "CardStack.qml").read_text(encoding="utf-8")
-        hit = stack.split("readonly property var hitItems")[1].split("return all.filter")[0]
-        self.assertIn("reviewPill", hit)
-        self.assertIn("suggestCard", hit)
+        self.assertIn("BloomStage {", src)                 # the stage draws the pause and reports its own click area
+        self.assertIn('objectName: "suggestCard"', src)    # the learning offer is a card of the cards window
+        self.assertIn("suggestCard,", src)                 # ... and counts for whether that window shows
 
     def test_overlay_mounts_the_badge(self):
         src = (ROOT / "windows" / "overlay.qml").read_text(encoding="utf-8")

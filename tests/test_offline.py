@@ -431,8 +431,7 @@ class BarRender(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_badge_is_shipped_to_the_windows_bar(self):
-        self.assertIn('"OfflineBadge.qml"', (ROOT / "windows" / "bar.py").read_text(encoding="utf-8"))
-        self.assertTrue((ROOT / "shell" / "OfflineBadge.qml").exists())
+        # the bloom stage draws the offline state itself (BloomBeats: ui.offline, ui.offlineQueued, ui.offlineHint)
         for f in ("shell/shell.qml", "windows/bar.qml"):
             self.assertIn('o.ev === "offline"', (ROOT / f).read_text(encoding="utf-8"))
 
