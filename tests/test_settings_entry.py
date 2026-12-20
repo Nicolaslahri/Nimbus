@@ -174,7 +174,7 @@ class SlidersButton(unittest.TestCase):
         self.assertIn("readonly property bool hasSettingsApp: true", src)
         self.assertIn("ui.hasSettingsApp === true ? ui.openFullSettings()", (SHELL / "CommandBar.qml").read_text(encoding="utf-8"))
         win = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")
-        self.assertIn("readonly property bool hasSettingsApp: false", win)
+        self.assertIn("readonly property bool hasSettingsApp: true", win)   # Windows opens the same full window (bar.qml settingsWin)
 
 
 @unittest.skipUnless(HAVE_QT, "PySide6 missing")
@@ -271,6 +271,20 @@ class MovedIntoTheWindow(unittest.TestCase):
         pump(0.05)
         self.assertEqual(self.got(s), [["alwaysShowBar", True]])
 
+    def test_settings_body_is_shareable(self):
+        body = (SHELL / "SettingsAppBody.qml").read_text()
+        self.assertNotIn("import Quickshell", body)
+        self.assertIn("signal chooseAvatarRequested()", body)
+        self.assertNotIn("zenity", body)
+        host = (SHELL / "SettingsApp.qml").read_text()
+        self.assertIn("SettingsAppBody", host)
+        self.assertIn("zenity", host)
+
+    def test_command_bar_tolerates_a_host_without_mentions(self):
+        cb = (SHELL / "CommandBar.qml").read_text()
+        self.assertNotIn("bar.ui.mentionItems.length", cb)
+        self.assertIn("(bar.ui.mentionItems || [])", cb)
+
     def test_system_page_has_the_debug_report(self):
         s = Scene(PAGE, page="SystemHealthPage", props="", conn='onDebugReport: parent.got = parent.got.concat(["debug"])')
         QMetaObject.invokeMethod(s.find("debugReport"), "click")
@@ -278,7 +292,7 @@ class MovedIntoTheWindow(unittest.TestCase):
         self.assertEqual(self.got(s), ["debug"])
 
     def test_settings_app_wires_them_to_the_daemon(self):
-        src = (SHELL / "SettingsApp.qml").read_text(encoding="utf-8")
+        src = (SHELL / "SettingsAppBody.qml").read_text(encoding="utf-8")
         for needle in ('id === "hotkeys"', 'id === "privacy"', 'id === "system"', 'id === "appearance"', "ui.copyText(text)",
                        "ui.askBefore = patch.askBefore", 'cmd: "debug"', "ui.appearanceSend"):
             self.assertIn(needle, src)
