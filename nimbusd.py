@@ -1032,6 +1032,18 @@ def media_control(action: str, hint: str = "", bridge=None) -> str:
     vis = None if everything or "spotify" in h else visible_player(players, bridge)
     if vis and vis["kind"] == "mpris" and re.search(r"video|youtube|tab|browser|chrome|movie|stream", h):
         vis = None  # "pause the video" with Spotify in front still means the video
+    if vis and vis["kind"] == "browser" and re.search(r"music|song|spotify|track|album|playlist|podcast", h):
+        vis = None  # "pause music" with a YouTube tab in front means the music player
+    if vis and action in ("pause", "toggle"):
+        # live 2026-12-21: a stopped YouTube tab on screen took "pause" while Spotify kept playing. Pause goes to what is
+        # actually playing: the player in front only when it is the one playing (or nothing else is).
+        others = [p for p in players if p["status"] == "Playing"]
+        if vis["kind"] == "browser":
+            front_playing = any(p["status"] == "Playing" for p in players if BROWSER_BUS.search(p["bus"]))
+        else:
+            front_playing = vis["player"]["status"] == "Playing"
+        if not front_playing and others:
+            vis = None
 
     def call(p: dict, method: str) -> None:
         if WIN:
@@ -10308,7 +10320,7 @@ class Daemon:
             return
         # Whisper sometimes "hears" its own hint words in silence ("Nimbus Claude ChatGPT Discord Spotify")
         words = re.findall(r"[a-z]+", text.lower())
-        if words and len(words) >= 2 and (all(w in HINT_WORDS for w in words) or vocab.is_hint_echo(text)):
+        if words and len(words) >= 2 and words[0] not in vocab.COMMAND_VERBS and (all(w in HINT_WORDS for w in words) or vocab.is_hint_echo(text)):
             said(False, "", "hint words", 0, "ignored", "hint_word")
             return
         t0 = time.time()

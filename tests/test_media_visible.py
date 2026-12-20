@@ -41,9 +41,16 @@ class VisibleMedia(unittest.TestCase):
             result = nimbusd.media_control(action, hint, bridge)
         return result, sent
 
-    def test_pause_pauses_the_focused_tab_not_spotify(self):
+    def test_pause_with_a_paused_tab_in_front_pauses_what_is_playing(self):
+        # live 2026-12-21: a paused YouTube tab took every "pause" while Spotify kept playing
         b = FakeBridge()
         _, sent = self.run_media("pause", "", CHROME_WIN, [SPOTIFY, CHROME], b)
+        self.assertNotIn(("media", {"action": "pause"}), b.calls)
+        self.assertEqual(sent, [f"Pause@--dest={SPOTIFY['bus']}"])
+
+    def test_pause_pauses_the_focused_tab_when_it_is_the_one_playing(self):
+        b = FakeBridge()
+        _, sent = self.run_media("pause", "", CHROME_WIN, [SPOTIFY, dict(CHROME, status="Playing")], b)
         self.assertIn(("media", {"action": "pause"}), b.calls)
         self.assertEqual(sent, [])
 
@@ -77,10 +84,10 @@ class VisibleMedia(unittest.TestCase):
         self.assertEqual(len(sent), 2)
         self.assertEqual(b.calls, [])
 
-    def test_music_hint_does_not_send_a_visible_tab_to_spotify(self):
+    def test_pause_music_pauses_the_music_player_not_the_tab(self):
         b = FakeBridge()
-        self.run_media("pause", "music", CHROME_WIN, [SPOTIFY, CHROME], b)
-        self.assertIn(("media", {"action": "pause"}), b.calls)
+        _, sent = self.run_media("pause", "music", CHROME_WIN, [SPOTIFY, CHROME], b)
+        self.assertEqual(sent, [f"Pause@--dest={SPOTIFY['bus']}"])
 
     def test_browser_without_media_falls_back(self):
         _, sent = self.run_media("pause", "", CHROME_WIN, [SPOTIFY, CHROME], FakeBridge(media=False))

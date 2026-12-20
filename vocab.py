@@ -27,6 +27,9 @@ else:
     CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus")
 
 BASE = ["Nimbus", "Claude", "ChatGPT", "Discord", "Spotify"]
+# Live 2026-12-21: an app called "stop" put "stop" in the hotwords, so "stop spotify" was dropped as a hint-list echo.
+COMMAND_VERBS = frozenset("stop pause play resume open close quit exit kill start launch run mute unmute next skip previous "
+                          "switch show hide go turn set call message search find".split())
 REFRESH_SECS = 300
 MAX_HOTWORDS = 40
 # Ordinary words that must never be snapped onto a name, even when they look alike.
@@ -358,6 +361,8 @@ def is_hint_echo(text: str) -> bool:
     """True when the text is only hotwords: Whisper sometimes recites its hint list over silence."""
     words = re.findall(r"[a-z0-9]+", text.lower())
     if len(words) < 2:
+        return False
+    if words[0] in COMMAND_VERBS:   # "stop spotify", "open discord": a command, even when every word is also an app name
         return False
     hot = set(re.findall(r"[a-z0-9]+", _state["hot"].lower())) | {w.lower() for w in BASE}
     return all(w in hot for w in words)
