@@ -1486,9 +1486,24 @@ POLITE_LEAD = re.compile(r"^(?:(?:can|could|would|will) you\s+)?(?:please|pls)[,
 POLITE_TAIL = re.compile(r"(?:\s*,?\s+(?:please|pls|thanks|thank you|for me|now))+\s*[.!?]*$", re.I)
 
 
+def collapse_repeat_lead(text: str) -> str:
+    """"what time is what time is it" -> "what time is it": a leading fragment of 2+ words that the rest starts with again
+    (lost-input merge). Conservative: exact word match, otherwise the text comes back unchanged."""
+    words = text.split()
+    norm = [re.sub(r"[^\w']", "", w).lower() for w in words]
+    for k in range(2, len(words) // 2 + 1):
+        if all(norm[:k]) and norm[:k] == norm[k:2 * k] and len(words) > k:
+            return " ".join(words[k:])
+    return text
+
+
 def fast_path(text: str, bridge: Bridge, *args, **kw) -> tuple[str, list[dict]] | None:
     """_fast_path, and when that has no answer, once more without spoken politeness: "close this window, please"."""
     got = _fast_path(text, bridge, *args, **kw)
+    if got is None:   # winfix-r6: a repeated leading fragment ("what time is what time is it") routes as the clean phrase
+        one = collapse_repeat_lead(text.strip())
+        if one != text.strip():
+            got = _fast_path(one, bridge, *args, **kw)
     if got is None:
         bare = POLITE_TAIL.sub("", POLITE_LEAD.sub("", text.strip(), count=1)).strip()
         if bare and bare != text.strip():

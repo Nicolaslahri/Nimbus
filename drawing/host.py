@@ -135,14 +135,21 @@ def act(task, a: dict) -> str:
     """Run a draw / draw_edit / clear_drawing / draw_step action for the model; the result is the action's text."""
     eng = task.d.draw
     do = a.get("do")
-    if do == "draw":
-        r = eng.draw(a)
-    elif do == "draw_edit":
-        r = eng.edit(a)
-    elif do == "draw_step":
-        r = eng.step(int(a.get("dir", 1)), str(a.get("group", "")))
-    else:
-        r = eng.clear(a)
+    try:
+        if do == "draw":
+            r = eng.draw(a)
+        elif do == "draw_edit":
+            r = eng.edit(a)
+        elif do == "draw_step":
+            r = eng.step(int(a.get("dir", 1)), str(a.get("group", "")))
+        else:
+            r = eng.clear(a)
+    except DrawFailed:
+        raise
+    except Exception as e:  # noqa: BLE001  (the engine may raise instead of returning ok:false)
+        if "no usable target" in str(e):
+            raise DrawNoTarget(str(e)) from e
+        raise
     if isinstance(r, dict) and r.get("ok") is False:
         why = str(r.get("why") or "nothing was drawn")
         if "no usable target" in why:
