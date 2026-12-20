@@ -332,6 +332,12 @@ ShellRoot {
 
     // The settings window (shell/ui): opens with `settingsApp`, or Ctrl+, in the window itself.
     SettingsApp { id: settingsApp; ui: root }
+    // The command bar's sliders button opens this window; Windows has no full window, so there it keeps the popup.
+    readonly property bool hasSettingsApp: true
+    function openFullSettings() { settingsApp.open("") }
+    // The settings window's Copy buttons: the Wayland clipboard.
+    Process { id: copier }
+    function copyText(text) { copier.exec(["wl-copy", String(text)]) }
     GlobalShortcut {
         appid: "nimbus"; name: "settings"
         description: "Nimbus: open the settings window"
@@ -856,6 +862,8 @@ ShellRoot {
                 steps.setProperty(i, "waiting", on ? (d.label || "") : "")
                 steps.setProperty(i, "waitStarted", on && d.started ? Number(d.started) : (on ? Date.now() : 0))
             }
+        } else if (o.ev === "settings_app") {      // "open settings" / "nimbus settings" (quick.py)
+            settingsApp.open((d && d.section) || "")
         } else if (o.ev === "demo") {      // "show me your animations"
             arcDemo.show((d && d.scene) || "all")
         } else if (o.ev === "result") {

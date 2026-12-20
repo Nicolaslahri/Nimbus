@@ -42,6 +42,9 @@ Item {
     readonly property bool wizardOpen: wizardHost.item ? wizardHost.item.open : false
     property bool startHandled: false        // the automatic first-run open was decided
     property bool settingsOpen: false
+    // The command bar's sliders button opens the full settings window where there is one (shell/shell.qml). This host's
+    // Settings window only hosts the Setup and Discover pages, so it keeps the quick-settings popup.
+    readonly property bool hasSettingsApp: false
     property string settingsSection: ""
     property var hotkeyFailures: []          // [{combo, ok:false, conflict_with, alternative, action}]: shown until fixed
     // The microphone stays closed until the user has said yes in the mic step (or already used Nimbus before).

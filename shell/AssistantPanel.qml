@@ -83,6 +83,9 @@ Rectangle {
         ui[key] = key === "orbSize" ? snapOrbSize(value) : value
         ui.saveSettings()
     }
+    // Linux has the full settings window, so this panel's first page keeps only the quick toggles and an "All settings"
+    // button, and the Look tab lives in the window. Windows has no such window and keeps every row here.
+    readonly property bool full: ui.hasSettingsApp === true
     property bool forgotten: false
     component Preference: Item {
         id: pref
@@ -161,6 +164,7 @@ Rectangle {
                 required property int index
                 required property string modelData
                 text: modelData
+                visible: !(panel.full && modelData === "Look")
                 selected: panel.ui.page === index
                 accent: panel.ui.violet
                 onClicked: panel.ui.page = index
@@ -179,6 +183,7 @@ Rectangle {
             visible: panel.ui.page === 0
             Layout.fillWidth: true; spacing: 16
             Preference {
+                visible: !panel.full
                 label: "Always listening"
                 description: "Listen for requests addressed to Nimbus"
                 active: panel.ui.alwaysOn
@@ -191,14 +196,14 @@ Rectangle {
                 onToggle: { panel.ui.showSettings = false; panel.ui.showMic = !active }
             }
             Preference {
-                visible: panel.ui.ptt.supported
+                visible: !panel.full && panel.ui.ptt.supported
                 label: "Push-to-talk hotkey"
                 description: panel.ui.ptt.mode === "hold" ? "Hold the key to talk, let go to send" : "Press once to talk, again to send"
                 active: panel.ui.ptt.enabled
                 onToggle: panel.ui.setPtt({enabled: !active})
             }
             RowLayout {
-                visible: panel.ui.ptt.supported && panel.ui.ptt.enabled
+                visible: !panel.full && panel.ui.ptt.supported && panel.ui.ptt.enabled
                 spacing: 10
                 FocusScope {
                     id: pttKey
@@ -256,12 +261,13 @@ Rectangle {
                 }
             }
             Caption {
-                visible: panel.ui.ptt.supported && panel.ui.ptt.enabled && text !== ""
+                visible: !panel.full && panel.ui.ptt.supported && panel.ui.ptt.enabled && text !== ""
                 text: panel.ui.ptt.error || (panel.ui.ptt.platform === "hyprland" ? "Also add to hyprland.conf to keep it after a restart:\n" + (panel.ui.ptt.hypr || []).join("\n") : "")
                 Layout.fillWidth: true; font.pixelSize: 11; color: panel.ui.ptt.error ? panel.ui.danger : panel.ui.dim
                 wrapMode: Text.Wrap; font.family: panel.ui.ptt.error ? panel.ui.sans : "monospace"
             }
             RowLayout {
+                visible: !panel.full
                 spacing: 10
                 Caption { text: "Ask before"; Layout.fillWidth: true }
                 Repeater {
@@ -296,7 +302,7 @@ Rectangle {
                 }
             }
             RowLayout {
-                visible: !panel.windows
+                visible: !panel.windows && !panel.full
                 Caption { text: "Timers and music"; Layout.fillWidth: true }
                 Repeater {
                     model: [["top", "Top"], ["top-right", "Top right"], ["bottom-right", "Bottom right"]]
@@ -323,6 +329,17 @@ Rectangle {
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.ui.hairline }
             RowLayout {
+                visible: panel.full
+                Action {
+                    objectName: "allSettings"
+                    symbol: "tune"; fallback: "⚙"; text: "All settings"; selected: true
+                    hint: "Open the full settings window"
+                    onClicked: { panel.ui.showSettings = false; panel.ui.openFullSettings() }
+                }
+                Item { Layout.fillWidth: true }
+            }
+            RowLayout {
+                visible: !panel.full
                 Action {
                     symbol: "health_and_safety"; fallback: "✓"; text: "Test my setup"
                     hint: "Check the model, voice, browser extension and desktop control"
@@ -819,14 +836,14 @@ Rectangle {
             ui: panel.ui
         }
         AppearancePage {
-            visible: panel.ui.page === 6
+            visible: panel.ui.page === 6 && !panel.full
             Layout.fillWidth: true
             ui: panel.ui
         }
         ColumnLayout {
             id: lookPage
             objectName: "lookPage"
-            visible: panel.ui.page === 6
+            visible: panel.ui.page === 6 && !panel.full
             Layout.fillWidth: true; spacing: 16
             Preference {
                 buttonName: "lookHero"

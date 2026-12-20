@@ -27,6 +27,7 @@ Item {
 
     // ---- out ----
     signal diagnose()
+    signal debugReport()                       // save a debug report (the daemon writes it and says where)
     signal setupFix(string id)
     signal updateOp(string op)                 // check | apply | rollback
     signal queueOp(string op, string id)       // run | drop | send; id "" = all
@@ -105,6 +106,11 @@ Item {
                     Layout.fillWidth: true
                     title: qsTr("Health check")
                     description: root.summaryText !== "" && !root.loading ? root.summaryText : qsTr("Checks that Nimbus can hear, see and act on this PC.")
+                    Button {
+                        objectName: "debugReport"
+                        text: qsTr("Save debug report"); iconName: "download"; variant: "secondary"
+                        onClicked: root.debugReport()
+                    }
                     Button {
                         text: root.loading ? qsTr("Checking") : qsTr("Run again")
                         iconName: "sync"; variant: "secondary"; busy: root.loading; enabled: !root.loading

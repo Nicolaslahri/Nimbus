@@ -18,7 +18,7 @@ Item {
     property bool canForce: false
     property string note: ""
     property string backend: "hyprland"        // hyprland | windows | manual
-    property var ptt: ({ mode: "toggle", state: "up" })    // state: up | down
+    property var ptt: ({ mode: "toggle", state: "up" })    // state: up | down; also enabled, key, hypr[] (config lines), error
     property bool loading: false
     property string appId: "nimbus"
 
@@ -26,6 +26,9 @@ Item {
     signal setHotkey(string id, string combo, bool force)
     signal resetHotkey(string id)
     signal setPtt(string mode)
+    signal setPttEnabled(bool on)
+    signal setPttKey(string chord)
+    signal copyText(string text)                // the Copy button next to the Push to talk lines (the host puts it on the clipboard)
     signal dismissError()
     signal copied(string text)
 
@@ -33,6 +36,9 @@ Item {
     property var _last: ({ id: "", combo: "" })
     readonly property bool win: backend === "windows"
     readonly property bool pttDown: !!ptt && ptt.state === "down"
+    readonly property bool pttOn: !!ptt && ptt.enabled !== false
+    readonly property string pttKey: ptt && ptt.key ? ptt.key : ""
+    readonly property var pttLines: ptt && ptt.hypr ? ptt.hypr : []
     readonly property var clashes: actions.filter(function (a) { return (a.conflict || "") !== "" })
     implicitWidth: 680
     implicitHeight: flick.contentHeight
@@ -187,6 +193,33 @@ Item {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: Theme.sp.lg
+                            Label { Layout.fillWidth: true; text: qsTr("Push to talk key"); role: "bodyStrong" }
+                            KeyCapture {
+                                visible: root.pttOn && root.pttKey !== ""
+                                Layout.preferredWidth: 232
+                                label: qsTr("Push to talk")
+                                chord: root.pttKey
+                                allowSuper: !root.win || root.allowWinKeys
+                                down: root.pttDown
+                                onCommitted: function (c) { if (c !== "") root.setPttKey(c) }
+                                onAnnounce: function (t, u) { live.announce(t, u) }
+                            }
+                            Toggle {
+                                checked: root.pttOn
+                                label: qsTr("Push to talk key")
+                                onToggled: root.setPttEnabled(checked)
+                            }
+                        }
+                        Label {
+                            visible: root.pttOn && !!root.ptt.error
+                            Layout.fillWidth: true; role: "caption"; wrapMode: Text.Wrap; color: Theme.danger
+                            text: root.ptt && root.ptt.error ? root.ptt.error : ""
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.sp.lg
+                            enabled: root.pttOn
+                            opacity: root.pttOn ? 1 : 0.5
                             ChipGroup {
                                 id: modeChips
                                 label: qsTr("Push to talk mode")
@@ -201,6 +234,19 @@ Item {
                                 Orb { size: 28; status: root.pttDown ? "listening" : "idle"; level: root.pttDown ? 0.5 : 0; Accessible.ignored: true }
                                 Label { text: root.pttDown ? qsTr("Key down") : qsTr("Key up"); role: "caption"; dim: !root.pttDown
                                     wrapMode: Text.NoWrap; Layout.minimumWidth: 56 }
+                            }
+                        }
+                        RowLayout {
+                            objectName: "pttCopyRow"
+                            visible: root.pttOn && root.backend === "hyprland" && root.pttLines.length > 0
+                            Layout.fillWidth: true
+                            spacing: Theme.sp.lg
+                            Label { Layout.fillWidth: true; dim: true; role: "caption"; wrapMode: Text.Wrap
+                                text: qsTr("Add these lines to hyprland.conf to keep the key after a restart.") }
+                            Button {
+                                objectName: "pttCopy"
+                                text: qsTr("Copy"); iconName: "content_copy"; variant: "secondary"
+                                onClicked: { root.copyText(root.pttLines.join("\n")); live.announce(qsTr("Copied"), false) }
                             }
                         }
                         Label {
