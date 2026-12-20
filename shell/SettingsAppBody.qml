@@ -67,8 +67,11 @@ Item {
             p.dock = Qt.binding(() => ui.dockPos)
             p.alwaysOn = Qt.binding(() => ui.alwaysOn)
             p.error = Qt.binding(() => ui.errorText)
+            p.launchAtLogin = Qt.binding(() => ui.launchAtLogin === true)   // the real autostart state, read by the host
+            if (typeof ui.refreshLaunchAtLogin === "function") ui.refreshLaunchAtLogin()
             p.setValue.connect(function (key, value) {
                 if (key === "alwaysOn") ui.setAlwaysOn(value === true)
+                else if (key === "launchAtLogin") { if (typeof ui.setLaunchAtLogin === "function") ui.setLaunchAtLogin(value === true) }
                 else if (key === "dock") { ui.dockPos = value; ui.saveSettings() }
             })
             p.quit.connect(function () { ui.toClient({ cmd: "quit" }) })

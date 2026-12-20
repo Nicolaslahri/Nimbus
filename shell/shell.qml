@@ -329,6 +329,7 @@ ShellRoot {
                 root.alwaysShowBar = s.alwaysShowBar === true
                 root.orbSize = HL.snapOrbSize(s.orbSize)
                 root.orbAdaptiveShade = s.orbAdaptiveShade !== false
+                root.widgetLayerVisible = s.widgetLayerVisible !== false
             } catch (e) {}
             root.settingsLoaded = true; root.fitModel()
         }
@@ -336,7 +337,7 @@ ShellRoot {
     }
     function saveSettings() {
         mkdir.exec(["mkdir", "-p", root.stateDir])
-        settingsFile.setText(JSON.stringify({ model: root.model, alwaysOn: root.alwaysOn, askBefore: root.askBefore, askDeletes: root.askDeletes, feedbackLevel: root.feedbackLevel, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY, heroOrb: root.heroOrb, alwaysShowBar: root.alwaysShowBar, orbSize: root.orbSize, orbAdaptiveShade: root.orbAdaptiveShade }))
+        settingsFile.setText(JSON.stringify({ model: root.model, alwaysOn: root.alwaysOn, askBefore: root.askBefore, askDeletes: root.askDeletes, feedbackLevel: root.feedbackLevel, quiet: root.quiet, reducedMotion: root.reducedMotionSetting, setupHidden: root.setupHidden, dockPos: root.dockPos, islandX: root.islandX, islandY: root.islandY, orbCX: root.orbCX, orbCY: root.orbCY, heroOrb: root.heroOrb, alwaysShowBar: root.alwaysShowBar, orbSize: root.orbSize, orbAdaptiveShade: root.orbAdaptiveShade, widgetLayerVisible: root.widgetLayerVisible }))
     }
     Process { id: mkdir }
 
@@ -363,6 +364,14 @@ ShellRoot {
     // The command bar's sliders button opens this window; Windows has no full window, so there it keeps the popup.
     readonly property bool hasSettingsApp: true
     function openFullSettings() { settingsApp.open("") }
+    // Settings > General "Launch at login": what install.sh set up (the Hyprland exec line or the XDG autostart file), see autostart_linux.py
+    property bool launchAtLogin: false
+    function refreshLaunchAtLogin() { autostartProc.exec(["python3", root.shellDir + "/../autostart_linux.py", "status"]) }
+    function setLaunchAtLogin(on) { launchAtLogin = on === true; autostartProc.exec(["python3", root.shellDir + "/../autostart_linux.py", on === true ? "on" : "off"]) }
+    Process {
+        id: autostartProc
+        stdout: SplitParser { onRead: data => { try { root.launchAtLogin = JSON.parse(data).on === true } catch (e) {} } }
+    }
     // The settings window's Copy buttons: the Wayland clipboard.
     Process { id: copier }
     function copyText(text) { copier.exec(["wl-copy", String(text)]) }
@@ -409,6 +418,10 @@ ShellRoot {
     GlobalShortcut { appid: "nimbus"; name: "repeat"; description: "Nimbus: repeat the last request"; onPressed: root.hotkeyAction("repeat") }
     GlobalShortcut { appid: "nimbus"; name: "askscreen"; description: "Nimbus: what is this on the screen?"; onPressed: root.hotkeyAction("askscreen") }
     GlobalShortcut { appid: "nimbus"; name: "note"; description: "Nimbus: quick note"; onPressed: root.hotkeyAction("note") }
+    GlobalShortcut { appid: "nimbus"; name: "rewrite"; description: "Nimbus: rewrite the selected text"; onPressed: root.hotkeyAction("rewrite") }
+    GlobalShortcut { appid: "nimbus"; name: "read-selection"; description: "Nimbus: read the selected text aloud"; onPressed: root.hotkeyAction("read_selection") }
+    GlobalShortcut { appid: "nimbus"; name: "mute"; description: "Nimbus: mute or unmute listening"; onPressed: root.hotkeyAction("mute") }
+    GlobalShortcut { appid: "nimbus"; name: "listen-only"; description: "Nimbus: listen to my voice only, or everyone"; onPressed: root.hotkeyAction("listen_only") }
     GlobalShortcut {
         appid: "nimbus"; name: "region"
         description: "Nimbus: circle part of the screen, then ask about it"
@@ -495,7 +508,18 @@ ShellRoot {
             input.text = "note "
             Qt.callLater(() => { input.forceActiveFocus(); input.cursorPosition = input.text.length })
         }
+        else if (a === "rewrite") root.toClient({ cmd: "rewrite", preset: "proofread" })   // the selected text, rewritten in place (undoable)
+        else if (a === "read_selection") root.toClient({ cmd: "tts_read" })               // the selected text, spoken
+        else if (a === "mute") root.voiceMuteToggle()
+        else if (a === "listen_only") {
+            root.listenOnly = !root.listenOnly
+            root.voiceSend("listen_only " + (root.listenOnly ? "on" : "off"))
+            root.status = root.listenOnly ? "Listening to your voice only" : "Listening to everyone"
+        }
     }
+    property bool listenOnly: false     // "listen to me only", as last set from the Hotkeys page key
+    function voiceMuteToggle() { if (root.voiceReady) voice.write(root.lstate === "muted" ? "unmute\n" : "mute\n") }
+    function voiceSend(line) { if (root.voiceReady) voice.write(line + "\n") }
 
     // Modes (Work, Gaming, ...) can free a hotkey for other programs, and keep the mic to push-to-talk.
     function hotkeyOn(key) { return !(root.profile && root.profile.hotkeys_off && root.profile.hotkeys_off.includes(key)) }
@@ -703,6 +727,7 @@ ShellRoot {
     }
     Timer { id: restartClient; interval: 1500; onTriggered: client.running = true }
     property bool bridgeUp: false
+    property var bridgePair: null     // {code, ttl_s} from event bridge_pair (Settings > Integrations > Browser)
     property bool offline: false        // no internet: Nimbus works on this PC (local model, speech, voice)
     property int offlineQueued: 0           // requests waiting for the internet
     property string offlineHint: ""     // what the offline chip says on hover
@@ -1089,7 +1114,10 @@ ShellRoot {
                                     if (d.tts) root.onTtsEvent("tts", d.tts) }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
+            if (d.forgotten === true) root.bridgePair = null
             if (o.ev === "ready") root.toClient({ cmd: "widget_list" })
+        } else if (o.ev === "bridge_pair") {
+            root.bridgePair = d || null
         } else if (o.ev && o.ev.indexOf("widget") === 0) {
             widgetLayer.onEvent(o.ev, d)
         } else if (o.ev === "loops") {   // continuous loops: the pill's feed

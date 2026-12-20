@@ -637,9 +637,12 @@ class Bridge(QObject):
     openSettings = Signal(str) # show the Settings window at this section id
     hotkeyAction = Signal(str)  # a hotkey other than open / talk fired: stop, repeat, askscreen, note
     hotkeysChanged = Signal()  # the Hotkeys page saved new keys: register them again
+    widgetLayerChanged = Signal(bool)  # the Widgets page's layer switch: the desktop widget windows hide or show
     feedbackChanged = Signal() # the Feedback setting (quiet | normal | detailed): the overlays follow the bar
     moveFinished = Signal()    # a drag of the window ended (the orb was dropped; position saved)
     movingChanged = Signal()
+    launchAtLoginChanged = Signal()   # Settings > General "Launch at login": the real state (Start-up shortcut or scheduled task)
+    _launchDone = Signal(object)      # worker thread -> GUI thread: the state read or set (None = unknown)
 
     def __init__(self, view: QQuickView | None, avatar: str, voice_on: bool, args: argparse.Namespace | None = None) -> None:
         super().__init__()
@@ -656,6 +659,9 @@ class Bridge(QObject):
         self.last_run = ""     # id of the run in progress (from nimbusd's events; "" when none), so a crash can name it
         self.mover = None          # WindowMover, made on the first drag
         self.settings_path = DATA / "settings.json"
+        self._launch = False
+        self._launch_busy = False
+        self._launchDone.connect(self._on_launch_done)
         # Lines that arrive before the QML has connected to the signals are held, then replayed in order (flush()).
         self._hold: list[tuple[str, str]] | None = []
         self._hold_lock = threading.Lock()
@@ -1029,6 +1035,44 @@ class Bridge(QObject):
         if pos:
             place(self.view, pos)
             save_position(self.view)
+
+    launchAtLogin = Property(bool, lambda self: self._launch, notify=launchAtLoginChanged)
+
+    def _on_launch_done(self, now) -> None:
+        self._launch_busy = False
+        if now is not None and bool(now) != self._launch:
+            self._launch = bool(now)
+            self.launchAtLoginChanged.emit()
+
+    def _launch_work(self, on) -> None:
+        """schtasks and PowerShell can take seconds: always off the GUI thread. on=None only reads."""
+        try:
+            if on is None:
+                now = autostart_enabled()
+            else:
+                extra = [a for a in sys.argv[1:] if a not in ("--first-run", "--setup", "--relaunched")]
+                now = set_autostart(bool(on), Path(__file__).resolve(), extra, find_python(), support.run_powershell)
+        except Exception:  # noqa: BLE001
+            now = None
+        self._launchDone.emit(now)
+
+    @Slot()
+    def refreshLaunchAtLogin(self) -> None:
+        if self._launch_busy:
+            return
+        self._launch_busy = True
+        threading.Thread(target=self._launch_work, args=(None,), daemon=True).start()
+
+    @Slot(bool)
+    def setLaunchAtLogin(self, on: bool) -> None:
+        self._launch = bool(on)          # show the switch where the user put it; the real state follows
+        self.launchAtLoginChanged.emit()
+        self._launch_busy = True
+        threading.Thread(target=self._launch_work, args=(bool(on),), daemon=True).start()
+
+    @Slot(bool)
+    def setWidgetLayer(self, on: bool) -> None:
+        self.widgetLayerChanged.emit(bool(on))
 
     @Slot(str)
     def saveSettings(self, text: str) -> None:
@@ -1820,6 +1864,11 @@ def main() -> int:
     from widgets_win import WidgetManager  # desktop widgets: one window each, drawn by shell/WidgetView.qml
     widget_windows = WidgetManager(bridge.send, DATA / "qml")
     bridge.client.connect(widget_windows.on_line)
+    bridge.widgetLayerChanged.connect(widget_windows.set_layer_visible)
+    try:   # the switch was restored from settings.json while the QML loaded, before this connection existed
+        widget_windows.layer_visible = view.rootObject().property("widgetLayerVisible") is not False
+    except Exception:  # noqa: BLE001
+        pass
     QTimer.singleShot(3000, widget_windows.request_list)
     app.aboutToQuit.connect(widget_windows.close)
     phone = phone_ui.PhoneUI()  # pairing card, Phone access card and the screen-view banner (windows/phone_ui.py)
@@ -1935,8 +1984,8 @@ def main() -> int:
                 pass  # push to dictate is a Linux key (a held key needs the bar's own hook on Windows)
             elif action == "actions":
                 actions_menu()  # no bring_to_front: the daemon copies the selection from the app that still has focus
-            elif action == "stop":
-                bridge.hotkeyAction.emit(action)  # does not need the bar in front
+            elif action in ("stop", "rewrite", "read_selection", "mute", "listen_only"):
+                bridge.hotkeyAction.emit(action)  # does not need the bar in front (the selected text is in the app that has focus)
             else:
                 bring_to_front(view)
                 bridge.hotkeyAction.emit(action)

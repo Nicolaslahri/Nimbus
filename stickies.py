@@ -402,13 +402,15 @@ def action(arg, emit) -> None:
 
 def ui_command(o: dict, emit) -> None:
     """Settings > Widgets > sticky notes. {"cmd":"sticky","op":...,"id":...}; answers with a "stickies" event (the notes), never a card.
-    ops: list | new{color} | text{text} | tint{color} | pin{pinned} | item{index,done} | add_item{text} | move{pos:{x,y}} | delete."""
+    ops: list | new{color} | text{text} | title{title} | tint{color} | pin{pinned} | item{index,done} | add_item{text} | move{pos:{x,y}} | delete."""
     op, nid = str(o.get("op", "list")), str(o.get("id", ""))
     try:
         if op == "new":
             create("", colour(o.get("color")))
         elif op == "text":
             update(nid, text=o.get("text", ""))
+        elif op == "title":
+            update(nid, title=o.get("title", ""))
         elif op == "tint":
             update(nid, color=o.get("color"))
         elif op == "pin":

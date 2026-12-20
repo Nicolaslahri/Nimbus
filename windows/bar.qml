@@ -90,6 +90,7 @@ Item {
     property bool micConsent: false
     readonly property bool wizardLive: wizardOpen
     property bool bridgeUp: false
+    property var bridgePair: null     // {code, ttl_s} from event bridge_pair (Settings > Integrations > Browser)
     property bool offline: false        // no internet: Nimbus works on this PC (local model, speech, voice)
     property int offlineQueued: 0           // requests waiting for the internet
     property string offlineHint: ""     // what the offline chip says on hover
@@ -400,6 +401,17 @@ Item {
         function onOpenWizard(step) { root.openWizard(step) }
         function onOpenSettings(section) { root.openSettings(section) }
     }
+    // Settings > General "Launch at login": the bar's own state (Start-up shortcut / scheduled task), read by Bridge off the GUI thread
+    property bool launchAtLogin: false
+    function refreshLaunchAtLogin() { if (typeof bridge.refreshLaunchAtLogin === "function") bridge.refreshLaunchAtLogin() }
+    function setLaunchAtLogin(on) { if (typeof bridge.setLaunchAtLogin === "function") bridge.setLaunchAtLogin(on === true) }
+    Connections {
+        target: bridge
+        ignoreUnknownSignals: true
+        function onLaunchAtLoginChanged() { root.launchAtLogin = bridge.launchAtLogin === true }
+    }
+    // the Widgets page's layer switch: widgets_win.py closes or reopens every desktop widget window
+    onWidgetLayerVisibleChanged: if (typeof bridge.setWidgetLayer === "function") bridge.setWidgetLayer(root.widgetLayerVisible)
 
     Component.onCompleted: {
         try {   // the Windows look: accent, text scale, transparency and high contrast follow the system
@@ -423,6 +435,7 @@ Item {
             root.alwaysShowBar = s.alwaysShowBar === true
             root.orbSize = HL.snapOrbSize(s.orbSize)
             root.orbAdaptiveShade = s.orbAdaptiveShade !== false
+            root.widgetLayerVisible = s.widgetLayerVisible !== false
             if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
             if (["quiet", "normal", "detailed"].indexOf(s.feedback) >= 0) root.feedbackLevel = s.feedback
             // An explicit answer wins. A settings file from before onboarding, with the mic on and no installer
@@ -440,7 +453,8 @@ Item {
                                             reducedMotion: root.reducedMotion, setupHidden: root.setupHidden, micConsent: root.micConsent,
                                             feedback: root.feedbackLevel,
                                             heroOrb: root.heroOrb, alwaysShowBar: root.alwaysShowBar, orbSize: root.orbSize,
-                                            orbAdaptiveShade: root.orbAdaptiveShade, dockPos: root.dockPos }))
+                                            orbAdaptiveShade: root.orbAdaptiveShade, dockPos: root.dockPos,
+                                            widgetLayerVisible: root.widgetLayerVisible }))
     }
 
     function toClient(o) {
@@ -483,7 +497,16 @@ Item {
             input.text = "note "
             Qt.callLater(() => { input.forceActiveFocus(); input.cursorPosition = input.text.length })
         }
+        else if (a === "rewrite") root.toClient({ cmd: "rewrite", preset: "proofread" })   // the selected text, rewritten in place (undoable)
+        else if (a === "read_selection") root.toClient({ cmd: "tts_read" })               // the selected text, spoken
+        else if (a === "mute") root.toVoice(root.lstate === "muted" ? "unmute" : "mute")
+        else if (a === "listen_only") {
+            root.listenOnly = !root.listenOnly
+            root.toVoice("listen_only " + (root.listenOnly ? "on" : "off"))
+            root.status = root.listenOnly ? "Listening to your voice only" : "Listening to everyone"
+        }
     }
+    property bool listenOnly: false     // "listen to me only", as last set from the Hotkeys page key
 
     // winfix-r6: the first Enter after a fresh start was lost when something took keyboard focus from the field after the
     // text went in (the first-run wizard / cards load and grab focus), so the text stayed and the next request merged
@@ -699,8 +722,8 @@ Item {
             root.setOb(d)
         } else if (o.ev === "hotkey_result") {
             root.noteHotkey(d)
-        } else if (o.ev === "open_discover") {   // "What can you do?" by voice
-            root.openSettings("discover")
+        } else if (o.ev === "open_discover") {   // "What can you do?" by voice: the Discover page of the full settings window, like Linux
+            root.openFullSettings("discover"); root.expanded = true
         } else if (o.ev === "status") {
             root.status = d
         } else if (o.ev === "think") {
@@ -906,6 +929,7 @@ Item {
         } else if (o.ev === "bridge") {
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
+            if (d.forgotten === true) root.bridgePair = null
         } else if (o.ev === "ptt") {
             root.ptt = d
         } else if (o.ev === "ready") {
@@ -919,6 +943,8 @@ Item {
             if (d && d.apis) root.apis = d.apis
             if (d && d.usage) root.usage = d.usage
             if (d && d.tts) root.onTtsEvent("tts", d.tts)
+        } else if (o.ev === "bridge_pair") {      // Settings > Integrations > Browser: the pairing code the daemon offers
+            root.bridgePair = d || null
         } else if (o.ev === "widgets") {          // the widget windows themselves are drawn by widgets_win.py
             root.widgetList = d.widgets; root.widgetTemplates = d.templates || []
         } else if (o.ev === "widget_confirm") {

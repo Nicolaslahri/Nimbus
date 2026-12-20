@@ -16,7 +16,8 @@ Scope {
     property var datas: ({})
     property var confirm: null
     property string idsKey: ""
-    property var ids: []
+    property var shownIds: []         // the widgets the daemon says are visible
+    readonly property var ids: wl.ui.widgetLayerVisible !== false ? wl.shownIds : []   // the Widgets page's layer switch hides them all
     signal runText(string text)
 
     function onEvent(ev, d) {
@@ -27,7 +28,7 @@ Scope {
             wl.byId = map
             wl.list = d.widgets
             const key = visible.join("|")
-            if (key !== wl.idsKey) { wl.idsKey = key; wl.ids = visible }   // windows are only rebuilt when this set changes
+            if (key !== wl.idsKey) { wl.idsKey = key; wl.shownIds = visible }   // windows are only rebuilt when this set changes
             ui.widgetList = d.widgets
             ui.widgetTemplates = d.templates || []
         } else if (ev === "widget_frame") {

@@ -148,6 +148,12 @@ class WidgetManager(QObject):
         self.cursor_pos, self.button_down = cursor_pos, button_down
         self.windows: dict[str, WidgetWindow] = {}
         self.confirm: dict | None = None
+        self.layer_visible = True           # the Widgets page's "show on desktop" switch: off closes every widget window
+        self.items: list[dict] = []         # the daemon's last list, so the switch can bring the windows back at once
+
+    def set_layer_visible(self, on: bool) -> None:
+        self.layer_visible = bool(on)
+        self._sync(self.items)
 
     def send(self, o: dict) -> None:
         self.send_line(json.dumps(o))
@@ -187,7 +193,8 @@ class WidgetManager(QObject):
                     w.root.setProperty("confirm", self.confirm)
 
     def _sync(self, items: list[dict]) -> None:
-        want = {i["id"]: i for i in items if i.get("visible")}
+        self.items = list(items)
+        want = {i["id"]: i for i in items if i.get("visible")} if self.layer_visible else {}
         for wid in [w for w in self.windows if w not in want]:
             self.windows.pop(wid).close()
         for wid, info in want.items():

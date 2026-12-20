@@ -11,7 +11,8 @@ import "BehaviourPage"
 // Out: review(patch)           {enabled, seconds, categories:{id:bool}, hover, learn}   -> host.setReviewSettings
 //      forgetReview()                                                                    -> host.forgetReviewLearning
 //      setValue(key, value)    incognito, feedback, quiet, step_mode, run_confirm, auto_update, game_mode, game_auto,
-//                              breaks_all|eye|stretch|water|notify, eye_min|stretch_min|water_min, offline_mode
+//                              breaks_all|eye|stretch|water|notify, eye_min|stretch_min|water_min, quiet_hours ({start,end}|null),
+//                              water_goal (ml), offline_mode
 //      saveSpend(perOrder, perDay)                                                       -> daemon, this computer only
 Item {
     id: root
@@ -31,7 +32,7 @@ Item {
     property bool autoUpdate: false
     property bool gameOn: false
     property bool gameAuto: true
-    property var breaks: ({})                     // {enabled, eye, stretch, water, notify, eye_min, stretch_min, water_min}
+    property var breaks: ({})                     // {enabled, eye, stretch, water, notify, eye_min, stretch_min, water_min, quiet_start, quiet_end, goal_ml, glass_ml}
     property string offlineMode: "auto"           // auto | on | off
     property bool offlineNow: false
     property var spend: null                      // {per_order, per_day} in rupees, or null when the wallet is not there
@@ -61,6 +62,34 @@ Item {
         var v = presets.slice()
         if (cur && v.indexOf(cur) < 0) { v.push(cur); v.sort(function (a, b) { return a - b }) }
         return v.map(function (m) { return { value: m, label: qsTr("%1 minutes").arg(m) } })
+    }
+    // water goal choices in whole litres and half litres, plus whatever the config holds; label in litres and glasses
+    function _goals(cur, glass) {
+        var v = [1000, 1500, 2000, 2500, 3000, 3500, 4000]
+        if (cur > 0 && v.indexOf(cur) < 0) { v.push(cur); v.sort(function (a, b) { return a - b }) }
+        var g = glass > 0 ? glass : 250
+        return v.map(function (ml) {
+            var gl = Math.round(ml / g * 10) / 10
+            return { value: ml, label: qsTr("%1 L (%2 glasses)").arg(Math.round(ml / 100) / 10).arg(gl) }
+        })
+    }
+    // "22:00" -> minutes, -1 when empty or unreadable
+    function _hm(s) {
+        var m = /^(\d{1,2}):(\d\d)$/.exec(String(s || ""))
+        return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : -1
+    }
+    function _times() {
+        var out = []
+        for (var m = 0; m < 1440; m += 30) {
+            var t = (m < 600 ? "0" : "") + Math.floor(m / 60) + ":" + (m % 60 === 0 ? "00" : "30")
+            out.push({ value: t, label: t })
+        }
+        return out
+    }
+    function _timeIndex(times, cur, fallback) {
+        var m = _hm(cur)
+        if (m < 0) m = fallback
+        return Math.round(m / 30) % 48
     }
     function _gapIndex(opts, cur) { for (var i = 0; i < opts.length; ++i) if (opts[i].value === cur) return i; return -1 }
 
@@ -385,6 +414,61 @@ Item {
                                     Binding on currentIndex { value: root._gapIndex(br.opts, Number(root.breaks[br.modelData.kind + "_min"])) }
                                     onActivated: function (i) { root.setValue(br.modelData.kind + "_min", br.opts[i].value) }
                                 }
+                            }
+                        }
+                    }
+                    SettingRow {
+                        id: goalRow
+                        Layout.fillWidth: true
+                        wide: true
+                        title: qsTr("Daily water goal")
+                        description: qsTr("Reminders stop for the day once you have logged this much.")
+                        readonly property var opts: root._goals(Number(root.breaks.goal_ml), Number(root.breaks.glass_ml))
+                        Select {
+                            objectName: "waterGoal"
+                            implicitWidth: 220
+                            label: qsTr("Daily water goal")
+                            model: goalRow.opts
+                            Binding on currentIndex { value: root._gapIndex(goalRow.opts, Number(root.breaks.goal_ml)) }
+                            onActivated: function (i) { root.setValue("water_goal", goalRow.opts[i].value) }
+                        }
+                    }
+                    SettingRow {
+                        id: quietRow
+                        Layout.fillWidth: true
+                        wide: true
+                        title: qsTr("Quiet hours")
+                        description: qsTr("No break or water reminders between these times. They can run past midnight.")
+                        readonly property bool on: root._hm(root.breaks.quiet_start) >= 0 && root._hm(root.breaks.quiet_end) >= 0
+                        readonly property var times: root._times()
+                        RowLayout {
+                            spacing: Theme.sp.md
+                            Toggle {
+                                objectName: "quietHours"
+                                implicitWidth: 40
+                                Binding on checked { value: quietRow.on }
+                                Accessible.name: qsTr("Quiet hours")
+                                onToggled: root.setValue("quiet_hours", checked ? { start: quietRow.on ? root.breaks.quiet_start : "22:00",
+                                                                                    end: quietRow.on ? root.breaks.quiet_end : "08:00" } : null)
+                            }
+                            Select {
+                                objectName: "quietStart"
+                                implicitWidth: 100
+                                label: qsTr("Quiet hours start")
+                                enabled: quietRow.on
+                                model: quietRow.times
+                                Binding on currentIndex { value: root._timeIndex(quietRow.times, root.breaks.quiet_start, 22 * 60) }
+                                onActivated: function (i) { root.setValue("quiet_hours", { start: quietRow.times[i].value, end: root.breaks.quiet_end }) }
+                            }
+                            Label { text: qsTr("to"); dim: true }
+                            Select {
+                                objectName: "quietEnd"
+                                implicitWidth: 100
+                                label: qsTr("Quiet hours end")
+                                enabled: quietRow.on
+                                model: quietRow.times
+                                Binding on currentIndex { value: root._timeIndex(quietRow.times, root.breaks.quiet_end, 8 * 60) }
+                                onActivated: function (i) { root.setValue("quiet_hours", { start: root.breaks.quiet_start, end: quietRow.times[i].value }) }
                             }
                         }
                     }

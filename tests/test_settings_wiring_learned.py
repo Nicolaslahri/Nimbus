@@ -43,6 +43,8 @@ Item {
         property var stickyNotes: []
         property string errorText: ""
         property bool widgetLayerVisible: true
+        property bool saved: false
+        function saveSettings() { saved = true }
         function toClient(m) { top.sent = top.sent.concat([JSON.stringify(m)]) }
         function send(t) { top.said = top.said.concat([t]) }
     }
@@ -159,9 +161,16 @@ class WidgetsWiring(Base):
         self.assertEqual(w[0]["pos"], {"x": 10, "y": 20})
         self.assertEqual(w[0]["size"], {"w": 240, "h": 120})
         n = self.prop("stickies")[0]
-        self.assertEqual((n["tint"], n["pinned"], n["checklist"][0]["t"]), ("neutral2", True, "eggs"))
+        self.assertEqual((n["tint"], n["pinned"], n["checklist"][0]["t"]), ("blue", True, "eggs"))
         self.assertFalse(self.prop("layerVisible"))
         self.assertEqual(self.prop("error"), "oops")
+
+    def test_all_seven_colours_and_titles_come_through(self):
+        cols = ["yellow", "orange", "pink", "purple", "blue", "green", "grey"]
+        self.host(stickyNotes=[{"id": "n%d" % i, "title": "T%d" % i, "text": "", "color": c, "pinned": False, "items": []} for i, c in enumerate(cols)])
+        got = self.prop("stickies")
+        self.assertEqual([n["tint"] for n in got], cols)
+        self.assertEqual([n["title"] for n in got], ["T%d" % i for i in range(7)])
 
     def test_confirm_shows_and_answers(self):
         ask = {"token": "c1", "id": "clock", "kind": "delete", "prompt": "Delete the widget?"}
@@ -179,8 +188,12 @@ class WidgetsWiring(Base):
         self.assertIn({"cmd": "widget_move", "id": "clock", "x": 30, "y": 40}, self.fire("move", "clock", {"x": 30, "y": 40}))
         self.assertIn({"cmd": "widget_resize", "id": "clock", "w": 300, "h": 150}, self.fire("resize", "clock", {"w": 300, "h": 150}))
         self.assertIn({"cmd": "sticky", "op": "new"}, [{k: v for k, v in m.items() if v is not None} for m in self.fire("sticky", {"op": "new"})])
-        s = self.fire("sticky", {"op": "tint", "id": "n1", "tint": "neutral3"})
+        s = self.fire("sticky", {"op": "tint", "id": "n1", "tint": "neutral3"})     # the page's older tint names still map
         self.assertIn({"cmd": "sticky", "op": "tint", "id": "n1", "color": "purple"}, s)
+        for c in ("yellow", "orange", "pink", "purple", "blue", "green", "grey"):   # all seven daemon colours round-trip
+            self.assertIn({"cmd": "sticky", "op": "tint", "id": "n1", "color": c}, self.fire("sticky", {"op": "tint", "id": "n1", "tint": c}))
+        self.assertIn({"cmd": "sticky", "op": "title", "id": "n1", "title": "Shopping"},
+                      self.fire("sticky", {"op": "title", "id": "n1", "title": "Shopping"}))
         self.assertIn({"cmd": "sticky", "op": "item", "id": "n1", "index": 0, "done": True}, self.fire("sticky", {"op": "item", "id": "n1", "index": 0, "done": True}))
         self.assertIn({"cmd": "sticky", "op": "add_item", "id": "n1", "text": "jam"}, self.fire("sticky", {"op": "add_item", "id": "n1", "text": "jam"}))
         self.assertIn({"cmd": "sticky", "op": "delete", "id": "n1"}, self.fire("sticky", {"op": "delete", "id": "n1"}))
@@ -189,6 +202,7 @@ class WidgetsWiring(Base):
         self.assertEqual(self.ui.property("errorText"), "")
         self.fire("layerToggled", False)
         self.assertFalse(self.ui.property("widgetLayerVisible"))
+        self.assertTrue(self.ui.property("saved"))      # the switch is kept in the host's settings
 
 
 class DaemonSide(unittest.TestCase):
@@ -206,10 +220,12 @@ class DaemonSide(unittest.TestCase):
             stickies.ui_command({"op": "item", "id": nid, "index": 0, "done": True}, emit)
             stickies.ui_command({"op": "pin", "id": nid, "pinned": True}, emit)
             stickies.ui_command({"op": "move", "id": nid, "pos": {"x": 12, "y": 34}}, emit)
+            stickies.ui_command({"op": "title", "id": nid, "title": "  Groceries "}, emit)
             ev, d = out[-1]
             self.assertEqual(ev, "stickies")
             n = d["notes"][0]
             self.assertEqual((n["text"], n["color"], n["pinned"], n["pos"]), ("milk", "blue", True, {"x": 12, "y": 34}))
+            self.assertEqual(n["title"], "Groceries")
             self.assertEqual(n["items"], [{"t": "eggs", "done": True}])
             stickies.ui_command({"op": "delete", "id": nid}, emit)
             self.assertEqual(out[-1][1]["notes"], [])

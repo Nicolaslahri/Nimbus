@@ -64,6 +64,24 @@ class Wiring(unittest.TestCase):
         s.fire("copied", "hello")
         self.assertEqual(s.extra(), [["send", "play music"], ["copy", "hello"]])
 
+    def test_retention_and_privacy_mode_become_the_set_command(self):
+        s = self.scene()
+        s.fire("history", "set", {"privacy": "off"})
+        s.fire("history", "set", {"days": 30})
+        s.fire("history", "set", {"days": 0})
+        s.fire("history", "set", {"privacy": "bogus", "days": -5})        # bad values never reach the daemon
+        self.assertEqual(s.sent()[1:], [
+            {"cmd": "history", "what": "set", "q": "", "privacy": "off"},
+            {"cmd": "history", "what": "set", "q": "", "days": 30},
+            {"cmd": "history", "what": "set", "q": "", "days": 0},
+            {"cmd": "history", "what": "set", "q": ""}])
+
+    def test_daemon_set_command_keeps_the_choice(self):
+        import task_history
+        self.assertEqual(task_history.valid_setting("requests", 30), {"history_privacy": "requests", "history_days": 30})
+        self.assertEqual(task_history.valid_setting("off", 0), {"history_privacy": "off", "history_days": 0})
+        self.assertEqual(task_history.valid_setting("bogus", -1), {})
+
     def test_open_settings_uses_the_navigator_when_given(self):
         s = self.scene()
         s.fire("openSettings", "privacy")

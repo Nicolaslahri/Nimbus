@@ -10,12 +10,12 @@ import "WidgetsPage"
 // the sticky notes, editable in place.
 //
 // In : widgets [{id,type,enabled,pos:{x,y},size:{w,h},config, name?, description?, params?}],
-//      stickies [{id,text,tint: neutral1|neutral2|neutral3|accent, checklist:[{t,done}], pinned, pos?}],
+//      stickies [{id,title,text,tint: yellow|orange|pink|purple|blue|green|grey, checklist:[{t,done}], pinned, pos?}],
 //      layerVisible, loading, error,
 //      confirmAsk (the widget runtime wants a yes/no: {token, id, kind: delete|host|..., prompt} or null).
 // Out: widgetSet(id, enabled), move(id, pos), resize(id, size), config(id, cfg), sticky(op),
 //      layerToggled(on), arrangeRequested(), dismissError().
-//      sticky op is {op: new|text|tint|pin|item|add_item|move|delete, id, ...}.
+//      sticky op is {op: new|text|title|tint|pin|item|add_item|move|delete, id, ...}.
 Item {
     id: root
 

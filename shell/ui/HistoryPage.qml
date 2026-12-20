@@ -10,6 +10,7 @@ import "HistoryPage/HistoryUtil.js" as U
 // Entry: {id, ts|at (s), request, result, said?, steps[] (strings or {label,ok,error}), model?, duration? (s), ok?, mode?}.
 // Out: history(op, payload) = command "history":
 //   ("search", {query}) ("run_again", {id}) ("export", {format: json|csv|md, query}) ("clear", {})
+//   ("set", {privacy?: full|requests|off, days?: 0|n}): retention and privacy mode (daemon history what:"set")
 // plus openEntry(id) and openSettings(page). Palette recents read `recents` (newest first, ids + request).
 FocusScope {
     id: root
@@ -155,6 +156,43 @@ FocusScope {
                 : root.privacy === "requests" ? qsTr("Only your requests are saved, not what Nimbus said or did.")
                 : qsTr("What you asked and what Nimbus did, kept on this computer.")
                   + (root.days > 0 ? " " + (root.days === 1 ? qsTr("Tasks older than 1 day are removed.") : qsTr("Tasks older than %1 days are removed.").arg(root.days)) : "")
+        }
+
+        // ---- what is kept, and for how long (daemon: history what:"set"; this computer only)
+        Flow {
+            id: keepRow
+            Layout.fillWidth: true
+            spacing: Theme.sp.md
+            readonly property var privacyModel: [
+                { value: "full", label: qsTr("Keep requests and steps") },
+                { value: "requests", label: qsTr("Keep requests only") },
+                { value: "off", label: qsTr("Keep nothing (privacy mode)") } ]
+            readonly property var daysModel: [
+                { value: 0, label: qsTr("Keep forever") }, { value: 7, label: qsTr("Keep 7 days") },
+                { value: 30, label: qsTr("Keep 30 days") }, { value: 90, label: qsTr("Keep 90 days") },
+                { value: 365, label: qsTr("Keep 1 year") } ]
+            function idx(model, v) { for (let i = 0; i < model.length; i++) if (model[i].value === v) return i; return -1 }
+            Select {
+                id: privacySel
+                objectName: "historyPrivacy"
+                implicitWidth: 240
+                label: qsTr("What to keep")
+                model: keepRow.privacyModel
+                Binding on currentIndex { value: keepRow.idx(keepRow.privacyModel, root.privacy) }
+                onActivated: function (i) { root.history("set", { privacy: keepRow.privacyModel[i].value }) }
+            }
+            Select {
+                id: daysSel
+                objectName: "historyDays"
+                implicitWidth: 200
+                label: qsTr("How long to keep it")
+                enabled: !root.off
+                model: keepRow.daysModel
+                // a retention the list does not offer (set by hand in the config) shows as "Custom"
+                displayText: currentIndex < 0 ? qsTr("Keep %1 days").arg(root.days) : currentText
+                Binding on currentIndex { value: keepRow.idx(keepRow.daysModel, root.days) }
+                onActivated: function (i) { root.history("set", { days: keepRow.daysModel[i].value }) }
+            }
         }
 
         TextField {
