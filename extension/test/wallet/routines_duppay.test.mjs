@@ -18,6 +18,10 @@ test("twin identical pay buttons -> found", () => {
   const out = run(`<form action="/order"><button>Pay with credit card **0007</button></form><form action="/order"><button>Pay with credit card **0007</button></form>`);
   assert.strictEqual(out.status, "found");
 });
+test("identical ADD buttons with no shared target stay ambiguous", () => {
+  const out = run(`<div><button>Pay with card</button></div><div><button>Pay with card</button></div>`);
+  assert.strictEqual(out.status, "ambiguous");
+});
 test("two different pay buttons -> ambiguous", () => {
   const out = run(`<button>Pay with credit card **0007</button><button>Pay with UPI</button>`);
   assert.strictEqual(out.status, "ambiguous");

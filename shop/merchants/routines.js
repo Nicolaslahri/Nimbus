@@ -185,7 +185,7 @@
         // review page) is one action: identical label and the same form/target. Anything else stays ambiguous.
         const key = (n) => clean(textOf(n), 80) + "|" + (fingerprint(n, "")[1] || "");
         const k0 = key(found[0]);
-        if (found.every((n) => key(n) === k0)) found = [found[0]];
+        if ((fingerprint(found[0], "")[1] || "") !== "" && found.every((n) => key(n) === k0)) found = [found[0]];   // same non-empty target only
         else return { status: "ambiguous", count: Math.min(found.length, 99) };
       }
       const n = found[0];
