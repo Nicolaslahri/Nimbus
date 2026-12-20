@@ -29,9 +29,11 @@ MAX_DEF = 300
 SLOT_NOUNS = {
     "folder", "folders", "directory", "directories", "dir", "playlist", "playlists", "project", "projects",
     "repo", "repos", "repository", "workspace", "workspaces", "setup", "template", "templates", "mix", "channel",
-    "server", "bookmarks", "library", "drive", "board", "team", "group", "calendar", "schedule", "routine",
+    "server", "bookmarks", "library", "drive", "board", "team", "group", "routine",
     "account", "accounts", "stack", "preset", "presets", "vault", "stash",
 }
+# "my calendar", "my schedule" are NOT slot nouns: they are things Nimbus answers itself (calendar source or a plain
+# "no calendar connected"), never something to ask the user to define.
 # "my downloads folder" and friends are known to the OS, never ask about them
 WELL_KNOWN = {"downloads", "documents", "desktop", "pictures", "music", "videos", "home", "trash", "temp", "recycle"}
 HABIT_WORDS = {"usual", "regular", "favorite", "favourite", "daily"}
@@ -44,6 +46,10 @@ NEVER_ASK = re.compile(r"\b(?:never|don'?t|do not|stop) ask(?:ing)?\b")
 COMMAND_START = {"open", "play", "close", "search", "go", "send", "type", "click", "set", "turn", "show", "find",
                  "run", "start", "stop", "what", "how", "who", "why", "when", "where", "launch", "pause", "mute",
                  "take", "read", "write", "make", "create", "delete", "remove", "move", "copy", "paste", "save"}
+# an answer that opens like a question or an unrelated request is the NEXT command, never a definition
+QUESTION_START = {"what", "whats", "who", "whos", "whose", "whom", "when", "whens", "where", "wheres", "which", "why",
+                  "how", "hows", "am", "is", "are", "was", "were", "do", "does", "did", "can", "could", "will", "would",
+                  "should", "tell", "check", "list", "give", "remind", "summarize", "summarise", "any"}
 _LEAD = re.compile(r"^(?:(?:it|that|this)\s+(?:is|'s)|it'?s|that'?s|its|means?|i mean|i meant|refers to|=|:)\s+", re.I)
 _ONLY_SCOPE = re.compile(r"[\s,]*(?:but\s+)?(?:only|just)\s+(?:in|inside|for|when\s+(?:i'?m\s+)?(?:in|using)|when\s+using)\s+"
                          r"([\w][\w .-]{0,29})$", re.I)
@@ -168,6 +174,11 @@ def _head(term: str) -> str:
     return w[-1] if w else ""
 
 
+def _plain(s: str) -> str:
+    """Text safe to show or speak: no backslashes or control characters, whatever the term held."""
+    return re.sub(r"[\\\x00-\x1f\"]+", " ", s or "").strip()
+
+
 def ask_card(term: str) -> dict:
     """The card for ONE clarification question."""
     term = normalize(term)
@@ -176,7 +187,7 @@ def ask_card(term: str) -> dict:
              "dir": "a path like ~/work, or just its name", "playlist": "the playlist's name", "project": "the project's name or folder",
              "repo": "the repo's name or path", "account": "which account (name or address)"}
     return {"type": "concept_ask", "id": "concept:" + re.sub(r"\W+", "-", term).strip("-"), "kind": "concept",
-            "term": term, "title": "What do you mean?", "text": f'What do you mean by "{term}"?',
+            "term": term, "title": "What do you mean?", "text": f"What do you mean by \u201c{_plain(term)}\u201d?",
             "hint": f"Tell me {hints.get(head, 'what it is')}. I will remember it.",
             "buttons": [{"label": "Skip", "say": "skip"}, {"label": "Do not ask again", "say": "never ask about that"}],
             "single": True}
@@ -211,6 +222,29 @@ def _scope_applies(item_scope: str, scope: str) -> bool:
     return bool(a and b and (a == b or a in b or b in a))
 
 
+def looks_like_command(text: str) -> bool:
+    """True when `text` is a question or a fresh request, so it cannot be the user's answer to "what do you mean"."""
+    n = normalize(text)
+    if not n:
+        return False
+    if (text or "").strip().endswith("?"):
+        return True
+    first = re.split(r"[\s']", n, maxsplit=1)[0]
+    if re.match(r"^(?:it|that|this)(?:'?s| is)\b", n) or re.match(r"^(?:it'?s|that'?s|its|means?)\b", n):
+        return False
+    return first in QUESTION_START or first in COMMAND_START
+
+
+def looks_like_question(text: str) -> bool:
+    """Narrower than looks_like_command: only a question, never a plain verb ("open ~/work" can be a real definition)."""
+    n = normalize(text)
+    if not n:
+        return False
+    if (text or "").strip().endswith("?"):
+        return True
+    return re.split(r"[\s']", n, maxsplit=1)[0] in (QUESTION_START - {"tell", "check", "list", "give", "remind", "summarize", "summarise"})
+
+
 def clean_answer(answer_text: str) -> tuple[str, str]:
     """(definition, scope). definition '' when the answer carries no definition."""
     a = (answer_text or "").strip()
@@ -240,6 +274,8 @@ def resolve(term: str, answer_text: str, ctx) -> Draft | None:
     if not term or not raw or NO_ANSWER.match(normalize(raw)) or raw.endswith("?"):
         return None
     definition, scope = clean_answer(raw)
+    if looks_like_command(definition) and not _LEAD.match(raw):
+        return None
     if not definition or len(definition) > MAX_DEF or normalize(definition) == term:
         return None
     if normalize(definition) in {"yes", "yeah", "yep", "ok", "okay", "sure", "no", "none"}:
@@ -327,6 +363,26 @@ class ConceptsService:
         self.L = L
         self._lock = threading.RLock()
         self._rules_cache: tuple | None = None
+        try:
+            self.migrate()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def migrate(self) -> int:
+        """Forget concepts an earlier build learned from a question or command ("my calendar" -> "what's my next
+        meeting"), and any question still pending for a term that is no longer asked about. -> items removed."""
+        n = 0
+        for it in self.L.store.find(kind=Kind.concept, limit=2000):
+            if it.status not in (Status.active, Status.probation, Status.candidate):
+                continue
+            d = str((it.body or {}).get("definition") or "")
+            if d and looks_like_question(d) and not _LEAD.match(d):
+                self.L.forget(it.id)
+                n += 1
+        p = self.L.store.kv_get(KV_PENDING)
+        if p and _head(str(p.get("term") or "")) in {"calendar", "schedule", "agenda"}:
+            self.L.store.kv_set(KV_PENDING, None)
+        return n
 
     # ---- state
     def _declined(self) -> dict:
@@ -410,9 +466,8 @@ class ConceptsService:
             self._decline(term, forever=bool(NEVER_ASK.search(n)))
             self._set_pending(None)
             return Handled(say="Okay, I will not ask about that.")
-        first = n.split(" ", 1)[0] if n else ""
-        if first in COMMAND_START and not re.match(r"^(?:it'?s|it is|that'?s)\b", n):
-            self._set_pending(None)                    # a fresh command, not an answer
+        if looks_like_command(raw):
+            self._set_pending(None)                    # a fresh command or question, not an answer: learn nothing
             return None
         return self._define(ctx, term, raw, queue)
 
