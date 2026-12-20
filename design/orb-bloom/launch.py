@@ -54,4 +54,7 @@ if __name__ == "__main__":
         QMetaObject.invokeMethod(root, "go", Q_ARG("QVariant", i)); run(0.5)
         loop = QEventLoop(); QTimer.singleShot(1100, loop.quit); loop.exec()      # let the wall-clock fades finish
         run(2.2); snap(names[i] if names else "s%d" % i)
+        if "--film" in sys.argv:                     # more moments of the same state, a second and a bit apart
+            for k in range(int(sys.argv[sys.argv.index("--film") + 1])):
+                run(0.72); snap((names[i] if names else "s%d" % i) + "_%02d" % k)
     print("ok")

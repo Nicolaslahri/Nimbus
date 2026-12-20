@@ -24,6 +24,7 @@ Item {
     // rows: steps of a task, things to choose from, files with sizes.
     //   { text, note, state: "done" | "now" | "todo" | "pick" | "", bar: 0..1 }
     property var rows: []
+    property string panel: ""           // a richer body (see PanelBody.qml): "order", "video", "table", ...
     property bool secret: false         // the input hides what is typed (a password)
     property string placeholder: "Ask Nimbus anything…"
     property real countdown: -1         // 0..1 left: a ring drains round the main action (review pause, auto-deny)
@@ -345,6 +346,19 @@ Item {
                     MouseArea { id: rwh; anchors.fill: parent; enabled: rw.pick; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.picked(rw.index) }
                 }
             }
+        }
+        PanelBody {
+            visible: pill.panel !== ""
+            kind: pill.panel; tint: pill.tint; tint2: pill.tint2; family: pill.family; clock: pill.clock
+            opacity: 0
+            // topPadding stand-in: a little air above the body
+            SequentialAnimation on opacity {
+                id: bodyIn
+                running: false
+                PauseAnimation { duration: pill._base + 180 }
+                NumberAnimation { to: 1; duration: 320 }
+            }
+            onKindChanged: { opacity = 0; if (kind !== "") bodyIn.restart() }
         }
         Text {
             visible: pill.sub !== ""

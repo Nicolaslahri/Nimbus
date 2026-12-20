@@ -23,6 +23,7 @@ Item {
         // ---- talking
         { g: "Talking", n: "Starting up", scene: "ignition", ms: 2600, label: "Starting", text: "Getting ready…" },
         { g: "Talking", n: "Resting", scene: "ready", ms: 2400 },
+        { g: "Talking", n: "Idle: the eyes", scene: "ready", ms: 16500, eyes: true },
         { g: "Talking", n: "Asleep", scene: "dormant", ms: 2400 },
         { g: "Talking", n: "Waking", scene: "waking", ms: 1800, label: "Yes?", text: "I heard my name." },
         { g: "Talking", n: "Listening", scene: "listening", ms: 2600, label: "Listening", text: "Go ahead, I’m listening." },
@@ -78,6 +79,15 @@ Item {
         { g: "Answers", n: "Remembered", scene: "learn", ms: 3600, label: "Remembered", text: "You like exports in 4K.", actions: ["Forget"] },
         { g: "Answers", n: "Sent to your phone", scene: "handoff", ms: 3600, label: "On your phone", text: "The directions are on your phone now." },
         { g: "Answers", n: "Screenshot", scene: "screenshot", ms: 3600, label: "Captured", text: "Saved to Pictures.", actions: ["Copy", "Open"] },
+        // ---- panels: when there is more to show than a line of text, the pill grows into a panel
+        { g: "Panels", n: "An order to confirm", scene: "pay", ms: 7000, label: "Order from Blue Tokai?", panel: "order", actions: ["Review cart", "Cancel", "Pay ₹1,180"], count: "Expires in" },
+        { g: "Panels", n: "A video job", scene: "doc-scan", ms: 7000, label: "Coast · Final  ·  shot 2 of 5", panel: "video", sub: "Rendering  ·  42 fps  ·  about 3 minutes left", actions: ["Cancel", "Save LUT", "Render"] },
+        { g: "Panels", n: "A comparison", scene: "complete", ms: 6500, label: "Comparison  ·  3 tabs", text: "The MacBook Air lasts longest for the least money.", panel: "table", actions: ["Save as CSV", "Close the losers"] },
+        { g: "Panels", n: "Colours", scene: "lens", ms: 6000, label: "Palette from the screen", panel: "palette", actions: ["Copy all"] },
+        { g: "Panels", n: "Sticky notes", scene: "notebook", ms: 6000, label: "Sticky notes", panel: "sticky", actions: ["Clear done", "New"] },
+        { g: "Panels", n: "Marking up a screenshot", scene: "screenshot", ms: 6500, label: "Screenshot", panel: "shot", actions: ["Cancel", "Undo", "Done"] },
+        { g: "Panels", n: "Camera check", scene: "lens", ms: 6000, label: "Camera check", text: "You look good. Raise the camera a little.", panel: "camera", actions: ["Stop", "Check again"] },
+        { g: "Panels", n: "A new widget", scene: "learn", ms: 6000, label: "New widget", panel: "widget", actions: ["Discard", "Place"] },
         // ---- the system
         { g: "System", n: "Offline", scene: "offline", ms: 4600, label: "Offline", text: "The model server can’t be reached.", sub: "2 requests are waiting", actions: ["Choose model", "Reconnect"] },
         { g: "System", n: "No network", scene: "wifi", ms: 3600, label: "No network", text: "This computer is not connected.", actions: ["Open network settings"] },
@@ -160,6 +170,7 @@ Item {
         label: root.now.label || (root.now.input ? "Ask" : "")
         text: root.now.say ? spoken : (root.now.text || "")
         secret: root.now.secret === true
+        panel: root.now.panel || ""
         placeholder: root.now.hint || "Ask Nimbus anything…"
         countdown: root.now.count ? Math.max(0, 1 - root.beatT * 1000 / root.now.ms) : -1
         rows: {
@@ -172,11 +183,11 @@ Item {
         caps: root.now.plain !== true
         family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
         value: root.now.value || ""
-        sub: (root.now.sub || "") + (root.now.count ? "  ·  " + root.now.count + " " + Math.ceil((root.now.ms / 1000) - root.beatT) + " s" : "")
+        sub: (root.now.sub || "") + (root.now.count ? (root.now.sub ? "  ·  " : "") + root.now.count + " " + Math.ceil((root.now.ms / 1000) - root.beatT) + " s" : "")
         transport: root.now.transport || []
         progress: root.now.song ? (root.now.song[0] + root.beatT) / root.now.song[1] : -1
         input: root.now.input === true
-        shown: root.now.input === true || text !== "" || value !== "" || rows.length > 0
+        shown: root.now.input === true || text !== "" || value !== "" || rows.length > 0 || panel !== ""
         onAction: root.go(root.beat + 1)
         onSubmitted: s => root.go(root.now.secret || root.now.rows ? root.beat + 1 : 4)
     }
@@ -185,7 +196,7 @@ Item {
         id: orb
         x: root.ox - width / 2; y: root.oy - height / 2
         // the orb is not always a globe: while it is a figure (numerals, the sky) the globe is gone, its beads are the figure
-        opacity: beads.active || code.on ? 0 : 1
+        opacity: beads.active || code.on || eyes.active ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: beads.active ? 420 : 620; easing.type: Easing.InOutSine } }
         hero: true
         orbD: root.orbD
@@ -210,6 +221,26 @@ Item {
         progress: Math.min(1, root.beatT * 1000 / root.now.ms)
         extra: root.now.timer ? ({ cdLeft: root.now.timer - root.beatT, cdTotal: root.now.timer, fraction: root.beatT / root.now.timer })
                               : ({ cdLeft: Math.ceil(5 * (1 - progress)), cdTotal: 5, fraction: progress, filled: Math.floor(6 * progress) })
+    }
+    // idle: two small eyes instead of the globe. Move the pointer over the window and they follow it.
+    BeadEyes {
+        id: eyes
+        active: root.now.eyes === true
+        x: root.ox - width / 2; y: root.oy - height / 2
+        orbD: root.orbD; clock: root.clock; tint: orb.accent
+        following: hov.hovered && root.clock - root.lastMove < 2.5        // only while the pointer is moving about
+        lookX: Math.max(-1, Math.min(1, (hov.point.position.x - root.ox) / 260))
+        lookY: Math.max(-1, Math.min(1, (hov.point.position.y - root.oy) / 200))
+    }
+    property real lastMove: -10
+    property point lastAt: Qt.point(-1, -1)
+    HoverHandler {
+        id: hov
+        onPointChanged: {
+            const p = point.position
+            if (root.lastAt.x >= 0 && Math.abs(p.x - root.lastAt.x) + Math.abs(p.y - root.lastAt.y) > 2) root.lastMove = root.clock
+            root.lastAt = Qt.point(p.x, p.y)
+        }
     }
     // a code to scan: the orb's beads fly out into the squares of the code and settle on a pale tile, so a phone
     // camera reads it like any printed code (dark on light, with a quiet margin).
