@@ -326,6 +326,11 @@ NOT_SIGNED_IN_ERR = re.compile(r"not logged in|not signed in|please run /login|r
 NOT_SIGNED_IN_MSG = "Claude is not signed in: run claude login"
 
 
+class NothingPlaying(RuntimeError):
+    """pause/play/next with no media player at all: say so at once, never hand it to the model (which would go
+    looking for something to press, e.g. Premiere's play button)."""
+
+
 class NotSignedIn(RuntimeError):
     """The claude CLI has no login: retrying cannot help until the user signs in."""
 
@@ -960,7 +965,7 @@ def media_control(action: str, hint: str = "", bridge=None) -> str:
         winsys.media_key({"play": "play", "pause": "pause", "toggle": "toggle", "next": "next", "previous": "previous"}[action])
         return f"sent the {action} media key"
     if not players:
-        raise RuntimeError("no media player is running")
+        raise NothingPlaying("no media player is running")
     if re.search(r"video|youtube|tab|browser|chrome|movie|stream", h):
         want = [p for p in players if BROWSER_BUS.search(p["bus"])]
     elif re.search(r"music|song|spotify|track|album|playlist|podcast", h):
@@ -7175,6 +7180,12 @@ class Task:
                 lh.observe(self.lctx, self.seen_action(a), str(e), False)
                 self.close_step(sid, "fail", "There was nothing to point at: say which thing to draw on.", raw=str(e))
                 self.hard_fail = "I could not tell what to draw on. Tell me which thing, or point at it."
+                results.append(f"{label}: FAILED {e}")
+                break
+            except NothingPlaying as e:   # nothing to pause or play: say so now (was a 4-7 s model detour)
+                lh.observe(self.lctx, self.seen_action(a), str(e), False)
+                self.close_step(sid, "fail", "Nothing is playing right now.", raw=str(e))
+                self.hard_fail = "Nothing is playing right now."
                 results.append(f"{label}: FAILED {e}")
                 break
             except PermissionError as e:

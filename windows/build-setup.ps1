@@ -41,8 +41,19 @@ if (-not $ver) {
 # winfix-r6: the branch this build belongs to. A test build from integ/final must never "update" to main.
 if (-not $Branch.Trim() -and $env:NIMBUS_BRANCH) { $Branch = $env:NIMBUS_BRANCH }
 if (-not $Branch.Trim() -and (Get-Command git -ErrorAction SilentlyContinue)) {
-    $b = (& git -C $Repo rev-parse --abbrev-ref HEAD 2>$null)
-    if ($LASTEXITCODE -eq 0 -and $b -and ([string]$b).Trim() -ne 'HEAD') { $Branch = ([string]$b).Trim() }
+    # The branch on GitHub this checkout tracks (a local "final" tracking origin/integ/final is integ/final): the
+    # updater asks GitHub for that name, and a local-only name makes it fail with 422.
+    $u = (& git -C $Repo rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $u -and ([string]$u).Trim() -match '^[^/]+/(.+)$') { $Branch = $Matches[1] }
+    else {
+        $b = (& git -C $Repo rev-parse --abbrev-ref HEAD 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $b -and ([string]$b).Trim() -ne 'HEAD') {
+            $b = ([string]$b).Trim()
+            & git -C $Repo ls-remote --exit-code --heads origin $b *> $null
+            if ($LASTEXITCODE -eq 0) { $Branch = $b }
+            else { Write-Warning "Branch '$b' is not on origin; stamping 'main'. Pass -Branch to choose." }
+        }
+    }
 }
 if (-not $Branch.Trim()) { $Branch = 'main' }
 $Branch = $Branch.Trim() -replace '^refs/heads/', ''

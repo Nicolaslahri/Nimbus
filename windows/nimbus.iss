@@ -287,8 +287,15 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  // Older installs left "delete position.json" in unins000.dat, and Inno keeps every install's [UninstallDelete]
+  // lines for the same AppId. Keep a copy before those run and put it back after, so the bar returns where it was.
   if CurUninstallStep = usUninstall then
+  begin
     DropPythonLinks;
+    if FileExists(ExpandConstant('{localappdata}\nimbus\position.json')) then
+      FileCopy(ExpandConstant('{localappdata}\nimbus\position.json'),
+               ExpandConstant('{localappdata}\nimbus\position.json.keep'), False);
+  end;
   // The user's own data stays unless they say otherwise (never when silent): settings in %LOCALAPPDATA%\nimbus
   // (settings.json, next to the logs the uninstaller already removed) and memory/connections in %APPDATA%\nimbus.
   if CurUninstallStep = usPostUninstall then
@@ -298,7 +305,17 @@ begin
       begin
         DeleteFile(ExpandConstant('{localappdata}\nimbus\settings.json'));
         DeleteFile(ExpandConstant('{localappdata}\nimbus\position.json'));
+        DeleteFile(ExpandConstant('{localappdata}\nimbus\position.json.keep'));
         DelTree(ExpandConstant('{userappdata}\nimbus'), True, True, True);
         RemoveDir(ExpandConstant('{localappdata}\nimbus'));  // only succeeds when empty
       end;
+  if CurUninstallStep = usPostUninstall then
+    if FileExists(ExpandConstant('{localappdata}\nimbus\position.json.keep')) then
+    begin
+      if not FileExists(ExpandConstant('{localappdata}\nimbus\position.json')) then
+        RenameFile(ExpandConstant('{localappdata}\nimbus\position.json.keep'),
+                   ExpandConstant('{localappdata}\nimbus\position.json'))
+      else
+        DeleteFile(ExpandConstant('{localappdata}\nimbus\position.json.keep'));
+    end;
 end;
