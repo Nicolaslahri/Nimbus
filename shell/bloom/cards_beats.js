@@ -109,7 +109,8 @@ function fromCard(d, ui, ctx) {
         var devs = d.devices || []
         if (devs.length === 0) return null
         return mk("home-devices", { scene: "wifi", label: "Home", rows: devs.slice(0, 6).map(function (x) {
-                return { text: str(x.name), note: str(x.state), bar: x.level === null || x.level === undefined ? undefined : num(x.level), state: "done" }
+                return { text: str(x.name), note: str(x.state), bar: x.level === null || x.level === undefined ? undefined : num(x.level), state: typeof x.on === "boolean" ? "pick" : "done",
+                    pick: typeof x.on === "boolean" ? card(x.on ? "Turn off" : "Turn on", "ha_toggle", x.id) : undefined }
             }), acts: (d.all_off || []).length ? [card("Everything off", "ha_all_off", d.all_off)] : [], dismissable: true })
     }
     case "camera_ledger": {
