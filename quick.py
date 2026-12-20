@@ -2469,11 +2469,23 @@ def _agenda_more(m):
     return {"do": "agenda", "day": day.replace("on ", "").replace("tonight", "today")}
 
 
-@rule(r"^(?:am i|are we|will i be) (?:free|available|busy|booked)(?: (?:at|around|by))?\s*(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?"
+@rule(r"^(?:check|read|tell me|give me|show me|what(?:'?s| is)|how(?:'?s| is)) (?:on )?(?:my |the )?(?:calendar|schedule|agenda)(?: (?:like|looking|look like))?\s*(?:for\s+)?" + DAYWORD + r"?\??$"
+      r"|^how(?:'?s| is) my (?:week|day) looking\??$|^is my (?:calendar|schedule) (?:clear|free|empty|busy)\s*(?:for\s+)?" + DAYWORD + r"?\??$")
+def _agenda_check(m):
+    day = next((g for g in m.groups() if g), None) or ("this week" if "week" in m.group(0).lower() else "today")
+    return {"do": "agenda", "day": day.replace("on ", "").replace("tonight", "today")}
+
+
+@rule(r"^(?:am i|are we|will i be) (?:free|available|busy|booked)(?:\s+" + DAYWORD + r")?(?: (?:at|around|by))?\s*(?:at\s+)?(?:(\d{1,2})(?::(\d{2}))?\s*(am|pm)?|(noon|midday))"
       r"(?:\s+(?:on\s+)?" + DAYWORD + r")?\??$")
 def _free_at(m):
-    day = (m.group(4) or "today").replace("on ", "").replace("tonight", "today")
-    return {"do": "free_at", "hour": int(m.group(1)), "minute": int(m.group(2) or 0), "ampm": (m.group(3) or "").lower(), "day": day}
+    day = (m.group(1) or m.group(6) or "today").replace("on ", "").replace("tonight", "today")
+    if m.group(5):
+        return {"do": "free_at", "hour": 12, "minute": 0, "ampm": "pm", "day": day}
+    h = int(m.group(2))
+    if h > 23 or (m.group(4) and not 1 <= h <= 12) or int(m.group(3) or 0) > 59:
+        return None
+    return {"do": "free_at", "hour": h, "minute": int(m.group(3) or 0), "ampm": (m.group(4) or "").lower(), "day": day}
 
 
 @rule(r"^(?:what(?:'s| is)|when(?:'s| is)) (?:my |the )?next (?:meeting|event|appointment|call|thing)(?: on my calendar)?\??$"

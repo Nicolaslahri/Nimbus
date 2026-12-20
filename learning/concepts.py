@@ -235,6 +235,16 @@ def looks_like_command(text: str) -> bool:
     return first in QUESTION_START or first in COMMAND_START
 
 
+def looks_like_question(text: str) -> bool:
+    """Narrower than looks_like_command: only a question, never a plain verb ("open ~/work" can be a real definition)."""
+    n = normalize(text)
+    if not n:
+        return False
+    if (text or "").strip().endswith("?"):
+        return True
+    return re.split(r"[\s']", n, maxsplit=1)[0] in (QUESTION_START - {"tell", "check", "list", "give", "remind", "summarize", "summarise"})
+
+
 def clean_answer(answer_text: str) -> tuple[str, str]:
     """(definition, scope). definition '' when the answer carries no definition."""
     a = (answer_text or "").strip()
@@ -366,7 +376,7 @@ class ConceptsService:
             if it.status not in (Status.active, Status.probation, Status.candidate):
                 continue
             d = str((it.body or {}).get("definition") or "")
-            if d and looks_like_command(d) and not _LEAD.match(d):
+            if d and looks_like_question(d) and not _LEAD.match(d):
                 self.L.forget(it.id)
                 n += 1
         p = self.L.store.kv_get(KV_PENDING)
