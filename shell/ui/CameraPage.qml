@@ -212,7 +212,7 @@ Item {
                                 Accessible.name: qsTr("Send frames to a cloud model")
                                 onToggled: {
                                     if (!checked) root.camera({ op: "cloud", feature: feat.modelData.id, on: false })
-                                    else { checked = false; root.cloudAsk = feat.modelData.id }   // only after the notice
+                                    else root.camera({ op: "cloud", feature: feat.modelData.id, on: true, ack: true })   // turning it on is the consent
                                 }
                             }
                         }

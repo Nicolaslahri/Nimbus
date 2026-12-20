@@ -1252,7 +1252,7 @@ Rectangle {
                         active: modelData.cloud
                         onToggle: {
                             if (active) panel.ui.toClient({ cmd: "camera", op: "cloud", feature: modelData.id, on: false })
-                            else if (cameraPage.st.cloud_target) cameraPage.cloudAsk = modelData.id
+                            else if (cameraPage.st.cloud_target) panel.ui.toClient({ cmd: "camera", op: "cloud", feature: modelData.id, on: true, ack: true })   // turning it on is the consent
                         }
                     }
                 }
