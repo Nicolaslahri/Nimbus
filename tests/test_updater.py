@@ -131,7 +131,8 @@ class UpdaterTests(unittest.TestCase):
         updater.STATE = self.root / ".update"
         updater.HASHES = self.root / ".filehashes"
         self.env = {"NIMBUS_UPDATE_API": self.fake.url, "NIMBUS_UPDATE_CODELOAD": self.fake.url,
-                    "NIMBUS_UPDATE_BACKOFF": "0"}
+                    "NIMBUS_UPDATE_BACKOFF": "0",
+                    "XDG_STATE_HOME": str(self.tmp / "state")}   # the pin file lives here: never the real one
         for k, v in self.env.items():
             os.environ[k] = v
         self.pip = []
@@ -169,6 +170,61 @@ class UpdaterTests(unittest.TestCase):
 
     def run_update(self):
         return updater.check_and_apply({"update_repo": REPO})
+
+    # round 20: pinning. Off / env / pin file = check and tell, never install (the laptop was swapped to newer commits mid-test)
+    def assert_pinned(self, cfg, why):
+        v2 = self.fake.commit({"a.py": "A = 2\n"})
+        self.assertEqual(updater.check_and_apply(cfg), "")
+        self.assertEqual(updater.LAST["status"], "available", updater.LAST)
+        self.assertEqual(updater.LAST["version"], v2)
+        self.assertIn(why, updater.LAST["message"])
+        self.assertEqual(updater.version(), self.v1)
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 1\n")
+        self.assertFalse(any("/zip/" in h for h in self.fake.hits))       # nothing was downloaded
+        card = updater.card()
+        self.assertEqual(card["title"], "Update available")
+        self.assertFalse(updater.auto_install(cfg))
+        self.assertTrue(updater.status(cfg)["pinned"])
+        # the user's own "Update now" still installs
+        self.assertEqual(updater.check_and_apply(cfg, manual=True), v2[:7], updater.LAST)
+        self.assertEqual(updater.version(), v2)
+
+    def test_setting_off_only_announces(self):
+        self.assert_pinned({"update_repo": REPO, "auto_update": False}, "Install updates automatically is off")
+
+    def test_env_pin(self):
+        os.environ["NIMBUS_NO_AUTO_UPDATE"] = "1"
+        self.addCleanup(os.environ.pop, "NIMBUS_NO_AUTO_UPDATE", None)
+        self.assert_pinned({"update_repo": REPO}, "NIMBUS_NO_AUTO_UPDATE")
+
+    def test_env_zero_does_not_pin(self):
+        os.environ["NIMBUS_NO_AUTO_UPDATE"] = "0"
+        self.addCleanup(os.environ.pop, "NIMBUS_NO_AUTO_UPDATE", None)
+        v2 = self.fake.commit({"a.py": "A = 2\n"})
+        self.assertEqual(self.run_update(), v2[:7])
+
+    def test_pin_file(self):
+        pin = self.tmp / "state" / "nimbus" / "update.pin"
+        self.assertEqual(updater.pin_path(), pin)                         # Linux layout: $XDG_STATE_HOME/nimbus/update.pin
+        pin.parent.mkdir(parents=True)
+        pin.write_text("", encoding="utf-8")
+        self.assert_pinned({"update_repo": REPO}, "update.pin")
+
+    def test_windows_pin_path(self):
+        real = sys.platform
+        sys.platform = "win32"
+        os.environ["LOCALAPPDATA"] = str(self.tmp / "lad")
+        self.addCleanup(os.environ.pop, "LOCALAPPDATA", None)
+        self.addCleanup(setattr, sys, "platform", real)
+        self.assertEqual(updater.pin_path(), self.tmp / "lad" / "nimbus" / "update.pin")
+
+    def test_default_installs_and_toggle_reads_it(self):
+        self.assertTrue(updater.auto_install({}))
+        self.assertTrue(updater.auto_install({"auto_update": True}))
+        self.assertFalse(updater.auto_install({"auto_update": False}))
+        self.assertEqual(updater.mode({"auto_update": False}), "copy")     # still checked
+        v2 = self.fake.commit({"a.py": "A = 2\n"})
+        self.assertEqual(updater.check({"update_repo": REPO, "auto_update": False})["available"], v2[:7])
 
     # winfix-r6: only a strict descendant of the installed commit, on the build's own branch
     def test_never_downgrades_or_sidegrades(self):

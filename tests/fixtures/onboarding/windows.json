@@ -21,7 +21,7 @@
     "all_free": [],
     "toggle_taken": ["Ctrl+Space"],
     "both_taken": ["Ctrl+Space", "Ctrl+Alt+Space"],
-    "everything_taken": ["Ctrl+Space", "Ctrl+Alt+Space", "Ctrl+Shift+Space", "Ctrl+Alt+B", "Ctrl+Alt+N", "Ctrl+Shift+Alt+Space", "Ctrl+Alt+T", "Ctrl+Alt+M"]
+    "everything_taken": ["Ctrl+Space", "Ctrl+Alt+Space", "Ctrl+Shift+Space", "Ctrl+Alt+B", "Ctrl+Alt+G", "Ctrl+Shift+Alt+Space", "Ctrl+Alt+J", "Ctrl+Alt+K"]
   },
   "combos": {
     "valid": {"Ctrl+Space": [2, 32], "Ctrl+Alt+Space": [3, 32], "Ctrl+Shift+K": [6, 75], "Alt+F4": [1, 115], "Win+1": [8, 49]},

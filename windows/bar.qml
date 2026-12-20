@@ -25,7 +25,7 @@ Item {
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
     property string askBefore: "deletes"     // "deletes" (default, asks only before deleting things) | "more"  // winfix-r5
     readonly property bool askDeletes: askBefore === "more"   // the older cards ask this way
-    property var ptt: ({ enabled: true, key: "Super+Space", mode: "hold", supported: false })  // push-to-talk hotkey, from the daemon
+    property var ptt: ({ enabled: true, key: "Ctrl+Alt+H", mode: "hold", supported: false })  // push-to-talk hotkey, from the daemon
     property var grants: null
     property bool showGrants: false
     property var prompts: []

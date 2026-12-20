@@ -1450,7 +1450,8 @@ _KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "backspace": 0x08, "esc": 0x
          "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "insert": 0x2D, "delete": 0x2E, "home": 0x24, "end": 0x23,
          "pageup": 0x21, "pagedown": 0x22}
 # Offered when a default is taken ("Ctrl+Space is used by another program. Pick another."): the first free one wins.
-ALTERNATIVES = {"toggle": ["Ctrl+Shift+Space", "Ctrl+Alt+B", "Ctrl+Alt+N"], "talk": ["Ctrl+Shift+Alt+Space", "Ctrl+Alt+T", "Ctrl+Alt+M"]}
+# Offered when a shortcut is taken: none of these is a default of any other Nimbus key (Hotkeys page) or the hold-to-talk key.
+ALTERNATIVES = {"toggle": ["Ctrl+Shift+Space", "Ctrl+Alt+B", "Ctrl+Alt+G"], "talk": ["Ctrl+Shift+Alt+Space", "Ctrl+Alt+J", "Ctrl+Alt+K"]}
 
 
 def parse_combo(combo: str) -> tuple[int, int] | None:

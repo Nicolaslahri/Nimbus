@@ -18,6 +18,16 @@ import subprocess
 import sys
 
 DEFAULT = {"enabled": True, "key": "Super+Space", "mode": "hold"}
+# Windows keeps Super+Space for switching the keyboard layout (so the hook never saw it reliably) and its own
+# Ctrl+Alt+Space is the "tap to talk" hotkey: hold to talk gets its own free chord.
+WINDOWS_KEY = "Ctrl+Alt+H"
+WINDOWS_RESERVED = ("Super+Space",)
+
+
+def default(plat: str | None = None) -> dict:
+    """The default setting for a platform ('windows' or anything else)."""
+    plat = plat or sys.platform
+    return dict(DEFAULT, key=WINDOWS_KEY) if plat in ("win32", "windows") else dict(DEFAULT)
 MODES = ("hold", "toggle")
 MOD_ORDER = ("ctrl", "alt", "shift", "super")
 _MOD_ALIAS = {"ctrl": "ctrl", "control": "ctrl", "alt": "alt", "option": "alt", "shift": "shift",
@@ -90,7 +100,7 @@ def config_path() -> str:
 
 def clean(raw) -> dict:
     """Any saved or submitted value -> a valid setting (bad parts fall back to the defaults)."""
-    out = dict(DEFAULT)
+    out = default()
     if isinstance(raw, dict):
         if isinstance(raw.get("enabled"), bool):
             out["enabled"] = raw["enabled"]
@@ -98,10 +108,28 @@ def clean(raw) -> dict:
             out["mode"] = raw["mode"]
         if "key" in raw:
             try:
-                out["key"] = normalize(raw["key"])
+                key = normalize(raw["key"])
+                if not (sys.platform == "win32" and key in WINDOWS_RESERVED):  # an old Windows setting: the OS owns it
+                    out["key"] = key
             except ValueError:
                 pass
     return out
+
+
+def conflict(key: str, bindings: dict, labels: dict | None = None) -> str:
+    """'' when no Nimbus hotkey in `bindings` ({action: chord}) uses this chord, else a sentence saying which does."""
+    try:
+        want = normalize(key)
+    except ValueError:
+        return ""
+    for aid, chord in (bindings or {}).items():
+        try:
+            same = bool(chord) and normalize(chord) == want
+        except ValueError:
+            same = False
+        if same:
+            return f"{want} is already used for \u201c{(labels or {}).get(aid, aid)}\u201d. Pick another key, or change that one first."
+    return ""
 
 
 def load(path: str | None = None) -> dict:
@@ -109,7 +137,7 @@ def load(path: str | None = None) -> dict:
         with open(path or config_path(), encoding="utf-8") as f:
             return clean(json.load(f))
     except (OSError, ValueError):
-        return dict(DEFAULT)
+        return default()
 
 
 def save(cfg: dict, path: str | None = None) -> dict:

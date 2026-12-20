@@ -56,7 +56,7 @@ def state(d, cfg: dict | None = None) -> dict:
         pass
     try:
         import updater
-        out["auto_update"] = bool(updater.mode(cfg))
+        out["auto_update"] = updater.auto_install(cfg)
     except Exception:  # noqa: BLE001
         pass
     try:

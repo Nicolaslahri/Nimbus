@@ -16,6 +16,9 @@ Item {
     property bool supported: true
     property string error: ""
     property bool canForce: false
+    property bool canSwap: false                // the combination belongs to another Nimbus action: offer to swap the two
+    property string swapWithLabel: ""
+    property string swapChord: ""
     property string note: ""
     property string backend: "hyprland"        // hyprland | windows | manual
     property var ptt: ({ mode: "toggle", state: "up" })    // state: up | down; also enabled, key, hypr[] (config lines), error
@@ -24,11 +27,12 @@ Item {
 
     // ---- out ----
     signal setHotkey(string id, string combo, bool force)
+    signal swapHotkey(string id, string combo)  // command hotkeys_set with swap: the other action takes this one's old key
     signal resetHotkey(string id)
     signal setPtt(string mode)
     signal setPttEnabled(bool on)
     signal setPttKey(string chord)
-    signal copyText(string text)                // the Copy button next to the Push to talk lines (the host puts it on the clipboard)
+    signal copyText(string text)                // the Copy button next to the Hold to talk lines (the host puts it on the clipboard)
     signal dismissError()
     signal copied(string text)
 
@@ -92,12 +96,16 @@ Item {
             Banner {
                 visible: root.error !== ""
                 Layout.fillWidth: true
-                severity: root.canForce ? "warning" : "danger"
-                title: root.canForce ? qsTr("Another program already uses this combination") : qsTr("Hotkeys were not changed")
-                text: root.error
-                actionText: root.canForce ? qsTr("Use anyway") : ""
+                severity: root.canForce || root.canSwap ? "warning" : "danger"
+                title: root.canSwap ? qsTr("Already used by another Nimbus key")
+                       : root.canForce ? qsTr("Another program already uses this combination") : qsTr("Hotkeys were not changed")
+                text: root.canSwap ? root.error + " " + (root.swapChord !== ""
+                          ? qsTr("Swap them: %1 will use %2.").arg(root.swapWithLabel).arg(root.swapChord)
+                          : qsTr("Swap them: %1 will have no key.").arg(root.swapWithLabel))
+                                   : root.error
+                actionText: root.canSwap ? qsTr("Swap") : root.canForce ? qsTr("Use anyway") : ""
                 dismissible: true
-                onAction: root._set(root._last.id, root._last.combo, true)
+                onAction: root.canSwap ? root.swapHotkey(root._last.id, root._last.combo) : root._set(root._last.id, root._last.combo, true)
                 onDismissed: root.dismissError()
             }
             Banner {
@@ -155,7 +163,7 @@ Item {
                                 action: typeof modelData === "object" ? modelData : ({ id: "", label: "", hint: "" })
                                 divider: index < (root.actions.length > 0 ? root.actions.length : 4) - 1
                                 allowSuper: !root.win || root.allowWinKeys
-                                down: root.pttDown && action.id === "talk"
+                                down: false
                                 onSetChord: function (id, combo) { root._set(id, combo, false) }
                                 onResetRequested: function (id) { root.resetHotkey(id) }
                                 onAnnounce: function (t, u) { live.announce(t, u) }
@@ -177,7 +185,7 @@ Item {
                 Layout.fillWidth: true
                 visible: root.supported
                 spacing: Theme.sp.sm
-                SectionHeader { Layout.fillWidth: true; title: qsTr("Push to talk"); description: qsTr("How the Push to talk key behaves.") }
+                SectionHeader { Layout.fillWidth: true; title: qsTr("Hold to talk"); description: qsTr("A second, separate key: press and hold it while you speak. The Tap to talk shortcut above works by tapping.") }
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: pttCol.implicitHeight + Theme.sp.lg * 2
@@ -193,11 +201,11 @@ Item {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: Theme.sp.lg
-                            Label { Layout.fillWidth: true; text: qsTr("Push to talk key"); role: "bodyStrong" }
+                            Label { Layout.fillWidth: true; text: qsTr("Hold to talk key"); role: "bodyStrong" }
                             KeyCapture {
                                 visible: root.pttOn && root.pttKey !== ""
                                 Layout.preferredWidth: 232
-                                label: qsTr("Push to talk")
+                                label: qsTr("Hold to talk")
                                 chord: root.pttKey
                                 allowSuper: !root.win || root.allowWinKeys
                                 down: root.pttDown
@@ -206,7 +214,7 @@ Item {
                             }
                             Toggle {
                                 checked: root.pttOn
-                                label: qsTr("Push to talk key")
+                                label: qsTr("Hold to talk key")
                                 onToggled: root.setPttEnabled(checked)
                             }
                         }
@@ -222,11 +230,11 @@ Item {
                             opacity: root.pttOn ? 1 : 0.5
                             ChipGroup {
                                 id: modeChips
-                                label: qsTr("Push to talk mode")
+                                label: qsTr("Hold to talk mode")
                                 options: [ { id: "hold", label: qsTr("Hold to talk") }, { id: "toggle", label: qsTr("Tap to start and stop") } ]
                                 current: root.ptt && root.ptt.mode ? root.ptt.mode : "toggle"
                                 Layout.fillWidth: true
-                                onChanged: { root.setPtt(current); live.announce(qsTr("Push to talk: %1").arg(current === "hold" ? qsTr("hold to talk") : qsTr("tap to start and stop")), false) }
+                                onChanged: { root.setPtt(current); live.announce(qsTr("Hold to talk: %1").arg(current === "hold" ? qsTr("hold to talk") : qsTr("tap to start and stop")), false) }
                             }
                             // live key-down indicator, same state as the bar orb
                             RowLayout {

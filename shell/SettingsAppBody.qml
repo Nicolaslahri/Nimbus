@@ -112,6 +112,10 @@ Item {
             ui.toClient({ cmd: "hotkeys" })
             p.ptt = Qt.binding(() => ui.ptt)
             p.setHotkey.connect(function (hid, combo, force) { ui.toClient({ cmd: "hotkeys_set", action: hid, chord: combo, force: force === true }) })
+            p.canSwap = Qt.binding(() => ui.hotkeys.canSwap === true)
+            p.swapWithLabel = Qt.binding(() => ui.hotkeys.swapWithLabel || "")
+            p.swapChord = Qt.binding(() => ui.hotkeys.swapChord || "")
+            p.swapHotkey.connect(function (hid, combo) { ui.toClient({ cmd: "hotkeys_set", action: hid, chord: combo, force: false, swap: true }) })
             p.resetHotkey.connect(function (hid) {
                 for (const a of (ui.hotkeys.actions || [])) if (a.id === hid) { ui.toClient({ cmd: "hotkeys_set", action: hid, chord: a["default"] || "", force: false }); return }
             })
