@@ -11,6 +11,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import "../shell/arc"
 import "bloom"
+import "../shell/HeroLogic.js" as HL
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
 
@@ -96,8 +97,8 @@ Item {
     property string offlineHint: ""     // what the offline chip says on hover
     // [id, icon, name]; the daemon sends the full list when it starts
     property var models: [["claude-sonnet-5-5", "", "Sonnet 5.5"], ["claude-opus-5-5", "", "Opus 5.5"], ["claude-haiku-5-5", "", "Haiku 5.5"]]
-    // ---- the bloom look. `expanded` is kept for the shared logic objects that still read it (RepoStack, GoalPill ...): it
-    // follows the stage's typing pill and nothing else writes it meaningfully. The orb's size is the Appearance setting.
+    // ---- the bloom look. `expanded` is the typing pill (the stage reads it, as on Linux): the hotkey, a click on the orb and
+    // a few events open it, the fold timer and Esc close it. The orb's size is the Appearance setting.
     property bool expanded: false
     property int orbSize: 112                // logical px, 80..160 (BloomHost.orbPx maps it to the orb's diameter)
     function snapOrbSize(v) {
@@ -112,17 +113,8 @@ Item {
     function toggleJobs() { root.showJobs = !root.showJobs }
     function jobCmd(op, id, when) { toClient({ cmd: "job", op: op, id: id, when: when || undefined }) }
     property int page: 0
-    // The typing field lives in the stage's pill; this is the host's view of it (what the @mention and quick-action
-    // code reads and writes). A write to `text` while the pill is closed is the draft the pill opens with.
-    readonly property var input: draft
-    QtObject {
-        id: draft
-        property string text: ""
-        property int cursorPosition: 0
-        readonly property bool inputMethodComposing: false
-        readonly property bool activeFocus: stage.typing
-        function forceActiveFocus() { stage.openTyping(draft.text) }
-    }
+    // The typing field lives in the stage's pill (the @mention and quick-action code reads and writes it).
+    readonly property var input: stage.pillItem.inputField
     readonly property var repo: repoStack   // the "set up a repo" state: RepoJobCard reads results through this
     readonly property bool showResults: !confirm && !reviewLive && !repoStack.modal && !quickPalette.open
     readonly property bool goalShown: goalPill.shown
@@ -420,8 +412,8 @@ Item {
         function onPttReleased() { root.pttUp() }
         function onHotkeyAction(a) { root.hotkeyAction(a) }
         function onDictatePressed() { root.toClient({ cmd: "dictation", action: "toggle" }) }
-        function onPromptHotkey(name) { root.send("/" + name) }
-        function onShown() { if (stage.typing && !root.busy) input.forceActiveFocus() }
+        function onPromptHotkey(name) { root.expanded = true; root.send("/" + name) }
+        function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
         function onOpenWizard(step) { root.openWizard(step) }
         function onOpenSettings(section) { root.openSettings(section) }
     }
@@ -463,7 +455,8 @@ Item {
             const fresh = Object.keys(JSON.parse(bridge.firstRunInfo())).length > 0
             root.micConsent = s.micConsent !== undefined ? s.micConsent === true : (!fresh && s.v >= 2 && s.alwaysOn === true)
         } catch (e) {}
-        if (root.alwaysOn && root.micConsent) { root.loadingModel = true; modelLoadClear.restart() }
+        if (bridge.voiceEnabled === false) root.lstate = "off"      // no speech process (--no-voice): nothing will ever say "ready"
+        else if (root.alwaysOn && root.micConsent) { root.loadingModel = true; modelLoadClear.restart() }
         feedback.feedbackLevel = root.feedbackLevel
         bridge.setFeedback(root.feedbackLevel)
         try { root.hotkeyFailures = JSON.parse(bridge.hotkeyState()).failed || [] } catch (e) {}
@@ -508,11 +501,13 @@ Item {
         else if (a === "talk") { root.talkDown(); root.talkUp() }
         else if (a === "stop") root.stop()
         else if (a === "repeat") {
+            root.expanded = true
             if (root.lastText === "") root.status = "Nothing to repeat yet"
             else root.send(root.lastText)
         }
-        else if (a === "askscreen") { root.send("What is this? Look at my screen and tell me what I am looking at.") }
+        else if (a === "askscreen") { root.expanded = true; root.send("What is this? Look at my screen and tell me what I am looking at.") }
         else if (a === "note") {
+            root.expanded = true
             input.text = "note "
             Qt.callLater(() => { input.forceActiveFocus(); input.cursorPosition = input.text.length })
         }
@@ -596,22 +591,25 @@ Item {
         toClient(Object.assign({}, p, { cmd: cmd }))
     }
 
-    // Something wants attention: the stage draws it from the beats (BloomState), so there is nothing to open any more.
+    // Things that used to open the bar (a card, a voice request, a review pause) leave it closed: the stage draws what is
+    // happening out of the orb. Only the user (click, hotkey) opens the typing pill.
     function openBar() {}
 
-    // Ctrl+Space: the typing pill opens (or, when it is already open, closes)
     function toggle() {
-        if (stage.typing) stage.closeAll()
-        else host.focusRequested()
+        root.expanded = !root.expanded
+        if (root.expanded && !root.busy) Qt.callLater(() => input.forceActiveFocus())
     }
 
     function pressEsc() {
         if (paletteModel.open) { paletteModel.close(); return }
         if (root.wizardOpen) return            // the wizard asks "Finish later?" itself
-        if (root.reviewLive) { root.reviewAnswer("cancel"); return }     // one Esc ends the pause; two still stop the task
-        if (!root.busy && !root.listening) { stage.closeAll(); return }
-        if (root.listening) { toVoice("cancel"); root.partial = ""; return }
+        const act = HL.escAction({ busy: root.busy, listening: root.listening, expanded: root.expanded,
+                                   settingsOpen: false, blocked: root.confirm !== null || repoStack.modal })
+        if (act === "collapse") { root.expanded = false; return }
+        if (act === "none") return
+        if (act === "voice") { toVoice("cancel"); root.partial = ""; return }
         toClient({ cmd: "esc" })
+        if (root.reviewLive) { root.lastEsc = Date.now(); return }   // one Esc ends the pause; a second within a second still stops the task
         const now = Date.now()
         root.status = (now - root.lastEsc < 1000) ? "Stopping…" : "Press Esc again to stop"
         root.lastEsc = now
@@ -1198,40 +1196,52 @@ Item {
     }
 
     Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…" || root.status === "Didn't catch that" || root.status.startsWith("Say ") || root.status.startsWith("Got it") || root.status.startsWith("Done.") || root.status.startsWith("Could not learn") || root.status.startsWith("Voice learning")) root.status = "" }
-    Timer { id: cardFade; interval: 14000; onTriggered: root.card = null }
-    // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (a click dismisses it)
-    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
+    Timer { id: cardFade; interval: 14000; onTriggered: if (stage.pillHovered) restart(); else root.card = null }
+    // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
+    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; const ms = Math.max(6000, Math.min(15000, 2500 + w * 330)); return /\?\s*$/.test(String(t || "")) ? Math.max(ms, 30000) : ms }   // a question waits longer
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
-    Timer { id: trayFade; interval: 6000; onTriggered: if (!root.busy && !root.confirm && !root.reviewLive) root.trayShown = false }
+    Timer { id: trayFade; interval: 6000; onTriggered: if (stage.pillHovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
+    // something from the feedback layer is still on screen: a failure, a receipt, a notice, a run state: the pill stays
+    readonly property bool feedbackBusy: feedback.failure !== null || notice.visible || (receiptSlot.visible && receiptCard.relevant && !receiptCard.parked)
+                                         || ["stopped", "finished-verified", "finished-unverified", "queued", "heard-miss", "heard-ignored"].indexOf(feedback.runState) >= 0
+    // The typing pill folds back to the orb: 4 s after a task ends, 9 s when nothing was done (the rule shell/HeroLogic.js has).
+    function foldState() {
+        return { expanded: root.expanded, busy: root.busy, listening: root.listening, transcribing: root.transcribing,
+                 inputFocus: input.activeFocus, inputDrafted: input.text !== "",
+                 settingsOpen: root.showJobs || paletteModel.open,
+                 card: root.card !== null || wizardOpen || repoStack.modal || repoStack.showApps || root.feedbackBusy,
+                 confirm: root.confirm !== null,
+                 review: root.review !== null, reviewSuggest: root.reviewSuggest !== null,
+                 trayHasText: root.trayShown && (root.sayText !== "" || root.errorText !== "") }
+    }
+    function armFold(ms) { foldTimer.interval = ms; foldTimer.restart() }
+    Timer { id: foldTimer; objectName: "foldTimer"; interval: 9000; onTriggered: if (HL.mayCollapse(root.foldState())) root.expanded = false }
     onBusyChanged: {
         wake()
-        if (busy) { trayShown = true; trayFade.stop() }
-        else fadeTray()
+        if (busy) { trayShown = true; trayFade.stop(); foldTimer.stop() }
+        else { fadeTray(); armFold(4000) }
     }
+    onCardChanged: if (card === null) armFold(4000)
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
+    onExpandedChanged: {
+        wake()
+        if (!expanded) showJobs = false
+        else if (!busy) armFold(9000)
+    }
 
-    // The orb breathes only for a few seconds after something happens; idle, the stage draws at 12 fps, so a quiet
-    // Nimbus costs next to nothing (BloomStage.idleFps).
+    // The stage breathes only for a few seconds after something happens; idle, it draws at 12 fps (BloomStage.idleFps), so a
+    // quiet Nimbus costs next to nothing.
     property bool calm: false
     property int calmMs: 8000
     function wake() { calm = false; calmTimer.restart() }
     Timer { id: calmTimer; interval: root.calmMs; running: true; onTriggered: root.calm = true }
     onHearingChanged: wake()
 
-    // ---------------------------------------------------------------- state objects without a place on screen
-    // These were cards in the old column; the bloom stage draws what they hold (BloomState reads ui.repo, ui.goalShown,
-    // ui.walletHost ...), but the daemon's events still land in them, so they stay, invisible.
-    Item {
-        visible: false
-        RepoStack { id: repoStack; ui: root }
-        GoalPill { id: goalPill; ui: root }
-        UI.PremiereHost { id: premiereHostObj; ui: root }
-    }
-
     // ---------------------------------------------------------------- the stage
     // WinBloomHost (windows/WinBloomHost.qml) is the adapter: work area and scaling from bar.py, the click-through mask,
-    // the keyboard, where the orb lives. BloomStage draws everything and says what the user did through intents.
+    // the keyboard, where the orb lives. BloomStage draws the orb, its pills, the menu and the typing field and says what
+    // the user did through intents (onStageIntent below, the same list as shell.qml's bloomIntent).
     WinBloomHost {
         id: host
         objectName: "winHost"
@@ -1247,7 +1257,6 @@ Item {
         ui: root
         host: host
         idleFps: root.calm ? 12 : 30
-        onTypingChanged: root.expanded = stage.typing
     }
     Connections {
         target: bridge
@@ -1255,42 +1264,95 @@ Item {
         function onScreenChanged() { host.reload() }
     }
 
-    // What the user did in the stage, as the same calls the old bar made (the kinds are BloomHost's list).
-    function onStageIntent(kind, data) {
-        data = data || {}
+    // BloomStage.closeAll() (Esc, click away) and openTyping() fire the stage's `intent` signal but never call host.intent(),
+    // which is what emit() does as well. Until the stage does both, answer a signal the host did not also get (emit's call
+    // reaches the host synchronously, so one pass of the event loop tells the two apart).
+    property string hostSaw: ""
+    property var sigQueue: []
+    Connections {
+        target: stage
+        function onIntent(kind, data) {
+            root.sigQueue = root.sigQueue.concat([{ kind: kind, data: data }])
+            Qt.callLater(root.flushStageSignals)
+        }
+    }
+    function flushStageSignals() {
+        const q = root.sigQueue
+        root.sigQueue = []
+        for (const m of q) {
+            if (root.hostSaw === m.kind) root.hostSaw = ""
+            else root.onStageIntent(m.kind, m.data)
+        }
+        root.hostSaw = ""
+    }
+
+    function extraShownForTests() { return JSON.stringify(extraWin.cards.map(i => i.visible && i.implicitHeight > 0)) }
+    function bloomStageForTests() { return stage }   // tests/win_bloom_stills.py and the host tests reach the stage through here
+    function phoneCmd(what, extra) { toClient(Object.assign({ cmd: "phone", what: what }, extra || {})) }
+    function phoneDismissPair() { root.phonePair = null }
+    function phonePairClose() {
+        const p = root.phonePair
+        if (!p) return
+        if (p.state === "request") phoneCmd("pair_decision", { id: p.id, approve: false })
+        else if (p.state === "waiting" || p.state === undefined) phoneCmd("pair_cancel", { id: p.id })
+        phoneDismissPair()
+    }
+    function voiceMuteToggle() { if (root.voiceReady) toVoice(root.lstate === "muted" ? "unmute" : "mute") }
+
+    // What the user did in the stage, as the same calls the old bar made. The kinds are BloomHost's list; this is the Linux
+    // shell's bloomIntent (shell/shell.qml), call for call.
+    function onStageIntent(kind, d) {
+        d = d || {}
         root.wake()
         switch (kind) {
-        case "submit": root.send(data.text); break
-        case "confirm": root.answer(data.ok === true, data.always === true); break
-        case "review": if (data.do === "cancel" || data.do === "now") root.reviewAnswer(data.do); break
-        case "secret":
-            if (repoStack.secret) { repoStack.reply("secret", repoStack.secret.id, { value: data.cancel === true || data.value === undefined || data.value === "" ? null : data.value }); repoStack.secret = null }
-            break
-        case "elevate":
-            if (!repoStack.elevate) break
-            if (data.do === "copy") root.toClient({ cmd: "card", what: "copy", arg: repoStack.elevate.command || "" })
-            else { repoStack.reply("elevate_done", repoStack.elevate.id, { ok: data.do === "done" }); repoStack.elevate = null }
-            break
-        case "card": root.cardAction(data.name || data.kind, data.arg); break
+        case "submit": root.send(d.text); break
+        case "toggle": if (d.open) root.expanded = true; else root.toggle(); break
+        case "talk": root.talkDown(); break
         case "stop": root.stop(); break
-        case "pause": root.toClient({ cmd: "pause", mode: data.mode || "step" }); break
-        case "resume": root.toClient({ cmd: "resume" }); break
-        case "step":
-            if (data.do === "stop") root.stop()
-            else if (root.stepWait) root.toClient({ cmd: "step", id: root.stepWait.id, do: data.do }); break
+        case "pause": toClient({ cmd: "pause", mode: "step" }); break
+        case "resume": toClient({ cmd: "resume" }); break
+        case "confirm": root.answer(d.ok === true, d.always === true); break
+        case "review": root.reviewAnswer(d["do"]); break
+        case "secret":
+            repoStack.reply("secret", d.id, { value: d.cancel || d.value === undefined || d.value === "" ? null : d.value })
+            repoStack.secret = null; break
+        case "elevate":
+            if (d["do"] === "copy") toClient({ cmd: "card", what: "copy", arg: d.text || "" })
+            else { repoStack.reply("elevate_done", d.id, { ok: d["do"] === "done" }); repoStack.elevate = null }
+            break
+        case "card":
+            if (d.via === "job") toClient({ cmd: "job", what: d.name, id: d.arg })
+            else root.cardAction(d.name, d.arg)
+            break
+        case "step": toClient({ cmd: "step", id: d.id, "do": d["do"] }); break
         case "pick":
-            if (repoStack.pick) { repoStack.reply("repo_pick", repoStack.pick.id, { choice: data.index < 0 ? null : data.index }); repoStack.pick = null }
-            else if (data.model) root.chooseModel(data.model)
+            if (d.via === "repo_pick") { repoStack.reply("repo_pick", d.id, { choice: d.index < 0 ? null : d.index }); repoStack.pick = null }
+            else if (d.via === "model") root.chooseModel(d.id)
+            break
+        case "palette":
+            if (d.q !== undefined) paletteModel.search(d.q)
+            else if (d.run) paletteModel.runSelected()
+            else if (d.move) paletteModel.move(d.move)
+            else if (d.index !== undefined) { paletteModel.pick(d.index); if (!paletteModel.open) root.expanded = false }
             break
         case "menu":
-            if (data.id === "quick") root.quickPalette.open = true
-            else if (data.id === "model") root.fitModel()
-            else if (data.id === "jobs") root.toggleJobs()
-            else if (data.id === "cost") root.showUsage = !root.showUsage
-            else if (data.id === "settings") root.openFullSettings("")
+            if (d.id === "quick") { root.expanded = true; paletteModel.show() }
+            else if (d.id === "jobs") root.jobCmd("list", "")
+            else if (d.id === "cost") toClient({ cmd: "usage" })
+            else if (d.id === "newjob") root.openFullSettings("")
             break
-        case "dismiss": root.card = null; root.trayShown = false; break
-        case "mute": root.toVoice(data.on ? "mute" : "unmute"); break
+        case "dismiss":
+            if (paletteModel.open) { paletteModel.close(); root.expanded = false }
+            else if (root.card !== null) root.card = null
+            else if (root.errorText !== "" || root.failData !== null) { root.errorText = ""; feedback.dismiss() }
+            else if (root.sayText !== "" && !root.busy) { root.sayText = ""; root.trayShown = false }
+            else if (root.phonePair) root.phonePairClose()
+            else root.pressEsc()
+            if (!root.busy && !root.confirm && !root.reviewLive) root.expanded = false
+            break
+        case "mute": root.voiceMuteToggle(); break
+        case "phone": if (d.what === "dismiss") phoneDismissPair(); else phoneCmd(d.what, d.extra); break
+        case "fix": root.noticeFix(d.id); break
         }
     }
 
@@ -1298,8 +1360,105 @@ Item {
     Keys.onEscapePressed: root.pressEsc()
 
     // ---------------------------------------------------------------- windows of their own
+    // Cards the bloom stage does not draw yet (wallet, Premiere, grants, the setup check, repo plan, loops, the undo receipt, the
+    // connection notice ...): the same column as the Linux shell's extraWin, in a small window of its own that sits above the
+    // orb (below it when the orb is in the top half). It exists only while one of them is showing, and it is only as big as
+    // they are, so it never needs a click mask.
+    Window {
+        id: extraWin
+        objectName: "extraWin"
+        readonly property var cards: [walletCards, premiereHostObj, grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack,
+                                      loopSlot, loopFeedback, receiptSlot, notice]
+        readonly property bool wanted: cards.some(i => i && i.visible && i.implicitHeight > 0)   // LoopFeedback is "visible" but empty
+        visible: wanted && host.visible && !host.screenLocked
+        flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+        color: "transparent"
+        readonly property bool below: stage.orbCenter.y < host.workArea.height / 2
+        width: 640
+        height: Math.max(1, Math.min(host.workArea.height - 40, extraCol.implicitHeight))
+        x: host.origin.x + Math.max(0, Math.min(host.workArea.width - width, stage.orbCenter.x - width / 2))
+        y: host.origin.y + (below ? Math.min(host.workArea.height - height - 8, stage.orbCenter.y + stage.orbD / 2 + 16)
+                                  : Math.max(8, stage.orbCenter.y - stage.orbD / 2 - 16 - height))
+        onVisibleChanged: if (visible && typeof bridge.excludeWindow === "function") bridge.excludeWindow(extraWin)
+        ColumnLayout {
+            id: extraCol
+            anchors.bottom: parent.bottom
+            width: 640
+            spacing: 10
+
+            UI.WalletCards { id: walletCards; ui: root; host: walletHostObj }
+            UI.PremiereHost { id: premiereHostObj; ui: root }   // shows only while Premiere is the active app
+            GrantsCard { id: grantsCard; ui: root }
+            ColumnLayout {  // the "test my setup" result
+                id: diagnoseBox
+                Layout.fillWidth: true; spacing: 10
+                visible: diagnoseCard.visible
+                DiagnoseCard { id: diagnoseCard; ui: root }
+            }
+            MicCard { id: micCard; ui: root }
+            GoalPill { id: goalPill; ui: root }
+            ProfileChip { id: profileChip; ui: root }
+            RepoStack { id: repoStack; ui: root; bloom: true }
+            Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
+                id: loopSlot
+                Layout.alignment: Qt.AlignHCenter
+                visible: root.loopList.length > 0
+                implicitWidth: loopPill.implicitWidth
+                implicitHeight: loopPill.implicitHeight
+                LoopPill {
+                    id: loopPill
+                    loops: root.loopList
+                    theme: ({ glassHi: root.glassHi, hairline: root.hairline, cyan: root.cyan, violet: root.violet,
+                              ink: root.ink, dim: root.dim, danger: root.danger })
+                    anchorsEdge: "bottom"
+                    onStopRequested: id => root.loopCmd("stop", id)
+                    onPauseRequested: id => root.loopCmd("pause", id)
+                    onResumeRequested: id => root.loopCmd("resume", id)
+                    onStopAllRequested: root.loopCmd("stop_all")
+                }
+            }
+            LoopFeedback {
+                id: loopFeedback
+                note: root.loopNote
+                event: root.loopEvent
+                running: root.loopList.length > 0
+                theme: ({ cyan: root.cyan, violet: root.violet, ink: root.ink, dim: root.dim, danger: root.danger })
+                Layout.alignment: Qt.AlignHCenter
+            }
+            // what changed and whether it was confirmed (Undo while it can be)
+            Item {
+                id: receiptSlot
+                visible: root.showResults && !root.busy && root.card === null && root.failData === null
+                         && receiptCard.relevant && root.rawChange !== null
+                Layout.fillWidth: true
+                implicitHeight: receiptCard.implicitHeight
+                ChangeReceipt {
+                    id: receiptCard
+                    width: parent.width
+                    ui: root
+                    change: root.rawChange
+                    exit: root.rawExit
+                    undoResult: root.undoRes
+                    detail: root.feedbackLevel
+                    onExpired: { root.rawChange = null; root.rawExit = null }
+                }
+            }
+            ConnectionNotice {
+                id: notice
+                ui: root
+                conn: feedback.conn
+                lost: feedback.restartLost
+                backOnline: feedback.connBackOnline
+                daemonNote: feedback.daemonNote
+                voiceNote: root.voiceNote
+                busyNote: root.busyNote
+                onFixRequested: id => root.noticeFix(id)
+            }
+        }
+    }
+
     // The setup wizard (shell/ui/OnboardingWizard.qml) is not part of the bloom design yet: it opens in a window of its
-    // own, centred on the monitor Nimbus is on. It is always loaded, so it also draws the small "Finish setting up" card.
+    // own, centred on the monitor Nimbus is on. It is always loaded, so the daemon's onboarding state is always routed.
     Window {
         id: wizardWin
         objectName: "wizardWin"
@@ -1315,6 +1474,7 @@ Item {
                 const c = bridge.centerOnBar(width, height)
                 if (c && c.length === 2) { x = c[0]; y = c[1] }
             }
+            if (typeof bridge.excludeWindow === "function") bridge.excludeWindow(wizardWin)
         }
         Loader {
             id: wizardHost

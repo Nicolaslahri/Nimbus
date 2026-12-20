@@ -67,12 +67,12 @@ class Packaging(unittest.TestCase):
             self.assertIn('import "arc"', text)
             self.assertIn('import "bloom"', text)
             self.assertNotIn('"../shell', text)
-            self.assertNotIn("HeroLogic", text)
+            self.assertIn('import "HeroLogic.js" as HL', text)
             for rel in ("WinBloomHost.qml", "bloom/BloomStage.qml", "bloom/BloomHost.qml", "bloom/BloomFont.qml",
                         "fonts/GoogleSansFlex.ttf", "arc/ArcView.qml"):
                 self.assertTrue((tmp / "qml" / rel).exists(), rel)
             self.assertFalse((tmp / "qml" / "LiveStrip.qml").exists())
-            self.assertFalse((tmp / "qml" / "bloom" / "LinuxHost.qml").exists())   # imports Quickshell: the Linux host's
+            self.assertFalse((tmp / "qml" / "bloom" / "LinuxHost.qml").exists())   # the Linux adapter: Windows has WinBloomHost
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -124,9 +124,10 @@ class BloomHostTests(Host):
         self.assertEqual(self.bridge.orbs, [(300.0, 200.0)])
 
     def test_the_mask_is_what_the_stage_reports(self):
-        self.winhost().setProperty("hitRects", json.dumps([[10, 10, 50, 50, "e"], [70, 10, 200, 60]]))
         spin(30)
-        self.assertEqual(self.bridge.masks[-1], [[10, 10, 50, 50, "e"], [70, 10, 200, 60]])
+        want = json.loads(plain(self.stage().property("hitRects")))
+        self.assertTrue(want and want[0][-1] == "e")          # the orb, as an ellipse
+        self.assertEqual(self.bridge.masks[-1], want)
 
     def test_the_keyboard_is_asked_for_only_while_wanted(self):
         self.winhost().setProperty("keyboardWanted", True)
@@ -139,11 +140,15 @@ class BloomHostTests(Host):
         spin(30)
         self.assertEqual(self.bridge.keys[-1], (False, False))
 
-    def test_the_hotkey_asks_the_stage_to_open_the_typing_pill(self):
-        got = []
-        self.winhost().focusRequested.connect(lambda: got.append(1))
+    def test_the_hotkey_opens_the_typing_pill_and_again_closes_it(self):
         self.call("toggle")
-        self.assertEqual(got, [1])
+        spin(450)
+        self.assertTrue(plain(self.stage().property("typing")))
+        self.assertTrue(plain(self.bridge.keys[-1][0]))          # the window takes the keyboard while the pill is open
+        self.call("toggle")
+        spin(450)
+        self.assertFalse(plain(self.stage().property("typing")))
+        self.assertEqual(self.bridge.keys[-1], (False, False))
 
     def test_the_tray_settings_signal_opens_the_one_settings_window(self):
         QMetaObject.invokeMethod(self.winhost(), "openSettings", Qt.DirectConnection, Q_ARG("QVariant", "voice"))

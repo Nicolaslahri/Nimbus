@@ -19,8 +19,8 @@ os.environ.pop("QT_QPA_PLATFORMTHEME", None)
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 os.environ.setdefault("QT_SCALE_FACTOR", "1")
 
-from PySide6.QtCore import QMetaObject, QObject, QPoint, Qt, QUrl, Property, Signal, Slot, Q_ARG   # noqa: E402
-from PySide6.QtGui import QGuiApplication                                                           # noqa: E402
+from PySide6.QtCore import QEvent, QMetaObject, QObject, QPoint, Qt, QUrl, Property, Signal, Slot, Q_ARG   # noqa: E402
+from PySide6.QtGui import QFocusEvent, QGuiApplication                                                           # noqa: E402
 from PySide6.QtQuick import QQuickItem, QQuickView                                                  # noqa: E402
 from PySide6.QtTest import QTest                                                                    # noqa: E402
 
@@ -66,14 +66,16 @@ class MockBridge(QObject):
     shown = Signal()
     screenChanged = Signal()
 
-    def __init__(self, settings=None, dpr=1.0, home=(-1, -1)):
+    def __init__(self, settings=None, dpr=1.0, home=(-1, -1), work=None):
         super().__init__()
         self.sent, self.masks, self.voice_sent, self.saved = [], [], [], None
         self.orbs, self.keys, self.raised = [], [], 0
         self.dpr, self.home, self.cursor = dpr, list(home), [-1, -1]
+        self.work = work or (WORK_W, WORK_H)      # the work area, logical px
         self.settings = settings if settings is not None else {"v": 2, "mode": "dry-run", "driveConsent": True}
 
     avatarUrl = Property(str, lambda self: "", constant=True)
+    voiceEnabled = Property(bool, lambda self: False, constant=True)    # no speech process: the orb rests instead of "starting"
 
     @Slot(str)
     def send(self, line):
@@ -97,7 +99,8 @@ class MockBridge(QObject):
 
     @Slot(result=str)
     def screenInfo(self):
-        return json.dumps({"screenW": WORK_W, "screenH": WORK_H, "workArea": [0, 0, WORK_W, WORK_H], "dpr": self.dpr, "x": 0, "y": 0})
+        w, h = self.work
+        return json.dumps({"screenW": w, "screenH": h, "workArea": [0, 0, w, h], "dpr": self.dpr, "x": 0, "y": 0})
 
     @Slot(result=str)
     def orbHome(self):
@@ -137,6 +140,7 @@ class Host(unittest.TestCase):
     settings = None
     dpr = 1.0
     home = (-1, -1)
+    work = None        # (w, h) logical px; default WORK_W x WORK_H
 
     @classmethod
     def setUpClass(cls):
@@ -149,7 +153,7 @@ class Host(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def make_bridge(self):
-        return MockBridge(self.settings, self.dpr, self.home)
+        return MockBridge(self.settings, self.dpr, self.home, self.work)
 
     def setUp(self):
         self.bridge = self.make_bridge()
@@ -159,8 +163,11 @@ class Host(unittest.TestCase):
         self.view.setSource(QUrl.fromLocalFile(str(self.qml)))
         self.assertEqual([e.toString() for e in self.view.errors()], [])
         self.view.setResizeMode(QQuickView.SizeRootObjectToView)
-        self.view.resize(WORK_W, WORK_H)
+        self.view.resize(*(self.work or (WORK_W, WORK_H)))
         self.view.show()
+        self.view.requestActivate()
+        # the offscreen platform has no window manager to hand the window the keyboard: do it, or no item gets active focus
+        QGuiApplication.sendEvent(self.view, QFocusEvent(QEvent.FocusIn, Qt.ActiveWindowFocusReason))
         self.root = self.view.rootObject()
         spin(200)
         self.bridge.sent.clear()
@@ -176,6 +183,18 @@ class Host(unittest.TestCase):
     def call(self, name, *args):
         ok = QMetaObject.invokeMethod(self.root, name, Qt.DirectConnection, *[Q_ARG("QVariant", a) for a in args])
         self.assertTrue(ok, name)
+
+    def js(self, code):
+        """Run a JavaScript statement in the root's scope (a state to put the bar in, a value to read)."""
+        from PySide6.QtQml import QQmlContext, QQmlExpression
+        ctx = QQmlContext(self.view.rootContext())
+        ctx.setContextProperty("root", self.root)
+        self._ctx = ctx
+        e = QQmlExpression(ctx, self.root, code)
+        v = e.evaluate()
+        if e.hasError():
+            raise AssertionError(e.error().toString())
+        return plain(v)
 
     def stage(self):
         return self.root.findChild(QQuickItem, "stage")

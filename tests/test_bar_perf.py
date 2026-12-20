@@ -18,7 +18,7 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
 try:
-    from PySide6.QtCore import QCoreApplication, QObject, Qt, QUrl
+    from PySide6.QtCore import QCoreApplication, QMetaObject, QObject, Qt, QUrl
     from PySide6.QtQuick import QQuickView
     from PySide6.QtWidgets import QApplication
     import bar
@@ -131,6 +131,8 @@ class RenderedBar(unittest.TestCase):
             raise AssertionError([e.toString() for e in cls.view.errors()])
         cls.root = cls.view.rootObject()
         cls.root.setProperty("calmMs", 300)
+        cls.root.setProperty("loadingModel", False)      # "Getting ready" is a beat of its own, with a pill and an animation
+        cls.root.setProperty("lstate", "listening")
         cls.view.show()
         spin(1500)
 
@@ -142,9 +144,12 @@ class RenderedBar(unittest.TestCase):
     @unittest.skipUnless(REAL_STAGE, "the shared builder's BloomStage has not landed (the stub orb paints every frame)")
     def test_a_calm_orb_draws_at_most_the_idle_rate_and_does_no_work(self):
         spin(600)                                   # calm after calmMs (300 ms here)
-        f0, m0 = self.frames[0], self.br.mask_calls
+        orb = self.root.findChild(QObject, "stage").property("orbView")
+        f0, m0, p0 = self.frames[0], self.br.mask_calls, orb.property("paintCount")
         spin(1000)
-        self.assertLessEqual(self.frames[0] - f0, 20, "a calm orb should paint at about 12 fps, not 60")
+        self.assertLessEqual(orb.property("paintCount") - p0, 15, "a calm orb should paint at about 12 fps, not 60")
+        # each paint swaps the window about twice (the canvas, then the layer over it), so 12 paints is ~24 frames
+        self.assertLessEqual(self.frames[0] - f0, 30, "the window is being redrawn more often than the orb paints")
         self.assertEqual(self.br.mask_calls, m0, "the click-through mask is being re-sent while nothing moves")
 
     @unittest.skipUnless(REAL_STAGE, "the shared builder's BloomStage has not landed")
@@ -153,11 +158,11 @@ class RenderedBar(unittest.TestCase):
         collapsed = json.loads(self.br.last_mask)
         self.assertEqual(len(collapsed), 1, collapsed)   # only the orb takes clicks
         self.assertEqual(collapsed[0][4], "e")
-        self.br.toggled.emit()
+        QMetaObject.invokeMethod(self.root, "toggle", Qt.DirectConnection)
         spin(600)
         opened = json.loads(self.br.last_mask)
         self.assertGreater(len(opened), 1, opened)       # the orb and the typing pill
-        self.br.toggled.emit()
+        QMetaObject.invokeMethod(self.root, "toggle", Qt.DirectConnection)
         spin(600)
         self.assertEqual(len(json.loads(self.br.last_mask)), 1)
 

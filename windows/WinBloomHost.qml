@@ -12,6 +12,7 @@ import "bloom"
 BloomHost {
     id: host
     property var ui: null
+    property point origin: Qt.point(0, 0)      // the window's top-left on the desktop (logical px), for windows of their own
 
     // ---- geometry and environment, read from bar.py
     function reload() {
@@ -20,6 +21,7 @@ BloomHost {
             if (i.screenW > 0 && i.screenH > 0) { host.screenW = i.screenW; host.screenH = i.screenH }
             if (i.workArea && i.workArea.length === 4) host.workArea = Qt.rect(i.workArea[0], i.workArea[1], i.workArea[2], i.workArea[3])
             host.dpr = i.dpr > 0 ? i.dpr : 1
+            host.origin = Qt.point(i.x || 0, i.y || 0)
         } catch (e) {}
         try {
             const h = JSON.parse(bridge.orbHome())
@@ -48,7 +50,7 @@ BloomHost {
     // ---- stage -> host
     function orbMoved(cx, cy) { if (typeof bridge.saveOrb === "function") bridge.saveOrb(cx, cy) }
     function openSettings(section) { if (ui) ui.openFullSettings(section || "") }
-    function intent(kind, data) { if (ui) ui.onStageIntent(kind, data) }
+    function intent(kind, data) { if (!ui) return; ui.hostSaw = kind; ui.onStageIntent(kind, data); Qt.callLater(() => { if (ui) ui.hostSaw = "" }) }
     function copyText(text) { if (ui) ui.copyText(text) }
     function openUrl(url) { if (/^https?:\/\//i.test(String(url || ""))) Qt.openUrlExternally(url) }
     function openPath(path) {

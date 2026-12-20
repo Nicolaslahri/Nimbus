@@ -847,6 +847,8 @@ class Bridge(QObject):
         except Exception:  # noqa: BLE001
             return 1.0
 
+    voiceEnabled = Property(bool, lambda self: self.voice_proc is not None, constant=True)   # false with --no-voice
+
     @Slot(result=str)
     def screenInfo(self) -> str:
         """{screenW, screenH, workArea: [x, y, w, h] (window coordinates), dpr}: the window is the work area."""
@@ -910,6 +912,15 @@ class Bridge(QObject):
             return
         if on:
             bring_to_front(v) if exclusive else v.requestActivate()
+
+    @Slot(QObject)
+    def excludeWindow(self, win) -> None:
+        """Hide a window of ours (the cards window, the setup wizard) from screen capture, like the bar's own."""
+        if WIN and win is not None:
+            try:
+                exclude_from_capture(win)
+            except Exception:  # noqa: BLE001
+                pass
 
     @Slot(int)
     def setOrbSize(self, px: int) -> None:
@@ -1092,7 +1103,7 @@ def bloom_files() -> list[tuple[Path, Path]]:
     for d in BLOOM_DIRS:
         base = ROOT / "shell" / d
         for f in sorted(base.rglob("*")) if base.is_dir() else []:
-            if not f.is_file() or "__pycache__" in f.parts:
+            if not f.is_file() or "__pycache__" in f.parts or f.name == "LinuxHost.qml":   # the Linux adapter: Windows has WinBloomHost
                 continue
             if f.suffix in (".qml", ".js") and "import Quickshell" in f.read_text(encoding="utf-8", errors="replace"):
                 continue
@@ -1243,7 +1254,7 @@ def build_qml(dest: Path) -> Path:
             out = dest / "arc" / src.relative_to(arc_src)
             out.parent.mkdir(parents=True, exist_ok=True)
             _copy_if_changed(src, out)
-    bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"').encode("utf-8")
+    bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"').replace('import "../shell/HeroLogic.js"', 'import "HeroLogic.js"').encode("utf-8")
     shared = {f.name: f for f in shared_components()}
     for n in QML_SHARED:  # a name in the fixed list that shared_components() would skip is still copied
         if (ROOT / "shell" / n).is_file():

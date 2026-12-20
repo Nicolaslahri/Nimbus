@@ -44,11 +44,8 @@ class SubmitIntent(Host):
         self.assertEqual(self.runs(), [])
 
     def test_the_hotkey_opens_the_typing_pill(self):
-        got = []
-        host = self.root.findChild(__import__("PySide6.QtCore", fromlist=["QObject"]).QObject, "winHost")
-        host.focusRequested.connect(lambda: got.append(1))
         self.call("toggle")
-        self.assertEqual(got, [1])
+        self.assertTrue(plain(self.root.property("expanded")))
 
 
 @unittest.skipUnless(REAL_STAGE, "the shared builder's BloomStage has not landed")
