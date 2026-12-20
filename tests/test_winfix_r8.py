@@ -96,3 +96,15 @@ class MouseNudgeCannotHangAMediaKey(unittest.TestCase):
 
     def test_model_turn_wait_is_bounded(self):
         self.assertIn("self.gate.wait_turn(PAUSE_LIMIT_S)", read("nimbusd.py"))
+
+
+class MouseWatchStartsWithHands(unittest.TestCase):
+    def test_not_started_at_task_start(self):
+        src = read("nimbusd.py")
+        i = src.index("The mouse watch starts with the first step that drives the pointer")
+        self.assertNotIn("t.watch.start()", src[i - 400:i + 400])
+
+    def test_started_before_pointer_steps_and_model_turns(self):
+        src = read("nimbusd.py")
+        self.assertIn("self.watch.start()   # from here on the pointer is ours", src)
+        self.assertIn("self.watch.start()   # the model drives the screen", src)

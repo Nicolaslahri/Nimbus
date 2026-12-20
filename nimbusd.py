@@ -7124,6 +7124,8 @@ class Task:
             if self.lean == "instant" and a.get("do") in HANDS_FREE and not self.gate.step:
                 verdict = "stop" if self.gate.stopped else "go"   # a mouse nudge cannot pause a media key
             else:
+                if getattr(self, "watch", None) and not getattr(self, "dry", False):
+                    self.watch.start()   # from here on the pointer is ours: the user's move pauses
                 verdict = self.gate.before_action(sid, label, [pts] if pts else [], timeout=PAUSE_LIMIT_S)  # blocks while paused
             if verdict == "timeout":
                 if not self.stopped:
@@ -7664,6 +7666,8 @@ class Task:
         screen_reacted = False  # the screen visibly reacted to every step (kept through a goal check)
         last_sent: str | None = None  # the screenshot the model last got: if the screen is the same, it is not sent again
         try:
+            if getattr(self, "watch", None) and not getattr(self, "dry", False):
+                self.watch.start()   # the model drives the screen: a user's mouse move pauses it
             for turn in range(max_turns or self.d.cfg["max_turns"]):
                 if self.stopped or not self.gate.wait_turn(PAUSE_LIMIT_S):  # a pause holds the next look at the screen too
                     if not self.stopped and self.gate.paused:
@@ -9415,8 +9419,8 @@ class Daemon:
         if o.get("step_mode") is True:
             t.gate.step_mode(True)
         emit("step_mode", {"on": t.gate.step})
-        if not t.dry:
-            t.watch.start()
+        # The mouse watch starts with the first step that drives the pointer or keyboard (run_actions, the model loop),
+        # not here: a nudge during an instant "play" must not even flash "You moved the mouse" (round 10).
         self.meter.set_task(f"t{int(time.time() * 1000)}")
         task_history.begin("(a secret)" if (self.pending or {}).get("slot") == "ha_token" else t.text, o.get("mode") or "drive", "repeat" if again else "", self.cfg)
 
@@ -10906,7 +10910,7 @@ def main() -> None:
     d.wallet.autostart = True
     threading.Thread(target=d.wallet.ensure_running, name="wallet-start", daemon=True).start()
     if WIN:  # the first media-session query on Windows is slow (~300 ms): pay it at boot, not on the first "pause"
-        threading.Thread(target=mpris_players, name="media-warm", daemon=True).start()
+        threading.Thread(target=lambda: visible_player(mpris_players()), name="media-warm", daemon=True).start()
     d.loop()
 
 
