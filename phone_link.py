@@ -676,7 +676,7 @@ def set_mirror(on: bool) -> dict:
 
 # ================================================================ the words
 
-_PH = r"(?:my |the )?(?:phone|mobile|cell(?: ?phone)?|android)"
+_PH = r"(?:my |the )?(?:phone|mobile|cell(?: ?phone)?|android|iphone)"
 _PATTERNS: list[tuple[re.Pattern, callable]] = []
 
 
@@ -692,14 +692,24 @@ def _find(m):
     return {"do": "phone_find"}
 
 
-@_p(rf"^(?:what(?:'s| is) )?(?:the )?{_PH}(?:'s)? battery(?: level| percentage| left)?$|^how much (?:battery|charge) (?:does|is) {_PH} (?:have|left|got)$"
-    rf"|^how much battery is left on {_PH}$|^battery (?:on|of) {_PH}$")
+@_p(rf"^(?:(?:what(?:'s| is)|whats) )?(?:the )?{_PH}(?:'s)? battery(?: level| percentage| left| life| charge)?(?: is)?(?: at| now| right now)?$"
+    rf"|^how much (?:battery|charge) (?:does|is) {_PH} (?:have|left|got)(?: left)?$"
+    rf"|^how much battery is left on {_PH}$|^battery (?:on|of) {_PH}$|^how (?:charged|full) is {_PH}(?: battery)?$"
+    rf"|^is {_PH}(?: battery)? (?:charging|charged|low|dying|dead|full|plugged in)$|^is {_PH} (?:battery )?(?:low|running low) on (?:battery|charge)$"
+    rf"|^(?:can you |could you )?(?:check|tell me|show me|what(?:'s| is)) (?:the )?(?:battery (?:on|of) {_PH}|{_PH}(?:'s)? battery)(?: level)?$")
 def _battery(m):
     return {"do": "phone_battery"}
 
 
-@_p(rf"^(?:is|are) {_PH} (?:connected|linked|paired|online|reachable|on)(?: to (?:nimbus|the pc|my pc|the computer))?$"
-    rf"|^(?:is|are) (?:nimbus|the pc|my pc) (?:connected|linked|paired) to {_PH}$|^{_PH} (?:status|connection)$")
+_LINKED = r"(?:connected|linked|paired|online|reachable|on|hooked up|synced|syncing|working|there)"
+_TAIL = (r"(?: (?:right now|now|currently|at the moment))?"
+         r"(?: (?:to|with) (?:nimbus|the pc|my pc|the computer|my computer|this pc|the laptop|my laptop|kde ?connect|the wi-?fi|wi-?fi|the network|my network))?"
+         r"(?: (?:right now|now|currently|at the moment))?")
+@_p(rf"^(?:(?:can|could) you )?(?:(?:check|tell me|see|confirm|verify) )?(?:if |whether )?(?:is|are) {_PH}(?: and (?:the |my )?(?:pc|computer|laptop))? {_LINKED}(?: up)?{_TAIL}$"
+    rf"|^(?:(?:can|could) you )?(?:(?:check|tell me|see|confirm|verify) )?(?:if |whether )?{_PH} (?:is )?{_LINKED}(?: up)?{_TAIL}$"
+    rf"|^(?:(?:can|could) you )?(?:(?:check|tell me|see|confirm|verify) )?(?:if |whether )?(?:is|are) (?:nimbus|the pc|my pc|my computer|the computer) (?:connected|linked|paired)(?: up)? (?:to|with) {_PH}$"
+    rf"|^(?:did|does|has) {_PH} (?:connect|pair|link)(?:ed)?(?: (?:to|with) (?:nimbus|the pc|my pc|the computer))?$"
+    rf"|^(?:check|show|what(?:'s| is)) {_PH}(?:'s)? (?:status|connection)$|^{_PH} (?:status|connection)$|^{_PH} (?:connection )?status$")
 def _status(m):
     return {"do": "phone_status"}
 

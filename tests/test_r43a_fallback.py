@@ -15,6 +15,21 @@ class Status(unittest.TestCase):
         for t in ("is my phone connected", "is my phone paired", "is my phone online"):
             self.assertEqual(phone_link.parse(t), {"do": "phone_status"}, t)
 
+    def test_nearby_phrasings_stay_on_the_quick_route(self):
+        import quick
+        for t in ("is my phone connected?", "is my iphone paired?", "is my phone connected right now", "check my phone connection",
+                  "can you check if my phone is connected", "is my phone connected to the wifi", "did my phone connect",
+                  "are my phone and pc connected", "is my phone paired with nimbus"):
+            self.assertEqual(quick.match(t)[1], {"do": "phone_status"}, t)
+        for t in ("whats my phone battery at", "is my phone charging", "is my phone battery low", "how charged is my phone",
+                  "is my phone dead", "what's my phone battery?"):
+            self.assertEqual(quick.match(t)[1], {"do": "phone_battery"}, t)
+
+    def test_read_only_rules_never_send(self):
+        for t in ("is my phone connected", "is my phone charging", "send my phone a text hello", "is the phone on the table"):
+            r = phone_link.parse(t)
+            self.assertNotIn((r or {}).get("do"), ("phone_send", "phone_draft", "phone_clipboard"), t)
+
     def test_unlinked_phone_says_how_to_pair(self):
         with mock.patch.object(phone_link, "own_devices", return_value=[]), mock.patch.object(phone_link, "backends", return_value=[]):
             with self.assertRaises(phone_link.PhoneError) as c:
