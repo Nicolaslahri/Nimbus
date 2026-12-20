@@ -202,5 +202,14 @@ class Visible(unittest.TestCase):
             self.assertAlmostEqual(d.rendered.box.cy, box.cy, delta=0.5, msg=str(box))
 
 
+class SemanticSkipsWindowFinder(unittest.TestCase):
+    def test_time_does_not_box_a_window_titled_timeline(self):
+        import where_is as w
+        self.assertTrue(w.is_semantic("time"))
+        self.assertFalse(w.is_semantic("claude window"))
+        f = w.window_finder([{"app": "kdenlive", "title": "Timeline", "lat": [0, 0], "lsize": [10, 10]}])
+        self.assertIsNotNone(f("time"))     # the finder alone would match: handle() must not ask it for semantic targets
+
+
 if __name__ == "__main__":
     unittest.main()

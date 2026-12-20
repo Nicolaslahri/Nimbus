@@ -233,8 +233,10 @@ def handle(task, t0: float, emit, shot_map_fn: Callable | None = None) -> bool:
     focused = next((w for w in windows if w.get("focused")), None)
     if focused:
         finders.append(("a11y", lambda t, f=a11y_finder(focused): timeboxed(lambda: f(t), 1.2)))
-    finders.append(("window", window_finder(windows)))
-    if shot_map_fn and not is_semantic(target):
+    sem = is_semantic(target)       # clock/time/bar/window...: not an app name or printed word, the model decides
+    if not sem:
+        finders.append(("window", window_finder(windows)))
+    if shot_map_fn and not sem:
         finders.append(("ocr", ocr_finder(task.screen.shot, shot_map_fn())))
     got = locate(target, finders)
     act = action_for(got[1], task.screen, target, "box" if got and got[0] == "window" else "circle") if got else None
