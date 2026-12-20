@@ -5,7 +5,7 @@
 import { ALARM, ALARM_PERIOD_MIN, KEYS, MSG_TYPE, STATUS_MSG } from "./config.js";
 import { BridgeClient } from "./client.js";
 import { toUiStatus } from "../ui/status.js";
-import { BUILD } from "../build.js";
+import { buildId } from "../build_id.js";
 
 let client = null;
 let dispatcher = null;
@@ -60,7 +60,7 @@ export function register(api = {}) {
     random: Math.random,
     getRandomValues: (b) => g.crypto.getRandomValues(b),
     extVersion: c.runtime.getManifest().version,
-    build: BUILD,   // baked into the code Chrome loaded; the daemon compares it with the folder on disk
+    build: () => buildId(c.runtime),   // hashed from the files Chrome actually loaded (nothing is written to disk); the daemon compares it with its own folder
     opTimeout: (op) => { const f = api.getOp && api.getOp(op); return f && f.meta && f.meta.timeout; },   // ops that wait for the user (fill_form) ask for longer than the default
     listOps: () => (api.listOps ? api.listOps() : []),
     dispatch: (req, ctx) => (api.dispatch || api.handleRequest || dispatcher || fallbackDispatch)(req, ctx),

@@ -30,11 +30,10 @@ class FolderBuild(unittest.TestCase):
         self.assertRegex(a, r"^0\.4\.0\+[0-9a-f]{12}$")
         self.assertEqual(a, eb.folder_build(self.root))
 
-    def test_code_change_changes_build_but_tests_docs_and_stamp_do_not(self):
+    def test_code_change_changes_build_but_tests_and_docs_do_not(self):
         a = eb.folder_build(self.root)
         open(os.path.join(self.root, "test", "x.test.mjs"), "w").write("t")
         open(os.path.join(self.root, "README.md"), "w").write("doc")
-        self.assertTrue(eb.write_stamp(self.root, a))
         self.assertEqual(a, eb.folder_build(self.root))
         open(os.path.join(self.root, "src", "background.js"), "w").write("// changed\n")
         self.assertNotEqual(a, eb.folder_build(self.root))
@@ -46,14 +45,22 @@ class FolderBuild(unittest.TestCase):
     def test_no_folder(self):
         self.assertEqual(eb.folder_build(os.path.join(self.d, "nope")), "")
 
-    def test_stamp_written_atomically_and_idempotent(self):
-        self.assertTrue(eb.write_stamp(self.root, "0.4.0+aaa"))
-        p = os.path.join(self.root, eb.STAMP_REL)
-        self.assertIn('export const BUILD = "0.4.0+aaa";', open(p).read())
-        m = os.path.getmtime(p)
-        self.assertTrue(eb.write_stamp(self.root, "0.4.0+aaa"))
-        self.assertEqual(m, os.path.getmtime(p))
-        self.assertFalse(os.path.exists(p + ".tmp"))
+    def test_shipped_file_list_matches_folder_and_hashes_like_the_extension(self):
+        """src/build_files.js (what the extension hashes) equals the real folder's list; fixture for the node test."""
+        real = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "extension")
+        self.assertEqual(open(os.path.join(real, eb.LIST_REL), encoding="utf-8").read(), eb.list_text(real),
+                         "run: python3 ext_build.py --write-list")
+
+    def test_fixture_for_node_matches(self):
+        fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "extension", "test", "bridge", "fixtures", "build_id.json")
+        data = json.load(open(fx))
+        with tempfile.TemporaryDirectory() as d:
+            for rel, text in data["files"].items():
+                p = os.path.join(d, *rel.split("/"))
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                open(p, "wb").write(text.encode("latin-1"))
+            self.assertEqual(eb.build_list(d), data["list"])
+            self.assertEqual(eb.folder_build(d), data["build"])
 
 
 class Compare(unittest.TestCase):
@@ -101,11 +108,9 @@ class Decide(unittest.TestCase):
         go, _ = self.s.decide(self.s.current(), "i")
         self.assertFalse(go)
 
-    def test_stale_reloads_once_then_rate_limited_and_stamp_written(self):
-        cur = self.s.current()
+    def test_stale_reloads_once_then_rate_limited(self):
         go, _ = self.s.decide("0.4.0+old", "i")
         self.assertTrue(go)
-        self.assertIn(cur, open(os.path.join(self.root, eb.STAMP_REL)).read())
         go, why = self.s.decide("0.4.0+old", "i")
         self.assertEqual((go, why), (False, "rate limited"))
         self.t[0] += 601
@@ -118,14 +123,38 @@ class Decide(unittest.TestCase):
         self.assertEqual(self.s.decide("0.4.0+old", "i"), (False, "still stale after reloads"))
         self.assertTrue(self.s.decide("0.4.0+old", "other")[0])   # another install is judged on its own
 
-    def test_unwritable_stamp_means_no_reload(self):
-        os.makedirs(os.path.join(self.root, eb.STAMP_REL))   # a directory where the file should be
-        self.assertEqual(self.s.decide("", "i"), (False, "stamp not writable"))
+    def test_unstamped_extension_from_another_folder_is_bounded(self):
+        """Chrome loading a different folder never matches: it gets MAX_AUTO reloads, no more, however long it runs."""
+        n = 0
+        for _ in range(20):
+            n += self.s.decide("", "i")[0]
+            self.t[0] += 601
+        self.assertEqual(n, eb.MAX_AUTO)
 
-    def test_manual_is_stamped_and_blocks_the_next_automatic_one(self):
-        cur = self.s.prepare_manual("i")
-        self.assertIn(cur, open(os.path.join(self.root, eb.STAMP_REL)).read())
+    def test_manual_blocks_the_next_automatic_one(self):
+        self.s.prepare_manual("i")
         self.assertEqual(self.s.decide("0.4.0+old", "i"), (False, "rate limited"))
+
+    def test_nothing_is_written_under_the_repo(self):
+        """decide / prepare_manual / folder_build only read: the tree is byte-identical afterwards."""
+        def snap(root):
+            out = {}
+            for dp, _d, fns in os.walk(root):
+                for fn in fns:
+                    p = os.path.join(dp, fn)
+                    out[p] = (os.path.getmtime(p), open(p, "rb").read())
+            return out
+        before = snap(self.d)
+        self.s.decide("0.4.0+old", "i")
+        self.s.prepare_manual("i")
+        self.s.current()
+        self.assertEqual(before, snap(self.d))
+
+    def test_source_has_no_write_paths(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ext_build.py"), encoding="utf-8").read()
+        body = src.split('if __name__ == "__main__"')[0]   # the developer list generator is the only writer
+        for bad in ("write_stamp", 'open(path, "w"', "os.replace", "os.remove", ", \"w\""):
+            self.assertNotIn(bad, body)
 
 
 class BridgeAsksReload(Base):
@@ -165,12 +194,13 @@ class BridgeAsksReload(Base):
         self.hello(w2, build="0.4.0+old")
         self.assertEqual(self.reloads(w2), [])
 
-    def test_poke_reload_stamps_and_sends(self):
+    def test_poke_reload_sends_and_writes_nothing(self):
         w = self.connect()
         self.hello(w, build=self.b.ext_sync.current())
+        before = sorted(os.listdir(os.path.join(self.root, "src")))
         self.assertEqual(self.b.poke_reload(), 1)
         self.assertEqual(len(self.reloads(w)), 1)
-        self.assertIn(self.b.ext_sync.current(), open(os.path.join(self.root, eb.STAMP_REL)).read())
+        self.assertEqual(before, sorted(os.listdir(os.path.join(self.root, "src"))))
 
 
 if __name__ == "__main__":

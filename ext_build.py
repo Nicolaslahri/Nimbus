@@ -2,12 +2,14 @@
 chrome://extensions.
 
 The daemon hashes the extension folder it ships (everything Chrome would run, not tests or docs) into a build id
-"<manifest version>+<12 hex>". It writes that id into extension/src/build.js (the module the extension imports, so the id
-is baked into the code Chrome actually loaded). The extension reports that baked id in its hello. When the two differ the
-daemon asks the extension to reload itself (chrome.runtime.reload(); the extension reconnects through its own loop).
+"<manifest version>+<12 hex>". The extension computes the same id itself at startup from the files Chrome loaded
+(extension/src/build_id.js, over the list in src/build_files.js) and reports it in its hello. Nothing is ever written into
+the repo. When the two differ the daemon asks the extension to reload itself (chrome.runtime.reload(); the extension
+reconnects through its own loop).
 
-It never loops: one automatic reload per (build, install) every RELOAD_EVERY seconds, and none at all when the stamp file
-cannot be written (a reload would load the same old stamp again). The user's own "Reconnect browser" is not rate limited."""
+It never loops: one automatic reload per (build, install) every RELOAD_EVERY seconds, at most MAX_AUTO per daemon run (when
+Chrome loads a different folder than the daemon's, reloading cannot help, so it gives up). The user's own "Reconnect
+browser" is not rate limited."""
 from __future__ import annotations
 
 import hashlib
@@ -18,7 +20,7 @@ import time
 
 RELOAD_EVERY = 600.0
 MAX_AUTO = 2   # automatic reloads per (build, install) per daemon run; Chrome loading a different folder must not reload every 10 min forever
-STAMP_REL = os.path.join("src", "build.js")
+LIST_REL = os.path.join("src", "build_files.js")   # the file list the extension hashes itself with (it cannot list its own folder)
 _SKIP_DIRS = {"node_modules", "test", "tests", "scripts", "store", "dist", "coverage", ".git", "__pycache__"}
 _SKIP_FILES = {"package.json", "package-lock.json", "nimbus-secret.json", "STORE.md", "README.md"}
 
@@ -31,8 +33,6 @@ def _files(root: str) -> list[str]:
             rel = os.path.relpath(os.path.join(dp, fn), root)
             if fn in _SKIP_FILES or fn.startswith(".") or fn.endswith((".md", ".map", ".pyc")):
                 continue
-            if rel == STAMP_REL:
-                continue  # the stamp is written from the hash, so it cannot be part of it
             out.append(rel)
     return out
 
@@ -79,35 +79,6 @@ def differs(reported: str, current: str) -> bool:
     return str(reported or "") != current
 
 
-def stamp_text(build: str) -> str:
-    return '// Written by the Nimbus daemon (ext_build.py). Do not edit; it is the build id this code reports to the daemon.\n' \
-           f'export const BUILD = {json.dumps(build)};\n'
-
-
-def write_stamp(root: str, build: str) -> bool:
-    """Make extension/src/build.js carry `build`. True when it does afterwards, False when it could not be written."""
-    path = os.path.join(root, STAMP_REL)
-    want = stamp_text(build)
-    try:
-        with open(path, encoding="utf-8") as f:
-            if f.read() == want:
-                return True
-    except OSError:
-        pass
-    tmp = path + ".tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-            f.write(want)
-        os.replace(tmp, path)
-        return True
-    except OSError:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        return False
-
-
 class ReloadGate:
     """At most one automatic reload per key per `every` seconds."""
 
@@ -145,12 +116,10 @@ class ExtSync:
         return folder_build(self.root)
 
     def decide(self, reported: str, install_id) -> tuple[bool, str]:
-        """(reload?, why). Writes the stamp first when a reload is going to be asked for."""
+        """(reload?, why). Pure: reads the folder, never writes."""
         cur = self.current()
         if not differs(reported, cur):
             return False, "same build" if cur else "no extension folder"
-        if not write_stamp(self.root, cur):
-            return False, "stamp not writable"
         key = (cur, install_id or "")
         with self._tlock:
             if self._tries.get(key, 0) >= MAX_AUTO:
@@ -162,9 +131,32 @@ class ExtSync:
         return True, f"loaded {reported or 'unstamped'}, on disk {cur}"
 
     def prepare_manual(self, install_id=None) -> str:
-        """For the user's Reconnect browser: stamp the current build so the reload picks it up. Not rate limited."""
+        """For the user's Reconnect browser: counts as the automatic reload for this build, so none follows at once."""
         cur = self.current()
         if cur:
-            write_stamp(self.root, cur)
             self.gate.note((cur, install_id or ""))
         return cur
+
+
+def build_list(root: str) -> list[str]:
+    """The files folder_build hashes, in hash order, as posix paths (what src/build_files.js must contain)."""
+    return [r.replace(os.sep, "/") for r in _files(root)]
+
+
+def list_text(root: str) -> str:
+    return ("// The files the extension hashes into its build id, in order (see build_id.js). Generated by\n"
+            "// `python3 ext_build.py --write-list`; tests.test_ext_build fails when it differs from the folder.\n"
+            "export const FILES = " + json.dumps(build_list(root), indent=2) + ";\n")
+
+
+if __name__ == "__main__":  # developer tool, never run by the daemon
+    import sys
+    _root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extension")
+    if "--write-list" in sys.argv:
+        for _ in range(3):  # the list is itself hashed, so the listing must include its own name: write until stable
+            _t = list_text(_root)
+            with open(os.path.join(_root, LIST_REL), "w", encoding="utf-8", newline="\n") as _f:
+                _f.write(_t)
+            if list_text(_root) == _t:
+                break
+    print(folder_build(_root))

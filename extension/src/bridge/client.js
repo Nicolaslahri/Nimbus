@@ -180,8 +180,15 @@ export class BridgeClient {
   }
 
   _sendHello(gen) {
+    const b = this.d.build;
+    if (typeof b !== "function") return this._sendHelloWith(gen, b);   // a plain string (tests): no waiting
+    // The build id is computed from the shipped files (src/build_id.js); the hello waits for it, then goes out as before.
+    Promise.resolve().then(b).catch(() => "").then((v) => { if (gen === this.gen && this.state === "handshaking") this._sendHelloWith(gen, v); });
+  }
+
+  _sendHelloWith(gen, build) {
     const caps = (() => { try { return this.d.listOps ? this.d.listOps() : []; } catch { return []; } })();
-    const hello = buildHello({ token: this.cfg.token, ext: this.d.extVersion, build: this.d.build, id: this.cfg.installId, caps });
+    const hello = buildHello({ token: this.cfg.token, ext: this.d.extVersion, build, id: this.cfg.installId, caps });
     if (!this._rawSend(JSON.stringify(hello))) return;
     this.helloTimer = this.d.setTimeout(() => { if (gen === this.gen && this.state === "handshaking") this._ready(1); }, T.helloWaitMs);
   }

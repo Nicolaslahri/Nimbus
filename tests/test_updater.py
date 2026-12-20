@@ -453,5 +453,27 @@ class UpdaterTests(unittest.TestCase):
             self.assertTrue((self.root / "run.sh").stat().st_mode & stat.S_IXUSR)
 
 
+class RestoreStamp(unittest.TestCase):
+    """A previous daemon left extension/src/build.js modified in the checkout; the git updater puts it back first."""
+
+    def test_modified_stamp_is_restored_and_clean_tree_is_left_alone(self):
+        import subprocess
+        import tempfile
+        d = tempfile.mkdtemp()
+        g = lambda *a: subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", *a], capture_output=True, text=True)  # noqa: E731
+        g("init", "-q")
+        os.makedirs(os.path.join(d, "extension", "src"))
+        p = os.path.join(d, "extension", "src", "build.js")
+        open(p, "w").write('export const BUILD = "";\n')
+        g("add", "-A")
+        g("commit", "-qm", "x")
+        self.assertFalse(updater.restore_stamp(g))
+        open(p, "w").write('export const BUILD = "0.4.0+abc";\n')
+        self.assertTrue(g("status", "--porcelain").stdout.strip())
+        self.assertTrue(updater.restore_stamp(g))
+        self.assertEqual(g("status", "--porcelain").stdout.strip(), "")
+        self.assertEqual(open(p).read(), 'export const BUILD = "";\n')
+
+
 if __name__ == "__main__":
     unittest.main()

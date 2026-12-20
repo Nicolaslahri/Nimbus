@@ -1074,11 +1074,26 @@ def _verify_enabled() -> bool:
 
 
 # ---------------------------------------------------------------- git mode
+LEGACY_STAMP = "extension/src/build.js"
+
+
+def restore_stamp(run) -> bool:
+    """An earlier version of the daemon wrote its build id into the tracked extension/src/build.js, which made every
+    install look modified and broke checkouts and pulls. Put that one file back as committed. `run(*git_args)` runs git."""
+    try:
+        if LEGACY_STAMP not in run("status", "--porcelain", "--", LEGACY_STAMP).stdout:
+            return False
+        return run("checkout", "--", LEGACY_STAMP).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _apply_git(branch: str, res: dict) -> bool:
     g = ["git", "-C", str(ROOT)]
 
     def run(*a, t=120):
         return subprocess.run(g + list(a), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=t)
+    restore_stamp(run)
     if run("status", "--porcelain").stdout.strip():
         res.update(status="skipped", message="This checkout has local changes, so it was not updated.")
         return False

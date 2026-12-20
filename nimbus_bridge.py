@@ -887,7 +887,7 @@ class Bridge:
                 if go:
                     self._log("bridge_ext_reload", {"why": why, "id": iid})
                     self.send_obj(c, {"id": 0, "op": "reload"})
-                elif why in ("stamp not writable", "rate limited", "still stale after reloads"):
+                elif why in ("rate limited", "still stale after reloads"):
                     self._log("bridge_ext_stale", {"why": why, "id": iid})
             except Exception:  # noqa: BLE001
                 pass

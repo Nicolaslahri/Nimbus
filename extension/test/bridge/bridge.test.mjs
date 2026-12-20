@@ -66,11 +66,29 @@ test("hello without a build reports an empty string, never undefined", () => {
   assert.equal(buildHello({ token: "t", ext: "1.0", id: "abc", caps: [], build: "1.0+ff" }).build, "1.0+ff");
 });
 
-test("src/build.js exports a string BUILD the bridge imports", async () => {
-  const m = await import("../../src/build.js");
-  assert.equal(typeof m.BUILD, "string");
-  const { readFileSync } = await import("node:fs");
-  assert.match(readFileSync(new URL("../../src/bridge/index.js", import.meta.url), "utf8"), /from "\.\.\/build\.js"/);
+test("the bridge computes its build id (a function) and the hello waits for it; no src/build.js write target", async () => {
+  const { readFileSync, existsSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../../src/bridge/index.js", import.meta.url), "utf8"), /from "\.\.\/build_id\.js"/);
+  assert.equal(existsSync(new URL("../../src/build.js", import.meta.url)), false);
+});
+
+test("a function build is awaited before the hello goes out", async () => {
+  const r = rig({ config: { port: 9100, token: "T", enabled: true }, build: async () => "1.0+aaaaaaaaaaaa" });
+  await r.client.start();
+  const ws = r.last();
+  ws.open();
+  await settle();
+  assert.equal(ws.sent[0].type, "hello");
+  assert.equal(ws.sent[0].build, "1.0+aaaaaaaaaaaa");
+});
+
+test("a build that throws is reported as empty, the hello still goes out", async () => {
+  const r = rig({ config: { port: 9100, token: "T", enabled: true }, build: () => { throw new Error("x"); } });
+  await r.client.start();
+  const ws = r.last();
+  ws.open();
+  await settle();
+  assert.equal(ws.sent[0].build, "");
 });
 
 // ---------------------------------------------------------------- handshake

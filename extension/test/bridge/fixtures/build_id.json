@@ -1,0 +1,19 @@
+{
+ "files": {
+  "manifest.json": "{\"manifest_version\":3,\"version\":\"1.2.3\"}",
+  "src/background.js": "// code \u00e9\u0000\u00ff\n",
+  "src/ui/popup.html": "<p>x</p>\n",
+  "icons/a.bin": "\u0000\u0001\u0002\u00fe\u00ff",
+  "checkout/z.js": "z",
+  "test/skip.mjs": "skipped",
+  "README.md": "doc"
+ },
+ "list": [
+  "manifest.json",
+  "checkout/z.js",
+  "icons/a.bin",
+  "src/background.js",
+  "src/ui/popup.html"
+ ],
+ "build": "1.2.3+9988ad07bb36"
+}

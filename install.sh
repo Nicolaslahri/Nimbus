@@ -692,6 +692,10 @@ return 0
 # The Chrome id comes from the "key" in extension/manifest.json, so it is the same on every machine. Browsers whose
 # profile folder does not exist yet are skipped; run this installer again after installing one.
 step_extension() {
+# An earlier daemon wrote its build id into the tracked extension/src/build.js, which breaks checkouts and pulls: put it back.
+if have git && [ -d "$DIR/.git" ] && git -C "$DIR" status --porcelain -- extension/src/build.js 2>/dev/null | grep -q .; then
+  git -C "$DIR" checkout -- extension/src/build.js 2>/dev/null || true
+fi
 if have python3 && [ -f "$DIR/extension/manifest.json" ]; then
   local EXTID
   EXTID="$(python3 -c '
