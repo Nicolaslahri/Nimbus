@@ -13,6 +13,7 @@ import "GeneralPage"
 // (shell/wallet_panel.qml, wallet_items.qml, wallet_settings.qml, wallet_audit.qml, wallet_secure_input.qml, wallet_setup.qml)
 // embedded here; the add-item form and the delete confirm are native to this page.
 // Data: the host's WalletHost (ui/WalletHost.qml) bound by settings_wiring2/wallet.js.
+// Show (reveal) is local only: the secure field sends the master password, the daemon answers with the value as a private event.
 // Out: wallet({op: "refresh"|"lock"|"settings"|"refresh_audit"|"forget_all"|"add"|"delete"|"setup_finish"|"dismiss", ...}).
 Item {
     id: root
@@ -28,6 +29,7 @@ Item {
     property bool busy: false
     property bool createFailed: false
     property bool loading: false
+    property var revealSource: null        // the WalletHost: its revealed(handle, text, showS) signal feeds Show
 
     // ---- out ----
     signal wallet(var msg)
@@ -37,6 +39,13 @@ Item {
     onHostUiChanged: if (hostUi) {
         if (!setupLoader.item) setupLoader.setSource("../wallet_setup.qml", { ui: hostUi })
         if (!panelLoader.item) panelLoader.setSource("../wallet_panel.qml", { ui: hostUi })
+    }
+    // Show: the value the daemon sent back privately after the master password. The embedded list shows it for 20 s, then hides it.
+    function showRevealed(handle, text) { if (panelLoader.item) panelLoader.item.showRevealed(handle, text) }
+    Connections {
+        target: root.revealSource
+        ignoreUnknownSignals: true
+        function onRevealed(handle, text, showS) { root.showRevealed(handle, text) }
     }
     readonly property bool unlocked: walletState === "unlocked"
     readonly property bool uninit: walletState === "uninitialised"
@@ -214,7 +223,7 @@ Item {
                 onLoaded: {
                     item.model = Qt.binding(() => root.model)
                     item.sink = Qt.binding(() => root.sink)
-                    item.canReveal = false      // the daemon has no reveal command: nothing here can show a stored value
+                    item.canReveal = true       // local only: master password again, then the value shows for 20 seconds
                     item.canDelete = true
                     item.action.connect((n, p) => root.onPanel(n, p))
                 }

@@ -437,6 +437,19 @@ def _emit_raw(ev: str, data) -> None:
         pass
 
 
+def emit_private(ev: str, data: dict) -> None:
+    """One event to the bar window only, for a value the user asked to see (Settings > Wallet > Show). It skips everything else
+    emit() feeds: the redaction pass (it would hide the value), the log, the taps, the phone and MCP hooks, the history,
+    read-aloud and the talk-back voice. Never call it with anything but a private reveal for the settings window."""
+    obj = FB.stamp(ev, data)
+    try:
+        with _out:
+            sys.stdout.write(json.dumps(obj, ensure_ascii=False, default=str) + "\n")
+            sys.stdout.flush()
+    except (OSError, ValueError):
+        _bar_gone()
+
+
 def _bar_gone() -> None:
     _end_children()
     os._exit(0)
@@ -4398,11 +4411,23 @@ class _ShopUi:
         self._say("cart_changed", "The cart changed or broke a rule, so nothing was bought: " + ", ".join(str(r) for r in reasons)[:120])
 
     def handoff(self, kind: str, merchant: str) -> bool:
-        """The user's step (phone OTP, UPI, 3-DS). Nimbus shows a card and waits for 'continue' from this computer;
-        it never reads the code and never presses anything while waiting."""
-        emit("handoff", {"task": self.task, "state": kind if kind in ("waiting_user_otp", "waiting_user_upi", "waiting_user_3ds", "waiting_user_cvv") else "confirming_result",
-                         "merchant": merchant[:80], "message": "Finish this in the browser, then press Continue.", "cancellable": True,
-                         "at": round(time.time(), 1)})
+        """The user's step (phone OTP, UPI, 3-DS, CVV). Nimbus shows a card and waits for 'continue' from this computer;
+        it never reads the code and never presses anything while waiting. A card security code is filled by the wallet when
+        it is stored, or typed in the card's secure field and filled straight in (ShopLink.cvv_handoff); only when neither
+        can work does the user type it on the page."""
+        if kind == "waiting_user_cvv":
+            done = self.link.cvv_handoff(self, merchant)
+            if done is not None:
+                return done
+        return self.wait_continue(kind, merchant)
+
+    def wait_continue(self, kind: str, merchant: str, message: str = "Finish this in the browser, then press Continue.",
+                      secure_input: bool = False) -> bool:
+        data = {"task": self.task, "state": kind if kind in ("waiting_user_otp", "waiting_user_upi", "waiting_user_3ds", "waiting_user_cvv") else "confirming_result",
+                "merchant": merchant[:80], "message": message, "cancellable": True, "at": round(time.time(), 1)}
+        if secure_input:
+            data["secure_input"] = True
+        emit("handoff", data)
         cid = f"h{self.task}"
         a = self._ask(cid, "", 600)
         return bool(a and a["yes"] and a["local"])
@@ -4428,6 +4453,7 @@ class ShopLink:
         self.answers: dict[str, dict] = {}
         self._start_lock = threading.Lock()
         self._starting = False
+        self.cvv_wait: dict[str, dict] = {}     # task -> {handle, tab, merchant, done}: orders waiting for a typed CVV
 
     # ---- answers from the bar
     def wait_answer(self, cid: str, cart_hash: str, timeout: float) -> "dict | None":
@@ -4559,8 +4585,115 @@ class ShopLink:
             self.cv.notify_all()
         return {"cancelled": bool(rec["flow"].cancel())}
 
+    # ---- the card security code. Never in an event, a log or a model prompt: it is filled by the wallet (stored), or typed
+    # into the card's secure field and handed to the wallet service, which releases it only to the native host for the page.
+    def _cvv_target(self, task: str) -> "tuple[str, int, object] | None":
+        """(card handle, tab, browser host) for this order, or None when there is no saved card to bind a CVV to."""
+        rec = self.flows.get(task)
+        try:
+            pref = rec["flow"].frozen.intent.payment_pref
+            host = rec["flow"].driver.host
+            tab = host.tab
+        except (AttributeError, KeyError, TypeError):
+            return None
+        if not (isinstance(pref, str) and pref.startswith("card:")) or not isinstance(tab, int) or isinstance(tab, bool):
+            return None
+        return pref, tab, host
+
+    @staticmethod
+    def _cvv_frames(host) -> list[int]:
+        """The page's top frame first, then a payment iframe the extension would let a routine run in."""
+        frames = [0]
+        try:
+            ex = host.payment_frame_executor()
+            if ex is not None and isinstance(ex.frame, int) and ex.frame not in frames:
+                frames.append(ex.frame)
+        except Exception:  # noqa: BLE001
+            pass
+        return frames
+
+    def _fill_nonce(self, nonce: str, tab: int, frame: int) -> bool:
+        r = self.d.bridge.call("wallet.fill", nonce=nonce, role="cc-csc", frame=frame, tab=tab, timeout=20) or {}
+        return r.get("ok") is True
+
+    def _fill_stored_cvv(self, ui, handle: str, tab: int, host) -> bool:
+        w = self.d.wallet
+        page = urllib.parse.urlsplit(getattr(host, "url", "") or "").hostname or "this page"
+        for frame in self._cvv_frames(host):
+            for attempt in (0, 1):
+                try:
+                    nonce = w.call("authorize_fill", handle=handle, role="cc-csc", tab=tab, frame=frame, task=ui.task)["nonce"]
+                    break
+                except RuntimeError as e:
+                    if attempt == 0 and "not_approved" in str(e) and ui.approve_item(handle, page):
+                        w.call("approve_items", task=ui.task, handles=[handle])
+                        continue
+                    return False
+            else:
+                return False
+            if self._fill_nonce(nonce, tab, frame):
+                return True
+        return False
+
+    def cvv_handoff(self, ui, merchant: str) -> "bool | None":
+        """The order reached a CVV box. True/False = the user's Continue (or not) after it was handled here; None = nothing
+        here applies (no saved card is bound to this order), so the caller shows the plain "type it on the page" card."""
+        tgt = self._cvv_target(ui.task)
+        if tgt is None:
+            return None
+        handle, tab, host = tgt
+        try:
+            stored = self.d.wallet.call("has_cvv", handle=handle).get("stored") is True
+        except RuntimeError:
+            stored = False
+        if stored and self._fill_stored_cvv(ui, handle, tab, host):
+            return ui.wait_continue("waiting_user_cvv", merchant, "Your saved CVV was filled in. Check the page, then press Continue.")
+        with self.cv:
+            self.cvv_wait[ui.task] = {"handle": handle, "tab": tab, "merchant": merchant, "done": False, "host": host}
+        try:
+            return ui.wait_continue("waiting_user_cvv", merchant, "Type your card CVV below. It goes straight to the page and is not saved.",
+                                    secure_input=True)
+        finally:
+            with self.cv:
+                self.cvv_wait.pop(ui.task, None)
+
+    def _cvv_update(self, task: str, merchant: str, message: str) -> None:
+        emit("handoff", {"task": task, "state": "waiting_user_cvv", "merchant": str(merchant)[:80], "message": message,
+                         "cancellable": True, "at": round(time.time(), 1)})
+
     def provide_cvv(self, task: str | None, buf) -> dict:
-        raise RuntimeError("no CVV request is waiting")  # the flow asks only through ui.handoff; CVV is typed in the page
+        """shop.cvv: the CVV typed into the card's secure field. Handed to the wallet service as a one-time nonce for the page's
+        tab and frame; the native host fills it under the card's origin binding. `buf` is a SecretBuf the caller wipes."""
+        with self.cv:
+            key = task if task in self.cvv_wait else (next(iter(self.cvv_wait)) if not task and len(self.cvv_wait) == 1 else None)
+            req = self.cvv_wait.get(key) if key else None
+            if req is None:
+                raise RuntimeError("no CVV request is waiting")
+            if req["done"]:
+                raise RuntimeError("the CVV was already sent")
+            req["done"] = True            # one try at a time: reset below when the page refuses
+        try:
+            digits = buf.expose_str() if buf is not None else ""
+            if not (digits.isascii() and digits.isdigit() and 3 <= len(digits) <= 4):
+                raise RuntimeError("a CVV is 3 or 4 digits")
+            w = self.d.wallet
+            for frame in self._cvv_frames(req["host"]):
+                nonce = w.call("authorize_typed_cvv", _as="ui", handle=req["handle"], tab=req["tab"], frame=frame, task=key,
+                               value=digits)["nonce"]
+                if self._fill_nonce(nonce, req["tab"], frame):
+                    self._cvv_update(key, req["merchant"], "Your CVV was filled in. Check the page, then press Continue.")
+                    return {"filled": True}
+                try:
+                    w.call("drop_nonce", _as="ui", nonce=nonce)
+                except RuntimeError:
+                    pass
+            raise RuntimeError("the page did not take the CVV: type it on the page yourself")
+        except RuntimeError as e:
+            with self.cv:
+                req["done"] = False
+            if "the page did not take" in str(e):
+                self._cvv_update(key, req["merchant"], "Nimbus could not fill the CVV. Type it on the page, then press Continue.")
+            raise
 
 
 # Action-guard rules that ask before a send or post: while the review pause is on it counts down before that same click
@@ -8766,6 +8899,8 @@ class Daemon:
                            payment_iframe_origins=o.get("payment_iframe_origins"), label=str(o.get("label", "")))
             elif name == "delete":
                 r = w.call("delete_item", _as="ui", handle=str(o.get("handle", "")))
+            elif name == "reveal":
+                r = self._wallet_reveal(o)
             elif name == "settings":
                 r = w.call("set_settings", _as="ui", **(o.get("changes") or {}))
             elif name == "hints":
@@ -8782,6 +8917,26 @@ class Daemon:
         finally:
             if pw is not None:
                 pw.wipe()
+
+    def _wallet_reveal(self, o: dict) -> dict:
+        """wallet.reveal {handle, role?, password | mode: "os"}: show one stored value in Settings > Wallet. Local only. The service
+        wants the vault unlocked and a fresh master password; the value goes to the settings window as a private event
+        (emit_private: no log, no model, no phone) and the answer to the command carries only the handle and the time to show it."""
+        from wallet.backends.base import SecretBuf
+        mode = "os" if o.get("mode") == "os" else "password"
+        pw = SecretBuf(str(o.pop("password", "") or ""), "master")   # registered with the redactor at once
+        val = None
+        try:
+            r = self.wallet.call("reveal", _as="ui", handle=str(o.get("handle", "")), role=str(o.get("role") or ""),
+                                 password=pw.expose_str() if mode == "password" else None, mode=mode)
+            val = SecretBuf(str(r.pop("value", "") or ""), "reveal")
+            emit_private("wallet_reveal", {"handle": r.get("handle"), "role": r.get("role"), "value": val.expose_str(),
+                                           "show_s": r.get("show_s", 20)})
+            return {"revealed": r.get("handle"), "role": r.get("role"), "show_s": r.get("show_s", 20)}
+        finally:
+            pw.wipe()
+            if val is not None:
+                val.wipe()
 
     def _answer_checkout_card(self, o: dict, cid: str, source: str) -> None:
         """The user's answer on a checkout run's card. `acknowledged: true` (the card's "I have checked" box) stands for
@@ -8828,8 +8983,10 @@ class Daemon:
             elif cmd == "shop.cvv":  # the bar's secure field: straight to the flow's secret sink, then wiped
                 from wallet.backends.base import SecretBuf
                 buf = SecretBuf(str(o.pop("value", "") or ""), "cvv")
-                r = self.shop.provide_cvv(o.get("task"), buf)
-                buf.wipe()
+                try:
+                    r = self.shop.provide_cvv(o.get("task"), buf)
+                finally:
+                    buf.wipe()
             else:
                 raise RuntimeError("unknown shop command")
             emit("shop", {"cmd": cmd, "ok": True, "result": r})

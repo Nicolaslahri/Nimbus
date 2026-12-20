@@ -36,7 +36,7 @@ EVENT_SCHEMAS: dict[str, dict] = {
                      "findings": [_FINDING], "expires_at": "num", "first_time_merchant": "bool"},
     "handoff": {"task": "str:64", "state": "enum:waiting_user_otp|waiting_user_upi|waiting_user_3ds|waiting_user_cvv|"
                                            "confirming_result|done|cancelled", "merchant": "str:80",
-                "message": "str:200", "cancellable": "bool", "at": "num"},
+                "message": "str:200", "cancellable": "bool", "at": "num", "secure_input": "bool"},
 }
 
 

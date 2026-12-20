@@ -4,7 +4,7 @@
 // feeds with the daemon's wallet, shop, shop_state, confirm_card and handoff events and uses for the pay / approval cards.
 //
 // Commands out (through the WalletHost, which sends them with ui.toClient):
-//   wallet.status | hints | audit | unlock | create | lock | put | delete | settings | forget_all
+//   wallet.status | hints | audit | unlock | create | lock | put | delete | settings | forget_all | reveal (Show, via the secure field)
 // Typed secrets never pass through this file: the embedded secure field calls walletHost.sink.submit() directly.
 
 function attach(ui, p, Qt) {
@@ -13,6 +13,7 @@ function attach(ui, p, Qt) {
 
     p.hostUi = ui
     p.sink = wh.sink
+    p.revealSource = wh
     p.model = Qt.binding(function () { return wh.panelModel })
     p.setup = Qt.binding(function () { return wh.setupModel })
     p.walletState = Qt.binding(function () { return wh.state })

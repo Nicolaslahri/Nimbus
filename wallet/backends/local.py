@@ -272,27 +272,51 @@ class LocalVault:
             doc["index"] = self._seal_index()
             self._write(doc)
 
+    def _derive_dek(self, secret: SecretBuf) -> "tuple[bytes, dict]":
+        """The vault key for this master password, with the wrong-attempt lockout. Caller holds the lock."""
+        now = self._mono()
+        if now < self._locked_until:
+            raise Locked(f"too many wrong attempts; try again in {int(self._locked_until - now) + 1} s")
+        doc = self._read()
+        k = doc.get("kdf") or {}
+        try:
+            params = KdfParams(int(k["m"]), int(k["t"]), int(k["p"])).validate()
+            salt = base64.b64decode(k["salt"])
+        except (KeyError, ValueError, TypeError):
+            raise VaultCorrupt("bad KDF header") from None
+        try:
+            dek = _aead_decrypt(derive_key(secret.expose_str(), salt, params), doc["wrap"], _AAD_DEK)
+        except AuthFailed:
+            self._fails += 1
+            if self._fails >= 5:
+                self._locked_until = now + min(300, 2 ** (self._fails - 5))
+            raise
+        self._fails, self._locked_until = 0, 0.0
+        return dek, doc
+
     def unlock(self, secret: SecretBuf) -> None:
         with self._lock:
-            now = self._mono()
-            if now < self._locked_until:
-                raise Locked(f"too many wrong attempts; try again in {int(self._locked_until - now) + 1} s")
-            doc = self._read()
-            k = doc.get("kdf") or {}
-            try:
-                params = KdfParams(int(k["m"]), int(k["t"]), int(k["p"])).validate()
-                salt = base64.b64decode(k["salt"])
-            except (KeyError, ValueError, TypeError):
-                raise VaultCorrupt("bad KDF header") from None
-            try:
-                dek = _aead_decrypt(derive_key(secret.expose_str(), salt, params), doc["wrap"], _AAD_DEK)
-            except AuthFailed:
-                self._fails += 1
-                if self._fails >= 5:
-                    self._locked_until = now + min(300, 2 ** (self._fails - 5))
-                raise
-            self._fails, self._locked_until = 0, 0.0
+            dek, doc = self._derive_dek(secret)
             self._open(dek, doc)
+
+    def verify_master(self, secret: SecretBuf) -> None:
+        """Re-check the master password of an already unlocked vault (a fresh confirm before showing a value). Same lockout
+        as unlock; changes nothing. Raises AuthFailed / Locked."""
+        with self._lock:
+            self._need_dek()
+            self._derive_dek(secret)
+
+    def verify_os(self) -> None:
+        """The OS-keychain version of verify_master (only when OS unlock is enabled for this vault)."""
+        with self._lock:
+            self._need_dek()
+            doc = self._read()
+            if not doc.get("os_wrap"):
+                raise Locked("OS unlock is not enabled for this vault")
+            key = self.keystore.get()
+            if key is None:
+                raise Locked("the OS keychain has no wrapping key for this vault")
+            _aead_decrypt(key, doc["os_wrap"], _AAD_OS)
 
     def unlock_with_os(self) -> None:
         """Unlock with the key held by the OS keychain. Weaker: any process as this user can do this."""
@@ -512,6 +536,19 @@ class LocalVault:
             doc["index"] = self._seal_index()
             self._write(doc)
 
+    def _field(self, h: Handle, role: FillRole) -> SecretBuf:
+        """Decrypt one stored field. Caller holds the lock and has already decided the caller may have it."""
+        try:
+            rec = self._read()["records"][self._rid(h)]
+        except KeyError:
+            raise VaultCorrupt("index lists an item with no record") from None
+        fields = json.loads(_aead_decrypt(self._need_dek().expose(), rec, b"rec|" + str(h).encode()))
+        field = _ROLE_FIELD[role]
+        if field not in fields:
+            raise NotFound("cvv_not_stored" if role is FillRole.CC_CSC else f"{role.value} is not stored for {h}")
+        value = totp_now(fields[field]) if role is FillRole.TOTP else fields[field]
+        return SecretBuf(value, f"{h.kind.value}.{field}")
+
     def get_fill(self, handle: Handle, role: FillRole, origin: str) -> SecretBuf:
         with self._lock:
             h = Handle.parse(handle)
@@ -520,17 +557,29 @@ class LocalVault:
             if role not in ROLES_BY_KIND[h.kind]:
                 raise NotFound(f"{role.value} does not apply to {h}")
             check_origin(origin, role, OriginBinding.from_dict(entry["binding"]))  # raises OriginRefused; nothing decrypted yet
-            doc = self._read()
+            return self._field(h, role)
+
+    def reveal(self, handle: Handle, role: FillRole) -> SecretBuf:
+        """A stored value for the owner to read on this computer (Settings > Wallet > Show). No origin check: nothing is
+        filled into a page. The service asks for a fresh master password before it calls this."""
+        with self._lock:
+            h = Handle.parse(handle)
+            self._entry(h)
+            role = FillRole(role)
+            if role not in ROLES_BY_KIND[h.kind]:
+                raise NotFound(f"{role.value} does not apply to {h}")
+            return self._field(h, role)
+
+    def has_field(self, handle: Handle, role: FillRole) -> bool:
+        """Is this field stored? Metadata only, nothing is returned."""
+        with self._lock:
+            h = Handle.parse(handle)
+            self._entry(h)
             try:
-                rec = doc["records"][self._rid(h)]
-            except KeyError:
-                raise VaultCorrupt("index lists an item with no record") from None
-            fields = json.loads(_aead_decrypt(self._need_dek().expose(), rec, b"rec|" + str(h).encode()))
-            field = _ROLE_FIELD[role]
-            if field not in fields:
-                raise NotFound("cvv_not_stored" if role is FillRole.CC_CSC else f"{role.value} is not stored for {h}")
-            value = totp_now(fields[field]) if role is FillRole.TOTP else fields[field]
-            return SecretBuf(value, f"{h.kind.value}.{field}")
+                self._field(h, FillRole(role)).wipe()
+            except NotFound:
+                return False
+            return True
 
 
 from ..models import WalletError as WalletErrors  # noqa: E402  (status() swallows only wallet errors)

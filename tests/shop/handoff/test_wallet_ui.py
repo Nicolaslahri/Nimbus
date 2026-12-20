@@ -395,13 +395,13 @@ class Items(Base):
         q.spin(40)
         self.assertEqual(h.text_of("revealed"), "4111 1111 1111 1111")
         self.assertEqual(h.count("hide"), 1)
-        q.spin(500)                                                   # revealMs is 300 here; the product default is 10 s
+        q.spin(500)                                                   # revealMs is 300 here; the product default is 20 s
         self.assertNotIn("4111", h.blob())
         self.assertEqual(h.card.property("shownText"), "")
 
-    def test_default_reveal_window_is_ten_seconds(self):
+    def test_default_reveal_window_is_twenty_seconds(self):
         h = self.open("wallet_items.qml", {"items": fx.panel()["items"]})
-        self.assertEqual(h.card.property("revealMs"), 10000)
+        self.assertEqual(h.card.property("revealMs"), 20000)
 
     def test_hide_button_hides_now(self):
         h = self.items(revealMs=60000)
