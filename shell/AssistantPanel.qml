@@ -28,10 +28,7 @@ Rectangle {
     Layout.fillWidth: true
     implicitHeight: 78 + pages.implicitHeight
     radius: 24
-    gradient: Gradient {
-        GradientStop { position: 0; color: panel.ui.hc ? "#000000" : panel.ui.panelTop }
-        GradientStop { position: 1; color: panel.ui.hc ? "#000000" : panel.ui.panelBot }
-    }
+    color: panel.ui.hc ? "#000000" : "#fa091221"
     border.width: ui.hc ? 2 : 1
     border.color: ui.hairline
     function refreshLearned() {

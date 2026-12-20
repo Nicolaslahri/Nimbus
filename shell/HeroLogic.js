@@ -109,3 +109,62 @@ function clickAway(s, now) {
 
 // The orb dims a little when nothing has happened for a while (it never vanishes: the big orb must stay findable).
 function idleOpacity(dim, expanded) { return dim && !expanded ? 0.78 : 1 }
+
+// Only replace a resting or narrating orb. Consent, voice input, active tools
+// and faults retain their established priority. Both hosts use the same rules.
+function dialKind(d) {
+    if (!d || d.countdown) return ""
+    if (d.type === "info") {
+        return ({schedule:"clock", calendar_today:"date", event:"event",
+                 mark_email_read:"inbox"})[d.icon] || ""
+    }
+    if (d.type === "answer") return String(d.text || "").trim().length <= 14 ? "answer" : ""
+    if (d.type === "notes") {
+        if (d.icon === "calendar_month") return "agenda"
+        if (d.icon === "mail") return "mail"
+    }
+    return ["timer","media","weather","calc","convert","system","reminder","ring","notes","shot","job"].includes(d.type) ? d.type : ""
+}
+
+function dialVisible(ui, arc, d) {
+    return !!(ui && arc && ui.showResults && ui.heroCollapsed && !ui.busy &&
+        !ui.listening && !ui.hearing && !ui.transcribing && !ui.confirm &&
+        !ui.review && !ui.askConsent && !arc.demoCaption && dialKind(d) &&
+        ["ready","paired","complete","eq","countdown","alarm","dormant","muted","speaking"].includes(arc.scene))
+}
+
+// Full details stay accessible outside the orb for small sizes or long text.
+// Never hide a value that the layout might have to truncate.
+function fitsDial(d, size) {
+    if (!d || !(size >= 108)) return false
+    const n = Math.floor(size / 13)
+    const fits = (value, limit) => {
+        const s = String(value ?? "")
+        return s.length > 0 && s.length <= limit && !/[\r\n]/.test(s)
+    }
+    switch (dialKind(d)) {
+    // The card additionally checks the rendered widths of both numeric lines.
+    case "calc": return fits(d.expr,32) && fits(d.result,32)
+    case "convert": return fits(d.from,32) && fits(d.to,32)
+    case "media": return fits(d.title,n+1) && (!d.artist || fits(d.artist,n))
+    case "clock": case "date": return fits(d.title,n+1) && fits(d.text,n+2)
+    default: return false
+    }
+}
+
+// The compact face is a preview only. Work from digits to avoid converting a
+// high-precision string to a double, and never infer an unfamiliar grouping.
+function compactDecimal(value) {
+    const match = /^([+-]?)((?:\d{1,3}(?:,\d{3})+|\d+))(?:\.(\d+))?$/.exec(String(value))
+    if (!match) return ""
+    const whole = match[2].replace(/,/g, "")
+    const digits = whole + (match[3] || "")
+    const first = digits.search(/[1-9]/)
+    if (first < 0) return "0"
+    let exponent = whole.length - first - 1
+    const sig = digits.slice(first)
+    const approximate = /[1-9]/.test(sig.slice(3))
+    let mantissa = Math.round(Number((sig + "000").slice(0,4)) / 10)
+    if (mantissa === 1000) { mantissa = 100; exponent++ }
+    return (approximate ? "≈" : "") + match[1] + (mantissa / 100) + "e" + exponent
+}

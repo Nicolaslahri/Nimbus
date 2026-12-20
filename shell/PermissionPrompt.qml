@@ -29,10 +29,7 @@ Rectangle {
     implicitHeight: body.implicitHeight + 40
     visible: (ui.expanded || ui.heroCollapsed === true) && review
     radius: 24
-    gradient: Gradient {
-        GradientStop { position: 0; color: prompt.ui.hc ? "#000000" : Qt.tint(prompt.ui.glassHi, Qt.alpha(prompt.tint, 0.09)) }
-        GradientStop { position: 1; color: prompt.ui.hc ? "#000000" : prompt.ui.panelBot }
-    }
+    color: prompt.ui.hc ? "#000000" : "#fa091221"
     border.width: ui.hc ? 2 : 1
     border.color: ui.hc ? tint : Qt.alpha(tint, 0.38)
     onVisibleChanged: if (visible) {

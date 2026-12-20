@@ -5,6 +5,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: job
     required property var ui
+    property bool floating: false
     required property var payload
     signal action(string what, var arg)
     readonly property var j: payload || ({})
@@ -21,6 +22,7 @@ ColumnLayout {
     Accessible.name: (j.label || "Video") + ", " + (j.stage || "") + (j.percent && !finished && !preview ? ", " + j.percent + " percent" : "")
 
     component Caption: Text {
+        style: job.floating ? Text.Outline : Text.Normal; styleColor: "#080e1b"
         color: job.ui.dim
         font.family: job.ui.sans
         font.pixelSize: Math.round(13 * job.ui.fs)
@@ -30,6 +32,7 @@ ColumnLayout {
     component Action: NimbusButton {
         ui: job.ui
         accent: job.tint
+        floating: job.floating
     }
     RowLayout {
         Layout.fillWidth: true
