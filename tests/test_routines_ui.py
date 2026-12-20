@@ -150,6 +150,21 @@ class Daemon(unittest.TestCase):
         rt = routines.load()["morning"]
         self.assertEqual((rt["steps"], rt["schedule"], rt["job"]), (["open mail"], "every day at 7am", "j1"))
 
+    def test_voice_delete_and_rename_drop_the_job(self):
+        import scheduler
+        self.assertEqual(self.op(name="morning", steps=["open slack"], schedule="every day at 7am")["error"], "")
+        with mock.patch.object(scheduler.SCHED, "engine", self.eng):
+            routines.apply({"op": "rename", "name": "morning", "new": "dawn"}, [], lambda s: None, lambda s: True)
+        rt = routines.load()["dawn"]
+        self.assertNotIn("job", rt)
+        self.assertNotIn("schedule", rt)
+        self.assertEqual(self.eng.deleted, ["j1"])
+        self.assertEqual(self.op(name="dawn", old="dawn", steps=["open slack"], schedule="every day at 7am")["error"], "")
+        with mock.patch.object(scheduler.SCHED, "engine", self.eng):
+            routines.apply({"op": "delete", "name": "dawn"}, [], lambda s: None, lambda s: True)
+        self.assertEqual(self.eng.deleted, ["j1", "j2"])
+        self.assertEqual(routines.load(), {})
+
     def test_no_scheduler(self):
         with mock.patch.object(RU, "_engine", return_value=None):
             st = RU.save({"name": "x", "steps": ["open slack"], "schedule": "every day at 7am"})

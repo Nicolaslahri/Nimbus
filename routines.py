@@ -92,6 +92,19 @@ def clean_name(s: str) -> str:
     return s.strip()[:MAX_NAME]
 
 
+def _drop_schedule(rt: dict) -> None:
+    """Remove the scheduler job a routine was scheduled with (Settings > Routines), if any."""
+    if not rt.get("job"):
+        return
+    try:
+        import scheduler
+        eng = scheduler.SCHED.engine
+        if eng is not None:
+            eng.delete(rt["job"])
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ---------------------------------------------------------------- finding a routine to run
 def find(text: str, routines: dict | None = None) -> tuple[str, dict] | None:
     """The routine a request names: its name or an extra phrase, optionally as "run/start/do (my) X (routine)"."""
@@ -362,6 +375,7 @@ def apply(a: dict, history: list[dict], resolver, confirm) -> str:
         if op == "delete":
             if not confirm(f"Delete routine {name} ({len(rt['steps'])} steps)"):
                 return "Okay, kept it."
+            _drop_schedule(rs[name])
             del rs[name]
             save(rs)
             return f"Deleted routine {name}."
@@ -370,6 +384,9 @@ def apply(a: dict, history: list[dict], resolver, confirm) -> str:
             if not new or new in rs or parse_manage(new, {}) is not None:
                 return f"Cannot rename to “{new}”." if new else "Rename it to what?"
             rs[new] = rs.pop(name)
+            if rs[new].get("job"):  # its scheduler job asks for the old name: drop it (re-add the schedule in Settings > Routines)
+                _drop_schedule(rs[new])
+                rs[new].pop("schedule", None), rs[new].pop("job", None)
             save(rs)
             return f"Renamed {name} to {new}."
         if op == "add_step":

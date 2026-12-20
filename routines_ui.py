@@ -74,7 +74,8 @@ def parse_schedule(name: str, schedule: str):
     except Exception:  # noqa: BLE001
         return None, "The scheduler is not available."
     try:
-        res = P.parse(f"run {name} routine {schedule}", now=C._now(), tz=C._tzname())
+        # a stand-in name: "dawn", "noon" or "friday" in the real one would be read as part of the time
+        res = P.parse(f"run it routine {schedule}", now=C._now(), tz=C._tzname())
     except Exception:  # noqa: BLE001
         res = None
     if res is None or res.spec is None or res.ambiguous:
