@@ -1202,6 +1202,10 @@ class Engine:
 
     def voice(self, op: str, query: str, confirm=None) -> str:
         """Run a spoken/typed widget command and return what to say. `confirm(prompt) -> bool` asks the user."""
+        if op in ("hide_all", "show_all"):   # the shell keeps this switch (ui.widgetLayerVisible, the orb menu's sixth bead)
+            on = op == "show_all"
+            self.emit("widget_layer", {"visible": on})
+            return "Widgets are back on the desktop" if on else "Widgets hidden. Say \"show widgets\" to bring them back"
         if op == "list":
             names = [(w.spec or {}).get("name", w.id) for w in self.store.widgets.values()]
             return ("Your widgets: " + ", ".join(names)) if names else "You have no widgets yet. Say \"add a clock widget\"."
@@ -1239,6 +1243,9 @@ def copy_ctx(ctx: src.Context, approved: set[str]) -> src.Context:
 
 _WORD = r"(?:my |the |a |an )?"
 _Q = [
+    # all of them at once, the orb menu's sixth bead said aloud (the daemon only tells the shell: widget_layer)
+    (re.compile(r"^(?:hide|close|dismiss|put away)\s+(?:all\s+)?(?:of\s+)?(?:my\s+|the\s+)?(?:desktop\s+)?widgets$"), "hide_all", 0),
+    (re.compile(r"^(?:show|unhide|bring back|display)\s+(?:all\s+)?(?:of\s+)?(?:my\s+|the\s+)?(?:desktop\s+)?widgets(?:\s+again)?$"), "show_all", 0),
     (re.compile(r"^(?:list|show|what are|what)\s+(?:all\s+)?(?:my\s+)?widgets(?:\s+do i have)?$"), "list", 0),
     (re.compile(r"^what widgets do i have$"), "list", 0),
     (re.compile(r"^(?:add|create|make|new|put up)\s+" + _WORD + r"(.+?)\s+widget$"), "add", 1),
@@ -1259,7 +1266,7 @@ def match_quick(text: str) -> tuple[str, dict] | None:
         if m:
             q = m.group(grp) if grp else ""
             return {"list": "My widgets", "add": "Add widget", "show": "Show widget", "hide": "Hide widget",
-                    "delete": "Delete widget"}[op], {"op": op, "q": q.strip()}
+                    "delete": "Delete widget", "hide_all": "Hide widgets", "show_all": "Show widgets"}[op], {"op": op, "q": q.strip()}
     return None
 
 

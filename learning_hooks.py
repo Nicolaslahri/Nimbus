@@ -304,5 +304,23 @@ def idle_loop(busy: Callable[[], bool], every: float = 15.0) -> None:
             _err("idle")
 
 
+def card_action(what: str, arg: Any) -> bool:
+    """A button on the "Save this as a skill?" card (type suggest_skill, id = the suggestion). True when it was ours."""
+    if what not in ("skill_suggest_accept", "skill_suggest_dismiss"):
+        return False
+    try:
+        if _L is None or not _L.has_service("reflect"):
+            return True
+        ref = _L.service("reflect")
+        if what == "skill_suggest_dismiss":
+            ref.dismiss_suggestion(str(arg or ""))
+            return True
+        v = ref.accept_suggestion(str(arg or ""))
+        _emit("say", "Saved. It waits for your OK in Settings, Learned, Review." if v is not None else "That suggestion is gone.")
+    except Exception:  # noqa: BLE001
+        _err("card_action")
+    return True
+
+
 def status() -> dict:
     return {"on": _L is not None, "modules": list(_L.modules) if _L else []}

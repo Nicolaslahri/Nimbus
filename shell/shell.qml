@@ -16,6 +16,7 @@ import QtQuick.Shapes
 import QtQuick.Effects
 import "arc"
 import "bloom"
+import "bloom/cards_intent.js" as CardsIntent
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
 import "HeroLogic.js" as HL
@@ -35,6 +36,7 @@ ShellRoot {
     property bool alwaysOn: false
     property string askBefore: "deletes"     // "deletes" (default, asks only before deleting things) | "more"
     readonly property bool askDeletes: askBefore === "more"   // older name, kept for cards that still read it
+    readonly property var onboardWizard: wizard      // bloom/onboarding-care/OnboardingFlow reads the real wizard through this
     readonly property bool wizardLive: wizard.visible              // the first-run wizard owns the setup nudge, so SetupCard stays hidden
     property var grants: null          // folder access state from nimbusd ("grants" event)
     property bool showGrants: false
@@ -524,6 +526,7 @@ ShellRoot {
         case "card":
             if (d.via === "job") toClient({ cmd: "job", what: d.name, id: d.arg })
             else root.cardAction(d.name, d.arg)
+            if (d.dismiss === true) root.card = null       // a care card's button answers it and clears it
             break
         case "step": toClient({ cmd: "step", id: d.id, "do": d["do"] }); break
         case "pick":
@@ -554,6 +557,7 @@ ShellRoot {
         case "mute": root.voiceMuteToggle(); break
         case "phone": if (d.what === "dismiss") phoneDismissPair(); else phoneCmd(d.what, d.extra); break
         case "fix": root.noticeFix(d.id); break
+        case "cards": CardsIntent.run(root, d); break      // the Cards group (bloom/cards_beats.js)
         }
     }
     function hotkeyAction(a) {
@@ -682,7 +686,7 @@ ShellRoot {
         }
         if (o.enroll !== undefined) {   // "listen to me only": learning the voice
             const e = o.enroll
-            root.expanded = true
+            root.daemonEvent("enroll", e)
             if (e.state === "start") root.status = e.prompt
             else if (e.state === "clip") root.status = "Got it, " + e.have + " of " + e.need + ". Keep talking."
             else if (e.state === "done") root.status = "Done. I only listen to your voice now."
@@ -871,9 +875,11 @@ ShellRoot {
     }
     function findStep(cid) { for (let i = 0; i < steps.count; i++) if (steps.get(i).cid === cid) return i; return -1 }
 
+    signal daemonEvent(string ev, var data)   // every daemon event, for the bloom stage's Modes and Notices (shell/bloom/modes-notices)
     function onClient(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
+        if (o.ev) root.daemonEvent(o.ev, o.data)
         feedback.onClient(line)   // the reducer sees every line first (heard, thinking, waits, failures, conn, bg...)
         const d = o.data
         if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
@@ -946,7 +952,7 @@ ShellRoot {
                 dockTimer.restart()
             }
             root.wake(); root.trayShown = true
-            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : d.type === "actions" ? 30000 : d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "maker" ? 20000 : 14000
+            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : d.type === "actions" ? 30000 : (d.type === "break" || d.kind === "eye" || d.kind === "stretch" || d.kind === "water") ? 90000 : d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "maker" ? 20000 : 14000
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "jobs") {
             // scheduler snapshot (scheduler/ui.py): rows for the Scheduled panel, optional open flag
@@ -1475,7 +1481,7 @@ ShellRoot {
     readonly property color onAccent: lk("onAccent", "#121929")
     // Rows for the cards shell.qml adds to the CardStack (CardStack's own cards use 0-3, 49-53 and 97-99). i = 1..12, far to near the bar.
     readonly property var extraCards: [grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, notice, phoneDevicesCard, walletCards, premiereHostObj]
-    readonly property var extraHit: extraCards.filter(i => i && i.visible)
+    readonly property var extraHit: extraCards.filter(i => i && i.visible && i !== wizard)     // the wizard is said by the orb (bloom/onboarding-care), not drawn here
     readonly property int barWidth: Math.round(640 * lk("scale", 1))
     readonly property string assistantName: lk("name", "Nimbus")
     readonly property string wakeName: lk("wake", "Nimbus")
@@ -1532,6 +1538,20 @@ ShellRoot {
     property var card: null      // result card from an instant command (ResultCard.qml)
     // Running things (timers, reminders, now playing) move from the centre into the island after a moment.
     ListModel { id: live }
+    // what the orb's satellites show: the timers and music set aside, as plain objects (bloom/cards_Layer.qml reads this when liveRev moves)
+    function liveItems() {
+        const out = []
+        for (let i = 0; i < live.count; i++) { const it = live.get(i); try { out.push({ key: it.key, kind: it.kind, d: JSON.parse(it.json) }) } catch (e) {} }
+        return out
+    }
+    // a satellite was clicked: bring that card (or the job list) back
+    function satelliteOpen(id) {
+        if (id.indexOf("live:") === 0) {
+            const key = id.slice(5)
+            for (let i = 0; i < live.count; i++) if (live.get(i).key === key) { root.card = JSON.parse(live.get(i).json); liveRemove(key); return }
+        } else jobCmd("list", "")
+    }
+    readonly property var premiereUi: premiereHostObj.model   // the Premiere companion's last snapshot (bloom/cards_beats.js)
     property var bgJobs: []      // [bg-ui] the jobs of the latest `bg` event
     property int liveRev: 0
     function liveHas(key) { for (let i = 0; i < live.count; i++) if (live.get(i).key === key) return true; return false }
@@ -1636,6 +1656,8 @@ ShellRoot {
             Region { item: bloomHost.hitItems.length > 3 ? bloomHost.hitItems[3] : null }
             Region { item: bloomHost.hitItems.length > 4 ? bloomHost.hitItems[4] : null }
             Region { item: bloomHost.hitItems.length > 5 ? bloomHost.hitItems[5] : null }
+            Region { item: bloomHost.hitItems.length > 6 ? bloomHost.hitItems[6] : null }
+            Region { item: bloomHost.hitItems.length > 7 ? bloomHost.hitItems[7] : null }
         }
         BloomStage {
             id: bloomStage
@@ -1705,12 +1727,13 @@ ShellRoot {
             GrantsCard {
                 id: grantsCard
                 ui: root
+                visible: false      // drawn by the orb's pill now (bloom/cards_beats.js "folder-access")
             }
 
             ColumnLayout {  // the "test my setup" result (the first-run checklist is now the onboarding wizard)
                 id: diagnoseBox
                 Layout.fillWidth: true; spacing: 10
-                visible: diagnoseCard.visible
+                visible: false      // drawn by the orb's pill now (bloom/cards_beats.js "diagnose")
                 DiagnoseCard { id: diagnoseCard; ui: root }
             }
 
@@ -1730,7 +1753,7 @@ ShellRoot {
             ProfileChip {   // old-look mode strip: not part of bloom (a profile change shows as a toast from the orb)
                 id: profileChip
                 ui: root
-                visible: false
+                visible: false      // the switch is a toast now (bloom/cards_Layer.qml); Settings > Profiles picks one
             }
 
             RepoStack {
@@ -1748,13 +1771,15 @@ ShellRoot {
                 live: onboard.live
                 osName: "linux"
                 busy: root.busy
-                barExpanded: root.expanded
+                opacity: 0                // never drawn: the orb says each step (bloom/onboarding-care); the screens keep running unseen
+                Layout.maximumHeight: 0
+                barExpanded: true         // there is no bar: the wizard runs unseen and the orb says each step
+                tourAfterSetup: false     // the tour is not part of the bloom setup: "All set" closes it
                 suppress: root.busy || root.confirm !== null || root.showSettings
                 // leave room for a result card or the task tray when a sample command runs inside the wizard
                 maxCardHeight: 430
                 onSend: (cmd, payload) => onboard.send(cmd, payload)
                 onOpenSettings: id => settingsApp.open(id)      // the tour's "Set up"
-                onOpened: root.expanded = true
             }
 
             Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
@@ -1789,7 +1814,7 @@ ShellRoot {
             Item {
                 id: receiptSlot
                 visible: root.showResults && !root.busy && root.card === null && root.failData === null
-                         && receiptCard.relevant && root.rawChange !== null
+                         && receiptCard.relevant && root.rawChange !== null && !root.rawChange.undo_id   // an undoable change is the orb's Undo toast (bloom/modes-notices)
                 Layout.fillWidth: true
                 implicitHeight: receiptCard.implicitHeight
                 ChangeReceipt {
@@ -1810,7 +1835,7 @@ ShellRoot {
                 ui: root
                 conn: feedback.conn
                 lost: feedback.restartLost
-                backOnline: feedback.connBackOnline
+                backOnline: false       // "Back online" is the orb's toast now (bloom/modes-notices)
                 daemonNote: feedback.daemonNote
                 voiceNote: root.voiceNote
                 busyNote: root.busyNote

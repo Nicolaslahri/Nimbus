@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 // Hosted by WidgetLayer.qml (a Quickshell PanelWindow on Linux) and windows/widgets_win.py (a frameless Qt window).
 import QtQuick
 import QtQuick.Layouts
+import "bloom/cards-widgets" as CW
 
 Item {
     id: view
@@ -34,16 +35,28 @@ Item {
     readonly property string bgKind: style.background || "glass"
     readonly property bool asking: confirm !== null && confirm.id === widgetId && (confirm.kind === "action" || confirm.kind === "host")
     readonly property bool hovered: hover.hovered
+    property bool dragging: false
+    property real arrive: 0           // the tile opens a moment after it appears
+    Component.onCompleted: arrive = 1
+    Behavior on arrive { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+    opacity: arrive; scale: 0.9 + 0.1 * arrive
 
     HoverHandler { id: hover }
     function slot(item, key, fallback) { return item && item[key] !== undefined ? item[key] : fallback }
 
-    Rectangle {
+    // the skin: glass edged in beads, a cross on hover (bloom/cards-widgets/TileChrome.qml)
+    CW.TileChrome {
         id: card
         anchors.fill: parent
         radius: view.style.radius !== undefined ? view.style.radius : 22
-        color: view.bgKind === "none" ? "transparent" : view.bgKind === "solid" ? view.ui.glassHi : view.ui.glass
-        border.color: view.bgKind === "none" ? "transparent" : view.ui.hairline
+        tint: view.ui.cyan
+        hc: view.ui.hc === true
+        bare: view.bgKind === "none"
+        hovered: view.hovered
+        dragging: view.dragging
+        still: view.ui.reducedMotion === true
+        delay: (view.widgetId.length % 7) / 7
+        onHideRequested: view.hideRequested()
     }
 
     // dragging the card (anything that is not a button) moves it
@@ -53,9 +66,10 @@ Item {
         property real px: 0
         property real py: 0
         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.ArrowCursor
-        onPressed: mouse => { px = mouse.x; py = mouse.y; view.moveBegin() }
+        onPressed: mouse => { px = mouse.x; py = mouse.y; view.dragging = true; view.moveBegin() }
         onPositionChanged: mouse => { if (pressed) view.moveBy(mouse.x - px, mouse.y - py) }
-        onReleased: view.moveEnd()
+        onReleased: { view.dragging = false; view.moveEnd() }
+        onCanceled: { view.dragging = false; view.moveEnd() }
     }
 
     // ---- the picture
@@ -139,20 +153,7 @@ Item {
         }
     }
 
-    // ---- hover controls
-    Row {
-        id: tools
-        anchors { top: parent.top; right: parent.right; margins: 6 }
-        opacity: view.hovered ? 1 : 0
-        visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 140 } }
-        NimbusButton {
-            ui: view.ui
-            symbol: "visibility_off"; fallback: "×"; hint: "Hide this widget"
-            implicitWidth: 28; implicitHeight: 28; iconSize: 15
-            onClicked: view.hideRequested()
-        }
-    }
+    // ---- hover controls: the cross is the tile's own (TileChrome); the resize grip is below
     MouseArea {
         id: grip
         visible: view.resizable && view.hovered

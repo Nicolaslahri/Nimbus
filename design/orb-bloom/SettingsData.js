@@ -1,5 +1,6 @@
-// The real controls of every Nimbus settings page, read from shell/ui/*Page.qml on 2026-12-20 (labels verbatim;
-// dynamic lists are samples). One entry per page: { id, n, d, rows }. Row kinds: h, switch, slider, choice, button, value, input.
+// The real controls of every Nimbus settings page, read from shell/ui/*Page.qml and their sub-files on 2026-12-20
+// (labels verbatim; dynamic lists and values are samples). One entry per page: { id, n, d, rows }.
+// Row kinds: h, switch, slider, choice, multi, button, value, input.
 .pragma library
 var pages = [
  {
@@ -78,20 +79,20 @@ var pages = [
  {
   "id": "models",
   "n": "Models and keys",
-  "d": "Default model, fast routing and provider keys.",
+  "d": "Default model, fast routing, providers and API keys",
   "rows": [
    {
     "h": "Models and keys"
    },
    {
     "t": "Find local models",
-    "d": "Look for Ollama and LM Studio on this PC.",
+    "d": "Looks for Ollama, LM Studio and llama.cpp on this PC",
     "k": "button",
     "b": "Find local models"
    },
    {
     "t": "Add provider",
-    "d": "Connect a service such as Anthropic, OpenAI or OpenRouter.",
+    "d": "Opens the add form. Shown once at least one provider exists",
     "k": "button",
     "b": "Add provider"
    },
@@ -100,29 +101,28 @@ var pages = [
    },
    {
     "t": "Default model",
-    "d": "Used for everything unless fast routing picks the lighter one.",
+    "d": "Used for everything unless fast routing picks the lighter one",
     "k": "choice",
     "o": [
-     "Claude Sonnet",
-     "GPT-4o",
-     "Llama 3.1 8B"
+     "claude-sonnet-4-5",
+     "gpt-4o-mini",
+     "llama3.1:8b"
     ],
     "v": 0
    },
    {
     "t": "Fast routing",
-    "d": "Simple one-step requests try the fast model first, then the default.",
+    "d": "Simple one-step requests go to the fast model first",
     "k": "switch",
-    "v": 0
+    "v": 1
    },
    {
     "t": "Fast model",
-    "d": "Model used first when fast routing is on.",
+    "d": "Used while fast routing is on. Pick one, or turn routing off",
     "k": "choice",
     "o": [
-     "Claude Haiku",
-     "GPT-4o mini",
-     "Llama 3.2 3B"
+     "gpt-4o-mini",
+     "llama3.1:8b"
     ],
     "v": 0
    },
@@ -131,27 +131,86 @@ var pages = [
    },
    {
     "t": "Anthropic",
-    "d": "Key saved. Test it or remove the key on the card.",
-    "k": "value",
-    "v": "Key saved"
+    "d": "2 models · key saved",
+    "k": "button",
+    "b": "Test"
    },
    {
-    "t": "OpenAI",
-    "d": "Key saved on this PC, never shown again.",
-    "k": "value",
-    "v": "Key saved"
+    "t": "API key",
+    "d": "Saved on this PC. Nimbus never shows it again",
+    "k": "button",
+    "b": "Replace",
+    "b2": "Remove saved key",
+    "danger": true
+   },
+   {
+    "t": "claude-sonnet-4-5",
+    "d": "Vision, Tools · default model",
+    "k": "button",
+    "b": "Use"
+   },
+   {
+    "t": "claude-haiku-4-5",
+    "d": "Tools, Fast · fast model",
+    "k": "button",
+    "b": "Use"
    },
    {
     "t": "Ollama",
-    "d": "Found on this PC. No key needed.",
-    "k": "value",
-    "v": "Detected"
+    "d": "1 model · running on this PC · no key needed",
+    "k": "button",
+    "b": "Test"
    },
    {
-    "t": "OpenRouter",
-    "d": "No key yet. Paste one to use its models.",
-    "k": "value",
-    "v": "No key"
+    "t": "llama3.1:8b",
+    "d": "Tools",
+    "k": "button",
+    "b": "Use"
+   },
+   {
+    "h": "Add a provider"
+   },
+   {
+    "t": "API format",
+    "d": "Any service with an OpenAI, Anthropic or Gemini style API",
+    "k": "choice",
+    "o": [
+     "OpenAI-compatible",
+     "Anthropic-compatible",
+     "Gemini"
+    ],
+    "v": 0
+   },
+   {
+    "t": "Name",
+    "d": "Shown on the provider card",
+    "k": "input",
+    "v": "My gateway"
+   },
+   {
+    "t": "Base URL",
+    "d": "Include the version path, usually ending in /v1 (Gemini: optional)",
+    "k": "input",
+    "v": "https://host/v1"
+   },
+   {
+    "t": "API key",
+    "d": "Write-only. It is hidden once saved. Leave empty for a local server",
+    "k": "input",
+    "v": "Leave empty for a local server"
+   },
+   {
+    "t": "Model names",
+    "d": "Only needed if the service has no model list",
+    "k": "input",
+    "v": "model-a, model-b"
+   },
+   {
+    "t": "Form actions",
+    "d": "Enabled once a name and a base URL are filled in",
+    "k": "button",
+    "b": "Check and add",
+    "b2": "Cancel"
    }
   ]
  },
@@ -352,53 +411,113 @@ var pages = [
  {
   "id": "hotkeys",
   "n": "Hotkeys",
-  "d": "Global shortcuts and the push to talk key.",
+  "d": "Global keys for the bar, push to talk and Hyprland lines",
   "rows": [
-   {
-    "t": "Backend",
-    "d": "Desktop that global keys are bound on.",
-    "k": "value",
-    "v": "Hyprland"
-   },
    {
     "h": "Shortcuts"
    },
    {
-    "t": "Talk",
-    "d": "Start or stop listening.",
+    "t": "Open the bar",
+    "d": "Show or fold the prompt bar",
     "k": "input",
-    "v": "Super+Space"
+    "v": "Super+Alt+X"
    },
    {
-    "t": "Show or hide the bar",
-    "d": "Toggles the bar in and out of view.",
+    "t": "Push to talk",
+    "d": "Tap to talk, tap again to send (or hold while speaking)",
     "k": "input",
-    "v": "Super+B"
+    "v": "Super+Alt+Z"
    },
    {
-    "t": "Read selected text",
-    "d": "Reads the current selection aloud.",
+    "t": "Stop the task",
+    "d": "Stop what Nimbus is doing right now",
     "k": "input",
-    "v": "Super+R"
+    "v": "Super+Alt+C"
+   },
+   {
+    "t": "Repeat last request",
+    "d": "Run your last request again",
+    "k": "input",
+    "v": "Super+Alt+R"
+   },
+   {
+    "t": "What is this?",
+    "d": "Look at the screen and explain what is on it",
+    "k": "input",
+    "v": "Super+Alt+A"
+   },
+   {
+    "t": "Quick note",
+    "d": "Open the bar ready to jot a note down",
+    "k": "input",
+    "v": "Super+Alt+N"
+   },
+   {
+    "t": "Circle and ask",
+    "d": "Drag a rectangle on the screen, then ask about it",
+    "k": "input",
+    "v": "Super+Alt+V"
+   },
+   {
+    "t": "Dictation on or off",
+    "d": "Type what you say into the focused field",
+    "k": "input",
+    "v": "Super+Alt+D"
+   },
+   {
+    "t": "Push to dictate",
+    "d": "Hold, speak, release: words are typed into the focused field",
+    "k": "input",
+    "v": "Super+Alt+S"
+   },
+   {
+    "t": "Actions on the selection",
+    "d": "Rewrite, translate, summarise or search the selected text",
+    "k": "input",
+    "v": "Super+Alt+M"
+   },
+   {
+    "t": "Rewrite selected text",
+    "d": "Proofread the selection and paste it back. Say undo that to restore",
+    "k": "input",
+    "v": "Super+Alt+W"
+   },
+   {
+    "t": "Read selection aloud",
+    "d": "Speak the selected text",
+    "k": "input",
+    "v": "Super+Alt+T"
+   },
+   {
+    "t": "Mute or unmute listening",
+    "d": "Stop Nimbus listening, or bring it back",
+    "k": "input",
+    "v": "Super+Alt+U"
+   },
+   {
+    "t": "Listen to me only",
+    "d": "Answer only your voice. Off until you set a key",
+    "k": "input",
+    "v": "Not set"
    },
    {
     "h": "Push to talk"
    },
    {
     "t": "Push to talk key",
-    "d": "Turn the push to talk key on or off.",
+    "d": "Turns the Push to talk key on or off",
     "k": "switch",
     "v": 1
    },
    {
-    "t": "Push to talk",
-    "d": "Press the key you want to use for talking.",
+    "t": "Push to talk shortcut",
+    "d": "Press Enter to record a new key combination",
     "k": "input",
-    "v": "Caps Lock"
+    "v": "Super+Alt+Z"
    },
    {
     "t": "Push to talk mode",
-    "d": "Hold to talk sends when you let go. Tap toggles.",
+    "d": "Hold to talk sends when you let go. Tap starts and stops",
     "k": "choice",
     "o": [
      "Hold to talk",
@@ -408,66 +527,130 @@ var pages = [
    },
    {
     "t": "Key state",
-    "d": "Live indicator for the push to talk key.",
+    "d": "Live indicator. Shows Key down while the bound key is held",
     "k": "value",
     "v": "Key up"
    },
    {
-    "t": "Copy",
-    "d": "Add these lines to hyprland.conf to keep the key after a restart.",
+    "t": "Hyprland lines for push to talk",
+    "d": "Add these lines to hyprland.conf to keep the key after a restart",
     "k": "button",
     "b": "Copy"
+   },
+   {
+    "h": "Hyprland config"
+   },
+   {
+    "t": "Add to hyprland.conf",
+    "d": "Nimbus writes these for you. Copy them if you keep your own config",
+    "k": "button",
+    "b": "Copy all"
+   },
+   {
+    "t": "bind = SUPER ALT, x, global, nimbus:toggle",
+    "d": "One line per shortcut. Copy this line",
+    "k": "button",
+    "b": "Copy"
+   },
+   {
+    "t": "bind = SUPER ALT, z, global, nimbus:talk",
+    "d": "One line per shortcut. Copy this line",
+    "k": "button",
+    "b": "Copy"
+   },
+   {
+    "t": "bind = SUPER ALT, c, global, nimbus:stop",
+    "d": "One line per shortcut. Copy this line",
+    "k": "button",
+    "b": "Copy"
+   },
+   {
+    "h": "Notices"
+   },
+   {
+    "t": "Another program already uses this combination",
+    "d": "Shown when a change is refused. Offers to use the key anyway",
+    "k": "button",
+    "b": "Use anyway"
+   },
+   {
+    "t": "Win-key combinations",
+    "d": "Windows only. Avoided by default because Windows reserves most",
+    "k": "button",
+    "b": "Allow Win keys"
    }
   ]
  },
  {
   "id": "behaviour",
   "n": "Behaviour",
-  "d": "Review pause, breaks, spending limits and offline mode.",
+  "d": "How careful, chatty and nosy Nimbus is",
   "rows": [
    {
     "h": "Review pause"
    },
    {
     "t": "Hold before the final click",
-    "d": "A few seconds before Nimbus sends, posts or submits anything.",
+    "d": "A few seconds before Nimbus sends, posts or submits",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Hold for",
-    "d": "How long the pointer waits on the button.",
+    "d": "How long the pointer waits on the button",
     "k": "choice",
     "o": [
      "Off",
      "2 s",
+     "3 s",
      "5 s",
      "8 s",
      "10 s"
     ],
-    "v": 2
+    "v": 3
    },
    {
     "t": "Pause before",
-    "d": "Which kinds of final step get the hold.",
-    "k": "value",
-    "v": "All 9 kinds"
+    "d": "Which kinds of final step get the hold",
+    "k": "multi",
+    "o": [
+     "Messages",
+     "Emails",
+     "Posts",
+     "Forms",
+     "Calendar",
+     "Git",
+     "Bulk deletes",
+     "Commands",
+     "Final order"
+    ],
+    "v": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8
+    ]
    },
    {
     "t": "Move the pointer to the button",
-    "d": "Rest the pointer on the button while it counts down.",
+    "d": "Rest the pointer on the button while it counts down",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Learn from my choices",
-    "d": "Offer a shorter hold if you often skip it.",
+    "d": "Offer a shorter hold if you often skip it",
     "k": "switch",
     "v": 1
    },
    {
     "t": "What it learned about the hold",
-    "d": "Clears the shorter-hold suggestions Nimbus worked out from you.",
+    "d": "Clears the shorter-hold suggestions Nimbus worked out",
     "k": "button",
     "b": "Forget what it learned"
    },
@@ -476,7 +659,7 @@ var pages = [
    },
    {
     "t": "Incognito: stop learning",
-    "d": "Nimbus keeps working but remembers nothing new about you.",
+    "d": "Nimbus keeps working but remembers nothing new until you turn this off",
     "k": "switch",
     "v": 0
    },
@@ -485,7 +668,7 @@ var pages = [
    },
    {
     "t": "Feedback",
-    "d": "How much Nimbus narrates while it works.",
+    "d": "How much Nimbus narrates; failures, questions and stops always show",
     "k": "choice",
     "o": [
      "Quiet",
@@ -496,7 +679,7 @@ var pages = [
    },
    {
     "t": "Quiet mode",
-    "d": "Show Nimbus as muted while you work.",
+    "d": "Show Nimbus as muted while you work",
     "k": "switch",
     "v": 0
    },
@@ -505,31 +688,34 @@ var pages = [
    },
    {
     "t": "Step by step",
-    "d": "Nimbus waits for your go-ahead before each action of a task.",
+    "d": "Nimbus waits for your go-ahead before each action of a task",
     "k": "switch",
     "v": 0
    },
    {
     "t": "Confirm before running commands",
-    "d": "Ask before every shell command that isn't read-only.",
+    "d": "Off: asks only about risky commands, like installs and deletes",
     "k": "switch",
     "v": 0
    },
    {
+    "h": "Spending limits"
+   },
+   {
     "t": "Per order",
-    "d": "Spending limit for one order, in rupees.",
+    "d": "Rupees; stops one order going over this amount",
     "k": "input",
-    "v": "500"
+    "v": "1000"
    },
    {
     "t": "Per day",
-    "d": "Spending limit for one day, in rupees.",
+    "d": "Rupees; stops one day going over this amount",
     "k": "input",
-    "v": "2000"
+    "v": "3000"
    },
    {
-    "t": "Spending limits",
-    "d": "Nimbus still asks you before every payment.",
+    "t": "Save limits",
+    "d": "Nimbus still asks before every payment",
     "k": "button",
     "b": "Save limits"
    },
@@ -538,19 +724,19 @@ var pages = [
    },
    {
     "t": "Update Nimbus automatically",
-    "d": "Check for a new version every hour and install it when idle.",
+    "d": "Check every hour and install when idle",
     "k": "switch",
     "v": 0
    },
    {
     "t": "Game mode",
-    "d": "Mute notifications and pause background work while you play.",
+    "d": "Mute notifications and pause background work while you play",
     "k": "switch",
     "v": 0
    },
    {
     "t": "Switch game mode on by itself",
-    "d": "Turn on when a game or recorder starts, off when it ends.",
+    "d": "Notices when a game or recorder starts and switches back when it ends",
     "k": "switch",
     "v": 1
    },
@@ -559,57 +745,59 @@ var pages = [
    },
    {
     "t": "Remind me to take breaks",
-    "d": "Only counts the time you are actually working.",
+    "d": "Only counts time you are actually working",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Eye breaks",
-    "d": "Look at something far away for 20 seconds.",
+    "d": "Look at something far away for 20 seconds",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Eye breaks: how often",
-    "d": "How often the eye break reminder appears.",
+    "d": "Reminder gap",
     "k": "choice",
     "o": [
      "10 minutes",
      "15 minutes",
      "20 minutes",
      "30 minutes",
-     "45 minutes"
+     "45 minutes",
+     "60 minutes"
     ],
     "v": 2
    },
    {
     "t": "Stretch and posture",
-    "d": "Stand up and roll your shoulders.",
+    "d": "Stand up and roll your shoulders",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Stretch and posture: how often",
-    "d": "How often the stretch reminder appears.",
+    "d": "Reminder gap",
     "k": "choice",
     "o": [
      "20 minutes",
      "30 minutes",
      "45 minutes",
      "60 minutes",
-     "90 minutes"
+     "90 minutes",
+     "120 minutes"
     ],
     "v": 2
    },
    {
     "t": "Water",
-    "d": "A glass of water now and then.",
+    "d": "A glass of water now and then",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Water: how often",
-    "d": "How often the water reminder appears.",
+    "d": "Reminder gap",
     "k": "choice",
     "o": [
      "30 minutes",
@@ -622,52 +810,40 @@ var pages = [
    },
    {
     "t": "Daily water goal",
-    "d": "Reminders stop for the day once you have logged this much.",
+    "d": "Reminders stop for the day once this is logged",
     "k": "choice",
     "o": [
      "1 L (4 glasses)",
      "1.5 L (6 glasses)",
      "2 L (8 glasses)",
      "2.5 L (10 glasses)",
-     "3 L (12 glasses)"
+     "3 L (12 glasses)",
+     "3.5 L (14 glasses)",
+     "4 L (16 glasses)"
     ],
     "v": 2
    },
    {
     "t": "Quiet hours",
-    "d": "No break or water reminders between these times.",
+    "d": "No break or water reminders in this window; can run past midnight",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Quiet hours start",
-    "d": "Start of quiet time. Can run past midnight.",
-    "k": "choice",
-    "o": [
-     "20:00",
-     "21:00",
-     "22:00",
-     "23:00",
-     "00:00"
-    ],
-    "v": 2
+    "d": "24-hour time, like 22:00",
+    "k": "input",
+    "v": "22:00"
    },
    {
     "t": "Quiet hours end",
-    "d": "End of quiet time.",
-    "k": "choice",
-    "o": [
-     "06:00",
-     "07:00",
-     "08:00",
-     "09:00",
-     "10:00"
-    ],
-    "v": 2
+    "d": "24-hour time, like 08:00",
+    "k": "input",
+    "v": "08:00"
    },
    {
     "t": "Also show a desktop notification",
-    "d": "Not just a card in the bar.",
+    "d": "Not just a card in the bar",
     "k": "switch",
     "v": 1
    },
@@ -676,7 +852,7 @@ var pages = [
    },
    {
     "t": "Offline fallback",
-    "d": "Automatic switches to a model on this PC when the internet goes.",
+    "d": "Automatic switches to a model on this PC when the internet goes",
     "k": "choice",
     "o": [
      "Automatic",
@@ -690,52 +866,420 @@ var pages = [
  {
   "id": "integrations",
   "n": "Integrations",
-  "d": "MCP servers, REST connectors, services and the browser.",
+  "d": "MCP servers, REST connectors, services and the browser pairing",
   "rows": [
    {
-    "h": "Integrations"
+    "h": "MCP servers"
    },
    {
-    "t": "Tab",
-    "d": "Switches between the four tabs.",
-    "k": "choice",
-    "o": [
-     "MCP servers",
-     "REST connectors",
-     "Services",
-     "Browser"
-    ],
-    "v": 0
+    "t": "Import from Claude",
+    "d": "Nimbus can use every tool below. Switch one off to hide it",
+    "k": "button",
+    "b": "Import from Claude"
    },
    {
     "t": "Add server",
-    "d": "Adds an MCP server. Shown on the MCP servers tab.",
+    "d": "Opens the add form. Ctrl+N works on this tab",
     "k": "button",
     "b": "Add server"
    },
    {
+    "t": "github",
+    "d": "Program on this PC · 2 tools",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "t": "Secrets kept privately",
+    "d": "Values are write-only and never shown again",
+    "k": "value",
+    "v": "GITHUB_TOKEN"
+   },
+   {
+    "t": "Tools",
+    "d": "Enable or disable all tools of github",
+    "k": "button",
+    "b": "Enable all",
+    "b2": "Disable all"
+   },
+   {
+    "t": "search_repositories",
+    "d": "Search GitHub repositories · Read only",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "t": "create_issue",
+    "d": "Open a new issue · Can change things",
+    "k": "switch",
+    "v": 0
+   },
+   {
+    "t": "Test",
+    "d": "Starts github and refreshes its tool list",
+    "k": "button",
+    "b": "Test"
+   },
+   {
+    "t": "Remove",
+    "d": "Removes github. Its saved secrets are deleted",
+    "k": "button",
+    "b": "Remove",
+    "danger": true
+   },
+   {
+    "t": "notes",
+    "d": "Web address · 1 tool",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "t": "read_note",
+    "d": "Read a note by its title · Read only",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "t": "Test",
+    "d": "Starts notes and refreshes its tool list",
+    "k": "button",
+    "b": "Test"
+   },
+   {
+    "t": "Remove",
+    "d": "Removes notes. Its saved secrets are deleted",
+    "k": "button",
+    "b": "Remove",
+    "danger": true
+   },
+   {
+    "h": "Add an MCP server"
+   },
+   {
+    "t": "How does it run?",
+    "d": "Nimbus starts the program and talks to it directly",
+    "k": "choice",
+    "o": [
+     "Program on this PC",
+     "Web address"
+    ],
+    "v": 0
+   },
+   {
+    "t": "Name",
+    "d": "Short name for its tools. Letters, numbers, dash, underscore",
+    "k": "input",
+    "v": "github"
+   },
+   {
+    "t": "Command",
+    "d": "Program on this PC. Required for Program on this PC",
+    "k": "input",
+    "v": "npx"
+   },
+   {
+    "t": "Arguments",
+    "d": "Separated by spaces",
+    "k": "input",
+    "v": "-y @modelcontextprotocol/server-github"
+   },
+   {
+    "t": "Variable 1",
+    "d": "Environment variable name. Values are write-only",
+    "k": "input",
+    "v": "GITHUB_TOKEN"
+   },
+   {
+    "t": "Value 1",
+    "d": "Masked while typing. Never shown again after saving",
+    "k": "input",
+    "v": ""
+   },
+   {
+    "t": "Add variable",
+    "d": "Adds another environment variable row",
+    "k": "button",
+    "b": "Add variable"
+   },
+   {
+    "t": "Address",
+    "d": "Web address only. Must start with http:// or https://",
+    "k": "input",
+    "v": "https://example.com/mcp"
+   },
+   {
+    "t": "Header 1",
+    "d": "Web address only. For keys and tokens. Values are write-only",
+    "k": "input",
+    "v": "Authorization"
+   },
+   {
+    "t": "Value 2",
+    "d": "Web address only. Masked while typing",
+    "k": "input",
+    "v": ""
+   },
+   {
+    "t": "Add header",
+    "d": "Web address only. Adds another header row",
+    "k": "button",
+    "b": "Add header"
+   },
+   {
+    "t": "Server form",
+    "d": "Enabled once the name and command or address are filled in",
+    "k": "button",
+    "b": "Add and test",
+    "b2": "Cancel"
+   },
+   {
+    "h": "REST connectors"
+   },
+   {
     "t": "Add connector",
-    "d": "Adds a REST connector. Shown on the REST connectors tab.",
+    "d": "Opens the connector form. Ctrl+N works on this tab",
     "k": "button",
     "b": "Add connector"
    },
    {
-    "t": "filesystem",
-    "d": "MCP server for local files.",
-    "k": "switch",
-    "v": 1
+    "t": "Shop API",
+    "d": "https://api.example.com · API key · 2 operations, 1 can change data",
+    "k": "value",
+    "v": "Key saved"
    },
    {
-    "t": "github",
-    "d": "MCP server for issues and pull requests.",
-    "k": "switch",
-    "v": 1
-   },
-   {
-    "t": "postgres",
-    "d": "MCP server for database queries. Off until set up.",
-    "k": "switch",
+    "t": "Send key in",
+    "d": "Header or query parameter",
+    "k": "choice",
+    "o": [
+     "Header",
+     "Query"
+    ],
     "v": 0
+   },
+   {
+    "t": "Header name",
+    "d": "Name of the header that carries the key",
+    "k": "input",
+    "v": "X-Api-Key"
+   },
+   {
+    "t": "API key",
+    "d": "Saved on this PC. Nimbus never shows it again",
+    "k": "button",
+    "b": "Replace",
+    "b2": "Remove saved key",
+    "danger": true
+   },
+   {
+    "t": "Save credentials",
+    "d": "Shown when a key is missing or being replaced",
+    "k": "button",
+    "b": "Save credentials"
+   },
+   {
+    "t": "Test",
+    "d": "Calls Shop API with the saved credentials",
+    "k": "button",
+    "b": "Test"
+   },
+   {
+    "t": "Remove",
+    "d": "Deletes Shop API and its saved credentials",
+    "k": "button",
+    "b": "Remove",
+    "danger": true
+   },
+   {
+    "t": "Weather API",
+    "d": "https://api.example.org · 3 operations · no sign-in",
+    "k": "value",
+    "v": "Not tested yet"
+   },
+   {
+    "t": "No credentials needed",
+    "d": "Requests are sent as they are",
+    "k": "value",
+    "v": "No sign-in"
+   },
+   {
+    "t": "Test",
+    "d": "Calls Weather API to check that it works",
+    "k": "button",
+    "b": "Test"
+   },
+   {
+    "t": "Remove",
+    "d": "Deletes Weather API",
+    "k": "button",
+    "b": "Remove",
+    "danger": true
+   },
+   {
+    "h": "Add a REST connector"
+   },
+   {
+    "t": "OpenAPI address or spec",
+    "d": "Link to the spec, the spec itself (JSON/YAML), or a curl command",
+    "k": "input",
+    "v": "https://api.example.com/openapi.json"
+   },
+   {
+    "t": "Name (optional)",
+    "d": "Taken from the spec when empty",
+    "k": "input",
+    "v": "shop"
+   },
+   {
+    "t": "Base address (optional)",
+    "d": "Only if the spec does not say",
+    "k": "input",
+    "v": "https://api.example.com"
+   },
+   {
+    "t": "Sign-in method",
+    "d": "How Nimbus signs in to this service",
+    "k": "choice",
+    "o": [
+     "None",
+     "API key",
+     "Bearer token",
+     "Username and password",
+     "OAuth client credentials",
+     "Login form"
+    ],
+    "v": 1
+   },
+   {
+    "t": "Send key in",
+    "d": "Where the API key goes",
+    "k": "choice",
+    "o": [
+     "Header",
+     "Query"
+    ],
+    "v": 0
+   },
+   {
+    "t": "Header name",
+    "d": "Header or query parameter name for the key",
+    "k": "input",
+    "v": "X-Api-Key"
+   },
+   {
+    "t": "API key",
+    "d": "Write-only. Nimbus stores it privately",
+    "k": "input",
+    "v": ""
+   },
+   {
+    "t": "Connector form",
+    "d": "Enabled once the spec and sign-in details are filled in",
+    "k": "button",
+    "b": "Add connector",
+    "b2": "Cancel"
+   },
+   {
+    "h": "Services"
+   },
+   {
+    "t": "Home Assistant",
+    "d": "Control lights, switches and scenes. Create the token in your profile",
+    "k": "button",
+    "b": "Save",
+    "b2": "Test"
+   },
+   {
+    "t": "Server address",
+    "d": "Home Assistant",
+    "k": "input",
+    "v": "http://homeassistant.local:8123"
+   },
+   {
+    "t": "Long-lived access token",
+    "d": "Home Assistant. Saved on this PC, never shown again",
+    "k": "button",
+    "b": "Replace",
+    "b2": "Remove saved key",
+    "danger": true
+   },
+   {
+    "t": "Disconnect",
+    "d": "Home Assistant. Forgets the address and the saved token",
+    "k": "button",
+    "b": "Disconnect",
+    "danger": true
+   },
+   {
+    "t": "Jellyfin",
+    "d": "Search and play from your library. Create the key under API keys",
+    "k": "button",
+    "b": "Connect"
+   },
+   {
+    "t": "Server address",
+    "d": "Jellyfin. Enter the address before connecting",
+    "k": "input",
+    "v": "http://192.168.0.62:8096"
+   },
+   {
+    "t": "API key",
+    "d": "Jellyfin. Write-only, stored privately",
+    "k": "input",
+    "v": ""
+   },
+   {
+    "t": "Plex",
+    "d": "Search and play from your Plex server",
+    "k": "button",
+    "b": "Connect"
+   },
+   {
+    "t": "Server address",
+    "d": "Plex. Enter the address before connecting",
+    "k": "input",
+    "v": "http://192.168.0.62:32400"
+   },
+   {
+    "t": "Plex token",
+    "d": "Plex. Write-only, stored privately",
+    "k": "input",
+    "v": ""
+   },
+   {
+    "h": "Browser"
+   },
+   {
+    "t": "Browser extension",
+    "d": "Pairs the Nimbus extension with this computer. The code stays here",
+    "k": "value",
+    "v": "Not connected"
+   },
+   {
+    "t": "Show pairing code",
+    "d": "Asked for on demand. Hidden again with Hide",
+    "k": "button",
+    "b": "Show pairing code"
+   },
+   {
+    "t": "Pairing code",
+    "d": "Type this code into the extension once",
+    "k": "value",
+    "v": "K7Q2-M9XF-4TRA"
+   },
+   {
+    "t": "Copy code",
+    "d": "Copies the pairing code to the clipboard",
+    "k": "button",
+    "b": "Copy",
+    "b2": "Hide"
+   },
+   {
+    "t": "Forget pairing",
+    "d": "Makes a new code. Every paired browser has to pair again",
+    "k": "button",
+    "b": "Forget pairing",
+    "danger": true
    }
   ]
  },
@@ -848,67 +1392,126 @@ var pages = [
  {
   "id": "wallet",
   "n": "Wallet",
-  "d": "Saved logins, cards and addresses, spending limits and the audit log.",
+  "d": "Logins, cards, UPI IDs and addresses behind your master password",
   "rows": [
    {
-    "h": "Wallet status"
+    "h": "Wallet"
    },
    {
-    "t": "Wallet unlocked",
-    "d": "Nimbus vault · locks in 5 min",
+    "t": "Lock now",
+    "d": "Locks the wallet, same as Ctrl+Alt+L",
     "k": "button",
     "b": "Lock now"
    },
    {
-    "t": "Section",
-    "d": "Which wallet card is shown below",
+    "t": "Set up",
+    "d": "Shown only before the wallet exists",
+    "k": "button",
+    "b": "Set up"
+   },
+   {
+    "h": "Unlock (when locked)"
+   },
+   {
+    "t": "Master password",
+    "d": "Type it to use saved logins and cards",
+    "k": "input",
+    "v": "Master password"
+   },
+   {
+    "t": "Unlock",
+    "d": "Unlocks the wallet with the master password",
+    "k": "button",
+    "b": "Unlock"
+   },
+   {
+    "h": "Setup (first time)"
+   },
+   {
+    "t": "Where secrets live",
+    "d": "Built in, or a password manager you already use",
     "k": "choice",
     "o": [
-     "Items",
-     "Limits",
-     "Audit"
+     "Nimbus vault",
+     "Bitwarden",
+     "KeePassXC",
+     "1Password"
     ],
     "v": 0
    },
    {
-    "h": "Saved items"
+    "t": "Unlock with",
+    "d": "Master password is recommended",
+    "k": "choice",
+    "o": [
+     "Master password",
+     "Unlock with this computer's login"
+    ],
+    "v": 0
    },
    {
-    "t": "Blinkit login",
-    "d": "login:blinkit · https://www.blinkit.com",
+    "t": "Master password",
+    "d": "At least 12 characters, typed twice",
+    "k": "input",
+    "v": "Choose a master password, at least 12 characters"
+   },
+   {
+    "t": "Store card CVV",
+    "d": "Off is safer: Nimbus asks you each time",
+    "k": "switch",
+    "v": 0
+   },
+   {
+    "t": "Finish setup",
+    "d": "Last step of the wizard",
     "k": "button",
-    "b": "Reveal",
-    "b2": "Delete",
+    "b": "Finish",
+    "b2": "Back"
+   },
+   {
+    "h": "Items"
+   },
+   {
+    "t": "Add an item",
+    "d": "Opens the add form below",
+    "k": "button",
+    "b": "Add an item",
+    "b2": "Cancel"
+   },
+   {
+    "t": "Blinkit",
+    "d": "login:blinkit  ·  https://www.blinkit.com",
+    "k": "button",
+    "b": "Delete",
     "danger": true
    },
    {
     "t": "HDFC card",
-    "d": "card:hdfc · ending 4411",
+    "d": "card:hdfc",
     "k": "button",
-    "b": "Reveal",
-    "b2": "Delete",
+    "b": "Delete",
     "danger": true
    },
    {
-    "t": "Home address",
+    "t": "Home",
     "d": "addr:home",
     "k": "button",
-    "b": "Reveal",
-    "b2": "Delete",
+    "b": "Delete",
+    "danger": true
+   },
+   {
+    "t": "name@bank",
+    "d": "upi:personal",
+    "k": "button",
+    "b": "Delete",
     "danger": true
    },
    {
     "h": "Add to the wallet"
    },
    {
-    "t": "Add an item",
-    "d": "Typed values go straight to your wallet and are cleared",
-    "k": "button",
-    "b": "Add an item"
-   },
-   {
     "t": "What are you adding?",
-    "d": "Kind of item the form below saves",
+    "d": "Kind of item to save",
     "k": "choice",
     "o": [
      "Login",
@@ -932,97 +1535,214 @@ var pages = [
    },
    {
     "t": "Password",
-    "d": "Login only, stored in the wallet",
+    "d": "Login only; stored in the wallet, never sent to the model",
     "k": "input",
     "v": "Password"
    },
    {
     "t": "Site address (optional)",
-    "d": "Nimbus fills this login only on this site",
+    "d": "Login only; Nimbus fills it on this site only",
     "k": "input",
     "v": "https://www.blinkit.com"
    },
    {
+    "t": "Card number",
+    "d": "Card only",
+    "k": "input",
+    "v": "Card number"
+   },
+   {
+    "t": "Expiry",
+    "d": "Card only; looks like 08/29",
+    "k": "input",
+    "v": "08/29"
+   },
+   {
+    "t": "Name on card",
+    "d": "Card only",
+    "k": "input",
+    "v": "Name on card"
+   },
+   {
+    "t": "CVV (stored because you turned that on under Limits)",
+    "d": "Card only; shown when Store card CVV is on",
+    "k": "input",
+    "v": "CVV"
+   },
+   {
+    "t": "UPI ID",
+    "d": "UPI only; looks like name@bank",
+    "k": "input",
+    "v": "name@bank"
+   },
+   {
+    "t": "Full name",
+    "d": "Address only",
+    "k": "input",
+    "v": "Full name"
+   },
+   {
+    "t": "Address line 1",
+    "d": "Address only; required",
+    "k": "input",
+    "v": "Address line 1"
+   },
+   {
+    "t": "Address line 2",
+    "d": "Address only",
+    "k": "input",
+    "v": "Address line 2"
+   },
+   {
+    "t": "City",
+    "d": "Address only",
+    "k": "input",
+    "v": "City"
+   },
+   {
+    "t": "State",
+    "d": "Address only",
+    "k": "input",
+    "v": "State"
+   },
+   {
+    "t": "PIN code",
+    "d": "Address only",
+    "k": "input",
+    "v": "PIN code"
+   },
+   {
+    "t": "Phone",
+    "d": "Address only",
+    "k": "input",
+    "v": "Phone"
+   },
+   {
     "t": "Save to wallet",
-    "d": "Saves the item above into the wallet",
+    "d": "Clears the typed values from this page once sent",
     "k": "button",
-    "b": "Save to wallet"
+    "b": "Save to wallet",
+    "b2": "Cancel"
    },
    {
     "h": "Limits"
    },
    {
     "t": "Limit per order (₹)",
-    "d": "Above this, an order needs an extra confirmation.",
+    "d": "Above this, an order needs an extra confirmation",
     "k": "input",
     "v": "1000"
    },
    {
     "t": "Limit per day (₹)",
-    "d": "Counts orders that were placed today.",
+    "d": "Counts orders that were placed today",
     "k": "input",
     "v": "3000"
    },
    {
     "t": "Lock after idle (minutes)",
-    "d": "Also locks when the screen locks or the computer sleeps.",
+    "d": "Also locks when the screen locks or the computer sleeps",
     "k": "input",
     "v": "5"
    },
    {
-    "t": "https://www.blinkit.com",
-    "d": "Shop Nimbus may order from",
-    "k": "button",
-    "b": "Remove"
-   },
-   {
-    "t": "https://www.zepto.com",
-    "d": "Shop Nimbus may order from",
-    "k": "button",
-    "b": "Remove"
-   },
-   {
-    "t": "Add a shop",
-    "d": "Type a shop address, then press Add",
+    "t": "Shops Nimbus may order from",
+    "d": "Shop address, like https://www.blinkit.com",
     "k": "input",
     "v": "https://www.blinkit.com"
    },
    {
     "t": "Add shop",
-    "d": "Adds the address typed above to the allowed list",
+    "d": "Adds the shop address above to the allow-list",
     "k": "button",
     "b": "Add"
    },
    {
-    "h": "Weaker options (off by default)"
+    "t": "https://www.blinkit.com",
+    "d": "Allowed shop",
+    "k": "button",
+    "b": "Remove"
+   },
+   {
+    "t": "https://www.bigbasket.com",
+    "d": "Allowed shop",
+    "k": "button",
+    "b": "Remove"
    },
    {
     "t": "Store card CVV",
-    "d": "Saves the 3 or 4 digits inside the wallet. Safer left off.",
+    "d": "Saves the 3 or 4 digits inside the wallet",
     "k": "switch",
     "v": 0
    },
    {
     "t": "Approve payments from my phone",
-    "d": "Off means paying can only be approved on this computer.",
+    "d": "Off means paying can only be approved on this computer",
     "k": "switch",
     "v": 0
    },
    {
-    "t": "Save limit changes",
-    "d": "Applies the limits, shop list and options above",
+    "t": "Save limits",
+    "d": "Saves limits, auto-lock and shop list",
     "k": "button",
     "b": "Save",
     "b2": "Reset"
+   },
+   {
+    "h": "Audit"
+   },
+   {
+    "t": "Audit log",
+    "d": "Every fill and order, newest first; no secrets in it",
+    "k": "value",
+    "v": "Log intact, 3 entries"
+   },
+   {
+    "t": "Refresh audit",
+    "d": "Reloads the log",
+    "k": "button",
+    "b": "Refresh"
+   },
+   {
+    "t": "Filled",
+    "d": "login:blinkit  ·  https://www.blinkit.com  ·  ok",
+    "k": "value",
+    "v": "12 Dec, 10:14"
+   },
+   {
+    "t": "Unlocked",
+    "d": "Wallet unlocked",
+    "k": "value",
+    "v": "12 Dec, 10:12"
+   },
+   {
+    "t": "Order result",
+    "d": "Order placed",
+    "k": "value",
+    "v": "11 Dec, 19:40"
    },
    {
     "h": "Forget all"
    },
    {
     "t": "Forget all",
-    "d": "Removes every saved login, card, UPI ID and address from Nimbus",
+    "d": "Erases every saved login, card, UPI ID and address",
     "k": "button",
     "b": "Forget all",
+    "danger": true
+   },
+   {
+    "t": "Type FORGET ALL",
+    "d": "Erase is enabled only when this reads FORGET ALL",
+    "k": "input",
+    "v": "Type FORGET ALL"
+   },
+   {
+    "t": "Erase everything",
+    "d": "Confirms the erase",
+    "k": "button",
+    "b": "Erase everything",
+    "b2": "Keep my data",
     "danger": true
    }
   ]
@@ -1118,14 +1838,14 @@ var pages = [
  {
   "id": "learned",
   "n": "Learned",
-  "d": "What Nimbus has learned, its review queue and recorded macros.",
+  "d": "What Nimbus learned: review, edit, forget and replay macros",
   "rows": [
    {
     "h": "How Nimbus learns"
    },
    {
     "t": "How Nimbus learns",
-    "d": "Choose whether new items are saved automatically",
+    "d": "Every new item waits in Review for your approval",
     "k": "choice",
     "o": [
      "Learn automatically",
@@ -1139,73 +1859,64 @@ var pages = [
     "h": "Learned"
    },
    {
-    "t": "Section",
-    "d": "Switch between Learned, Review and Macros",
-    "k": "choice",
-    "o": [
-     "Learned",
-     "Review",
-     "Macros"
-    ],
-    "v": 0
-   },
-   {
     "t": "Filter by type",
-    "d": "Shows one kind of learned item",
+    "d": "Shows only this kind of item",
     "k": "choice",
     "o": [
      "All",
      "Facts",
      "Rules",
      "Skills",
-     "Lessons"
+     "Lessons",
+     "Concepts",
+     "Notes"
     ],
     "v": 0
    },
    {
     "t": "Filter by status",
-    "d": "Shows items in one status",
+    "d": "Shows only items at this stage",
     "k": "choice",
     "o": [
      "All",
+     "Quarantined",
      "Candidate",
-     "Probation",
+     "On trial",
      "Active",
      "Suspect"
     ],
     "v": 0
    },
    {
-    "t": "Prefers metric units",
-    "d": "Fact · Active · Trust 80%",
+    "t": "Uses Hinglish when I do",
+    "d": "Rule · Active · trust 82%",
     "k": "button",
-    "b": "Forget",
-    "danger": true
+    "b": "Edit",
+    "b2": "Forget"
    },
    {
-    "t": "Reply in short sentences",
-    "d": "Rule · Probation · Trust 60%",
+    "t": "Blinkit reorder sits under the cart",
+    "d": "Skill · On trial · trust 60%",
     "k": "button",
-    "b": "Forget",
-    "danger": true
+    "b": "Edit",
+    "b2": "Forget"
    },
    {
-    "t": "Uses Zoho Mail for work",
-    "d": "Fact · Active · Trust 90%",
+    "t": "Mum's birthday is in March",
+    "d": "Fact · Candidate · trust 40%",
     "k": "button",
-    "b": "Forget",
-    "danger": true
+    "b": "Edit",
+    "b2": "Forget"
    },
    {
-    "t": "Undo and redo",
-    "d": "Undo the last change or redo it, from the page header",
+    "t": "Show more",
+    "d": "Appears when there are more items than fit on the page",
     "k": "button",
-    "b": "Undo",
-    "b2": "Redo"
+    "b": "Show 30 more"
    },
    {
     "t": "Forget everything",
-    "d": "Wipes all learned items. Macros are kept. Can't be undone.",
+    "d": "Wipes all learned items; macros are kept. Cannot be undone",
     "k": "button",
     "b": "Forget all…",
     "danger": true
@@ -1214,15 +1925,15 @@ var pages = [
     "h": "Review"
    },
    {
-    "t": "Replies go out after my review",
-    "d": "Candidate · Waiting for approval",
+    "t": "Lunch order is usually biryani",
+    "d": "Candidate · confidence 64%. Edit is also on this row",
     "k": "button",
     "b": "Approve",
     "b2": "Reject"
    },
    {
-    "t": "Share notes with the team",
-    "d": "Candidate · Waiting for approval",
+    "t": "Reply to clients in Hindi",
+    "d": "Quarantined · confidence 35%",
     "k": "button",
     "b": "Approve",
     "b2": "Reject"
@@ -1231,20 +1942,25 @@ var pages = [
     "h": "Macros"
    },
    {
-    "t": "invoice",
-    "d": "3 steps · last run 2026-12-18",
+    "t": "Invoice run",
+    "d": "4 steps  ·  last run 14 Dec",
     "k": "button",
     "b": "Run",
     "b2": "Delete",
     "danger": true
    },
    {
-    "t": "email summary",
-    "d": "5 steps",
+    "t": "Macro name",
+    "d": "Shown while renaming a macro (F2)",
+    "k": "input",
+    "v": "Name"
+   },
+   {
+    "t": "Rename macro",
+    "d": "Saves the new name or cancels",
     "k": "button",
-    "b": "Run",
-    "b2": "Delete",
-    "danger": true
+    "b": "Save",
+    "b2": "Cancel"
    }
   ]
  },
@@ -1323,64 +2039,78 @@ var pages = [
  {
   "id": "profiles",
   "n": "Profiles",
-  "d": "Switch between profiles and edit what each one changes.",
+  "d": "Switch profiles and edit what each one changes",
   "rows": [
    {
     "h": "Profiles"
    },
    {
+    "t": "Switch automatically",
+    "d": "Changes profile when a game, streaming app or editor opens",
+    "k": "switch",
+    "v": 0
+   },
+   {
     "t": "New profile",
-    "d": "Creates a profile that starts from the default",
+    "d": "Creates a profile that only lists what it changes",
     "k": "button",
     "b": "New profile"
    },
    {
     "t": "Default",
-    "d": "Your normal settings · In use",
-    "k": "value",
-    "v": "In use"
+    "d": "Built in  ·  In use  ·  your normal settings",
+    "k": "button",
+    "b": "Use now"
    },
    {
     "t": "Gaming",
-    "d": "Push to talk · Do not disturb",
+    "d": "Push to talk  ·  Do not disturb",
     "k": "button",
     "b": "Use now"
    },
    {
-    "t": "Editing",
-    "d": "Same as default",
+    "t": "Meetings",
+    "d": "Always listening  ·  Same as default otherwise",
     "k": "button",
     "b": "Use now"
    },
    {
-    "h": "Switch automatically"
-   },
-   {
-    "t": "Switch automatically",
-    "d": "Changes profile when a game, stream or editor opens",
-    "k": "switch",
-    "v": 0
-   },
-   {
-    "h": "Edit profile"
+    "h": "Edit profile: Gaming"
    },
    {
     "t": "Name",
-    "d": "Up to 24 characters",
+    "d": "Up to 24 characters; must be unique",
     "k": "input",
     "v": "Gaming"
    },
    {
     "t": "Duplicate profile",
-    "d": "Makes a copy of this profile",
+    "d": "Copies this profile",
     "k": "button",
     "b": "Duplicate"
    },
    {
+    "t": "Custom",
+    "d": "Overrides the default for Model",
+    "k": "switch",
+    "v": 1
+   },
+   {
     "t": "Model",
     "d": "The model Nimbus thinks with while this profile is in use",
-    "k": "value",
-    "v": "Same as default"
+    "k": "choice",
+    "o": [
+     "Fast",
+     "Balanced",
+     "Thinking"
+    ],
+    "v": 1
+   },
+   {
+    "t": "Custom",
+    "d": "Overrides the default for Listening",
+    "k": "switch",
+    "v": 1
    },
    {
     "t": "Listening",
@@ -1393,15 +2123,27 @@ var pages = [
     "v": 0
    },
    {
+    "t": "Custom",
+    "d": "Overrides the default for Do not disturb",
+    "k": "switch",
+    "v": 1
+   },
+   {
     "t": "Do not disturb",
     "d": "Mute system notifications while this profile is in use",
     "k": "switch",
     "v": 1
    },
    {
+    "t": "Custom",
+    "d": "Overrides the default for Hide widgets",
+    "k": "switch",
+    "v": 1
+   },
+   {
     "t": "Hide widgets",
-    "d": "Quiet widget kinds stay hidden (pick any)",
-    "k": "choice",
+    "d": "Quiet cards of these kinds stay hidden; answers and timers always show",
+    "k": "multi",
     "o": [
      "Media",
      "Weather",
@@ -1409,55 +2151,90 @@ var pages = [
      "Reminders",
      "News"
     ],
-    "v": 0
+    "v": [
+     0,
+     2
+    ]
+   },
+   {
+    "t": "Custom",
+    "d": "Overrides the default for Hotkeys",
+    "k": "switch",
+    "v": 1
    },
    {
     "t": "Show or hide the bar",
-    "d": "Hotkey on for this profile",
+    "d": "Hotkey, on in this profile",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Push to talk",
-    "d": "Hotkey on for this profile",
+    "d": "Hotkey, on in this profile",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Stop",
-    "d": "Hotkey on for this profile",
+    "d": "Hotkey, on in this profile",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "t": "Custom",
+    "d": "Overrides the default for Allowed actions",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Allowed actions",
-    "d": "What Nimbus may do on its own (pick any)",
-    "k": "choice",
+    "d": "What Nimbus may do on its own; anything off always asks or is refused",
+    "k": "multi",
     "o": [
      "Files",
      "Apps",
      "Browser",
      "Terminal",
-     "Mouse and keyboard"
+     "Mouse and keyboard",
+     "Messages"
     ],
+    "v": [
+     0,
+     1,
+     2,
+     5
+    ]
+   },
+   {
+    "t": "Custom",
+    "d": "Overrides the default for Accent",
+    "k": "switch",
     "v": 0
    },
    {
     "t": "Accent",
     "d": "A shade of your own accent, to tell profiles apart",
-    "k": "value",
-    "v": "Same as default"
+    "k": "choice",
+    "o": [
+     "Your accent",
+     "Shade 2 of 6",
+     "Shade 3 of 6",
+     "Shade 4 of 6",
+     "Shade 5 of 6",
+     "Shade 6 of 6"
+    ],
+    "v": 0
    },
    {
-    "t": "Changes",
-    "d": "Save applies the edits above, Revert discards them",
+    "t": "Save profile",
+    "d": "Enabled only when there are unsaved changes and the name is valid",
     "k": "button",
     "b": "Save",
     "b2": "Revert"
    },
    {
     "t": "Delete profile",
-    "d": "Not for the default profile. Can't be undone.",
+    "d": "Default cannot be deleted; if in use, Nimbus goes back to default",
     "k": "button",
     "b": "Delete",
     "danger": true
@@ -1467,62 +2244,30 @@ var pages = [
  {
   "id": "appearance",
   "n": "Appearance",
-  "d": "Colours, orb and bar look, text size, motion, name and accessibility.",
+  "d": "Orb, theme, accent, text size, motion, name and accessibility",
   "rows": [
    {
+    "h": "Follow system"
+   },
+   {
     "t": "Follow system",
-    "d": "Use the system theme, accent and text size again",
+    "d": "Puts theme, accent, text size, motion and corners back to system",
     "k": "button",
     "b": "Follow system"
    },
    {
-    "h": "Orb and bar"
-   },
-   {
-    "t": "Orb only",
-    "d": "Idle and working show just the orb. Click it to open the bar.",
-    "k": "switch",
-    "v": 1
-   },
-   {
-    "t": "Always show the bar",
-    "d": "Keep the full command bar on screen.",
-    "k": "switch",
-    "v": 0
+    "h": "The orb"
    },
    {
     "t": "Orb size",
-    "d": "The orb on screen resizes as you drag.",
+    "d": "The orb on screen resizes as you drag",
     "k": "slider",
     "v": 0.4,
     "u": "112 px"
    },
    {
-    "t": "Adapt to the wallpaper",
-    "d": "A faint shade behind the orb keeps it readable on bright wallpapers.",
-    "k": "switch",
-    "v": 1
-   },
-   {
-    "t": "Bar size",
-    "d": "How large the command bar is.",
-    "k": "choice",
-    "o": [
-     "Small",
-     "Medium",
-     "Large"
-    ],
-    "v": 1
-   },
-   {
-    "t": "Compact bar",
-    "d": "Tighter spacing, less height.",
-    "k": "switch",
-    "v": 0
-   },
-   {
-    "t": "Bar position",
-    "d": "Where the bar sits on the screen (top-left and top-right hidden)",
+    "t": "Where it rests",
+    "d": "Drag the orb anywhere; this is where it goes back to",
     "k": "choice",
     "o": [
      "Where I put it",
@@ -1534,11 +2279,42 @@ var pages = [
     "v": 0
    },
    {
-    "h": "Colour scheme and accent"
+    "t": "Where pills open",
+    "d": "Auto picks the side with the most room",
+    "k": "choice",
+    "o": [
+     "Auto",
+     "Right",
+     "Left",
+     "Above",
+     "Below"
+    ],
+    "v": 0
+   },
+   {
+    "t": "Eyes when idle",
+    "d": "The orb rests as two small eyes that look around",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "t": "Running things beside the orb",
+    "d": "Timers, music and long jobs ride next to it",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "t": "Adapt to the wallpaper",
+    "d": "A faint shade behind the orb keeps it readable on bright wallpapers",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "h": "Colour scheme"
    },
    {
     "t": "Theme",
-    "d": "Follows your system, which is dark right now.",
+    "d": "Follows your system, which is dark right now",
     "k": "choice",
     "o": [
      "Auto",
@@ -1549,8 +2325,11 @@ var pages = [
     "v": 0
    },
    {
+    "h": "Accent colour"
+   },
+   {
     "t": "Accent source",
-    "d": "Used only for what is selected, live or in progress.",
+    "d": "Used only for what is selected, live or in progress",
     "k": "choice",
     "o": [
      "System",
@@ -1560,24 +2339,56 @@ var pages = [
     "v": 0
    },
    {
-    "t": "Swatch",
-    "d": "Accent colour picked from the swatches (Rose not shown)",
+    "t": "Taken from your system",
+    "d": "Shown when the accent source is System",
+    "k": "value",
+    "v": "#3b82f6"
+   },
+   {
+    "t": "Theme file",
+    "d": "Read-only; edit it, or let matugen or pywal write it",
+    "k": "value",
+    "v": "~/.config/nimbus/theme.json"
+   },
+   {
+    "t": "Reload theme file",
+    "d": "Shown when the accent source is theme.json",
+    "k": "button",
+    "b": "Reload",
+    "b2": "Open file"
+   },
+   {
+    "t": "Accent",
+    "d": "Shown when the accent source is Pick a colour",
     "k": "choice",
     "o": [
      "Blue",
      "Teal",
      "Green",
      "Amber",
-     "Coral"
+     "Coral",
+     "Rose"
     ],
     "v": 0
+   },
+   {
+    "t": "Custom hex",
+    "d": "Six digits, like #3b82f6",
+    "k": "input",
+    "v": "#rrggbb"
+   },
+   {
+    "t": "Contrast check",
+    "d": "Measured live from the colours you have chosen",
+    "k": "value",
+    "v": "Passes"
    },
    {
     "h": "Shape and surfaces"
    },
    {
     "t": "Corner rounding",
-    "d": "How round cards, fields and buttons are.",
+    "d": "How round cards, fields and buttons are",
     "k": "choice",
     "o": [
      "Match system",
@@ -1589,23 +2400,26 @@ var pages = [
    },
    {
     "t": "Reduce transparency",
-    "d": "Solid backgrounds and no shadows. Easier to read on busy wallpapers.",
+    "d": "Solid backgrounds and no shadows",
     "k": "switch",
     "v": 0
    },
    {
-    "h": "Text size and motion"
+    "h": "Text size"
    },
    {
     "t": "Size of text in Nimbus",
-    "d": "Applies to the bar, cards and settings. Buttons grow with it.",
+    "d": "Applies to the bar, cards and settings; 85% to 150%",
     "k": "slider",
     "v": 0.23,
     "u": "100%"
    },
    {
+    "h": "Motion"
+   },
+   {
     "t": "Animations",
-    "d": "Fades and movement are replaced by instant changes when reduced.",
+    "d": "Match system, reduce, or full",
     "k": "choice",
     "o": [
      "Match system",
@@ -1619,14 +2433,26 @@ var pages = [
    },
    {
     "t": "Avatar",
-    "d": "Picture shown on the bar. Choose one, or remove it.",
+    "d": "Picture shown instead of the first letter of the name",
     "k": "button",
-    "b": "Change image",
+    "b": "Choose image",
     "b2": "Remove"
    },
    {
+    "t": "Picture file",
+    "d": "Path to a PNG, JPG or WebP, max 2 MB",
+    "k": "input",
+    "v": "Path to a PNG, JPG or WebP (max 2 MB)"
+   },
+   {
+    "t": "Use picture",
+    "d": "Applies the path typed above",
+    "k": "button",
+    "b": "Use"
+   },
+   {
     "t": "Name",
-    "d": "Shown on the bar and in replies.",
+    "d": "Shown on the bar and in replies, up to 24 characters",
     "k": "input",
     "v": "Nimbus"
    },
@@ -1634,27 +2460,20 @@ var pages = [
     "t": "Wake word",
     "d": "Wake word shown (same as name)",
     "k": "input",
-    "v": "Wake word shown (same as name)"
+    "v": "Nimbus"
    },
    {
     "t": "Persona",
-    "d": "Describe the tone in your own words.",
+    "d": "Describe the tone in your own words",
     "k": "input",
-    "v": "For example: short, dry and friendly."
-   },
-   {
-    "t": "Save changes",
-    "d": "Saves the name, persona and appearance edits above",
-    "k": "button",
-    "b": "Save",
-    "b2": "Reset"
+    "v": "How should it talk? e.g. calm, short and a little dry."
    },
    {
     "h": "Accessibility"
    },
    {
     "t": "Spoken updates",
-    "d": "What a screen reader hears while Nimbus works.",
+    "d": "What a screen reader hears while Nimbus works",
     "k": "choice",
     "o": [
      "Every change",
@@ -1665,19 +2484,19 @@ var pages = [
    },
    {
     "t": "Sound cues",
-    "d": "A short tone when Nimbus starts and stops listening.",
+    "d": "A short tone when Nimbus starts and stops listening",
     "k": "switch",
     "v": 1
    },
    {
     "t": "Captions for speech",
-    "d": "Keep what Nimbus says on screen as text.",
+    "d": "Keep what Nimbus says on screen as text",
     "k": "switch",
     "v": 0
    },
    {
     "t": "Keyboard hints",
-    "d": "Show shortcut keys next to buttons and in the footer.",
+    "d": "Show shortcut keys next to buttons and in the footer",
     "k": "switch",
     "v": 1
    }
@@ -2119,92 +2938,101 @@ var pages = [
  {
   "id": "setup",
   "n": "Setup",
-  "d": "One row per onboarding step, plus privacy summary and diagnostics.",
+  "d": "Setup checklist: brain, mic, shortcut, connections and privacy",
   "rows": [
+   {
+    "h": "Banner (shows while the brain is not ready)"
+   },
+   {
+    "t": "Nimbus can't answer yet. Fix the brain.",
+    "d": "The only required step. Opens the brain screen",
+    "k": "button",
+    "b": "Fix the brain"
+   },
    {
     "h": "Steps"
    },
    {
     "t": "Brain",
-    "d": "The brain that answers your requests. Required.",
+    "d": "The model Nimbus thinks with. Nimbus needs this one to answer.",
     "k": "button",
-    "b": "Run again"
+    "b": "Fix"
    },
    {
     "t": "Microphone",
-    "d": "Hears your voice.",
+    "d": "Lets you talk to Nimbus instead of typing.",
     "k": "button",
-    "b": "Run again"
+    "b": "Re-run"
    },
    {
-    "t": "Hotkey",
-    "d": "Shortcut that wakes Nimbus.",
+    "t": "Shortcut",
+    "d": "The keys that wake Nimbus from any app.",
+    "k": "button",
+    "b": "Re-run"
+   },
+   {
+    "t": "Spoken replies",
+    "d": "Lets Nimbus read its answers out loud.",
     "k": "button",
     "b": "Set up"
    },
    {
-    "t": "Voice reply",
-    "d": "Lets Nimbus answer out loud.",
-    "k": "button",
-    "b": "Set up"
-   },
-   {
-    "t": "Connect",
-    "d": "Connects Nimbus to your apps.",
+    "t": "Connections",
+    "d": "Your browser and Premiere Pro.",
     "k": "button",
     "b": "Fix"
    },
    {
     "t": "Browser",
-    "d": "Lets Nimbus use your browser.",
+    "d": "Lets Nimbus read and click in your tabs when you ask.",
     "k": "button",
     "b": "Set up"
    },
    {
-    "t": "Premiere",
-    "d": "Not needed right now.",
-    "k": "button",
-    "b": "Set up"
+    "t": "Premiere Pro",
+    "d": "Lets Nimbus edit your timeline by voice.",
+    "k": "value",
+    "v": "Not applicable"
    },
    {
     "t": "Try it",
-    "d": "Runs a first task to check everything.",
+    "d": "A few real commands to run once.",
     "k": "button",
     "b": "Set up"
    },
    {
-    "h": "Privacy"
+    "h": "What leaves this computer"
    },
    {
     "t": "Voice",
-    "d": "Where your voice is handled",
+    "d": "Turned into text on this computer",
     "k": "value",
-    "v": "On this computer"
+    "v": "Turned into text on this computer"
    },
    {
     "t": "Requests",
-    "d": "Where your requests go",
+    "d": "Sent to the brain in use. Nothing is sent until you ask",
     "k": "value",
-    "v": "Stay on this computer"
+    "v": "Sent to Claude"
    },
    {
     "t": "Cloud",
-    "d": "Cloud use while the brain is local",
+    "d": "Shown only when the brain is a local server",
     "k": "value",
     "v": "None"
    },
    {
-    "h": "Actions"
+    "h": "Footer"
    },
    {
-    "t": "Run full setup",
-    "d": "Starts from the welcome screen, nothing hidden.",
+    "t": "Run full setup again",
+    "d": "Walks through every screen from Welcome, nothing hidden",
     "k": "button",
-    "b": "Run full setup"
+    "b": "Run full setup again"
    },
    {
     "t": "Copy diagnostics",
-    "d": "Copies a redacted report for support.",
+    "d": "Diagnostics leave out keys and pairing codes",
     "k": "button",
     "b": "Copy diagnostics"
    }

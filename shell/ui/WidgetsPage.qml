@@ -22,6 +22,7 @@ Item {
     // ---- in ----
     property var widgets: []
     property var stickies: []
+    readonly property var hiddenWidgets: widgets.filter(function (w) { return w.enabled !== true && w.broken !== true })   // hidden by their cross, by voice, or never shown
     property bool layerVisible: true
     property bool loading: false
     property string error: ""
@@ -173,6 +174,31 @@ Item {
                             text: qsTr("Arrow keys move a widget. Alt and arrow keys resize it. Shift moves in bigger steps. Esc finishes.") }
                         Row { spacing: Theme.sp.xs
                             KeyCap { keys: ["Alt", "←↑→↓"] } }
+                    }
+                }
+            }
+
+            // ------------------------------------------------ hidden: put away with their cross or by voice, still here
+            ColumnLayout {
+                visible: root.hiddenWidgets.length > 0
+                Layout.fillWidth: true
+                spacing: Theme.sp.sm
+                SectionHeader {
+                    Layout.fillWidth: true
+                    title: qsTr("Hidden")
+                    description: qsTr("Put away from the desktop. Show one to bring it back where you left it.")
+                }
+                Repeater {
+                    model: root.hiddenWidgets
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: Theme.sp.md
+                        Label { Layout.fillWidth: true; text: root.titleOf(modelData); elide: Text.ElideRight }
+                        Button {
+                            text: qsTr("Show")
+                            onClicked: { root.widgetSet(modelData.id, true); announcer.announce(qsTr("%1 added to the desktop").arg(root.titleOf(modelData)), false) }
+                        }
                     }
                 }
             }

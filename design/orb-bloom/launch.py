@@ -38,6 +38,22 @@ if __name__ == "__main__":
         from PySide6.QtCore import QSize
         view.setMinimumSize(QSize(W, 760)); view.setMaximumSize(QSize(W, 760))
     view.show()
+    if "--bench" in sys.argv:              # time every state on the real screen, write the numbers, quit
+        import json
+        out, res, st = sys.argv[sys.argv.index("--bench") + 1], [], {"i": 0}
+        beats = root.property("beats").toVariant()
+        QMetaObject.invokeMethod(root, "go", Q_ARG("QVariant", 0))
+        def tick():
+            n = root.property("fN") or 1
+            b = beats[st["i"]]
+            res.append({"i": st["i"], "n": b["n"], "scene": b.get("scene"), "avg_ms": round(root.property("fSum") / n * 1000, 1),
+                        "max_ms": round(root.property("fMax") * 1000, 1), "slow": root.property("fSlow"), "frames": n})
+            st["i"] += 1
+            if st["i"] >= len(beats):
+                Path(out).write_text(json.dumps(res, indent=0)); app.quit(); return
+            QMetaObject.invokeMethod(root, "go", Q_ARG("QVariant", st["i"]))
+        t = QTimer(); t.timeout.connect(tick); t.start(2200)
+        sys.exit(app.exec())
     if not SHOTS:
         sys.exit(app.exec())
     Path(SHOTS).mkdir(parents=True, exist_ok=True)

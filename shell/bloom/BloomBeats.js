@@ -1,4 +1,6 @@
 .pragma library
+.import "cards_beats.js" as CW
+.import "modes_Beats.js" as MB
 // BloomBeats: turns the host's `ui` state (and a little local UI state) into ONE "beat": what the orb and its pill show right now.
 // Pure logic, no drawing, no Quickshell: node-testable (tests/morph/bloom_beats.test.js) and QML-importable.
 //
@@ -32,7 +34,10 @@ var BEAT_IDS = [
     "timer", "timer-finished", "reminder", "weather", "rain", "now-playing", "a-sum", "converting", "the-time", "files", "your-day",
     "this-computer", "a-long-job", "translation", "alarm", "screenshot", "an-answer",
     "offline", "reconnecting", "microphone-off", "updating", "pairing-scan-the-code", "pairing-approve", "pairing-done",
-    "usage", "quick-actions", "choosing-a-model", "scheduled"
+    "usage", "quick-actions", "choosing-a-model", "scheduled",
+    // modes and notices (modes_Beats.js)
+    "in-control", "your-turn", "handing-back", "dictation", "focus-session", "focus-complete", "a-call-started", "recording-a-meeting",
+    "meeting-saved", "learning-your-voice", "voice-learned", "notification-history", "no-notifications", "a-tip", "repair-after-an-update"
 ]
 
 function str(v) { return v === undefined || v === null ? "" : String(v) }
@@ -104,6 +109,10 @@ function listRows(items, max) {
 
 // ---- cards (ui.card = the daemon's `card` event, d.type is the kind)
 function fromCard(d, ui) {
+    var mine = MB.card(d, ui)           // Modes and Notices: meeting, focus, the notification digest (modes_Beats.js)
+    if (mine) return mine
+    var own = CW.fromCard(d, ui)        // the Cards group: cards_beats.js
+    if (own) return own
     var t = str(d.type)
     var id = str(d.id)
     var copy = function (text) { return act("Copy", "copy", { text: str(text) }) }
@@ -194,8 +203,9 @@ function fromCard(d, ui) {
 }
 
 // ---- the main entry
-// ctx: { typing, panel: "" | "quick" | "model" | "jobs" | "cost", eyes, notice: "" | "offline" | "muted" | "updating", now (ms) }
-function compute(ui, ctx) {
+// ctx: { onb (a first-run setup beat), care (a reminder beat for ui.card), typing, panel: "" | "quick" | "model" | "jobs" | "cost", eyes, notice: "" | "offline" | "muted" | "updating", now (ms) }
+function compute(ui, ctx) { return MB.decorate(computeBeat(ui, ctx), ui) }      // decorate: the amber ring while Nimbus holds the mouse
+function computeBeat(ui, ctx) {
     ctx = ctx || {}
     var now = ctx.now || 0
     if (!ui) return mk("resting", GROUPS.talking, { scene: "ready" })
@@ -285,11 +295,15 @@ function compute(ui, ctx) {
         return mk("pairing-done", GROUPS.system, { scene: "fault", label: st === "expired" ? "Code expired" : "Not paired", text: st === "expired" ? "That code ran out of time." : "The phone was declined.",
             acts: [act("Done", "phone", { what: "dismiss" }), act("Try again", "phone", { what: "pair_start", extra: {} })] })
     }
+    var mb = MB.mode(ui, ctx)           // your turn, dictation, voice learning, "In control" (modes_Beats.js)
+    if (mb) return mb
     if (ui.stepWait) {
         var w = ui.stepWait
         return mk("a-choice", GROUPS.working, { scene: "waiting", label: "Next step?", text: str(w.label),
             acts: [act("Stop", "step", { id: w.id, "do": "stop" }), act("Skip", "step", { id: w.id, "do": "skip" }), act("Next", "step", { id: w.id, "do": "next" })], needsAnswer: true })
     }
+    // 3b. first-run setup: the wizard's current step, said by the orb (onboarding-care/OnboardingFlow.qml builds ctx.onb)
+    if (ctx.onb) return ctx.onb
     // 4. a menu panel the user opened from the orb
     if (ctx.panel === "quick") {
         var pal = ui.quickPalette, items = pal && pal.items ? pal.items : []
@@ -318,7 +332,10 @@ function compute(ui, ctx) {
             sub: Math.round(num(td.tokens) / 1000) + "k tokens  ·  " + money(mo.cost) + " this month", dismissable: true })
     }
     // 5. a result card
-    if (ui.card && ui.showResults !== false) return fromCard(ui.card, ui)
+    if (ui.card && ui.showResults !== false && !ctx.care) { var cb = fromCard(ui.card, ui); if (!cb.skip) return cb }
+    if (ui.card && ui.showResults !== false && ctx.care) return ctx.care     // ctx.care: the eye / stretch / water / break reminders (onboarding-care/care_beats.js)
+    var own2 = CW.fromUi(ui, ctx)       // folder access, setup test, Premiere, a cart warning: cards_beats.js
+    if (own2) return own2
     // 6. work in progress
     var sm = ui.stepsModel
     var nsteps = sm ? (typeof sm.count === "number" ? sm.count : (sm.length || 0)) : 0
@@ -346,6 +363,8 @@ function compute(ui, ctx) {
         return mk("listening", GROUPS.talking, { scene: "listening", label: "Listening", text: str(ui.partial) || "Go ahead, I’m listening." })
     // 9. the user typing
     if (ctx.typing === true) return mk("typing-a-request", GROUPS.talking, { scene: "ready", input: true, label: "Ask", hint: "Ask Nimbus anything…", wantsKeys: true })
+    var ib = MB.idleMode(ui, ctx)       // a meeting recording, a focus session, released, a repair offer, a tip (modes_Beats.js)
+    if (ib) return ib
     // 10. system moments
     if (ui.lstate === "loading" || ui.loadingModel === true) return mk("starting-up", GROUPS.talking, { scene: "ignition", label: "Starting", text: "Getting ready…" })
     if (ui.updating === true) return mk("updating", GROUPS.system, { scene: "ota", label: "Updating", text: "Installing the update", sub: "it restarts by itself" })
