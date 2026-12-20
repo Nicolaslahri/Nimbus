@@ -241,6 +241,20 @@ class Tailscale(unittest.TestCase):
         self.assertFalse(s["any_phone_online"])
         self.assertIn("18 days ago", reach.ago(s["phones"][0]["last_seen_s"]))
 
+    def test_iphone_named_localhost_uses_its_tailnet_name(self):
+        j = json.loads(tsjson(phones=[("localhost", "iOS", True, 0)]))
+        j["Peer"]["nodekey:0"]["DNSName"] = "iphone182.pc.ts.net."
+        s = self.ts(json.dumps(j))
+        self.assertEqual(s["phones"][0]["name"], "iphone182")
+
+    def test_ufw_does_not_decide_tailscale_traffic(self):
+        c = FakeCtx(have={"ufw", "systemctl"})
+        c.script(("systemctl", "is-active", "ufw"), (0, "active\n"))
+        c.script(("ufw", "status"), (1, "ERROR: You need to be root"))
+        rd = files(**{"/etc/default/ufw": 'DEFAULT_INPUT_POLICY="DROP"\n', "/etc/ufw/user.rules": None})
+        self.assertEqual(reach.firewall_state(c, 8790, "192.168.0.0/24", rd, "lan")["port"], "probably_blocked")
+        self.assertEqual(reach.firewall_state(c, 8790, "192.168.0.0/24", rd, "tailnet")["port"], "likely")
+
     def test_laptops_are_not_phones(self):
         s = self.ts(tsjson(phones=[("mac", "macOS", True, 0), ("Pixel", "android", True, 0)]))
         self.assertEqual([p["name"] for p in s["phones"]], ["Pixel"])

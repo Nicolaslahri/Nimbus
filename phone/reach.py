@@ -298,11 +298,15 @@ def check_firewalld(ctx, port: int, subnet: str | None) -> dict | None:
     return _fw("firewalld", True, "blocked", f"firewalld does not allow port {port}", can_fix=True, live=True)
 
 
-def check_ufw(ctx, port: int, subnet: str | None, read) -> dict | None:
+def check_ufw(ctx, port: int, subnet: str | None, read, path: str = "lan") -> dict | None:
     conf = read("/etc/ufw/ufw.conf") or ""
     enabled = bool(re.search(r"^ENABLED\s*=\s*yes", conf, re.M | re.I)) or _unit_active(ctx, "ufw")
     if not enabled:
         return None
+    if path != "lan":
+        # tailscaled puts its own "accept everything from tailscale0" rule (ts-input) in front of ufw, so ufw does not
+        # decide Tailscale traffic. Not readable without root, so "likely", never a red verdict.
+        return _fw("ufw", True, "likely", "ufw is on, and Tailscale adds its own rule ahead of it for Tailscale traffic")
     rc, out = _run(ctx, ["ufw", "status"]) if ctx.have("ufw") else (1, "")
     if rc == 0 and "inactive" in out.lower():
         return None
@@ -418,7 +422,7 @@ def firewall_state(ctx, port: int, subnet: str | None, read=_read, path: str = "
     if getattr(ctx, "os", "linux") == "windows":
         r = check_windows(ctx, port, python_exe) or _fw("none", False, "unknown", "")
         return dict(r, layers=[r])
-    layers = [r for r in (check_firewalld(ctx, port, subnet), check_ufw(ctx, port, subnet, read),
+    layers = [r for r in (check_firewalld(ctx, port, subnet), check_ufw(ctx, port, subnet, read, path),
                           check_nftables(ctx, port, subnet, read, path)) if r]
     if not layers:
         r = _fw("none", False, "open", "No firewall is blocking incoming connections", live=True)
@@ -465,7 +469,10 @@ def tailscale_state(ctx, ts_exe: str | None = None) -> dict:
                 seen = max(0, now - datetime.datetime.fromisoformat(ls.replace("Z", "+00:00")).timestamp())
             except ValueError:
                 seen = None
-        d["phones"].append({"name": str(p.get("HostName") or p.get("DNSName", "").split(".")[0] or "phone"),
+        label = str(p.get("DNSName", "")).split(".")[0]
+        host = str(p.get("HostName") or "")
+        # iPhones report the host name "localhost"; the tailnet name ("iphone182") is the one the user sees in Tailscale
+        d["phones"].append({"name": label if host.lower() in ("", "localhost") and label else host or label or "phone",
                             "online": bool(p.get("Online")), "last_seen_s": seen, "os": str(p.get("OS", ""))})
     d["any_phone_online"] = any(p["online"] for p in d["phones"])
     return d
@@ -593,7 +600,7 @@ def snapshot(ctx, *, listeners: list[dict], serve_url: str | None = None, cfg: d
     lan = next((l["ip"] for l in listeners if l.get("kind") == "lan"), None) or lan_ip
     subnet = lan_subnet(ctx, lan) if lan else None
     fw = firewall_state(ctx, port, subnet, read, "lan", python_exe)
-    fw_ts = fw if fw["kind"] not in ("nftables",) else firewall_state(ctx, port, subnet, read, "tailnet", python_exe)
+    fw_ts = firewall_state(ctx, port, subnet, read, "tailnet", python_exe)
     ts = tailscale_state(ctx, ts_exe)
     urls = _urls(listeners, serve_url)
     paths = [_ts_path(urls, ts, fw_ts, listeners), _home_path(urls, cfg, lan, subnet, fw, lan_seen)]
@@ -718,12 +725,10 @@ def _nft_script(ctx, fw, subnet: str, port: int, read, opening: bool):
     new = nft_edit(conf, rule, remove=not opening, table=tab, chain=ch) if conf is not None else None
     if not (fam and tab and ch):
         return _result(False, "Nimbus could not find the incoming-connections chain in your nftables rules.")
-    live_cmd = ""
-    if opening:
-        live_cmd = f"nft insert rule {fam} {tab} {ch} {rule}"
-    else:
-        live_cmd = (f"for h in $(nft -a list chain {fam} {tab} {ch} | sed -n 's/.*comment \"{MARK}\".*# handle \\([0-9]*\\)$/\\1/p'); "
-                    f"do nft delete rule {fam} {tab} {ch} handle $h; done")
+    del_cmd = (f"for h in $(nft -a list chain {fam} {tab} {ch} | sed -n 's/.*comment \"{MARK}\".*# handle \\([0-9]*\\)$/\\1/p'); "
+               f"do nft delete rule {fam} {tab} {ch} handle $h; done")
+    # opening twice must not stack a second live rule: drop any earlier Nimbus rule, then insert
+    live_cmd = f"{del_cmd} && nft insert rule {fam} {tab} {ch} {rule}" if opening else del_cmd
     if new is None:
         note = "nftables.conf has no input chain Nimbus can add to, so this change lasts until the next reboot." if opening else ""
         parts = [live_cmd]
