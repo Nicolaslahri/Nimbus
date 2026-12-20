@@ -1,0 +1,5 @@
+{"products":[
+ {"id":1,"title":"Cotton Kurta","handle":"cotton-kurta","variants":[{"title":"S","price":"1099.00","compare_at_price":"1499.00","sku":"CK-S","available":false},{"title":"M","price":"1199.00","compare_at_price":"1599.00","sku":"CK-M","available":true}],"images":[{"position":2,"src":"https://cdn.shopify.com/s/files/ck-2.jpg"},{"position":1,"src":"https://cdn.shopify.com/s/files/ck-1.jpg"}]},
+ {"id":2,"title":"Silver Anklet","handle":"silver-anklet","variants":[{"title":"Default","price":"899.00","compare_at_price":null,"sku":"SA-1","available":true}],"images":[{"position":1,"src":"https://cdn.shopify.com/s/files/sa-1.jpg"}]},
+ {"id":3,"title":"Gift Card","handle":"gift-card","variants":[{"title":"500","price":"500.00","compare_at_price":null,"sku":"","available":true}],"images":[]}
+]}

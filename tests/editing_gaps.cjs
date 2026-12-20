@@ -66,4 +66,39 @@ const plan = () => [mv('video', 1, 'B', 7, 10, 5), mv('video', 2, 'C', 11, 15, 8
     assert.equal(call(ctx, { movesJson: '{nope' }).success, false)
     assert.equal(call(ctx, { movesJson: '[]' }).data.moved, 0)
 }
-console.log('Passed: gaps (apply, preflight, lock, rollback)')
+// the ladder: native trackItem.move first (no start/end writes), rewrite when move is unavailable, honest rollback when neither
+{
+    const { ctx, v, a } = build()
+    let writes = 0, moves = 0
+    for (const c of [...v, ...a]) {
+        let s = c.start.seconds, e = c.end.seconds
+        Object.defineProperty(c, 'start', { get() { return { seconds: s } }, set(t) { writes++; s = t.seconds } })
+        Object.defineProperty(c, 'end', { get() { return { seconds: e } }, set(t) { writes++; e = t.seconds } })
+        c.move = (t) => { moves++; s += t.seconds; e += t.seconds }
+    }
+    const r = call(ctx, { movesJson: JSON.stringify(plan()), tolerance: 0.04 })
+    assert.equal(r.success, true, JSON.stringify(r)); assert.equal(r.data.method, 'move')
+    assert.equal(writes, 0); assert.equal(moves, 4)
+    assert.equal(v[2].start.seconds, 8); assert.equal(a[2].end.seconds, 12)
+    assert.equal(v[1].inPoint.seconds, 0); assert.equal(v[1].outPoint.seconds, 3)
+}
+{
+    const { ctx, v } = build()
+    for (const c of v) c.move = () => { throw new Error('move is not a function') }
+    const r = call(ctx, { movesJson: JSON.stringify(plan()), tolerance: 0.04 })
+    assert.equal(r.success, true, JSON.stringify(r)); assert.equal(r.data.method, 'rewrite')
+    assert.equal(v[1].start.seconds, 5)
+}
+{
+    // move lies (does nothing) and writes are ignored on the 4th clip: everything is put back
+    const { ctx, v, a } = build()
+    for (const c of [...v, ...a]) c.move = () => {}
+    const stuck = a[2]
+    let s = stuck.start.seconds, e = stuck.end.seconds
+    Object.defineProperty(stuck, 'start', { get() { return { seconds: s } }, set() {} })
+    Object.defineProperty(stuck, 'end', { get() { return { seconds: e } }, set() {} })
+    const r = call(ctx, { movesJson: JSON.stringify(plan()), tolerance: 0.04 })
+    assert.equal(r.success, false); assert.match(r.error, /put back|rewrite left/)
+    assert.equal(v[1].start.seconds, 7); assert.equal(v[2].start.seconds, 11); assert.equal(a[1].start.seconds, 7)
+}
+console.log('Passed: gaps (apply, preflight, lock, rollback, ladder)')

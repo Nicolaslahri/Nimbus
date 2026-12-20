@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import math
 import re
 import threading
@@ -33,6 +34,8 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 import premiere
+
+log = logging.getLogger("nimbus.editing")
 
 
 class SkillError(Exception):
@@ -176,22 +179,53 @@ class Context:
     """One request's view of Premiere. Handlers get one; tests build one with editing.testing.FakePremiere."""
 
     def __init__(self, call: Callable | None = None, progress: Callable | None = None,
-                 stopped: Callable | None = None, approved: bool = False, text: str = ""):
+                 stopped: Callable | None = None, approved: bool = False, text: str = "", safety: bool = True):
+        self.safety = safety    # False: groups skip the snapshot and timeline fingerprints (fake-bridge tests that count round trips)
         self._call = call or premiere.call
+        self._explicit_call = call is not None
+        self._bridge = None
         self.progress = progress or (lambda t: None)
         self.stopped = stopped or (lambda: False)
         self.approved = approved
         self.text = text
         self._timeline = None
-        self.steps = 0          # changes made in the current group
+        self._steps = 0         # changes made in the current group (see the `steps` property)
+        self._tl_dirty = False  # a change happened since the cached timeline was read
+        self._depth = 0         # nested group() depth; only the outermost group snapshots and records fingerprints
+        self._inexact = False   # an estimate disagreed with the host's measured undoSteps inside the current group
+
+    @property
+    def steps(self) -> int:
+        return self._steps
+
+    @steps.setter
+    def steps(self, v: int) -> None:
+        if v > self._steps:
+            self._tl_dirty = True       # skills that count `ctx.steps += n` themselves still invalidate the cached read
+        self._steps = v
 
     # ---- the bridge
+    @property
+    def bridge(self):
+        """The Bridge (editing.bridge.CepBridge, P08) when it can be built, else the plain premiere.call path.
+        A Context built with an explicit `call` (tests, replays) always uses that call."""
+        if self._bridge is None:
+            b = None
+            if not self._explicit_call:
+                try:
+                    from .bridge import CepBridge
+                    b = CepBridge()
+                except Exception:       # not built yet / different constructor: the current path still works
+                    b = None
+            self._bridge = b or _CallBridge(self._call)
+        return self._bridge
+
     def pp(self, fn: str, args: dict | None = None, timeout: float = 30.0):
         """One ExtendScript call. Raises SkillError with Premiere's own reason on failure."""
         if self.stopped():
             raise SkillError("stopped")
         try:
-            return self._call(fn, args or {}, timeout=timeout)
+            return self.bridge.evaluate(fn, args or {}, timeout)
         except premiere.PremiereError as e:
             raise SkillError(str(e)) from e
 
@@ -213,11 +247,13 @@ class Context:
         outPoint, selected, enabled, mediaPath, nodeId, speed}]}. Cached for this request; edits mark it stale."""
         if self._timeline is None or fresh:
             self._timeline = self.pp("nimbusTimeline", {}, timeout=20)
+            self._tl_dirty = False
         return self._timeline
 
     def set_timeline(self, tl: dict) -> None:
         """Seed the per-request cache with a snapshot already fetched (e.g. inside a batch)."""
         self._timeline = tl
+        self._tl_dirty = False
 
     def stale(self) -> None:
         self._timeline = None
@@ -250,6 +286,25 @@ class Context:
             raise SkillError("select a clip or put the playhead over one")
         return [c]
 
+    def describe(self, target: dict) -> str:
+        """A clip in words: 'A-cam at 00:12 on V1' (timecode on the sequence's frame grid; '+7f' when off a whole second)."""
+        name = target.get("name") or "clip"
+        out = f"{name} at {self.timecode(float(target.get('start', 0) or 0))}"
+        t = target.get("track")
+        if t is not None:
+            kind = target.get("trackType") or "video"
+            out += f" on {kind[0].upper()}{int(t) + 1}"
+        return out
+
+    def timecode(self, seconds: float) -> str:
+        fps = self.fps
+        total = self.frames(max(0.0, seconds))
+        whole, fr = divmod(total, max(1, int(round(fps))))
+        h, rem = divmod(whole, 3600)
+        m, sec = divmod(rem, 60)
+        base = f"{h}:{m:02d}:{sec:02d}" if h else f"{m:02d}:{sec:02d}"
+        return base + (f"+{fr}f" if fr else "")
+
     # ---- frames
     @property
     def fps(self) -> float:
@@ -264,42 +319,160 @@ class Context:
 
     # ---- changes
     @contextlib.contextmanager
-    def group(self, label: str):
-        """Changes inside count as one Nimbus operation for 'undo everything you just did'."""
+    def group(self, label: str, snapshot: bool = True):
+        """Changes inside count as one Nimbus operation for 'undo everything you just did'. The group is the unit of
+        safety: on enter (outermost group only) editing.snapshot.ensure(ctx, label) takes a cheap, fingerprint-deduped
+        snapshot when that module exists; on exit the history entry records the snapshot id and the timeline
+        fingerprint before and after, so undo can tell when stepping Ctrl+Z would hit the user's own edits."""
         start = self.steps
+        prev_inexact, self._inexact = self._inexact, False
+        outer = self._depth == 0
+        self._depth += 1
+        sid = None
+        if snapshot and outer and self.safety:
+            sid = _ensure_snapshot(self, label)
+        if sid is not None and self._timeline is None:
+            self._timeline = _fresh_timeline(self)       # ensure() normally left it cached already
+        fp_before = _fingerprint(self._timeline) if self._timeline is not None else None
         try:
             yield self
         finally:
+            self._depth -= 1
             n = self.steps - start
+            inexact = self._inexact
+            self._inexact = prev_inexact or inexact
+            tl = None
             if n:
-                HISTORY.push(label, n)
-            self.stale()
+                # the timeline as the group left it: the cached read when nothing changed since it (skills that verify
+                # by reading back already paid for it), else one fresh read. Undo needs it to see the user's own edits.
+                if self.safety:
+                    tl = self._timeline if (self._timeline is not None and not self._tl_dirty) else _fresh_timeline(self)
+                HISTORY.push(label, n, snapshot_id=sid, fp_before=fp_before,
+                             fp_after=_fingerprint(tl) if tl is not None else None, inexact=inexact)
+            if tl is not None:
+                self._timeline = tl
+            else:
+                self.stale()
 
     def change(self, fn: str, args: dict | None = None, undo_steps=1, timeout: float = 30.0):
-        """A call that changes the sequence: counted for undo (undo_steps = Premiere undo entries it makes).
-        undo_steps may be None (count the result's `undoSteps`, else 1) or a callable(result) -> int."""
+        """A call that changes the sequence: counted for undo. undo_steps is the caller's ESTIMATE of Premiere undo
+        entries (int, callable(result) -> int, or None = "use what the host measured"). When the host result carries a
+        `undoSteps` (the host's own count of the Premiere changes it made, not a reading of Premiere's undo stack, which has no API) it wins over the estimate, and a disagreement marks the group 'inexact' (undo then
+        restores the group's snapshot instead of counting Ctrl+Z)."""
         r = self.pp(fn, args, timeout)
+        measured = None
+        if isinstance(r, dict) and r.get("undoSteps") is not None:
+            try:
+                measured = int(r["undoSteps"])
+            except (TypeError, ValueError):
+                measured = None
         if undo_steps is None:
-            n = int(r.get("undoSteps", 1)) if isinstance(r, dict) else 1
-        elif callable(undo_steps):
-            n = int(undo_steps(r))
+            n = measured if measured is not None else 1
         else:
-            n = int(undo_steps)
+            est = int(undo_steps(r)) if callable(undo_steps) else int(undo_steps)
+            n = est if (measured is None or est == 0) else measured   # undo_steps=0: the caller counts (ctx.steps += ...) or means "not an undo step"
+            if est and measured is not None and measured != est:
+                self._inexact = True
         self.steps += n
         self.stale()
         return r
 
 
+class _CallBridge:
+    """The current path: one `call(fn, args, timeout=)` function (premiere.call, or a test fake)."""
+
+    def __init__(self, call: Callable):
+        self.call = call
+
+    def evaluate(self, fn: str, args: dict | None = None, timeout: float = 30.0):
+        return self.call(fn, args or {}, timeout=timeout)
+
+    def batch(self, steps: list, stop_on_error: bool = True, timeout: float = 60.0):
+        return self.evaluate("nimbusBatch", {"stepsJson": json.dumps([{"fn": f, "args": a or {}} for f, a in steps]),
+                                             "stopOnError": bool(stop_on_error)}, timeout)
+
+    def timeline(self):
+        return self.evaluate("nimbusTimeline", {}, 20)
+
+
+def _fingerprint(tl):
+    try:
+        from .undo import fingerprint
+        return fingerprint(tl)
+    except Exception:
+        return None
+
+
+def _fresh_timeline(ctx):
+    """The timeline right now, or None (never fails the edit). Reads through the bridge directly, not ctx.pp, so a group
+    that ends because the user pressed stop still records where it left the timeline."""
+    try:
+        tl = ctx.bridge.evaluate("nimbusTimeline", {}, 20)
+    except Exception:
+        return None
+    ctx._timeline = tl
+    ctx._tl_dirty = False
+    return tl
+
+
+def _ensure_snapshot(ctx, label: str):
+    """editing.snapshot.ensure(ctx, label) when the module exists. Never fails the edit."""
+    try:
+        from . import snapshot
+    except ImportError:
+        return None
+    try:
+        return snapshot.ensure(ctx, label)
+    except Exception as e:
+        log.warning("snapshot before %r failed: %s", label, e)
+        return None
+
+
+class Entry(tuple):
+    """One history item. As a tuple it is the old (label, steps, time) so `for label, steps, ts in HISTORY.items`
+    keeps working; indexes 3..5 and attributes give (snapshot_id, fingerprint_before, fingerprint_after) and
+    `inexact` marks a group whose step estimate and host measurement disagreed. len() stays 3 on purpose."""
+
+    def __new__(cls, label, steps, ts, snapshot_id=None, fp_before=None, fp_after=None, inexact=False):
+        o = super().__new__(cls, (label, steps, ts))
+        o.snapshot_id, o.fp_before, o.fp_after, o.inexact = snapshot_id, fp_before, fp_after, bool(inexact)
+        return o
+
+    def __getitem__(self, i):
+        if isinstance(i, int) and 3 <= i <= 5:
+            return (self.snapshot_id, self.fp_before, self.fp_after)[i - 3]
+        return tuple.__getitem__(self, i)
+
+    def __getnewargs__(self):           # copy/pickle: tuple's default would call __new__ with one tuple argument
+        return (self[0], self[1], self[2], self.snapshot_id, self.fp_before, self.fp_after, self.inexact)
+
+    def as_tuple(self) -> tuple:
+        return (self[0], self[1], self[2], self.snapshot_id, self.fp_before, self.fp_after)
+
+    def with_steps(self, steps: int) -> "Entry":
+        return Entry(self[0], steps, self[2], self.snapshot_id, self.fp_before, self.fp_after, self.inexact)
+
+
+def entry_of(e) -> Entry:
+    """Any history item (old 3-tuple, 6-tuple, Entry) as an Entry."""
+    if isinstance(e, Entry):
+        return e
+    e = tuple(e)
+    return Entry(e[0], e[1], e[2], *(e[3:6] if len(e) > 3 else ()))
+
+
 class _History:
-    """Nimbus's own operations, newest last: (label, Premiere undo steps, time)."""
+    """Nimbus's own operations, newest last: Entry (label, Premiere undo steps, time) + snapshot id and fingerprints."""
 
     def __init__(self):
-        self.items: list[tuple[str, int, float]] = []
+        self.items: list[tuple] = []
         self.lock = threading.Lock()
 
-    def push(self, label: str, steps: int) -> None:
+    def push(self, label: str, steps: int, snapshot_id=None, fp_before=None, fp_after=None, inexact: bool = False,
+             ts: float | None = None) -> None:
         with self.lock:
-            self.items = (self.items + [(label, steps, time.time())])[-50:]
+            e = Entry(label, steps, time.time() if ts is None else ts, snapshot_id, fp_before, fp_after, inexact)
+            self.items = (self.items + [e])[-50:]
 
     def pop(self):
         with self.lock:
@@ -311,10 +484,25 @@ HISTORY = _History()
 
 # ================================================================ running and discovery (used by nimbusd)
 
+# Hooks called after a command/tool succeeded: hook(kind "command"|"tool", name, args, ctx, result). A failing hook is
+# logged, never raised.
+AFTER_RUN: list[Callable] = []
+
+
+def _after_run(kind: str, name: str, args: dict, ctx: Context, result) -> None:
+    for h in list(AFTER_RUN):
+        try:
+            h(kind, name, args, ctx, result)
+        except Exception as e:
+            log.warning("AFTER_RUN hook %r failed on %s %s: %s", getattr(h, "__name__", h), kind, name, e)
+
+
 def run_command(cmd: Command, slots: dict, ctx: Context | None = None) -> str:
     ctx = ctx or Context()
     r = cmd.handler(ctx, **slots)
-    return str(r) if r is not None else "Done"
+    out = str(r) if r is not None else "Done"
+    _after_run("command", cmd.name, dict(slots or {}), ctx, out)
+    return out
 
 
 def run_tool(name: str, args: dict, ctx: Context | None = None):
@@ -323,7 +511,9 @@ def run_tool(name: str, args: dict, ctx: Context | None = None):
         raise SkillError(f"no editing skill named {name!r}; look one up with premiere_find")
     ctx = ctx or Context()
     allowed = t.handler.__code__.co_varnames[1:t.handler.__code__.co_argcount]
-    return t.handler(ctx, **{k: v for k, v in (args or {}).items() if k in allowed})
+    r = t.handler(ctx, **{k: v for k, v in (args or {}).items() if k in allowed})
+    _after_run("tool", name, dict(args or {}), ctx, r)
+    return r
 
 
 def _words(s: str) -> list[str]:

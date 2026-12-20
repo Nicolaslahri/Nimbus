@@ -255,34 +255,25 @@
     // ---------------------------------------------------------------------------
     // Port configuration
     // ---------------------------------------------------------------------------
-    function loadPort() {
-        // Check for port override via environment or config file
-        var configPath = path.join(extensionRoot, "config.json");
+    var panelConfig = null;
+    function readJson(file) {
         try {
-            if (fs.existsSync(configPath)) {
-                var config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-                if (config.port) {
-                    var configPort = parseInt(config.port, 10);
-                    if (!isNaN(configPort) && configPort > 0 && configPort <= 65535) {
-                        serverPort = configPort;
-                    }
-                }
-            }
-        } catch (e) {
-            // Ignore config errors, use default
-        }
+            if (file && fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8"));
+        } catch (e) { /* a broken config file means defaults */ }
+        return {};
+    }
 
-        // Environment variable takes highest priority
-        if (typeof process !== "undefined" && process.env) {
-            var rawPort = process.env.NIMBUS_PREMIERE_PORT || process.env.BRIDGE_CEP_WS_PORT || process.env.MCP_CEP_PORT;  // winfix-r2
-            var envPort = parseInt(rawPort, 10);
-            if (rawPort && !isNaN(envPort) && envPort > 0 && envPort <= 65535) {
-                serverPort = envPort;
-            }
-        }
-
-        if (portDisplay) portDisplay.textContent = "" + serverPort;
-        return serverPort;
+    // Port and bind address: environment, then ~/.nimbus/premiere.json (shared with Nimbus), then defaults.
+    function loadPanelConfig() {
+        panelConfig = hostLoader.resolvePanelConfig({
+            env: (typeof process !== "undefined" && process.env) || {},
+            readJson: readJson,
+            configPath: path.join(os.homedir(), ".nimbus", "premiere.json"),
+            extensionConfigPath: path.join(extensionRoot, "config.json"),
+        });
+        serverPort = panelConfig.port;
+        if (portDisplay) portDisplay.textContent = panelConfig.bind + ":" + serverPort;
+        return panelConfig;
     }
 
     // ---------------------------------------------------------------------------
@@ -434,10 +425,18 @@
     var closing = false;
     function startServer() {
         if (closing) return;
-        var port = loadPort();
+        var cfg = loadPanelConfig();
+        var port = cfg.port;
+        if (cfg.error) {
+            log("Not listening: " + cfg.error, "error");
+            statusDot.className = "status-dot";
+            statusLabel.textContent = "Bad bind address";
+            return;
+        }
+        if (cfg.warning) log(cfg.warning, "warning");
 
         try {
-            serverToken = loadServerToken();
+            serverToken = loadServerToken(!cfg.loopback);
         } catch (tokenErr) {
             log("Failed to load CEP authentication token: " + tokenErr.message, "error");
             statusDot.className = "status-dot";
@@ -450,11 +449,11 @@
         statusLabel.textContent = "Starting...";
 
         try {
-            // The bridge can execute arbitrary Premiere host commands, so it
-            // must never be exposed on a LAN interface.
+            // The bridge can execute arbitrary Premiere host commands: loopback unless "bind" in
+            // ~/.nimbus/premiere.json (or NIMBUS_PREMIERE_BIND) names another address. The token is always required.
             wss = new WebSocketServer({
                 port: port,
-                host: "127.0.0.1",
+                host: cfg.bind,
                 maxPayload: 1024 * 1024,
                 verifyClient: function (info, done) {
                     var origin = info.origin ||
@@ -468,7 +467,7 @@
                         info.req.headers.authorization) || "";
                     var match = String(authorization).match(/^Bearer\s+(.+)$/i);
                     var supplied = match ? match[1] : "";
-                    done(constantTimeTokenEqual(supplied, serverToken), 401, "Unauthorized");
+                    done(!!serverToken && !!supplied && constantTimeTokenEqual(supplied, serverToken), 401, "Unauthorized");
                 },
             });
         } catch (err) {
@@ -480,7 +479,7 @@
             return;
         }
 
-        log("WebSocket server listening on port " + port, "success");
+        log("WebSocket server listening on " + cfg.bind + ":" + port, "success");
         statusDot.className = "status-dot";
         statusLabel.textContent = "Waiting for clients...";
 
@@ -567,7 +566,9 @@
         startHeartbeat();
     }
 
-    function loadServerToken() {
+    // requireExisting: a panel reachable from other machines never invents its own token (the Nimbus side could not
+    // know it): start it once on loopback, or copy the token file, then set "bind".
+    function loadServerToken(requireExisting) {
         var configured = "";
         if (typeof process !== "undefined" && process.env) {
             configured = process.env.BRIDGE_CEP_TOKEN || process.env.MCP_CEP_TOKEN || "";
@@ -590,6 +591,10 @@
             }
         }
 
+        if (requireExisting) {
+            throw new Error("no token at " + tokenPath + ": a panel that listens beyond loopback needs an existing token " +
+                "(start it once without \"bind\", then copy the file to the machine running Nimbus)");
+        }
         var tokenDir = path.dirname(tokenPath);
         var directoryExisted = fs.existsSync(tokenDir);
         if (!fs.existsSync(tokenDir)) fs.mkdirSync(tokenDir, { recursive: true, mode: 448 });

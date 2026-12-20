@@ -1,0 +1,327 @@
+{
+  "name": "pr25_6_all_ok",
+  "about": "Premiere 25.6-like: every call form works (hand-written behaviour, response recorded from tests/editing_capabilities.cjs --write)",
+  "app": {
+    "version": "25.6.0",
+    "build": "61"
+  },
+  "fps": [
+    25,
+    1
+  ],
+  "dropFormat": -1,
+  "media": true,
+  "behaviour": {
+    "qe": true,
+    "razor_timecode": [
+      ";",
+      ":"
+    ],
+    "razor_ticks": true,
+    "start_write": "ok",
+    "set_value": "ok",
+    "speed": true,
+    "ripple_remove": "ok",
+    "move": "delta",
+    "time_varying_first": true,
+    "interp": {
+      "0": true,
+      "4": true,
+      "5": true,
+      "6": true
+    },
+    "import_mgt": true,
+    "caption_track": true,
+    "encoder": true,
+    "lut": true
+  },
+  "expect": {
+    "caps": {
+      "qe": true,
+      "razor_form": "timecode",
+      "razor_tc_sep": ";",
+      "set_value": true,
+      "clip_start_write": true,
+      "speed_set": true,
+      "ripple_remove": "remove_ripple",
+      "time_varying_first": true,
+      "import_mgt": true,
+      "caption_track": true,
+      "encoder_batch": true,
+      "lut_recipe": "path_index",
+      "version": "25.6.0",
+      "build": "61",
+      "interp_codes": {
+        "linear": 0,
+        "hold": 4,
+        "bezier": 5,
+        "time": 6
+      },
+      "keys_time_base": "media"
+    },
+    "failed": [],
+    "untested": []
+  },
+  "response": {
+    "skipped": false,
+    "key": "25.6.0|61",
+    "version": "25.6.0",
+    "build": "61",
+    "rows": [
+      {
+        "id": "qe_enable",
+        "label": "app.enableQE() gives a qe object",
+        "doc": "documented",
+        "ok": true,
+        "form": "enableQE=0",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "qe_sequence",
+        "label": "qe.project.getActiveSequence()",
+        "doc": "unverified",
+        "ok": true,
+        "form": "Nimbus Probe",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "razor_timecode",
+        "label": "QE track.razor('HH;MM;SS;FF', true, true)",
+        "doc": "unverified",
+        "ok": true,
+        "form": "timecode",
+        "error": "",
+        "ms": 0,
+        "detail": ";"
+      },
+      {
+        "id": "razor_ticks",
+        "label": "QE track.razor(ticks string)",
+        "doc": "unverified",
+        "ok": true,
+        "form": "ticks",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "clip_start_write",
+        "label": "trackItem.start = Time",
+        "doc": "unverified",
+        "ok": true,
+        "form": "start=Time",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "set_value",
+        "label": "component param setValue + readback",
+        "doc": "documented",
+        "ok": true,
+        "form": "setValue(v,true)",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "speed_set",
+        "label": "QE clip.setSpeed",
+        "doc": "unverified",
+        "ok": true,
+        "form": "qe.setSpeed(x,'',rev,pitch,ripple)",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "ripple_remove",
+        "label": "trackItem.remove(true, true) closes the gap",
+        "doc": "documented",
+        "ok": true,
+        "form": "remove(true,true)",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "move",
+        "label": "trackItem.move(Time)",
+        "doc": "unverified",
+        "ok": true,
+        "form": "move(Time)",
+        "error": "",
+        "ms": 0,
+        "detail": "delta"
+      },
+      {
+        "id": "time_varying_first",
+        "label": "setTimeVarying(true) before addKey keeps keys",
+        "doc": "unverified",
+        "ok": true,
+        "form": "setTimeVarying(true) then addKey",
+        "error": "",
+        "ms": 0,
+        "detail": "media"
+      },
+      {
+        "id": "interp_0",
+        "label": "setInterpolationTypeAtKey code 0 (linear)",
+        "doc": "documented",
+        "ok": true,
+        "form": "code 0",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "interp_4",
+        "label": "setInterpolationTypeAtKey code 4 (hold)",
+        "doc": "documented",
+        "ok": true,
+        "form": "code 4",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "interp_5",
+        "label": "setInterpolationTypeAtKey code 5 (bezier)",
+        "doc": "documented",
+        "ok": true,
+        "form": "code 5",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "interp_6",
+        "label": "setInterpolationTypeAtKey code 6 (time)",
+        "doc": "documented",
+        "ok": true,
+        "form": "code 6",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "import_mgt",
+        "label": "sequence.importMGT exists",
+        "doc": "documented",
+        "ok": true,
+        "form": "typeof seq.importMGT = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "caption_track",
+        "label": "sequence.createCaptionTrack exists",
+        "doc": "unverified",
+        "ok": true,
+        "form": "typeof seq.createCaptionTrack = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "encoder_batch",
+        "label": "app.encoder.startBatch exists",
+        "doc": "documented",
+        "ok": true,
+        "form": "typeof app.encoder.startBatch = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "encoder_encode",
+        "label": "app.encoder.encodeSequence exists",
+        "doc": "documented",
+        "ok": true,
+        "form": "typeof app.encoder.encodeSequence = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "lut_recipe",
+        "label": "Lumetri Color 'Input LUT' property present",
+        "doc": "unverified",
+        "ok": true,
+        "form": "path_index",
+        "error": "",
+        "ms": 0,
+        "detail": "Input LUT"
+      }
+    ],
+    "caps": {
+      "qe": true,
+      "razor_form": "timecode",
+      "razor_tc_sep": ";",
+      "set_value": true,
+      "clip_start_write": true,
+      "speed_set": true,
+      "time_varying_first": true,
+      "import_mgt": true,
+      "caption_track": true,
+      "keys_time_base": "media",
+      "ripple_remove": "remove_ripple",
+      "move_semantics": "delta",
+      "interp_codes": {
+        "linear": 0,
+        "hold": 4,
+        "bezier": 5,
+        "time": 6
+      },
+      "encoder_batch": true,
+      "lut_recipe": "path_index",
+      "version": "25.6.0",
+      "build": "61"
+    },
+    "rungs": {
+      "qe": {
+        "native": true
+      },
+      "razor_form": {
+        "timecode": true,
+        "ticks": true,
+        "clone_trim": null
+      },
+      "set_value": {
+        "native": true
+      },
+      "clip_start_write": {
+        "native": true
+      },
+      "speed_set": {
+        "native": true
+      },
+      "time_varying_first": {
+        "native": true
+      },
+      "import_mgt": {
+        "native": true
+      },
+      "caption_track": {
+        "native": true
+      },
+      "ripple_remove": {
+        "remove_ripple": true,
+        "move": true,
+        "rewrite": null
+      },
+      "interp_codes": {
+        "linear": true,
+        "hold": true,
+        "bezier": true,
+        "time": true
+      },
+      "encoder_batch": {
+        "native": true
+      },
+      "lut_recipe": {
+        "path_index": true
+      }
+    },
+    "scratch": {
+      "media": "project",
+      "created": true,
+      "deleted": true,
+      "restored": true,
+      "error": "",
+      "fps": 25,
+      "timebase": 10160640000
+    },
+    "totalMs": 0
+  }
+}

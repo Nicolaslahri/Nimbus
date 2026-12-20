@@ -1,0 +1,6 @@
+Handle,Title,Body (HTML),Vendor,Variant SKU,Variant Price,Variant Compare At Price,Image Src,Image Position,Image Alt Text,Option1 Name,Option1 Value
+trail-shoe,Trail Shoe,<p>Grip</p>,Acme,TS-8,2499.00,3999.00,https://cdn.example.com/trail-2.jpg,2,side,Size,8
+trail-shoe,,,,TS-9,2499.00,3999.00,https://cdn.example.com/trail-1.jpg,1,front,Size,9
+trail-shoe,,,,TS-10,2599.00,,,,,Size,10
+water-bottle,Water Bottle,<p>1L</p>,Acme,WB-1,599.00,,https://cdn.example.com/bottle.jpg,1,,Title,Default Title
+no-photo-lamp,Desk Lamp,,Acme,DL-1,1299.00,1599.00,,,,Title,Default Title

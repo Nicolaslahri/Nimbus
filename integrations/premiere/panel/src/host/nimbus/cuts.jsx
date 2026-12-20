@@ -1,6 +1,7 @@
 // Nimbus cuts skill (editing/cuts.py): razor, lift/remove and ripple-close in ONE call, read back to verify.
 // ES3 ExtendScript. Plan = { razors:[{type,index,time}], removes:[{type,index,start,end}], shifts:[{type,index,start,end}] }
-//   razors  split the clip under `time` on that track (QE razor), verified by counting clips.
+//   razors  split the clip under `time` on that track (_nimbusRazorAt ladder, 01_razor.jsx), verified by counting clips.
+//           out.razorForm is the form that worked (timecode | ticks | clone_trim) for capabilities.report.
 //   removes delete every clip lying inside [start,end] on that track (no ripple).
 //   shifts  close the empty span [start,end] on that track: later clips move left by (end-start). Give them right to left.
 // Timing write/verify idea adapted from premiere.jsx _mcpWriteClipTiming (ayushozha/AdobePremiereProMCP, MIT).
@@ -52,16 +53,13 @@ function _nimbusCutsRazor(seq, r, tol, out) {
         if (time > rows[i].start + tol && time < rows[i].end - tol) hit = true;
     }
     if (!hit) { out.razors.push({ type: r.type, index: r.index, time: time, status: "none" }); return true; }
-    try {
-        app.enableQE();
-        var qeSeq = qe.project.getActiveSequence();
-        var qt = (r.type === "audio") ? qeSeq.getAudioTrackAt(r.index) : qeSeq.getVideoTrackAt(r.index);
-        if (!qt || !qt.razor) { out.problems.push(label + ": Premiere's razor is not available"); return false; }
-        qt.razor(_nimbusCutsTicks(seq, time));
-    } catch (e) { out.problems.push(label + ": razor failed (" + (e.message || e) + ")"); return false; }
+    var rz = _nimbusRazorAt(seq, r.type, r.index, time);
+    if (!rz.ok) { out.problems.push(label + ": razor failed (" + rz.error + ")"); return false; }
+    if (rz.form !== "none") out.razorForm = rz.form;
+    out.undoSteps += (rz.undoSteps || 1) - 1;
     var after = _nimbusCutsRows(track);
-    var edge = false;
-    for (i = 0; i < after.length; i++) { if (Math.abs(after[i].start - time) <= tol) edge = true; }
+    var edge = false, snapped = _nimbusRazorSnapSeconds(seq, time);
+    for (i = 0; i < after.length; i++) { if (Math.abs(after[i].start - snapped) <= tol) edge = true; }
     if (after.length !== rows.length + 1 || !edge) {
         out.problems.push(label + ": the cut at " + time + " s could not be verified");
         return false;
@@ -133,6 +131,17 @@ function _nimbusCutsShift(seq, r, tol, out) {
         else if (rows[i].end > r.start + tol) { out.problems.push(label + ": a clip is in the way of closing the gap at " + r.start + " s"); return false; }
     }
     moves.sort(function (a, b) { return a.start - b.start; });
+    // Native ripple first (02_ripple.jsx, P04) when it exists; the rewrite below is the fallback.
+    if (typeof _nimbusRippleClose === "function") {
+        var rc = null;
+        try { rc = _nimbusRippleClose(seq, r.type, Number(r.index), r.start, r.end); } catch (eRc) { rc = null; }
+        if (rc && rc.ok) {
+            out.shifted.push({ type: r.type, index: r.index, count: moves.length, delta: dur, method: rc.method });
+            out.undoSteps += Number(rc.moved) || (moves.length ? 1 : 0);
+            out.rippleMethod = rc.method;
+            return true;
+        }
+    }
     var done = [];
     for (i = 0; i < moves.length; i++) {
         var old = _nimbusCutsRead(moves[i].clip);
@@ -172,7 +181,7 @@ function nimbusCutsApply(planJson) {
     var seq = app.project ? app.project.activeSequence : null;
     if (!seq) return _err("No active sequence: open a sequence in the timeline");
     plan.razors = plan.razors || []; plan.removes = plan.removes || []; plan.shifts = plan.shifts || [];
-    var out = { razors: [], removed: [], shifted: [], problems: [], undoSteps: 0, verified: false };
+    var out = { razors: [], removed: [], shifted: [], problems: [], undoSteps: 0, verified: false, razorForm: null, rippleMethod: null };
     var tol = _nimbusCutsTol(seq), i;
     if (!_nimbusCutsPreflight(seq, plan, out)) return _ok(out);
     for (i = 0; i < plan.razors.length; i++) { if (!_nimbusCutsRazor(seq, plan.razors[i], tol, out)) return _ok(out); }

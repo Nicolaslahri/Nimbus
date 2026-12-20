@@ -260,11 +260,28 @@ def plan_delete(tl: dict, clips: list[dict], ripple: bool, sync: bool = False) -
 
 # ================================================================ doing it
 
+def report_razor_form(result: dict) -> None:
+    """Tell the capability table (P01, editing/capabilities.py) which razor form really worked, when it is importable."""
+    form = (result or {}).get("razorForm")
+    if not form or form == "none":
+        return
+    try:
+        import importlib
+        capabilities = importlib.import_module(".capabilities", __package__)   # sys.modules first, so a stand-in module is honoured
+    except ImportError:
+        return
+    try:
+        capabilities.report("razor_form", form, True)
+    except Exception:  # noqa: BLE001 - a bookkeeping failure must never fail an edit
+        pass
+
+
 def _apply(ctx: Context, plan: dict) -> dict:
     """The one bridge call. Undo steps are counted from what Premiere really did, even when it stops half way."""
     body = {k: plan[k] for k in ("razors", "removes", "shifts")}
     r = ctx.change("nimbusCutsApply", {"planJson": json.dumps(body)}, undo_steps=0, timeout=60)
     ctx.steps += int(r.get("undoSteps") or 0)
+    report_razor_form(r)
     if not r.get("verified"):
         why = "; ".join(r.get("problems") or ["unknown problem"])
         raise SkillError(f"Premiere did not finish the edit ({why}). Check the timeline; Ctrl+Z undoes what was done.")
@@ -427,7 +444,7 @@ def cuts_targeted(ctx: Context) -> str:
 @command("cuts_named_tracks",
          VERB + r" (?:only )?(?:on |in )?(?P<tracks>" + TRK + r") " + HERE,
          VERB + r" " + HERE + r" (?:on|for|in) (?:the )?(?P<tracks>" + TRK + r")",
-         examples=["cut v1 and a1 here", "cut video track 2 here", "split audio only at the playhead", "cut here on v1"])
+         examples=["cut v1 and a1 here", "cut video track 2 here", "split audio only at the playhead", "cut here on v1", "split here on v2"])
 def cuts_named_tracks(ctx: Context, tracks: str) -> str:
     return do_cut(ctx, None, tracks)
 

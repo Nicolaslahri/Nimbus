@@ -1,7 +1,7 @@
 // Nimbus gaps: move clips left to close gaps, all-or-nothing and verified. ES3 ExtendScript.
 // Python (editing/gaps.py) plans every move; this only carries it out safely:
 //   1. preflight: every clip is found, matches the expected name and start, and its track is unlocked
-//   2. apply: write the new start/end of each clip (head first when moving left)
+//   2. apply: move each clip with the ripple ladder (02_ripple.jsx: move first, start/end rewrite last)
 //   3. verify: read each clip back (timing and source in/out unchanged); on any mismatch put everything back
 
 function _nimbusGapsTrack(seq, kind, index) {
@@ -55,56 +55,35 @@ function nimbusGapsApply(movesJson, tolerance) {
         work.push({ clip: clip, before: before, move: m });
     }
 
-    // 2. apply
-    var applied = 0;
-    var failure = "";
+    // 2. apply through the ripple ladder (02_ripple.jsx): trackItem.move per clip first, start/end rewrite last,
+    //    each clip verified on the spot; on any failure everything already moved is put back
+    var shifts = [];
     for (n = 0; n < work.length; n++) {
-        var w = work[n];
-        var dur = w.before.e - w.before.s;
-        try {
-            _nimbusGapsWrite(w.clip, w.move.ns, w.move.ns + dur);
-            applied = n + 1;
-        } catch (we) {
-            applied = n + 1;     // may be half written: roll it back too
-            failure = "Premiere refused to move " + w.move.name + ": " + (we.message || String(we));
-            break;
-        }
-        // 3a. verify this clip right away so a bad write stops the run early
-        var after = _nimbusGapsRead(w.clip);
-        if (!_nimbusGapsClose(after.s, w.move.ns, tol) || !_nimbusGapsClose(after.e, w.move.ns + dur, tol) ||
-            !_nimbusGapsClose(after.i, w.before.i, tol) || !_nimbusGapsClose(after.o, w.before.o, tol) ||
-            String(w.clip.name) !== String(w.move.name)) {
-            failure = "Premiere did not move " + w.move.name + " to " + w.move.ns + " s (it is at " + after.s + " s)";
-            break;
-        }
+        shifts.push({ t: work[n].move.t, k: work[n].move.k, i: work[n].move.i, name: work[n].move.name,
+                      from: work[n].move.s, to: work[n].move.ns });
     }
-
-    // roll back everything on failure, newest first
-    if (failure) {
-        var restored = true;
-        for (var r = applied - 1; r >= 0; r--) {
-            try {
-                _nimbusGapsWrite(work[r].clip, work[r].before.s, work[r].before.e);
-                var back = _nimbusGapsRead(work[r].clip);
-                if (!_nimbusGapsClose(back.s, work[r].before.s, tol) || !_nimbusGapsClose(back.e, work[r].before.e, tol)) restored = false;
-            } catch (re) { restored = false; }
-        }
-        return _err(failure + (restored ? "; every clip was put back" : "; WARNING: some clips could not be put back, use undo"));
+    var ctol = Math.min(tol, _nimbusRippleTol(seq));     // exact enough that a 1-frame gap is not 'already closed'
+    var run = _nimbusRippleShift(seq, shifts, ctol, _nimbusRippleRungs());
+    var failure = "";
+    if (!run.ok) {
+        var restored = _nimbusRippleUndo(seq, run.done, ctol);
+        return _err(run.error + (restored ? "; every clip was put back" : "; WARNING: some clips could not be put back, use undo"));
     }
 
     // 3b. final read-back of the whole set (a later move can disturb an earlier one)
     var results = [];
     for (n = 0; n < work.length; n++) {
-        var fin = _nimbusGapsRead(work[n].clip);
+        // re-fetch the TrackItem: a handle taken before move() may be stale in Premiere
+        var ftr = _nimbusGapsTrack(seq, work[n].move.t, work[n].move.k);
+        var fclip = (ftr && work[n].move.i < ftr.clips.numItems) ? ftr.clips[work[n].move.i] : work[n].clip;
+        var fin = _nimbusGapsRead(fclip);
         var good = _nimbusGapsClose(fin.s, work[n].move.ns, tol);
         results.push({ name: work[n].move.name, track: work[n].move.t + ":" + work[n].move.k, start: fin.s, verified: good });
         if (!good) failure = "After the moves, " + work[n].move.name + " is at " + fin.s + " s instead of " + work[n].move.ns + " s";
     }
     if (failure) {
-        for (var q = work.length - 1; q >= 0; q--) {
-            try { _nimbusGapsWrite(work[q].clip, work[q].before.s, work[q].before.e); } catch (qe) {}
-        }
-        return _err(failure + "; clips were put back");
+        var back2 = _nimbusRippleUndo(seq, run.done, ctol);
+        return _err(failure + (back2 ? "; clips were put back" : "; WARNING: some clips could not be put back, use undo"));
     }
-    return _ok({ moved: work.length, verified: true, results: results });
+    return _ok({ moved: work.length, verified: true, method: run.method, results: results });
 }

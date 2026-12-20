@@ -361,7 +361,10 @@ class FakeLumetri:
                 s["temperature"], s["tint"] = op["temperature"], op["tint"]
                 row.update(tempVerified=True, tintVerified=True, steps=row["steps"] + 2)
             if "lut" in op:
-                if self.refuse:
+                if self.refuse == "unverified":
+                    row.update(ok=False, lutVerified=False, lutState="unverified",
+                               lutError="unverified: Premiere took the writes but Input LUT reads 'menu 0' instead of x.cube")
+                elif self.refuse:
                     row.update(ok=False, lutVerified=False, lutError="Premiere did not take the LUT path from a script")
                 else:
                     s["inputLut" if op["lut"]["slot"] == "input" else "look"] = os.path.basename(op["lut"]["path"])
@@ -585,6 +588,81 @@ class Handlers(unittest.TestCase):
         self.assertTrue(C.find_official_lut(C.PROFILES["clog3"]).endswith("CLog3_to_709.cube"))
         self.assertIsNone(C.find_official_lut(C.PROFILES["clog"]))          # C-Log must not take the C-Log3 LUT
         self.assertIsNone(C.find_official_lut(C.PROFILES["dlog"]))
+
+
+class ApplyLut(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = C.LIBRARY
+        C.LIBRARY = Path(self.tmp.name)
+        for n in ("Moody Teal.cube", "Warm Film.cube", "warm film kodak.cube", "notes.txt"):
+            (C.LIBRARY / n).write_text("LUT_3D_SIZE 2\n")
+
+    def tearDown(self):
+        C.LIBRARY = self.old
+        self.tmp.cleanup()
+
+    def setup_fake(self, refuse=False):
+        tl = make_timeline(video=[[{"name": "Plain", "start": 0, "end": 4, "inPoint": 0, "outPoint": 4, "mediaPath": "/media/Plain.mp4"}]],
+                           playhead=1.0)
+        fake = FakePremiere(tl)
+        fake.lumetri = FakeLumetri(fake, refuse)
+        return fake, fake.context()
+
+    def test_apply_lut_by_name_sets_the_look_and_verifies(self):
+        fake, ctx = self.setup_fake()
+        msg = C.apply_lut(ctx, "warm film")
+        op = json.loads(fake.called("nimbusColorlogApply")[0]["opsJson"])[0]
+        self.assertEqual(op["lut"]["slot"], "look")
+        self.assertEqual(os.path.basename(op["lut"]["path"]), "Warm Film.cube")       # exact name beats the longer one
+        self.assertIn("verified in Premiere", msg)
+
+    def test_apply_lut_input_slot_and_group(self):
+        fake, ctx = self.setup_fake()
+        C.apply_lut(ctx, "moody", slot="input")
+        op = json.loads(fake.called("nimbusColorlogApply")[0]["opsJson"])[0]
+        self.assertEqual(op["lut"]["slot"], "input")
+
+    def test_apply_lut_says_unverified_not_done(self):
+        fake, ctx = self.setup_fake(refuse="unverified")
+        msg = C.apply_lut(ctx, "moody")
+        self.assertIn("unverified", msg)
+        self.assertNotIn("verified in Premiere", msg)
+        self.assertIn("Creative > Look", msg)
+        self.assertIn("Moody Teal.cube", msg)
+
+    def test_convert_says_unverified_when_readback_disagrees(self):
+        tl = make_timeline(video=[[{"name": "Slog", "start": 0, "end": 4, "inPoint": 0, "outPoint": 4, "mediaPath": "/media/Slog_S-Log3.mp4"}]], playhead=1.0)
+        fake = FakePremiere(tl)
+        FakeLumetri(fake, refuse="unverified")
+        msg = C.convert_log(fake.context())
+        self.assertIn("unverified", msg)
+        self.assertNotIn("verified in Premiere", msg)
+        self.assertIn("Input LUT", msg)
+
+    def test_unknown_name_and_bad_file_are_refused_before_the_timeline_moves(self):
+        fake, ctx = self.setup_fake()
+        with self.assertRaises(SkillError) as e:
+            C.apply_lut(ctx, "does not exist")
+        self.assertIn("Moody Teal", str(e.exception))
+        with self.assertRaises(SkillError):
+            C.apply_lut(ctx, str(C.LIBRARY / "notes.txt"))
+        self.assertEqual(fake.called("nimbusColorlogApply"), [])
+
+    def test_commands_route_and_run(self):
+        fake, ctx = self.setup_fake()
+        for text in ("apply this lut", "make it rec709", "convert log to rec709"):
+            self.assertEqual(match(text)[0].name, "colorlog_convert", text)
+        out = run_command(*match("apply lut warm film"), ctx=ctx)
+        self.assertIn("Warm Film.cube", out)
+        self.assertIn("colorlog_apply_lut", editing.TOOLS)
+
+    @unittest.skipUnless(__import__("shutil").which("node"), "node is not installed")
+    def test_the_host_script_passes_under_node(self):
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        p = subprocess.run(["node", os.path.join(root, "tests", "editing_colorlog.cjs")], capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
 
 class Commands(unittest.TestCase):

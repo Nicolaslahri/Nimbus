@@ -1,7 +1,7 @@
 """Adobe Premiere Pro, edited by voice.
 
 A small panel runs inside Premiere (integrations/premiere/panel, based on Ayush Ojha's MIT-licensed PremierPro MCP
-Bridge). It listens on 127.0.0.1:9811 for WebSocket messages that carry a bearer token and runs ExtendScript
+Bridge). It listens on 127.0.0.1:9811 (another address only when ~/.nimbus/premiere.json says so) for WebSocket messages that carry a bearer token and runs ExtendScript
 functions from its host library (about 1,000 of them: timeline, clips, markers, effects, captions, export...).
 Nimbus talks to it directly; none of the original project's Go, Rust or TypeScript services are needed.
 
@@ -34,7 +34,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PANEL_SRC = os.path.join(HERE, "integrations", "premiere", "panel")
 CATALOG_PATH = os.path.join(HERE, "integrations", "premiere", "catalog.json")
 EXT_ID = "com.nimbus.premiere"
-PORT = int(os.environ.get("NIMBUS_PREMIERE_PORT", "9811"))
+CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".nimbus", "premiere.json")  # optional; the panel reads it too
+DEFAULT_HOST, DEFAULT_PORT = "127.0.0.1", 9811
 WIN = sys.platform.startswith("win")
 MAC = sys.platform == "darwin"
 CSXS_VERSIONS = range(9, 17)  # CEP 9 (Premiere 2019) .. 16; keys for versions Adobe has not shipped are harmless
@@ -64,10 +65,133 @@ def __getattr__(name):  # premiere.TOKEN_PATH stays available (windows/premiere_
     raise AttributeError(name)
 
 
+# ================================================================ where Premiere is
+
+def load_config() -> dict:
+    """~/.nimbus/premiere.json, or {} when it is missing or broken. Keys:
+      host   where Nimbus connects (this side). Default 127.0.0.1; set it when Premiere runs on another machine.
+      port   the panel's port, both sides. Default 9811.
+      bind   the address the panel listens on (the Premiere side). Default 127.0.0.1.
+      paths  [[prefix here, prefix on the Premiere machine], ...] for map_path, e.g. [["/mnt/DriveD/", "D:\\"]]."""
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _port(value) -> int:
+    try:
+        n = int(str(value).strip())
+    except (TypeError, ValueError):
+        return 0
+    return n if 0 < n <= 65535 else 0
+
+
+def resolve_config(env=None, cfg: dict | None = None) -> tuple[str, int, list]:
+    """(host, port, path pairs). Each value: environment first, then the config file, then the default."""
+    env = os.environ if env is None else env
+    cfg = load_config() if cfg is None else cfg
+    host = str(env.get("NIMBUS_PREMIERE_HOST") or "").strip() or str(cfg.get("host") or "").strip() or DEFAULT_HOST
+    port = _port(env.get("NIMBUS_PREMIERE_PORT")) or _port(cfg.get("port")) or DEFAULT_PORT
+    pairs = [(str(a), str(b)) for a, b in (x for x in cfg.get("paths") or []
+                                             if isinstance(x, (list, tuple)) and len(x) == 2) if a and b]
+    return host, port, pairs
+
+
+HOST, PORT, PATHS = resolve_config()
+
+
+def reload_config() -> tuple[str, int]:
+    """Read the environment and the config file again (the settings changed) and drop the kept connection."""
+    global HOST, PORT, PATHS
+    HOST, PORT, PATHS = resolve_config()
+    ws, _conn["ws"] = _conn.get("ws"), None
+    if ws is not None:
+        try:
+            ws.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return HOST, PORT
+
+
+def is_remote(host: str | None = None) -> bool:
+    """True when Premiere is on another machine: nothing about it can be installed or inspected from here."""
+    h = (HOST if host is None else host).strip().lower().strip("[]")
+    return not (h in ("localhost", "::1", "") or re.fullmatch(r"127(?:\.\d{1,3}){3}", h))
+
+
+def address() -> str:
+    return f"[{HOST}]:{PORT}" if ":" in HOST else f"{HOST}:{PORT}"
+
+
+def _remote_note(what: str) -> str:
+    return f"Premiere runs on {HOST}, not on this machine: {what}"
+
+
+def _winlike(path: str) -> bool:
+    return bool(re.match(r"^[A-Za-z]:|^\\\\", path)) or ("\\" in path and "/" not in path)
+
+
+def _swap_prefix(path: str, pairs) -> str | None:
+    """path with the longest matching prefix replaced; None when no pair matches. A prefix matches whole path
+    components only ("/mnt/D" does not cover "/mnt/DriveD/x"). Windows-style prefixes match without regard to case
+    or slash direction, and the rest of the path takes the target's separator."""
+    best = None
+    for src, dst in pairs:
+        core = src.rstrip("/\\") or src            # "/mnt/DriveD/" -> "/mnt/DriveD"; a bare root stays
+        if core in ("/", "\\"):
+            core = ""
+        if _winlike(src):
+            head, want = path.replace("/", "\\")[:len(core)].lower(), core.replace("/", "\\").lower()
+        else:
+            head, want = path[:len(core)], core
+        if head != want or (path[len(core):len(core) + 1] not in ("", "/", "\\") and core):
+            continue
+        if best is None or len(core) > len(best[0]):
+            best = (core, dst)
+    if best is None:
+        return None
+    core, dst = best
+    rest = path[len(core):]
+    if not rest.strip("/\\"):
+        return dst                                # the prefix itself: its mapped form exactly as configured
+    rest = rest.replace("/", "\\") if _winlike(dst) else rest.replace("\\", "/")
+    if not rest.startswith(("/", "\\")):
+        rest = ("\\" if _winlike(dst) else "/") + rest
+    return (dst.rstrip("/\\") or dst) + rest
+
+
+def map_path(path) -> str:
+    """A file path as the machine running Premiere sees it. Local Premiere: unchanged. Remote Premiere: the first
+    matching pair from "paths" in ~/.nimbus/premiere.json is applied; with no match this raises instead of
+    guessing, because a wrong path makes Premiere import nothing or the wrong file."""
+    p = os.fspath(path)
+    if not p or not is_remote():
+        return p
+    out = _swap_prefix(p, PATHS)
+    if out is None:
+        raise PremiereError(f"Premiere on {HOST} cannot see {p}: add a pair to \"paths\" in {CONFIG_PATH}, "
+                            'for example {"paths": [["/mnt/DriveD/", "D:\\\\"]]}')
+    return out
+
+
+def unmap_path(path) -> str:
+    """The reverse of map_path, for paths Premiere reports. "" when a remote path has no pair (not readable here)."""
+    p = os.fspath(path or "")
+    if not p or not is_remote():
+        return p
+    return _swap_prefix(p, [(b, a) for a, b in PATHS]) or ""
+
+
 # ================================================================ setup
 
 def app_path() -> str:
-    """Premiere's executable, or "" when it is not installed (or this OS cannot run it)."""
+    """Premiere's executable, or "" when it is not installed here (or this OS cannot run it, or Premiere is on
+    another machine: see is_remote)."""
+    if is_remote():
+        return ""
     if WIN:
         roots = [os.environ.get(v, "") for v in ("ProgramFiles", "ProgramW6432")] + [r"C:\Program Files"]
         for root in dict.fromkeys(r for r in roots if r):
@@ -241,6 +365,9 @@ def _write_port_config(root: str) -> None:  # winfix-r3:isolation
 
 def install(force: bool = False) -> str:
     """Put the panel where Premiere finds it. 'installed' (Premiere must restart), 'current', or why it could not."""
+    if is_remote():
+        return _remote_note("install the Nimbus panel on that machine (start Nimbus there once), then copy its "
+                            f"token file to {token_path()} here")
     if not (WIN or MAC):
         return "Premiere Pro runs on Windows and macOS only"
     if not os.path.isdir(PANEL_SRC):
@@ -285,6 +412,10 @@ def install(force: bool = False) -> str:
 
 
 def premiere_running() -> bool:
+    """Is Premiere open on this machine. Never looks at local processes for a remote Premiere: the panel
+    answering is the only evidence there is."""
+    if is_remote():
+        return False
     try:
         import psutil
         return any(re.match(r"(?i)adobe premiere pro", p.info["name"] or "")
@@ -295,6 +426,11 @@ def premiere_running() -> bool:
 
 def state() -> dict:
     """For the setup checklist: is Premiere here, is the panel installed, is it answering."""
+    if is_remote():  # nothing to inspect locally: the panel either answers at HOST:PORT or it does not
+        up = ping()
+        return {"premiere": True, "premiere_panel": up, "premiere_connected": up, "premiere_running": up,
+                "premiere_host": HOST, "premiere_port": PORT,
+                "premiere_note": "" if up else f"Premiere panel at {address()} did not answer"}
     if not app_path():
         return {"premiere": False}
     installed = os.path.isfile(os.path.join(ext_dir(), ".nimbus-stamp"))
@@ -312,8 +448,13 @@ class Closed(Exception):
 class _WS:
     """Just enough RFC 6455 for one local text conversation: client masking, ping/pong, fragments, close."""
 
-    def __init__(self, port: int, tok: str, timeout: float) -> None:
-        self.s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    def __init__(self, port: int, tok: str, timeout: float, host: str | None = None) -> None:
+        self.host = host or HOST
+        self.s = socket.create_connection((self.host, port), timeout=timeout)
+        try:
+            self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # small frames: do not wait for more
+        except OSError:
+            pass
         try:
             self._handshake(port, tok)
         except Exception:
@@ -322,7 +463,8 @@ class _WS:
 
     def _handshake(self, port, tok):
         key = base64.b64encode(os.urandom(16)).decode()
-        req = (f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        name = f"[{self.host}]" if ":" in self.host else self.host
+        req = (f"GET / HTTP/1.1\r\nHost: {name}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer {tok}\r\n\r\n")
         self.s.sendall(req.encode())
         head = b""
@@ -337,6 +479,9 @@ class _WS:
         status = head.split(b"\r\n", 1)[0].decode(errors="replace")
         if " 101 " not in status + " ":
             if " 401" in status:
+                if is_remote(self.host):
+                    raise PermissionError(f"the Premiere panel at {self.host}:{port} refused Nimbus's token: copy "
+                                          f"the token file from that machine to {token_path()}")
                 raise PermissionError("the Premiere panel refused Nimbus's token (restart Premiere once)")
             raise Closed(f"handshake failed: {status}")
         accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
@@ -480,7 +625,7 @@ def _request(action: str, params: dict, timeout: float, stopped=None) -> object:
                     "getPlayheadPosition", "getTimelineState", "getSelectedClips", "getProjectState"}:
                 raise PremiereError("No confirmation from Premiere. Check the result before retrying.") from e
             if attempt or isinstance(e, socket.timeout):
-                raise PremiereError(_why_down(e)) from e
+                raise PremiereError(_why_down(e, connected=sending)) from e
             continue
         if not reply.get("success"):
             raise PremiereError(str(reply.get("error") or "Premiere reported a failure"))
@@ -488,17 +633,37 @@ def _request(action: str, params: dict, timeout: float, stopped=None) -> object:
     raise PremiereError("unreachable")
 
 
-def _why_down(e: Exception) -> str:
-    if isinstance(e, socket.timeout):
+def _why_down(e: Exception, connected: bool = True) -> str:
+    if isinstance(e, socket.timeout) and connected:
         return "Premiere did not answer in time (a dialog may be open in Premiere, or it is busy)"
+    if is_remote():  # nothing local to inspect: say where we tried
+        return (f"Premiere panel at {address()} did not answer (is Premiere open on that machine, does its "
+                f"{os.path.basename(CONFIG_PATH)} set \"bind\" to an address this machine can reach, and does "
+                "its firewall allow the port?)")
+    if isinstance(e, socket.timeout):
+        return f"Premiere panel at {address()} did not answer"
     if not app_path():
         return "Adobe Premiere Pro is not installed on this PC"
     if not os.path.isfile(os.path.join(ext_dir(), ".nimbus-stamp")):
         return "the Nimbus panel is not installed in Premiere yet"
     if not premiere_running():
         return "Premiere Pro is not running"
-    return ("Premiere is running but the Nimbus panel is not answering: restart Premiere once after the panel is "
-            "installed, or open it from Window > Extensions > Nimbus for Premiere Pro")
+    return (f"Premiere panel at {address()} did not answer. Premiere is running: restart it once after the panel "
+            "is installed, or open the panel from Window > Extensions > Nimbus for Premiere Pro")
+
+
+ON_CALL: list = []      # observers: fn(name, seconds, ok) after every call (editing/bridge.py keeps latency stats)
+last_call: dict = {}    # {"fn", "ms", "ok", "at"} of the newest call or ping
+
+
+def _note_call(name: str, started: float, ok: bool) -> None:
+    took = time.perf_counter() - started
+    last_call.update(fn=name, ms=took * 1000.0, ok=ok, at=time.time())
+    for seen in list(ON_CALL):
+        try:
+            seen(name, took, ok)
+        except Exception:  # noqa: BLE001  (statistics must never break an edit)
+            pass
 
 
 def call(fn: str, args: dict | None = None, timeout: float = 30.0, *, stopped=None) -> object:
@@ -511,13 +676,17 @@ def call(fn: str, args: dict | None = None, timeout: float = 30.0, *, stopped=No
             raise PremiereError("Cancelled")
         if time.monotonic() >= deadline:
             raise PremiereError("Premiere is still handling the previous command. Try again shortly.")
+    started, ok = time.perf_counter(), False
     try:
         if stopped and stopped():
             raise PremiereError("Cancelled")
-        return _request("evalCommand", {"function_name": fn, "args_json": json.dumps(args or {})},
-                        max(.1,deadline-time.monotonic()),stopped)
+        out = _request("evalCommand", {"function_name": fn, "args_json": json.dumps(args or {})},
+                       max(.1,deadline-time.monotonic()),stopped)
+        ok = True
+        return out
     finally:
         _lock.release()
+        _note_call(fn, started, ok)
 
 
 def ping() -> bool:
@@ -525,13 +694,30 @@ def ping() -> bool:
         if not _lock.acquire(blocking=False):
             ws = _conn["ws"]
             return bool(ws and not ws.disconnected.is_set())
+        started, ok = time.perf_counter(), False
         try:
             _request("ping", {}, 1.5)
+            ok = True
         finally:
             _lock.release()
+            _note_call("ping", started, ok)
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+def ping_ms(timeout: float = 1.5) -> float:
+    """One round trip to the panel in milliseconds; raises PremiereError naming HOST:PORT when it does not answer."""
+    if not _lock.acquire(timeout=timeout):
+        raise PremiereError("Premiere is still handling the previous command. Try again shortly.")
+    started, ok = time.perf_counter(), False
+    try:
+        _request("ping", {}, timeout)
+        ok = True
+        return (time.perf_counter() - started) * 1000.0
+    finally:
+        _lock.release()
+        _note_call("ping", started, ok)
 
 
 # ================================================================ what the model is told
@@ -976,7 +1162,7 @@ def grade_targets(snapshot, args):
 def selected_video():
     """Capture the selection so a later approval cannot silently target a different clip."""
     clips = [c for c in call("getSelectedClips").get("clips", []) if c.get("trackType") == "video"]
-    if len(clips) != 1 or not os.path.isfile(clips[0].get("mediaPath") or ""):
+    if len(clips) != 1 or not os.path.isfile(unmap_path(clips[0].get("mediaPath") or "")):
         raise PremiereError("Select one video clip with online source media in Premiere.")
     return clips[0]
 
@@ -985,4 +1171,4 @@ def apply_grade(clip, lut):
     if selected_video() != clip:
         raise PremiereError("Selection changed. Preview the selected clip again.")
     return call("lumetriApplyLUT", {"trackIndex": clip["trackIndex"], "clipIndex": clip["index"],
-                                    "lutPath": str(lut)})
+                                    "lutPath": map_path(str(lut))})

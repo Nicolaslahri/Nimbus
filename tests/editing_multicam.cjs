@@ -116,7 +116,7 @@ const off = tr => tr.clips.map(c => [c._st.s, c._st.e, c._st.off])
     const video = [makeTrack('V1', [['A', 0, 30]]), makeTrack('V2', [['B', 0, 30]])]
     const r = world(video, { brokenRazor: true }).run({ cams: [0, 1], segments: [{ start: 0, end: 10, cam: 0 }, { start: 10, end: 20, cam: 1 }] })
     assert.equal(r.data.verified, false)
-    assert.match(r.data.problems[0], /could not be verified/)
+    assert.match(r.data.problems[0], /no razor form worked/)
     const stuck = [makeTrack('V1', [['A', 0, 20]], { stuck: true }), makeTrack('V2', [['B', 0, 20]], { stuck: true })]
     const r2 = world(stuck).run({ cams: [0, 1], segments: [{ start: 0, end: 20, cam: 0 }] })
     assert.equal(r2.data.verified, false)

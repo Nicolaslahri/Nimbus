@@ -119,7 +119,7 @@ function nimbusSilenceDuplicate(sequenceID, newName) {
 
 // Razor every unlocked track at the cut edges, then delete what lies inside the cuts (no ripple).
 function nimbusSilenceCut(cutsJson) {
-    var out = { razored: 0, removed: 0, problems: [], verified: false };
+    var out = { razorForm: null, razored: 0, removed: 0, problems: [], verified: false };
     var seq = app.project ? app.project.activeSequence : null;
     if (!seq) return _err("No active sequence: open a sequence in the timeline");
     var cuts = _nimbusSilenceParse(cutsJson, out);
@@ -139,15 +139,11 @@ function nimbusSilenceCut(cutsJson) {
                 var rows = _nimbusSilenceRows(tr), hit = false;
                 for (i = 0; i < rows.length; i++) { if (edges[e] > rows[i].start + tol && edges[e] < rows[i].end - tol) hit = true; }
                 if (!hit) continue;
-                try {
-                    app.enableQE();
-                    var qeSeq = qe.project.getActiveSequence();
-                    var qt = (kinds[k] === "audio") ? qeSeq.getAudioTrackAt(t) : qeSeq.getVideoTrackAt(t);
-                    if (!qt || !qt.razor) { out.problems.push(label + ": Premiere's razor is not available"); return _ok(out); }
-                    qt.razor(_nimbusSilenceTicks(seq, edges[e]));
-                } catch (err) { out.problems.push(label + ": razor failed (" + (err.message || err) + ")"); return _ok(out); }
-                var after = _nimbusSilenceRows(tr), edge = false;
-                for (i = 0; i < after.length; i++) { if (Math.abs(after[i].start - edges[e]) <= tol) edge = true; }
+                var rz = _nimbusRazorAt(seq, kinds[k], t, edges[e]);
+                if (!rz.ok) { out.problems.push(label + ": razor failed (" + rz.error + ")"); return _ok(out); }
+                if (rz.form !== "none") out.razorForm = rz.form;
+                var after = _nimbusSilenceRows(tr), edge = false, snapped = _nimbusRazorSnapSeconds(seq, edges[e]);
+                for (i = 0; i < after.length; i++) { if (Math.abs(after[i].start - snapped) <= tol) edge = true; }
                 if (after.length !== rows.length + 1 || !edge) {
                     out.problems.push(label + ": the cut at " + edges[e] + " s could not be verified");
                     return _ok(out);
