@@ -144,14 +144,15 @@ class Wizard(unittest.TestCase):
 
     def test_live_loop_has_a_way_out(self):
         loop = ISS[ISS.index("while not RunDone do"):ISS.index("function BuildSummary")]
-        self.assertIn("Application.ProcessMessages", loop)
+        self.assertIn("PumpMessages", loop)              # Inno has no Application object (round 14: ISCC error)
+        self.assertNotIn("Application.ProcessMessages", pascal_code(ISS))
         self.assertIn("Sleep(", loop)
         self.assertIn("RunDone := True", loop)       # the "never started" and "stuck" exits
         self.assertIn("CancelButton.Enabled := True", loop)
 
     def test_pascal_blocks_balance(self):
         code = pascal_code(ISS)
-        opened = len(re.findall(r"\b(begin|try|case)\b", code))
+        opened = len(re.findall(r"\b(begin|try|case|record)\b", code))
         closed = len(re.findall(r"\bend\b", code))
         self.assertEqual(opened, closed)
 

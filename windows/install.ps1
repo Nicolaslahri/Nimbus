@@ -487,9 +487,16 @@ if (-not $DryRun) {
 if (-not $NoExtensionHost) { Step 'exthost' 'Registering the browser extension host (wallet fill in Chrome, Edge, Brave)' }
 if (-not $DryRun -and -not $NoExtensionHost) {
     try {
-        $idPy = "import sys,json,base64,hashlib; k=json.load(open(sys.argv[1],encoding='utf-8'))['key']; h=hashlib.sha256(base64.b64decode(k)).hexdigest()[:32]; print(''.join(chr(ord('a')+int(c,16)) for c in h))"
-        $extId = (& $VenvPy -c $idPy (Join-Path $Repo 'extension\manifest.json') 2>$null | Select-Object -First 1)
-        if ($LASTEXITCODE -eq 0 -and $extId -match '^[a-p]{32}$') {
+        # The extension id is the first 128 bits of SHA-256 of the manifest's public key, as letters a-p. Worked out
+        # here in PowerShell: piping python through Select-Object -First 1 left $LASTEXITCODE unreliable (round 14).
+        $extId = ''
+        $key = (Get-Content -Raw -Encoding UTF8 (Join-Path $Repo 'extension\manifest.json') | ConvertFrom-Json).key
+        if ($key) {
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $h = $sha.ComputeHash([Convert]::FromBase64String([string]$key)) } finally { $sha.Dispose() }
+            $extId = -join ($h[0..15] | ForEach-Object { [char](97 + ($_ -shr 4)); [char](97 + ($_ -band 15)) })
+        }
+        if ($extId -match '^[a-p]{32}$') {
             $browsers = @()
             foreach ($b in @('chrome', 'edge', 'brave', 'chromium')) { $browsers += '--browser', $b }
             Push-Location $Repo

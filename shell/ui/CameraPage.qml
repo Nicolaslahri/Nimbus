@@ -54,8 +54,6 @@ Item {
             enabled: !root.loading
             opacity: root.loading ? 0.5 : 1
 
-            Label { Layout.fillWidth: true; text: qsTr("Camera"); role: "title"; Accessible.role: Accessible.Heading }
-
             Banner {
                 Layout.fillWidth: true
                 severity: root.st.killed ? "warning" : "info"
