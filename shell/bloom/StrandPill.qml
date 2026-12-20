@@ -26,6 +26,10 @@ Item {
     //   { text, note, state: "done" | "now" | "todo" | "pick" | "", bar: 0..1 }
     property var rows: []
     property string panel: ""           // a richer body (see PanelBody.qml): "order", "video", "table", ...
+    property var panelData: null        // what that body draws (the beat's panelData): lines, rows, colours, a picture path
+    signal panelIntent(string kind, var data)   // a panel's own button (the screenshot pad's Done) asking the host for something
+    function panelAct(op) { panelBody.act(op) }
+    readonly property Item panelItem: panelBody       // tests read the panel body's size and content through it
     property bool secret: false         // the input hides what is typed (a password)
     property string placeholder: "Ask Nimbus anything…"
     property real countdown: -1         // 0..1 left: a ring drains round the main action (review pause, auto-deny)
@@ -395,8 +399,10 @@ Item {
             }
         }
         PanelBody {
+            id: panelBody
             visible: pill.panel !== ""
-            kind: pill.panel; tint: pill.tint; tint2: pill.tint2; family: pill.family; clock: pill.clock
+            kind: pill.panel; info: pill.panelData; tint: pill.tint; tint2: pill.tint2; family: pill.family; clock: pill.clock
+            onIntent: (k, d) => pill.panelIntent(k, d)
             opacity: 0
             // topPadding stand-in: a little air above the body
             SequentialAnimation on opacity {

@@ -759,6 +759,12 @@ def _card_items(hits: list[dict]) -> list[str]:
             for h in hits]
 
 
+def _card_files(hits: list[dict]) -> list[dict]:
+    """The same hits as data, for the bloom's Files beat: name, size (text and bytes, for the bar), folder, full path."""
+    return [{"text": os.path.basename(h["path"]), "size": size_text(h["size"]), "bytes": int(h["size"]),
+             "folder": os.path.dirname(h["path"]), "path": h["path"]} for h in hits]
+
+
 def run(a: dict, emit, confirm) -> str:
     """Do a files action. confirm(summary) -> bool is the daemon's ask-the-user flow."""
     global LAST, LAST_AT
@@ -789,7 +795,8 @@ def run(a: dict, emit, confirm) -> str:
             return say
         say = (f"Found {hits[0] and os.path.basename(hits[0]['path'])}" if len(hits) == 1 else
                f"Found {len(hits)} files. Newest is {os.path.basename(hits[0]['path'])}. Say open the first one to open it")
-        emit("card", {"type": "notes", "icon": "folder_open", "title": "Files", "items": _card_items(hits)})
+        emit("card", {"type": "notes", "icon": "folder_open", "title": "Files", "items": _card_items(hits),
+                      "kind": "files", "files": _card_files(hits)})
         emit("say", say)
         return say
     if op == "nth":

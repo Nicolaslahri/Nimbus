@@ -12,6 +12,7 @@ import QtQuick.Window
 import "../shell/arc"
 import "bloom"
 import "bloom/cards_intent.js" as CardsIntent
+import "bloom/answers_intent.js" as AnswersIntent
 import "../shell/HeroLogic.js" as HL
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
@@ -936,7 +937,7 @@ Item {
         } else if (o.ev === "camera") {
             root.camera = d; root.cameraSeen = Date.now()
         } else if (o.ev === "gesture") {
-            root.gesture = d
+            root.gesture = Object.assign({}, d, { recv: Date.now() })
         } else if (o.ev === "dispatch") {
             root.dispatchState = d || null
         } else if (o.ev === "behaviour_state") {
@@ -1380,6 +1381,7 @@ Item {
         case "phone": if (d.what === "dismiss") phoneDismissPair(); else phoneCmd(d.what, d.extra); break
         case "fix": root.noticeFix(d.id); break
         case "cards": CardsIntent.run(root, d); break      // the Cards group (bloom/cards_beats.js)
+        case "answers": AnswersIntent.run(root, d); break  // Answers and Panels (bloom/answers_beats.js)
         }
     }
 

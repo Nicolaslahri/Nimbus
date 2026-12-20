@@ -1,6 +1,7 @@
 .pragma library
 .import "cards_beats.js" as CW
 .import "modes_Beats.js" as MB
+.import "answers_beats.js" as AN
 // BloomBeats: turns the host's `ui` state (and a little local UI state) into ONE "beat": what the orb and its pill show right now.
 // Pure logic, no drawing, no Quickshell: node-testable (tests/morph/bloom_beats.test.js) and QML-importable.
 //
@@ -33,6 +34,8 @@ var BEAT_IDS = [
     "done", "could-not-finish", "paused",
     "timer", "timer-finished", "reminder", "weather", "rain", "now-playing", "a-sum", "converting", "the-time", "files", "your-day",
     "this-computer", "a-long-job", "translation", "alarm", "screenshot", "an-answer",
+    "a-gesture", "remembered", "sent-to-your-phone",
+    "an-order-to-confirm", "a-comparison", "comparison-close", "colours", "sticky-notes", "marking-up-a-screenshot", "camera-check", "a-new-widget",
     "offline", "reconnecting", "microphone-off", "updating", "pairing-scan-the-code", "pairing-approve", "pairing-done",
     "usage", "quick-actions", "choosing-a-model", "scheduled",
     // modes and notices (modes_Beats.js)
@@ -136,6 +139,8 @@ function fromCard(d, ui) {
     if (mine) return mine
     var own = CW.fromCard(d, ui)        // the Cards group: cards_beats.js
     if (own) return own
+    var ans = AN.fromCard(d, ui)        // Answers and Panels states: timers, rain, conversions, files, palettes, tables, ...: answers_beats.js
+    if (ans) return ans
     var t = str(d.type)
     var id = str(d.id)
     var copy = function (text) { return act("Copy", "copy", { text: str(text) }) }
@@ -259,6 +264,8 @@ function computeBeat(ui, ctx) {
             sub: cf.irreversible ? "this cannot be undone" : "", acts: acts2,
             countdown: { end: num(cf.t0) + total * 1000, total: total, text: "Denies itself in" }, needsAnswer: true, exclusive: true, wantsKeys: true })
     }
+    var ord = AN.order(ui)              // an order waiting for Pay (answers_beats.js)
+    if (ord) return ord
     if (ui.reviewLive === true && ui.review) {
         var r = ui.review, secs = Math.max(0.1, num(r.seconds, 5))
         var nowText = (function () {
@@ -354,6 +361,8 @@ function computeBeat(ui, ctx) {
         return mk("usage", GROUPS.system, { scene: "desktop", label: "Usage today", plain: true, value: money(td.cost),
             sub: Math.round(num(td.tokens) / 1000) + "k tokens  ·  " + money(mo.cost) + " this month", dismissable: true })
     }
+    var gst = AN.gesture(ui, ctx)       // a hand sign just read (answers_beats.js)
+    if (gst) return gst
     // 5. a result card
     if (ui.card && ui.showResults !== false && !ctx.care) {
         var cb = fromCard(ui.card, ui)

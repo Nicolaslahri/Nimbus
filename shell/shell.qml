@@ -17,6 +17,7 @@ import QtQuick.Effects
 import "arc"
 import "bloom"
 import "bloom/cards_intent.js" as CardsIntent
+import "bloom/answers_intent.js" as AnswersIntent
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
 import "HeroLogic.js" as HL
@@ -558,6 +559,7 @@ ShellRoot {
         case "phone": if (d.what === "dismiss") phoneDismissPair(); else phoneCmd(d.what, d.extra); break
         case "fix": root.noticeFix(d.id); break
         case "cards": CardsIntent.run(root, d); break      // the Cards group (bloom/cards_beats.js)
+        case "answers": AnswersIntent.run(root, d); break  // Answers and Panels (bloom/answers_beats.js)
         }
     }
     function hotkeyAction(a) {
@@ -1141,7 +1143,7 @@ ShellRoot {
         } else if (o.ev === "camera") {
             root.camera = d; root.cameraSeen = Date.now()
         } else if (o.ev === "gesture") {
-            root.gesture = d
+            root.gesture = Object.assign({}, d, { recv: Date.now() })
         } else if (o.ev === "confirm_done") {
             walletHostObj.confirmDone(d)
             if (root.confirm && d && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture, a phone, a timeout or Stop
