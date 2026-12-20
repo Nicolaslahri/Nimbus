@@ -110,6 +110,7 @@ import layouts  # noqa: E402  (save and restore workspace layouts)
 import screen_text  # noqa: E402
 import routines  # noqa: E402
 import takeover  # noqa: E402
+import filler  # noqa: E402  ("Huh", "Mmm", "okay": never a command, never cancels a running task)
 import pairing_logsafe  # noqa: E402  (the phone's one-time pairing secret never reaches the log)
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import ptt  # noqa: E402  (push-to-talk hotkey setting and its Hyprland/Windows adapters)
@@ -7816,6 +7817,9 @@ class Intent:
             return False, t, "media playing"
         if COMMAND.match(t):
             return True, t, "command"
+        if filler.is_filler(t):
+            self.reason = "filler"
+            return False, t, "filler"
         if since_task < 25:  # a follow-up right after Nimbus did something
             return True, t, "follow-up"
         calls = [w["title"] for w in windows if CALL_APPS.search(w["app"] + " " + w["title"])]
@@ -9406,6 +9410,12 @@ class Daemon:
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
         sure = o.get("pre") is True and not o.get("maybe")
         quiz_on = bool(getattr(getattr(self, "quiz", None), "active", False))
+        if filler.is_filler(text) and not quiz_on and getattr(self.converse, "expects", None) is None \
+                and not (self.pending and time.time() < self.pending["until"]):
+            # "Huh", "Mmm", "Alright": not a request. No question is open, so it does not start a task, ask
+            # "what would you like me to do", or cancel the one that is running.
+            said(False, "", "filler", 0, "ignored", "filler")
+            return
         fu = None if quiz_on else self.converse.route(text)  # the follow-up window: first to the skill that just spoke
         if fu and fu.plain and PRESENCE.playing and not PRESENCE.headset:
             fu = None  # music or video playing: a bare follow-up could be lyrics, judge it normally

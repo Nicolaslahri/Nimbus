@@ -26,7 +26,7 @@ FIXES = {"retry": "Try again", "open_settings": "Open settings", "reconnect_brow
          "take_over": "Take over", "show_log": "Show log", "dismiss": "Dismiss"}
 
 IGNORE_TEXT = {"tv_audio": "TV audio", "not_for_me": "Not for me", "too_short": "Too short",
-               "noise": "Background noise", "hint_word": "Background noise"}
+               "noise": "Background noise", "hint_word": "Background noise", "filler": "Just a sound"}
 
 
 def ms() -> int:
