@@ -14,6 +14,8 @@ from types import SimpleNamespace
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from tests import tmp_profile  # noqa: E402
+tmp_profile.install()   # usage.jsonl must not land in the real profile
 from PIL import Image  # noqa: E402
 
 import vision_answer as va  # noqa: E402

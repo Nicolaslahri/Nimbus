@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 import prompts
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -94,7 +95,7 @@ class Storage(Base):
         prompts.save("a", "text")
         path = os.path.join(prompts.prompts_dir(), "a.md")
         if os.name != "nt":
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            assert_mode(self, path, 0o600)
         with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), "text\n")
 

@@ -71,7 +71,7 @@ class GoalPillRender(unittest.TestCase):
         d.mkdir()
         (d / "GoalPill.qml").write_bytes((ROOT / "shell" / "GoalPill.qml").read_bytes())
         (d / "NimbusButton.qml").write_bytes((ROOT / "shell" / "NimbusButton.qml").read_bytes())
-        (d / "Host.qml").write_text(HOST)
+        (d / "Host.qml").write_text(HOST, encoding="utf-8")
         cls.view = QQuickView()
         cls.view.setSource(QUrl.fromLocalFile(str(d / "Host.qml")))
         assert cls.view.status() == QQuickView.Ready, cls.view.errors()

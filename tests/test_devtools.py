@@ -4,12 +4,14 @@ import os
 import stat
 import tempfile
 import unittest
+from tests import tmp_profile
 import urllib.error
 from unittest import mock
 
 import devtools
 import memory
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 def make_project(root, name, files):
@@ -28,9 +30,11 @@ class Base(unittest.TestCase):
         self.root = os.path.join(self.tmp.name, "Projects")
         os.makedirs(self.root)
         mem = mock.patch.object(memory, "PATH", os.path.join(self.tmp.name, "memory.json"))
-        env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": os.path.join(self.tmp.name, "cfg"),
+        env = mock.patch.dict(os.environ, {**tmp_profile.profile_env(self.tmp.name),
+                                           "XDG_CONFIG_HOME": os.path.join(self.tmp.name, "cfg"),
+                                           "APPDATA": os.path.join(self.tmp.name, "cfg"),
                                            "XDG_STATE_HOME": os.path.join(self.tmp.name, "state"),
-                                           "HOME": self.tmp.name}, clear=False)
+                                           "LOCALAPPDATA": os.path.join(self.tmp.name, "state")}, clear=False)
         for p in (mem, env, mock.patch.object(devtools, "plat", return_value="linux"),
                   mock.patch.object(devtools, "project_roots", return_value=[self.root])):
             p.start()
@@ -239,11 +243,11 @@ class ExplainErrors(Base):
 class GitHub(Base):
     def test_token_file_is_private(self):
         path = devtools.save_token("ghp_secret")
-        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        assert_mode(self, path, 0o600)
         self.assertEqual(devtools.github_token(), "ghp_secret")
         os.chmod(path, 0o644)
         devtools.github_token()
-        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        assert_mode(self, path, 0o600)
 
     def test_needs_setup(self):
         with mock.patch.object(devtools, "which", return_value=None):

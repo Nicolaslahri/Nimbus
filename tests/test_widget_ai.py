@@ -16,6 +16,7 @@ sys.path.insert(0, ROOT)
 import quick as REAL_QUICK  # noqa: E402
 import widget_ai as W  # noqa: E402
 import widget_qml as Q  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 REAL_CONFIG_DIR = W.config_dir
 EXAMPLES = sorted(glob.glob(os.path.join(ROOT, "widget_examples", "*.json")))
@@ -312,6 +313,7 @@ class CrossPlatform(Tmp):
         with mock.patch.object(W, "WIN", True), mock.patch.dict(sys.modules, {"quick": FakeQuick, "winsys": fake_winsys}):
             self.assertEqual(W._src_system({}, {}), {"cpu": 37, "ram": 50})
 
+    @unittest.skipIf(os.name == "nt", "Windows reads memory through the OS API, not /proc")
     def test_system_source_without_proc_degrades(self):
         """macOS and anything without /proc: RAM shows 0 rather than the widget failing."""
         real_open = open
@@ -615,8 +617,8 @@ class Storage(Tmp):
     def test_private_files_on_posix(self):
         s = self.store.save(W.validate(example("bitcoin"), keep_id="bitcoin"))
         path = self.store._path(s["id"])
-        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode), 0o700)
+        assert_mode(self, path, 0o600)
+        assert_mode(self, os.path.dirname(path), 0o700)
 
     def test_windows_path_and_no_chmod(self):
         with mock.patch.object(W, "WIN", True), mock.patch("os.chmod", side_effect=AssertionError("chmod on Windows")):

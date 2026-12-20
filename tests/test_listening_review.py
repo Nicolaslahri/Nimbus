@@ -106,7 +106,7 @@ class AdaptReview(unittest.TestCase):
             p.write_text('{"verdict":"act","utt_id":"x","ts":1}\n'
                          '{"verdict":"act","utt_id":2,"ts":2,"p":"high"}\n'
                          '{"label":"wrong_ignore","utt_id":"zz","ts":3}\n'
-                         '{"verdict":"ignore","utt_id":3,"ts":4,"p":0.2}\n')
+                         '{"verdict":"ignore","utt_id":3,"ts":4,"p":0.2}\n', encoding="utf-8")
             d, f = A.read_records([p])
             self.assertEqual([x["utt_id"] for x in d], [3])
             self.assertEqual(f, [])

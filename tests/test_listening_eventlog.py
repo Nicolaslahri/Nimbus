@@ -154,7 +154,7 @@ class OverflowTests(Base):
 class DiskErrorTests(Base):
     def test_unwritable_path_never_raises_and_cools_down(self):
         blocker = self.root / "blocker"
-        blocker.write_text("file")
+        blocker.write_text("file", encoding="utf-8")
         e = self.mk(sync=True, path=blocker / "sub" / "l.jsonl")
         e.emit(dec(1))  # parent is a file -> OSError
         s = e.snapshot()

@@ -31,7 +31,7 @@ class Sv:
 
 class MiscR3(unittest.TestCase):
     def test_gitignore_has_fonts(self):
-        self.assertIn("windows/fonts/", (ROOT / ".gitignore").read_text().split())
+        self.assertIn("windows/fonts/", (ROOT / ".gitignore").read_text(encoding="utf-8").split())
 
     def test_app_volume_all_none_is_noop(self):
         sv = Sv()

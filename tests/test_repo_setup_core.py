@@ -15,6 +15,7 @@ from repo_setup.interact import Interact
 from repo_setup.jobs import SetupJobs
 from repo_setup.model import (AppRecord, Check, EnvKey, Flag, LaunchSpec, Plan, RepoRef, Stage, Step, Tier, TrustReport)
 from repo_setup import pipeline, runner
+from tests.winpaths import assert_mode  # noqa: E402
 
 PY = sys.executable
 
@@ -57,7 +58,7 @@ class Base(unittest.TestCase):
 
     def fake_clone(self, ref, dest):
         dest.mkdir(parents=True)
-        (dest / "README.md").write_text("hi")
+        (dest / "README.md").write_text("hi", encoding="utf-8")
         return "abc123"
 
     def run_pipeline(self, plan_steps, repair=None, launch=None, env_keys=None, tier=Tier.LOCAL, req=None, **svc):
@@ -177,7 +178,7 @@ class ExecutorTests(Base):
         ex = self.executor({s.sha()}, red=red)
         r = ex.run(s)
         self.assertTrue(r.ok)
-        text = (self.root / "log.txt").read_text()
+        text = (self.root / "log.txt").read_text(encoding="utf-8")
         self.assertIn("out ***", text)
         self.assertIn("err", text)
         self.assertNotIn("topsecretvalue", text + "".join(self.lines))
@@ -237,7 +238,7 @@ class ExecutorTests(Base):
 
     def test_checks(self):
         ex = self.executor(set())
-        (self.root / "proj" / "f.txt").write_text("x")
+        (self.root / "proj" / "f.txt").write_text("x", encoding="utf-8")
         self.assertTrue(ex.check(Check("file", {"path": "f.txt"}, 1), self.root / "proj")[0])
         self.assertFalse(ex.check(Check("file", {"path": "nope"}, 1), self.root / "proj")[0])
         srv = socket.socket()
@@ -297,8 +298,8 @@ class PipelineTests(Base):
         self.assertTrue((clone / "README.md").exists())
         rec = Registry(self.settings.data_dir).get("acme-tool")
         self.assertEqual((rec.status, rec.commit, rec.paths["clone"]), ("verified", "abc123", str(clone)))
-        self.assertTrue(json.loads((self.settings.app_dir("acme-tool") / "state.json").read_text())["done"] == ["deps", "build"])
-        self.assertIn("deps ok", (self.settings.app_dir("acme-tool") / "logs" / "setup.log").read_text())
+        self.assertTrue(json.loads((self.settings.app_dir("acme-tool") / "state.json").read_text(encoding="utf-8"))["done"] == ["deps", "build"])
+        self.assertIn("deps ok", (self.settings.app_dir("acme-tool") / "logs" / "setup.log").read_text(encoding="utf-8"))
         card = self.events.of("repo_plan")[0]["plan"]
         self.assertEqual([s["id"] for s in card["steps"]], ["deps", "build"])
         stages = [p["stage"].value for p in self.progress_log if "stage" in p]
@@ -414,7 +415,7 @@ class PipelineTests(Base):
         marker = self.root / "elev.txt"
         el = Step(id="pkg", stage=Stage.INSTALL, title="install ffmpeg", argv=[PY, "-c", f"open({str(marker)!r}, 'w')"],
                   needs_elevation=True, tier=Tier.SYSTEM, verify=Check("file", {"path": str(self.root / "pkg.ok")}, 1))
-        (self.root / "pkg.ok").write_text("")
+        (self.root / "pkg.ok").write_text("", encoding="utf-8")
         asked = []
         r = self.run_pipeline([el], elevate=lambda ctx, st: asked.append(st.command_text()) or True)
         self.assertEqual(r.outcome, "verified", r.summary)
@@ -435,15 +436,15 @@ class PipelineTests(Base):
         self.assertEqual(r.outcome, "verified", r.summary)
         clone = self.settings.projects_dir / "tool"
         env = clone / ".env"
-        self.assertIn("OPENAI_API_KEY=sk-live-VERYSECRETVALUE1234", env.read_text())
-        self.assertEqual(env.stat().st_mode & 0o777, 0o600)
-        everything = (self.settings.app_dir("acme-tool") / "logs" / "setup.log").read_text()
-        everything += (self.settings.app_dir("acme-tool") / "manifest.json").read_text()
-        everything += (self.settings.app_dir("acme-tool") / "plan.json").read_text()
+        self.assertIn("OPENAI_API_KEY=sk-live-VERYSECRETVALUE1234", env.read_text(encoding="utf-8"))
+        assert_mode(self, env, 0o600)
+        everything = (self.settings.app_dir("acme-tool") / "logs" / "setup.log").read_text(encoding="utf-8")
+        everything += (self.settings.app_dir("acme-tool") / "manifest.json").read_text(encoding="utf-8")
+        everything += (self.settings.app_dir("acme-tool") / "plan.json").read_text(encoding="utf-8")
         everything += json.dumps([p.get("log") for p in self.progress_log])
         everything += json.dumps([d for e, d in self.events.items if e != "ask_secret"])
         self.assertNotIn("VERYSECRETVALUE", everything)
-        self.assertIn(".env", (clone / ".git" / "info" / "exclude").read_text())
+        self.assertIn(".env", (clone / ".git" / "info" / "exclude").read_text(encoding="utf-8"))
         self.assertEqual(Registry(self.settings.data_dir).get("acme-tool").env_keys, ["OPENAI_API_KEY"])
 
     def test_missing_required_secret_is_stuck(self):

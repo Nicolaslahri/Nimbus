@@ -557,6 +557,7 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(s.tracker.tick(), C.Mode.ACTIVE)
 
 
+@unittest.skipUnless(hasattr(socket, "AF_UNIX"), "Hyprland event socket: Linux only, Python has no AF_UNIX on Windows")
 class HyprEventsTest(unittest.TestCase):
     def test_event_stream_sets_changed_and_stops(self):
         d = tempfile.mkdtemp()

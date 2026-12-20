@@ -22,7 +22,7 @@ Item {
     // ---- settings (persisted by the bridge)
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: true      // always listening, like on Linux; off in settings
-    property string askBefore: "extreme"     // "extreme" (default, only extreme things ask) | "more"
+    property string askBefore: "deletes"     // "deletes" (default, asks only before deleting things) | "more"  // winfix-r5
     readonly property bool askDeletes: askBefore === "more"   // the older cards ask this way
     property var ptt: ({ enabled: true, key: "Super+Space", mode: "hold", supported: false })  // push-to-talk hotkey, from the daemon
     property var grants: null
@@ -98,7 +98,7 @@ Item {
     readonly property bool showResults: !stack.settings.visible && !paletteCard.visible && !jobsPanel.visible && !confirm && !reviewLive && !repoStack.modal
     readonly property bool goalShown: goalPill.shown
     onShowSettingsChanged: if (showSettings) showJobs = false; else foldTimer.restart()
-    readonly property var palette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
+    readonly property var quickPalette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
     PaletteModel { id: paletteModel; ui: root }
     onListeningChanged: { if (listening) { showSettings = false; paletteModel.close() } wake() }
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
@@ -389,7 +389,7 @@ Item {
             root.alwaysOn = s.v >= 2 ? s.alwaysOn === true : true
             root.quiet = s.quiet === true
             root.reducedMotion = s.reducedMotion === true
-            root.askBefore = (s.askBefore === "more" || (s.askBefore === undefined && s.askDeletes === true)) ? "more" : "extreme"
+            root.askBefore = (s.askBefore === "more" || (s.askBefore === undefined && s.askDeletes === true)) ? "more" : "deletes"
             root.setupHidden = s.setupHidden === true
             root.heroOrb = s.heroOrb !== false
             root.alwaysShowBar = s.alwaysShowBar === true

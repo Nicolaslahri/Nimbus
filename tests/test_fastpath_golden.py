@@ -66,7 +66,7 @@ def record() -> dict:
 
 class Golden(unittest.TestCase):
     def test_same_answers_as_before(self):
-        want = json.loads(GOLDEN.read_text())
+        want = json.loads(GOLDEN.read_text(encoding="utf-8"))
         got = record()
         self.assertEqual(want.keys(), got.keys())
         bad = [t for t in want if want[t] != got[t]]
@@ -84,7 +84,7 @@ class Golden(unittest.TestCase):
 
 if __name__ == "__main__":
     if os.environ.get("NIMBUS_UPDATE_GOLDEN"):
-        GOLDEN.write_text(json.dumps(record(), indent=1, sort_keys=True, ensure_ascii=False) + "\n")
+        GOLDEN.write_text(json.dumps(record(), indent=1, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
         print("wrote", GOLDEN)
     else:
         unittest.main()

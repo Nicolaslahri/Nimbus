@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from tests.winpaths import file_url, assert_mode
 import urllib.error
 from unittest import mock
 
@@ -70,8 +71,7 @@ class Credentials(Base):
     @unittest.skipIf(sys.platform.startswith("win"), "POSIX permission bits")
     def test_file_is_private_and_atomic(self):
         mediacreds.save("jellyfin", {"url": "http://x", "api_key": "SECRET"})
-        mode = stat.S_IMODE(os.stat(mediacreds.path()).st_mode)
-        self.assertEqual(mode, 0o600)
+        assert_mode(self, mediacreds.path(), 0o600)
         self.assertEqual([f for f in os.listdir(mediacreds.config_dir()) if f.startswith(".media-")], [])
 
     def test_describe_hides_secrets_and_env_overrides(self):
@@ -529,7 +529,7 @@ class NowPlayingCardRender(unittest.TestCase):
 
     WRAP = '''
 import QtQuick
-import "file://%(shell)s" as S
+import "%(shell)s" as S
 Item {
     id: host; width: 700; height: 260
     QtObject { id: ui
@@ -566,7 +566,7 @@ Item {
         app = QGuiApplication.instance() or QGuiApplication([])
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d) / "wrap.qml"
-            p.write_text(self.WRAP % {"shell": str(ROOT / "shell"), "data": json.dumps(data)})
+            p.write_text(self.WRAP % {"shell": file_url(ROOT / "shell"), "data": json.dumps(data)}, encoding="utf-8")
             view = QQuickView()
             errors = []
             view.engine().warnings.connect(lambda ws: errors.extend(w.toString() for w in ws))

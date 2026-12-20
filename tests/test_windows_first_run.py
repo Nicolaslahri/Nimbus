@@ -341,9 +341,9 @@ class QmlFiles(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             ui = Path(d)
             self.assertEqual(bar.settings_sections(ui), [])
-            (ui / "SetupPage.qml").write_text("import QtQuick\nItem {}\n")
+            (ui / "SetupPage.qml").write_text("import QtQuick\nItem {}\n", encoding="utf-8")
             self.assertEqual([s["id"] for s in bar.settings_sections(ui)], ["setup"])
-            (ui / "DiscoverPage.qml").write_text("import QtQuick\nItem {}\n")
+            (ui / "DiscoverPage.qml").write_text("import QtQuick\nItem {}\n", encoding="utf-8")
             secs = bar.settings_sections(ui)
             self.assertEqual([s["id"] for s in secs], ["setup", "discover"])
             self.assertEqual([s["source"] for s in secs], ["WinSetupPage.qml", "WinDiscoverPage.qml"])

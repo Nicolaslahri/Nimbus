@@ -10,6 +10,9 @@ const ROOT = path.resolve(__dirname, '..')
 const EXT = path.join(ROOT, 'extension')
 const LINT = path.join(EXT, 'scripts', 'lint-manifest.mjs')
 const PKG = path.join(EXT, 'scripts', 'package.sh')
+// The python the tests shell out to: PYTHON if set, else the usual name for the OS (Windows has python/py, not python3).
+const PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
+const HAVE_PACKAGER = spawnSync('bash', ['-c', 'python3 -c 0'], { stdio: 'ignore' }).status === 0
 
 function png(w, h) { // minimal valid PNG header with chosen size
     const b = Buffer.alloc(33)
@@ -86,23 +89,27 @@ const good = () => ({ manifest_version: 3, name: 'Nimbus Hands', version: '1.0.0
     assert.equal(spawnSync('node', [LINT, mkExt(good())]).status, 0)
 
     // 9. packaging: excludes tests/store/scripts, manifest at root, deterministic, refuses on lint failure
-    const pk = mkExt(good(), { files: { 'test/a.js': '1', 'scripts/s.sh': '1', 'package.json': '{}', 'README.md': 'x', 'src/b.js': 'export {}', 'src/b.test.js': '1', '.hidden': '1' } })
-    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'nimbus-out-'))
-    // package.sh lives in the real extension; run it against the fixture by copying the scripts next to it
-    fs.cpSync(path.join(EXT, 'scripts'), path.join(pk, 'scripts'), { recursive: true })
-    const run = (extra = []) => execFileSync('bash', [path.join(pk, 'scripts', 'package.sh'), '--out', out, ...extra], { encoding: 'utf8' })
-    const listing = run(['--list']).split('\n').filter(Boolean).sort()
-    assert.deepEqual(listing, ['background.js', 'icons/icon128.png', 'icons/icon16.png', 'icons/icon32.png', 'icons/icon48.png', 'manifest.json', 'src/b.js'])
-    // dev key is stripped from the packaged manifest
-    fs.writeFileSync(path.join(pk, 'manifest.json'), JSON.stringify({ ...good(), key: 'MIIB' }))
-    run(); const zip = path.join(out, 'nimbus-hands-1.0.0.zip'); assert.ok(fs.existsSync(zip))
-    const a = fs.readFileSync(zip); run(); assert.ok(a.equals(fs.readFileSync(zip)), 'zip should be reproducible')
-    const packed = execFileSync('python3', ['-I', '-c', 'import zipfile,sys;print(zipfile.ZipFile(sys.argv[1]).read("manifest.json").decode())', zip], { encoding: 'utf8' })
-    assert.ok(!('key' in JSON.parse(packed)) && JSON.parse(packed).version === '1.0.0')
-    const names = execFileSync('python3', ['-I', '-c', 'import zipfile,sys;print("\\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))', zip], { encoding: 'utf8' })
-    assert.ok(/^manifest\.json$/m.test(names) && !/store\//.test(names) && !/test\//.test(names))
-    fs.writeFileSync(path.join(pk, 'manifest.json'), JSON.stringify({ ...good(), manifest_version: 2 }))
-    assert.notEqual(spawnSync('bash', [path.join(pk, 'scripts', 'package.sh'), '--out', out]).status, 0)
+    // package.sh is a bash script that itself calls python3: skip where that pair is missing (a Windows box without Git bash + python3)
+    if (!HAVE_PACKAGER) console.log('ext_store: step 9 skipped (bash + python3 not both available)')
+    else {
+        const pk = mkExt(good(), { files: { 'test/a.js': '1', 'scripts/s.sh': '1', 'package.json': '{}', 'README.md': 'x', 'src/b.js': 'export {}', 'src/b.test.js': '1', '.hidden': '1' } })
+        const out = fs.mkdtempSync(path.join(os.tmpdir(), 'nimbus-out-'))
+        // package.sh lives in the real extension; run it against the fixture by copying the scripts next to it
+        fs.cpSync(path.join(EXT, 'scripts'), path.join(pk, 'scripts'), { recursive: true })
+        const run = (extra = []) => execFileSync('bash', [path.join(pk, 'scripts', 'package.sh'), '--out', out, ...extra], { encoding: 'utf8' })
+        const listing = run(['--list']).split('\n').filter(Boolean).sort()
+        assert.deepEqual(listing, ['background.js', 'icons/icon128.png', 'icons/icon16.png', 'icons/icon32.png', 'icons/icon48.png', 'manifest.json', 'src/b.js'])
+        // dev key is stripped from the packaged manifest
+        fs.writeFileSync(path.join(pk, 'manifest.json'), JSON.stringify({ ...good(), key: 'MIIB' }))
+        run(); const zip = path.join(out, 'nimbus-hands-1.0.0.zip'); assert.ok(fs.existsSync(zip))
+        const a = fs.readFileSync(zip); run(); assert.ok(a.equals(fs.readFileSync(zip)), 'zip should be reproducible')
+        const packed = execFileSync(PY, ['-I', '-c', 'import zipfile,sys;print(zipfile.ZipFile(sys.argv[1]).read("manifest.json").decode())', zip], { encoding: 'utf8' })
+        assert.ok(!('key' in JSON.parse(packed)) && JSON.parse(packed).version === '1.0.0')
+        const names = execFileSync(PY, ['-I', '-c', 'import zipfile,sys;print("\\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))', zip], { encoding: 'utf8' })
+        assert.ok(/^manifest\.json$/m.test(names) && !/store\//.test(names) && !/test\//.test(names))
+        fs.writeFileSync(path.join(pk, 'manifest.json'), JSON.stringify({ ...good(), manifest_version: 2 }))
+        assert.notEqual(spawnSync('bash', [path.join(pk, 'scripts', 'package.sh'), '--out', out]).status, 0)
+    }
 
     // 10. store texts exist and state the load-bearing facts
     const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8')

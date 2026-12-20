@@ -505,14 +505,21 @@ class Store:
         self._label = ""
         self._kv: dict[str, str | None] = {}  # settings as stored JSON text (None: no such key); read without the store lock
         self.fts = True
+        self.rdb: sqlite3.Connection | None = None
+        self._rlock = threading.Lock()
+        self._batch_owner = 0                 # thread id inside a batch: it must read its own uncommitted writes on self.db
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        try:   # winfix-r5: a file that is not a database used to leak this connection, and Windows then could not move the file aside
+            self._init_db(path)
+        except BaseException:
+            self.close()
+            raise
+
+    def _init_db(self, path: str) -> None:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         # A second, read-only connection for the hot read path (matching a turn). In WAL mode it reads the last committed
         # state while a background write holds the store lock, so a turn never waits for a whole propose + reconcile batch.
-        self.rdb: sqlite3.Connection | None = None
-        self._rlock = threading.Lock()
-        self._batch_owner = 0                 # thread id inside a batch: it must read its own uncommitted writes on self.db
         with self.lock:
             self.db.executescript(_SCHEMA)
             try:
@@ -549,6 +556,7 @@ class Store:
         with contextlib.suppress(OSError):
             os.chmod(d, 0o700)
         p = os.path.join(d, "learn.db")
+        s = None
         for attempt in (0, 1):
             new = not os.path.exists(p)
             try:
@@ -556,10 +564,13 @@ class Store:
                 if not new:
                     ok = s.db.execute("PRAGMA quick_check(1)").fetchone()
                     if not ok or ok[0] != "ok":
-                        s.close()
                         raise sqlite3.DatabaseError("quick_check failed")
                 break
             except (sqlite3.DatabaseError, sqlite3.OperationalError, OSError):
+                if s is not None:   # winfix-r5: close first, Windows cannot rename an open file
+                    with contextlib.suppress(Exception):
+                        s.close()
+                    s = None
                 if attempt:
                     raise
                 stamp = time.strftime("%Y%m%d-%H%M%S")

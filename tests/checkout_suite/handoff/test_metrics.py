@@ -9,6 +9,7 @@ from tests.checkout_suite.handoff.support import FakeClock
 from checkout.metrics import (JsonlMetricsSink, MemoryMetricsSink, NullMetricsSink, RunMetrics, aggregate,
                               confidence_bucket, host_label, lexicon_gap_report, read_jsonl, scrub_record, token)
 from checkout.types import HandoffKind, MetricsSink, PageKind
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class ScrubTests(unittest.TestCase):
@@ -121,7 +122,7 @@ class SinkTests(unittest.TestCase):
                 m.classification(4, 4, [0.9] * 4)
                 m.end("ok")
             self.assertTrue(os.path.exists(p + ".1"))
-            self.assertEqual(oct(os.stat(p).st_mode & 0o777), "0o600")
+            assert_mode(self, p, 0o600)
             recs = read_jsonl(p)
             self.assertTrue(recs)
             self.assertTrue(all(r["event"] == "run" and r["ts"] == 1234.5 for r in recs))

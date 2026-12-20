@@ -7,6 +7,7 @@ from unittest import mock
 
 import quick
 import rewrite
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class FakePlatform(rewrite.Platform):
@@ -81,7 +82,7 @@ class Engine(Base):
         self.rw(FakePlatform(selection="abc")).run("friendly")
         self.assertEqual(self.rw(FakePlatform()).last()["original"], "abc")
         p = os.path.join(self.dir, "state", "rewrite-undo.json")
-        self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+        assert_mode(self, p, 0o600)
 
     def test_stale_undo_not_offered(self):
         rw = self.rw(FakePlatform(selection="abc"))
@@ -172,7 +173,7 @@ class Presets(Base):
 
     def test_init_writes_editable_file(self):
         p = rewrite.init_presets()
-        self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+        assert_mode(self, p, 0o600)
         d = json.load(open(p))
         d["presets"]["concise"]["prompt"] = "Cut it in half."
         d["presets"]["pirate"] = {"prompt": "Talk like a pirate.", "model": "claude-sonnet-5-5", "hotkey": "SUPER ALT, R"}

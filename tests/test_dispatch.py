@@ -12,6 +12,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import dispatch  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Clock:
@@ -98,7 +99,7 @@ class AuthTests(unittest.TestCase):
         self.assertNotIn(token, raw)
         self.assertNotIn(code, raw)
         if not dispatch.WIN:
-            self.assertEqual(stat.S_IMODE(os.stat(self.store.path).st_mode), 0o600)
+            assert_mode(self, self.store.path, 0o600)
 
     def test_bad_tokens(self):
         self.assertIsNone(self.auth.verify(""))

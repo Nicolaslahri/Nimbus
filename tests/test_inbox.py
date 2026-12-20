@@ -8,6 +8,7 @@ from unittest import mock
 
 import inbox
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 NOW = dt.datetime(2026, 12, 21, 10, 0)
 
@@ -200,7 +201,7 @@ class Replies(Base):
         path = os.path.join(self.tmp.name, "inbox-style.json")
         self.assertTrue(os.path.exists(path))
         if os.name != "nt":
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            assert_mode(self, path, 0o600)
         text = open(path).read()  # noqa
         self.assertNotIn("old text", text)  # profile has numbers and sign-off words, not mail
         with mock.patch.object(self.be, "sent_bodies", side_effect=AssertionError("cache not used")):

@@ -277,7 +277,7 @@ class Special(unittest.TestCase):
             root = Path(d)
             ctx = T.make_ctx(dirs=C.Dirs.under(root))
             (root / "data").mkdir()
-            (root / "data" / "halluc_learned.json").write_text(json.dumps(["my tv jingle"]))
+            (root / "data" / "halluc_learned.json").write_text(json.dumps(["my tv jingle"]), encoding="utf-8")
             f = HallucinationFilter(ctx)
             self.assertTrue(f.analyze(ev("My TV jingle", lp=-0.8)).has("bag"))
 

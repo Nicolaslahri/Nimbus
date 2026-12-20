@@ -181,7 +181,7 @@ class Media(unittest.TestCase):
         self.assertEqual(self.jobs.review.call_count,2)
         self.jobs.approve_only()
         self.wait(job)
-        self.assertTrue(Path(job.out).read_text().startswith("LUT_3D_SIZE 33"))
+        self.assertTrue(Path(job.out).read_text(encoding="utf-8").startswith("LUT_3D_SIZE 33"))
         other = self.wait(self.submit("grade",input="s-log3",input_lut=job.out,lut=job.out,match=self.src),"preview")
         self.assertTrue(other.plan["cube"].exists())
 
@@ -264,13 +264,13 @@ class Media(unittest.TestCase):
 
     def test_caption_undo_preserves_existing_subtitles(self):
         existing = self.folder/"a & b (captioned).srt"
-        existing.write_text("keep")
+        existing.write_text("keep", encoding="utf-8")
         with mock.patch.object(video,"transcribe",return_value=[dict(w="hello",s=.1,e=1)]):
             job = self.wait(self.submit("captions"))
         self.assertNotEqual(Path(job.sidecar),existing)
         job.action("undo")
         self.assertFalse(Path(job.sidecar).exists())
-        self.assertEqual(existing.read_text(),"keep")
+        self.assertEqual(existing.read_text(encoding="utf-8"),"keep")
 
     def test_cancel_and_dismiss(self):
         with self.jobs.slot:

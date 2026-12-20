@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from nimbus_onboarding import cmd_hotkey as hk  # noqa: E402
+from tests.winpaths import make_symlink  # noqa: E402
 
 USER_CONF = "# my config\nmonitor = , preferred, auto, 1\nbind = SUPER, Q, killactive\n"
 USER_LUA = '-- my config\nhl.bind("SUPER + Q", hl.dsp.window.close())\n'
@@ -195,6 +196,7 @@ class LinuxProbe(Base):
         self.assertEqual(self.d.last("hotkey_result")["combo"], "Ctrl+Alt+Q")
 
 
+@unittest.skipIf(os.name == "nt", "Hyprland config is Linux only")
 class HyprBinds(Base):
     def setUp(self):
         super().setUp()
@@ -269,7 +271,7 @@ class HyprBinds(Base):
         self.assertFalse(r["changed"])
         self.assertEqual(p.read_bytes(), once)
         self.assertEqual(len(list(p.parent.iterdir())), n_files)  # no second backup
-        self.assertEqual(p.read_text().count(hk.BLOCK_START), 1)
+        self.assertEqual(p.read_text(encoding="utf-8").count(hk.BLOCK_START), 1)
 
     def test_changed_combo_replaces_the_block_in_place(self):
         p = self.write_conf()
@@ -280,7 +282,7 @@ class HyprBinds(Base):
         self.assertIn("bind = CTRL ALT, j, global, nimbus:talk", text)
         self.assertNotIn("SUPER ALT, z", text)
         self.assertTrue(text.startswith(USER_CONF))
-        saved = json.loads((self.home / ".config" / "nimbus" / "hotkeys.json").read_text())
+        saved = json.loads((self.home / ".config" / "nimbus" / "hotkeys.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["bindings"], {"talk": "Ctrl+Alt+J"})
 
     def test_lua_config(self):
@@ -296,10 +298,10 @@ class HyprBinds(Base):
         real.write_text(USER_CONF, encoding="utf-8")
         link = self.home / ".config" / "hypr" / "hyprland.conf"
         link.parent.mkdir(parents=True)
-        link.symlink_to(real)
+        make_symlink(real, link)
         hk.COMMANDS["hypr_bind_apply"](self.d, {"confirm": True})
         self.assertTrue(link.is_symlink())
-        self.assertIn(hk.BLOCK_START, real.read_text())
+        self.assertIn(hk.BLOCK_START, real.read_text(encoding="utf-8"))
 
     def test_no_config_means_no_write_and_a_clear_error(self):
         hk.COMMANDS["hypr_bind_apply"](self.d, {"confirm": True})
@@ -315,7 +317,7 @@ class HyprBinds(Base):
         r = self.d.last("hypr_applied")
         self.assertFalse(r["ok"])
         self.assertEqual(r["code"], "hotkey_register_failed")
-        self.assertEqual(p.read_text(), USER_CONF)
+        self.assertEqual(p.read_text(encoding="utf-8"), USER_CONF)
 
 
 class ManualDesktop(Base):

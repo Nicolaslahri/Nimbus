@@ -10,7 +10,10 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
+from tests import tmp_profile
+
 import apiconnect
+from tests.winpaths import assert_mode  # noqa: E402
 
 SPEC = {
     "openapi": "3.0.0", "info": {"title": "Pet Store"},
@@ -83,9 +86,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp.name})
-        env.start()
-        self.addCleanup(env.stop)
+        tmp_profile.isolate(self, self.tmp.name)  # APPDATA/LOCALAPPDATA/USERPROFILE/XDG_* too, never the real profile
         Handler.log.clear()
         apiconnect._tokens.clear()
         self.spec = json.loads(json.dumps(SPEC).replace("http://BASE", self.base))
@@ -188,8 +189,8 @@ class Storage(Base):
         self.assertNotIn("SUPERSECRETVALUE", open(apiconnect._index_path()).read())
         self.assertIn("SUPERSECRETVALUE", open(apiconnect._secrets_path()).read())
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(apiconnect._secrets_path()).st_mode), 0o600)
-            self.assertEqual(stat.S_IMODE(os.stat(apiconnect._index_path()).st_mode), 0o600)
+            assert_mode(self, apiconnect._secrets_path(), 0o600)
+            assert_mode(self, apiconnect._index_path(), 0o600)
         listed = apiconnect.list_apis()
         self.assertEqual(listed[0]["has_secret"], True)
         self.assertNotIn("SUPERSECRETVALUE", json.dumps(listed))
@@ -370,7 +371,7 @@ class Summaries(unittest.TestCase):
         self.assertIn("HTTP 500", apiconnect.summarize(500, "text/plain", b"boom"))
 
     def test_prompt_section_lists_ops_or_points_to_find(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": d}):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, tmp_profile.profile_env(d)):
             self.assertEqual(apiconnect.prompt_section(), "")
             spec = {"openapi": "3.0.0", "servers": [{"url": "https://h.com"}],
                     "paths": {f"/p{i}": {"get": {"operationId": f"op{i}", "summary": "thing"}} for i in range(5)}}

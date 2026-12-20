@@ -13,7 +13,7 @@ import threading
 import time
 from collections import Counter
 
-from .core import HISTORY, NeedsApproval, SkillError, command, num, tool
+from .core import HISTORY, NeedsApproval, SkillError, command, num, stamp, tool
 
 BURST_GAP = 20.0          # seconds: operations closer together than this belong to one "just did" burst
 MAX_STEPS_UNAPPROVED = 40  # undoing more Premiere steps than this at once asks first
@@ -138,7 +138,7 @@ def remember(tl: dict | None, project: str = "") -> None:
     global _STATE
     with _LOCK:
         _STATE = None if tl is None else {"fp": fingerprint(tl), "seq": tl.get("id"), "name": tl.get("name"), "project": project,
-                                          "ts": time.time(), "summary": summarize(tl), "tl": tl}
+                                          "ts": stamp(), "summary": summarize(tl), "tl": tl}
 
 
 def reset() -> None:
@@ -208,7 +208,7 @@ def undo_ops(ctx, scope: str = "last", count: int = 1) -> str:
         keep = len(HISTORY.items) - len(full) - (1 if partial else 0)
         HISTORY.items = HISTORY.items[:max(0, keep)] + ([partial] if partial else [])
         undone = list(reversed(full)) + ([(partial[0], partial_done, partial[2])] if partial else [])
-        _REDO.append({"entries": undone, "ts": time.time()})
+        _REDO.append({"entries": undone, "ts": stamp()})
     ctx.stale()
     if after:
         remember(after, r.get("project", ""))

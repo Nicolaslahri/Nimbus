@@ -5,9 +5,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from tests.winpaths import file_url
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+DRAW_URL = file_url(ROOT / "shell" / "draw")
 
 try:
     import PySide6  # noqa: F401
@@ -20,7 +22,7 @@ except ImportError:
 def render(scene: dict, grab_ms: int = 1500, extra=()) -> "Image.Image":
     d = tempfile.mkdtemp(prefix="nimbus-draw-test-")
     sp, out = Path(d) / "scene.json", Path(d) / "out.png"
-    sp.write_text(json.dumps(scene))
+    sp.write_text(json.dumps(scene), encoding="utf-8")
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
     r = subprocess.run([sys.executable, "-m", "drawing.harness.render", str(sp), str(out), "--grab-ms", str(grab_ms), *extra],
                        cwd=ROOT, env=env, capture_output=True, text=True, timeout=90)
@@ -95,7 +97,7 @@ class Render(unittest.TestCase):
                             "callout", "spotlight", "blur", "ink", "measure", "label")]
         d = tempfile.mkdtemp()
         p = Path(d, "s.json")
-        p.write_text(json.dumps({"actions": [{"do": "draw", "shapes": shapes}]}))
+        p.write_text(json.dumps({"actions": [{"do": "draw", "shapes": shapes}]}), encoding="utf-8")
         r = subprocess.run([sys.executable, "-m", "drawing.harness.render", str(p), str(Path(d, "o.png"))], cwd=ROOT,
                            env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, capture_output=True, text=True, timeout=90)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -103,13 +105,13 @@ class Render(unittest.TestCase):
         self.assertNotIn("TypeError", r.stderr)
 
     def test_ink_layer_and_chip_load(self):
-        qml = (f'import QtQuick\nimport "file://{ROOT}/shell/draw"\nItem {{ width: 400; height: 300\n'
+        qml = (f'import QtQuick\nimport "{DRAW_URL}"\nItem {{ width: 400; height: 300\n'
                'InkLayer { anchors.fill: parent }\nStepChip { chip: ({n:1,total:3,prev:false,next_label:"Next",group:"g"}); pos: ({x:10,y:10}) }\n}\n')
         d = tempfile.mkdtemp()
-        Path(d, "T.qml").write_text(qml)
+        Path(d, "T.qml").write_text(qml, encoding="utf-8")
         code = ("import os,sys\nos.environ['QT_QPA_PLATFORM']='offscreen'\nfrom PySide6.QtCore import QUrl,QTimer\n"
                 "from PySide6.QtGui import QGuiApplication\nfrom PySide6.QtQuick import QQuickView\napp=QGuiApplication([])\n"
-                f"v=QQuickView(); v.setSource(QUrl.fromLocalFile('{d}/T.qml'))\n"
+                f"v=QQuickView(); v.setSource(QUrl.fromLocalFile({str(Path(d, 'T.qml'))!r}))\n"
                 "print('READY' if v.status()==QQuickView.Ready else 'ERR '+str([e.toString() for e in v.errors()]))\n")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
         self.assertIn("READY", r.stdout, r.stdout + r.stderr)

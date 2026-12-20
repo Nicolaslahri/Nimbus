@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests import tmp_profile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -226,7 +227,7 @@ class ReadyEventTests(unittest.TestCase):
     """The daemon, started both ways, says ready with the same content."""
 
     def run_daemon(self, script: str, cfgdir: str, cachedir: str) -> dict:
-        env = {**os.environ, "XDG_CONFIG_HOME": cfgdir, "XDG_CACHE_HOME": cachedir}
+        env = {**os.environ, **tmp_profile.profile_env(os.path.dirname(cfgdir)), "XDG_CONFIG_HOME": cfgdir, "APPDATA": cfgdir, "LOCALAPPDATA": cachedir, "XDG_CACHE_HOME": cachedir}
         p = subprocess.Popen([sys.executable, os.path.join(ROOT, script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, env=env, cwd=ROOT, text=True)
         try:

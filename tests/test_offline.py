@@ -12,6 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import offline  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Hosts(unittest.TestCase):
@@ -124,7 +125,7 @@ class QueueFile(unittest.TestCase):
         again = offline.Queue(self.path)
         self.assertEqual([i["text"] for i in again.items], ["weather in Paris", "email Sam hi"])
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+            assert_mode(self, self.path, 0o600)
 
     def test_messages_wait_for_a_name(self):
         q = offline.Queue(self.path)
@@ -141,7 +142,7 @@ class QueueFile(unittest.TestCase):
             q.add(f"search the web for {i}", "web")
         self.assertEqual(len(q), offline.Queue.MAX)
         self.assertEqual(q.clear(), offline.Queue.MAX)
-        Path(self.path).write_text("{not json")
+        Path(self.path).write_text("{not json", encoding="utf-8")
         self.assertEqual(len(offline.Queue(self.path)), 0)
 
     def test_describe_flags_messages(self):
@@ -240,7 +241,7 @@ class Speech(unittest.TestCase):
         d = tempfile.mkdtemp()
         q = offline.Queue(os.path.join(d, "q.json"))
         q.add("send hi to Sam", "message")
-        self.assertEqual(os.stat(q.path).st_mode & 0o777, 0o600)
+        assert_mode(self, q.path, 0o600)
 
     def test_mac(self):
         t = self.tts("darwin", have=("say",))
@@ -430,10 +431,10 @@ class BarRender(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_badge_is_shipped_to_the_windows_bar(self):
-        self.assertIn('"OfflineBadge.qml"', (ROOT / "windows" / "bar.py").read_text())
+        self.assertIn('"OfflineBadge.qml"', (ROOT / "windows" / "bar.py").read_text(encoding="utf-8"))
         self.assertTrue((ROOT / "shell" / "OfflineBadge.qml").exists())
         for f in ("shell/shell.qml", "windows/bar.qml"):
-            self.assertIn('o.ev === "offline"', (ROOT / f).read_text())
+            self.assertIn('o.ev === "offline"', (ROOT / f).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import finance_insights as fi
+from tests.winpaths import assert_mode  # noqa: E402
 
 D = dt.date
 
@@ -118,7 +119,7 @@ class Categories(Isolated):
         self.assertEqual(fi.categorize(t, path=self.path)["swiggy"], "Food")
         fi.add_rule("Swiggy", "groceries", path=self.path)
         self.assertEqual(fi.categorize(t, path=self.path)["swiggy"], "Groceries")
-        self.assertEqual(oct(os.stat(self.path).st_mode & 0o777), "0o600")
+        assert_mode(self, self.path, 0o600)
 
     def test_stored_category_used_then_other(self):
         t = [tx(D(2026, 6, 1), "CORNER SHOP", 50, "Household"), tx(D(2026, 6, 2), "XYZ TRADERS", 70)]

@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import grants
+from tests.winpaths import assert_mode, make_symlink  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -19,14 +20,14 @@ class Base(unittest.TestCase):
         self.cfg = self.tmp / "cfg"
         for d in (self.docs, self.home / "secret", self.cfg):
             d.mkdir(parents=True)
-        for p in (mock.patch.object(grants, "HOME", str(self.home)), mock.patch.dict(os.environ, {"HOME": str(self.home)}),
+        for p in (mock.patch.object(grants, "HOME", str(self.home)), mock.patch.dict(os.environ, {"HOME": str(self.home), "USERPROFILE": str(self.home)}),
                   mock.patch.object(grants, "_user_dir", lambda name, fb: os.path.join(str(self.home), fb))):
             p.start()
             self.addCleanup(p.stop)
         t = mock.patch.object(grants, "_temp_roots", return_value=[])  # the tests live in /tmp themselves
         t.start()
         self.addCleanup(t.stop)
-        (self.cfg / "grants.json").write_text(json.dumps({"folders": [str(self.docs)]}))
+        (self.cfg / "grants.json").write_text(json.dumps({"folders": [str(self.docs)]}), encoding="utf-8")
         self.g = grants.Grants(dir=str(self.cfg))
 
 
@@ -38,8 +39,8 @@ class PathNormalisation(Base):
 
     def test_symlink_out_of_a_folder_is_outside(self):
         link = self.docs / "link"
-        link.symlink_to(self.home / "secret")
-        self.assertEqual(grants.norm(str(link / "k")), str(self.home / "secret" / "k"))
+        make_symlink(self.home / "secret", link)
+        self.assertEqual(os.path.normcase(grants.norm(str(link / "k"))), os.path.normcase(str(self.home / "secret" / "k")))
         d = self.g.check(str(link / "k"), "write")
         self.assertFalse(d.allow)
         self.assertTrue(d.ask)
@@ -47,7 +48,7 @@ class PathNormalisation(Base):
     def test_symlink_into_a_folder_is_inside(self):
         (self.docs / "real").mkdir()
         link = self.home / "shortcut"
-        link.symlink_to(self.docs / "real")
+        make_symlink(self.docs / "real", link)
         self.assertTrue(self.g.check(str(link / "f.txt")).allow)
 
     def test_sibling_with_same_prefix_is_outside(self):
@@ -55,24 +56,24 @@ class PathNormalisation(Base):
         self.assertTrue(grants.inside(str(self.docs), str(self.docs)))
 
     def test_tilde_and_variables_and_relative(self):
-        self.assertEqual(grants.norm("~/Documents/x"), str(self.docs / "x"))
+        self.assertEqual(os.path.normcase(grants.norm("~/Documents/x")), os.path.normcase(str(self.docs / "x")))
         with mock.patch.dict(os.environ, {"WHERE": str(self.docs)}):
-            self.assertEqual(grants.norm("$WHERE/y"), str(self.docs / "y"))
-        self.assertEqual(grants.norm("z", base=str(self.docs)), str(self.docs / "z"))
-        self.assertEqual(grants.norm("/a/b/../c"), os.path.realpath("/a/c"))
+            self.assertEqual(os.path.normcase(grants.norm("$WHERE/y")), os.path.normcase(str(self.docs / "y")))
+        self.assertEqual(os.path.normcase(grants.norm("z", base=str(self.docs))), os.path.normcase(str(self.docs / "z")))
+        self.assertEqual(os.path.normcase(grants.norm("/a/b/../c")), os.path.normcase(os.path.realpath("/a/c")))
 
     def test_nonexistent_file_resolves_through_existing_parent_link(self):
         link = self.docs / "l2"
-        link.symlink_to(self.home / "secret")
-        self.assertEqual(grants.norm(str(link / "new" / "file")), str(self.home / "secret" / "new" / "file"))
+        make_symlink(self.home / "secret", link)
+        self.assertEqual(os.path.normcase(grants.norm(str(link / "new" / "file"))), os.path.normcase(str(self.home / "secret" / "new" / "file")))
 
 
 class Decisions(Base):
     def test_defaults_are_documents_downloads_desktop(self):
         names = [os.path.basename(p) for p in grants.default_folders()]
-        self.assertEqual(sorted(names), ["Desktop", "Documents", "Downloads"])
+        self.assertEqual(sorted(n.lower() for n in names), ["desktop", "documents", "downloads"])
         fresh = grants.Grants(dir=str(self.tmp / "fresh"))
-        self.assertEqual(sorted(os.path.basename(p) for p in fresh.folders), ["Desktop", "Documents", "Downloads"])
+        self.assertEqual(sorted(os.path.basename(p).lower() for p in fresh.folders), ["desktop", "documents", "downloads"])
 
     def test_outside_asks_and_inside_passes(self):
         self.assertTrue(self.g.check(str(self.docs / "a.txt")).allow)
@@ -85,6 +86,7 @@ class Decisions(Base):
         self.assertFalse(self.g.check(str(w / "a")).allow)
         self.assertTrue(self.g.check(str(w / "a"), working=str(w)).allow)
 
+    @unittest.skipIf(os.name == "nt", "POSIX system paths (/usr/bin)")
     def test_system_files_readable_not_writable(self):
         self.assertTrue(self.g.check("/usr/bin/env", "read").allow)
         self.assertFalse(self.g.check("/usr/bin/env", "write").allow)
@@ -104,7 +106,7 @@ class Decisions(Base):
         again = grants.Grants(dir=str(self.cfg))
         self.assertTrue(again.check(str(self.home / "secret" / "k")).allow)
         if os.name != "nt":
-            self.assertEqual(os.stat(self.cfg / "grants.json").st_mode & 0o777, 0o600)
+            assert_mode(self, self.cfg / "grants.json", 0o600)
         self.assertTrue(again.remove_folder(str(self.home / "secret")))
         self.assertFalse(again.check(str(self.home / "secret" / "k")).allow)
 
@@ -117,7 +119,11 @@ class Decisions(Base):
 class Commands(Base):
     def test_paths_in_a_command(self):
         got = grants.paths_in("cat ~/Documents/a.txt ../secret/k > /etc/hosts", base=str(self.docs))
-        self.assertEqual(got, [str(self.docs / "a.txt"), str(self.home / "secret" / "k"), os.path.realpath("/etc/hosts")])
+        want = [str(self.docs / "a.txt"), str(self.home / "secret" / "k"), os.path.realpath("/etc/hosts")]
+        if os.name == "nt":   # no /etc/hosts here, and paths compare case-insensitively
+            self.assertEqual([os.path.normcase(p) for p in got[:2]], [os.path.normcase(p) for p in want[:2]])
+        else:
+            self.assertEqual(got, want)
         self.assertEqual(grants.paths_in("echo hi; ls -la"), [])
 
     def test_mode(self):
@@ -132,9 +138,10 @@ class Commands(Base):
         for c in ("gio trash ~/x", "ls", "echo hello", "trash-put a", "git status", "cat farm.txt"):
             self.assertFalse(grants.is_permanent_delete(c), c)
 
+    @unittest.skipIf(os.name == "nt", "freedesktop trash folder; Windows uses the Recycle Bin")
     def test_trash_moves_file_aside(self):
         f = self.home / "gone.txt"
-        f.write_text("x")
+        f.write_text("x", encoding="utf-8")
         with mock.patch.object(grants.shutil, "which", return_value=None), \
              mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(self.tmp / "share")}):
             dest = grants.trash(str(f))
@@ -145,8 +152,8 @@ class Commands(Base):
             grants.trash(str(f))
 
     def test_working_folder_from_request(self):
-        self.assertEqual(grants.working_from_text(f"tidy up {self.docs}"), str(self.docs))
-        self.assertEqual(grants.working_from_text("tidy up ~/Documents"), str(self.docs))
+        self.assertEqual(os.path.normcase(grants.working_from_text(f"tidy up {self.docs}")), os.path.normcase(str(self.docs)))
+        self.assertEqual(os.path.normcase(grants.working_from_text("tidy up ~/Documents")), os.path.normcase(str(self.docs)))
         self.assertIsNone(grants.working_from_text("open spotify"))
 
     def test_instant_commands(self):
@@ -206,7 +213,7 @@ class Enforce(Base):
         self.assertEqual(t2.asked, [])
 
     def test_symlink_trick_is_still_asked(self):
-        (self.docs / "l").symlink_to(self.home / "secret")
+        make_symlink(self.home / "secret", (self.docs / "l"))
         t = FakeTask(self.g, answer=False)
         self.assertTrue(self.run_cmd(t, f"cat {self.docs}/l/k").startswith("FAILED"))
 
@@ -280,7 +287,7 @@ class Log(Base):
         again.add("write", "/b")
         self.assertEqual(again.verify(), (True, 2, 0))
         if os.name != "nt":
-            self.assertEqual(os.stat(self.g.log.path).st_mode & 0o777, 0o600)
+            assert_mode(self, self.g.log.path, 0o600)
 
     def test_details_cannot_forge_lines(self):
         self.g.log.add("read", "/a\n2026-01-01 00:00:00\tread\t/forged\tdeadbeefdeadbeef")
@@ -290,18 +297,18 @@ class Log(Base):
     def test_export_is_readable_and_reports_the_chain(self):
         self.g.log.add("read", str(self.docs / "a"))
         out = self.g.log.export(str(self.tmp / "out" / "log.txt"))
-        text = Path(out).read_text()
+        text = Path(out).read_text(encoding="utf-8")
         self.assertIn("chain intact", text)
         self.assertIn(str(self.docs / "a"), text)
         lines = self.g.log.path
         open(lines, "a").write("2026\tread\t/x\t0000000000000000\n")
-        text = Path(self.g.log.export(str(self.tmp / "out"))).read_text()  # a folder: a dated file inside it
+        text = Path(self.g.log.export(str(self.tmp / "out"))).read_text(encoding="utf-8")  # a folder: a dated file inside it
         self.assertIn("BROKEN", text)
 
     def test_export_command_only_inside_allowed_folders(self):
         say, card = grants.run_op(self.g, {"op": "export", "to": str(self.docs / "log.txt")})
         self.assertTrue((self.docs / "log.txt").exists())
-        self.assertIn("intact", (self.docs / "log.txt").read_text())
+        self.assertIn("intact", (self.docs / "log.txt").read_text(encoding="utf-8"))
         say, card = grants.run_op(self.g, {"op": "export", "to": str(self.home / "secret" / "log.txt")})
         self.assertIn("Not exported", say)
         self.assertFalse((self.home / "secret" / "log.txt").exists())

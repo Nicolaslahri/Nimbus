@@ -10,6 +10,7 @@ from unittest import mock
 
 import audio_devices as ad
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 def sink(name, desc, vol=50, mute=False, bus="", form="", api="alsa"):
@@ -137,7 +138,7 @@ class Linux(Base):
         with open(path) as f:
             self.assertEqual(json.load(f)["aliases"]["headphones"], "WH-1000XM5")
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            assert_mode(self, path, 0o600)
 
     def test_route_app(self):
         self.assertEqual(ad.route_app("Spotify", "my headphones"), "spotify → Arctis Nova 7 Analog Stereo")

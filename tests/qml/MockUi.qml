@@ -24,7 +24,7 @@ QtObject {
     readonly property color onAccent: "#121929"
     readonly property string assistantName: "Nimbus"
     readonly property string wakeName: "Nimbus"
-    property var palette: QtObject {
+    property var quickPalette: QtObject {
         property bool open: false
         property bool hasItems: false
         function toggle() {}

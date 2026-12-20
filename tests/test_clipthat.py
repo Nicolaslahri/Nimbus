@@ -9,6 +9,7 @@ from unittest import mock
 
 import clipthat
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -290,7 +291,7 @@ class Backends(Base):
     @unittest.skipIf(os.name == "nt", "posix permissions")
     def test_obs_key_is_private(self):
         path = clipthat.save_obs_key("hunter2", self.cfg)
-        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        assert_mode(self, path, 0o600)
         self.assertEqual(clipthat._obs_password(self.cfg), "hunter2")
 
 

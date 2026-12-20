@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) Nimbus contributors. See LICENSE.
 """The wallet service: the only process that decrypts. JSON-RPC (one JSON object per line) over a unix socket
-(Linux) or named pipe (Windows), with per-session tokens that map to roles.
+(Linux) or loopback TCP (Windows: Python has no AF_UNIX there; the port is in <runtime>/wallet.port), with per-session tokens that map to roles.
 
 Roles and what they may call:
   ui      unlock, create_vault, lock, forget_all, put_item, delete_item, set_settings, plus everything daemon may
@@ -357,7 +357,18 @@ class WalletService:
 
 # ---------------------------------------------------------------- transports
 
+def use_tcp() -> bool:
+    """Windows has no usable AF_UNIX in Python: the service listens on 127.0.0.1 there (every request still has to carry a
+    role token from a 0600-style file in the user's own profile). NIMBUS_WALLET_TCP=1 forces it elsewhere, for tests."""
+    return sys.platform == "win32" or not hasattr(socket, "AF_UNIX") or os.environ.get("NIMBUS_WALLET_TCP") == "1"
+
+
 def _peer_ok(conn: socket.socket) -> bool:
+    if conn.family == socket.AF_INET:   # loopback TCP: only this machine can reach it (bound to 127.0.0.1), check anyway
+        try:
+            return conn.getpeername()[0] == "127.0.0.1"
+        except OSError:
+            return False
     if not hasattr(socket, "SO_PEERCRED"):
         return True
     try:
@@ -394,7 +405,12 @@ def _serve_conn(svc: WalletService, conn: socket.socket) -> None:
 
 
 def socket_path() -> str:
-    return os.path.join(runtime_dir(), "wallet.sock")
+    """The endpoint file: the unix socket, or on Windows the wallet.port file holding the loopback port."""
+    return os.path.join(runtime_dir(), "wallet.port" if use_tcp() else "wallet.sock")
+
+
+def _is_port_file(path: str) -> bool:
+    return str(path).endswith(".port")
 
 
 def serve_unix(svc: WalletService, path: Optional[str] = None) -> "tuple[socket.socket, threading.Thread]":
@@ -424,24 +440,47 @@ def serve_unix(svc: WalletService, path: Optional[str] = None) -> "tuple[socket.
     return srv, t
 
 
-def serve_pipe(svc: WalletService, name: Optional[str] = None) -> threading.Thread:  # pragma: no cover  (Windows only)
-    """Named pipe transport. UNTESTED on Windows in this repo's CI: needs a Windows run before it is relied upon."""
-    from multiprocessing.connection import Listener
-    addr = name or r"\\.\pipe\nimbus-wallet-" + os.environ.get("USERNAME", "user")
-    lis = Listener(addr, family="AF_PIPE", authkey=svc.tokens["daemon"].encode())
+def serve_tcp(svc: WalletService, path: Optional[str] = None) -> "tuple[socket.socket, threading.Thread]":
+    """Loopback TCP transport (Windows). Binds 127.0.0.1 on a free port and writes the port to `path` (wallet.port)."""
+    path = path or socket_path()
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(8)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as f:
+        f.write(str(srv.getsockname()[1]))
+    os.replace(tmp, path)
 
     def loop() -> None:
         while True:
             try:
-                c = lis.accept()
-                req = json.loads(c.recv_bytes(MAX_LINE))
-                c.send_bytes(json.dumps(svc.handle_request(req)).encode())
-                c.close()
-            except Exception:  # noqa: BLE001
-                continue
-    t = threading.Thread(target=loop, daemon=True)
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=_serve_conn, args=(svc, c), daemon=True).start()
+    t = threading.Thread(target=loop, name="wallet-rpc", daemon=True)
     t.start()
-    return t
+    return srv, t
+
+
+def serve(svc: WalletService, path: Optional[str] = None) -> "tuple[socket.socket, threading.Thread]":
+    """The transport for this platform: unix socket, or loopback TCP where there is none."""
+    return serve_tcp(svc, path) if use_tcp() or (path and _is_port_file(path)) else serve_unix(svc, path)
+
+
+def _connect(path: str, timeout: float) -> socket.socket:
+    if _is_port_file(path):
+        with open(path, "r", encoding="ascii") as f:
+            port = int(f.read().strip())
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        s.connect(("127.0.0.1", port))
+        return s
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    s.connect(path)
+    return s
 
 
 class WalletClient:
@@ -454,10 +493,9 @@ class WalletClient:
     def call(self, method: str, **params: Any) -> Any:
         self._n += 1
         req = {"id": self._n, "token": self.token, "method": method, "params": params}
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(self.timeout)
+        s = None
         try:
-            s.connect(self.path)
+            s = _connect(self.path, self.timeout)
             s.sendall(json.dumps(req).encode() + b"\n")
             data = b""
             while not data.endswith(b"\n"):
@@ -465,10 +503,11 @@ class WalletClient:
                 if not chunk:
                     break
                 data += chunk
-        except OSError as e:
+        except (OSError, ValueError) as e:   # ValueError: a half-written or stale wallet.port
             raise BackendUnavailable("wallet service unreachable") from e
         finally:
-            s.close()
+            if s is not None:
+                s.close()
         resp = json.loads(data)
         if not resp.get("ok"):
             err = resp.get("error", {})
@@ -514,7 +553,7 @@ def main(argv: Optional[list] = None) -> int:
     settings = load_settings()
     svc = WalletService(make_backend(settings), settings)
     write_tokens(svc)
-    srv, t = serve_unix(svc)
+    srv, t = serve(svc)
     svc.lockman.start()
     sys.stdout.write(json.dumps({"ready": True, "socket": socket_path()}) + "\n")
     sys.stdout.flush()

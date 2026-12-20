@@ -21,7 +21,7 @@ SCRIPT.write_text(
     "import sys\n"
     f"sys.path.insert(0, {str(ROOT)!r})\n"
     "from voice.listening.asr_pool import fake_worker_main\n"
-    "sys.exit(fake_worker_main(sys.argv[1:]))\n")
+    "sys.exit(fake_worker_main(sys.argv[1:]))\n", encoding="utf-8")
 
 
 def tearDownModule():
@@ -460,7 +460,7 @@ class BargeSlot(Base):
 class ModelFallback(Base):
     def fail_file(self, text):
         f = TMP / "fail.txt"
-        f.write_text(text)
+        f.write_text(text, encoding="utf-8")
         return f
 
     def test_fallback_degraded_then_full_model_returns(self):
@@ -486,7 +486,7 @@ class ModelFallback(Base):
         self.assertEqual(pool.status(), "asr: degraded")
         self.assertTrue(pool.submit(T.make_utterance(2, text_pcm("still ok"))).result(10).ok)
         # fixed now: next retry swaps in the full model
-        f.write_text("")
+        f.write_text("", encoding="utf-8")
         self.clock.advance(300.0)
         self.assertTrue(self.drive(lambda: pool.status() == "asr: ok", step=0.01))
         self.assertTrue(pool.health().ok)
@@ -540,7 +540,7 @@ class NoZombies(Base):
         self.assertTrue(all(p.poll() is not None for p in pops))
         for p in pops:
             self.assertFalse(Path(f"/proc/{p.pid}").exists() and
-                             "Z" in Path(f"/proc/{p.pid}/stat").read_text().split(")")[-1][:3]
+                             "Z" in Path(f"/proc/{p.pid}/stat").read_text(encoding="utf-8").split(")")[-1][:3]
                              if Path(f"/proc/{p.pid}").exists() else False)
 
 

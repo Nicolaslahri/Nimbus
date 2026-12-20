@@ -13,6 +13,7 @@ from repo_setup import Registry, Services, Settings, envfile, pipeline
 from repo_setup.interact import Interact
 from repo_setup.model import EnvKey, Plan, RepoRef, Stage, Step
 from repo_setup.safety import Redactor
+from tests.winpaths import assert_mode  # noqa: E402
 
 TEMPLATE = """# Server
 PORT=8080
@@ -66,7 +67,7 @@ def mkclone(root, files, git=True):
     for name, text in files.items():
         p = root / name
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text)
+        p.write_text(text, encoding="utf-8")
     if git:
         subprocess.run(["git", "init", "-q", str(root)], check=True)
     return root
@@ -171,29 +172,29 @@ class BuildTests(unittest.TestCase):
         written = envfile.build(ctx, plan(), self.clone)
         self.assertEqual(written, [".env"])
         env = self.clone / ".env"
-        self.assertEqual(stat.S_IMODE(env.stat().st_mode), 0o600)
-        vals = {i.name: i.value for i in envfile.parse(env.read_text())}
+        assert_mode(self, env, 0o600)
+        vals = {i.name: i.value for i in envfile.parse(env.read_text(encoding="utf-8"))}
         self.assertEqual(vals["OPENAI_API_KEY"], "sk-live-ABCDEF123456")
         self.assertEqual(vals["SITE_DOMAIN"], "my.example.org")
         self.assertEqual(vals["PORT"], "8080")
         self.assertEqual(vals["GOOGLE_CLIENT_ID"], "")  # optional + skipped
         self.assertTrue(vals["APP_KEY"].startswith("base64:"))
         self.assertGreaterEqual(len(vals["JWT_SECRET"]), 32)
-        self.assertNotIn("changeme", env.read_text())
-        self.assertIn("# Server", env.read_text())  # template comments kept
-        self.assertEqual((self.clone / ".env.example").read_text(), TEMPLATE)  # original untouched
+        self.assertNotIn("changeme", env.read_text(encoding="utf-8"))
+        self.assertIn("# Server", env.read_text(encoding="utf-8"))  # template comments kept
+        self.assertEqual((self.clone / ".env.example").read_text(encoding="utf-8"), TEMPLATE)  # original untouched
 
     def test_secret_never_leaks(self):
         ctx = FakeCtx(self.tmp.name, self.answers())
         envfile.build(ctx, plan(), self.clone)
         secrets_ = ["sk-live-ABCDEF123456", "sk_test_REALVALUE99", "hunter2-hunter2"]
         blob = json.dumps([ctx.asked, ctx.steps], default=str) + json.dumps(Plan(repo=RepoRef(owner="o", name="t"), env_keys=envfile.discover(self.clone)).to_card())
-        meta = (ctx.app_dir / "env_files.json").read_text()
+        meta = (ctx.app_dir / "env_files.json").read_text(encoding="utf-8")
         for s in secrets_:
             self.assertNotIn(s, blob)
             self.assertNotIn(s, meta)
             self.assertEqual(ctx.redactor("token " + s), "token ***")
-        got = {i.name: i.value for i in envfile.parse((self.clone / ".env").read_text())}
+        got = {i.name: i.value for i in envfile.parse((self.clone / ".env").read_text(encoding="utf-8"))}
         for n in ("SECRET_KEY", "JWT_SECRET", "APP_KEY", "POSTGRES_PASSWORD"):
             self.assertEqual(ctx.redactor(got[n]), "***")  # generated values are masked too
         ask = [p for e, p in ctx.asked if p["key"] == "OPENAI_API_KEY"][0]
@@ -216,15 +217,15 @@ class BuildTests(unittest.TestCase):
 
     def test_rerun_keeps_values_asks_nothing_and_backs_up(self):
         envfile.build(FakeCtx(self.tmp.name, self.answers()), plan(), self.clone)
-        first = (self.clone / ".env").read_text()
+        first = (self.clone / ".env").read_text(encoding="utf-8")
         ctx2 = FakeCtx(self.tmp.name, {})
         envfile.build(ctx2, plan(), self.clone)
         self.assertEqual(ctx2.asked, [])
-        self.assertEqual({i.name: i.value for i in envfile.parse((self.clone / ".env").read_text())}["JWT_SECRET"],
+        self.assertEqual({i.name: i.value for i in envfile.parse((self.clone / ".env").read_text(encoding="utf-8"))}["JWT_SECRET"],
                          {i.name: i.value for i in envfile.parse(first)}["JWT_SECRET"])
         bak = self.clone / envfile.BACKUP
         if bak.exists():
-            self.assertEqual(stat.S_IMODE(bak.stat().st_mode), 0o600)
+            assert_mode(self, bak, 0o600)
 
     def test_missing_required_secret_stops(self):
         from repo_setup.pipeline import Stop
@@ -246,8 +247,8 @@ class BuildTests(unittest.TestCase):
         ctx = FakeCtx(self.tmp.name, {"OPENAI_API_KEY": "sk-shared-value-1"})
         envfile.build(ctx, plan(), root)
         self.assertEqual([p["key"] for e, p in ctx.asked], ["OPENAI_API_KEY"])
-        a = {i.name: i.value for i in envfile.parse((root / ".env").read_text())}
-        b = {i.name: i.value for i in envfile.parse((root / "web" / ".env").read_text())}
+        a = {i.name: i.value for i in envfile.parse((root / ".env").read_text(encoding="utf-8"))}
+        b = {i.name: i.value for i in envfile.parse((root / "web" / ".env").read_text(encoding="utf-8"))}
         self.assertEqual(a, b)
 
     def test_no_template_no_keys_does_nothing(self):
@@ -259,8 +260,8 @@ class BuildTests(unittest.TestCase):
         root = mkclone(tempfile.mkdtemp(dir=self.tmp.name), {"README.md": "x"})
         ctx = FakeCtx(self.tmp.name, {"TG_BOT_TOKEN": "123456:ABCdefGhI"})
         envfile.build(ctx, plan([EnvKey("TG_BOT_TOKEN", "secret", "", True, "from BotFather")]), root)
-        self.assertEqual(envfile.parse((root / ".env").read_text())[0].value, "123456:ABCdefGhI")
-        self.assertEqual(stat.S_IMODE((root / ".env").stat().st_mode), 0o600)
+        self.assertEqual(envfile.parse((root / ".env").read_text(encoding="utf-8"))[0].value, "123456:ABCdefGhI")
+        assert_mode(self, (root / ".env"), 0o600)
 
 
 class PipelineHookTests(unittest.TestCase):
@@ -282,7 +283,7 @@ class PipelineHookTests(unittest.TestCase):
 
             def clone(ref, dest):
                 dest.mkdir(parents=True)
-                (dest / ".env.example").write_text("OPENAI_API_KEY=\nJWT_SECRET=\n")
+                (dest / ".env.example").write_text("OPENAI_API_KEY=\nJWT_SECRET=\n", encoding="utf-8")
                 return "abc"
 
             def make_plan(ref, path, trust, s):
@@ -296,8 +297,8 @@ class PipelineHookTests(unittest.TestCase):
             pipeline.run(ctx)
             env = settings.projects_dir / "tool" / ".env"
             self.assertTrue(env.exists())
-            self.assertEqual(stat.S_IMODE(env.stat().st_mode), 0o600)
-            self.assertIn("sk-pipeline-SECRET-1", env.read_text())
+            assert_mode(self, env, 0o600)
+            self.assertIn("sk-pipeline-SECRET-1", env.read_text(encoding="utf-8"))
             blob = json.dumps(events, default=str) + json.dumps(logged, default=str)
             self.assertNotIn("sk-pipeline-SECRET-1", blob)
 

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from tests.winpaths import file_url
 from pathlib import Path
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -66,7 +67,7 @@ def pump(ms=60):
 def stub_dir():
     d = Path(tempfile.mkdtemp(prefix="nimbus-stubs-"))
     for n in STEP_NAMES:
-        (d / f"{n}.qml").write_text(STUB)
+        (d / f"{n}.qml").write_text(STUB, encoding="utf-8")
     return d
 
 
@@ -129,7 +130,7 @@ WIZARD = """
 
 
 def wizard_body(stubs, ob):
-    return WIZARD % ("file://" + str(stubs)) + f"\n    Component.onCompleted: wiz.ob = {json.dumps(ob)}\n"
+    return WIZARD % file_url(stubs) + f"\n    Component.onCompleted: wiz.ob = {json.dumps(ob)}\n"
 
 
 @unittest.skipUnless(HAVE_QT, "PySide6 not installed")
@@ -177,7 +178,7 @@ class LookTokens(unittest.TestCase):
         pat = re.compile(r'"#[0-9a-fA-F]{3,8}"|\b#[0-9a-fA-F]{6,8}\b')
         hits = []
         for f in files:
-            for n, line in enumerate(f.read_text().splitlines(), 1):
+            for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
                 code = line.split("//")[0]
                 if pat.search(code):
                     hits.append(f"{f.name}:{n}: {line.strip()}")
@@ -185,7 +186,7 @@ class LookTokens(unittest.TestCase):
 
     def test_no_theme_or_blur_in_own_files(self):
         for name in OWN_FILES + ["../OnboardingWizard"]:
-            text = "\n".join(l.split("//")[0] for l in (WIZ / f"{name}.qml").read_text().splitlines())
+            text = "\n".join(l.split("//")[0] for l in (WIZ / f"{name}.qml").read_text(encoding="utf-8").splitlines())
             self.assertNotRegex(text, r"\bTheme\.", name)
             self.assertNotIn("MultiEffect", text, name)
             self.assertNotIn("blurEnabled", text, name)
@@ -504,7 +505,7 @@ class WizardStateMachine(unittest.TestCase):
 
     def test_missing_step_never_traps(self):
         empty = tempfile.mkdtemp(prefix="nimbus-nosteps-")
-        body = WIZARD % ("file://" + empty) + f"\n    Component.onCompleted: wiz.ob = {json.dumps(self.ob(welcome='ok'))}\n"
+        body = WIZARD % file_url(empty) + f"\n    Component.onCompleted: wiz.ob = {json.dumps(self.ob(welcome='ok'))}\n"
         res, log, bad = run_qml(body, """
             wiz.openWizard({mode: "full"})
             result = {id: wiz.currentId}
@@ -605,7 +606,7 @@ class HostWiring(unittest.TestCase):
         UI.OnboardingWizard {{
             id: wizard
             width: 640
-            stepBase: "file://{stubs}/"
+            stepBase: "{file_url(stubs)}/"
             ob: onboard.live.onboarding || ({{}})
             setup: onboard.live.setup || ({{}})
             live: onboard.live
@@ -626,24 +627,24 @@ class HostWiring(unittest.TestCase):
         self.assertEqual(len([l for l in log if l["payload"].get("op") == "shown"]), 1)
 
     def test_shell_wiring_is_in_place(self):
-        shell = (ROOT / "shell" / "shell.qml").read_text()
+        shell = (ROOT / "shell" / "shell.qml").read_text(encoding="utf-8")
         for needle in ('import "ui" as UI', 'import "ui/OnboardingWizard" as OB', "OB.Router { id: onboard", "UI.OnboardingWizard",
                        "onboard.event(o.ev, d)", "onboard.voiceLine(line)", "wizard.open", "wizard.handleEsc()", 'phase === "first_run"'):
             self.assertIn(needle, shell)
         self.assertNotIn("SetupCard {", shell)
-        sw = (UI / "SettingsWindow.qml").read_text()
+        sw = (UI / "SettingsWindow.qml").read_text(encoding="utf-8")
         self.assertIn('id: "setup"', sw)
         self.assertIn("SetupPage.qml", sw)
         self.assertIn('id: "discover"', sw)
         self.assertIn("DiscoverPage.qml", sw)
 
     def test_qmldirs_register_every_component(self):
-        wiz = (WIZ / "qmldir").read_text()
+        wiz = (WIZ / "qmldir").read_text(encoding="utf-8")
         for name in ["Look", "Btn", "StepFrame", "ProgressDots", "StepNode", "InfoRow", "Router", "StepWelcome", "StepBrain", "StepMic",
                      "StepHotkey", "StepVoiceReply", "StepConnect", "StepTry", "MicMeter", "PermissionPrimer", "TipCard", "RepairCard",
                      "ErrorPanel", "EmptyHint", "Copy"]:
             self.assertRegex(wiz, rf"(?m)^(singleton )?{name} 1\.0 {name}\.qml$")
-        ui = (UI / "qmldir").read_text()
+        ui = (UI / "qmldir").read_text(encoding="utf-8")
         for name in ["OnboardingWizard", "SetupPage", "DiscoverPage"]:
             self.assertRegex(ui, rf"(?m)^{name} 1\.0 {name}\.qml$")
 
@@ -661,7 +662,7 @@ class RenderTool(unittest.TestCase):
                 self.assertIn(n, names)
 
     def test_render_tool_forces_offscreen_in_code(self):
-        text = (ROOT / "tools" / "render_onboarding.py").read_text()
+        text = (ROOT / "tools" / "render_onboarding.py").read_text(encoding="utf-8")
         self.assertRegex(text, r'os\.environ\["QT_QPA_PLATFORM"\]\s*=\s*"offscreen"')
 
 

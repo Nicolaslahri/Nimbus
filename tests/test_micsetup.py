@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "voice"))
 import micsetup  # noqa: E402
+from tests.winpaths import assert_mode, posix# noqa: E402
 
 PACTL = json.dumps([
     {"name": "alsa_input.usb-Blue_Yeti-00.analog-stereo", "description": "Yeti Stereo Microphone", "properties": {}},
@@ -79,16 +80,16 @@ class Config(unittest.TestCase):
             micsetup.save({"device": "x", "gain": 99, "floor": 0.01}, p)
             self.assertEqual(micsetup.load(p), {"device": "x", "gain": 8.0, "floor": 0.01})
             if os.name != "nt":
-                self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
+                assert_mode(self, p, 0o600)
             micsetup.update(p, gain=2)
             self.assertEqual(micsetup.load(p)["device"], "x")
 
     def test_corrupt_file_gives_defaults(self):
         with tempfile.TemporaryDirectory() as t:
             p = os.path.join(t, "mic.json")
-            Path(p).write_text("{broken")
+            Path(p).write_text("{broken", encoding="utf-8")
             self.assertEqual(micsetup.load(p), micsetup.DEFAULTS)
-            Path(p).write_text(json.dumps({"gain": "loud"}))
+            Path(p).write_text(json.dumps({"gain": "loud"}), encoding="utf-8")
             self.assertEqual(micsetup.load(p), micsetup.DEFAULTS)
 
     def test_env_overrides_saved_device(self):
@@ -104,7 +105,7 @@ class Config(unittest.TestCase):
         with mock.patch.object(micsetup, "WIN", True), mock.patch.dict(os.environ, {"APPDATA": "C:\\Users\\a\\AppData\\Roaming"}):
             self.assertTrue(micsetup.config_dir().endswith("nimbus"))
         with mock.patch.object(micsetup, "WIN", False), mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/x"}):
-            self.assertEqual(micsetup.config_dir(), "/x/nimbus")
+            self.assertEqual(posix(micsetup.config_dir()), "/x/nimbus")
 
 
 class Levels(unittest.TestCase):
@@ -205,8 +206,8 @@ class CardRenders(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             for f in shell.glob("*.qml"):
                 if f.name != "shell.qml":
-                    (Path(t) / f.name).write_text(f.read_text())
-            (Path(t) / "t.qml").write_text(QML)
+                    (Path(t) / f.name).write_text(f.read_text(encoding="utf-8"))
+            (Path(t) / "t.qml").write_text(QML, encoding="utf-8")
             v = QQuickView()
             v.setSource(QUrl.fromLocalFile(str(Path(t) / "t.qml")))
             self.assertEqual([e.toString() for e in v.errors()], [])

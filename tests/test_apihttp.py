@@ -6,6 +6,8 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
+from tests import tmp_profile  # noqa: E402
+tmp_profile.install()   # usage.jsonl / history.db must not land in the real profile
 
 import apihttp  # noqa: E402
 from fake_openai import Server  # noqa: E402

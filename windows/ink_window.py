@@ -112,7 +112,12 @@ class InkWindow(QObject):  # type: ignore[misc]
         self.view.setScreen(screen)
         self.view.setGeometry(screen.geometry())
         self.view.setInitialProperties({"screenName": screen.name()})   # origin stays 0: to_physical adds it
-        self.view.setSource(QUrl.fromLocalFile(str(INK_QML)))
+        try:   # winfix-r5: no Python Qt log handler while QML loads (GIL deadlock), see qt_quiet.py
+            from qt_quiet import quiet_load
+        except ImportError:
+            from contextlib import nullcontext as quiet_load
+        with quiet_load():
+            self.view.setSource(QUrl.fromLocalFile(str(INK_QML)))
         self.root = self.view.rootObject()
         if self.root is None:
             print("ink window:", [e.toString() for e in self.view.errors()], file=sys.stderr)

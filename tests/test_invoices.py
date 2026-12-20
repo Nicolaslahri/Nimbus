@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import invoices as I
+from tests.winpaths import assert_mode  # noqa: E402
 
 SELLER_GSTIN = "27AAPFU0939F1ZV"  # Maharashtra; valid checksum
 KA_GSTIN = "29AAGCB7383J1Z4"      # Karnataka; valid checksum
@@ -181,7 +182,7 @@ class Numbering(unittest.TestCase):
             I.load_seller(p)
         self.assertTrue(os.path.exists(p))
         if os.name == "posix":
-            self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+            assert_mode(self, p, 0o600)
 
 
 if __name__ == "__main__":

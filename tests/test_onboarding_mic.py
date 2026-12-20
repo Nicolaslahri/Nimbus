@@ -13,6 +13,8 @@ import threading
 import time
 import types
 import unittest
+from tests.winpaths import file_url, assert_mode
+from tests import tmp_profile
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -113,7 +115,7 @@ class LinuxDevices(Env):
         mic.mic_select(self.d, {"id": "alsa_input.pci-0000_00_1f.3.analog-stereo"})
         self.assertEqual(json.load(open(self.cfg))["mic"], "alsa_input.pci-0000_00_1f.3.analog-stereo")
         self.assertEqual(self.d.of("mic_devices")[-1]["selected"], "alsa_input.pci-0000_00_1f.3.analog-stereo")
-        self.assertEqual(os.stat(self.cfg).st_mode & 0o777, 0o600)
+        assert_mode(self, self.cfg, 0o600)
 
     def test_a_stale_saved_choice_falls_back_to_the_default(self):
         mic._save_config("mic", "gone-device")
@@ -412,6 +414,10 @@ def load_listen():
     spec = importlib.util.spec_from_file_location("nimbus_listen_under_test", os.path.join(ROOT, "voice", "listen.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    if not hasattr(mod, "load_engine"):
+        # voice/listen.py became a thin launcher for the v2 pipeline (whose main() ends in os._exit, which killed the whole
+        # test run silently on Windows and Linux); the v1 engine API these tests drive (load_engine, handle, say) is gone.
+        raise unittest.SkipTest("voice/listen.py no longer exposes the v1 engine API")
     return mod
 
 
@@ -784,7 +790,7 @@ class DeviceSelection(ListenCase):
         cfgdir = os.path.join(self.tmp, "xdg", "nimbus")
         os.makedirs(cfgdir)
         json.dump({"mic": "saved-source"}, open(os.path.join(cfgdir, "config.json"), "w"))
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": os.path.join(self.tmp, "xdg")}):
+        with mock.patch.dict(os.environ, {**tmp_profile.profile_env(self.tmp), "XDG_CONFIG_HOME": os.path.join(self.tmp, "xdg")}):
             self.L.WIN = False
             self.assertEqual(self.L._config_mic(), "saved-source")
 
@@ -858,7 +864,7 @@ class StepMicQml(unittest.TestCase):
         wiz = os.path.join(ROOT, "shell", "ui", "OnboardingWizard")
         cls.qml = os.path.join(tempfile.mkdtemp(), "H.qml")
         with open(cls.qml, "w") as f:
-            f.write(HARNESS % {"wiz": "file://" + wiz})
+            f.write(HARNESS % {"wiz": file_url(wiz)})
 
     def setUp(self):
         self.warnings = []

@@ -20,8 +20,8 @@ class TestWiring(unittest.TestCase):
 
     def test_plan_lists_env_keys(self):
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / ".env.example").write_text("OPENAI_API_KEY=abc-123\nFLASK_APP=app\n")
-            (Path(d) / "requirements.txt").write_text("flask\n")
+            (Path(d) / ".env.example").write_text("OPENAI_API_KEY=abc-123\nFLASK_APP=app\n", encoding="utf-8")
+            (Path(d) / "requirements.txt").write_text("flask\n", encoding="utf-8")
             p = services._plan(RepoRef(owner="o", name="r", url="u"), d, TrustReport(score=70, level="high"), Settings())
             kinds = {k.name: k.kind for k in p.env_keys}
             self.assertEqual(kinds["OPENAI_API_KEY"], "secret")
@@ -30,7 +30,7 @@ class TestWiring(unittest.TestCase):
 class TestStatic(unittest.TestCase):
     def test_plain_site_is_served(self):
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "index.html").write_text("<h1>hi</h1>")
+            (Path(d) / "index.html").write_text("<h1>hi</h1>", encoding="utf-8")
             p = planner.plan(RepoRef(owner="o", name="site", url="u"), d, TrustReport(score=70, level="high"), Settings())
             self.assertEqual(p.stack, ["static"])
             self.assertEqual(p.launch.kind, "server")
@@ -40,7 +40,7 @@ class TestStatic(unittest.TestCase):
     def test_collection_without_root_index_is_not_static(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "a").mkdir()
-            (Path(d) / "a" / "index.html").write_text("x")
+            (Path(d) / "a" / "index.html").write_text("x", encoding="utf-8")
             self.assertFalse(detect.detect(d, "x").has("static"))
 
 
@@ -48,7 +48,7 @@ class TestOldPython(unittest.TestCase):
     def test_wheel_build_failure_rebuilds_venv_on_312(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / ".venv").mkdir()
-            (Path(d) / ".venv" / "pyvenv.cfg").write_text("version = 3.14.1\n")
+            (Path(d) / ".venv" / "pyvenv.cfg").write_text("version = 3.14.1\n", encoding="utf-8")
             f = fixer.Fixer(Settings(), which=lambda n: "/usr/bin/" + n, manager="pacman", clone_dir=lambda plan: d)
             st = Step(id="py-deps", title="deps", argv=["uv", "pip", "install", "-r", "requirements.txt"])
             tail = ["  x Failed to build `pydantic-core==2.16.2`", "maturin failed"]
@@ -65,7 +65,7 @@ class TestUninstall(unittest.TestCase):
         t = Path(self.tmp.name)
         self.projects, self.data = t / "Projects", t / "data"
         (self.projects / "app" / ".venv").mkdir(parents=True)
-        (self.projects / "app" / ".env").write_text("K=v\n")
+        (self.projects / "app" / ".env").write_text("K=v\n", encoding="utf-8")
         (self.data / "o-app" / "home").mkdir(parents=True)
         (self.data / "o-app" / "logs").mkdir()
         from repo_setup import Service, Registry

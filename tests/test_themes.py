@@ -184,7 +184,7 @@ class StorageTests(unittest.TestCase):
 
     def test_avatar_rejects_bad_files(self):
         cfg = os.path.join(self.d, "cfg")
-        txt = Path(self.d, "a.txt"); txt.write_text("x")
+        txt = Path(self.d, "a.txt"); txt.write_text("x", encoding="utf-8")
         fake = Path(self.d, "fake.png"); fake.write_bytes(b"MZ not a png")
         big = Path(self.d, "big.png"); big.write_bytes(PNG + b"0" * themes.AVATAR_MAX_BYTES)
         for p in (txt, fake, big, Path(self.d, "gone.png")):

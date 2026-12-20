@@ -10,6 +10,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import messaging  # noqa: E402
 import quick  # noqa: E402
+from tests.winpaths import assert_mode, posix# noqa: E402
 
 
 class FakeBridge:
@@ -46,7 +47,7 @@ class Config(Base):
         self.cfg(telegram={"token": "SECRET123"})
         p = os.path.join(self.tmp.name, "messaging.json")
         if os.name != "nt":
-            self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
+            assert_mode(self, p, 0o600)
         self.assertEqual(messaging.token("telegram"), "SECRET123")
         self.assertNotIn("SECRET123", json.dumps(messaging.setup_card("telegram")))
 
@@ -54,8 +55,8 @@ class Config(Base):
         self.assertEqual(messaging.config_dir("win32", {"APPDATA": r"C:\Users\n\AppData\Roaming"}, "/h"),
                          os.path.join(r"C:\Users\n\AppData\Roaming", "nimbus"))
         self.assertEqual(messaging.config_dir("win32", {}, "/h"), os.path.join("/h", "AppData", "Roaming", "nimbus"))
-        self.assertEqual(messaging.config_dir("linux", {"XDG_CONFIG_HOME": "/x"}, "/h"), "/x/nimbus")
-        self.assertEqual(messaging.config_dir("darwin", {}, "/h"), "/h/.config/nimbus")
+        self.assertEqual(posix(messaging.config_dir("linux", {"XDG_CONFIG_HOME": "/x"}, "/h")), "/x/nimbus")
+        self.assertEqual(posix(messaging.config_dir("darwin", {}, "/h")), "/h/.config/nimbus")
 
     def test_token_file(self):
         f = os.path.join(self.tmp.name, "tok")

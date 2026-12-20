@@ -19,6 +19,7 @@ from test_repo_setup_core import Base, PY, step  # noqa: E402
 from repo_setup import Service, Settings, advisor, app_runner, detect, elevate, envfile, finder, planner, runner, safety  # noqa: E402
 from repo_setup.model import AppRecord, Check, EnvKey, Flag, LaunchSpec, Plan, RepoRef, Stage, Step, Tier, TrustReport  # noqa: E402
 from repo_setup.registry import Registry  # noqa: E402
+from tests.winpaths import assert_mode, make_symlink  # noqa: E402
 
 POSIX = os.name == "posix"
 
@@ -28,9 +29,9 @@ def tree(files, symlinks=None):
     for name, text in files.items():
         p = d / name
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text if isinstance(text, str) else json.dumps(text))
+        p.write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
     for name, target in (symlinks or {}).items():
-        (d / name).symlink_to(target)
+        make_symlink(target, (d / name))
     return d
 
 
@@ -134,7 +135,7 @@ class ApprovalBindingTests(Base):
 
     @unittest.skipUnless(POSIX, "symlinks")
     def test_a_link_inside_the_clone_does_not_open_a_door_out(self):
-        (self.root / "c" / "out").symlink_to(self.root)
+        make_symlink(self.root, (self.root / "c" / "out"))
         st = step("w", "print(1)", cwd="out")
         with self.assertRaises(runner.Blocked):
             self.executor([st]).run(st)
@@ -289,8 +290,8 @@ class ElevationTests(unittest.TestCase):
             bindir, app = t / "bin", t / "app"
             bindir.mkdir()
             log = t / "argv.txt"
-            (bindir / "pkexec").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {log}\n')
-            (bindir / "pacman").write_text("#!/bin/sh\n")
+            (bindir / "pkexec").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {log}\n', encoding="utf-8")
+            (bindir / "pacman").write_text("#!/bin/sh\n", encoding="utf-8")
             for f in bindir.iterdir():
                 f.chmod(0o755)
             steps = []
@@ -299,15 +300,15 @@ class ElevationTests(unittest.TestCase):
                 e = elevate.Elevator(which=lambda n: str(bindir / n) if (bindir / n).exists() else None, installed=lambda a: False,
                                      trusted_dirs=[bindir])
                 self.assertTrue(e(ctx, self.pm("pacman", "-S", "--needed", "cmake")))
-            self.assertEqual(log.read_text().split(), [str(bindir / "pacman"), "-S", "--needed", "cmake"])
+            self.assertEqual(log.read_text(encoding="utf-8").split(), [str(bindir / "pacman"), "-S", "--needed", "cmake"])
             self.assertFalse(app.exists(), "nothing is written for pkexec to read")
 
     @unittest.skipUnless(POSIX, "fake pkexec")
     def test_a_manager_found_outside_the_system_folders_is_not_run_as_root(self):
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
-            (t / "pkexec").write_text("#!/bin/sh\ntouch " + str(t / "ran") + "\n")
-            (t / "pacman").write_text("#!/bin/sh\n")
+            (t / "pkexec").write_text("#!/bin/sh\ntouch " + str(t / "ran") + "\n", encoding="utf-8")
+            (t / "pacman").write_text("#!/bin/sh\n", encoding="utf-8")
             for f in t.iterdir():
                 f.chmod(0o755)
             asked = []
@@ -364,11 +365,11 @@ class SecretsTests(Base):
         ex = runner.Executor(self.root / "c", self.root / "home", log, {st.sha()}, red, self.settings, self.cancel, on_line=lines.append)
         res = ex.run(st)
         ex.close()
-        for blob in (log.read_text(), "\n".join(lines), "\n".join(res.tail)):
+        for blob in (log.read_text(encoding="utf-8"), "\n".join(lines), "\n".join(res.tail)):
             for leak in (secret, "p%40ss", "p@ss", "short1", "pw12345", "abcdefghijklmnop12345"):
                 self.assertNotIn(leak, blob, leak)
         if POSIX:
-            self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
+            assert_mode(self, log, 0o600)
 
     def test_a_secret_given_to_the_masked_field_is_masked_in_the_plan_state_and_log(self):
         self.events.auto["repo_plan"] = {"decision": "yes", "opts": {}}
@@ -384,39 +385,39 @@ class SecretsTests(Base):
     @unittest.skipUnless(POSIX, "symlinks")
     def test_a_dotenv_link_in_the_repo_is_replaced_never_written_through(self):
         victim = self.root / "victim.txt"
-        victim.write_text("do not touch\n")
+        victim.write_text("do not touch\n", encoding="utf-8")
         clone = self.root / "clone"
         clone.mkdir()
-        (clone / ".env").symlink_to(victim)
-        (clone / ".env.example").write_text("API_TOKEN=\n")
+        make_symlink(victim, (clone / ".env"))
+        (clone / ".env.example").write_text("API_TOKEN=\n", encoding="utf-8")
         ctx = mock.Mock(cancel=threading.Event(), redactor=safety.Redactor(), app_dir=self.root / "app", step=lambda **kw: None,
                         interact=mock.Mock(ask=lambda *a, **k: "tok-123456789"), check_cancel=lambda: None)
         plan = Plan(repo=RepoRef(owner="o", name="r"), env_keys=[EnvKey("API_TOKEN", "secret")])
         envfile.build(ctx, plan, clone)
-        self.assertEqual(victim.read_text(), "do not touch\n")
+        self.assertEqual(victim.read_text(encoding="utf-8"), "do not touch\n")
         self.assertFalse((clone / ".env").is_symlink())
-        self.assertIn("tok-123456789", (clone / ".env").read_text())
-        self.assertEqual(stat.S_IMODE((clone / ".env").stat().st_mode), 0o600)
+        self.assertIn("tok-123456789", (clone / ".env").read_text(encoding="utf-8"))
+        assert_mode(self, (clone / ".env"), 0o600)
 
     @unittest.skipUnless(POSIX, "symlinks")
     def test_the_fallback_env_writer_does_not_follow_a_link_either(self):
         from repo_setup import pipeline
         victim = self.root / "victim.txt"
-        victim.write_text("do not touch\n")
+        victim.write_text("do not touch\n", encoding="utf-8")
         clone = self.root / "clone"
         (clone / ".git").mkdir(parents=True)
-        (clone / ".env").symlink_to(victim)
+        make_symlink(victim, (clone / ".env"))
         ctx = mock.Mock(cancel=threading.Event(), redactor=safety.Redactor(), step=lambda **kw: None,
                         interact=mock.Mock(ask=lambda *a, **k: "tok-123456789"))
         pipeline.default_env(ctx, Plan(repo=RepoRef(owner="o", name="r"), env_keys=[EnvKey("API_TOKEN", "secret")]), clone)
-        self.assertEqual(victim.read_text(), "do not touch\n")
+        self.assertEqual(victim.read_text(encoding="utf-8"), "do not touch\n")
 
     @unittest.skipUnless(POSIX, "symlinks")
     def test_a_values_file_that_is_a_link_is_not_read_as_the_users_answers(self):
         victim = self.root / "victim.env"
-        victim.write_text("API_TOKEN=stolen-from-another-file\n")
+        victim.write_text("API_TOKEN=stolen-from-another-file\n", encoding="utf-8")
         link = self.root / ".env"
-        link.symlink_to(victim)
+        make_symlink(victim, link)
         self.assertEqual(envfile.read_existing(link), {})
 
     def test_the_card_and_the_record_hold_key_names_never_values(self):
@@ -437,7 +438,7 @@ class HostileRepoTests(unittest.TestCase):
     def test_links_to_private_files_are_not_read(self):
         with tempfile.TemporaryDirectory() as t:
             secret = Path(t) / "secret"
-            secret.write_text("v99.1 TOP-SECRET-LINE\n")
+            secret.write_text("v99.1 TOP-SECRET-LINE\n", encoding="utf-8")
             d = tree({"index.html": "x"}, {".nvmrc": secret, "requirements.txt": secret, "package.json": secret})
             self.assertEqual(detect._text(d / ".nvmrc"), "")
             self.assertFalse(detect.detect(d, "x").has("node"))
@@ -446,7 +447,7 @@ class HostileRepoTests(unittest.TestCase):
     @unittest.skipUnless(POSIX, "symlinks")
     def test_a_static_folder_that_is_a_link_is_not_served(self):
         with tempfile.TemporaryDirectory() as t:
-            (Path(t) / "index.html").write_text("<h1>private</h1>")
+            (Path(t) / "index.html").write_text("<h1>private</h1>", encoding="utf-8")
             d = tree({}, {"public": t})
             self.assertFalse(detect.detect(d, "x").has("static"))
             d2 = tree({}, {"index.html": Path(t) / "index.html"})
@@ -455,7 +456,7 @@ class HostileRepoTests(unittest.TestCase):
     @unittest.skipUnless(POSIX, "symlinks")
     def test_a_sub_folder_that_is_a_link_is_not_scanned(self):
         with tempfile.TemporaryDirectory() as t:
-            (Path(t) / "package.json").write_text('{"name":"outside","scripts":{"start":"node x.js"}}')
+            (Path(t) / "package.json").write_text('{"name":"outside","scripts":{"start":"node x.js"}}', encoding="utf-8")
             d = tree({"README.md": "x"}, {"app": t})
             self.assertFalse(detect.detect(d, "x").has("node"))
 
@@ -538,7 +539,7 @@ class ModelAnswerTests(unittest.TestCase):
     def test_the_real_tools_and_the_projects_own_venv_are_accepted(self):
         with tempfile.TemporaryDirectory() as t:
             (Path(t) / ".venv" / "bin").mkdir(parents=True)
-            (Path(t) / ".venv" / "bin" / "python").write_text("")
+            (Path(t) / ".venv" / "bin" / "python").write_text("", encoding="utf-8")
             for argv in (["python3", "-m", "pip", "install", "x"], ["/usr/bin/git", "status"], [".venv/bin/python", "-m", "pip", "install", "x"], ["npm", "ci"]):
                 self.assertEqual(self.check(argv, t)[0], argv, argv)
 
@@ -625,7 +626,7 @@ class UninstallAndSpokenCommandTests(unittest.TestCase):
         t = Path(self.tmp.name)
         self.projects, self.data = t / "Projects", t / "data"
         (self.projects / "app").mkdir(parents=True)
-        (self.projects / "app" / "keep.txt").write_text("x")
+        (self.projects / "app" / "keep.txt").write_text("x", encoding="utf-8")
         (self.data / "o-app").mkdir(parents=True)
         self.events = []
         self.svc = Service(lambda k, d=None: self.events.append(k), {"projects_dir": str(self.projects), "data_dir": str(self.data)})
@@ -651,7 +652,7 @@ class UninstallAndSpokenCommandTests(unittest.TestCase):
     @unittest.skipUnless(POSIX, "symlinks")
     def test_a_clone_path_that_is_a_link_to_the_home_folder_is_never_deleted(self):
         link = self.projects / "home-link"
-        link.symlink_to(Path.home())
+        make_symlink(Path.home(), link)
         rec = self.svc.registry().find("app")
         rec.paths["clone"] = str(link)
         self.svc.registry().add(rec)
@@ -672,7 +673,7 @@ class SupervisorAndLauncherTests(unittest.TestCase):
             other = subprocess.Popen(["sleep", "30"], start_new_session=True)
             try:
                 (Path(t) / "app").mkdir()
-                (Path(t) / "app" / "run.json").write_text(json.dumps({"pid": other.pid, "port": 0, "url": "", "started": 1, "ptime": "1"}))
+                (Path(t) / "app" / "run.json").write_text(json.dumps({"pid": other.pid, "port": 0, "url": "", "started": 1, "ptime": "1"}), encoding="utf-8")
                 self.assertFalse(sup.status("app")["running"])
                 self.assertFalse(sup.stop("app"))
                 self.assertIsNone(other.poll(), "the unrelated process is still alive")
@@ -685,7 +686,7 @@ class SupervisorAndLauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             proc = subprocess.Popen(["sleep", "30"], start_new_session=True)
             (Path(t) / "app").mkdir()
-            (Path(t) / "app" / "run.json").write_text(json.dumps({"pid": proc.pid, "port": 0, "url": "", "started": 1, "ptime": runner.proc_start(proc.pid)}))
+            (Path(t) / "app" / "run.json").write_text(json.dumps({"pid": proc.pid, "port": 0, "url": "", "started": 1, "ptime": runner.proc_start(proc.pid)}), encoding="utf-8")
             sup = runner.Supervisor(t)
             self.assertTrue(sup.status("app")["running"])
             self.assertTrue(sup.stop("app"))
@@ -708,7 +709,7 @@ class SupervisorAndLauncherTests(unittest.TestCase):
                             paths={"clone": str(t / "clone"), "data": str(t / "data"), "launcher_files": []})
             ctx = mock.Mock(app_dir=t / "data", step=lambda **kw: None)
             launcher.Launcher(paths, windows=False, open_browser=False).create(ctx, plan, rec)
-            text = (t / "apps" / "nimbus-o-r.desktop").read_text()
+            text = (t / "apps" / "nimbus-o-r.desktop").read_text(encoding="utf-8")
             self.assertEqual(text.count("\nExec="), 1)
             self.assertNotIn("/tmp/evil\n", text.replace("Comment=nice Exec=/tmp/evil Terminal=true", ""))
             self.assertEqual(text.count("\nTerminal="), 1)

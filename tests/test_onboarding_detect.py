@@ -20,7 +20,7 @@ SECRET = "sk-test-0123456789abcdefSECRETVALUE"
 def write_login(home, **oauth):
     d = Path(home) / ".claude"
     d.mkdir(exist_ok=True)
-    (d / ".credentials.json").write_text(json.dumps({"claudeAiOauth": oauth}))
+    (d / ".credentials.json").write_text(json.dumps({"claudeAiOauth": oauth}), encoding="utf-8")
 
 
 class Base(unittest.TestCase):
@@ -50,7 +50,7 @@ class ClaudeLogin(Base):
 
     def test_file_exists_but_garbage(self):
         d = Path(self.home, ".claude"); d.mkdir()
-        (d / ".credentials.json").write_text("{not json")
+        (d / ".credentials.json").write_text("{not json", encoding="utf-8")
         self.assertEqual(detect.claude_login(self.home)["reason"], "unreadable")
 
     def test_file_exists_but_empty_login(self):
@@ -176,7 +176,7 @@ class Builtins(Base):
         log = Path(self.home, "nimbus.log")
         detect.HOOKS["log_path"] = str(log)
         self.assertEqual(detect.check_install_log()["status"], "todo")
-        log.write_text("x")
+        log.write_text("x", encoding="utf-8")
         self.assertEqual(detect.check_install_log()["status"], "ok")
         self.assertEqual(detect.check_install_log()["detail"], str(log))
 

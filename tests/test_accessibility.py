@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import accessibility as a11y  # noqa: E402
 import quick  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class FakeProc:
@@ -38,8 +39,8 @@ class Settings(unittest.TestCase):
             self.assertEqual(a11y.load(p)["text_scale"], 1.5)
             self.assertTrue(a11y.load(p)["high_contrast"])
             if os.name != "nt":
-                self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
-            Path(p).write_text("{broken")
+                assert_mode(self, p, 0o600)
+            Path(p).write_text("{broken", encoding="utf-8")
             self.assertEqual(a11y.load(p), a11y.DEFAULTS)
             self.assertEqual(a11y.load(os.path.join(d, "missing.json")), a11y.DEFAULTS)
 

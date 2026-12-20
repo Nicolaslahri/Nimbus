@@ -169,6 +169,17 @@ def _something_changed(b: dict, a: dict, strict: bool = False) -> str | None:
     return None
 
 
+def _opened_window(exp: Expectation, after: dict) -> bool:
+    """Did "open <app>" put a window for that app on screen that was not there before? (The front window can still
+    differ: a UWP app's frame is not always the foreground window the moment it shows up.)"""
+    if str(exp.action.get("do")) != "open":
+        return False
+    now, was = after.get("windows"), exp.before.get("windows")
+    if now is None or was is None:
+        return False
+    return any(addr not in was and matches_window(exp.target, cls, title) for addr, (cls, title) in now.items())
+
+
 def check(exp: Expectation, after: dict) -> Result:
     b = exp.before
     if exp.exempt:
@@ -181,6 +192,8 @@ def check(exp: Expectation, after: dict) -> Result:
             ok = act["id"] == exp.target
             return Result(ok, "" if ok else f"window {exp.target} is not in front (front is {act['app']}: {act['title'][:50]})")
         ok = matches_window(exp.target, act["app"], act["title"])
+        if not ok and _opened_window(exp, after):   # winfix-r5: a Store app (Calculator) opens behind ApplicationFrameHost; it is up even if it is not "active"
+            return Result(True)
         return Result(ok, "" if ok else f"{exp.target} is not the frontmost window (front is {act['app']}: {act['title'][:50]})")
     if exp.kind == "type":
         text = exp.target.strip()

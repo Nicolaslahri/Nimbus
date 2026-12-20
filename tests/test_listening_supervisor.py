@@ -405,6 +405,7 @@ class Resilience(unittest.TestCase):
         self.assertEqual(sup.exit_requested, 75)
 
 
+@unittest.skipUnless(hasattr(socket, "AF_UNIX"), "systemd notify socket: Linux only, Python has no AF_UNIX on Windows")
 class Notify(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

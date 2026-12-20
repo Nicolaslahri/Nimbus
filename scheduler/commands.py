@@ -277,8 +277,8 @@ def _clock_str(h: int, m: int) -> str:
 
 
 def _local(ts: float, tzname: str) -> datetime:
-    from zoneinfo import ZoneInfo
-    return datetime.fromtimestamp(ts, ZoneInfo(tzname))
+    from .engine import get_tz   # winfix-r5: falls back to UTC when tzdata is missing
+    return datetime.fromtimestamp(ts, get_tz(tzname))
 
 
 def _day_words(ts: float, now: float, tzname: str) -> str:

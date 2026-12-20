@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 import quiz
+from tests.winpaths import assert_mode  # noqa: E402
 
 NOTES = """# Biology
 
@@ -168,7 +169,7 @@ class Memory(unittest.TestCase):
         again = quiz.Store(r.store.path)
         self.assertEqual(len(again.data["queue"]), 3)
         if os.name == "posix":
-            self.assertEqual(os.stat(r.store.path).st_mode & 0o777, 0o600)
+            assert_mode(self, r.store.path, 0o600)
         # review by voice, no source needed
         r2 = Rig(self)
         r2.store = r2.q.store = again

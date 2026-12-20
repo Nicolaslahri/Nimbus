@@ -1,6 +1,7 @@
 import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "windows"), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "voice")) if _p not in _sys.path]  # noqa: E402  winfix-r4:overlay-tests script mode `python tests\x.py` needs the repo on sys.path
 import json
 import os
+import pathlib
 import stat
 import sys
 import tempfile
@@ -184,7 +185,7 @@ class Commands(Base):
         self.assertEqual(filecmds.resolve_target("my last download", **kw), f)
         with self.assertRaises(RuntimeError):
             filecmds.resolve_target("this file", **kw)
-        kw["clipboard"] = lambda: "file://" + f.replace(" ", "%20") + "\n"
+        kw["clipboard"] = lambda: pathlib.Path(f).as_uri() + "\n"
         self.assertEqual(filecmds.resolve_target("this", **kw), f)
         with self.assertRaises(RuntimeError):
             filecmds.resolve_target("ghost", **kw)

@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import meeting_capture as mc  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 RATE = mc.RATE
 
@@ -170,8 +171,8 @@ class SessionTests(unittest.TestCase):
         s = self.session(pcm_for(tone(1.0), quiet(1.0)), None)
         s.start()
         res = s.stop()
-        self.assertEqual(stat.S_IMODE(os.stat(res["json"]).st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(os.stat(res["folder"]).st_mode), 0o700)
+        assert_mode(self, res["json"], 0o600)
+        assert_mode(self, res["folder"], 0o700)
 
     def test_one_track_missing_still_records(self):
         s = self.session(pcm_for(tone(1.0), quiet(1.0)), pcm_for(quiet(1.0)), system_fail="no loopback")

@@ -37,7 +37,7 @@ class Autostart(unittest.TestCase):
     def test_pythonw_is_preferred(self):
         from test_win_lnk_r4 import FakeCom
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "pythonw.exe").write_text("")
+            (Path(d) / "pythonw.exe").write_text("", encoding="utf-8")
             bar = Path(d) / "windows" / "bar.py"
             bar.parent.mkdir()
             com = FakeCom()
@@ -56,7 +56,7 @@ class PowerShell(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             exe = Path(d) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
             exe.parent.mkdir(parents=True)
-            exe.write_text("")
+            exe.write_text("", encoding="utf-8")
             self.assertEqual(sup.powershell_exe({"SystemRoot": d}), str(exe))
             self.assertEqual(sup.powershell_exe({}), "powershell")   # no SystemRoot: bare name fallback
 
@@ -95,18 +95,18 @@ class PowerShell(unittest.TestCase):
             bar.parent.mkdir()
             lnk = sup.startup_lnk(env)
             lnk.parent.mkdir(parents=True)
-            lnk.write_text("old")
+            lnk.write_text("old", encoding="utf-8")
             class Com:   # IShellLinkW stand-in (winfix-r4:lnk): the shortcut is written and read back through COM now
                 def __init__(self, ok): self.ok, self.saved = ok, None
                 def write(self, path, target, args, workdir, icon, description=""):
                     if not self.ok:
                         raise OSError("HRESULT 0x80004005")
-                    Path(path).write_text("new")
+                    Path(path).write_text("new", encoding="utf-8")
                     self.saved = (target, args, workdir)
                 def read(self, path): return self.saved
             self.assertFalse(sup.set_autostart(True, bar, [], "python.exe", None, env, com=Com(False)))
             self.assertFalse(lnk.exists())   # no shortcut we cannot vouch for stays behind
-            lnk.write_text("old")
+            lnk.write_text("old", encoding="utf-8")
             self.assertTrue(sup.set_autostart(True, bar, [], "python.exe", None, env, com=Com(True)))
 
     def test_script_has_the_shortcut_fields(self):

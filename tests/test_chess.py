@@ -286,8 +286,8 @@ class InstallTests(unittest.TestCase):
             t = Path(t)
             src = t / "src"; src.mkdir()
             (src / "stockfish-ubuntu-x86-64-avx2").write_bytes(b"\0" * 1_100_000)
-            (src / "Copying.txt").write_text("gpl")
-            (src / "README.md").write_text("x")
+            (src / "Copying.txt").write_text("gpl", encoding="utf-8")
+            (src / "README.md").write_text("x", encoding="utf-8")
             arc = t / "stockfish-ubuntu-x86-64-avx2.tar"
             with tarfile.open(arc, "w") as tf:
                 for f in src.iterdir():

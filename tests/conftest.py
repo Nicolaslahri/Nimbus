@@ -4,6 +4,12 @@ sys.modules guard in nimbusd.log_line; tests/bench_speed_live.py sets the same v
 import os
 import tempfile
 
+from tests import tmp_profile
+
+# Every per-user location (APPDATA, LOCALAPPDATA, USERPROFILE, HOME, XDG_*) points into a throwaway profile for the whole run, so
+# a test that forgets to isolate itself can never write the real one (tests/tmp_profile.py is the per-test version).
+tmp_profile.install()
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["NIMBUS_TEST"] = "1"
 os.environ.setdefault("NIMBUS_LOG", os.path.join(tempfile.mkdtemp(prefix="nimbus-test-"), "nimbus.log"))

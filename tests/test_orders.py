@@ -6,6 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import orders  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 SHIP = {"id": "<1@x>", "from": "Amazon.com <shipment-tracking@amazon.com>", "date": "Mon, 02 Nov 2026 10:00:00 +0000",
         "subject": "Your order has shipped",
@@ -65,7 +66,7 @@ class Store(unittest.TestCase):
             p = os.path.join(d, "s", "orders.db")
             orders.connect(p).close()
             if not orders.WIN:
-                self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+                assert_mode(self, p, 0o600)
 
 
 class Reading(unittest.TestCase):

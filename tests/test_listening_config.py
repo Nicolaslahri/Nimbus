@@ -3,6 +3,8 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
+from tests import tmp_profile
 from pathlib import Path
 
 from voice.listening import config as K
@@ -29,15 +31,8 @@ class Precedence(Base):
         self.assertTrue(any("not found" in w for w in cfg._warnings))
 
     def test_default_path_missing_is_silent(self):
-        old = os.environ.get("XDG_CONFIG_HOME")
-        os.environ["XDG_CONFIG_HOME"] = self.d
-        try:
+        with mock.patch.dict(os.environ, tmp_profile.profile_env(self.d)):
             cfg = K.load(env={})
-        finally:
-            if old is None:
-                del os.environ["XDG_CONFIG_HOME"]
-            else:
-                os.environ["XDG_CONFIG_HOME"] = old
         self.assertEqual(cfg._warnings, [])
 
     def test_file_beats_defaults_env_beats_file_profile_beats_env(self):

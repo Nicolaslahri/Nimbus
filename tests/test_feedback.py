@@ -14,6 +14,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests import tmp_profile  # noqa: E402
+tmp_profile.install()   # usage.jsonl / history.db must not land in the real profile
 import feedback  # noqa: E402
 import nimbusd  # noqa: E402
 import quick  # noqa: E402

@@ -13,7 +13,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-FIX = json.loads((ROOT / "tests/fixtures/onboarding/firstwins.json").read_text())
+FIX = json.loads((ROOT / "tests/fixtures/onboarding/firstwins.json").read_text(encoding="utf-8"))
 WIZ = ROOT / "shell/ui/OnboardingWizard"
 
 # Load by path so the logic tests do not depend on the package service (it is not running here).
@@ -88,7 +88,7 @@ class ChipTests(unittest.TestCase):
             p.write_text(json.dumps({"chips": [
                 {"id": "a", "label": "A", "run": "a", "needs": [], "reversible": True},
                 {"id": "b", "label": "B", "run": "b", "needs": []},
-                {"id": "c", "label": "C", "run": "c", "needs": [], "reversible": False}]}))
+                {"id": "c", "label": "C", "run": "c", "needs": [], "reversible": False}]}), encoding="utf-8")
             self.assertEqual([c["id"] for c in fw.load_catalog(p)], ["a"])
 
     def test_chips_per_persona(self):
@@ -134,7 +134,7 @@ class ChipTests(unittest.TestCase):
 
     def test_source_backing(self):
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "a.jsx").write_text("function addSequenceMarker(x) {}")
+            (Path(d) / "a.jsx").write_text("function addSequenceMarker(x) {}", encoding="utf-8")
             with mock.patch.object(fw, "REPO", Path(d).resolve()):
                 self.assertTrue(fw.backing_exists({"kind": "source", "file": "a.jsx", "text": "function addSequenceMarker"}))
                 self.assertFalse(fw.backing_exists({"kind": "source", "file": "a.jsx", "text": "function other"}))
@@ -390,15 +390,15 @@ class StepTryQmlTests(unittest.TestCase):
         d = Path(cls.tmp.name)
         for f in WIZ.glob("*.qml"):
             shutil.copy(f, d / f.name)
-        q = (WIZ / "qmldir").read_text()
+        q = (WIZ / "qmldir").read_text(encoding="utf-8")
         for n in ("SampleChip", "WinBanner"):
             if f"{n} 1.0" not in q:
                 q += f"{n} 1.0 {n}.qml\n"
-        (d / "qmldir").write_text(q)
+        (d / "qmldir").write_text(q, encoding="utf-8")
         (d / "Probe.qml").write_text(
             "import QtQuick\nStepTry {\n  property var log: []\n"
             "  onSend: function(c, p) { log = log.concat([{cmd: c, payload: p}]) }\n"
-            "  onAdvance: log = log.concat([{cmd: 'advance', payload: {}}])\n}\n")
+            "  onAdvance: log = log.concat([{cmd: 'advance', payload: {}}])\n}\n", encoding="utf-8")
         cls.dir = d
         cls.keep = []
 
@@ -500,7 +500,7 @@ class StepTryQmlTests(unittest.TestCase):
 
 class NoFakesTests(unittest.TestCase):
     def test_python_never_produces_a_result(self):
-        src = (ROOT / "nimbus_onboarding/cmd_firstwins.py").read_text()
+        src = (ROOT / "nimbus_onboarding/cmd_firstwins.py").read_text(encoding="utf-8")
         for banned in ('"card"', '"say"', '"result"', "dry-run", "dry_run"):
             self.assertNotIn(f"_emit(daemon, {banned}", src)
         for line in src.splitlines():
@@ -508,7 +508,7 @@ class NoFakesTests(unittest.TestCase):
                 self.assertTrue(any(f'"{ev}"' in line for ev in ("tryit", "first_win")), line)
 
     def test_qml_has_no_scripted_demo(self):
-        s = (WIZ / "StepTry.qml").read_text()
+        s = (WIZ / "StepTry.qml").read_text(encoding="utf-8")
         self.assertIn('send("run"', s)
         self.assertNotIn("dry-run", s)
         self.assertNotIn("setTimeout", s)
@@ -516,11 +516,11 @@ class NoFakesTests(unittest.TestCase):
     def test_qml_has_no_hex_literals_outside_look(self):
         import re
         for n in ("StepTry", "SampleChip", "WinBanner"):
-            self.assertIsNone(re.search(r'"#[0-9a-fA-F]{3,8}"', (WIZ / f"{n}.qml").read_text()), n)
+            self.assertIsNone(re.search(r'"#[0-9a-fA-F]{3,8}"', (WIZ / f"{n}.qml").read_text(encoding="utf-8")), n)
 
     def test_qml_never_shows_the_time_to_win(self):
         for n in ("StepTry", "WinBanner"):
-            s = (WIZ / f"{n}.qml").read_text()
+            s = (WIZ / f"{n}.qml").read_text(encoding="utf-8")
             self.assertNotIn("timeToWin", s)
             self.assertNotIn(".ms", s)
 

@@ -14,6 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests import tmp_profile  # noqa: E402
 import nimbus_onboarding as ob  # noqa: E402
 from nimbus_onboarding import detect, state, steps  # noqa: E402
 
@@ -70,7 +71,7 @@ class StateFile(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def test_path_follows_the_config_folder(self):
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.d}):
+        with mock.patch.dict(os.environ, tmp_profile.profile_env(self.d)):
             self.assertEqual(state.config_dir(), os.path.join(self.d, "nimbus"))
             self.assertEqual(state.path(), os.path.join(self.d, "nimbus", "onboarding.json"))
 
@@ -86,13 +87,13 @@ class StateFile(unittest.TestCase):
 
     def test_missing_or_corrupt_file_is_none(self):
         self.assertIsNone(state.load(self.d))
-        Path(self.d, "onboarding.json").write_text("{nope")
+        Path(self.d, "onboarding.json").write_text("{nope", encoding="utf-8")
         self.assertIsNone(state.load(self.d))
-        Path(self.d, "onboarding.json").write_text("[1]")
+        Path(self.d, "onboarding.json").write_text("[1]", encoding="utf-8")
         self.assertIsNone(state.load(self.d))
 
     def test_load_fills_missing_fields(self):
-        Path(self.d, "onboarding.json").write_text(json.dumps({"version": 1, "phase": "incomplete", "tips": {"seen": ["a"]}}))
+        Path(self.d, "onboarding.json").write_text(json.dumps({"version": 1, "phase": "incomplete", "tips": {"seen": ["a"]}}), encoding="utf-8")
         s = state.load(self.d)
         self.assertEqual(s["tips"]["seen"], ["a"])
         self.assertIn("dismissed", s["tips"])
@@ -100,10 +101,10 @@ class StateFile(unittest.TestCase):
 
     def test_write_is_atomic(self):
         state.save(state.fresh(), self.d)
-        before = Path(self.d, "onboarding.json").read_text()
+        before = Path(self.d, "onboarding.json").read_text(encoding="utf-8")
         with mock.patch.object(state.os, "replace", side_effect=OSError("disk")):
             self.assertFalse(state.save({**state.fresh(), "phase": "done"}, self.d))
-        self.assertEqual(Path(self.d, "onboarding.json").read_text(), before)  # old file untouched
+        self.assertEqual(Path(self.d, "onboarding.json").read_text(encoding="utf-8"), before)  # old file untouched
         self.assertEqual([f for f in os.listdir(self.d) if f.endswith(".tmp")], [])  # no litter
 
     def test_concurrent_saves_never_leave_a_torn_file(self):
@@ -116,7 +117,7 @@ class StateFile(unittest.TestCase):
 
     def test_unwritable_folder_returns_false(self):
         f = Path(self.d, "file")
-        f.write_text("x")
+        f.write_text("x", encoding="utf-8")
         self.assertFalse(state.save(state.fresh(), str(f)))  # a file where the folder should be
 
     def test_never_writes_secrets(self):
@@ -125,7 +126,7 @@ class StateFile(unittest.TestCase):
         s["api_key"] = SECRET
         s["tips"]["seen"].append("fine")
         state.save(s, self.d)
-        raw = Path(self.d, "onboarding.json").read_text()
+        raw = Path(self.d, "onboarding.json").read_text(encoding="utf-8")
         self.assertNotIn(SECRET, raw)
         self.assertIn("fine", raw)
 
@@ -138,7 +139,7 @@ class StateFile(unittest.TestCase):
 
     def test_prior_use_is_config_or_memory(self):
         self.assertFalse(state.has_prior_use(self.d))
-        Path(self.d, "config.json").write_text("{}")
+        Path(self.d, "config.json").write_text("{}", encoding="utf-8")
         self.assertTrue(state.has_prior_use(self.d))
 
     def test_record_win_sets_first_once_and_times_it(self):
@@ -354,7 +355,7 @@ class Service(ServiceCase):
 
     def test_migrate_existing_user_silently(self):
         self.signed_in = True
-        Path(self.d, "config.json").write_text("{}")
+        Path(self.d, "config.json").write_text("{}", encoding="utf-8")
         o = self.snap()
         self.assertEqual((o["phase"], o["current"], o["offerTryCard"]), ("done", None, True))
         self.assertEqual(by_id(o)["welcome"]["status"], "ok")
@@ -473,7 +474,7 @@ class CommandModules(unittest.TestCase):
         self.pkg = "fakeonb%d" % int(time.time() * 1000)
         root = Path(self.tmp.name, self.pkg)
         root.mkdir()
-        (root / "__init__.py").write_text("")
+        (root / "__init__.py").write_text("", encoding="utf-8")
         self.root = root
         sys.path.insert(0, self.tmp.name)
         self.logs = []
@@ -487,7 +488,7 @@ class CommandModules(unittest.TestCase):
         self.addCleanup(cleanup)
 
     def write(self, name, body):
-        (self.root / name).write_text(textwrap.dedent(body))
+        (self.root / name).write_text(textwrap.dedent(body), encoding="utf-8")
 
     def test_merges_commands_checks_and_fixes(self):
         self.write("cmd_a.py", "def go(d, p): pass\nCOMMANDS = {'a_go': go}\nCHECKS = {'mic': lambda: {'status': 'ok', 'detail': 'm', 'fix': None}}\nFIXES = {'mic': lambda d: None}\n")
@@ -559,7 +560,7 @@ class Secrets(ServiceCase):
         self.keys = ["OpenAI"]
         # the key lives in the daemon's hooks; make it as reachable as it can be
         ob._hooks["secret_probe"] = lambda: SECRET
-        Path(self.d, "config.json").write_text(json.dumps({"providers": [{"id": "x", "key": SECRET}]}))
+        Path(self.d, "config.json").write_text(json.dumps({"providers": [{"id": "x", "key": SECRET}]}), encoding="utf-8")
         detect.EXTERNAL["mic"] = lambda: {"status": "fail", "detail": f"upstream said: bad key {SECRET}", "fix": None}
         detect.EXTERNAL["talkback"] = mock.Mock(side_effect=RuntimeError(f"auth {SECRET}"))
         detect.invalidate()
@@ -573,7 +574,7 @@ class Secrets(ServiceCase):
         ob._log(f"a part logged the key {SECRET}")
         every = json.dumps(self.daemon.events) + "\n".join(self.logs) + json.dumps(o)
         for f in Path(self.d).iterdir():
-            every += f.read_text() if f.name == "onboarding.json" else ""
+            every += f.read_text(encoding="utf-8") if f.name == "onboarding.json" else ""
         self.assertTrue(self.daemon.events)
         self.assertNotIn(SECRET, every)
         self.assertNotIn("SECRETKEY", every)
@@ -585,7 +586,7 @@ class Fixture(unittest.TestCase):
     the real resolver: if this fails, run `python3 tests/test_onboarding_state.py --regen`."""
 
     def test_fixture_matches_the_resolver(self):
-        self.assertEqual(json.loads(FIXTURE.read_text()), build_fixture())
+        self.assertEqual(json.loads(FIXTURE.read_text(encoding="utf-8")), build_fixture())
 
 
 def build_fixture():
@@ -623,7 +624,7 @@ def build_fixture():
 if __name__ == "__main__":
     if "--regen" in sys.argv:
         FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-        FIXTURE.write_text(json.dumps(build_fixture(), indent=1) + "\n")
+        FIXTURE.write_text(json.dumps(build_fixture(), indent=1) + "\n", encoding="utf-8")
         print("wrote", FIXTURE)
     else:
         unittest.main()

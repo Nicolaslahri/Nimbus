@@ -1,0 +1,21 @@
+# Fixtures and test files are compared byte for byte (git tree shas, golden text, #! scripts): a Windows checkout
+# with core.autocrlf=true must not turn their LF into CRLF.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.wav binary
+*.mp3 binary
+*.mp4 binary
+*.zip binary
+*.pdf binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary

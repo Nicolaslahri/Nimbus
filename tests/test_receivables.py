@@ -7,6 +7,7 @@ import unittest
 from urllib.parse import parse_qs, urlparse
 
 import receivables as rc
+from tests.winpaths import assert_mode  # noqa: E402
 
 TODAY = dt.date(2026, 12, 19)
 
@@ -257,7 +258,7 @@ class Commands(Env):
     def test_own_db_is_private(self):
         rc.open_own(self.own).close()
         if os.name == "posix":
-            self.assertEqual(os.stat(self.own).st_mode & 0o777, 0o600)
+            assert_mode(self, self.own, 0o600)
 
 
 if __name__ == "__main__":

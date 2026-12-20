@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import mcp_server as M
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class FakeAdapter(M.Adapter):
@@ -112,9 +113,9 @@ class Config(unittest.TestCase):
     def test_main_refuses_when_off(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = Path(d, "config.json")
-            cfg.write_text("{}")
+            cfg.write_text("{}", encoding="utf-8")
             self.assertEqual(M.main(["--config", str(cfg)]), 1)
-            cfg.write_text('{"mcp": {"enabled": true}}')
+            cfg.write_text('{"mcp": {"enabled": true}}', encoding="utf-8")
             self.assertEqual(M.main(["--config", str(cfg), "--http"]), 1)  # http still off
 
     def test_token_is_private_and_stable(self):
@@ -123,7 +124,7 @@ class Config(unittest.TestCase):
             self.assertGreaterEqual(len(t), 32)
             self.assertEqual(M.load_token(d), t)
             if os.name == "posix":
-                self.assertEqual(stat.S_IMODE(os.stat(M.token_path(d)).st_mode), 0o600)
+                assert_mode(self, M.token_path(d), 0o600)
 
     def test_client_snippets_hold_no_secret(self):
         with tempfile.TemporaryDirectory() as d:
@@ -366,12 +367,12 @@ class Audit(unittest.TestCase):
             secret = "my private sentence " * 5
             t.call("type_text", {"text": secret})
             t.call("click", {"x": 1, "y": 1})
-            log = Path(path).read_text()
+            log = Path(path).read_text(encoding="utf-8")
             self.assertNotIn("private", log)
             rows = [json.loads(l) for l in log.splitlines()]
             self.assertEqual([r["verdict"] for r in rows], ["allow", "deny"])
             if os.name == "posix":
-                self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+                assert_mode(self, path, 0o600)
 
 
 class Http(unittest.TestCase):

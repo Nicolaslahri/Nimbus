@@ -198,14 +198,14 @@ class Clone(unittest.TestCase):
         self.src.mkdir()
         git("init", "-q", cwd=self.src)
         for i in range(3):
-            (self.src / f"f{i}.txt").write_text(str(i))
+            (self.src / f"f{i}.txt").write_text(str(i), encoding="utf-8")
             git("add", ".", cwd=self.src)
             git("commit", "-qm", f"c{i}", cwd=self.src)
         # a hook that would leave a marker if run
         hook = self.src / ".git" / "hooks" / "post-checkout"
-        hook.write_text(f"#!/bin/sh\ntouch {self.tmp}/HOOK_RAN\n")
+        hook.write_text(f"#!/bin/sh\ntouch {self.tmp}/HOOK_RAN\n", encoding="utf-8")
         hook.chmod(0o755)
-        self.ref = RepoRef(owner="o", name="src", url=f"file://{self.src}")
+        self.ref = RepoRef(owner="o", name="src", url=self.src.as_uri())
 
     def test_shallow_clone_returns_sha(self):
         dest = self.tmp / "out" / "src"
@@ -240,13 +240,13 @@ class Clone(unittest.TestCase):
     def test_refuses_nonempty_dest(self):
         d = self.tmp / "busy"
         d.mkdir()
-        (d / "keep").write_text("x")
+        (d / "keep").write_text("x", encoding="utf-8")
         with self.assertRaises(finder.FinderError):
             finder.clone(self.ref, d, allow_local=True)
         self.assertTrue((d / "keep").exists())
 
     def test_failed_clone_leaves_nothing(self):
-        bad = RepoRef(owner="o", name="r", url=f"file://{self.tmp}/does-not-exist")
+        bad = RepoRef(owner="o", name="r", url=(self.tmp / "does-not-exist").as_uri())
         with self.assertRaises(finder.FinderError):
             finder.clone(bad, self.tmp / "gone", allow_local=True)
         self.assertFalse((self.tmp / "gone").exists())

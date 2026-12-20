@@ -21,7 +21,9 @@ REPO = "o/Nimbus"
 
 
 def git(cwd, *a):
-    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(cwd), *a],
+    # core.autocrlf=false: a Windows git with autocrlf rewrites the fixture blobs, so the tree sha the updater verifies differs
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false",
+                           "-C", str(cwd), *a],
                           capture_output=True, text=True, check=True).stdout.strip()
 
 
@@ -62,7 +64,7 @@ class Fake:
                     return self.send(200, json.dumps({"sha": sha, "tree": {"sha": tree}}).encode())
                 if p.startswith(f"/{REPO}/zip/"):
                     sha = p.rsplit("/", 1)[1]
-                    z = subprocess.run(["git", "-C", str(fake.repo), "archive", "--format=zip",
+                    z = subprocess.run(["git", "-c", "core.autocrlf=false", "-C", str(fake.repo), "archive", "--format=zip",
                                         f"--prefix=Nimbus-{sha}/", sha], capture_output=True, check=True).stdout
                     m = fake.mode.get(sha)
                     if m == "corrupt":
@@ -93,7 +95,7 @@ class Fake:
         for rel, data in files.items():
             f = self.repo / rel
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(data)
+            f.write_text(data, encoding="utf-8")
         for rel in delete:
             (self.repo / rel).unlink()
         git(self.repo, "add", "-A")
@@ -143,8 +145,8 @@ class UpdaterTests(unittest.TestCase):
         for rel, (data, _) in files.items():
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.root / rel).write_bytes(data)
-        (self.root / ".version").write_text(sha)
-        (self.root / ".files").write_text("\n".join(sorted(files)))
+        (self.root / ".version").write_text(sha, encoding="utf-8")
+        (self.root / ".files").write_text("\n".join(sorted(files)), encoding="utf-8")
 
     def sync(self, reqs, d):
         if self.pip_fail:
@@ -173,7 +175,7 @@ class UpdaterTests(unittest.TestCase):
                               delete=["b.txt"])
         out = self.run_update()
         self.assertEqual(out, v2[:7], updater.LAST)
-        self.assertEqual((self.root / "a.py").read_text(), "A = 2\n")
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 2\n")
         self.assertTrue((self.root / "new/c.txt").exists())
         self.assertFalse((self.root / "b.txt").exists())
         self.assertTrue((self.root / "docs/skip.md").exists())  # docs/ is never touched
@@ -192,12 +194,12 @@ class UpdaterTests(unittest.TestCase):
     def test_local_edit_is_saved_not_lost(self):
         self.fake.commit({"a.py": "A = 2\n"})
         self.assertTrue(self.run_update())  # first update records hashes
-        (self.root / "a.py").write_text("A = 99  # mine\n")
+        (self.root / "a.py").write_text("A = 99  # mine\n", encoding="utf-8")
         v3 = self.fake.commit({"a.py": "A = 3\n"})
         self.assertEqual(self.run_update(), v3[:7])
         self.assertEqual(updater.LAST["local"], ["a.py"])
         saved = self.root / ".update/local" / v3[:7] / "a.py"
-        self.assertEqual(saved.read_text(), "A = 99  # mine\n")
+        self.assertEqual(saved.read_text(encoding="utf-8"), "A = 99  # mine\n")
         self.assertIn("edited", updater.card()["text"])
 
     def test_pip_failure_leaves_everything_untouched(self):
@@ -205,7 +207,7 @@ class UpdaterTests(unittest.TestCase):
         self.pip_fail = True
         self.assertEqual(self.run_update(), "")
         self.assertEqual(updater.LAST["status"], "failed")
-        self.assertEqual((self.root / "a.py").read_text(), "A = 1\n")
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 1\n")
         self.assertEqual(updater.version(), self.v1)
         self.assertEqual(updater.card()["title"], "Update failed")
 
@@ -216,7 +218,7 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(self.run_update(), "")
         self.assertEqual(updater.LAST["status"], "failed", updater.LAST)
         self.assertIn(text, updater.LAST["message"])
-        self.assertEqual((self.root / "a.py").read_text(), "A = 1\n")
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 1\n")
         self.assertEqual(updater.version(), self.v1)
 
     def test_corrupt_zip(self):
@@ -236,7 +238,7 @@ class UpdaterTests(unittest.TestCase):
         sha = self.fake.commit({"a.py": "def (:\n"})
         self.assertEqual(self.run_update(), "")
         self.assertIn("compile", updater.LAST["message"])
-        self.assertEqual((self.root / "a.py").read_text(), "A = 1\n")
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 1\n")
 
     def test_rate_limit_is_a_clear_failure(self):
         self.fake.commit({"a.py": "A = 2\n"})
@@ -260,8 +262,8 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(self.run_update(), "")
         updater._write_atomic = real
         self.assertEqual(updater.LAST["status"], "rolled_back")
-        self.assertEqual((self.root / "a.py").read_text(), "A = 1\n")
-        self.assertEqual((self.root / "b.txt").read_text(), "b1\n")
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 1\n")
+        self.assertEqual((self.root / "b.txt").read_text(encoding="utf-8"), "b1\n")
         self.assertFalse((self.root / "n.txt").exists())
         self.assertEqual(updater.version(), self.v1)
         self.assertFalse((self.root / ".update/journal.json").exists())
@@ -288,7 +290,7 @@ class UpdaterTests(unittest.TestCase):
             updater._write_atomic = real
         # whichever way it ended, a journal-less clean state or recovered state must equal the old version
         updater.recover()
-        self.assertEqual((self.root / "a.py").read_text(), "A = 1\n")
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 1\n")
         self.assertFalse((self.root / "n.txt").exists())
         self.assertEqual(updater.version(), self.v1)
 
@@ -298,17 +300,17 @@ class UpdaterTests(unittest.TestCase):
         # fake a kill after a.py was replaced but before the version moved: rebuild the "current" backup by hand
         cur = self.root / ".update/current"
         shutil.copytree(self.root / ".update/last", cur)
-        (self.root / ".update/journal.json").write_text(json.dumps({"to": "f" * 40}))
+        (self.root / ".update/journal.json").write_text(json.dumps({"to": "f" * 40}), encoding="utf-8")
         self.assertEqual(updater.recover(), "fffffff")
-        self.assertEqual((self.root / "a.py").read_text(), "A = 1\n")
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 1\n")
         self.assertEqual(updater.version(), self.v1)
 
     def test_manual_rollback(self):
         self.fake.commit({"a.py": "A = 2\n", "n.txt": "n\n"}, delete=["b.txt"])
         self.assertTrue(self.run_update())
         self.assertEqual(updater.rollback(), self.v1[:7])
-        self.assertEqual((self.root / "a.py").read_text(), "A = 1\n")
-        self.assertEqual((self.root / "b.txt").read_text(), "b1\n")
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 1\n")
+        self.assertEqual((self.root / "b.txt").read_text(encoding="utf-8"), "b1\n")
         self.assertFalse((self.root / "n.txt").exists())
         self.assertEqual(updater.version(), self.v1)
         self.assertEqual(updater.rollback(), "")
@@ -333,7 +335,8 @@ class UpdaterTests(unittest.TestCase):
         git(self.fake.repo, "update-index", "--chmod=+x", "run.sh")
         git(self.fake.repo, "commit", "-q", "-m", "x")
         self.assertTrue(self.run_update())
-        self.assertTrue((self.root / "run.sh").stat().st_mode & stat.S_IXUSR)
+        if os.name != "nt":   # no execute bit on NTFS
+            self.assertTrue((self.root / "run.sh").stat().st_mode & stat.S_IXUSR)
 
 
 if __name__ == "__main__":

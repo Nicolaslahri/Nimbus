@@ -26,7 +26,7 @@ class BarFixes(unittest.TestCase):
         b = self.bar
         p = Path(d) / name / ("Scripts" if b.WIN else "bin") / ("python.exe" if b.WIN else "python")
         p.parent.mkdir(parents=True)
-        p.write_text("")
+        p.write_text("", encoding="utf-8")
         return Path(d) / name, p
 
     def test_running_venv_beats_installed_venv(self):
@@ -138,7 +138,7 @@ class BarFixes(unittest.TestCase):
                 return task["on"]
             self.assertTrue(b.autostart_enabled(env, run))      # task alone counts
             b.support.startup_lnk(env).parent.mkdir(parents=True)
-            b.support.startup_lnk(env).write_text("x")
+            b.support.startup_lnk(env).write_text("x", encoding="utf-8")
             self.assertFalse(b.set_autostart(False, Path(d) / "bar.py", [], "python.exe", lambda s: True, env, run))
             self.assertFalse(task["on"])
             self.assertFalse(b.support.autostart_enabled(env))

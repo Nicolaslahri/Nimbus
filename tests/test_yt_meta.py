@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import yt_meta
+from tests.winpaths import assert_mode  # noqa: E402
 
 TOPICS = [
     "welcome everyone today we build a garden irrigation system with a small pump and timer",
@@ -136,7 +137,7 @@ class Titles(unittest.TestCase):
         self.assertEqual(len(d["picks"]), 1)
         self.assertEqual(d["picks"][0]["ctr"], 6.5)
         if os.name == "posix":
-            self.assertEqual(os.stat(yt_meta.LOG_PATH).st_mode & 0o777, 0o600)
+            assert_mode(self, yt_meta.LOG_PATH, 0o600)
 
     def test_picks_bias_later_order(self):
         base = [x["title"] for x in yt_meta.title_ideas(self.words, 10)]
@@ -169,12 +170,12 @@ class Pipeline(unittest.TestCase):
 
     def test_run_from_transcript_json_writes_file_and_copies(self):
         src = Path(self.dir.name) / "episode.json"
-        src.write_text(json.dumps({"words": stub_words()}))
+        src.write_text(json.dumps({"words": stub_words()}), encoding="utf-8")
         with mock.patch.object(yt_meta, "copy_text", return_value=True) as cp:
             res = yt_meta.run(str(src))
         self.assertTrue(res["copied"])
         cp.assert_called_once()
-        text = Path(res["file"]).read_text()
+        text = Path(res["file"]).read_text(encoding="utf-8")
         self.assertTrue(res["file"].endswith("episode.youtube.txt"))
         for part in ("CHAPTERS\n0:00 Intro", "DESCRIPTION", "TAGS", "PINNED COMMENT", "TITLE AND THUMBNAIL IDEAS", "10. "):
             self.assertIn(part, text)
@@ -193,12 +194,12 @@ class Pipeline(unittest.TestCase):
 
     def test_srt_and_text_inputs(self):
         srt = Path(self.dir.name) / "a.srt"
-        srt.write_text("1\n00:00:00,000 --> 00:00:04,000\nhello there friends\n\n2\n00:01:00,000 --> 00:01:02,000\nsecond cue\n")
+        srt.write_text("1\n00:00:00,000 --> 00:00:04,000\nhello there friends\n\n2\n00:01:00,000 --> 00:01:02,000\nsecond cue\n", encoding="utf-8")
         w = yt_meta.load_transcript(str(srt))
         self.assertEqual(len(w), 5)
         self.assertAlmostEqual(w[3]["s"], 60.0, places=1)
         txt = Path(self.dir.name) / "a.txt"
-        txt.write_text("some words here")
+        txt.write_text("some words here", encoding="utf-8")
         self.assertEqual(len(yt_meta.load_transcript(str(txt))), 3)
         with self.assertRaises(yt_meta.MetaError):
             yt_meta.load_transcript(str(Path(self.dir.name) / "missing.mp4"))

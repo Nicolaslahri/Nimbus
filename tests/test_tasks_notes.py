@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import quick  # noqa: E402
 import tasks_notes as tn  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 REAL_CONFIG_DIR, REAL_REGISTRY = tn.config_dir, tn.obsidian_registry_paths
 NOW = dt.datetime(2026, 12, 19, 9, 30)
@@ -54,7 +55,7 @@ class Tokens(Base):
         path = tn.save_token("todoist", " abc123 \n")
         self.assertEqual(tn.load_token("todoist"), "abc123")
         if not sys.platform.startswith("win"):
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            assert_mode(self, path, 0o600)
         self.assertFalse(os.path.exists(os.path.join(self.cfgdir, "config.json")))
 
     def test_bad_tokens_refused(self):

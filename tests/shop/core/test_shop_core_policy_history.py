@@ -16,6 +16,7 @@ from shop import history as H  # noqa: E402
 from shop import policy as P  # noqa: E402
 from shop.history import HistItem, OrderHistory  # noqa: E402
 from test_shop_core_cart import BREAD, MILK, PICKS, snap  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 IST = H.IST_OFFSET_S
 
@@ -104,8 +105,7 @@ class DayAccounting(Base):
 class Storage(Base):
     def test_file_is_private_and_atomic(self):
         self.hist.add(self.rec(rid="a"))
-        mode = stat.S_IMODE(os.stat(self.hist.path).st_mode)
-        self.assertEqual(mode & 0o077, 0)
+        assert_mode(self, self.hist.path, 0, mask=0o077)
         self.assertEqual([f for f in os.listdir(self.tmp.name) if f.startswith(".orders-")], [])
 
     def test_corrupt_file_fails_closed(self):

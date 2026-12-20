@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 import triggers
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -22,6 +23,9 @@ class Base(unittest.TestCase):
         return triggers.Engine(self.ran.append, self.path, clock=lambda: self.now[0])
 
 
+WATCHED = os.path.join(tempfile.gettempdir(), "watched")   # a real absolute path on this OS ("/tmp/..." is not one on Windows)
+
+
 def trig(name, etype, action="do it", **kw):
     return {"name": name, "type": etype, "action": action, **kw}
 
@@ -36,7 +40,7 @@ class EngineFires(Base):
             trig("app", "app_opened", "say steam", match="steam"),
             trig("dl", "download_finished", "open {path}"),
             trig("exit", "process_exit", "say done", match="make"),
-            trig("file", "file_saved", "say saved", path="/tmp/watched"),
+            trig("file", "file_saved", "say saved", path=WATCHED),
         ]})
         self.assertEqual(e.dispatch("display_connected", display="HDMI-A-1"), ["mon"])
         self.assertEqual(e.dispatch("wifi_joined", ssid="HomeNet"), ["wifi"])
@@ -45,7 +49,7 @@ class EngineFires(Base):
         self.assertEqual(e.dispatch("app_opened", name="steam"), ["app"])
         self.assertEqual(e.dispatch("download_finished", path="/d/a.zip"), ["dl"])
         self.assertEqual(e.dispatch("process_exit", name="make"), ["exit"])
-        self.assertEqual(e.dispatch("file_saved", path="/tmp/watched/x.txt"), ["file"])
+        self.assertEqual(e.dispatch("file_saved", path=os.path.join(WATCHED, "x.txt")), ["file"])
         self.assertEqual(self.ran, ["move chrome to HDMI-A-1", "say home wifi HomeNet", "open Sandisk", "say low 20",
                                     "say steam", "open /d/a.zip", "say done", "say saved"])
 
@@ -102,7 +106,7 @@ class EngineFires(Base):
     def test_file_is_private(self):
         triggers.save({"trigger": [trig("u", "usb_plugged")]}, self.path)
         if not triggers.WIN:
-            self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+            assert_mode(self, self.path, 0o600)
 
 
 class Sources(unittest.TestCase):

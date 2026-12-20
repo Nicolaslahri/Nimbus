@@ -36,7 +36,7 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp())
     for n in ("ResultCard.qml", "NimbusButton.qml", "JobCard.qml"):
         shutil.copy(ROOT / "shell" / n, tmp / n)
-    (tmp / "main.qml").write_text(WRAP % json.dumps(CARD))
+    (tmp / "main.qml").write_text(WRAP % json.dumps(CARD), encoding="utf-8")
     view = QQuickView()
     view.setSource(QUrl.fromLocalFile(str(tmp / "main.qml")))
     view.show()

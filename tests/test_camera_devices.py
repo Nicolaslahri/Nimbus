@@ -21,9 +21,9 @@ def fake_tree(root: Path):
                                ("video10", "Late camera", {"index": "0"})):
         d = sysd / "class" / "video4linux" / name
         d.mkdir(parents=True)
-        (d / "name").write_text(label + "\n")
+        (d / "name").write_text(label + "\n", encoding="utf-8")
         for k, v in extra.items():
-            (d / k).write_text(v + "\n")
+            (d / k).write_text(v + "\n", encoding="utf-8")
     (sysd / "class" / "video4linux" / "notvideo").mkdir()
     return str(sysd / "class" / "video4linux"), str(dev)
 

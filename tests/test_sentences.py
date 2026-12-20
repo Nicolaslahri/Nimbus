@@ -10,6 +10,7 @@ from unittest import mock
 
 import quick
 import sentences
+from tests.winpaths import assert_mode  # noqa: E402
 
 YAML = '''
 # my sentences
@@ -67,13 +68,13 @@ class Templates(Base):
     def test_list_synonym_resolves_to_value(self):
         label, a = quick.match("turn on the lounge light")
         self.assertEqual(a["slots"]["room"], "living room")
-        self.assertIn("'living room'", a["cmd"])
+        self.assertIn(sentences.shell_quote("living room"), a["cmd"])
 
     def test_number_slot_and_second_phrase(self):
         _, a = quick.match("workout for 25 minutes")
-        self.assertEqual(a["cmd"], "echo 25")
+        self.assertEqual(a["cmd"], "echo " + sentences.shell_quote("25"))
         _, a = quick.match("start the 10 minute workout")
-        self.assertEqual(a["cmd"], "echo 10")
+        self.assertEqual(a["cmd"], "echo " + sentences.shell_quote("10"))
         self.assertIsNone(sentences.find_sentence("start the ten minute workout"))
 
     def test_bad_templates_report_not_crash(self):
@@ -94,9 +95,9 @@ class Templates(Base):
 class Safety(Base):
     def test_spoken_slot_cannot_inject(self):
         _, a = quick.match("ping 1.1.1.1; rm -rf ~")
-        self.assertEqual(a["cmd"], "ping -c1 '1.1.1.1; rm -rf ~'")
+        self.assertEqual(a["cmd"], "ping -c1 " + sentences.shell_quote("1.1.1.1; rm -rf ~"))
         _, a = quick.match("ping $(reboot)")
-        self.assertEqual(a["cmd"], "ping -c1 '$(reboot)'")
+        self.assertEqual(a["cmd"], "ping -c1 " + sentences.shell_quote("$(reboot)"))
 
     def test_windows_quoting_strips_metacharacters(self):
         with mock.patch.object(sentences, "WIN", True):
@@ -154,14 +155,14 @@ class Bindings(Base):
         with mock.patch.object(sentences, "spawn", return_value="") as sp:
             said = []
             quick.run(a, lambda k, v: said.append((k, v)))
-            sp.assert_called_once_with("home-light kitchen ''", False)
+            sp.assert_called_once_with("home-light %s %s" % (sentences.shell_quote("kitchen"), sentences.shell_quote("")), False)
         self.assertIn(("say", "Okay, kitchen"), said)
 
     def test_wait_returns_output(self):
         _, a = quick.match("ping localhost")
         with mock.patch.object(sentences, "spawn", return_value="64 bytes") as sp:
             self.assertEqual(quick.run(a, lambda *x: None), "64 bytes")
-            sp.assert_called_once_with("ping -c1 localhost", True)
+            sp.assert_called_once_with("ping -c1 " + sentences.shell_quote("localhost"), True)
 
     def test_prompt_and_skill_are_not_instant_but_rewrite(self):
         self.assertIsNone(quick.match("summarise my day"))
@@ -212,7 +213,7 @@ class Quicklinks(Base):
             saved = json.load(f)
         self.assertEqual(saved["links"]["nas"]["url"], "http://192.168.0.50:5000")
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.dir, "quicklinks.json")).st_mode), 0o600)
+            assert_mode(self, os.path.join(self.dir, "quicklinks.json"), 0o600)
         with mock.patch.object(sentences, "open_url") as op:
             _, b = quick.match("open nas")
             quick.run(b, lambda *x: None)

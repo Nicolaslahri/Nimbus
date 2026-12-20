@@ -1,5 +1,6 @@
 import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "windows"), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "voice")) if _p not in _sys.path]  # noqa: E402  winfix-r4:overlay-tests script mode `python tests\x.py` needs the repo on sys.path
 import os
+import pathlib
 import random
 import tempfile
 import unittest
@@ -167,7 +168,7 @@ class Clipboard(unittest.TestCase):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
         f = noisy(os.path.join(td.name, "my pic.png"), (20, 20))
-        uri = "file://" + f.replace(" ", "%20") + "\n"
+        uri = pathlib.Path(f).as_uri() + "\n"
 
         def fake_run(cmd, timeout=8, binary=False):
             if cmd[:3] == ["wl-paste", "-t", "text/uri-list"]:

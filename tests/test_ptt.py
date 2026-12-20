@@ -7,6 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import ptt
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Parse(unittest.TestCase):
@@ -35,7 +36,7 @@ class Settings(unittest.TestCase):
             self.assertEqual(saved["key"], "Ctrl+Alt+T")
             self.assertEqual(ptt.load(p), saved)
             if os.name == "posix":
-                self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+                assert_mode(self, p, 0o600)
             with self.assertRaises(ValueError):
                 ptt.save({"key": "Ctrl"}, p)
             self.assertEqual(json.load(open(p))["key"], "Ctrl+Alt+T")  # a bad save leaves the file alone

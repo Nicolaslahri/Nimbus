@@ -163,7 +163,12 @@ class DrawScreen(QObject):  # type: ignore[misc]
         ctx = self.view.rootContext()
         ctx.setContextProperty("bridge", bridge)
         ctx.setContextProperty("ov", self)
-        self.view.setSource(QUrl.fromLocalFile(str(qml_path)))
+        try:   # winfix-r5: no Python Qt log handler while QML loads (GIL deadlock), see qt_quiet.py
+            from qt_quiet import quiet_load
+        except ImportError:
+            from contextlib import nullcontext as quiet_load
+        with quiet_load():
+            self.view.setSource(QUrl.fromLocalFile(str(qml_path)))
         for e in self.view.errors():
             print("draw overlay:", e.toString())
         self._shown = False

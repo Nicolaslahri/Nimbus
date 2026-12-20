@@ -13,6 +13,7 @@ from unittest import mock
 
 import guard
 import updater
+from tests.winpaths import assert_mode  # noqa: E402
 
 SHA = "a" * 40
 
@@ -88,8 +89,9 @@ class Urls(unittest.TestCase):
         import desktop
         with self.assertRaises(ValueError):
             desktop.open_command("https://x.example/'; touch /tmp/pwned; '")
-        cmd = desktop.open_command("/tmp/it's here.txt")
-        self.assertIn("'\\''", cmd)
+        if os.name != "nt":   # the POSIX shell-quoting form; Windows opens through ShellExecute, not a shell string
+            cmd = desktop.open_command("/tmp/it's here.txt")
+            self.assertIn("'\\''", cmd)
 
 
 class Redaction(unittest.TestCase):
@@ -167,9 +169,9 @@ class Updater(unittest.TestCase):
 
     def test_broken_python_not_installed(self):
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "ok.py").write_text("x = 1\n")
+            (Path(d) / "ok.py").write_text("x = 1\n", encoding="utf-8")
             updater.compiles(Path(d))
-            (Path(d) / "bad.py").write_text("def (:\n")
+            (Path(d) / "bad.py").write_text("def (:\n", encoding="utf-8")
             with self.assertRaises(updater.UpdateError):
                 updater.compiles(Path(d))
 
@@ -198,13 +200,13 @@ class Perms(unittest.TestCase):
     def test_tighten_never_loosens(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "k"
-            f.write_text("x")
+            f.write_text("x", encoding="utf-8")
             os.chmod(f, 0o644)
             self.assertTrue(guard.tighten_perms(str(f)))
-            self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
+            assert_mode(self, f, 0o600)
             os.chmod(f, 0o400)
             guard.tighten_perms(str(f))
-            self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o400)
+            assert_mode(self, f, 0o400)
 
     def test_config_and_log_private(self):
         import nimbusd
@@ -213,8 +215,8 @@ class Perms(unittest.TestCase):
             with mock.patch.object(nimbusd, "CONFIG", cfg), mock.patch.object(nimbusd, "LOG", log):
                 nimbusd.save_config_value("model", "x")
                 nimbusd.log_line('{"api_key": "hunter2hunter2"}')
-            self.assertEqual(stat.S_IMODE(os.stat(cfg).st_mode), 0o600)
-            self.assertEqual(stat.S_IMODE(os.stat(log).st_mode), 0o600)
+            assert_mode(self, cfg, 0o600)
+            assert_mode(self, log, 0o600)
             self.assertNotIn("hunter2", open(log).read())
 
 

@@ -8,7 +8,10 @@ import unittest
 import urllib.error
 from unittest import mock
 
+from tests import tmp_profile
+tmp_profile.install()   # usage.jsonl must not land in the real profile
 import model_providers as mp
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 class Resp(io.BytesIO):
@@ -183,8 +186,8 @@ class Store(unittest.TestCase):
         kp = mp.key_path(self.d, r["provider"])
         self.assertEqual(open(kp).read().strip(), "sk-secret-123")
         if os.name != "nt":
-            self.assertEqual(stat.S_IMODE(os.stat(kp).st_mode), 0o600)
-            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.d, mp.STORE)).st_mode), 0o600)
+            assert_mode(self, kp, 0o600)
+            assert_mode(self, os.path.join(self.d, mp.STORE), 0o600)
 
     def test_windows_has_no_chmod_but_still_saves(self):
         with mock.patch.object(mp.os, "name", "nt"), mock.patch.object(mp.os, "chmod", side_effect=AssertionError("no chmod")), \

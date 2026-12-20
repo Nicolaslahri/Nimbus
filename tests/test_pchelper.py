@@ -7,6 +7,7 @@ from unittest import mock
 
 import pchelper
 import quick
+from tests.winpaths import make_symlink  # noqa: E402
 
 GB = 1024 ** 3
 
@@ -239,6 +240,7 @@ class Updates(unittest.TestCase):
         self.assertEqual(pchelper.parse_winget("Name Id\n----\nFoo  a.b 1 2\n3 upgrades available."), 3)
         self.assertEqual(pchelper.parse_winget("No installed package found"), 0)
 
+    @unittest.skipIf(os.name == "nt", "the Windows card opens Settings instead of offering a copyable command")
     def test_report(self):
         u = {"groups": [("System", ["linux", "firefox"]), ("Flatpak", [])], "cmd": "sudo pacman -Syu", "reboot": True, "tool": True}
         r = pchelper.updates_report(u)
@@ -342,7 +344,7 @@ class FreeSpace(unittest.TestCase):
         outside = self.fill("Documents/keep.txt")
         cache = os.path.join(self.home, ".cache/pip")
         os.makedirs(cache)
-        os.symlink(os.path.dirname(outside), os.path.join(cache, "link"))
+        make_symlink(os.path.dirname(outside), os.path.join(cache, "link"))
         pchelper.clear_dir_contents(cache)
         self.assertTrue(os.path.exists(outside))
         self.assertFalse(os.path.lexists(os.path.join(cache, "link")))

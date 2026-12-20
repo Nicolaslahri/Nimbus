@@ -49,6 +49,7 @@ import win_bar_support as support  # noqa: E402  (Qt-free helpers: autostart, si
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 import profiles  # noqa: E402
+import qt_quiet  # noqa: E402  (winfix-r5: no Python log handler while QML loads)
 import win_dpi  # noqa: E402  (pure DPI/monitor arithmetic shared with desktop.py)
 import win_proc  # noqa: E402  (kill_tree: end a child and everything it started)
 
@@ -151,6 +152,7 @@ def install_qt_message_handler() -> bool:  # winfix-r3:bar
         except Exception:  # noqa: BLE001  (a logging problem must never take the GUI down)
             pass
     _qt_handler = handler
+    qt_quiet.register(handler)   # winfix-r5: taken off again around every setSource (GIL deadlock), see qt_quiet.py
     qInstallMessageHandler(handler)
     return True
 
@@ -1610,7 +1612,8 @@ class Overlay:
             ctx = o.view.rootContext()
             ctx.setContextProperty("bridge", self.bridge)
             ctx.setContextProperty("ov", o)
-            o.view.setSource(QUrl.fromLocalFile(str(HERE / "overlay.qml")))
+            with qt_quiet.quiet_load():   # winfix-r5
+                o.view.setSource(QUrl.fromLocalFile(str(HERE / "overlay.qml")))
             for e in o.view.errors():
                 print("overlay:", e.toString(), file=sys.stderr)
             self.screens.append(o)
@@ -1765,7 +1768,8 @@ def main() -> int:
     view.xChanged.connect(lambda _v: saver.start())
     view.yChanged.connect(lambda _v: saver.start())
     qml = build_qml(DATA / "qml")
-    view.setSource(QUrl.fromLocalFile(str(qml)))
+    with qt_quiet.quiet_load():   # winfix-r5: a Python Qt log handler deadlocks on the GIL while this compiles
+        view.setSource(QUrl.fromLocalFile(str(qml)))
     if view.status() == QQuickView.Error:
         for e in view.errors():
             print(e.toString(), file=sys.stderr)

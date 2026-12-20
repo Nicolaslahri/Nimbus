@@ -116,8 +116,10 @@ def route_intent(text: str) -> Intent:
 
 # What starts a circle-ask by words alone: "circle this", "select an area and ...", "ask about a region".
 _TRIGGER = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:(?:let me |i want to |i'll |can you |could you |please )+)?"
-                      r"(?:circle|select|snip|crop|highlight|drag|region|area|ask about (?:a|an|this) (?:region|area|part|selection)|"
+                      r"(?P<verb>circle|select|snip|crop|highlight|drag|region|area|ask about (?:a|an|this) (?:region|area|part|selection)|"
                       r"look at (?:this|that) (?:region|area|part))\b\W*(?P<rest>.*)$", re.I)
+_DEICTIC = re.compile(r"^\W*(?:this|that|it|these|those|here|something|an? (?:area|region|part|bit|section)|and|then|to|so|for|about|"
+                      r"what|where|how|why|please|now|a|my (?:selection|screen)|the (?:area|region|part|selection|bit|section))\b", re.I)
 _DESCRIBE_SCREEN = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:(?:can|could) you |please )?(?:describe|read|narrate|explain) "
                               r"(?:to me |for me )?(?:my |the |this )?(?:whole |entire )?(?:screen|desktop|monitor|display)"
                               r"(?: for me| to me| out loud| aloud)?\W*$|"

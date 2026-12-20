@@ -14,6 +14,7 @@ from contextlib import redirect_stderr, redirect_stdout
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 from wallet.host import install as I  # noqa: E402
 from wallet.host.nimbus_native_host import HOST_NAME  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 CID = "abcdefghijklmnopabcdefghijklmnop"
 FID = "nimbus-hands@example.org"
@@ -128,8 +129,7 @@ class LinuxInstall(Base):
         m = json.load(open(r["manifest"]))
         self.assertEqual(m["path"], r["launcher"])
         self.assertEqual(m["allowed_origins"], [f"chrome-extension://{CID}/"])
-        mode = stat.S_IMODE(os.stat(r["launcher"]).st_mode)
-        self.assertEqual(mode, 0o700)
+        assert_mode(self, r["launcher"], 0o700)
 
     def test_skipped_without_id_and_nothing_written(self):
         res = I.install(self.linux(), ["chrome", "firefox"], None, FID)

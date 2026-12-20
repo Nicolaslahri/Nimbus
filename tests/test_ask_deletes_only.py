@@ -18,6 +18,24 @@ import run_guard  # noqa: E402
 import terminal_apps  # noqa: E402
 from safety import ask, risk, settings  # noqa: E402
 
+_HOME_PATCH = _MOD_HOME = None
+
+
+def setUpModule():
+    # tests/__init__ points HOME at a folder under the temp dir, and anything inside the temp dir counts as scratch (no ask).
+    # These tests are about real-looking home paths (~/Videos/old), so give them a home that is not scratch.
+    global _HOME_PATCH
+    _HOME_PATCH = mock.patch.dict(os.environ, {"HOME": "/home/x", "USERPROFILE": "/home/x"})
+    _HOME_PATCH.start()
+    global _MOD_HOME
+    _MOD_HOME = mock.patch.object(nimbusd, "HOME", "/home/x")
+    _MOD_HOME.start()
+
+
+def tearDownModule():
+    _MOD_HOME.stop()
+    _HOME_PATCH.stop()
+
 
 class Bar:
     """Patches nimbusd.emit: records events, answers every confirm card with `answer`."""

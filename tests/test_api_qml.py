@@ -39,7 +39,7 @@ class ApiPageLoads(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for n in ("ApiPage.qml", "NimbusButton.qml"):
                 shutil.copy(SHELL / n, d)
-            Path(d, "Harness.qml").write_text(HARNESS)
+            Path(d, "Harness.qml").write_text(HARNESS, encoding="utf-8")
             v = QQuickView()
             v.setSource(QUrl.fromLocalFile(os.path.join(d, "Harness.qml")))
             self.assertEqual([e.toString() for e in v.errors()], [])

@@ -11,6 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import nimbus_bridge as nb  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 EXT = "chrome-extension://" + "a" * 32
 
@@ -739,7 +740,7 @@ class Misc(Base):
         t = nb.new_token()
         nb.save_token(t, p)
         self.assertEqual(nb.load_token(p), t)
-        self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+        assert_mode(self, p, 0o600)
         self.assertIsNone(nb.load_token(p + "x"))
 
 

@@ -50,7 +50,7 @@ class WindowsInstaller(unittest.TestCase):
             exe.parent.mkdir(parents=True)
             exe.write_bytes(b"x")
             pointer = Path(tmp)/"yt-dlp"/"current"
-            pointer.write_text(version)
+            pointer.write_text(version, encoding="utf-8")
             old = 1
             os.utime(pointer, (old, old))
             with mock.patch.object(media_tools, "release", side_effect=urllib.error.URLError("offline")):

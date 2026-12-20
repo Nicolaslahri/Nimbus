@@ -211,7 +211,8 @@ def copy_image(path: str) -> bool:
         try:
             import winsys
             from PIL import Image
-            winsys.clipboard_set_image(Image.open(path))
+            with Image.open(path) as im:   # winfix-r5: Windows keeps the file locked while the image is open
+                winsys.clipboard_set_image(im)
             return True
         except Exception:  # noqa: BLE001
             return False

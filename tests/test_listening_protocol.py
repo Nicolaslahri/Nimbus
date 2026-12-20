@@ -473,7 +473,14 @@ class DispatcherTests(unittest.TestCase):
         self.assertLess(os.path.getsize(self.vpath), 600)
 
     def test_voice_log_failure_is_silent(self):
-        vl = P.VoiceLog("/proc/nope/x/y.log")
+        # a path whose parent is a regular file can never be created, on any OS (was /proc/..., which on Windows made a C:\proc folder)
+        with tempfile.TemporaryDirectory() as d:
+            blocker = os.path.join(d, "file")
+            open(blocker, "w").close()
+            self._voice_log_failure(os.path.join(blocker, "x", "y.log"))
+
+    def _voice_log_failure(self, path):
+        vl = P.VoiceLog(path)
         vl.write("x")
         self.assertEqual(vl.errors, 1)
 

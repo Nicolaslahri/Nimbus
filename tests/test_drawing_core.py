@@ -73,7 +73,7 @@ class Tokens(unittest.TestCase):
         for f in pathlib.Path("shell/draw").glob("*.qml"):
             if f.name == "DrawTokens.qml":
                 continue
-            self.assertFalse(re.search(r'"#[0-9a-fA-F]{6,8}"', f.read_text()), f.name)
+            self.assertFalse(re.search(r'"#[0-9a-fA-F]{6,8}"', f.read_text(encoding="utf-8")), f.name)
 
 
 class Geometry(unittest.TestCase):

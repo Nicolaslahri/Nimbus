@@ -4,6 +4,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "voice"))
 import mic_routing as mr
+from tests.winpaths import assert_mode  # noqa: E402
 
 BUILTIN = {"id": "builtin", "name": "Built-in Mic"}
 HEADSET = {"id": "headset", "name": "USB Headset"}
@@ -123,7 +124,7 @@ class Config(unittest.TestCase):
             mr.save_config({"mode": "pin", "device": "headset"}, p)
             self.assertEqual(mr.load_config(p), PIN_HS)
             if os.name == "posix":
-                self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
+                assert_mode(self, p, 0o600)
             mr.save_config({"mode": "follow"}, p)
             self.assertEqual(mr.load_config(p), FOLLOW)
 
@@ -131,9 +132,9 @@ class Config(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "x.json")
             self.assertEqual(mr.load_config(p), FOLLOW)
-            Path(p).write_text("{nope")
+            Path(p).write_text("{nope", encoding="utf-8")
             self.assertEqual(mr.load_config(p), FOLLOW)
-            Path(p).write_text(json.dumps({"mode": "pin", "device": ""}))
+            Path(p).write_text(json.dumps({"mode": "pin", "device": ""}), encoding="utf-8")
             self.assertEqual(mr.load_config(p), FOLLOW)
 
     def test_env_override_pins(self):

@@ -78,6 +78,7 @@ PING_REPLY_S = 1.0
 PING_MISSES = 2
 RETRY_FULL_S = 300.0
 WARM_S = 30.0                 # warm decode deadline (first GPU decode is slow)
+LOAD_MIN_S = 600.0              # the model loader gets at least this long before it is declared dead (winfix-r5)
 STABLE_UPTIME_S = 60.0        # a worker that lived this long resets the backoff
 FALLBACK = ("small", "cpu", "int8")
 BARGE_SPEC = ("tiny", "cpu", "int8")
@@ -516,7 +517,9 @@ class AsrPool:
             if self._use_barge:
                 self._slots["barge"] = _Slot("barge", self.barge_spec)
             if self.load_s is None:
-                self.load_s = float(self._cfg().timeouts.boot_s)
+                # winfix-r5: the first model load can take minutes on a laptop that is also starting Qt, the daemon and
+                # a download; killing the loader at boot_s (120 s) restarted it from zero, forever. Wait much longer.
+                self.load_s = max(float(self._cfg().timeouts.boot_s), LOAD_MIN_S)
         try:
             self.ctx.beats.register(self.name, 10.0, self.restart)
         except Exception:
@@ -869,6 +872,7 @@ class AsrPool:
         was_loading = proc.state in ("starting", "warming")
         now = self.ctx.clock.now()
         uptime = now - proc.t_start
+        print(f"nimbus voice: speech worker stopped ({why}) after {uptime:.0f}s, state {proc.state}", file=sys.stderr, flush=True)
         proc.state = "dead"
         fx.append(lambda p=proc: self._kill(p))
         slot = proc.slot

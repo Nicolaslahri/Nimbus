@@ -112,15 +112,15 @@ Rectangle {
                              : bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady ? bar.ui.status : "Ask " + bar.ui.assistantName + " anything…"
             Accessible.name: "Ask " + bar.ui.assistantName
             Accessible.description: placeholderText
-            onAccepted: bar.ui.palette.open && bar.ui.palette.hasItems ? bar.ui.palette.runSelected() : bar.ui.send(text)
+            onAccepted: bar.ui.quickPalette.open && bar.ui.quickPalette.hasItems ? bar.ui.quickPalette.runSelected() : bar.ui.send(text)
             onTextEdited: {
-                if (bar.ui.palette.open) bar.ui.palette.search(text)
+                if (bar.ui.quickPalette.open) bar.ui.quickPalette.search(text)
                 else if (bar.ui.showSettings) bar.ui.showSettings = false
                 bar.ui.mentionQuery(text)
             }
             Keys.onEscapePressed: bar.ui.pressEsc()
             Keys.onPressed: (e) => {
-                const p = bar.ui.palette, ctrl = e.modifiers & Qt.ControlModifier
+                const p = bar.ui.quickPalette, ctrl = e.modifiers & Qt.ControlModifier
                 if (ctrl && e.key === Qt.Key_K) { p.toggle(); e.accepted = true; return }
                 if (!p.open) return
                 if (e.key === Qt.Key_Down || (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier)) || (ctrl && (e.key === Qt.Key_N || e.key === Qt.Key_J))) { p.move(1); e.accepted = true }
@@ -229,8 +229,8 @@ Rectangle {
             clip: true && !bar.drafted
             symbol: "bolt"; text: ui.fs > 1.4 ? "" : "Quick actions"
             hint: "Search commands, apps, files and routines (Ctrl+K)"
-            selected: ui.palette.open
-            onClicked: ui.palette.toggle()
+            selected: ui.quickPalette.open
+            onClicked: ui.quickPalette.toggle()
         }
         NimbusButton {
             ui: bar.ui

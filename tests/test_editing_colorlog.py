@@ -119,7 +119,7 @@ class Maths(unittest.TestCase):
     def test_cube_header_and_size(self):
         with tempfile.TemporaryDirectory() as d:
             path = C.write_cube(Path(d) / "x.cube", lambda r, g, b: (r, g, b), 5, "T")
-            text = Path(path).read_text()
+            text = Path(path).read_text(encoding="utf-8")
             self.assertIn("LUT_3D_SIZE 5", text)
             self.assertEqual(len([l for l in text.splitlines() if l[:1].isdigit()]), 125)
             # red varies fastest
@@ -131,7 +131,7 @@ class Maths(unittest.TestCase):
     def test_bad_cube_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "bad.cube"
-            p.write_text("LUT_3D_SIZE 3\n0 0 0\n")
+            p.write_text("LUT_3D_SIZE 3\n0 0 0\n", encoding="utf-8")
             with self.assertRaises(SkillError):
                 C.read_cube(p)
 

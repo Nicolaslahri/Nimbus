@@ -10,6 +10,7 @@ from unittest import mock
 from widget_gallery import adapters, gallery, providers, spec
 from widget_gallery.host import Host
 from widget_gallery.store import Store
+from tests.winpaths import assert_mode, posix# noqa: E402
 
 NOW = dt.datetime(2026, 12, 19, 10, 30, 0)
 
@@ -173,7 +174,8 @@ class Providers(Base):
             self.assertEqual(run.call_count, 1)
         with mock.patch.object(adapters, "OS", "windows"):
             self.assertIn("edge", providers.launch_targets({})[0][1])
-        self.assertEqual(providers.launch_targets({})[0][1], "browser")
+        if os.name != "nt":   # the default-browser name comes from the OS
+            self.assertEqual(providers.launch_targets({})[0][1], "browser")
 
     def test_netspeed_uses_deltas(self):
         uid = self.add("netspeed")
@@ -221,10 +223,10 @@ class HostAndStore(Base):
     def test_files_are_private_and_survive_damage(self):
         self.add("clock")
         if os.name != "nt":
-            self.assertEqual(stat.S_IMODE(os.stat(self.store.layout_path).st_mode), 0o600)
+            assert_mode(self, self.store.layout_path, 0o600)
         self.store.set_data("k", [1])
         if os.name != "nt":
-            self.assertEqual(stat.S_IMODE(os.stat(self.store.data_path).st_mode), 0o600)
+            assert_mode(self, self.store.data_path, 0o600)
         with open(self.store.layout_path, "w") as f:
             f.write("{not json")
         self.assertEqual(self.store.instances(), [])
@@ -236,7 +238,7 @@ class HostAndStore(Base):
             self.assertTrue(adapters.config_dir().endswith("nimbus"))
             self.assertIn("AppData", adapters.config_dir())
         with mock.patch.object(adapters, "OS", "linux"), mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/x/cfg"}):
-            self.assertEqual(adapters.config_dir(), "/x/cfg/nimbus")
+            self.assertEqual(posix(adapters.config_dir()), "/x/cfg/nimbus")
 
     def test_windows_media_control_path(self):
         import types

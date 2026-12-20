@@ -19,6 +19,7 @@ except ImportError:
     HAVE = False
 
 from drawing import blur_capture, tokens  # noqa: E402
+from tests.winpaths import assert_mode  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="nimbus-callout-test-"))
 MON = {"x": 0, "y": 0, "w": 800, "h": 500, "dpr": 1}
@@ -242,8 +243,8 @@ class BlurCapture(unittest.TestCase):
         url = blur_capture.capture(self.frame, (50, 40, 160, 40), (0, 0), 1.0, "priv", ttl=None)
         p = blur_capture._path_of(url)
         self.assertTrue(p.exists())
-        self.assertEqual(p.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(blur_capture.CACHE.stat().st_mode & 0o777, 0o700)
+        assert_mode(self, p, 0o600)
+        assert_mode(self, blur_capture.CACHE, 0o700)
         self.assertTrue(blur_capture.release(url))
         self.assertFalse(p.exists())
         self.assertFalse(blur_capture.release(url))

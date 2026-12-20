@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import errhelp
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 def write(root, rel, text=""):
@@ -495,9 +496,8 @@ class Runs(Sandbox):
     @unittest.skipIf(errhelp.WIN, "uses bash")
     def test_log_file_is_private(self):
         r = self.run_cmd("echo secret-ish")
-        mode = stat.S_IMODE(os.stat(r.log_path).st_mode)
-        self.assertEqual(mode, 0o600)
-        self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(r.log_path)).st_mode), 0o700)
+        assert_mode(self, r.log_path, 0o600)
+        assert_mode(self, os.path.dirname(r.log_path), 0o700)
         self.assertIn("secret-ish", open(r.log_path).read())
 
     @unittest.skipIf(errhelp.WIN, "uses bash")
@@ -772,7 +772,7 @@ class ClaudeHandoff(Sandbox):
         self.assertEqual(popen.call_args[1]["cwd"], self.tmp)
         files = [f for f in os.listdir(errhelp.STATE_DIR) if f.startswith("handoff-")]
         self.assertEqual(len(files), 1)
-        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(errhelp.STATE_DIR, files[0])).st_mode), 0o600)
+        assert_mode(self, os.path.join(errhelp.STATE_DIR, files[0]), 0o600)
         self.assertIn("Opened Claude Code", msg)
 
     def test_launch_without_claude_installed(self):
@@ -977,7 +977,7 @@ class State(Sandbox):
     def test_state_file_is_private(self):
         errhelp.remember_repo("/x")
         path = errhelp._state_path()
-        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        assert_mode(self, path, 0o600)
         self.assertEqual(errhelp.load_state()["last_repo"], "/x")
 
     def test_corrupt_state_is_ignored(self):

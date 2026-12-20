@@ -63,6 +63,20 @@ class NeedsApproval(Exception):
 
 # ================================================================ where things live
 
+def _rmtree_force(path: str) -> None:
+    """rmtree that also removes read-only files (git's pack and object files are, and Windows refuses to delete them)."""
+    def fix(func, p, _exc):
+        try:
+            os.chmod(p, 0o700)
+            func(p)
+        except OSError:
+            pass
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=fix)
+    else:
+        shutil.rmtree(path, onerror=lambda f, p, e: fix(f, p, e))
+
+
 def library_dir() -> str:
     """The skill library: one folder per installed pack. NIMBUS_SKILLS_DIR overrides it (tests, portable installs)."""
     env = os.environ.get("NIMBUS_SKILLS_DIR")
@@ -416,7 +430,7 @@ def _stage(src: str, stage_root: str, ref: str = "") -> tuple[str, dict]:
         _git(["clone", "--depth", "1", "--no-tags", "--single-branch", "--no-recurse-submodules",
               *(["--branch", ref] if ref else []), "--", src, dest])
         info["commit"] = _git(["rev-parse", "HEAD"], cwd=dest)
-        shutil.rmtree(os.path.join(dest, ".git"), ignore_errors=True)
+        _rmtree_force(os.path.join(dest, ".git"))   # winfix-r5: git objects are read-only on Windows
         return dest, info
     path = os.path.abspath(os.path.expanduser(src))
     if os.path.isfile(path):
@@ -493,7 +507,7 @@ def inspect(src: str, ref: str = "") -> tuple[dict, str]:
                 "bytes": sum(os.path.getsize(os.path.join(root, f)) for f in files)}
         return plan, stage
     except BaseException:
-        shutil.rmtree(stage, ignore_errors=True)
+        _rmtree_force(stage)
         raise
 
 
@@ -549,7 +563,7 @@ def preview(src: str, ref: str = "") -> dict:
                 "files": len(plan["files"]), "kind": plan["info"]["kind"], "source": plan["info"]["source"],
                 "commit": plan["info"].get("commit", "")}
     finally:
-        shutil.rmtree(stage, ignore_errors=True)
+        _rmtree_force(stage)
 
 
 def add(src: str, ref: str = "", lib: str | None = None, approve=None, enabled: bool = True) -> dict:
@@ -573,10 +587,10 @@ def add(src: str, ref: str = "", lib: str | None = None, approve=None, enabled: 
                 _write_prov(os.path.join(tmp, "p"), _prov_for(plan, enabled))
                 os.replace(os.path.join(tmp, "p"), dest)
             finally:
-                shutil.rmtree(tmp, ignore_errors=True)
+                _rmtree_force(tmp)
         return _load_prov(dest)
     finally:
-        shutil.rmtree(stage, ignore_errors=True)
+        _rmtree_force(stage)
 
 
 def describe(plan: dict) -> str:

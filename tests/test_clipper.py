@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 import clipper
+from tests.winpaths import assert_mode  # noqa: E402
 
 ART = dict(title="Deep learning for coastal erosion", authors=["Maria Garcia-Lopez", "John Smith", "Wei Chen"],
            date="2021-03-15", journal="Nature Geoscience", volume="14", issue="3", pages="201-210",
@@ -78,7 +79,7 @@ class Store(unittest.TestCase):
         self.assertEqual(clipper.recall("the of", path=self.db), [])
         md = os.path.join(self.d, "clips", "md")
         self.assertEqual(len(os.listdir(md)), 2)
-        self.assertEqual(os.stat(self.db).st_mode & 0o777, 0o600)
+        assert_mode(self, self.db, 0o600)
 
     def test_like_fallback_without_fts(self):
         clipper.save_clip("The wifi password lives on the fridge.", title="Wifi", path=self.db)

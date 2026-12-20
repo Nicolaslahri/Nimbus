@@ -11,6 +11,7 @@ from unittest import mock
 import integrations
 import meeting_archive as ma
 import quick
+from tests.winpaths import assert_mode  # noqa: E402
 
 
 def write(root, rel, text):
@@ -147,7 +148,7 @@ class Search(Base):
     def test_db_is_private(self):
         ma.reindex()
         if os.name == "posix":
-            self.assertEqual(os.stat(ma.db_path()).st_mode & 0o077, 0)
+            assert_mode(self, ma.db_path(), 0, mask=0o077)
 
     def test_embeddings_rerank(self):
         def fake(texts):  # the "meaning" of a text is whether it mentions the launch

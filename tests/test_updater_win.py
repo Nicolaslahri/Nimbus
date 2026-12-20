@@ -39,14 +39,14 @@ class UpdaterTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         (root / "a.py").write_text("x = 1\n", encoding="utf-8")
-        (root / ".version").write_text("old\n")
+        (root / ".version").write_text("old\n", encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def test_replace_falls_back_to_moving_aside_on_windows(self):
         dst, src = self.root / "d.dll", self.root / "d.dll.new"
-        dst.write_text("old"); src.write_text("new")
+        dst.write_text("old", encoding="utf-8"); src.write_text("new", encoding="utf-8")
         calls = []
         real = os.replace
         def fake(a, b):
@@ -56,9 +56,9 @@ class UpdaterTest(unittest.TestCase):
             return real(a, b)
         with mock.patch.object(updater, "WIN", True), mock.patch("os.replace", fake), mock.patch("time.sleep"):
             updater._replace(src, dst)
-        self.assertEqual(dst.read_text(), "new")
-        self.assertEqual((self.root / "d.dll.old").read_text(), "old")
-        (self.root / ".files").write_text("d.dll")
+        self.assertEqual(dst.read_text(encoding="utf-8"), "new")
+        self.assertEqual((self.root / "d.dll.old").read_text(encoding="utf-8"), "old")
+        (self.root / ".files").write_text("d.dll", encoding="utf-8")
         updater._cleanup_leftovers()
         self.assertFalse((self.root / "d.dll.old").exists())
 
@@ -85,15 +85,15 @@ class WinDefer(tu.UpdaterTests):
         v2 = self.fake.commit({"a.py": "A = 2\n", "b.txt": "b2\n"})
         with self._lock("b.txt"), mock.patch.object(updater, "WIN", True):
             self.assertEqual(self.run_update(), v2[:7], updater.LAST)
-            self.assertEqual((self.root / "a.py").read_text(), "A = 2\n")
-            self.assertEqual((self.root / "b.txt").read_text(), "b1\n")   # still the old one, not broken
+            self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 2\n")
+            self.assertEqual((self.root / "b.txt").read_text(encoding="utf-8"), "b1\n")   # still the old one, not broken
             self.assertEqual(updater.version(), v2)
             self.assertEqual(updater._pending_list(), ["b.txt"])
             self.assertEqual(updater.apply_pending_files(), 0)             # still locked
             self.assertEqual(updater._pending_list(), ["b.txt"])
             self.locked = False
             self.assertEqual(updater.apply_pending_files(), 1)
-        self.assertEqual((self.root / "b.txt").read_text(), "b2\n")
+        self.assertEqual((self.root / "b.txt").read_text(encoding="utf-8"), "b2\n")
         self.assertEqual(updater._pending_list(), [])
         self.assertFalse((self.root / updater.PENDING).exists())
 
@@ -108,8 +108,8 @@ class WinDefer(tu.UpdaterTests):
         with self._lock("b.txt"), mock.patch.object(updater, "WIN", True), mock.patch.object(updater, "_write_atomic", flaky):
             self.assertEqual(self.run_update(), "")
         self.assertEqual(updater._pending_list(), [])
-        self.assertEqual((self.root / "b.txt").read_text(), "b1\n")
-        self.assertEqual((self.root / "a.py").read_text(), "A = 1\n")
+        self.assertEqual((self.root / "b.txt").read_text(encoding="utf-8"), "b1\n")
+        self.assertEqual((self.root / "a.py").read_text(encoding="utf-8"), "A = 1\n")
         self.assertEqual(updater.version(), self.v1)
 
 
@@ -125,16 +125,16 @@ class VenvTest(unittest.TestCase):
         self.data = Path(self.tmp.name) / "data"
         self.src = Path(self.tmp.name) / "src"
         (self.src / "windows").mkdir(parents=True)
-        (self.src / "windows" / "requirements.txt").write_text("a\n")
+        (self.src / "windows" / "requirements.txt").write_text("a\n", encoding="utf-8")
         env = mock.patch.dict(os.environ, {"NIMBUS_DATA": str(self.data), "NIMBUS_VENV": "", "LOCALAPPDATA": str(self.data)})
         env.start(); self.addCleanup(env.stop)
         w = mock.patch.object(updater, "WIN", True)
         w.start(); self.addCleanup(w.stop)
         (self.data / "uv").mkdir(parents=True)
-        (self.data / "uv" / "uv.exe").write_text("")
+        (self.data / "uv" / "uv.exe").write_text("", encoding="utf-8")
         self.venv = self.data / "venv"
         (self.venv / "Scripts").mkdir(parents=True)
-        (self.venv / "Scripts" / "python.exe").write_text("live")
+        (self.venv / "Scripts" / "python.exe").write_text("live", encoding="utf-8")
         self.calls = []
 
     def run_fake(self, argv, **kw):
@@ -142,7 +142,7 @@ class VenvTest(unittest.TestCase):
         if "venv" in argv:  # uv venv ... <side>
             side = Path(argv[-1])
             (side / "Scripts").mkdir(parents=True)
-            (side / "Scripts" / "python.exe").write_text("side")
+            (side / "Scripts" / "python.exe").write_text("side", encoding="utf-8")
         return mock.Mock(returncode=self.rc if "pip" in argv else 1 if "faster_whisper" in " ".join(map(str, argv)) else 0)
 
     rc = 0
@@ -154,12 +154,12 @@ class VenvTest(unittest.TestCase):
         side_py = str(self.data / "venv.new" / "Scripts" / "python.exe")
         self.assertEqual(pip[pip.index("--python") + 1], side_py)
         self.assertNotIn(str(self.venv / "Scripts" / "python.exe"), pip)
-        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
 
     def test_honours_nimbus_venv(self):
         other = Path(self.tmp.name) / "elsewhere" / "myvenv"
         (other / "Scripts").mkdir(parents=True)
-        (other / "Scripts" / "python.exe").write_text("live")
+        (other / "Scripts" / "python.exe").write_text("live", encoding="utf-8")
         with mock.patch.dict(os.environ, {"NIMBUS_VENV": str(other)}), mock.patch("subprocess.run", self.run_fake), \
                 mock.patch.object(updater, "apply_pending_venv"):
             self.assertTrue(updater._sync_packages(self.src))
@@ -172,7 +172,7 @@ class VenvTest(unittest.TestCase):
             self.assertFalse(updater._sync_packages(self.src))
         self.assertFalse((self.data / "venv.new").exists())
         self.assertFalse((self.data / "venv.pending").exists())
-        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
 
     def test_swap_pending_on_next_start(self):
         real = os.replace
@@ -184,11 +184,11 @@ class VenvTest(unittest.TestCase):
         with mock.patch("subprocess.run", self.run_fake), mock.patch("os.replace", fake):
             self.assertTrue(updater._sync_packages(self.src))
             self.assertTrue((self.data / "venv.pending").exists())       # could not swap yet
-            self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+            self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
             busy["on"] = False
             with mock.patch.object(updater, "_venv_in_use", return_value=False):
                 self.assertTrue(updater.apply_pending_venv())
-        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "side")
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "side")
         self.assertFalse((self.data / "venv.pending").exists())
         self.assertFalse((self.data / "venv.new").exists())
         self.assertFalse((self.data / "venv.old").exists())
@@ -203,7 +203,7 @@ class VenvTest(unittest.TestCase):
             updater._sync_packages(self.src)
         with mock.patch("os.replace", fake), mock.patch.object(updater, "_venv_in_use", return_value=False):
             self.assertFalse(updater.apply_pending_venv())
-        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
 
     def _pending(self):  # winfix-r2:updater
         with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "apply_pending_venv"):
@@ -214,7 +214,7 @@ class VenvTest(unittest.TestCase):
         fake_exe = str(self.venv / "Scripts" / "pythonw.exe")
         with mock.patch.object(updater.sys, "executable", fake_exe), mock.patch.object(updater.sys, "prefix", str(self.venv)):
             self.assertFalse(updater.apply_pending_venv())
-        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
         self.assertTrue((self.data / "venv.pending").exists())
         self.assertFalse((self.data / "venv.old").exists())
 
@@ -226,13 +226,13 @@ class VenvTest(unittest.TestCase):
             self.assertFalse(updater.apply_pending_venv())
             proc.info["exe"] = r"C:\\other\\python.exe"
             self.assertTrue(updater.apply_pending_venv())
-        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "side")
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "side")
 
     def test_unknown_process_state_does_not_swap(self):  # winfix-r2:updater
         self._pending()
         with mock.patch.dict(sys.modules, {"psutil": None}), mock.patch("subprocess.run", side_effect=OSError):
             self.assertFalse(updater.apply_pending_venv())
-        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(encoding="utf-8"), "live")
 
     def test_stale_venv_old_cleaned(self):  # winfix-r2:updater
         (self.data / "venv.old" / "Scripts").mkdir(parents=True)
@@ -244,8 +244,8 @@ class VenvTest(unittest.TestCase):
         self._pending()
         base = self.data / "base"
         base.mkdir()
-        (base / "python.exe").write_text("")
-        (self.venv / "pyvenv.cfg").write_text(f"home = {base}\n")
+        (base / "python.exe").write_text("", encoding="utf-8")
+        (self.venv / "pyvenv.cfg").write_text(f"home = {base}\n", encoding="utf-8")
         seen = []
         def run(argv, **kw):
             seen.append(argv)
@@ -259,7 +259,7 @@ class VenvTest(unittest.TestCase):
         import subprocess
         out = Path(self.tmp.name) / "relaunched.txt"
         marker = Path(self.tmp.name) / "m.py"
-        marker.write_text(f"open({str(out)!r}, 'w').write('ok')\n")
+        marker.write_text(f"open({str(out)!r}, 'w').write('ok')\n", encoding="utf-8")
         env = dict(os.environ, NIMBUS_DATA=str(self.data), PYTHONPATH="")
         r = subprocess.run([sys.executable, "-I", str(Path(updater.__file__).resolve()), "--apply-pending",
                             "--wait-pid", "999999", "--", sys.executable, str(marker)],
@@ -272,7 +272,7 @@ class VenvTest(unittest.TestCase):
             if out.exists():
                 break
             time.sleep(0.1)
-        self.assertEqual(out.read_text(), "ok")
+        self.assertEqual(out.read_text(encoding="utf-8"), "ok")
 
     def test_venv_in_use_ignores_own_commandline(self):  # winfix-r4:updater
         """The detached swapper's own argv holds the venv python path (relaunch argv); that must not count as 'in use'."""
@@ -306,7 +306,7 @@ class VenvTest(unittest.TestCase):
                 self.assertFalse(updater.prelaunch(lambda *a, **k: 1 / 0, relaunch=["x"]))
             with mock.patch.object(updater, "_venv_in_use", return_value=True):
                 self.assertFalse(updater.apply_pending_venv())
-        txt = log.read_text()
+        txt = log.read_text(encoding="utf-8")
         self.assertIn("NIMBUS_NO_PRELAUNCH", txt)
         self.assertIn("still in use", txt)
 
@@ -314,8 +314,8 @@ class VenvTest(unittest.TestCase):
         self._pending()
         base = self.data / "base"
         base.mkdir()
-        (base / "python.exe").write_text("")
-        (self.venv / "pyvenv.cfg").write_text(f"home = {base}\n")
+        (base / "python.exe").write_text("", encoding="utf-8")
+        (self.venv / "pyvenv.cfg").write_text(f"home = {base}\n", encoding="utf-8")
         seen = []
         self.assertTrue(updater.prelaunch(lambda argv, **kw: seen.append((argv, kw)), relaunch=["pythonw", "bar.py"]))
         argv, kw = seen[0]

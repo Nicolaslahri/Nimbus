@@ -413,7 +413,7 @@ class BarTests(unittest.TestCase):
             time.sleep(0.02)
             bar.build_qml(dest)
             self.assertEqual(before, {str(p.relative_to(dest)): p.stat().st_mtime_ns for p in dest.rglob("*")})
-            (dest / "TaskTray.qml").write_text("old")  # a file changed by an update is replaced
+            (dest / "TaskTray.qml").write_text("old", encoding="utf-8")  # a file changed by an update is replaced
             bar.build_qml(dest)
             self.assertEqual((dest / "TaskTray.qml").read_bytes(), (bar.ROOT / "shell" / "TaskTray.qml").read_bytes())
 

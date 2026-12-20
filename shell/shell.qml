@@ -1252,7 +1252,7 @@ ShellRoot {
     function toggleJobs() { root.expanded = true; root.showJobs = !root.showJobs }
     function jobCmd(op, id, when) { toClient({ cmd: "job", op: op, id: id, when: when || undefined }) }
     property int page: 0
-    readonly property var palette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
+    readonly property var quickPalette: paletteModel   // quick actions (Ctrl+K), see PaletteModel.qml
     PaletteModel { id: paletteModel; ui: root }
     readonly property var input: composer.field
     readonly property var repo: repoStack   // the "set up a repo" cards; RepoJobCard reads results through this
