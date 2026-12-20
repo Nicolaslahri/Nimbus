@@ -214,6 +214,7 @@
   const STRONG = "a[href], button, input, select, textarea, [role=button], [role=link], [onclick], [tabindex]";
   const WEAK = "div, span, p, li, label";
   // A bare "ADD", "+" or "-" is a control whatever tag the site gave it (many shops use a plain div with a click handler).
+  const ACTION_LABEL = /^(add( to (cart|bag|basket|trolley))?|\+|\u2212|\u2013|-|buy now|add)$|\badd to (cart|bag|basket|trolley)\b/i;
   const ACT_TEXT = /^(add( to (cart|bag|basket))?|\+|\u2212|\u2013|-|plus|minus)$/i;
   const SECRETISH = /[0-9][0-9 \-]{8,}[0-9]|\b(?:cvv|cvc|otp|pin|password|passwd)\b/i;
   // A product photo address: src, else data-src; https only, bounded. Same as _img_url in engine.py.
@@ -248,7 +249,12 @@
   function elementsOp(doc, spec) {
     const payRe = re(spec.pay_re), advRe = re(spec.advance_re), advDeny = re(spec.advance_deny);
     const rows = [], rowOf = new Map();
+    const capFirst = Math.min(spec.max === undefined ? 80 : spec.max, 120);
     for (const n of doc.querySelectorAll(STRONG + ", " + WEAK)) {
+      if (rows.length >= capFirst) {   // past the cap only action controls are looked at, and cheaply first
+        const quick = clean(n.getAttribute("value") || n.getAttribute("aria-label") || (n.children.length > 4 ? "" : n.textContent), 40);
+        if (!ACTION_LABEL.test(quick)) continue;
+      }
       const tag = n.tagName.toLowerCase();
       const strong = n.matches(STRONG);
       if (!strong) {
@@ -284,8 +290,11 @@
         row.href_origin = o;
       }
       if (kind === "link" || kind === "button") row.image = imageOf(doc, n);
-      rows.push(row);
-      if (rows.length >= Math.min(spec.max === undefined ? 80 : spec.max, 120)) break;
+      // The list is capped, but a page's action controls (add to cart, buy, +/-) always make it: on a big product page
+      // the add button sits after hundreds of links (live 2026-12-21, Amazon: never listed, "no_add_control"). Any site.
+      const cap = Math.min(spec.max === undefined ? 80 : spec.max, 120);
+      if (rows.length < cap || ACTION_LABEL.test(label) || cls) rows.push(row);
+      if (rows.length >= cap + 20) break;
     }
     const heads = [];
     for (const h of doc.querySelectorAll("h1, h2, h3")) { if (visible(h)) heads.push(clean(textOf(h), 80)); if (heads.length >= 6) break; }

@@ -160,7 +160,7 @@ class GenericShopper(MerchantAdapter):
         out: list[ControlView] = []
         refs: dict[int, str] = {}
         num: dict[str, int] = {}
-        for i, r in enumerate(raw["elements"][:80], 1):
+        for i, r in enumerate(raw["elements"][:100], 1):
             # Every string from the page arrives fenced as untrusted text, ids too. An id must be the bare id: a fenced ref
             # never matched the extension's map (live 2026-12-21: every click 'stale_ref') and a fenced 'in' never
             # matched its card (every control 'inside' nothing, so 'no_add_control'). Any site.
