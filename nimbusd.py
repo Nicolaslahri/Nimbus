@@ -1291,6 +1291,44 @@ def yt_first_video_id(query: str, timeout: float = 6.0) -> str:
         return ""
 
 
+_YT = r"(?:youtube|you tube|yt)"
+_YT_PLAY_RES = (
+    # "play X on/in youtube", "put on X on youtube", "watch X on youtube", "play X on youtube please"
+    re.compile(r"^(?:please\s+)?(?:play|put on|put|watch|start|stream|show me)\s+(.+?)\s+(?:on|in|from|via|using|at)\s+(?:the\s+)?" + _YT + r"(?:\s+(?:please|now|for me))?$"),
+    # "play X youtube"
+    re.compile(r"^(?:please\s+)?(?:play|put on|watch)\s+(.+?)\s+" + _YT + r"$"),
+    # "on youtube play X", "youtube play X"
+    re.compile(r"^(?:(?:on|in)\s+)?" + _YT + r"\s+(?:play|put on|watch)\s+(.+)$"),
+    # Hinglish: "X youtube pe chalao", "youtube pe X chalao"
+    re.compile(r"^(.+?)\s+(?:on\s+)?" + _YT + r"\s+(?:pe|par|mein|me)\s+(?:play|chalao|chala do|chalaiye|lagao|laga do|chalana)$"),
+    re.compile(r"^" + _YT + r"\s+(?:pe|par|mein|me)\s+(.+?)\s+(?:play|chalao|chala do|chalaiye|lagao|laga do|chalana)$"),
+    # "youtube X" (not a search verb, not a page of the site)
+    re.compile(r"^" + _YT + r"\s+(?!search\b|find\b|look\b|for\b|music\b|pe\b|par\b|mein\b|me\b|ko\b)(.+)$"),
+)
+_YT_NOT_A_QUERY = re.compile(
+    r"^(?:(?:the|my)\s+)?(?:it|this|that|these|those|them|here|there|something|anything|music|video|videos|song|songs|the same|same|"
+    r"(?:next|previous|last|current|first|second|third|one)(?:\s+(?:one|video|song|result|track))?|"
+    r"home|home ?page|main page|shorts|subscriptions?|history|studio|library|trending|explore|playlists?|watch later|liked videos|"
+    r"channel|settings|open|launch|kholo|khol|chalu|shuru|start|please|tv|premium|kids|"
+    r"(?:open|launch|go to|kholo)\b.*)$")
+
+
+def youtube_play_query(low: str) -> str:
+    """"play arijit singh songs on youtube" / "youtube lofi" / "put on X on youtube" -> the words to search ('' when the
+    sentence is not a request to play something from YouTube, or the words only point at the screen)."""
+    low = re.sub(r"\s+", " ", (low or "").replace("’", "'").strip().rstrip(".!?,").strip())
+    if not low or re.search(r"\b(?:youtube|you tube|yt)\s+music\b|\bspotify\b", low):
+        return ""
+    for rx in _YT_PLAY_RES:
+        m = rx.match(low)
+        if not m:
+            continue
+        qy = re.sub(r"\s+(?:please|now|for me)$", "", m.group(1).strip().strip("\"“”'")).strip()
+        if qy and not _YT_NOT_A_QUERY.match(qy) and not is_deictic(qy):
+            return qy
+    return ""
+
+
 CLAUSE_SPLIT = r"(?:[.;!?]\s+|\s*,?\s+and then\s+|\s*,?\s+then\s+|\s*,\s+and\s+|\s+and\s+(?=(?:turn|put|play|pause|set|open|do not|dnd|mute|unmute|remind|show|what|volume)\b))"
 
 
@@ -1707,6 +1745,13 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
     dm = deictic_media(low, ctx)
     if dm is not False:
         return dm
+    yq = youtube_play_query(low)  # "play X on youtube", "youtube X": straight to the first video, bridge up or not
+    if yq:
+        if bridge.up and re.search(r"\b(?:album|playlist|ep|mixtape|discography)\b", yq):
+            return f"Playing {yq}", [{"do": "quiet"},
+                {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(yq)}",
+                 "new_tab": bool(NEW_TAB_ASKED.search(text))}, yt_first(yq)]
+        return f"Playing {yq}", [{"do": "quiet"}, {"do": "yt_play", "query": yq, "new_tab": bool(NEW_TAB_ASKED.search(text))}]
     im = instant_more.match(low, bridge.up, ctx)  # "play the X video", "go back to youtube", "click add a walk-in"
     if im:
         return im
@@ -5688,6 +5733,65 @@ class Task:
             self.nav_tab = tid
         return r
 
+    def yt_play(self, br, a: dict, windows: list[dict]) -> str:
+        """"play X on youtube": the first result's watch page straight away (with or without the extension's bridge up),
+        then ask the page whether the video is really playing. "Playing ..." is said only once it is."""
+        query = str(a.get("query", "")).strip()
+        new_tab = bool(a.get("new_tab")) and bool(NEW_TAB_ASKED.search(self.text))
+        vid = yt_first_video_id(query)
+        url = f"https://www.youtube.com/watch?v={vid}" if vid else ""
+        with self.waiting("page", "Waiting for the page to load", 15):
+            if not br.up:
+                if not url:
+                    url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(query)
+                hypr_exec(open_command(url))   # no extension yet: the system opens it; the bridge connects with the page
+                for _ in range(60):
+                    if br.up or self.stopped:
+                        break
+                    time.sleep(0.25)
+            elif url:
+                self.navigate(br, url=url, newTab=new_tab, focus=False, timeout=15,
+                              **({"tab": self.nav_tab} if not new_tab and getattr(self, "nav_tab", None) else {}))
+            else:  # no video id (blocked, offline): the results page and a click on its first video
+                self.act({"do": "web_go", "url": "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(query),
+                          "new_tab": new_tab}, windows)
+                self.act({k: v for k, v in yt_first(query).items() if k != "yt_query"}, windows)
+        st = self.yt_playing(br)
+        if st is None and not br.up:
+            said = f"I opened the first YouTube result for {query}, but I cannot tell whether it is playing"
+            emit("say", said)
+            self.said = said
+            return "opened, not verified"
+        if st is None:
+            raise RuntimeError(f"the YouTube page for {query!r} is not playing")
+        title = re.sub(r"\s*[-|]\s*YouTube\s*$", "", str(st.get("title") or "")).strip() or query
+        said = f"Playing {title}"
+        emit("say", said)
+        self.said = said
+        return f"playing {title} ({vid})" if vid else f"playing {title}"
+
+    def yt_playing(self, br, wait: float = 14.0) -> dict | None:
+        """The media status of the page once its video plays (a click on the page starts it when the browser held it
+        back), or None when it never does within `wait` seconds."""
+        end, nudged = time.time() + wait, False
+        while time.time() < end and not self.stopped:
+            if br.up:
+                try:
+                    st = br.call("media", action="status", timeout=3)
+                except Exception:  # noqa: BLE001
+                    st = None
+                if isinstance(st, dict) and st.get("has_media"):
+                    if st.get("playing") and not st.get("paused") and float(st.get("current") or 0) > 0:
+                        return st
+                    if st.get("paused") and not nudged and float(st.get("current") or 0) < 3:
+                        nudged = True   # autoplay held back: press play once
+                        try:
+                            br.call("media", action="play", timeout=3)
+                        except Exception:  # noqa: BLE001
+                            pass
+            time.sleep(0.4)
+        return None
+
     def ticket_for(self, url: str) -> dict:
         """A navigation ticket (the wallet may fill on this origin) only for a site the user named in their own
         request, or a shop they have ordered from. The model's own detours, redirects and popups get none."""
@@ -6792,6 +6896,8 @@ class Task:
             finally:
                 log_line(f"media {act} {round((time.perf_counter() - _t) * 1000)} ms")
 
+        if do == "yt_play":
+            return self.yt_play(br, a, windows)
         if do == "web_tab_site":  # instant_more: switch to the tab already on that site, else open it
             url = str(a.get("url", ""))
             done = self.reuse_site_tab(url, windows) if br.up else None
@@ -7857,7 +7963,9 @@ class Task:
             self.total = len([x for x in actions if x.get("do") != "clear_drawing"])  # known: the quick route is fixed
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 screen_gate.silent_clear(self.d)  # speed-live: a highlight belongs to the view it was drawn on; no visible step
-            if actions[0].get("do") not in ("quick", "install", "script", "script_list", "script_new", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd", "ae_cmd", "files", "screen_text", "routine", "widget"):  # these say their own result
+            if any(x.get("do") == "yt_play" for x in actions):
+                pass  # "Playing X" is said by the action itself, once the page is really playing
+            elif actions[0].get("do") not in ("quick", "install", "script", "script_list", "script_new", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd", "ae_cmd", "files", "screen_text", "routine", "widget"):  # these say their own result
                 say = self.honest.say_once(say)  # the model's fallback must not repeat it
                 if say and safety_ask.is_delete_text(say):  # r23: "Deleting x." waits for the answer to the question
                     late_say, say = say, ""
