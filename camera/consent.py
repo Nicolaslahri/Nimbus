@@ -9,7 +9,7 @@ import os
 import threading
 import time
 
-from . import paths
+from . import paths, wanted
 from .errors import CameraError
 
 _lock = threading.RLock()
@@ -137,7 +137,16 @@ def revoke(feature_id: str) -> None:
         e = _entry(data, feature_id)
         e["enabled"], e["cloud_frames"] = False, False
         _save(data)
+    _forget_wanted(feature_id)
     _notify(feature_id)
+
+
+def _forget_wanted(fid) -> None:
+    """A revoked feature must not come back on its own after a restart."""
+    try:
+        wanted.clear() if fid is None else wanted.remove(fid)
+    except OSError:
+        pass
 
 
 def _ack_ok(ack) -> bool:
@@ -187,6 +196,7 @@ def forget_all() -> None:
         old = _load()
         data.update(hard_off=old["hard_off"], hard_off_by=old["hard_off_by"], hard_off_at=old["hard_off_at"])
         _save(data)
+    _forget_wanted(None)
     _notify(None)
 
 

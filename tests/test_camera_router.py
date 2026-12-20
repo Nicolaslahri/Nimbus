@@ -3,7 +3,7 @@ import unittest
 from unittest import mock
 
 import threading
-from camera import consent, kill, live, router
+from camera import consent, kill, live, router, wanted
 from camera import features as feat
 from camera.errors import CameraError
 from camera.fakes import FakeVision
@@ -144,21 +144,26 @@ class Router(CamCase):
         self.assertTrue(ev.wait(2))
         self.assertEqual(done, [True])
 
-    def test_boot_starts_nothing_even_for_granted_features(self):
-        """Round 22: a restart must never light the camera. Granted features wait, paused, for the user (see test_r22_camera)."""
+    def test_boot_starts_only_what_the_user_had_on(self):
+        """Round 30: granted but never started stays off; a feature the user had on comes back (see test_r30_stayon)."""
         started = []
-        feat.register_feature(FeatureSpec(id="gestures", title="Gestures", icon="x", default_fps=5, phrases=[], needs_vision=False,
+        feat.register_feature(FeatureSpec(id="gesture-keys", title="Gestures", icon="x", default_fps=5, phrases=[], needs_vision=False,
                                           cloud_capable=False, run=lambda c, t: Result(), start_loop=lambda ctx: started.append(1)))
         self.addCleanup(live.clear_paused)
-        with mock.patch.object(feat, "discover", return_value=[]):
+        calls = []
+        with mock.patch.object(feat, "discover", return_value=[]), \
+                mock.patch.object(live, "start_reporting", side_effect=lambda fid, on_fail=None: calls.append(fid)):
             self.assertEqual(router.boot(), [])
-            consent.grant("gestures")
-            self.assertEqual(router.boot(), [])
-            self.assertEqual(live.paused_ids(), ["gestures"])
+            consent.grant("gesture-keys")
+            self.assertEqual(router.boot(), [])   # granted, never started
+            wanted.add("gesture-keys")
+            self.assertEqual(router.boot(), ["gesture-keys"])
             kill.trip()
             self.assertEqual(router.boot(), [])
         threading.Event().wait(0.1)
+        self.assertEqual(calls, ["gesture-keys"])
         self.assertEqual(started, [])
+        self.assertEqual(live.paused_ids(), [])
 
 
 class ExampleFeature(CamCase):

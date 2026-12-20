@@ -9,7 +9,7 @@ itself: spec.run() takes a lease, and the broker refuses one without consent or 
 import dataclasses
 import threading
 
-from . import consent, kill
+from . import consent, kill, wanted
 from . import features as feat
 from .errors import CameraError
 
@@ -31,8 +31,9 @@ TABLE = {
 START_WAIT_S = 5.0
 _result_sink = None
 
-# Continuous features that were on before a daemon restart. They stay granted but do not run until the user starts them
-# (a switch, the Start button, a voice phrase) or says "resume camera": a restart must never light the camera by itself.
+# Continuous features that could not be brought back at boot (the start failed). They stay granted but wait for the user's
+# Start button, a voice phrase or "resume camera". A feature that was on when Nimbus stopped does not wait here: boot starts
+# it again by itself (camera/wanted.py), because a switch the user flipped on stays on.
 _paused: list = []
 _paused_lock = threading.Lock()
 
@@ -58,6 +59,75 @@ def clear_paused(fid: str | None = None) -> None:
             _paused.clear()
         elif fid in _paused:
             _paused.remove(fid)
+
+
+def _want(fid: str) -> None:
+    """The user started this continuous feature: after a restart it comes back on by itself (router.boot)."""
+    if is_continuous(fid):
+        try:
+            wanted.add(fid)
+        except OSError:
+            pass
+
+
+def _unwant(fid: str) -> None:
+    try:
+        wanted.remove(fid)
+    except OSError:
+        pass
+
+
+def holds_lease(fid: str) -> bool:
+    try:
+        return any(l["feature_id"] == fid for l in _broker().active_leases(block_s=0.25))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def sync_wanted(fid: str) -> None:
+    """After a feature ran from its own voice phrase (start, stop, status...): it is wanted exactly while it runs."""
+    if not is_continuous(fid):
+        return
+    if thread_alive(fid) and holds_lease(fid):
+        _want(fid)
+    else:
+        _unwant(fid)
+
+
+LEASE_END_GRACE_S = 2.0
+_starting: set = set()   # features whose _start is in flight (their thread may not exist yet)
+
+
+def _unwant_if_gone(fid: str) -> None:
+    if fid in _starting or thread_alive(fid):
+        return
+    _unwant(fid)
+
+
+def _on_lease_event(ev: dict) -> None:
+    """Broker observer (called under the broker lock: quick, never calls back into the broker). A continuous feature whose
+    lease ended for any reason but the daemon shutting down is no longer wanted when it is really gone: the user took the
+    permission back or switched the camera off ("no consent", "killed": at once), or it stopped (the user's stop, the
+    posture coach 2 h limit, a crash, a lost camera: checked LEASE_END_GRACE_S later, once its loop has had time to end).
+    A lease that closes while the feature keeps running (presence pause lets go of the camera during a call and takes it
+    again) leaves it wanted. A shutdown (SIGTERM, restart, update) ends leases with reason "shutdown" and keeps the set."""
+    fid = str(ev.get("feature_id"))
+    if ev.get("event") != "close" or ev.get("reason") == "shutdown" or not is_continuous(fid):
+        return
+    if ev.get("reason") in ("killed", "no consent"):
+        _unwant(fid)
+        return
+    t = threading.Timer(LEASE_END_GRACE_S, _unwant_if_gone, args=(fid,))
+    t.daemon = True
+    t.start()
+
+
+def watch_leases() -> None:
+    """Attach the observer above to the current broker (idempotent; boot calls it, a new broker needs it again)."""
+    try:
+        _broker().add_observer(_on_lease_event)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def set_result_sink(fn) -> None:
@@ -178,6 +248,7 @@ def _tell(fid: str, res: tuple) -> None:
     ok, text = res
     spec = feat.registry.get(fid)
     if not ok:
+        _unwant(fid)
         try:
             from . import router  # noqa: PLC0415
             router._info(spec.title if spec else "Camera", text or "Could not start.")
@@ -191,6 +262,14 @@ def _tell(fid: str, res: tuple) -> None:
 
 
 def _start(fid: str) -> tuple:
+    _starting.add(fid)
+    try:
+        return _start_inner(fid)
+    finally:
+        _starting.discard(fid)
+
+
+def _start_inner(fid: str) -> tuple:
     """-> (ok, text, spoken). ok is True / False / None (still starting). spoken: the feature already said `text`."""
     feat.discover()
     spec = feat.registry.get(fid)
@@ -205,14 +284,19 @@ def _start(fid: str) -> tuple:
     if not consent.is_granted(fid):
         return False, f"Turn on {spec.title} first.", False
     if running(fid):
+        _want(fid)
         return True, "", False
     if fid in THREADS:   # a lease whose loop is gone (it died, or never got going) would keep the camera held: let it go
         _release_leases(fid)
+    _want(fid)   # after the release above (its lease-close event unwants): the user asked for it, so it is wanted
     ok, text = _with_timeout(_run_phrase, fid, row[1])
+    if ok is False:
+        _unwant(fid)
     if ok is None:   # still starting after START_WAIT_S: not a failure, not a success; the outcome is pushed later
         return None, text, False
     if ok and fid in THREADS and not thread_alive(fid):
         # the feature said "on" but nothing is running (a loop that died in its first moments): never report that as on
+        _unwant(fid)
         return False, f"{spec.title} did not start: its camera loop stopped right away.", True
     return bool(ok), ("" if ok else (text or f"{spec.title} could not start.")), True
 
@@ -223,7 +307,7 @@ def start(fid: str) -> str:
     return text if ok is None else ("" if ok else text)
 
 
-def start_reporting(fid: str) -> None:
+def start_reporting(fid: str, on_fail=None) -> None:
     """start() for callers that have nobody to return a sentence to (the Resume button, a spoken grant): the outcome goes
     to the user, a failure as a card (and aloud when the feature itself did not already say it) and to Settings."""
     try:
@@ -232,6 +316,11 @@ def start_reporting(fid: str) -> None:
         ok, text, spoken = False, f"The camera is not available: {type(e).__name__}.", False
     if ok is None:
         return   # the late outcome is reported by _with_timeout when it arrives
+    if not ok and on_fail is not None:
+        try:
+            on_fail(fid)
+        except Exception:  # noqa: BLE001
+            pass
     if not ok:
         try:
             from . import router  # noqa: PLC0415
@@ -256,6 +345,7 @@ def stop(fid: str) -> str:
     if spec is None:
         return "Unknown camera feature."
     clear_paused(fid)
+    _unwant(fid)   # the user stopped it: it stays off after a restart
     row = TABLE.get(fid)
     err = ""
     if row is not None and row[2] is not None:

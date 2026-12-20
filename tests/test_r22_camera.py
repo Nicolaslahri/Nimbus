@@ -1,5 +1,5 @@
-"""Round 22, the camera light that came on by itself: a restart opens nothing (granted continuous features start paused),
-the orb's toast says so with one Resume, Settings shows them Paused with Start, and "switch the camera to Kreo" works as a
+"""Round 22 (boot rule changed in round 30: what was on comes back on, see tests/test_r30_stayon.py), the orb's toast with one Resume
+for a start that failed at boot, Settings shows them Paused with Start, and "switch the camera to Kreo" works as a
 fast path. No real camera is ever opened (camera/fakes.py).
 Run alone: PYTHONPATH=. python3 -m unittest tests.test_r22_camera"""
 import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), _os.path.dirname(_os.path.abspath(__file__))) if _p not in _sys.path]  # noqa: E402,E702
@@ -8,7 +8,7 @@ import threading
 import unittest
 from unittest import mock
 
-from camera import camdevice, config, consent, kill, live, router, settings_api
+from camera import camdevice, config, consent, kill, live, router, settings_api, wanted
 from camera import features as feat
 from camera.features import FeatureSpec, Result
 from camera_testkit import CamCase
@@ -19,7 +19,10 @@ def _spec(fid, title, loop=None):
                        run=lambda c, t: Result(ok=True, text="ok"), start_loop=loop)
 
 
-class BootOpensNothing(CamCase):
+class BootBringsBackWhatWasOn(CamCase):
+    """Round 30 (was: boot opens nothing). A continuous feature the user had on comes back by itself at boot, through
+    live.start_reporting; a failed start still leaves the one-click Resume toast. Detailed on/off/kill/self-stop/shutdown
+    cases are in tests/test_r30_stayon.py."""
     def setUp(self):
         super().setUp()
         self.out = []
@@ -29,19 +32,30 @@ class BootOpensNothing(CamCase):
         self.addCleanup(lambda: (feat.registry.clear(), feat.registry.update(saved_reg)))
         self.addCleanup(live.clear_paused)
         feat.registry.clear()
-        self.loops, self.starts = [], []
+        self.loops, self.starts, self.fail = [], [], False
         feat.register_feature(_spec("gesture-keys", "Gestures", loop=lambda ctx: self.loops.append("gesture-keys")))
         feat.register_feature(_spec("presence-pause", "Presence", loop=lambda ctx: self.loops.append("presence-pause")))
         feat.register_feature(_spec("posture-coach", "Posture coach"))
         p = mock.patch.object(feat, "discover", return_value=[])
         p.start(); self.addCleanup(p.stop)
-        p = mock.patch.object(live, "start_reporting", side_effect=lambda fid: self.starts.append(fid) or "")
+        p = mock.patch.object(live, "start_reporting", side_effect=self._start_reporting)
         p.start(); self.addCleanup(p.stop)
+
+    def _start_reporting(self, fid, on_fail=None):
+        if self.fail and on_fail:
+            on_fail(fid)
+        self.starts.append(fid)
 
     def evs(self, name):
         return [d for ev, d in self.out if ev == name]
 
-    def test_nothing_starts_at_boot_not_loops_and_not_live_features(self):
+    def wait_starts(self, n):
+        for _ in range(100):
+            if len(self.starts) >= n:
+                break
+            threading.Event().wait(0.02)
+
+    def test_granted_but_never_started_features_stay_off(self):
         for f in ("gesture-keys", "presence-pause", "posture-coach"):
             consent.grant(f)
         self.assertEqual(router.boot(), [])
@@ -50,38 +64,46 @@ class BootOpensNothing(CamCase):
         self.assertEqual(self.starts, [])
         self.assertEqual(self.factory_calls, 0, "no capture opened")
         self.assertEqual(self.camera_events(), [])
-
-    def test_granted_features_stay_granted_but_paused_and_one_toast_event_names_them(self):
-        consent.grant("gesture-keys"); consent.grant("presence-pause")
-        router.boot()
-        self.assertTrue(consent.is_granted("gesture-keys") and consent.is_granted("presence-pause"))
-        self.assertEqual(live.paused_ids(), ["gesture-keys", "presence-pause"])
-        ev = self.evs("camera_paused")
-        self.assertEqual(len(ev), 1)
-        self.assertEqual([f["title"] for f in ev[0]["features"]], ["Gestures", "Presence"])
-
-    def test_no_grants_no_event_and_kill_switch_pauses_nothing(self):
-        router.boot()
         self.assertEqual(self.evs("camera_paused"), [])
-        consent.grant("gesture-keys"); kill.trip()
-        router.boot()
+        self.assertEqual(live.paused_ids(), [])
+
+    def test_a_feature_that_was_on_starts_again_and_nothing_is_paused_or_toasted(self):
+        consent.grant("gesture-keys"); consent.grant("presence-pause"); consent.grant("posture-coach")
+        wanted.add("gesture-keys"); wanted.add("posture-coach")
+        self.assertEqual(router.boot(), ["gesture-keys", "posture-coach"])
+        self.wait_starts(2)
+        self.assertEqual(sorted(self.starts), ["gesture-keys", "posture-coach"])
         self.assertEqual(live.paused_ids(), [])
         self.assertEqual(self.evs("camera_paused"), [])
 
+    def test_a_start_that_fails_at_boot_waits_for_one_click_resume(self):
+        consent.grant("gesture-keys"); wanted.add("gesture-keys")
+        self.fail = True
+        router.boot()
+        self.wait_starts(1)
+        self.assertEqual(live.paused_ids(), ["gesture-keys"])
+        ev = self.evs("camera_paused")
+        self.assertEqual([f["title"] for f in ev[-1]["features"]], ["Gestures"])
+
+    def test_kill_switch_starts_nothing(self):
+        consent.grant("gesture-keys"); wanted.add("gesture-keys")
+        kill.trip()   # camera off also forgets the wanted set
+        self.assertEqual(router.boot(), [])
+        wanted.add("gesture-keys")   # even a stale record never starts anything while the switch is tripped
+        self.assertEqual(router.boot(), [])
+        self.assertEqual(self.starts, [])
+        self.assertEqual(live.paused_ids(), [])
+
     def test_resume_starts_each_paused_feature_once_and_clears_the_wait(self):
         consent.grant("gesture-keys"); consent.grant("posture-coach")
-        router.boot()
+        live.set_paused(["gesture-keys", "posture-coach"])
         said = router.resume_paused()
         self.assertEqual(said, "Resuming Gestures, Posture coach.")
-        for _ in range(50):
-            if len(self.starts) == 2:
-                break
-            threading.Event().wait(0.02)
+        self.wait_starts(2)
         self.assertEqual(sorted(self.starts), ["gesture-keys", "posture-coach"])
 
     def test_resume_by_voice_needs_no_second_confirm(self):
         consent.grant("gesture-keys")
-        router.boot()
         confirms = []
         router._env["confirm"] = lambda q: confirms.append(q) or True
         for phrase in ("resume camera", "Resume the camera", "resume camera features"):
@@ -92,7 +114,7 @@ class BootOpensNothing(CamCase):
 
     def test_resume_while_the_kill_switch_is_tripped_says_so(self):
         consent.grant("gesture-keys")
-        router.boot()
+        live.set_paused(["gesture-keys"])
         kill.trip()
         self.assertIn("switched off", router.resume_paused())
         self.assertEqual(self.starts, [])
@@ -102,7 +124,7 @@ class BootOpensNothing(CamCase):
 
     def test_settings_marks_paused_and_a_start_clears_it(self):
         consent.grant("gesture-keys")
-        router.boot()
+        live.set_paused(["gesture-keys"])
         with mock.patch.object(live, "running", return_value=False):
             row = next(r for r in settings_api.state()["features"] if r["id"] == "gesture-keys")
             self.assertTrue(row["paused"])
@@ -114,18 +136,14 @@ class BootOpensNothing(CamCase):
 
     def test_settings_resume_op_runs_through_the_same_path(self):
         consent.grant("gesture-keys")
-        router.boot()
+        live.set_paused(["gesture-keys"])
         with mock.patch.object(live, "running", return_value=False):
             settings_api.handle({"op": "resume"})
-        for _ in range(50):
-            if self.starts:
-                break
-            threading.Event().wait(0.02)
+        self.wait_starts(1)
         self.assertEqual(self.starts, ["gesture-keys"])
 
     def test_the_real_start_consumes_the_pause(self):
-        consent.grant("presence-pause")
-        router.boot()
+        live.set_paused(["presence-pause"])
         self.assertTrue(live.is_paused("presence-pause"))
         live.clear_paused("presence-pause")
         self.assertFalse(live.is_paused("presence-pause"))

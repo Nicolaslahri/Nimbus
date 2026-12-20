@@ -5,7 +5,7 @@ The tripped state lives in the consent file (hard_off), so it survives a daemon 
 import re
 import threading
 
-from . import consent
+from . import consent, wanted
 from .errors import CameraError
 
 KILL_RE = re.compile(
@@ -53,6 +53,10 @@ def _call(tripped: bool) -> None:
 def trip(reason: str = "user") -> None:
     """Hard off: sets the flag first (so nothing can lease), then tells every listener to let go of the device."""
     consent.set_hard_off(True, by=str(reason or "user"))
+    try:
+        wanted.clear()   # camera off keeps every continuous feature off across restarts, until the user turns each back on
+    except OSError:
+        pass
     _call(True)
 
 
