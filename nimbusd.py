@@ -9282,7 +9282,7 @@ class Daemon:
         self.tutor = None  # the open 'show me how' walkthrough (tutor.Walkthrough)
         self.spare: Brain | None = None
         self.spare_lock = threading.Lock()
-        self._shop_brain, self._shop_brain_uses, self._shop_brain_lock = None, 0, threading.Lock()   # shop_decide reuses one warm brain
+        self._shop_brain, self._shop_brain_uses, self._shop_brain_lock, self._shop_spare = None, 0, threading.Lock(), None   # shop_decide: one warm brain
         self.model = self.cfg["model"]
         self.intent = Intent(self.cfg)
         self._tr = {"brain": None, "uses": 0, "lock": threading.Lock()}
@@ -9987,28 +9987,51 @@ class Daemon:
     def shop_decide(self, system: str, note: dict) -> dict:
         """One question to the chosen AI for the shopper (which control, which product, which cart line): numbers in, numbers out.
         The note is deep-scrubbed like every model prompt; the answer is validated by the caller.
-        One warm brain is reused across an order's questions (a fresh process per question cost seconds each, live
-        2026-12-21); it is replaced after 12 questions or when it dies, so its context stays small."""
+        The shopping brain stays warm for as long as Nimbus runs (warmed at start): a fresh process per question cost
+        seconds each (live 2026-12-21). After 12 questions it is swapped for a spare made in the background, so its
+        context stays small and it never goes cold."""
         with self._shop_brain_lock:
             b = self._shop_brain
-            if b is None or self._shop_brain_uses >= 12 or not b.alive() or getattr(b, "model", None) != self.model:
-                if b is not None:
-                    try:
-                        b.close()
-                    except Exception:  # noqa: BLE001
-                        pass
-                b, self._shop_brain_uses = make_brain(self.cfg, self.model, None, self.SHOP_SYSTEM), 0
-                self._shop_brain = b
+            if b is None or not b.alive() or getattr(b, "model", None) != self.model:
+                b = self._shop_take_spare() or make_brain(self.cfg, self.model, None, self.SHOP_SYSTEM)
+                self._shop_brain, self._shop_brain_uses = b, 0
             self._shop_brain_uses += 1
+            if self._shop_brain_uses == 10:     # the replacement gets ready before it is needed
+                threading.Thread(target=self._shop_warm_spare, name="shop-brain-spare", daemon=True).start()
             try:
-                return b.ask([{"type": "text", "text": system + "\n\n" + model_json(note)}])
+                out = b.ask([{"type": "text", "text": system + "\n\n" + model_json(note)}])
             except Exception:
                 self._shop_brain = None      # a broken brain is not reused
-                try:
-                    b.close()
-                except Exception:  # noqa: BLE001
-                    pass
+                self._shop_close(b)
                 raise
+            if self._shop_brain_uses >= 12:
+                self._shop_brain = None
+                threading.Thread(target=self._shop_close, args=(b,), daemon=True).start()
+            return out
+
+    def _shop_close(self, b) -> None:
+        try:
+            b.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _shop_take_spare(self):
+        s, self._shop_spare = self._shop_spare, None
+        if s is not None and s.alive() and getattr(s, "model", None) == self.model:
+            return s
+        if s is not None:
+            self._shop_close(s)
+        return None
+
+    def _shop_warm_spare(self) -> None:
+        """A shopping brain made ahead of time (at start, and before the current one is swapped)."""
+        try:
+            b = make_brain(self.cfg, self.model, None, self.SHOP_SYSTEM)
+        except Exception:  # noqa: BLE001 - warming is a nicety; the first question makes one if this fails
+            return
+        old, self._shop_spare = self._shop_spare, b
+        if old is not None:
+            self._shop_close(old)
 
     def widget_llm(self, note: dict) -> dict:
         """One question to the chosen AI for the widget generator: its own system prompt, no screenshot."""
@@ -11572,6 +11595,7 @@ class Daemon:
         threading.Thread(target=self.ae_setup, daemon=True).start()
         models0 = model_list(self.cfg)
         emit("ready", self.ready_payload())
+        threading.Thread(target=self._shop_warm_spare, name="shop-brain-warm", daemon=True).start()   # warm before the first order
         if camera_router and camera_router.paused_event():   # boot ran before any window was listening: say it once more
             emit("camera_paused", camera_router.paused_event())
         _s = accessibility.load()
