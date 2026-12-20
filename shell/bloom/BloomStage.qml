@@ -93,7 +93,7 @@ Item {
         const c = BL.orbCenter(home, orbD, { x: wa.x, y: wa.y, w: wa.width, h: wa.height })
         return Qt.point(c.x, c.y)
     }
-    onBeatIdChanged: { eyesOn = false; if (beatId !== "resting") eyesTimer.stop(); else eyesTimer.restart(); if (beatId !== "idle-the-eyes" && beatId !== "asleep") d0.asleep = false; beatEntered(beatId) }
+    onBeatIdChanged: { if (beatId !== "idle-the-eyes" && beatId !== "asleep") eyesOn = false; if (beatId !== "resting") eyesTimer.stop(); else if (!eyesOn) eyesTimer.restart(); if (beatId !== "idle-the-eyes" && beatId !== "asleep") d0.asleep = false; beatEntered(beatId) }
     Connections {
         target: host
         function onFocusRequested() { stage.openTyping() }
@@ -138,7 +138,8 @@ Item {
     }
     Timer { id: noticeTimer; interval: 6000; onTriggered: stage.notice = "" }
     // the eyes are the idle look (the user: "idle animation should be eyes"): a moment of rest first, then the eyes
-    Timer { id: eyesTimer; interval: 1500; running: stage.beatId === "resting" && !stage._menuOpen; onTriggered: stage.eyesOn = true }
+    // (the eyes beat itself must not switch the eyes off again: that looped resting -> eyes -> resting every 1.5 s, live 2026-12-21)
+    Timer { id: eyesTimer; interval: 1500; running: stage.beatId === "resting" && !stage._menuOpen && !stage.eyesOn; onTriggered: stage.eyesOn = true }
     Timer { id: panelTimer; interval: 14000; running: stage.panel !== "" && stage.panel !== "quick" && !pill.hovered; onTriggered: stage.panel = "" }
     // wall-clock for countdowns and timers: only ticks while one is on screen
     readonly property bool live: !!(beat && (beat.countdown || beat.timer || beat.media || beat.elapsed || beat.tick || beat.subClock || beatId.startsWith("pairing")))
