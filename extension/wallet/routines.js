@@ -180,7 +180,14 @@
     for (const tier of spec.tiers) {
       let found = locate(doc, tier).filter((n) => !(deny && deny.test(textOf(n))));
       if (!found.length) continue;
-      if (found.length > 1) return { status: "ambiguous", count: Math.min(found.length, 99) };
+      if (found.length > 1) {
+        // The same control drawn twice (live 2026-12-21: Amazon's "Pay with credit card" at the top and the bottom of the
+        // review page) is one action: identical label and the same form/target. Anything else stays ambiguous.
+        const key = (n) => clean(textOf(n), 80) + "|" + (fingerprint(n, "")[1] || "");
+        const k0 = key(found[0]);
+        if (found.every((n) => key(n) === k0)) found = [found[0]];
+        else return { status: "ambiguous", count: Math.min(found.length, 99) };
+      }
       const n = found[0];
       const label = clean(textOf(n), 80);
       const [fp, action] = fingerprint(n, label);

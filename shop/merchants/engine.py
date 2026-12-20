@@ -212,7 +212,11 @@ def _find_control(page: Page, spec: dict) -> dict:
         if not found:
             continue
         if len(found) > 1:
-            return {"status": "ambiguous", "count": min(len(found), 99)}
+            # the same control drawn twice (identical label and form/target) is one action; anything else is ambiguous
+            keys = {clean(_text_of(page, x), 80) + "|" + (_fingerprint(page, x, "")[1] or "") for x in found}
+            if len(keys) != 1:
+                return {"status": "ambiguous", "count": min(len(found), 99)}
+            found = found[:1]
         n = found[0]
         label = clean(_text_of(page, n), 80)
         fp, action = _fingerprint(page, n, label)
