@@ -76,12 +76,13 @@ class WalletUiDaemon(E2E):
             with open(self.log, encoding="utf-8") as f:
                 self.assertNotIn("Canary-Typed-Pw-991", f.read())
 
-    def test_unlock_from_the_phone_is_refused_and_reveal_does_not_exist(self):
+    def test_unlock_and_reveal_from_the_phone_are_refused(self):
         self.wallet(cmd="wallet.lock")
         self.assertFalse(self.wallet(cmd="wallet.unlock", password=MASTER, source="phone")["ok"])
         self.assertTrue(self.wallet(cmd="wallet.unlock", password=MASTER)["ok"])
-        r = self.wallet(cmd="wallet.reveal", handle="card:hdfc")
-        self.assertFalse(r["ok"], "no command may return a stored value to the bar")
+        r = self.wallet(cmd="wallet.reveal", handle="card:hdfc", password=MASTER, source="phone")
+        self.assertFalse(r["ok"], "a phone, MCP or API caller may never get a stored value")
+        self.assertNotIn("4111", self.out.getvalue())
 
     # ---- what the cards read and send
     def test_approval_card_is_a_confirm_card_a_local_yes_answers_and_a_phone_yes_does_not(self):

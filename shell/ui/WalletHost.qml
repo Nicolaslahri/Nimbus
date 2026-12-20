@@ -5,7 +5,9 @@ import QtQuick
 // and approval cards. Settings > Wallet (WalletPage + settings_wiring2/wallet.js) reads and drives the same object.
 //
 // Daemon events read:  wallet {cmd, ok, result|error}   shop {cmd, ok, result|error}   shop_state   confirm_card   handoff
-// Commands sent:       wallet.status|hints|audit|unlock|create|lock|put|delete|settings|forget_all   shop.confirm   shop.cancel
+// Commands sent:       wallet.status|hints|audit|unlock|create|lock|put|delete|settings|forget_all|reveal   shop.confirm|cancel|cvv
+// A revealed value (Show) arrives as the private event wallet_reveal and leaves again as the revealed() signal, once: it is never
+// kept in a property here. The card security code typed in the handoff card's secure field goes out as shop.cvv, once.
 //
 // Safety rules kept here, not only in the cards:
 //   * Nothing is ever answered without a click: answer*() are called only by the cards' own buttons.
@@ -39,6 +41,7 @@ QtObject {
     property real nowS: Date.now() / 1000
     readonly property bool wantsKeys: confirm !== null || handoff !== null
     signal attention()                       // a card needs the user: the host expands the bar
+    signal revealed(string handle, string text, int showS)   // Settings > Wallet > Show: the value, for the page that asked
 
     readonly property var panelModel: ({
         state: state === "unknown" || state === "down" ? "locked" : state, backend: backend, unlock_mode: unlockMode,
@@ -53,7 +56,7 @@ QtObject {
     property string _first: ""               // first of two new-password entries (see submit)
 
     function handles(ev) {
-        return ev === "wallet" || ev === "shop" || ev === "shop_state" || ev === "confirm_card" || ev === "handoff"
+        return ev === "wallet" || ev === "wallet_reveal" || ev === "shop" || ev === "shop_state" || ev === "confirm_card" || ev === "handoff"
     }
     function send(msg) { if (ui && typeof ui.toClient === "function") ui.toClient(msg) }
 
@@ -96,13 +99,25 @@ QtObject {
             send({ cmd: "wallet.create", password: text })
             return true
         }
-        return false                        // reveal and CVV are not offered by the daemon
+        if (kind === "reauth") {            // Show: the master password again, then the daemon sends the value back privately
+            if (!/^(login|card|upi|addr):[a-z0-9._-]+$/.test(String(task)) || text.length < 1) return false
+            error = ""
+            send({ cmd: "wallet.reveal", handle: String(task), password: text })
+            return true
+        }
+        if (kind === "cvv") {               // the card security code: straight to the page, never kept
+            if (!/^[0-9]{3,4}$/.test(text)) return false
+            send({ cmd: "shop.cvv", task: String(task), value: text })
+            return true
+        }
+        return false
     }
 
     // ---- daemon events
     function onEvent(ev, d) {
         d = d || {}
         if (ev === "wallet") onWallet(d)
+        else if (ev === "wallet_reveal") revealed(String(d.handle || ""), String(d.value || ""), Number(d.show_s) > 0 ? Number(d.show_s) : 20)
         else if (ev === "shop") onShop(d)
         else if (ev === "shop_state") onShopState(d)
         else if (ev === "confirm_card") onConfirmCard(d)
@@ -120,6 +135,10 @@ QtObject {
         if (cmd === "wallet.create") { createFailed = true; return qsTr("The wallet could not be created. Use a master password of 12 or more characters.") }
         if (cmd === "wallet.put") return t.indexOf("locked") >= 0 ? qsTr("Unlock the wallet first.") : qsTr("That item was not accepted. Check the details and try again.")
         if (cmd === "wallet.forget_all") return qsTr("Nothing was erased.")
+        if (cmd === "wallet.reveal") {
+            if (t.indexOf("locked") >= 0) return qsTr("That password did not match, or the wallet is locked. Nothing was shown.")
+            return qsTr("Nothing was shown. Check your master password and try again.")
+        }
         return qsTr("Wallet: %1").arg(t.replace(/^wallet:\s*/, "").slice(0, 80))
     }
 
@@ -171,6 +190,7 @@ QtObject {
     function onShop(d) {
         const cmd = String(d.cmd || "")
         if (d.ok === true) return
+        if (cmd === "shop.cvv") { notice = qsTr("Nimbus could not fill the CVV. Type it on the shop page yourself."); return }
         if (cmd === "shop.confirm" || cmd === "shop.cancel") {   // the card was already gone on the daemon side (timed out or answered)
             if (String(d.error || "").indexOf("no such card") < 0) notice = qsTr("That answer was not accepted: %1").arg(String(d.error || "").slice(0, 80))
         }

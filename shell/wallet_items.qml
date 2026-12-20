@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-// Saved items as masked hints only. "Reveal" asks for the master password again, shows the value for 10 seconds,
+// Saved items as masked hints only. "Show" asks for the master password again, shows the value for 20 seconds,
 // then hides it. The revealed text is never sent to the model; it is drawn here and dropped.
 // items: [{ handle, hint, origin? }]. showRevealed(handle, text) is called by the glue after the service agreed.
 // Signals: action("reveal", { handle, role })
@@ -13,8 +13,8 @@ ColumnLayout {
     property var items: []
     property var sink: null
     property bool canDelete: false      // Delete asks the host (action "delete_request"); the host confirms before anything is removed
-    property bool canReveal: true       // the daemon has no reveal command yet: the host turns this off and the buttons go away
-    property int revealMs: 10000
+    property bool canReveal: true       // a host without a reveal command turns this off and the buttons go away
+    property int revealMs: 20000
     property string asking: ""          // handle being re-authenticated
     property string shownHandle: ""
     property string shownText: ""
@@ -99,7 +99,7 @@ ColumnLayout {
                     NimbusButton {
                         objectName: "reveal"
                         visible: view.canReveal && !row.revealed && view.asking !== row.modelData.handle
-                        ui: view.ui; implicitHeight: 32; text: "Reveal"
+                        ui: view.ui; implicitHeight: 32; text: "Show"
                         onClicked: view.asking = row.modelData.handle
                     }
                     NimbusButton {
@@ -134,7 +134,7 @@ ColumnLayout {
                     visible: view.asking === row.modelData.handle
                     Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
                     font.family: view.ui.sans; font.pixelSize: 13; color: view.ui.dim
-                    text: "Type your master password to show this. It hides again after 10 seconds."
+                    text: "Type your master password to show this. It hides again after 20 seconds."
                 }
                 Loader {
                     objectName: "reauth"

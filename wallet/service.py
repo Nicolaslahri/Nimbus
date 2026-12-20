@@ -50,12 +50,17 @@ class BadRequest(WalletError):
     pass
 
 
+REVEAL_SHOW_S = 20   # how long Settings > Wallet shows a revealed value before it hides it again
+_REVEAL_ROLE = {ItemKind.LOGIN: FillRole.PASSWORD, ItemKind.CARD: FillRole.CC_NUMBER, ItemKind.UPI: FillRole.UPI_ID,
+                ItemKind.ADDR: FillRole.ADDRESS_LINE1}
+
 ROLE_METHODS = {
     "host": {"release_fill"},
     "daemon": {"status", "lock", "list_hints", "check_origin", "authorize_fill", "approve_items", "revoke_task", "audit_tail",
-               "audit_append", "events"},
+               "audit_append", "events", "has_cvv"},
     "ui": {"status", "lock", "list_hints", "check_origin", "authorize_fill", "approve_items", "revoke_task", "audit_tail", "events",
-           "unlock", "create_vault", "forget_all", "put_item", "delete_item", "set_settings", "set_binding"},
+           "unlock", "create_vault", "forget_all", "put_item", "delete_item", "set_settings", "set_binding", "reveal",
+           "has_cvv", "authorize_typed_cvv", "drop_nonce"},
 }
 DAEMON_AUDIT_ACTIONS = {"order_started", "confirm_shown", "confirm_yes", "pay_clicked", "order_placed"}
 _ERR_CODES = ((Locked, "locked"), (NotFound, "not_found"), (OriginRefused, "origin_refused"), (NotApproved, "not_approved"),
@@ -148,10 +153,17 @@ class WalletService:
     def _lock(self, reason: str) -> None:
         with self._mu:
             self.backend.lock()
-            self._nonces.clear()
+            self._drop_nonces()
             self._approved.clear()
             self.lockman.disarm()
         self.audit.append("lock", reason=reason)
+
+    def _drop_nonces(self, keep=lambda n: False) -> None:
+        """Forget nonces (all, or all but those `keep` says to keep) and wipe any typed value one of them still holds."""
+        for k in [k for k, v in self._nonces.items() if not keep(v)]:
+            t = self._nonces.pop(k).get("typed")
+            if t is not None:
+                t.wipe()
 
     # ------------------------------------------------------------ methods (m_*)
     def m_status(self) -> dict:
@@ -197,7 +209,7 @@ class WalletService:
         with self._mu:
             fa = getattr(self.backend, "forget_all", None)
             fa() if fa else self.backend.lock()
-            self._nonces.clear()
+            self._drop_nonces()
             self._approved.clear()
             self.lockman.disarm()
             redact.clear_registry()
@@ -243,8 +255,7 @@ class WalletService:
     def m_revoke_task(self, task: str) -> dict:
         with self._mu:
             self._approved.pop(task, None)
-            for n in [n for n, v in self._nonces.items() if v["task"] == task]:
-                del self._nonces[n]
+            self._drop_nonces(keep=lambda v: v["task"] != task)
         return {"ok": True}
 
     def _is_approved(self, task: str, handle: Handle) -> bool:
@@ -263,8 +274,7 @@ class WalletService:
                 raise NotApproved(f"{h} is not approved for this task")
             self.backend.hint(h)
             now = self._clock()
-            for n in [n for n, v in self._nonces.items() if v["exp"] <= now]:
-                del self._nonces[n]
+            self._drop_nonces(keep=lambda v: v["exp"] > now)
             nonce = secrets.token_urlsafe(24)
             self._nonces[nonce] = {"handle": h, "role": r, "tab": tab, "frame": frame, "task": task, "exp": now + NONCE_TTL_S}
         self.lockman.touch()
@@ -281,12 +291,16 @@ class WalletService:
         with self._mu:
             n = self._nonces.pop(nonce, None) if isinstance(nonce, str) else None
         if n is None or self._clock() >= n["exp"]:
+            if n is not None and n.get("typed") is not None:
+                n["typed"].wipe()
             raise NotApproved("unknown, used or expired nonce")
         h, r = n["handle"], n["role"]
         meta = {"handle": str(h), "role": r.value, "origin": origin if isinstance(origin, str) else "", "tab": n["tab"],
                 "frame": n["frame"], "task": n["task"]}
 
         def refuse(reason: str) -> OriginRefused:
+            if n.get("typed") is not None:
+                n["typed"].wipe()
             self.audit.append("fill_refused", reason=reason, **meta)
             self._event("wallet_refused", {**meta, "reason": reason,
                                            "warning": f"Nimbus refused to fill {h} on {meta['origin'][:60]}: {reason}"})
@@ -302,7 +316,8 @@ class WalletService:
             self._need_unlocked()
         except Locked:
             raise refuse("locked") from None
-        if not self._is_approved(n["task"], h):
+        typed = n.get("typed")
+        if typed is None and not self._is_approved(n["task"], h):   # a typed value is the user's own act: no approval needed
             raise refuse("not_approved")
         top = top_origin if isinstance(top_origin, str) and top_origin else None
         if top is not None and origin_of(top) != top:
@@ -322,21 +337,110 @@ class WalletService:
                 _check(top or origin, FillRole.USERNAME, binding)   # non-payment role: payment iframe origins do not count
             except OriginRefused:
                 raise refuse("top_origin_mismatch" if top else "top_origin_unknown") from None
-        try:
-            buf = self.backend.get_fill(h, r, origin)
-        except OriginRefused as e:
-            raise refuse(e.reason) from None
-        except NotFound:
-            self.audit.append("fill_refused", reason="not_stored", **meta)
-            raise
+        if typed is not None:
+            buf = typed
+        else:
+            try:
+                buf = self.backend.get_fill(h, r, origin)
+            except OriginRefused as e:
+                raise refuse(e.reason) from None
+            except NotFound:
+                self.audit.append("fill_refused", reason="not_stored", **meta)
+                raise
         try:
             value = buf.expose_str()
         finally:
             buf.wipe()
-        self.audit.append("fill", outcome="ok", **meta)
+        self.audit.append("fill", outcome="ok", **({"mode": "typed"} if typed is not None else {}), **meta)
         self._event("wallet_fill", {**meta, "outcome": "ok"})
         self.lockman.touch()
         return {"value": value}
+
+    # ------------------------------------------------------------ show a stored value / the card security code
+    def _fresh_confirm(self, password: Optional[str], mode: str) -> None:
+        """The owner proves it is them again (master password, or the OS keychain when OS unlock is on) before a value is shown.
+        Wrong attempts count against the same lockout as unlock."""
+        if mode == "os":
+            if self.settings.unlock_mode != "os" or not hasattr(self.backend, "verify_os"):
+                raise Locked("OS unlock is not enabled in settings")
+            self.backend.verify_os()
+            return
+        verify = getattr(self.backend, "verify_master", None)
+        if verify is None:
+            raise BackendUnavailable("this wallet backend cannot show values")
+        if not isinstance(password, str) or not password:
+            raise BadRequest("password required")
+        with SecretBuf(password, "master") as pw:
+            verify(pw)
+
+    def m_reveal(self, handle: str, role: str = "", password: Optional[str] = None, mode: str = "password") -> dict:
+        """Settings > Wallet > Show. UI role only. Needs an unlocked vault AND a fresh master password (or OS confirm). The value
+        goes back to the one caller (the daemon relays it to the settings window over a private event, never the log or the
+        model) and the audit records only `revealed <handle>`. The window shows it for `show_s` seconds, then hides it."""
+        self._need_unlocked()
+        h = Handle.parse(handle)
+        r = FillRole(role) if role else _REVEAL_ROLE[h.kind]
+        if not h.allows(r):
+            raise BadRequest(f"{r.value} does not apply to {h}")
+        try:
+            self._fresh_confirm(password, mode if mode in ("password", "os") else "password")
+        except (Locked, BackendUnavailable, BadRequest) as e:
+            self.audit.append("reveal_refused", handle=str(h), role=r.value,
+                              reason="locked" if isinstance(e, Locked) and "attempts" in str(e) else "auth")
+            raise
+        reveal = getattr(self.backend, "reveal", None)
+        if reveal is None:
+            raise BackendUnavailable("this wallet backend cannot show values")
+        buf = reveal(h, r)
+        try:
+            value = buf.expose_str()
+        finally:
+            buf.wipe()
+        self.audit.append("revealed", handle=str(h), role=r.value)
+        self.lockman.touch()
+        return {"value": value, "handle": str(h), "role": r.value, "show_s": REVEAL_SHOW_S}
+
+    def m_has_cvv(self, handle: str) -> dict:
+        """Is a security code stored for this card AND is storing it on? Yes/no only, never the value."""
+        self._need_unlocked()
+        h = Handle.parse(handle)
+        if not h.allows(FillRole.CC_CSC):
+            raise BadRequest("only a card has a security code")
+        has = getattr(self.backend, "has_field", None)
+        return {"stored": bool(self.settings.store_cvv and has is not None and has(h, FillRole.CC_CSC))}
+
+    def m_authorize_typed_cvv(self, handle: str, tab: int, frame: int, task: str, value: str) -> dict:
+        """The user typed the card security code into Nimbus' secure field. It is held here (never logged, 30 s at most) as a
+        one-time nonce for that tab and frame, and released only to the native host through release_fill, which applies the same
+        origin binding as any stored field. Nothing else is accepted: the role is always cc-csc."""
+        self._need_unlocked()
+        h = Handle.parse(handle)
+        if not h.allows(FillRole.CC_CSC):
+            raise BadRequest("only a card has a security code")
+        if not isinstance(tab, int) or not isinstance(frame, int) or isinstance(tab, bool) or isinstance(frame, bool):
+            raise BadRequest("tab and frame must be integers")
+        if not isinstance(task, str) or not task or len(task) > 64:
+            raise BadRequest("task required")
+        if not isinstance(value, str) or not (value.isascii() and value.isdigit() and 3 <= len(value) <= 4):
+            raise BadRequest("a CVV is 3 or 4 digits")
+        self.backend.hint(h)   # NotFound if the card does not exist
+        buf = SecretBuf(value, "cvv")
+        with self._mu:
+            now = self._clock()
+            self._drop_nonces(keep=lambda v: v["exp"] > now)
+            nonce = secrets.token_urlsafe(24)
+            self._nonces[nonce] = {"handle": h, "role": FillRole.CC_CSC, "tab": tab, "frame": frame, "task": task,
+                                   "exp": now + NONCE_TTL_S, "typed": buf}
+        self.lockman.touch()
+        return {"nonce": nonce, "expires_in_s": NONCE_TTL_S}
+
+    def m_drop_nonce(self, nonce: str) -> dict:
+        """The caller will not use this nonce (the page refused the field): forget it and wipe any typed value it holds."""
+        with self._mu:
+            n = self._nonces.pop(nonce, None) if isinstance(nonce, str) else None
+        if n is not None and n.get("typed") is not None:
+            n["typed"].wipe()
+        return {"ok": True}
 
     def m_audit_tail(self, n: int = 50) -> list[dict]:
         return self.audit.tail(n)

@@ -139,8 +139,9 @@ Item {
                     const h = root.host.handoff
                     if (!h) return null
                     return Object.assign({}, h, { waited_s: Math.max(0, Math.round(root.host.nowS - (h.at || root.host.nowS))),
-                                                  secure_input: false, upi_view: "", purpose: "payment" })
+                                                  secure_input: h.secure_input === true, upi_view: "", purpose: "payment" })
                 })
+                item.sink = Qt.binding(() => root.host.sink)
                 item.action.connect(a => root.host.answerHandoff(a))
             }
         }

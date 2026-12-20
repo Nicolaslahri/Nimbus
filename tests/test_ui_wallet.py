@@ -186,8 +186,47 @@ class WalletPageTests(Base):
         shown = self.s.shown_texts()
         self.assertIn("Wallet unlocked", shown)
         self.assertIn("Visa ••1111", shown)
-        self.assertNotIn("Reveal", shown, "the daemon has no reveal command, so no button may promise one")
+        self.assertIn("Show", shown, "the daemon can show a saved value after the master password")
         self.assertIn("Add an item", shown)
+
+    def test_show_sends_the_master_password_once_and_the_value_comes_back_privately_for_20_seconds(self):
+        self.unlocked()
+        self.clear()
+        self.click("reveal")                                   # the first item's Show button opens the secure field
+        self.assertIsNotNone(self.s.find("secureField"))
+        self.submit("reauth", "Correct-horse-battery-1", "card:hdfc")
+        sent = [m for m in self.sent() if m["cmd"] == "wallet.reveal"]
+        self.assertEqual(len(sent), 1)
+        self.assertEqual((sent[0]["handle"], sent[0]["password"]), ("card:hdfc", "Correct-horse-battery-1"))
+        self.assertNotIn("source", sent[0])
+        self.assertNotIn("Correct-horse", json.dumps(self.r()))
+        self.assertNotIn("4111", json.dumps(self.r()))
+        self.feed("wallet", {"cmd": "wallet.reveal", "ok": True, "result": {"revealed": "card:hdfc", "role": "cc-number", "show_s": 20}})
+        self.assertNotIn("4111", " ".join(self.s.shown_texts()))
+        self.assertTrue(self.feed_ev("wallet_reveal", {"handle": "card:hdfc", "role": "cc-number", "value": "4111 1111 1111 1111", "show_s": 20}))
+        self.assertIn("4111 1111 1111 1111", self.s.shown_texts())
+        self.assertNotIn("4111", json.dumps(self.r()), "the host keeps no copy")
+        self.click("hide")
+        self.assertNotIn("4111 1111 1111 1111", self.s.shown_texts())
+
+    def feed_ev(self, ev, data):
+        self.call("feed", ev, json.dumps(data))
+        pump(0.1)
+        return True
+
+    def test_show_with_a_wrong_password_is_a_plain_error_and_shows_nothing(self):
+        self.unlocked()
+        self.submit("reauth", "wrong", "card:hdfc")
+        self.feed("wallet", {"cmd": "wallet.reveal", "ok": False, "error": "wallet: locked"})
+        self.assertIn("Nothing was shown", self.r()["error"])
+        self.assertNotIn("wrong", json.dumps(self.r()))
+        self.assertNotIn("4111", " ".join(self.s.shown_texts()))
+
+    def test_show_is_refused_for_a_name_that_is_not_a_handle(self):
+        self.unlocked()
+        self.clear()
+        self.submit("reauth", "pw", "not a handle; rm")
+        self.assertEqual([m for m in self.sent() if m["cmd"] == "wallet.reveal"], [])
 
     def test_audit_uses_the_services_ts_field_as_the_time(self):
         self.unlocked()
@@ -419,6 +458,31 @@ class WalletCardsTests(Base):
         loader = self.s.find("cvvLoader")
         self.assertTrue(loader is None or loader.property("item") is None, "no native CVV field when the daemon cannot take one")
         self.assertTrue(self.s.find("continue").isVisible())
+
+    def test_cvv_secure_field_appears_when_the_daemon_asks_and_the_code_goes_out_once_as_shop_cvv(self):
+        self.feed("handoff", {"task": "o9", "state": "waiting_user_cvv", "merchant": "Blinkit", "message": "Type your card CVV below.",
+                              "cancellable": True, "secure_input": True, "at": time.time()})
+        self.assertIsNotNone(self.s.find("secureField"), "the daemon can take a typed CVV now")
+        self.assertFalse(self.s.find("continue").isVisible(), "Continue comes after the CVV was filled in")
+        self.clear()
+        self.submit("cvv", "913", task="o9")
+        sent = self.sent()
+        self.assertEqual(len(sent), 1)
+        self.assertEqual((sent[0]["cmd"], sent[0]["task"], sent[0]["value"]), ("shop.cvv", "o9", "913"))
+        self.assertNotIn("source", sent[0])
+        self.assertNotIn("913", json.dumps(self.r()))
+        self.clear()
+        self.submit("cvv", "12", task="o9")                       # not 3 or 4 digits: not taken, nothing sent
+        self.submit("cvv", "12a4", task="o9")
+        self.assertEqual(self.sent(), [])
+        # the daemon says it was filled: the field goes, Continue stays
+        self.feed("handoff", {"task": "o9", "state": "waiting_user_cvv", "merchant": "Blinkit", "message": "Your CVV was filled in.",
+                              "cancellable": True, "at": time.time()})
+        self.assertTrue(self.s.find("continue").isVisible())
+
+    def test_a_cvv_the_page_refused_says_so_in_a_notice(self):
+        self.feed("shop", {"cmd": "shop.cvv", "ok": False, "error": "the page did not take the CVV"})
+        self.assertIn("could not fill the CVV", self.r()["notice"])
 
     def test_cancel_a_handoff_answers_no_and_stops_the_order(self):
         self.feed("handoff", {"task": "o9", "state": "waiting_user_3ds", "merchant": "Blinkit", "message": "x", "cancellable": True, "at": time.time()})
