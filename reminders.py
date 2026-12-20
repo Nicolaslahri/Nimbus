@@ -326,6 +326,10 @@ def parse_command(text: str, now: dt.datetime | None = None) -> dict | None:
         if "set" in low.split() and "how" in low:
             return None
         return {"do": "rem_list"}
+    wm = re.match(r"^(?:cancel|delete|remove|clear|forget|stop)\s+(?:the\s+|my\s+|that\s+)?(?P<what>.+?)\s+(?:reminders?|alarms?)$", low)
+    if wm and wm.group("what").strip() not in ("my", "the", "that", "a") and not re.search(r"\b(?:all|every|last|latest|next|first|previous|this|that|it|timer|timers)\b", wm.group("what")) \
+            and re.search(r"[a-z0-9]", wm.group("what")):
+        return {"do": "rem_cancel", "which": wm.group("what").strip(), "all": False}  # "cancel the water reminder", "the 1:23 reminder"
     cm = re.match(r"^(?:cancel|delete|remove|clear|forget|stop)\s+(?:all\s+(?:of\s+)?)?(?:the\s+|my\s+|that\s+)?(?:(?P<all>all)\s+)?(?:(?:reminders?|alarms?))"
                   r"(?:\s+(?:about|for|called|named|to)\s+(?P<what>.+))?$", low)
     if cm:
@@ -399,16 +403,56 @@ class Reminders:
             return sorted((r for r in self.items if r["status"] == "active"),
                           key=lambda r: (r["trigger"]["type"] != "time", r["trigger"].get("at", 0)))
 
+    NOISE = {"the", "a", "my", "to", "that", "reminder", "reminders", "alarm", "alarms", "about", "for", "called", "named", "of", "please"}
+
+    @staticmethod
+    def _forms(x: str) -> list[str]:
+        """The word and its plain stems: "drinking" also looks for "drink", "plants" for "plant"."""
+        out = [x]
+        for suf in ("ing", "ed", "es", "s"):
+            if x.endswith(suf) and len(x) - len(suf) >= 3:
+                out.append(x[:-len(suf)])
+        return out
+
+    def find(self, which: str) -> list[dict]:
+        """Active reminders a phrase points at: every word of it is in the text (or app), and a clock time ("1:23",
+        "9 am") matches when the reminder rings. "water", "the 1:23 one", "about the oven"."""
+        w = (which or "").lower().strip()
+        clock = re.search(r"(?<![\d:])(\d{1,2}):(\d{2})\s*(am|pm)?\b|(?<![\d:])(\d{1,2})\s*(am|pm)\b", w)
+        if clock:
+            w = w.replace(clock.group(0), " ")
+        words = [x for x in re.findall(r"\w+", w) if x not in self.NOISE]
+        if not words and not clock:
+            return []
+        out = []
+        for r in self.active():
+            if clock:
+                tr = r["trigger"]
+                if tr.get("type") != "time" or not tr.get("at"):
+                    continue
+                h, m = int(clock.group(1) or clock.group(4)), int(clock.group(2) or 0)
+                mer = clock.group(3) or clock.group(5)
+                d = dt.datetime.fromtimestamp(tr["at"])
+                if mer:
+                    h = h % 12 + (12 if mer == "pm" else 0)
+                    hour_ok = d.hour == h
+                else:
+                    hour_ok = d.hour % 12 == h % 12
+                if not (hour_ok and d.minute == m):
+                    continue
+            hay = (r["text"] + " " + r["trigger"].get("app", "")).lower()
+            if all(any(v in hay for v in self._forms(x)) for x in words):
+                out.append(r)
+        return out
+
     def cancel(self, which: str = "", all_: bool = False) -> list[dict]:
         self.load()
-        w = which.lower().strip()
         with self.lock:
             act = self.active()
             if all_:
                 hit = act
-            elif w:
-                words = [x for x in re.findall(r"\w+", w) if x not in ("the", "a", "my", "to", "that")]
-                hit = [r for r in act if words and all(x in (r["text"] + " " + r["trigger"].get("app", "")).lower() for x in words)]
+            elif (which or "").strip():
+                hit = self.find(which)
             else:
                 hit = act[:1]
             for r in hit:

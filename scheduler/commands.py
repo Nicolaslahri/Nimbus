@@ -892,7 +892,7 @@ def _pending_answer(t: str) -> Optional[dict]:
         if re.fullmatch(yes + r"(?: please)?", t) or re.fullmatch(no + r"(?: please)?", t):
             return _act("answer", text=t)
         return None
-    # choose: number, ordinal, "all", no, or any words that narrow it down
+    # choose / choose_rem: number, ordinal, "all", no, or any words that narrow it down
     if re.fullmatch(no, t) or re.fullmatch(r"(?:all|both|everything|all of them|every one|all of these)", t):
         return _act("answer", text=t)
     if re.fullmatch(r"(?:(?:the|number|no|#)\s*)?(?:\d+|" + "|".join(list(ORDINALS) + list(NUM_WORDS)) + r")(?:\s+one)?", t):
@@ -1212,6 +1212,8 @@ def _need_jobs(action: dict, op: str, emit: Callable, states: Optional[tuple] = 
 
 
 def _none_text(which: str, op: str, any_jobs: bool) -> str:
+    if not any_jobs and op == "cancel" and which.strip():
+        return f"I couldn't find a reminder or job like '{which.strip()}'."
     if not any_jobs:
         return {"resume": "No jobs are paused.", "pause": "Nothing to pause.", "undo": "Nothing was cancelled recently."}.get(op, "No jobs match.")
     return f"I couldn't find a job like '{which.strip()}'. Say 'list my jobs' to see them."
@@ -1475,6 +1477,8 @@ def _answer(action: dict, emit: Callable) -> str:
         if not jobs:
             return _say(emit, "Those jobs are gone.")
         return _execute(p["op"], jobs, p["action"], emit)
+    if p["kind"] == "choose_rem":
+        return _answer_mixed(p, t, no, action, emit)
     # choose
     cands = [j for j in (e.store.get(i) for i in p["ids"]) if j is not None]
     if no:
@@ -1511,6 +1515,149 @@ def _dispatch_jobs(op: str, jobs: list[Job], action: dict, emit: Callable, atten
     return _execute(op, jobs, action, emit)
 
 
+def _legacy_reminders(which: str) -> list[dict]:
+    """Reminders from the older reminder store ("remind me in 10 minutes to ...") that a phrase points at."""
+    try:
+        import quick
+        return quick.REMINDERS.find(which)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _rem_line(r: dict) -> str:
+    try:
+        import quick
+        return quick.REMINDERS.summary(r)
+    except Exception:  # noqa: BLE001
+        return r.get("text", "reminder")
+
+
+def _cancel_reminders(rems: list[dict], emit: Callable) -> list[dict]:
+    import quick
+    gone = []
+    for r in rems:
+        if quick.REMINDERS.cancel_id(r["id"]):
+            gone.append(r)
+            emit("card", {"type": "cancelled", "id": r["id"]})
+    return gone
+
+
+_REM_FILLER = {"all", "every", "of", "the", "my", "that", "this", "a", "an", "reminder", "reminders", "alarm", "alarms", "about", "for",
+               "called", "named", "to", "please", "me", "at", "on", "first", "next", "soonest", "last", "latest"}
+
+
+def _reminders_named(which: str) -> tuple:
+    """Words that include "reminder": "the water reminder", "reminders about water", "all water reminders", "that reminder",
+    "the first reminder". Returns (reminders, user_said_all)."""
+    try:
+        import quick
+        quick.REMINDERS.load()
+        low = which.lower()
+        words = [w for w in re.findall(r"[a-z0-9:]+", low) if w not in _REM_FILLER]
+        rems = quick.REMINDERS.find(" ".join(words)) if words else quick.REMINDERS.active()
+    except Exception:  # noqa: BLE001
+        return [], False
+    if len(words) == 1:  # "the second reminder", "reminder 2": the position in "what are my reminders"
+        n = ORDINALS.get(words[0]) or NUM_WORDS.get(words[0]) or (int(re.sub(r"\D", "", words[0])) if re.fullmatch(r"\d{1,2}(?:st|nd|rd|th)?", words[0]) else None)
+        if n:
+            act = quick.REMINDERS.active()
+            return ([act[n - 1]] if 1 <= n <= len(act) else []), False
+    pos = re.search(r"\b(first|next|soonest|last|latest)\b", low)
+    if pos and rems:
+        rems = [rems[-1]] if pos.group(1) in ("last", "latest") else [rems[0]]
+    return rems, bool(re.search(r"\b(?:all|every)\b", low))
+
+
+def _cancel_with_reminders(action: dict, emit: Callable) -> Optional[str]:
+    """"cancel the water reminder": the words may name a reminder in the reminder store as well as a scheduler job.
+    Returns None to let the normal job path handle it (no reminder involved)."""
+    which = (action.get("which") or "").strip()
+    if not which:
+        return None
+    named = bool(re.search(r"\b(?:reminders?|alarms?)\b", which.lower()))
+    if action.get("all") and not named:
+        return None
+    if named:
+        rems, many = _reminders_named(which)
+        if not rems:
+            return None
+        if (many or action.get("all")) and len(rems) > 1:  # "cancel all water reminders": the user said all
+            gone = _cancel_reminders(rems, emit)
+            return _say(emit, f"Cancelled {len(gone)} reminders: " + ", ".join(_rem_line(r) for r in gone) + ".")
+    else:
+        ref = parse_ref(which, {j.id for j in _jobs()})
+        if ref.ids or ref.pronoun or ref.number is not None or ref.every:
+            return None
+        rems = _legacy_reminders(which)
+    if not rems:
+        return None
+    jobs = []
+    try:
+        jobs = list(resolve(which, _scope("cancel"), _valid_ref(), _now(), _last_list_ids()).jobs)
+    except Exception:  # noqa: BLE001
+        pass
+    if not jobs and len(rems) == 1:
+        gone = _cancel_reminders(rems, emit)
+        return _say(emit, f"Cancelled the reminder: {_rem_line(gone[0])}." if gone else "That reminder is already gone.")
+    entries = [{"k": "job", "id": j.id, "line": job_line(j, _now())} for j in jobs] + \
+              [{"k": "rem", "id": r["id"], "line": _rem_line(r)} for r in rems]
+    entries = entries[:9]
+    now = _now()
+    CTX.pending = {"kind": "choose_rem", "op": "cancel", "ids": [x["id"] for x in entries], "entries": entries,
+                   "action": action, "ts": now}
+    spoken = "Which one? " + ". ".join(f"{i + 1}: {x['line']}" for i, x in enumerate(entries[:4])) + \
+             (f". Or {len(entries) - 4} more." if len(entries) > 4 else ".")
+    card = {"type": "job_pick", "title": "Which one to cancel?", "icon": "schedule",
+            "jobs": [{"n": i + 1, "id": x["id"], "name": x["line"], "when": ""} for i, x in enumerate(entries)],
+            "text": "\n".join(f"{i + 1}. {x['line']}" for i, x in enumerate(entries)), "op": "cancel"}
+    return _say(emit, spoken, card)
+
+
+def _answer_mixed(p: dict, t: str, no: bool, action: dict, emit: Callable) -> str:
+    entries = p["entries"]
+    if no:
+        CTX.pending = None
+        return _say(emit, "Okay, never mind.", {"type": "cancelled", "id": "job_pick"})
+    picked = None
+    if re.fullmatch(r"(?:all|both|everything|all of them|every one|all of these)", t):
+        picked = entries
+    elif re.fullmatch(r"(?:the )?(?:first|last|next|earlier|later|soonest)(?: one)?", t):
+        picked = [entries[-1]] if ("last" in t or "later" in t) else [entries[0]]
+    else:
+        m = re.fullmatch(r"(?:(?:the|number|no|#)\s*)?(\d+|" + "|".join(list(ORDINALS) + list(NUM_WORDS)) + r")(?:\s+one)?", t)
+        if m:
+            n = int(m.group(1)) if m.group(1).isdigit() else ORDINALS.get(m.group(1)) or NUM_WORDS.get(m.group(1))
+            if n and 1 <= n <= len(entries):
+                picked = [entries[n - 1]]
+        else:
+            words = [w for w in re.findall(r"[a-z0-9]+", t) if w not in STOP]
+            hit = [x for x in entries if words and all(w in x["line"].lower() for w in words)]
+            if hit:
+                if len(hit) > 1:
+                    p["entries"] = hit
+                    p["ids"] = [x["id"] for x in hit]
+                    p["ts"] = _now()
+                    return _say(emit, "Still more than one. " + ". ".join(f"{i + 1}: {x['line']}" for i, x in enumerate(hit[:4])) + ".")
+                picked = hit
+    if not picked:
+        return _say(emit, "I didn't get that. Say a number, a name, or all.")
+    CTX.pending = None
+    names = []
+    rems = [x for x in picked if x["k"] == "rem"]
+    if rems:
+        import quick
+        for r in _cancel_reminders([r for r in quick.REMINDERS.active() if r["id"] in {x["id"] for x in rems}], emit):
+            names.append(_rem_line(r))
+    e = _engine()
+    jobs = [j for j in (e.store.get(x["id"]) for x in picked if x["k"] == "job") if j is not None]
+    if jobs:
+        _execute("cancel", jobs, action, lambda kind, data: emit(kind, data) if kind == "card" else None)
+        names += [j.name for j in jobs]
+    if not names:
+        return _say(emit, "Those are gone.")
+    return _say(emit, "Cancelled " + ", ".join(names) + ".")
+
+
 def run_action(action: dict, emit: Callable, attended: bool = True) -> str:
     """quick.run hook. emit("say", text) / emit("card", dict). Returns the spoken text.
     attended=False (a scheduled job issuing the command) means nobody can answer: anything that needs a yes holds."""
@@ -1536,6 +1683,9 @@ def run_action(action: dict, emit: Callable, attended: bool = True) -> str:
                 return _rename(action, emit)
             if op in ("cancel", "delete"):
                 op = "cancel"
+                done = _cancel_with_reminders(action, emit)
+                if done is not None:
+                    return done
             if op in ("cancel", "pause", "resume", "run_now", "move", "shift", "snooze"):
                 jobs = _need_jobs(action, op, emit)
                 if jobs is None:
@@ -1557,7 +1707,7 @@ def card_action(what: str, arg: Any, emit: Callable) -> bool:
         run_action(_act("answer", text="no"), emit)
     elif what == "job_pick":
         p = CTX.pending
-        if p and p["kind"] == "choose":
+        if p and p["kind"] in ("choose", "choose_rem"):
             idx = arg if isinstance(arg, int) else None
             if idx is None and isinstance(arg, str):
                 idx = (p["ids"].index(arg) + 1) if arg in p["ids"] else (int(arg) if arg.isdigit() else None)
