@@ -20,6 +20,9 @@ function _nimbusSpeedFind(seq, spec) {
     var kinds = ["video", "audio"];
     var k, t, c, coll, track, clip;
     if (spec.nodeId) {
+        // A node id that is not unique must never pick the wrong clip: collect every match; with more than one, only the one that
+        // also starts where the caller saw it counts (else fall through to the track/index lookup below).
+        var hits = [];
         for (k = 0; k < 2; k++) {
             coll = (kinds[k] === "video") ? seq.videoTracks : seq.audioTracks;
             for (t = 0; t < coll.numTracks; t++) {
@@ -27,9 +30,14 @@ function _nimbusSpeedFind(seq, spec) {
                 for (c = 0; c < track.clips.numItems; c++) {
                     clip = track.clips[c];
                     if (String(_nimbusTry(function () { return clip.nodeId; }, "")) === String(spec.nodeId))
-                        return { clip: clip, track: track, trackType: kinds[k], trackIndex: t, clipIndex: c };
+                        hits.push({ clip: clip, track: track, trackType: kinds[k], trackIndex: t, clipIndex: c });
                 }
             }
+        }
+        if (hits.length === 1) return hits[0];
+        for (var h = 0; h < hits.length; h++) {
+            if (spec.start !== undefined && spec.trackType === hits[h].trackType && spec.trackIndex === hits[h].trackIndex &&
+                Math.abs(_nimbusSecs(hits[h].clip.start) - Number(spec.start)) < 0.002) return hits[h];
         }
     }
     if (spec.trackType && spec.trackIndex !== undefined && spec.clipIndex !== undefined) {
@@ -108,6 +116,33 @@ function _nimbusSpeedTrailing(track, afterSeconds, selfId) {
     return out;
 }
 
+// Move the clips after a retimed clip so they sit at (their first start + delta). Order matters: pushing right goes last clip first,
+// pulling left goes first clip first, so no clip ever lands on another. Reads the real start of each clip again (it may have moved
+// already when Premiere rippled by itself). Returns how many are NOT where they should be afterwards.
+// UNVERIFIED on Premiere 27.0.1: relies on _nimbusRippleMoveOne (02_ripple.jsx), which tries delta then absolute move(Time).
+function _nimbusSpeedMoveTrailing(track, trailing, delta, tol) {
+    var order = [], i, j, bad = 0;
+    for (i = 0; i < trailing.length; i++) order.push(trailing[i]);
+    if (delta > 0) order.reverse();
+    for (i = 0; i < order.length; i++) {
+        var want = order[i].start + delta, hit = null;
+        for (j = 0; j < track.clips.numItems; j++) {
+            var cj = track.clips[j];
+            if (String(_nimbusTry(function () { return cj.nodeId; }, "")) === order[i].id) { hit = cj; break; }
+        }
+        if (!hit) { bad++; continue; }
+        var cur = _nimbusSecs(hit.start);
+        if (Math.abs(cur - want) <= tol) continue;
+        var ok = false;
+        if (typeof _nimbusRippleMoveOne === "function" && typeof _nimbusRippleReadClip === "function") {
+            var r = _nimbusTry(function () { return _nimbusRippleMoveOne(hit, cur, want, _nimbusRippleReadClip(hit), tol); }, null);
+            ok = !!(r && r.ok);
+        }
+        if (!ok) bad++;
+    }
+    return bad;
+}
+
 // Change one clip. ratio > 0 is the absolute speed wanted. reverseMode: "keep" | "on" | "off" | "toggle".
 function _nimbusSpeedOne(seq, spec, ratio, reverseMode, pitch, ripple, force) {
     var rep = { name: String(spec.name || ""), nodeId: String(spec.nodeId || ""), trackType: spec.trackType, trackIndex: spec.trackIndex,
@@ -117,7 +152,7 @@ function _nimbusSpeedOne(seq, spec, ratio, reverseMode, pitch, ripple, force) {
     var clip = found.clip;
     rep.name = String(_nimbusTry(function () { return clip.name; }, rep.name));
     rep.nodeId = String(_nimbusTry(function () { return clip.nodeId; }, rep.nodeId));
-    rep.trackType = found.trackType; rep.trackIndex = found.trackIndex;
+    rep.trackType = found.trackType; rep.trackIndex = found.trackIndex; rep.clipIndex = found.clipIndex;
     var before = _nimbusSpeedState(clip);
     rep.before = before;
     if (!force && _nimbusSpeedRamped(clip)) { rep.error = "has a speed ramp (time remapping keyframes); change it with the keyframes tool"; return rep; }
@@ -152,8 +187,22 @@ function _nimbusSpeedOne(seq, spec, ratio, reverseMode, pitch, ripple, force) {
     if (Math.abs(mid.outPoint - before.outPoint) > tol) { try { clip.outPoint = _nimbusSpeedTime(before.outPoint); rep.mutations++; } catch (e4) {} }
     mid = _nimbusSpeedState(clip);
     if (Math.abs(mid.duration - expected) > tol) {
+        // QE did not give the clip its new length (Premiere 27: the speed changed, the clip kept its old duration and its content was cut).
+        // Make room first when it grows (later clips move right), set the end, then close the gap when it shrinks (later clips move left).
+        var delta = expected - before.duration;
+        if (ripple && trailing.length && delta > tol) {
+            if (_nimbusSpeedMoveTrailing(found.track, trailing, delta, tol) > 0) rep.warnings.push("later clips could not all be moved right");
+        }
         try { clip.end = _nimbusSpeedTime(mid.start + expected); rep.mutations++; } catch (e5) {}
+        if (ripple && trailing.length && delta < -tol) {
+            if (_nimbusSpeedMoveTrailing(found.track, trailing, delta, tol) > 0) rep.warnings.push("later clips could not all be moved left");
+        }
+        again = _nimbusSpeedFind(app.project.activeSequence, { nodeId: rep.nodeId, trackType: found.trackType, trackIndex: found.trackIndex, clipIndex: found.clipIndex, start: before.start });
+        if (again) clip = again.clip;
     }
+    // read it back through a fresh lookup of the sequence, not through the object we just wrote to
+    var fresh = _nimbusSpeedFind(app.project.activeSequence, { nodeId: rep.nodeId, trackType: found.trackType, trackIndex: found.trackIndex, clipIndex: found.clipIndex, start: before.start });
+    if (fresh) clip = fresh.clip;
     var after = _nimbusSpeedState(clip);
     rep.after = after; rep.speed = after.speed; rep.reversed = after.reversed;
     rep.changed = true;
@@ -172,6 +221,17 @@ function _nimbusSpeedOne(seq, spec, ratio, reverseMode, pitch, ripple, force) {
                 if (String(_nimbusTry(function () { return cj.nodeId; }, "")) === trailing[i].id) {
                     now = _nimbusSecs(cj.start);
                     if (Math.abs(now - (trailing[i].start + shift)) <= tol) moved++;
+                }
+            }
+        }
+        if (moved !== trailing.length) {
+            _nimbusSpeedMoveTrailing(found.track, trailing, shift, tol);
+            moved = 0;
+            for (i = 0; i < trailing.length; i++) {
+                for (j = 0; j < found.track.clips.numItems; j++) {
+                    var ck = found.track.clips[j];
+                    if (String(_nimbusTry(function () { return ck.nodeId; }, "")) === trailing[i].id &&
+                        Math.abs(_nimbusSecs(ck.start) - (trailing[i].start + shift)) <= tol) moved++;
                 }
             }
         }
@@ -202,7 +262,13 @@ function _nimbusSpeedGroup(seq, spec, withLinked) {
         for (var i = 0; i < n; i++) {
             var lid = String(_nimbusTry(function () { return links[i].nodeId; }, ""));
             var lf = lid ? _nimbusSpeedFind(seq, { nodeId: lid }) : null;
-            if (lf) add(lf);
+            // Premiere 27 can list more than the picture/sound partner: only a clip that sits on the same stretch of the
+            // timeline (same start and end, within a frame) and on another track counts as linked. Nothing else is touched.
+            if (lf && !(lf.trackType === found.trackType && lf.trackIndex === found.trackIndex)) {
+                var fr = _nimbusSpeedFramePeriod(seq) * 1.5;
+                if (Math.abs(_nimbusSecs(lf.clip.start) - _nimbusSecs(found.clip.start)) <= fr &&
+                    Math.abs(_nimbusSecs(lf.clip.end) - _nimbusSecs(found.clip.end)) <= fr) add(lf);
+            }
         }
     }
     return list;

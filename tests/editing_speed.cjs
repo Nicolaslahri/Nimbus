@@ -25,6 +25,9 @@ function build() {
             outPoint: { get: () => tm(c._o), set: t => { c._o = t.seconds } },
         })
         c.getSpeed = () => c.speed
+        c.mediaType = vt.includes(track) ? 'Video' : 'Audio'
+        c.isSelected = () => true   // Premiere 27.0.1 answered true for clips that were not selected: only getSelection() is believed
+        c.move = t => { c._s += t.seconds; c._e += t.seconds }   // delta move, as Premiere's trackItem.move
         c.isSpeedReversed = () => c.rev
         c.getLinkedItems = () => { const l = c.links.slice(); l.numItems = l.length; return l }
         c.remove = (ripple) => {
@@ -54,6 +57,7 @@ function build() {
     const qeItem = (track, c) => ({ type: 'Clip', start: c.start, setSpeed(ratio, ticks, rev, pitch, ripple) {
         m.calls.push({ ratio, ticks, rev, pitch, ripple, name: c.name })
         if (c.nostick) return true
+        if (c.stuck) { c.speed = ratio; c.rev = !!rev; return true }   // Premiere 27: the speed changes, the clip keeps its old length
         const span = c._o - c._i, oldEnd = c._e
         c.speed = ratio; c.rev = !!rev
         c._e = c._s + span / ratio
@@ -201,5 +205,47 @@ const apply = (call, its, mode, speed, o = {}) => call('nimbusSpeedApply', { ite
     assert.ok(near(m.vt[0].clips.slice(-1)[0]._s, 20, 0.2))   // B moved right by the hold
     const bad = call('nimbusSpeedFreeze', { nodeId: a.nodeId, trackIndex: 0, clipIndex: 0, at: 50, seconds: 2 })
     assert.equal(bad.success, false); assert.match(bad.error, /not inside/)
+}
+
+// ---- 9. Premiere 27: setSpeed changes the speed but leaves the clip at its old length. The host makes the room (later clips move right),
+// sets the end, and reads the result back through a fresh lookup; the trailing clips of the picture AND the audio follow.
+{
+    const m = build(); const { a, b, aa, ab } = two(m); a.stuck = true; aa.stuck = true; const call = run(m)
+    const r = apply(call, items(a), 'set', 0.5)
+    assert.equal(r.data.ok, true, JSON.stringify(r.data))
+    assert.ok(near(a._e - a._s, 20), 'picture grew to 20 s, got ' + (a._e - a._s))
+    assert.ok(near(b._s, 20) && near(b._e, 30), 'later picture clip moved right, not overwritten: ' + b._s)
+    assert.ok(near(ab._s, 20), 'later audio clip moved right')
+    assert.ok(near(b._e - b._s, 10), 'the later clip kept its length (nothing truncated)')
+    assert.equal(b.speed, 1)
+    assert.ok(r.data.results.every(x => x.verified && x.after.duration > 19.9), JSON.stringify(r.data.results))
+}
+
+// ---- 10. a linked-items list that also names a clip somewhere else must not change that clip (one selected clip, one clip changed)
+{
+    const m = build(); const { a, b, aa, ab } = two(m); const call = run(m)
+    a.links = [a, aa, b, ab]            // a build that reports every neighbour as linked
+    const r = apply(call, items(a), 'set', 0.5)
+    assert.equal(r.data.ok, true, JSON.stringify(r.data))
+    assert.equal(r.data.results.length, 2, 'picture + its own audio only: ' + JSON.stringify(r.data.results.map(x => x.name + x.trackType)))
+    assert.equal(b.speed, 1); assert.equal(ab.speed, 1)
+    assert.ok(near(b._e - b._s, 10) && near(ab._e - ab._s, 10))
+    assert.ok(near(a._e - a._s, 20))
+}
+
+// ---- 11. the timeline read believes getSelection(), not isSelected() (which said true for everything)
+{
+    const m = build(); const { a, b, aa, ab } = two(m)
+    m.seq.getSelection = () => [a, aa]
+    const call = run(m)
+    const tl = call('nimbusTimeline', {}).data
+    assert.equal(tl.selectionFrom, 'getSelection')
+    const sel = ['video', 'audio'].flatMap(k => tl.tracks[k].flatMap(t => t.clips.filter(c => c.selected).map(c => k + ':' + c.name)))
+    assert.deepEqual(sel, ['video:A', 'audio:A'])
+    // a build without getSelection falls back to the clip flags
+    delete m.seq.getSelection
+    const tl2 = run(m)('nimbusTimeline', {}).data
+    assert.equal(tl2.selectionFrom, 'isSelected')
+    assert.equal(tl2.tracks.video[0].clips.filter(c => c.selected).length, 2)
 }
 console.log('editing_speed.cjs ok')

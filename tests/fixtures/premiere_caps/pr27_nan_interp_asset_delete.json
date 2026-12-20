@@ -1,0 +1,332 @@
+{
+  "name": "pr27_nan_interp_asset_delete",
+  "about": "Premiere 27.0.1-like: no media in the project (a generated matte is made and must be deleted again), deleteSequence refuses but deleting the sequence's project item works, razor by ticks refused, remove(true,true) does not close the gap, interpolation getter answers NaN",
+  "app": {
+    "version": "27.0.1",
+    "build": "12"
+  },
+  "fps": [
+    30000,
+    1001
+  ],
+  "dropFormat": 100,
+  "media": false,
+  "behaviour": {
+    "qe": true,
+    "razor_timecode": [
+      ";"
+    ],
+    "razor_ticks": false,
+    "start_write": "noop",
+    "set_value": "ok",
+    "speed": true,
+    "ripple_remove": "noop",
+    "move": "absolute",
+    "time_varying_first": false,
+    "interp": {
+      "0": true,
+      "4": true,
+      "5": true,
+      "6": true
+    },
+    "import_mgt": true,
+    "caption_track": false,
+    "encoder": true,
+    "lut": true,
+    "matte": true,
+    "delete_seq": "asset_only",
+    "interp_nan": true
+  },
+  "expect": {
+    "caps": {
+      "razor_form": "timecode",
+      "ripple_remove": "move",
+      "interp_codes": {
+        "linear": 0,
+        "hold": 4,
+        "bezier": 5,
+        "time": 6
+      }
+    },
+    "failed": [
+      "razor_ticks",
+      "clip_start_write",
+      "ripple_remove",
+      "time_varying_first",
+      "caption_track"
+    ],
+    "untested": [
+      "interp_0",
+      "interp_4",
+      "interp_5",
+      "interp_6"
+    ]
+  },
+  "response": {
+    "skipped": false,
+    "key": "27.0.1|12",
+    "version": "27.0.1",
+    "build": "12",
+    "rows": [
+      {
+        "id": "qe_enable",
+        "label": "app.enableQE() gives a qe object",
+        "doc": "documented",
+        "ok": true,
+        "form": "enableQE=0",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "qe_sequence",
+        "label": "qe.project.getActiveSequence()",
+        "doc": "unverified",
+        "ok": true,
+        "form": "Nimbus Probe",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "razor_timecode",
+        "label": "QE track.razor('HH;MM;SS;FF', true, true)",
+        "doc": "unverified",
+        "ok": true,
+        "form": "timecode",
+        "error": "",
+        "ms": 0,
+        "detail": ";"
+      },
+      {
+        "id": "razor_ticks",
+        "label": "QE track.razor(ticks string)",
+        "doc": "unverified",
+        "ok": false,
+        "form": "",
+        "error": "ticks 508540032000 threw: razor ticks refused",
+        "ms": 0
+      },
+      {
+        "id": "clip_start_write",
+        "label": "trackItem.start = Time",
+        "doc": "unverified",
+        "ok": false,
+        "form": "",
+        "error": "start write did not stick: wanted 1 s, read 0 s",
+        "ms": 0
+      },
+      {
+        "id": "set_value",
+        "label": "component param setValue + readback",
+        "doc": "documented",
+        "ok": true,
+        "form": "setValue(v,true)",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "speed_set",
+        "label": "QE clip.setSpeed",
+        "doc": "unverified",
+        "ok": true,
+        "form": "qe.setSpeed(x,'',rev,pitch,ripple)",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "ripple_remove",
+        "label": "trackItem.remove(true, true) closes the gap",
+        "doc": "documented",
+        "ok": false,
+        "form": "",
+        "error": "remove(true,true) did not close the gap: next clip starts at 10 s, expected 0 s",
+        "ms": 0
+      },
+      {
+        "id": "move",
+        "label": "trackItem.move(Time)",
+        "doc": "unverified",
+        "ok": true,
+        "form": "move(Time)",
+        "error": "",
+        "ms": 0,
+        "detail": "absolute"
+      },
+      {
+        "id": "time_varying_first",
+        "label": "setTimeVarying(true) before addKey keeps keys",
+        "doc": "unverified",
+        "ok": false,
+        "form": "",
+        "error": "setTimeVarying(true) then addKey x4 kept 0 of 4 keys at the asked times (media time)",
+        "ms": 0,
+        "detail": "media"
+      },
+      {
+        "id": "interp_0",
+        "label": "setInterpolationTypeAtKey code 0 (linear)",
+        "doc": "documented",
+        "ok": null,
+        "form": "code 0",
+        "error": "this Premiere cannot read the interpolation back (getInterpolationTypeAtKey gave NaN) and the set did not throw: the documented code 0 is used, unverified",
+        "ms": 0,
+        "detail": "unreadable"
+      },
+      {
+        "id": "interp_4",
+        "label": "setInterpolationTypeAtKey code 4 (hold)",
+        "doc": "documented",
+        "ok": null,
+        "form": "code 4",
+        "error": "this Premiere cannot read the interpolation back (getInterpolationTypeAtKey gave NaN) and the set did not throw: the documented code 4 is used, unverified",
+        "ms": 0,
+        "detail": "unreadable"
+      },
+      {
+        "id": "interp_5",
+        "label": "setInterpolationTypeAtKey code 5 (bezier)",
+        "doc": "documented",
+        "ok": null,
+        "form": "code 5",
+        "error": "this Premiere cannot read the interpolation back (getInterpolationTypeAtKey gave NaN) and the set did not throw: the documented code 5 is used, unverified",
+        "ms": 0,
+        "detail": "unreadable"
+      },
+      {
+        "id": "interp_6",
+        "label": "setInterpolationTypeAtKey code 6 (time)",
+        "doc": "documented",
+        "ok": null,
+        "form": "code 6",
+        "error": "this Premiere cannot read the interpolation back (getInterpolationTypeAtKey gave NaN) and the set did not throw: the documented code 6 is used, unverified",
+        "ms": 0,
+        "detail": "unreadable"
+      },
+      {
+        "id": "import_mgt",
+        "label": "sequence.importMGT exists",
+        "doc": "documented",
+        "ok": true,
+        "form": "typeof seq.importMGT = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "caption_track",
+        "label": "sequence.createCaptionTrack exists",
+        "doc": "unverified",
+        "ok": false,
+        "form": "",
+        "error": "typeof seq.createCaptionTrack = undefined",
+        "ms": 0
+      },
+      {
+        "id": "encoder_batch",
+        "label": "app.encoder.startBatch exists",
+        "doc": "documented",
+        "ok": true,
+        "form": "typeof app.encoder.startBatch = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "encoder_encode",
+        "label": "app.encoder.encodeSequence exists",
+        "doc": "documented",
+        "ok": true,
+        "form": "typeof app.encoder.encodeSequence = function",
+        "error": "",
+        "ms": 0
+      },
+      {
+        "id": "lut_recipe",
+        "label": "Lumetri Color 'Input LUT' property present",
+        "doc": "unverified",
+        "ok": true,
+        "form": "path_index",
+        "error": "",
+        "ms": 0,
+        "detail": "Input LUT"
+      }
+    ],
+    "caps": {
+      "qe": true,
+      "razor_form": "timecode",
+      "razor_tc_sep": ";",
+      "set_value": true,
+      "clip_start_write": false,
+      "speed_set": true,
+      "time_varying_first": false,
+      "import_mgt": true,
+      "caption_track": false,
+      "keys_time_base": "media",
+      "ripple_remove": "move",
+      "move_semantics": "absolute",
+      "interp_codes": {
+        "linear": 0,
+        "hold": 4,
+        "bezier": 5,
+        "time": 6
+      },
+      "encoder_batch": true,
+      "lut_recipe": "path_index",
+      "version": "27.0.1",
+      "build": "12"
+    },
+    "rungs": {
+      "qe": {
+        "native": true
+      },
+      "razor_form": {
+        "timecode": true,
+        "ticks": false,
+        "clone_trim": null
+      },
+      "set_value": {
+        "native": true
+      },
+      "clip_start_write": {
+        "native": false
+      },
+      "speed_set": {
+        "native": true
+      },
+      "time_varying_first": {
+        "native": false
+      },
+      "import_mgt": {
+        "native": true
+      },
+      "caption_track": {
+        "native": false
+      },
+      "ripple_remove": {
+        "remove_ripple": false,
+        "move": true,
+        "rewrite": null
+      },
+      "interp_codes": {
+        "linear": null,
+        "hold": null,
+        "bezier": null,
+        "time": null
+      },
+      "encoder_batch": {
+        "native": true
+      },
+      "lut_recipe": {
+        "path_index": true
+      }
+    },
+    "scratch": {
+      "media": "matte",
+      "created": true,
+      "deleted": true,
+      "restored": true,
+      "error": "",
+      "fps": 29.97,
+      "timebase": 8475667200,
+      "rootUnchanged": true
+    },
+    "totalMs": 0
+  }
+}

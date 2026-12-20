@@ -205,9 +205,121 @@ def _name(c: dict) -> str:
 
 # ================================================================ the shared apply
 
+def _index(tl: dict) -> dict:
+    """{(trackType, trackIndex, clipIndex): clip} for a timeline read."""
+    out = {}
+    for kind in ("video", "audio"):
+        for t in (tl.get("tracks") or {}).get(kind, []):
+            for c in t.get("clips", []):
+                out[(kind, t["index"], c.get("index", len(out)))] = c
+    return out
+
+
+def _dur(c: dict) -> float:
+    return float(c.get("end", 0)) - float(c.get("start", 0))
+
+
+def _wanted_keys(tl: dict, items: list[dict], fps: float) -> set:
+    """The clips the user meant: the chosen ones plus their picture/sound partner (same stretch of the timeline)."""
+    idx = _index(tl)
+    keys = {(c["trackType"], c["track"], c["index"]) for c in items}
+    tol = 1.5 / fps
+    for c in items:
+        for k, o in idx.items():
+            if abs(o["start"] - c["start"]) <= tol and abs(o["end"] - c["end"]) <= tol and k[0] != c["trackType"]:
+                keys.add(k)
+    return keys
+
+
+def _check(ctx, tl0: dict, rows: list[dict], items: list[dict]) -> tuple[str, dict | None]:
+    """Read the timeline back from Premiere and compare it with what the host claimed and with what it was. ("", tl1) when it is
+    right; else (what is wrong in plain words, tl1). Skipped (no extra read) when the host rows cannot be located."""
+    located = [r for r in rows if r.get("ok") and r.get("changed") and r.get("clipIndex") is not None and r.get("trackType")]
+    if not located:
+        return "", None
+    tl1 = ctx.timeline(fresh=True)
+    idx0, idx1 = _index(tl0), _index(tl1)
+    tol = max(0.5 / ctx.fps, 0.02)
+    wanted = _wanted_keys(tl0, items, ctx.fps)
+    mine = set()
+    wrong, stray = [], []
+    for r in located:
+        key = (r["trackType"], r["trackIndex"], r["clipIndex"])
+        mine.add(key)
+        c1 = idx1.get(key)
+        claimed = float((r.get("after") or {}).get("duration", 0) or 0)
+        if key not in wanted:
+            stray.append(_name(r))
+        elif c1 is None:
+            wrong.append(f"'{_name(r)}' is gone from the timeline")
+        elif claimed and abs(_dur(c1) - claimed) > tol:
+            wrong.append(f"'{_name(r)}' is {fmt(_dur(c1))} on the timeline, not the {fmt(claimed)} Premiere reported")
+    for key, c0 in idx0.items():
+        c1 = idx1.get(key)
+        if key in mine or c1 is None:
+            continue
+        if abs(_dur(c0) - _dur(c1)) > tol or abs(float(c0.get("speed") or 1) - float(c1.get("speed") or 1)) > 0.001:
+            stray.append(_name(c0))
+    bits = []
+    if wrong:
+        bits.append("; ".join(wrong))
+    if stray:
+        bits.append("it also changed " + ", ".join(f"'{n}'" for n in sorted(set(stray))[:4]) + ", which you did not select")
+    return ("Premiere did not apply that properly: " + "; ".join(bits) + ".") if bits else "", tl1
+
+
+def _roll_back(ctx, tl0: dict, tl1: dict, rows: list[dict]) -> str:
+    """Put every clip that differs from tl0 back to its speed and length (last clip first, so earlier ones do not shift the
+    positions of the ones still to do). Returns one plain sentence about how it went."""
+    idx0, idx1 = _index(tl0), _index(tl1)
+    tol = max(0.5 / ctx.fps, 0.02)
+    rev = {(r["trackType"], r["trackIndex"], r.get("clipIndex")): (r.get("before") or {}).get("reversed") for r in rows}
+    bad = [k for k, c0 in idx0.items() if k in idx1 and (abs(_dur(c0) - _dur(idx1[k])) > tol
+           or abs(float(c0.get("speed") or 1) - float(idx1[k].get("speed") or 1)) > 0.001)]
+    for k in sorted(bad, key=lambda k: -idx1[k]["start"]):
+        c0, c1 = idx0[k], idx1[k]
+        r = rev.get(k)
+        try:
+            ctx.pp("nimbusSpeedApply", {
+                "itemsJson": json.dumps([{"nodeId": "", "trackType": k[0], "trackIndex": k[1], "clipIndex": k[2],
+                                          "start": c1["start"], "name": c1.get("name", "")}]),
+                "mode": "set", "speed": float(c0.get("speed") or 1) or 1.0,
+                "reverse": "keep" if r is None else ("on" if r else "off"), "pitch": True, "ripple": True,
+                "linked": False, "force": False}, timeout=60)
+        except SkillError:
+            pass
+    tl2 = ctx.timeline(fresh=True)
+    idx2 = _index(tl2)
+    still = [idx0[k].get("name") or "clip" for k in idx0 if k in idx2 and (abs(_dur(idx0[k]) - _dur(idx2[k])) > tol
+             or abs(float(idx0[k].get("start", 0)) - float(idx2[k].get("start", 0))) > tol)]
+    if not bad:
+        return " Nothing needed putting back."
+    if still:
+        return (" I tried to put the clips back but " + ", ".join(f"'{n}'" for n in sorted(set(still))[:4]) +
+                " still differ from before: check the timeline.")
+    return " I put the clips back to how they were."
+
+
+def _inverse(tl0: dict, rows: list[dict]) -> dict | None:
+    idx0 = _index(tl0)
+    clips = []
+    for r in rows:
+        if not (r.get("ok") and r.get("changed") and r.get("clipIndex") is not None and r.get("trackType")):
+            continue
+        key = (r["trackType"], r["trackIndex"], r["clipIndex"])
+        c0, b = idx0.get(key), r.get("before") or {}
+        if c0 is None:
+            continue
+        clips.append({"trackType": key[0], "trackIndex": key[1], "clipIndex": key[2], "name": c0.get("name", ""),
+                      "speed": float(b.get("speed") or c0.get("speed") or 1.0), "reversed": bool(b.get("reversed")),
+                      "start": float(c0["start"]), "duration": float(b.get("duration") or _dur(c0))})
+    return {"kind": "speed", "sequence": tl0.get("id"), "clips": clips} if clips else None
+
+
 def _apply(ctx, label: str, mode: str, value: float, reverse: str = "keep", keep_pitch: bool = True,
            ripple: bool = True, linked: bool = True) -> list[dict]:
-    """Plan, ask when risky, change, and return the per-clip results from Premiere (verified)."""
+    """Plan, ask when risky, change, then READ THE TIMELINE BACK: what Premiere reports is only believed when the timeline
+    agrees, and a change that hit the wrong clips or did not stick is taken back and refused in plain words."""
     items = _targets(ctx)
     leads = _leads(items)
     tl = ctx.timeline()
@@ -228,12 +340,20 @@ def _apply(ctx, label: str, mode: str, value: float, reverse: str = "keep", keep
     if overruns and not ctx.approved:
         raise NeedsApproval("Slowing without rippling covers the next clip; go ahead?", overruns)
     with ctx.group(label):
+        steps0 = ctx.steps
         r = ctx.change("nimbusSpeedApply", {
             "itemsJson": json.dumps([_spec(c) for c in items]), "mode": mode, "speed": value, "reverse": reverse,
             "pitch": bool(keep_pitch), "ripple": bool(ripple), "linked": bool(linked), "force": False,
         }, undo_steps=0, timeout=60)
         ctx.steps += int(r.get("mutations") or 0)
-    return r.get("results", [])
+        rows = r.get("results", [])
+        problem, tl1 = _check(ctx, tl, rows, items)
+        if problem:
+            note = _roll_back(ctx, tl, tl1, rows)
+            ctx.steps = steps0 if "put the clips back to how they were" in note or "Nothing needed" in note else ctx.steps
+            raise SkillError(problem + note)
+        ctx.inverse = _inverse(tl, rows)
+    return rows
 
 
 def _report(verb: str, results: list[dict], keep_pitch: bool, ripple: bool, what: str = "") -> str:

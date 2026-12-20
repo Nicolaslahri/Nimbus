@@ -864,6 +864,32 @@ def _health_text(data):
             + (" · Project file is read-only" if data.get("readOnly") else ""))
 
 
+def _connect_app(app: str = "premiere") -> str:
+    """"connect to premiere / after effects": make sure the panel is installed, then report the real connection health."""
+    ae = "after" in (app or "").lower()
+    if ae:
+        try:
+            import aftereffects
+        except Exception:  # noqa: BLE001
+            return "After Effects is not set up here"
+        if not aftereffects.app_path():
+            return "After Effects is not installed on this PC"
+        r = aftereffects.install()
+        if aftereffects.ping():
+            return "After Effects is connected to Nimbus"
+        return ("Nimbus put its panel in After Effects: restart After Effects once, then say connect to After Effects again"
+                if r == "installed" else "After Effects is installed but its Nimbus panel did not answer. Open it from Window > Extensions")
+    if not app_path() and not is_remote():
+        return "Premiere Pro is not installed on this PC"
+    r = install()
+    if r == "installed":
+        return ("Nimbus put its panel in Premiere" + (": restart Premiere once, then say connect to Premiere again."
+                if premiere_running() else ". Open Premiere and it connects by itself."))
+    if r != "current":
+        return r
+    return _health_text(readiness())
+
+
 def context() -> dict:
     data = readiness()
     return {"how": GUIDE, "panel":data["status"], **data}
@@ -997,10 +1023,38 @@ def _proxy_summary(data):
     return message
 
 
+def _record(label: str, steps: int, inverse: dict | None = None) -> None:
+    """Put one Nimbus op on the operation stack (editing.core.HISTORY, saved to disk) so 'undo that' undoes exactly it."""
+    try:
+        from editing.core import HISTORY
+        HISTORY.push(label, steps, inverse=inverse)
+    except Exception:  # noqa: BLE001  (a failed note must never fail the edit)
+        pass
+
+
+def _undo_last() -> str:
+    """'undo that': take back exactly the last Nimbus op, by its own inverse or by Premiere's undo once per step it made. With no
+    Nimbus op on the stack (never made one, or the record is gone) it steps Premiere back ONCE and says that is all it did."""
+    try:
+        from editing import core as ecore, undo as eundo
+    except Exception:  # noqa: BLE001
+        ecore = eundo = None
+    if ecore is not None and ecore.HISTORY.items:
+        ctx = ecore.Context()
+        try:
+            return eundo.undo_ops(ctx, "last")
+        except ecore.SkillError as e:
+            raise PremiereError(str(e)) from e
+    call("undo")
+    return "Stepped Premiere back one action (I have no edit of my own to take back)"
+
+
 def quick(what: str, arg: str = "") -> str:
     """The instant commands' work; returns what to tell the user."""
     if what == "health":
         return _health_text(readiness())
+    if what == "connect":
+        return _connect_app(arg)
     if what == "navigate":
         try:
             move = json.loads(arg)
@@ -1019,18 +1073,23 @@ def quick(what: str, arg: str = "") -> str:
         return "Proxy playback on for linked media" if arg=="on" else "Proxy playback off"
     if what == "marker":
         t = _playhead()
-        call("addSequenceMarker", {"time": t, "name": arg})
+        r = call("addSequenceMarker", {"time": t, "name": arg})
+        # Premiere may not make a marker its own undo step: Ctrl+Z would then undo the edit BEFORE it. The marker has its own way back.
+        _record("Add marker", 0, {"kind": "markers", "items": [{"time": float(r.get("time", t)) if isinstance(r, dict) else t, "name": arg}]})
         return f"Marker added at {t:.2f} s"
     if what == "cut":
         t = _playhead()
-        call("razorAllTracks", {"time": t})
-        return f"Cut all tracks at {t:.2f} s"
+        r = call("razorAllTracks", {"time": t})
+        n = int(r.get("tracksRazored") or 0) if isinstance(r, dict) else 0
+        if n < 1:
+            raise PremiereError("There is nothing to cut at the playhead: no unlocked track has a clip under it")
+        _record("Cut all tracks", n)           # one Premiere undo step per track that was razored
+        return f"Cut {n} track{'s' if n != 1 else ''} at {t:.2f} s"
     if what == "save":
         call("saveProject")
         return "Project saved"
     if what == "undo":
-        call("undo")
-        return "Undone"
+        return _undo_last()
     if what == "length":
         st = call("getProjectState", timeout=10)
         seqs, i = st.get("sequences") or [], st.get("activeSequenceIndex")
@@ -1068,6 +1127,9 @@ def match_quick(text: str) -> tuple[str, str] | None:
     t = text.strip().rstrip(".!?").strip()
     t = re.sub(r"^(?:please |can you |could you )","",t,flags=re.I)
     low = re.sub(r"\s+", " ", t.lower())
+    m = re.fullmatch(r"(?:(?:connect|link|hook up|set ?up|reconnect)(?: nimbus)? (?:to|with) |reconnect )(?:adobe )?(premiere(?: pro)?|after effects|ae)(?: (?:panel|bridge|connection))?",low)
+    if m:
+        return "connect","after effects" if m.group(1) in ("ae","after effects") else "premiere"
     if re.fullmatch(r"(?:(?:check|verify|test|diagnose) (?:the )?premiere(?: pro)?(?: connection| bridge| status)?|is premiere(?: pro)? (?:connected|ready|responding)|premiere status)",low):
         return "health",""
     if re.fullmatch(r"(?:(?:turn|switch) on (?:the )?|enable |use |switch to )(?:proxies|proxy playback|proxy media)|(?:proxies|proxy playback) on|turn proxies on",low):

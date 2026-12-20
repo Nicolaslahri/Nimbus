@@ -440,6 +440,8 @@ def _add(ctx, items: list[dict], label: str) -> dict:
             r["typeFallback"] = True
         elif any(x.get("kindOk") is False for x in results):
             raise SkillError("This version of Premiere would not set that marker kind; the markers were added as comments")
+        if getattr(ctx, "_depth", 0) == 1 and ctx.inverse is None:     # this group is only the markers: they undo themselves (no Ctrl+Z, which may hit an older edit)
+            ctx.inverse = {"kind": "markers", "items": [{"time": row["time"], "name": row["name"]} for row in rows]}
     r["rows"] = rows
     return r
 

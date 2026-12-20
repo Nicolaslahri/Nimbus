@@ -1697,7 +1697,7 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
         return inst
     pq = premiere.match_quick(t)
     front = media_window() if (pq or VIDEO_WORDS.search(low) or re.search(r"\b(?:prox(?:y|ies)|sync|synchroni[sz]e|align)\b", low)) else None
-    if pq and (pq[0] == "health" or premiere_front(front)):
+    if pq and (pq[0] in ("health", "connect") or premiere_front(front)):
         return pq[0], [{"do": "premiere_quick", "what": pq[0], "arg": pq[1]}]
     sk = editing.match(t)
     if sk and premiere_front(front if front is not None else media_window()):

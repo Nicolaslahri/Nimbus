@@ -314,8 +314,29 @@ function nimbusSnapshotPrune(keep, idsJson) {
     return _ok({ moved: moved, count: moved.length, deleted: 0 });
 }
 
+// Remove our own "Nimbus Snapshots" bin when nothing is left in it (and its "Old" sub-bin is empty too). Other bins are never touched.
+function _snapDropEmptyBin() {
+    try {
+        var root = app.project.rootItem, bin = _snapFindBin(root, NIMBUS_SNAP_BIN);
+        if (!bin) return false;
+        var kids = _nimbusTry(function () { return bin.children; }, null), n = kids ? kids.numItems : 0, old = null, i;
+        for (i = 0; i < n; i++) {
+            var k = kids[i];
+            if (_snapIsBin(k) && String(k.name) === "Old") { old = k; continue; }
+            return false;                                  // something else lives in there
+        }
+        if (old) {
+            var ok = _nimbusTry(function () { return old.children.numItems; }, 1);
+            if (ok > 0) return false;
+        }
+        if (typeof app.project.deleteAsset !== "function") return false;
+        app.project.deleteAsset(bin);
+        return !_snapFindBin(root, NIMBUS_SNAP_BIN);
+    } catch (e) { return false; }
+}
+
 // Deletes snapshot sequences only (never media, never non-snapshot sequences). The caller must have asked the user.
-function nimbusSnapshotDelete(idsJson) {
+function nimbusSnapshotDelete(idsJson, dropEmptyBin) {
     if (!app.project) return _err("No project is open");
     var ids;
     try { ids = JSON.parse(String(idsJson || "[]")); } catch (e) { return _err("Bad ids: " + e.message); }
@@ -325,7 +346,9 @@ function nimbusSnapshotDelete(idsJson) {
         if (!s || !_snapParse(s.name)) { skipped.push(ids[i]); continue; }
         if (_mcpDeleteSequenceQuietly(s)) gone.push(ids[i]); else skipped.push(ids[i]);
     }
-    return _ok({ deleted: gone, skipped: skipped });
+    var binGone = false;
+    if (gone.length && (dropEmptyBin === true || String(dropEmptyBin) === "true")) binGone = _snapDropEmptyBin();
+    return _ok({ deleted: gone, skipped: skipped, binRemoved: binGone });
 }
 
 // Capability probe: which calls the snapshot skill relies on exist in this Premiere. Nothing is changed.

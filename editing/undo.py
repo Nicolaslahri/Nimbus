@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import json
 import re
 import threading
 import time
@@ -218,7 +219,116 @@ def _plan_mode(entries: list, cur_fp: str) -> tuple[str, str]:
     return "step", "inexact" if inexact else ""
 
 
+# ---------------------------------------------------------------- an op's own way back (speed, markers)
+
+def _drop_entry(e) -> None:
+    """Forget one history entry (matched by its time stamp)."""
+    with _LOCK:
+        HISTORY.items = [x for x in HISTORY.items if x[2] != e[2]]
+
+
+def _undo_speed(ctx, inv: dict) -> str:
+    """Put each clip back to the speed and length it had before the op (read from the entry, so it survives a restart), then
+    read the timeline back to prove it."""
+    from . import speed as _speed
+    tl = ctx.timeline(fresh=True)
+    if inv.get("sequence") and tl.get("id") and inv["sequence"] != tl.get("id"):
+        raise SkillError(f"The active sequence is not the one I changed the speed in. Switch back to it first; nothing was changed.")
+    idx = _speed._index(tl)
+    todo = []
+    for c in inv.get("clips", []):
+        cur = idx.get((c["trackType"], c["trackIndex"], c["clipIndex"]))
+        if cur is None or (c.get("name") and cur.get("name") != c["name"]):
+            raise SkillError(f"The timeline changed since I set the speed ('{c.get('name') or 'a clip'}' is not where it was), so I did not "
+                             "touch it. Fix the speed by hand or say 'reset the speed'.")
+        todo.append((c, cur))
+    for c, cur in sorted(todo, key=lambda x: -x[1]["start"]):   # last clip first: earlier ones cannot shift the ones still to do
+        r = ctx.pp("nimbusSpeedApply", {
+            "itemsJson": json.dumps([{"nodeId": "", "trackType": c["trackType"], "trackIndex": c["trackIndex"], "clipIndex": c["clipIndex"],
+                                      "start": cur["start"], "name": cur.get("name", "")}]),
+            "mode": "set", "speed": c["speed"], "reverse": "on" if c.get("reversed") else "off", "pitch": True, "ripple": True,
+            "linked": False, "force": False}, timeout=60)
+        ctx.steps += int(r.get("mutations") or 0)
+        bad = [x for x in r.get("results", []) if not x.get("ok")]
+        if bad:
+            raise SkillError(f"Premiere would not put '{c.get('name')}' back: {bad[0].get('error') or 'no reason given'}.")
+    tl2 = ctx.timeline(fresh=True)
+    idx2 = _speed._index(tl2)
+    tol = max(0.5 / ctx.fps, 0.02)
+    off = []
+    for c, _cur in todo:
+        now = idx2.get((c["trackType"], c["trackIndex"], c["clipIndex"]))
+        if now is None or abs(_speed._dur(now) - c["duration"]) > tol or abs(float(now.get("speed") or 1) - c["speed"]) > 0.001:
+            off.append(c.get("name") or "clip")
+    if off:
+        raise SkillError("I tried to put the speed back but " + ", ".join(f"'{n}'" for n in sorted(set(off))[:4]) +
+                         " did not come out as before: check the timeline.")
+    names = ", ".join(sorted({f"'{c.get('name')}'" for c, _ in todo}))
+    return f"put the speed of {names} back to {_speed.pct_text(todo[0][0]['speed'])} ({_speed.fmt(todo[0][0]['duration'])})"
+
+
+def _undo_markers(ctx, inv: dict) -> str:
+    d = ctx.pp("nimbusMarkersList", {})
+    rows = d.get("markers", [])
+    tol = max(0.01, 1.1 / float(d.get("fps") or ctx.fps))
+    picked = []
+    for want in inv.get("items", []):
+        hit = [m for m in rows if abs(float(m["start"]) - float(want["time"])) <= tol and (m.get("name") or "") == (want.get("name") or "")
+               and all(m["index"] != p["index"] for p in picked)]
+        if not hit:
+            raise SkillError("That marker is no longer where I put it, so I did not remove anything.")
+        picked.append(hit[-1])
+    r = ctx.pp("nimbusMarkersEdit", {"targets": [{"index": m["index"], "start": m["start"]} for m in picked], "remove": True})
+    if not r.get("verified") or r.get("removed") != len(picked):
+        raise SkillError("Premiere did not remove the marker; nothing else was touched.")
+    ctx.steps += 0
+    return f"removed {len(picked)} marker{'s' if len(picked) != 1 else ''}"
+
+
+_INVERSES = {"speed": _undo_speed, "markers": _undo_markers}
+
+
+def _undo_with_inverses(ctx, entries: list) -> str:
+    """Newest first. Each op with its own inverse is taken back by that inverse and nothing else; runs of ops without one go
+    back by Premiere's undo, exactly their own step count. One Nimbus op is never undone by another op's steps."""
+    said, pending = [], []
+
+    def flush():
+        if pending:
+            said.append(_undo_step_entries(ctx, list(pending)))
+            pending.clear()
+
+    stopped = None
+    for n, e in enumerate(entries):
+        inv = e.inverse
+        if not inv:
+            if stopped is not None:
+                break
+            pending.append(e)
+            continue
+        flush()
+        fn = _INVERSES.get(inv.get("kind"))
+        if fn is None:
+            raise SkillError(f"I do not know how to take back '{e[0]}'.")
+        text = fn(ctx, inv)
+        _drop_entry(e)
+        ctx.stale()
+        said.append(f"Undid '{e[0]}': {text}.")
+        stopped = e      # Premiere's own undo stack still holds what that op did, so older steps are not safe to count back
+    if stopped is not None and any(not x.inverse for x in entries[entries.index(stopped) + 1:]):
+        said.append("Say undo again for the earlier change.")
+    flush()
+    return " ".join(said)
+
+
 def _undo_entries(ctx, entries: list) -> str:
+    entries = [entry_of(e) for e in entries]
+    if any(e.inverse for e in entries):
+        return _undo_with_inverses(ctx, entries)
+    return _undo_step_entries(ctx, entries)
+
+
+def _undo_step_entries(ctx, entries: list) -> str:
     entries = [entry_of(e) for e in entries]
     total = sum(e[1] for e in entries)
     tl = ctx.timeline(fresh=True)            # round trip 1: what is there right now

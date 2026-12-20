@@ -316,7 +316,8 @@
       "created": false,
       "deleted": false,
       "restored": true,
-      "error": "no media in this project and a generated clip could not be made: import any clip, then recheck"
+      "error": "no media in this project and a generated clip could not be made: import any clip, then recheck",
+      "rootUnchanged": true
     },
     "totalMs": 0
   }

@@ -314,7 +314,8 @@
       "restored": true,
       "error": "",
       "fps": 23.976,
-      "timebase": 10594584000
+      "timebase": 10594584000,
+      "rootUnchanged": true
     },
     "totalMs": 0
   }

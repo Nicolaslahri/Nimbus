@@ -34,7 +34,7 @@ function buildFake(fx) {
             addKey(t) { if (b.key_base === 'clip' && t.seconds >= 1000) return 0; /* media-time keys on an hour in-point are dropped */ if (b.time_varying_first === false && varying && !keys.length && !this._added) { /* keys added after the switch are dropped */ return 0 } keys.push(k(t)); return 0 },
             getKeys: () => (b.time_varying_first === false && varying && !keys.length) ? [] : keys.map(x => mkTime(x / 1000)),
             setInterpolationTypeAtKey(t, code) { if (b.interp_broken) return 0; interp[k(t)] = (b.interp[String(code)] ? code : 1) },
-            getInterpolationTypeAtKey: t => (b.interp_broken ? 0 : interp[k(t)])  // a getter that answers 0 after a silent failed set
+            getInterpolationTypeAtKey: t => (b.interp_nan ? NaN : b.interp_broken ? 0 : interp[k(t)])  // interp_nan: Premiere 27.0.1 answers NaN  // a getter that answers 0 after a silent failed set
         }
     }
 
@@ -111,7 +111,8 @@ function buildFake(fx) {
     }
     const qe = { project: {
         getActiveSequence: () => ({ name: active.name, getVideoTrackAt: () => qeTrack(active._track) }),
-        getVideoEffectByName: n => (n === 'Lumetri Color' ? { name: n } : null) } }
+        getVideoEffectByName: n => (n === 'Lumetri Color' ? { name: n } : null),
+        newColorMatte: b.matte ? (() => { root.children.push({ type: 1, name: 'Color Matte', nodeId: 'MATTE1', duration: 10 }) }) : undefined } }
 
     const app = {
         version: fx.app.version, build: fx.app.build,
@@ -123,13 +124,14 @@ function buildFake(fx) {
         rootItem: root,
         get activeSequence() { return active },
         sequences: Object.defineProperty(sequences, 'numSequences', { get() { return sequences.length } }),
-        createNewSequenceFromClips(name, items) { const s = makeSeq(name, items[0]); sequences.push(s); return s },
+        createNewSequenceFromClips(name, items) { const s = makeSeq(name, items[0]); s.projectItem = { name, nodeId: 'SEQ' + s.sequenceID }; sequences.push(s); return s },
+        deleteAsset(pi) { const i = sequences.findIndex(x => x.projectItem === pi); if (i >= 0) { const s = sequences[i]; sequences.splice(i, 1); if (active === s) active = sequences[0] || null; return } const j = root.children.indexOf(pi); if (j >= 0) root.children.splice(j, 1) },
         openSequence(id) { const s = sequences.find(x => x.sequenceID === id); if (!s) return false; active = s; return true },
-        deleteSequence(s) { const i = sequences.indexOf(s); if (i < 0) return false; sequences.splice(i, 1); if (active === s) active = sequences[0] || null; return true }
+        deleteSequence(s) { if (b.delete_seq === 'asset_only') return false; const i = sequences.indexOf(s); if (i < 0) return false; sequences.splice(i, 1); if (active === s) active = sequences[0] || null; return true }
     }
     const ctx = { app, Time: TimeCtor, ProjectItemType: { CLIP: 1, BIN: 2, ROOT: 3 }, $: { sleep() {} } }
     Object.defineProperty(ctx, 'qe', { get() { return qeOn ? qe : undefined }, configurable: true })
-    return { ctx, sequences, userSeq, get active() { return active }, log }
+    return { ctx, sequences, userSeq, root, get active() { return active }, log }
 }
 
 function load(fx) {
@@ -175,6 +177,9 @@ for (const f of files) {
     assert.equal(fake.sequences.length, 1, f + ' scratch sequence left behind')
     assert.equal(fake.active, fake.userSeq, f + ' active sequence not restored')
     assert.equal(d.scratch.restored, true)
+    assert.equal(fake.root.children.length, fx.media ? 1 : 0, f + ' the probe left something in the project root')
+    assert.equal(d.scratch.rootUnchanged, true, f + ' root changed')
+    assert.ok(!d.scratch.leftover, f + ' left behind: ' + d.scratch.leftover)
     if (fx.media) { assert.equal(d.scratch.created, true); assert.equal(d.scratch.deleted, true) }
     // the host cached the table for _nimbusCap
     for (const [k, v] of Object.entries(d.caps)) assert.equal(vm.runInContext(`JSON.stringify(_nimbusCap(${JSON.stringify(k)}))`, vm.createContext(fake.ctx)), JSON.stringify(v), f + ' _nimbusCap ' + k)
