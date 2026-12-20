@@ -136,6 +136,15 @@ class RobustnessTests(unittest.TestCase):
         self.assertEqual(rig.run().status, "cancelled")
         self.assertEqual(site.bag, {88: 1})
 
+    def test_a_page_that_stays_blank_is_never_guessed_at(self):
+        site = BagShop()
+        rig, br, model, ui = build(site, query="toned milk", unit="1 l", lag=10 ** 6, skeleton=BARE_SKELETON)
+        res = rig.run()
+        self.assertEqual(res.status, "failed")
+        self.assertIn("page_not_ready", res.reason)
+        self.assertIn("did not finish loading", sentence(res, "Shop"))
+        self.assertEqual(site.bag, {})
+
     def test_not_found_is_told_plainly(self):
         site = QuickShop()
         rig, br, model, ui = build(site, query="unicorn horn", unit="", hint=BY_ID["blinkit"])

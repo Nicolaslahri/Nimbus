@@ -176,7 +176,7 @@ class ModelDriver(AdapterDriver):
             if self.clock() >= deadline:
                 break
             self.sleep(self.poll_s)
-        if res is None:
+        if res is None or not res[0]:      # no page, or a page with no controls at all (blank, still loading): say so, never guess
             raise _fail("page_not_ready")
         self._seen = self._sig(res[0])
         return res

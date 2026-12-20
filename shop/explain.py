@@ -54,6 +54,8 @@ def plain_reason(reason: str, state: str = "") -> tuple[str, str]:
         return "I could not find that on the shop's page", "check the spelling, or name the brand and size"
     if r.startswith("approval_refused"):
         return "the approval was refused", "nothing was charged; ask me again"
+    if r in _WHAT:
+        return _WHAT[r]
     if r.startswith("page_"):
         return "the page would not let me do that step", "do it in your browser, then ask me again"
     if r in ("adapter_out_of_date", "adapter_error", "not_supported"):
