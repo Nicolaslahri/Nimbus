@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""The real browser driver: ``make_driver(adapter, bridge_call, task_id, wallet)`` for ``nimbusd.ShopLink``.
+"""The real browser driver: ``make_driver(adapter, bridge_call, task_id, wallet, decide=...)`` for ``nimbusd.ShopLink``.
 
-It is ``shop.merchants.driver.AdapterDriver`` over a ``BridgeHost``: a ``BrowserHost`` that reaches the browser only through the
-authenticated extension bridge. What it can do, and what it cannot:
+It is ``shop.agent.ModelDriver`` (the model-driven shopper, one code path for every site) over a ``BridgeHost``: a ``BrowserHost``
+that reaches the browser only through the authenticated extension bridge. What it can do, and what it cannot:
 
 * navigate with a navigation ticket (the extension grants wallet fills only on origins nimbusd named);
 * run merchant routines in the page (``shop.run_routine``). Reads and ordinary clicks need only the ticket. The one routine that
@@ -19,8 +19,9 @@ import re
 import urllib.parse
 from typing import Any, Callable, Mapping, Optional
 
-from .merchants.base import AdapterError, MerchantAdapter, RoutineFailed
-from .merchants.driver import AdapterDriver
+from .agent import Decide, ModelDriver
+from .generic import GenericShopper
+from .merchants.base import AdapterError, RoutineFailed
 
 _PIN = re.compile(r"\b[1-9][0-9]{5}\b")
 
@@ -155,7 +156,7 @@ class _Executor:
         return r
 
 
-class ShopDriver(AdapterDriver):
+class ShopDriver(ModelDriver):
     _was_pending = False
 
     def read_result(self) -> Mapping:
@@ -177,9 +178,15 @@ class ShopDriver(AdapterDriver):
             self.host.disarm()
 
 
-def make_driver(adapter: MerchantAdapter, bridge_call: Callable[..., Any], task_id: str, wallet: Any, *,
-                mint_pay_token: Optional[Callable[..., str]] = None, approve_item: Optional[Callable[[str, str], bool]] = None) -> ShopDriver:
-    return ShopDriver(adapter, BridgeHost(bridge_call, task_id, wallet, mint_pay_token, approve_item))
+def _no_model(system: str, note: dict) -> dict:
+    raise RuntimeError("no model is connected to shop with")
+
+
+def make_driver(adapter: GenericShopper, bridge_call: Callable[..., Any], task_id: str, wallet: Any, *,
+                mint_pay_token: Optional[Callable[..., str]] = None, approve_item: Optional[Callable[[str, str], bool]] = None,
+                decide: Optional[Decide] = None, login_handle: str = "") -> ShopDriver:
+    return ShopDriver(adapter, BridgeHost(bridge_call, task_id, wallet, mint_pay_token, approve_item), decide or _no_model,
+                      login_handle=login_handle or "")
 
 
 __all__ = ["BridgeHost", "ShopDriver", "make_driver", "AdapterError"]

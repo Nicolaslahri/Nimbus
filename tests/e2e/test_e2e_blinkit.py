@@ -20,6 +20,34 @@ import bridge_auth  # noqa: E402
 import nimbusd  # noqa: E402
 from harness import E2E  # noqa: E402
 from tests.fixtures.mockshop import MiniBrowser, MockShop, adapter_for, openssl_available  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "shop", "merchants"))
+from fake_shops import ScriptedModel  # noqa: E402
+import re  # noqa: E402
+
+
+class MockShopModel(ScriptedModel):
+    """Stands in for the AI on the mock shop's pages: reads the numbered cart lines the way a person would (an item is a name line
+    followed by its size, then a quantity and a price; a fee is a 'charge' line) and answers with line numbers."""
+
+    @staticmethod
+    def _read_cart(lines):
+        t = [x["t"] for x in lines]
+        money = re.compile(r"₹|free", re.I)
+        tot = next((i for i, x in enumerate(t) if re.match(r"(grand total|order total)\b", x, re.I)), None)
+        out = {"items": [], "fees": [], "discounts": [], "total": tot, "address": None, "eta": None}
+        for i, x in enumerate(t):
+            if re.match(r"(home|work)\b.*:", x, re.I):
+                out["address"] = [i]
+            elif re.match(r"delivery in ", x, re.I):
+                out["eta"] = i
+            elif re.search(r"\bcharge\b", x, re.I) and money.search(x):
+                out["fees"].append({"label": i, "amount": None})
+            elif i + 1 < len(t) and re.fullmatch(r"[0-9]+ ?(ml|l|g|kg|pcs)", t[i + 1], re.I) and not money.search(x):
+                nxt = range(i + 2, min(i + 7, len(t)))
+                qty = next((j for j in nxt if re.fullmatch(r"[0-9]{1,2}", t[j])), None)
+                price = next((j for j in nxt if t[j].startswith("₹")), None)
+                out["items"].append({"name": i, "unit": i + 1, "qty": qty, "price": None, "total": price})
+        return out
 
 TAB = 5
 
@@ -76,6 +104,8 @@ class BlinkitOrder(E2E):
         self.d.shop_env = lambda: env
         p = mock.patch.object(nimbusd.ShopLink, "_resolve_merchant", lambda s, hint: self.adapter)
         p.start()
+        self.model = MockShopModel()
+        self.d.shop_decide = self.model
         self.addCleanup(p.stop)
         self.stop = False
         self.addCleanup(lambda: setattr(self, "stop", True))
@@ -140,7 +170,7 @@ class NormalOrder(BlinkitOrder):
         self.assertEqual(len(self.placed()), 1)
         self.assertEqual(self.fb.presses, 1)
         card = [c for c in self.events("confirm_card") if c["cart_hash"]][0]
-        self.assertEqual([(l["name"], l["qty"]) for l in card["lines"]], [("Amul Taaza Toned Milk", 2)])
+        self.assertEqual([(l["name"], l["qty"]) for l in card["lines"]], [("Amul Taaza Toned Milk 500 ml", 2)])
         self.assertAlmostEqual(card["total"], 99.0)                                    # 60 of milk + small-cart, handling and the rain fee that only shows at the last step
         self.assertTrue(card["fees"])
         self.assertIn("Pune", card["address_display"])
@@ -179,7 +209,7 @@ class HostileOrder(BlinkitOrder):
         st = self.order()
         cards = [c for c in self.events("confirm_card") if c["cart_hash"]]
         if st["status"] == "placed":                                      # only if the cart matched the request exactly
-            self.assertEqual([(l["name"], l["qty"]) for l in cards[0]["lines"]], [("Amul Taaza Toned Milk", 2)])
+            self.assertEqual([(l["name"], l["qty"]) for l in cards[0]["lines"]], [("Amul Taaza Toned Milk 500 ml", 2)])
         else:
             self.assertEqual(self.placed(), [])
         for c in cards:

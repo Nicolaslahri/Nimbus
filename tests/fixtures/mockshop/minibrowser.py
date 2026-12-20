@@ -66,9 +66,22 @@ class MiniBrowser:
 
     def goto(self, url: str) -> engine.Page:
         final, html = self._fetch("GET", url)
-        self.page = engine.Page(html, final, on_click=self._on_click)
+        self.page = self._page(html, final)
         self.history.append(final)
         return self.page
+
+    def _page(self, html: str, url: str) -> engine.Page:
+        p = engine.Page(html, url, on_click=self._on_click)
+        p.on_type = self._on_type
+        return p
+
+    def _on_type(self, node: Node, text: str) -> None:
+        """What a real page does when the type_search routine fills a search box and presses Enter: the form is submitted."""
+        node.attrs["value"] = text
+        form = node.closest("form")
+        btns = select_all(form, "button, input[type=submit]") if form is not None else []
+        if btns:
+            self._on_click(btns[0])
 
     @property
     def url(self) -> str:
@@ -118,7 +131,7 @@ class MiniBrowser:
                 sep = "&" if "?" in action else "?"
                 return self._nav(action + (sep + urlencode(data) if data else ""))
             final, html = self._fetch("POST", action, data)
-            self.page = engine.Page(html, final, on_click=self._on_click)
+            self.page = self._page(html, final)
             self.history.append(final)
 
     def _nav(self, url: str) -> None:

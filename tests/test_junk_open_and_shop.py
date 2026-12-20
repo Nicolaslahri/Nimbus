@@ -85,5 +85,56 @@ class ShopOrder(unittest.TestCase):
         self.assertTrue(c.exception.say.startswith("No saved address called home"))
 
 
+class ShopAnySite(unittest.TestCase):
+    """Any shop or site the user names is shopped the same way; none is refused for lacking an adapter."""
+
+    def link(self):
+        link = nimbusd.ShopLink.__new__(nimbusd.ShopLink)
+        return link
+
+    def test_named_shops_bring_their_exact_origins_as_hints(self):
+        for said, name, origin in (("blinkit", "Blinkit", "https://blinkit.com"), ("Zepto", "Zepto", "https://www.zeptonow.com"),
+                                   ("swiggy instamart", "Swiggy Instamart", "https://www.swiggy.com"), ("amazon", "Amazon.in", "https://www.amazon.in"),
+                                   ("amazon.in", "Amazon.in", "https://www.amazon.in"), ("flipkart", "Flipkart", "https://www.flipkart.com")):
+            g = self.link()._resolve_merchant(said)
+            self.assertEqual((g.name, g.origins[0]), (name, origin), said)
+
+    def test_any_site_or_url_the_user_names(self):
+        for said, origin in (("shop.example.com", "https://shop.example.com"), ("https://www.bigbasket.com/x?y=1", "https://www.bigbasket.com"),
+                             ("nykaa", "https://www.nykaa.com"), ("big basket", "https://www.bigbasket.com")):
+            g = self.link()._resolve_merchant(said)
+            self.assertEqual(g.origins, (origin,), said)
+            self.assertEqual(g.search_url_tpl, "")
+
+    def test_look_alikes_and_unsafe_hosts_are_refused_in_plain_words(self):
+        for said in ("blinkitt.com", "http://blinkit.com", "10.0.0.5", "xn--blinkit-x9a.com", "localhost"):
+            with self.assertRaises(RuntimeError, msg=said) as c:
+                self.link()._resolve_merchant(said)
+            self.assertTrue(str(c.exception).startswith(("I will not shop on", "I don't know a shop")), str(c.exception))
+        with self.assertRaises(RuntimeError):
+            self.link()._resolve_merchant("")
+
+    def test_fast_path_takes_a_named_site_too(self):
+        say, acts = nimbusd.fast_path("buy a phone case on shop.example.com", Bridge())
+        self.assertEqual(acts, [{"do": "shop_order", "text": "order a phone case from shop.example.com"}])
+        self.assertIn("confirmation card", say)
+        say, acts = nimbusd.fast_path("order milk from https://www.bigbasket.com/p please", Bridge())
+        self.assertEqual(acts[0]["text"], "order milk from www.bigbasket.com")
+
+    def test_a_stopped_order_is_always_said(self):
+        from shop.flow import FlowResult
+        said = []
+        ui = nimbusd._ShopUi(mock.Mock(), "t1", "local", "Blinkit")
+        with mock.patch.object(nimbusd, "emit", side_effect=lambda ev, d: said.append((ev, d))):
+            ui.show_result(FlowResult("failed", "driver:add_had_no_effect", "add_to_cart"))
+            ui.show_result(FlowResult("cancelled", "user_declined", "confirm"))
+            ui.show_result(FlowResult("placed", "", "done", order_id="ORD123456"))
+        spoken = [d for ev, d in said if ev == "say"]
+        self.assertEqual(len(spoken), 2)
+        self.assertIn("Blinkit", spoken[0])
+        self.assertIn("did not react", spoken[0])
+        self.assertTrue(spoken[1].startswith("Order placed"))
+
+
 if __name__ == "__main__":
     unittest.main()

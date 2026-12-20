@@ -8,16 +8,24 @@ OTP, 3-D Secure and UPI approval yourself. Read `SECURITY.md` for the guarantees
 
 1. You ask. The text is parsed into an intent: what, how many, which shop, which saved address. The model may help pick
    products, but the intent is frozen before the browser is touched.
-2. The shop is resolved to an adapter (Blinkit, Zepto, Instamart, Amazon.in, Flipkart, or the generic reader). A shop with no adapter or
-   no browser driver is refused with a plain message; nothing is attempted.
+2. The shop is resolved to an origin: a name Nimbus has met (Blinkit, Zepto, Instamart, Amazon.in, Flipkart) brings its exact origins and
+   search URL as hints, and any other shop or site you name gets its own origin (a bare name such as "Nykaa" becomes
+   `https://www.nykaa.com`, shown on the merchant card). Look-alike, punycode, IP and plain-http hosts are refused with a plain
+   message. Every shop is then shopped by the same model-driven code; there are no per-site selectors.
 3. The browser opens the shop at a page you named, and the extension is told the origin (a navigation ticket). A redirect
    elsewhere gets no ticket, so no fill and no cart read.
 4. If you are not logged in, the wallet fills the login by handle (extension, one-time nonce, real origin). Indian
    quick-commerce apps log in with a phone OTP: Nimbus opens the form and waits; you type the OTP.
-5. The adapter searches and adds items. Ambiguous matches become a pick card for you; Nimbus does not guess between close products.
-6. The address is chosen by handle from the wallet; the page's address must match the masked hint.
-7. The cart is read by extension code (never the model): lines, quantities, unit and line prices, fees, discounts, pre-ticked
-   extras, total, address, payment, delivery slot. It is compared with the frozen intent. Surprises (an extra item, a quantity or price jump,
+5. The shopper waits for the page to settle, searches (the shop's own search URL when a hint has one, otherwise its search box), and the
+   model picks the product from a numbered list of the page's controls. Code checks the pick (the control exists, is not a pay or
+   sensitive control, the price is on the page) and the deterministic matcher ranks it again. It adds the item with the
+   page's own ADD/+ controls. Ambiguous matches become a pick card for you; Nimbus does not guess between close products.
+6. The address is the one the site shows it will deliver to; it must match the saved address (a page that shows none, or another one,
+   stops the order before any card).
+7. The cart page is read as numbered text lines by extension code; the model answers with line numbers only (which line is an item,
+   its quantity, its price, a fee, the total, the address) and code parses every amount from those lines, so a price cannot be invented.
+   Lines are sanitised (injection-looking lines replaced, long digit runs masked). Quantities, prices, fees, discounts, pre-ticked
+   extras, the total and the address then go through `verify_cart` and are compared with the frozen intent. Surprises (an extra item, a quantity or price jump,
    a new fee, a different address) are shown on the card with reasons.
 8. Policy runs: per-order and daily limits, first-merchant and allow-list checks, look-alike refusal.
 9. The confirmation card appears with the exact total and a hash of the cart. Pay is a button in your window.
@@ -58,15 +66,16 @@ Confirmation answers are commands of the form `confirm` with `id`, `ok`, `action
 
 ## Not done, and not verified
 
-- `shop/driver.py` (`make_driver`, `BridgeHost`) connects the adapters to the extension bridge: navigate with a ticket,
+- `shop/agent.py` (`ModelDriver`) is the one shopper for every site; `shop/driver.py` (`make_driver`, `BridgeHost`) connects it to the extension bridge: navigate with a ticket,
   `shop.run_routine`, wallet fill for a password login, the address hint, and the pay token that the extension demands for the
   one `press` routine. It is tested against a fake bridge that enforces the pay-token check over a mock shop
   (`tests/e2e/test_e2e_blinkit.py`). It has not been run against the real extension in a real browser.
 - After Pay the shop often shows "waiting for payment". The flow then asks you to approve in your UPI app or bank page, waits for
   your Continue, reloads the shop's own page (never a bank page) and reads again, up to three times, else the order stays
   "unconfirmed" and is never retried.
-- The merchant adapters were written against saved fixtures. Live site markup, A/B variants and anti-bot pages have not been
-  tested. Real orders have never been placed by this code.
+- The shopper was tested against fake pages that share no markup, and the mock shop. Live site markup, A/B variants, location
+  prompts and anti-bot pages have not been tested. Real orders have never been placed by this code. A failure is told to you in one
+  sentence (the step and what to do) and the order ends as failed; nothing is bought.
 - Shop terms of service may restrict automated ordering. Nimbus shows a notice; whether any specific use breaches a shop's
   terms has not been checked, and you are responsible for it.
 - The MCP server and phone dispatch are not in this branch. `remote_blocked` and `answer_allowed` in `nimbusd.py` are the rules they must call.
