@@ -4786,6 +4786,9 @@ class _ShopUi:
         return bool(a and a["yes"] and a["local"])
 
     def show_result(self, res) -> None:
+        if getattr(res, "status", "") not in ("placed", "cancelled"):   # the raw reason code, for the log only (never said)
+            log_line(json.dumps({"ev": "shop_result_raw", "data": {"status": getattr(res, "status", ""), "state": getattr(res, "state", ""),
+                                                                  "reason": str(getattr(res, "reason", ""))[:120]}}))
         ttl = "Order stopped"
         try:   # a stopped order is always told, in one plain sentence: the step, why, and what to do. Never a reason code.
             from shop.explain import sentence, title

@@ -24,7 +24,7 @@ _WS = re.compile(r"\s+")
 # Page text arrives fenced as untrusted ("<<<UNTRUSTED_PAGE nonce=abc>> ... <<<END nonce=abc"). The nonce changes on every
 # read, so a fenced label never matched itself twice (live 2026-12-21: Blinkit "product moved" on add to cart) and the
 # fence leaked into what the user saw. The fence is a transport wrapper: it goes, the text inside stays untrusted data.
-_FENCE = re.compile(r"<<<(?:UNTRUSTED_PAGE|END)\b[^<>\n]*(?:>>)?")
+_FENCE = re.compile(r"<<<(?:UNTRUSTED_PAGE|END)\b[^<>\n]*>*")
 
 
 def clean(s, maxlen: int = MAX_TEXT) -> str:
