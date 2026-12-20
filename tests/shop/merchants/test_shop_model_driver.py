@@ -293,3 +293,23 @@ class NestedAddIsOneControl(unittest.TestCase):
                 a = by[a].inside if a in by else 0
             return False
         self.assertEqual([v.n for v in (outer, inner) if not nested(v)], [14])
+
+
+class FencedIdsAreUnfenced(unittest.TestCase):
+    """Live 2026-12-21: the bridge fences every page string, ids too; fenced refs never matched (stale_ref) and fenced
+    'in' links never matched their card (no_add_control)."""
+
+    def test_view_unfences_ref_and_in(self):
+        from shop.generic import GenericShopper
+        g = GenericShopper.__new__(GenericShopper)
+        g.origins = ("https://shop.example",)
+        f = lambda s: f"<<<UNTRUSTED_PAGE nonce=ab12>>> {s} <<<END nonce=ab12>>>"
+        raw = {"ok": True, "elements": [
+            {"ref": f("r12"), "in": "", "kind": f("button"), "label": f("Amul Cow Milk 1 ltr ₹65 ADD")},
+            {"ref": f("r13"), "in": f("r12"), "kind": f("button"), "label": f("ADD")}], "headings": []}
+        g.execute = lambda ex, routine: raw
+        g.r_elements = lambda: None
+        views, heads, refs = g.view(None)
+        self.assertEqual(refs, {1: "r12", 2: "r13"})
+        self.assertEqual(views[1].inside, 1)
+        self.assertEqual(views[1].kind, "button")
