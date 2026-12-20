@@ -64,6 +64,11 @@ class Engine:
         self._good = {"slouch": None, "close": None}     # since when it has been fine again
         self.last_nudge = None
         self.snoozed_until = 0.0
+        self.persist_s, self.gap_s, self.eye_s, self.eye_on = PERSIST_S, MIN_GAP_S, EYE_INTERVAL_S, True
+
+    def configure(self, persist_s: float, gap_s: float, eye_s: float, eye_on: bool) -> None:
+        """Change the reminder timing of a running engine (Settings): the next look uses it, nothing restarts."""
+        self.persist_s, self.gap_s, self.eye_s, self.eye_on = float(persist_s), float(gap_s), float(eye_s), bool(eye_on)
 
     def _forget_bad(self) -> None:
         self._bad = {k: None for k in self._bad}
@@ -106,12 +111,12 @@ class Engine:
         self._track("close", pm.is_too_close(obs, self.th), now)
         if not obs.present:
             return None
-        due = [k for k in ("slouch", "close") if self._bad[k] is not None and now - self._bad[k] >= PERSIST_S]
-        if now - self.last_look >= EYE_INTERVAL_S:
+        due = [k for k in ("slouch", "close") if self._bad[k] is not None and now - self._bad[k] >= self.persist_s]
+        if self.eye_on and now - self.last_look >= self.eye_s:
             due.append("eyes")
         if not due or now < self.snoozed_until:
             return None
-        if self.last_nudge is not None and now - self.last_nudge < MIN_GAP_S:
+        if self.last_nudge is not None and now - self.last_nudge < self.gap_s:
             return None
         kind = due[0]
         self.last_nudge = now
@@ -184,6 +189,73 @@ def _save_last_nudge_wall(at: float) -> None:
         pass
 
 
+
+# --------------------------------------------------------------------------- how often (Settings, voice)
+# Minutes. The recommended values are the ones above; the user may change them in Settings, Camera, or by voice.
+RECOMMENDED = {"posture_gap_min": 30, "posture_persist_min": 3, "posture_eye_min": 20, "posture_eye_on": True}
+LIMITS = {"posture_gap_min": (5, 240), "posture_persist_min": (1, 30), "posture_eye_min": (5, 240)}
+CHOICES = {"posture_gap_min": [15, 20, 30, 45, 60, 90, 120], "posture_persist_min": [1, 2, 3, 5, 10, 15],
+           "posture_eye_min": [15, 20, 30, 45, 60, 90, 120]}
+
+
+def clean_setting(key: str, value):
+    """The value to store, or raise ValueError with a sentence for the user."""
+    if key == "posture_eye_on":
+        if not isinstance(value, bool):
+            raise ValueError("The eye break switch must be on or off.")
+        return value
+    if key not in LIMITS:
+        raise ValueError("Unknown posture setting.")
+    lo, hi = LIMITS[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value):
+        raise ValueError("Give a whole number of minutes.")
+    if not lo <= value <= hi:
+        raise ValueError(f"Choose between {lo} and {hi} minutes.")
+    return int(value)
+
+
+def get_settings() -> dict:
+    """The four values in force: stored ones, or the recommended value for any that is missing or out of range."""
+    from .. import config  # noqa: PLC0415
+    cfg, out = config.load(), {}
+    for k, rec in RECOMMENDED.items():
+        try:
+            out[k] = clean_setting(k, cfg.get(k, rec))
+        except ValueError:
+            out[k] = rec
+    return out
+
+
+def apply_settings() -> None:
+    """Hand the stored values to a running coach: the next look uses them, no restart."""
+    coach = _current["coach"]
+    if coach is not None and coach.engine is not None:
+        v = get_settings()
+        coach.engine.configure(v["posture_persist_min"] * 60.0, v["posture_gap_min"] * 60.0,
+                               v["posture_eye_min"] * 60.0, v["posture_eye_on"])
+
+
+def set_setting(key: str, value) -> dict:
+    from .. import config  # noqa: PLC0415
+    config.set_option(key, clean_setting(key, value))
+    apply_settings()
+    return get_settings()
+
+
+def reset_settings() -> dict:
+    from .. import config  # noqa: PLC0415
+    for k, v in RECOMMENDED.items():
+        config.set_option(k, v)
+    apply_settings()
+    return get_settings()
+
+
+def settings_view() -> dict:
+    """What Settings shows: current values, the recommended ones, and the choice lists."""
+    return {"values": get_settings(), "recommended": dict(RECOMMENDED), "choices": {k: list(v) for k, v in CHOICES.items()},
+            "limits": {k: list(v) for k, v in LIMITS.items()}}
+
+
 # --------------------------------------------------------------------------- one running session
 class Coach:
     def __init__(self, ctx, analyze=None, clock=None, today=None, sleep=None, threaded=True) -> None:
@@ -216,8 +288,11 @@ class Coach:
             self._last_seq = None
             self._fails = 0
             self.engine = Engine(now, _mem.baseline)
+            v = get_settings()
+            self.engine.configure(v["posture_persist_min"] * 60.0, v["posture_gap_min"] * 60.0,
+                                  v["posture_eye_min"] * 60.0, v["posture_eye_on"])
             last = _load_last_nudge_wall()
-            if last is not None and 0 <= time.time() - last < MIN_GAP_S:
+            if last is not None and 0 <= time.time() - last < self.engine.gap_s:
                 self.engine.last_nudge = now - (time.time() - last)   # carry the gap across a restart
             self.running = True
         self._pill(True)
@@ -376,7 +451,11 @@ CALIBRATE_RE = re.compile(_NIM + r"calibrate\s+(?:my\s+)?posture\W*$", re.I)
 SAVE_RE = re.compile(_NIM + r"save\s+my\s+break\s+stats\W*$", re.I)
 VOICE_RE = re.compile(_NIM + r"(?:turn\s+)?(?:(?P<a>on|off)\s+(?:the\s+)?(?:posture\s+)?voice\s+nudges"
                       r"|(?:posture\s+)?voice\s+nudges\s+(?P<b>on|off))\W*$", re.I)
-PHRASES = [r.pattern for r in (START_RE, STOP_RE, STATUS_RE, SNOOZE_RE, CALIBRATE_RE, SAVE_RE, VOICE_RE)]
+FREQ_RE = re.compile(_NIM + r"(?:remind\s+me\s+(?:about|of|to\s+check)\s+(?:my\s+)?posture|posture\s+(?:reminders?|nudges?|breaks?))"
+                     r"\s+(?:every|each)\s+(?:(?P<n>\d+|an?|one|two|three|half\s+an?)\s*)?(?P<u>hours?|hrs?|h|minutes?|mins?|m)\W*$", re.I)
+RESET_RE = re.compile(_NIM + r"reset\s+(?:my\s+)?posture\s+(?:reminders?|settings)(?:\s+to\s+(?:the\s+)?recommended)?\W*$", re.I)
+PHRASES = [r.pattern for r in (START_RE, STOP_RE, STATUS_RE, SNOOZE_RE, CALIBRATE_RE, SAVE_RE, VOICE_RE, FREQ_RE, RESET_RE)]
+OPEN_PHRASES = [FREQ_RE.pattern, RESET_RE.pattern]   # settings only: they never open the camera, so no consent is needed
 
 _WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3}
 
@@ -390,6 +469,16 @@ def parse_snooze(text: str) -> float:
     n = 0.5 if raw.startswith("half") else float(int(raw) if raw.isdigit() else _WORDS.get(raw, 1))
     unit = 3600.0 if m.group("u").lower().startswith("h") else 60.0
     return min(MAX_SNOOZE_S, n * unit)
+
+
+def parse_frequency(text: str):
+    """Minutes asked for in 'posture reminders every 45 minutes' / 'every hour', or None."""
+    m = FREQ_RE.match(text or "")
+    if not m:
+        return None
+    raw = re.sub(r"\s+", " ", (m.group("n") or "one").lower())
+    n = 0.5 if raw.startswith("half") else float(int(raw) if raw.isdigit() else _WORDS.get(raw, 1))
+    return n * (60.0 if m.group("u").lower().startswith("h") else 1.0)
 
 
 def _day() -> str:
@@ -457,6 +546,17 @@ def run(ctx, text: str) -> Result:
         secs = parse_snooze(t)
         live.snooze(secs)
         return reply(f"Breaks are snoozed for {int(round(secs / 60))} min.")
+    if RESET_RE.match(t):
+        reset_settings()
+        return reply("Posture reminders are back to the recommended timing: at most every 30 minutes, "
+                     "after 3 minutes of leaning, with an eye break every 20 minutes.")
+    if FREQ_RE.match(t):
+        mins = parse_frequency(t)
+        try:
+            v = set_setting("posture_gap_min", mins)
+        except ValueError as e:
+            return reply(f"I can set posture reminders to at most one every 5 minutes to 4 hours. {e}", False)
+        return reply(f"Posture reminders: at most one every {v['posture_gap_min']} min.")
     if SAVE_RE.match(t):
         save_stats()
         return reply(f"Saved today's totals: {_mem.nudges} nudges shown, {_mem.breaks} breaks taken.")
@@ -490,7 +590,7 @@ def _reset_for_tests() -> None:
 
 SPEC = FeatureSpec(
     id=FEATURE_ID, title="Posture coach", icon="self_improvement", default_fps=SAMPLE_FPS, phrases=PHRASES,
-    needs_vision=False, cloud_capable=False, run=run,
+    needs_vision=False, cloud_capable=False, run=run, open_phrases=OPEN_PHRASES,
     description="Looks at you every couple of seconds, on this computer only, and suggests a break when you have been "
                 "leaning or close to the screen for a while. Keeps no pictures and no history.")
 register_feature(SPEC)
