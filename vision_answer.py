@@ -307,6 +307,7 @@ def describe(task, model: str, t0: float, host) -> bool:
                        "look_ms": look_ms, "brain": type(brain).__name__, "see": "describe", "image": list(size)})
         emit("card", {"type": "answer", "q": task.text, "text": answer})
         emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+        task.finished = True   # this was the run's one exit: nothing after it may close the run again
         return True
     except Exception:  # noqa: BLE001
         host.log_error("describe")

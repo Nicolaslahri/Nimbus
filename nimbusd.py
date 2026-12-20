@@ -9842,7 +9842,7 @@ class Daemon:
                 t.watch.close()
                 task_history.finish(t.why or ("done" if not t.stopped else "stopped"), t.said)
                 lh.end(t.lctx, t.why or ("stopped" if t.stopped else "done"), t.said)
-                if not t.finished:
+                if not t.finished and not reliability.exit_was_sent():  # an instant answer that sent its own exit already ended the run
                     t.finish("stopped" if t.stopped else "failed", raw="the task ended without a result")
                 self.task_done(t, "(a secret)" if getattr(t, "secret", False) else t.text)
                 if t.said and not t.stopped:
