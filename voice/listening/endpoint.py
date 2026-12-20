@@ -400,7 +400,7 @@ class Endpoint(StageBase):
                  id_fn: Optional[Callable[[], int]] = None, sync: Optional[bool] = None,
                  barge_enabled: bool = True, barge_burst_ms: int = 80,
                  eval_after_ms: int = 250, eval_wait_ms: int = 150, short_ms: int = 400,
-                 cand_gap_ms: int = 100, resume_frames: int = 2, gap_max_s: float = 2.0,
+                 cand_gap_ms: int = 300, resume_frames: int = 2, gap_max_s: float = 2.0,
                  stall_s: float = 1.5, turn_hang_s: float = 2.0, turn_disable_s: float = 30.0):
         super().__init__(ctx)
         self.cfg: Config = ctx.cfg if ctx is not None else Config()
@@ -764,7 +764,11 @@ class Endpoint(StageBase):
             return
         self._cand_quiet += 1
         span = len(self._cand) * FRAME_MS
-        if self._cand_quiet * FRAME_MS > self.cand_gap_ms or span >= 2 * self._min_speech():
+        # A word spoken over loud media reaches the endpoint as speech bursts of 60-160 ms with
+        # 100-250 ms holes (VAD flapping under the soft AEC). Bridge holes up to cand_gap_ms and keep
+        # collecting; only give up when a hole is longer than that, or the burst density stays too
+        # low (< min_speech of speech inside 4x min_speech of span).
+        if self._cand_quiet * FRAME_MS >= self.cand_gap_ms or span >= 4 * self._min_speech():
             self._log_too_short(self._cand_speech * FRAME_MS,
                                 "barge_routed" if self._burst_sent else "")
             for fr in self._pre + self._cand:

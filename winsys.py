@@ -499,6 +499,42 @@ def audio_outputs(capture: bool = False) -> list[tuple[str, str]]:
     return out
 
 
+def default_form_factor(name: str, capture: bool = False) -> int:
+    """Endpoint form factor (PKEY_AudioEndpoint_FormFactor: 3 headphones, 5 headset, 1 speakers ...) of the active
+    device whose friendly name starts like `name` (PortAudio cuts names at 31 characters); -1 if unknown."""
+    import winreg
+    flow = "Capture" if capture else "Render"
+    key = "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},0"
+    want = (name or "").strip().lower()
+    if not want:
+        return -1
+    try:
+        root = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{_MM}\\{flow}")
+    except OSError:
+        return -1
+    with root:
+        for i in range(winreg.QueryInfoKey(root)[0]):
+            guid = winreg.EnumKey(root, i)
+            try:
+                with winreg.OpenKey(root, guid) as k:
+                    if winreg.QueryValueEx(k, "DeviceState")[0] != 1:
+                        continue
+                with winreg.OpenKey(root, guid + "\\Properties") as pk:
+                    names = []
+                    form = -1
+                    for j in range(winreg.QueryInfoKey(pk)[1]):
+                        n, v, t = winreg.EnumValue(pk, j)
+                        if n.lower() == key and t == winreg.REG_DWORD:
+                            form = int(v)
+                        elif t == winreg.REG_SZ and v and n.lower().startswith((f"{_FN},2", f"{_FN},14", f"{_IF},6")):
+                            names.append(v.lower())
+            except OSError:
+                continue
+            if form >= 0 and any(want.startswith(n[:31]) or n.startswith(want) or want in n for n in names):
+                return form
+    return -1
+
+
 def _policy_config():
     """The (undocumented but long-stable) PolicyConfig COM object that Sound settings itself uses."""
     _com()

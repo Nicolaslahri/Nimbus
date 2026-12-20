@@ -624,3 +624,45 @@ class Robustness(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FlappingVad(unittest.TestCase):
+    """Speech over loud media reaches the endpoint as 60-160 ms bursts with 100-250 ms holes
+    (VAD flapping under the soft AEC). It used to drop the candidate at every hole > 100 ms,
+    logging many 'too_short' and capturing nothing."""
+
+    @staticmethod
+    def burst(pairs, lead=1.0, tail=1.2):
+        script = [("q", lead)]
+        for s, q in pairs:
+            script += [("s", s), ("q", q)]
+        script.append(("q", tail))
+        return script
+
+    def test_command_over_media_is_one_utterance(self):
+        ep, ctx, pm = make(FakeTurn(0.9))
+        # about 1.6 s of speech: 6 bursts with 140-240 ms holes
+        out = run(ep, self.burst([(0.16, 0.14), (0.10, 0.20), (0.16, 0.24), (0.12, 0.14),
+                                  (0.16, 0.20), (0.14, 0.0)]))
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].source, "auto")
+        self.assertEqual(ep.counters["too_short"], 0)
+
+    def test_pre_roll_kept_when_bridging(self):
+        ep, ctx, pm = make(FakeTurn(0.9))
+        out = run(ep, self.burst([(0.08, 0.20), (0.12, 0.16), (0.10, 0.18), (0.12, 0.0)]))
+        self.assertEqual(len(out), 1)
+        self.assertGreater(out[0].preroll_ms, 0)
+
+    def test_media_blips_alone_do_not_trigger(self):
+        ep, ctx, pm = make(FakeTurn(0.9))
+        # 80 ms blips every 500 ms: holes longer than the bridge, never 250 ms of speech
+        out = run(ep, [("q", 1.0)] + [("s", 0.08), ("q", 0.42)] * 6 + [("q", 1.0)])
+        self.assertEqual(out, [])
+        self.assertEqual(ep.counters["utterances"], 0)
+
+    def test_sparse_density_is_dropped(self):
+        ep, ctx, pm = make(FakeTurn(0.9))
+        # one 20 ms frame of speech every 280 ms: holes within the bridge but far too sparse
+        out = run(ep, [("q", 1.0)] + [("s", 0.02), ("q", 0.26)] * 8 + [("q", 1.0)])
+        self.assertEqual(out, [])

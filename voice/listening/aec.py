@@ -39,6 +39,7 @@ from operator import mul
 from pathlib import Path
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
+from .headset import AutoHeadset, probe as probe_headset
 from .core import (F_AEC, FRAME_BYTES, FRAME_SAMPLES, SR, Ctx, Frame, Health, StageBase,
                    register)
 
@@ -649,9 +650,15 @@ class AecStage(StageBase):
     def __init__(self, ctx: Optional[Ctx] = None, *, runner: Optional[Callable] = None,
                  monitor_factory: Any = _DEFAULT, backend: Optional[AecBackend] = None,
                  timer: Optional[Callable[[], float]] = None, auto_monitor: bool = True,
-                 budget_s: float = PROCESS_BUDGET_S):
+                 budget_s: float = PROCESS_BUDGET_S, headset_runner: Optional[Callable] = None,
+                 headset_poll_s: float = 5.0):
         super().__init__(ctx)
         self._runner = runner
+        self._hs_runner = headset_runner
+        self._hs_poll_s = headset_poll_s
+        self.headset_auto: Optional[AutoHeadset] = None
+        self._hs_stop = threading.Event()
+        self._hs_thread: Optional[threading.Thread] = None
         self._monitor_factory = monitor_factory
         self._forced_backend = backend
         self._timer = timer or time.perf_counter
@@ -698,6 +705,7 @@ class AecStage(StageBase):
 
     def select_mode(self) -> str:
         """Decide native / soft / off from cfg.aec.mode, platform and pactl."""
+        self._auto_headset()
         want = (self.cfg.mode or "auto").lower()
         self.native_source = None
         if want == "off":
@@ -710,6 +718,33 @@ class AecStage(StageBase):
         if self.mode == "native":
             self._publish_device_hint(self.native_source)
         return self.mode
+
+    def _auto_headset(self) -> None:
+        """Headset as default device: apply the 'headset' profile values (aec off, no media bonus) unless the
+        user chose a profile or aec.mode; undo them when the default device is no headset any more."""
+        if self.ctx.cfg.test.sync and not (self._hs_runner or self._runner):
+            return                    # test context without a fake runner: never ask the real sound server
+        try:
+            if self.headset_auto is None:
+                self.headset_auto = AutoHeadset(self.ctx.cfg, self.ctx.bus.publish)
+            if self.headset_auto.update(probe_headset(self.ctx.platform, self._hs_runner or self._runner)):
+                self.counters["headset_changes"] += 1
+        except Exception as e:  # noqa: BLE001
+            self.counters["headset_errors"] += 1
+            self.last_error = f"headset: {type(e).__name__}: {e}"
+
+    def _hs_loop(self) -> None:
+        """The default output can change without any source event (plug in a headset, switch output):
+        look again every few seconds and re-select when the headset verdict flipped."""
+        while not self._hs_stop.wait(self._hs_poll_s):
+            try:
+                ha = self.headset_auto
+                before = ha.last.key if ha is not None and ha.last is not None else None
+                info = probe_headset(self.ctx.platform, self._hs_runner or self._runner)
+                if before is None or info.key != before:
+                    self._reselect()
+            except Exception:  # noqa: BLE001
+                self.counters["headset_errors"] += 1
 
     def _publish_device_hint(self, source: Optional[str]) -> None:
         self.ctx.bus.publish("device.changed", {"origin": "aec", "hint": "aec_source",
@@ -740,6 +775,11 @@ class AecStage(StageBase):
         self.select_mode()
         if self.mode == "soft":
             self.backend = self._build_backend()
+        if (self.headset_auto is not None and self.headset_auto.allowed() and not ctx.cfg.test.sync
+                and self._hs_poll_s > 0):
+            self._hs_stop.clear()
+            self._hs_thread = threading.Thread(target=self._hs_loop, name="nimbus-aec-headset", daemon=True)
+            self._hs_thread.start()
         for topic, fn in (("tts.pcm", self._on_tts_pcm), ("tts.start", self._on_tts_start),
                           ("tts.end", self._on_tts_end), ("device.changed", self._on_device)):
             self._unsubs.append(ctx.bus.subscribe(topic, fn))
@@ -755,6 +795,7 @@ class AecStage(StageBase):
             except Exception:
                 pass
         self._unsubs = []
+        self._hs_stop.set()
         self._stop_monitor()
         if self.ctx is not None:
             try:
@@ -817,7 +858,8 @@ class AecStage(StageBase):
             self.counters["device_changes"] += 1
             self.delay_samples = None                # route changed: latency is stale
             self._low_since = None
-            if (self.cfg.mode or "auto").lower() in ("auto", "native") and self.ctx.platform == "linux":
+            if self.headset_auto is not None and self.headset_auto.allowed() or (
+                    (self.cfg.mode or "auto").lower() in ("auto", "native") and self.ctx.platform == "linux"):
                 if self.ctx.cfg.test.sync:
                     self._reselect()
                 else:
@@ -830,6 +872,8 @@ class AecStage(StageBase):
             with self._sel_lock:
                 prev = self.mode
                 self.select_mode()
+                if self.mode == "off" and prev != "off":
+                    self._stop_monitor()
                 if self.mode == "soft" and prev != "soft":
                     self.backend = self._build_backend()
                 if self.mode == "soft" and self._auto_monitor:

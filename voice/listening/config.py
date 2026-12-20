@@ -437,6 +437,7 @@ def load(path=None, env: Optional[Mapping[str, str]] = None, profile: Optional[s
     user_profiles: dict = {}
     file_profile = ""
     source = ""
+    user_keys: set[str] = set()      # dotted keys the user set in the file or the environment
 
     # 1. file
     explicit = path is not None
@@ -460,6 +461,7 @@ def load(path=None, env: Optional[Mapping[str, str]] = None, profile: Optional[s
         file_profile = fp if isinstance(fp, str) else ""
         items = _flatten(data, "file", unknown, lw["file"])
         plain = _apply_layer(plain, items, "file", lw["file"])
+        user_keys |= set(items)
     elif explicit:
         lw["file"].append(f"file {p}: not found, using defaults")
 
@@ -467,6 +469,7 @@ def load(path=None, env: Optional[Mapping[str, str]] = None, profile: Optional[s
     legacy, new = _env_items(env, lw["env"])
     plain = _apply_layer(plain, legacy, "env", lw["env"])
     plain = _apply_layer(plain, new, "env", lw["env"])
+    user_keys |= set(legacy) | set(new)
 
     # 3. profile
     pname = profile or env.get("NIMBUS_PROFILE") or file_profile or ""
@@ -486,6 +489,7 @@ def load(path=None, env: Optional[Mapping[str, str]] = None, profile: Optional[s
     cfg._unknown = unknown
     cfg._profile = pname
     cfg._source = source
+    cfg._explicit = frozenset(user_keys)
     return cfg
 
 
@@ -595,6 +599,7 @@ class Watcher:
             merged._layer_warnings = {"file": [], "env": [], "profile": []}
             merged._profile = new._profile
             merged._source = new._source
+            merged._explicit = getattr(new, "_explicit", frozenset())
             merged._restart_required = restart
             self.current = merged
             self.applied += 1
