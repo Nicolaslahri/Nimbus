@@ -236,6 +236,22 @@ class KokoroEngine(Engine):
                 self.download()
             self.device = pick_device(self.device_pref)
             self._model = self._load_model()
+            self._prime()     # still under the lock: a first real answer waits for it instead of racing it
+
+    def _prime(self) -> None:
+        """One throwaway sentence right after loading, so the first real answer does not pay for CUDA/cuDNN kernel
+        setup (about 850 ms on the first synth, 40 ms after). Silent, never raises, never reaches the speaker."""
+        if self.device != "cuda" or getattr(self, "_primed", False):   # CPU has no kernel setup to hide
+            return
+        self._primed = True
+        try:
+            v = get_voice("atlas")
+            if not all((self.dir / "voices" / f"{n}.pt").exists() for n, _ in self._voice_names(v)):
+                return
+            for _ in self._synth("Okay.", v, 1.0):
+                pass
+        except Exception:  # noqa: BLE001
+            log.debug("kokoro prime skipped", exc_info=True)
 
     def _load_model(self):
         try:
@@ -287,6 +303,8 @@ class KokoroEngine(Engine):
         self._cancel.clear()
         if self._model is None:
             self.warmup()
+        with self._lock:          # a warm-up that is still priming the GPU finishes first (a few ms when it is not)
+            pass
         eff = max(0.5, min(2.0, speed * (voice.speed if voice.engine == "kokoro" else 1.0)))
         for samples in self._synth(text, voice, eff):
             if self._cancel.is_set():
