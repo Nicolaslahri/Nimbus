@@ -52,6 +52,7 @@ class Settings:
     merchant_allowlist: list = field(default_factory=list)
     remote_pay_yes: bool = False           # a phone "yes" for Pay is off by default
     approval_ttl_s: int = 900
+    auto_unlock: bool = True               # "Unlock automatically on this computer": after one manual unlock the key goes in the OS keyring
 
     @classmethod
     def from_dict(cls, d: Any) -> "Settings":
@@ -72,7 +73,7 @@ class Settings:
             s.backend = d["backend"]
         if d.get("unlock_mode") in ("password", "os"):
             s.unlock_mode = d["unlock_mode"]
-        for k in ("store_cvv", "remote_pay_yes"):
+        for k in ("store_cvv", "remote_pay_yes", "auto_unlock"):
             if isinstance(d.get(k), bool):
                 setattr(s, k, d[k])
         al = d.get("merchant_allowlist")

@@ -17,7 +17,7 @@ from . import redact
 from .config import wallet_dir
 
 ACTIONS = frozenset({"unlock", "lock", "fill", "fill_refused", "order_started", "confirm_shown", "confirm_yes",
-                     "pay_clicked", "order_placed", "forget_all", "approve", "event_dropped", "unlock_failed", "revealed", "reveal_refused"})
+                     "pay_clicked", "order_placed", "forget_all", "approve", "event_dropped", "unlock_failed", "revealed", "reveal_refused", "auto_unlock"})
 _HANDLE = re.compile(r"^(login|card|upi|addr):[a-z0-9][a-z0-9._-]{0,63}$")
 _CODE = re.compile(r"^[a-z0-9_.:-]{0,64}$")
 _TEXT = re.compile(r"^[A-Za-z0-9_.:/@%+-]{0,120}$")

@@ -19,6 +19,7 @@ from wallet.audit import AuditLog  # noqa: E402
 from wallet.backends.local import KdfParams, LocalVault  # noqa: E402
 from wallet.config import Settings  # noqa: E402
 from wallet.keystore import Keystore  # noqa: E402
+from tests.fake_keyring import FakeKeyring  # noqa: E402
 from wallet.service import WalletService  # noqa: E402
 
 SHOP = "https://www.shop.test"
@@ -31,7 +32,7 @@ class Fixture(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="nimbus-ckwa-")
         self.addCleanup(self.tmp.cleanup)
         t = self.tmp.name
-        vault = LocalVault(os.path.join(t, "vault.json"), keystore=Keystore(None), kdf=KdfParams.minimum())
+        vault = LocalVault(os.path.join(t, "vault.json"), keystore=Keystore(FakeKeyring()), kdf=KdfParams.minimum())
         self.svc = WalletService(vault, Settings(), AuditLog(os.path.join(t, "audit.jsonl")))
         self.addCleanup(lambda: __import__("wallet.redact", fromlist=["x"]).clear_registry())
         ui = lambda method, **p: self.svc.handle_request({"id": 1, "token": self.svc.tokens["ui"], "method": method, "params": p})

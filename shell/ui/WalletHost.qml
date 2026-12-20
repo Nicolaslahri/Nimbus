@@ -159,6 +159,7 @@ QtObject {
             unlockMode = b.unlock_mode && String(b.unlock_mode).indexOf("os") >= 0 ? "os" : "password"
             auditOk = !r || r.audit_ok !== false
             if (r && r.settings) settings = r.settings
+            if (r && r.auto_unlock_note) notice = String(r.auto_unlock_note)   // said once by the wallet service
             if (state === "unlocked") { refreshItems(); refreshAudit() } else items = []
         } else if (cmd === "wallet.hints") {
             items = (Array.isArray(r) ? r : []).map(h => ({ handle: String(h.handle || ""), hint: String(h.text || h.handle || ""), origin: "" }))
