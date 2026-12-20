@@ -48,6 +48,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import urllib.request
 import uuid
 
 try:  # cheap start-up: regexes and heavy imports wait until first use (nimbusd_boot.py installs it; so does a direct run)
@@ -1214,7 +1215,20 @@ def yt_first(query: str) -> dict:
     if re.search(r"\b(?:album|playlist|ep|mixtape|discography)\b", query, re.I):
         return {"do": "web_click_selector", "label": "First playlist",
                 "selector": 'ytd-section-list-renderer a[href*="/watch"][href*="list="]:not([href*="list=RD"])'}
-    return {"do": "web_click_selector", "selector": f"{YT_VIDEO_LINKS}, a#video-title", "label": "First video"}
+    return {"do": "web_click_selector", "selector": f"{YT_VIDEO_LINKS}, a#video-title", "label": "First video", "yt_query": query}
+
+
+def yt_first_video_id(query: str, timeout: float = 6.0) -> str:
+    """The first video of a YouTube search, read from the results page's HTML (no rendering needed: a browser window on a
+    hidden workspace never draws its results, so a click there finds nothing). '' when it cannot be found."""
+    try:
+        req = urllib.request.Request("https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(query),
+                                     headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)", "Accept-Language": "en"})
+        html = urllib.request.urlopen(req, timeout=timeout).read(4_000_000).decode("utf-8", "ignore")
+        m = re.search(r'"videoRenderer":\{"videoId":"([\w-]{11})"', html)
+        return m.group(1) if m else ""
+    except Exception:  # noqa: BLE001  (offline, blocked: the page click is the fallback)
+        return ""
 
 
 CLAUSE_SPLIT = r"(?:[.;!?]\s+|\s*,?\s+and then\s+|\s*,?\s+then\s+|\s*,\s+and\s+|\s+and\s+(?=(?:turn|put|play|pause|set|open|do not|dnd|mute|unmute|remind|show|what|volume)\b))"
@@ -6711,6 +6725,12 @@ class Task:
         if do == "web_click":
             r = br.call("click", n=a["n"])
             return f"clicked {r.get('clicked', '')!r}"
+        if do == "web_click_selector" and a.get("yt_query"):   # "play X on youtube": open the first video directly
+            vid = yt_first_video_id(str(a["yt_query"]))
+            if vid:
+                self.navigate(br, url=f"https://www.youtube.com/watch?v={vid}", newTab=False, focus=False, timeout=15,
+                              **({"tab": self.nav_tab} if getattr(self, "nav_tab", None) else {}))
+                return f"opened the first video ({vid})"
         if do == "web_click_selector":
             r = click_selector_call(br, a, getattr(self, "nav_tab", None))
             if not r:
