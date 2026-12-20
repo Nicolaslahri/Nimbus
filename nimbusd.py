@@ -5067,7 +5067,8 @@ class ShopLink:
             env = self.d.shop_env()
             driver = importlib.import_module("shop.driver").make_driver(adapter, env["bridge_call"], task_id, self.d.wallet,
                                                                        mint_pay_token=env["mint_pay_token"], approve_item=ui.approve_item,
-                                                                       decide=self.d.shop_decide, login_handle=login or "")
+                                                                       decide=self.d.shop_decide, login_handle=login or "",
+                                                                       progress=lambda i, n, text: ui._say("shopping", f"Step {i}/{n}: {text}", step=f"{i}/{n}"))
         except ImportError:
             raise RuntimeError(f"{adapter.name} is not supported yet (no browser driver installed)") from None
         audit = _ShopAudit(self.d.wallet)
@@ -9999,7 +10000,12 @@ class Daemon:
             if self._shop_brain_uses == 10:     # the replacement gets ready before it is needed
                 threading.Thread(target=self._shop_warm_spare, name="shop-brain-spare", daemon=True).start()
             try:
-                out = b.ask([{"type": "text", "text": system + "\n\n" + model_json(note)}])
+                img = note.get("_image") if isinstance(note, dict) else None       # the step loop's small screenshot, when it asked for one
+                note = {k: v for k, v in note.items() if k != "_image"} if img else note
+                parts = [{"type": "text", "text": system + "\n\n" + model_json(note)}]
+                if isinstance(img, str) and img and len(img) < 700_000:
+                    parts.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": img}})
+                out = b.ask(parts)
             except Exception:
                 self._shop_brain = None      # a broken brain is not reused
                 self._shop_close(b)

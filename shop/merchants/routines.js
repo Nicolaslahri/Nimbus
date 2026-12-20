@@ -18,6 +18,12 @@
   const STRIP = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb]/g;
   const NEVER = new Set(["head", "script", "style", "template", "noscript", "title", "meta", "link"]);
   const BLOCKISH = new Set(["br", "p", "div", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "ul", "ol", "button", "label"]);
+  // Defaults that hold whatever the caller's spec says (mirrors FINAL_PAY_RE / ACTION_DENY_RE in shop/merchants/base.py; a test
+  // keeps the two equal). A click, a select or a typed line is refused on a control that spends money even if a spec forgot to ask.
+  const DENY_LABEL = "(^\\s*pay\\s*$|\\bpay( now| securely)\\b|\\bpay [₹r]|\\bplace( your)? order|\\bbuy now\\b|\\bconfirm (and pay|order|payment)\\b|\\bcomplete (order|purchase|payment)\\b|\\bproceed to pay\\b|\\bmake (a )?payment\\b|\\border now\\b|\\bsubmit order\\b|\\bpay and place\\b|^\\s*pay (with|using|by|via)\\b)";
+  const DENY_ACTION = "(place[-_ ]?order|order[-_/]place|/pay(ment)?(/|$)|/buy(/|$)|buy[-_]?now|confirm[-_ ]?order|submit[-_ ]?order|spc/place|static-submit|proceed[-_ ]?to[-_ ]?pay)";
+  const PAYISH_ANCESTOR = "button, a[href], [role=button], input[type=submit], input[type=button], input[type=image]";
+  const SUBMITTERS = "button, input[type=submit], input[type=image], input[type=button], [role=button]";
   const REFS = new Map();
   const REV = new WeakMap();
 
@@ -195,15 +201,30 @@
     }
     return { status: "none" };
   }
+  function labelOf(doc, n) { return [textOf(n), n.getAttribute("aria-label") || "", n.getAttribute("title") || "", n.getAttribute("value") || "", labelledBy(doc, n)]; }
+  function deniedSelf(n, spec) {
+    const doc = n.ownerDocument, rxs = [re(DENY_LABEL)];
+    if (spec.deny_label) rxs.push(re(spec.deny_label));
+    for (const l of labelOf(doc, n)) if (l && rxs.some((rx) => rx.test(l))) return true;
+    const act = fingerprint(n, "")[1];
+    if (act) {
+      let p = ""; try { p = new URL(act).pathname; } catch (e) {}
+      if (re(DENY_ACTION).test(p) || (spec.deny_action && re(spec.deny_action).test(p))) return true;
+    }
+    return false;
+  }
+  // A control is a pay control if it is one, or sits inside one (a span inside the "Place your order" button is that button).
   function denied(n, spec) {
-    if (spec.deny_label) {
-      const rx = re(spec.deny_label);
-      for (const l of [textOf(n), n.getAttribute("aria-label") || "", n.getAttribute("title") || "", n.getAttribute("value") || ""]) if (l && rx.test(l)) return true;
-    }
-    if (spec.deny_action) {
-      const act = fingerprint(n, "")[1];
-      if (act) { let p = ""; try { p = new URL(act).pathname; } catch (e) {} if (re(spec.deny_action).test(p)) return true; }
-    }
+    if (deniedSelf(n, spec)) return true;
+    let a = n.parentElement;
+    for (let i = 0; a && i < 6; i++, a = a.parentElement) if (a.matches(PAYISH_ANCESTOR) && deniedSelf(a, spec)) return true;
+    return false;
+  }
+  // Anything in this control's form that spends money: Enter in a field, or a change event, may submit the form.
+  function formHasPay(n, spec) {
+    const f = n.form || (n.closest ? n.closest("form") : null);
+    if (!f) return false;
+    for (const b of f.querySelectorAll(SUBMITTERS)) if (visible(b) && deniedSelf(b, spec)) return true;
     return false;
   }
   function resolve(doc, spec) {
@@ -265,6 +286,7 @@
     let a = n;
     for (let i = 0; i < 8 && a && a.parentElement; i++) {
       a = a.parentElement;
+      if (a.tagName === "BODY" || a.tagName === "HTML") break;     // a page's whole text (and its inline scripts) is no card
       const t = a.textContent || "";
       if (t.length > 1500) break;
       const m = t.match(MONEY);
@@ -290,7 +312,7 @@
       const t = (n.getAttribute("type") || "").toLowerCase();
       if (tag === "input" && (t === "hidden" || t === "image")) continue;
       const ac = n.getAttribute("autocomplete") || "", name = (n.getAttribute("name") || "") + " " + (n.getAttribute("id") || "");
-      const sensitive = (tag === "input" || tag === "textarea") && (t === "password" || SENS_AC.test(ac) || SENS_NAME.test(name));
+      const sensitive = (tag === "input" || tag === "textarea") && (t === "password" || SENS_AC.test(ac) || SENS_NAME.test(name)) || (tag === "select" && (SENS_AC.test(ac) || SENS_NAME.test(name)));
       let kind, label;
       if (tag === "input" || tag === "textarea" || tag === "select") {
         kind = (t === "checkbox" || t === "radio") ? "choice" : ((t === "submit" || t === "button" || t === "reset") ? "button" : (tag === "select" ? "select" : "input"));
@@ -317,6 +339,13 @@
         row.href_origin = o;
       }
       if (kind === "link" || kind === "button") { row.image = imageOf(doc, n); row.price = priceOf(n); }
+      if (kind === "choice") row.checked = !!n.checked;
+      if (kind === "select" && !sensitive) {
+        const os = Array.from(n.options).filter((o) => !o.disabled && clean(o.textContent, 40)).slice(0, 15);
+        row.options = os.map((o) => clean(o.textContent, 40));
+        const sel = n.selectedIndex >= 0 ? n.options[n.selectedIndex] : null;
+        row.selected = sel ? clean(sel.textContent, 40) : "";
+      }
       // The list is capped, but a page's action controls (add to cart, buy, +/-) always make it: on a big product page
       // the add button sits after hundreds of links (live 2026-12-21, Amazon: never listed, "no_add_control"). Any site.
       const cap = Math.min(spec.max === undefined ? 80 : spec.max, 120);
@@ -342,6 +371,31 @@
     }
     return { lines: out };
   }
+  const fold = (x) => clean(x, 120).toLowerCase();
+  // Choose one option of a plain <select> by its visible text (or value). Nothing else is typed or changed; a select in a
+  // payment form, a sensitive one, or one whose form holds a pay control is refused.
+  function selectOp(doc, spec, base) {
+    const [nodes, err] = resolve(doc, spec);
+    if (err) return Object.assign(base, { ok: false, reason: err });
+    if (nodes.length !== 1) return Object.assign(base, { ok: false, reason: nodes.length ? "ambiguous" : "none" });
+    const n = nodes[0];
+    if (n.tagName.toLowerCase() !== "select") return Object.assign(base, { ok: false, reason: "not_a_select" });
+    if (SENS_AC.test(n.getAttribute("autocomplete") || "") || SENS_NAME.test((n.getAttribute("name") || "") + " " + (n.getAttribute("id") || ""))) return Object.assign(base, { ok: false, reason: "sensitive_field" });
+    if (disabled(n)) return Object.assign(base, { ok: false, reason: "disabled" });
+    if (denied(n, spec) || formHasPay(n, spec)) return Object.assign(base, { ok: false, reason: "pay_control_denied" });
+    const want = fold(spec.value);
+    if (!want || SECRETISH.test(want)) return Object.assign(base, { ok: false, reason: "bad_text" });
+    const opts = Array.from(n.options);
+    let hit = opts.filter((o) => fold(o.textContent) === want || fold(o.value) === want);
+    if (!hit.length) hit = opts.filter((o) => fold(o.textContent).startsWith(want));
+    if (hit.length !== 1) return Object.assign(base, { ok: false, reason: hit.length ? "ambiguous_option" : "no_such_option" });
+    if (hit[0].disabled) return Object.assign(base, { ok: false, reason: "option_disabled" });
+    n.scrollIntoView({ block: "center" });
+    n.selectedIndex = hit[0].index;
+    n.dispatchEvent(new Event("input", { bubbles: true }));
+    n.dispatchEvent(new Event("change", { bubbles: true }));
+    return Object.assign(base, { ok: true, selected: clean(hit[0].textContent, 60) });
+  }
   function typeSearch(doc, spec, base) {
     const [nodes, err] = resolve(doc, spec);
     if (err) return Object.assign(base, { ok: false, reason: err });
@@ -354,7 +408,11 @@
     const text = clean(spec.text, 80);
     if (!text || SECRETISH.test(text)) return Object.assign(base, { ok: false, reason: "bad_text" });
     if (disabled(n) || n.readOnly) return Object.assign(base, { ok: false, reason: "disabled" });
-    if (n.form && denied(n, spec)) return Object.assign(base, { ok: false, reason: "pay_control_denied" });
+    if (denied(n, spec) || formHasPay(n, spec)) return Object.assign(base, { ok: false, reason: "pay_control_denied" });
+    if (n.form) for (const f of n.form.querySelectorAll("input, textarea")) {   // a search box inside a form that also takes a password or card is not a search box
+      const ft = (f.getAttribute("type") || "").toLowerCase();
+      if (ft === "password" || SENS_AC.test(f.getAttribute("autocomplete") || "") || SENS_NAME.test((f.getAttribute("name") || "") + " " + (f.getAttribute("id") || ""))) return Object.assign(base, { ok: false, reason: "not_a_search_box" });
+    }
     n.scrollIntoView({ block: "center" });
     n.focus({ preventScroll: true });
     const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(n), "value");
@@ -388,6 +446,12 @@
     if (op === "elements") return Object.assign(base, { ok: true }, elementsOp(doc, spec));
     if (op === "page_lines") return Object.assign(base, { ok: true }, linesOp(doc, spec));
     if (op === "type_search") return typeSearch(doc, spec, base);
+    if (op === "select") return selectOp(doc, spec, base);
+    if (op === "scroll") {   // lazy lists load as the page moves; nothing is clicked
+      const w = doc.defaultView || window, dy = Math.round((w.innerHeight || 600) * 0.8) * (spec.dir === "up" ? -1 : 1);
+      w.scrollBy(0, dy);
+      return Object.assign(base, { ok: true, scrolled: 1 });
+    }
     if (op === "find_control") return Object.assign(base, { ok: true }, findControl(doc, spec));
     if (op === "click" || op === "reveal") {
       const [nodes, err] = resolve(doc, spec);

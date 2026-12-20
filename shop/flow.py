@@ -301,6 +301,9 @@ class OrderFlow:
         self._goto(S.MERCHANT)
         self._checkpoint()
 
+        ctx = getattr(drv, "set_context", None)
+        if callable(ctx):                                      # hints for a model-driven driver; nothing here is a secret
+            ctx(payment_pref=intent.payment_pref or "")
         self._goto(S.NAVIGATE)
         drv.open(intent.merchant_origin, NavTicket(intent.task_id, (intent.merchant_origin,), self.wall()))
         self._require_origin()

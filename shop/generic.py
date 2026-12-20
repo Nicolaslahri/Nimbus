@@ -67,6 +67,9 @@ class ControlView:
     inside: int = 0  # number of the nearest control this one sits in (a product card holds its own ADD), 0 = none
     image: str = ""  # the product photo address read from the same control/card (https only); never shown to the model
     price: str = ""  # the first price printed in the same product card (page text, cleaned); used to price a pick
+    options: tuple = ()  # a <select>'s choices (visible text, at most 15); empty for everything else
+    selected: str = ""  # a <select>'s current choice
+    checked: "bool | None" = None  # a checkbox or radio's state; None for everything else
 
 
 @dataclass(frozen=True)
@@ -152,16 +155,18 @@ class GenericShopper(MerchantAdapter):
         return self.origins[0] in {o.lower() for o in binding_origins}
 
     # ---- the model's view of a page
-    def r_elements(self) -> Routine:
-        return Routine("elements", self._spec("elements", max=80, pay_re=FINAL_PAY_RE, advance_re=ADVANCE_RE, advance_deny=ADVANCE_DENY_RE))
+    def r_elements(self, mx: int = 80) -> Routine:
+        return Routine("elements", self._spec("elements", max=mx, pay_re=FINAL_PAY_RE, advance_re=ADVANCE_RE, advance_deny=ADVANCE_DENY_RE))
 
-    def view(self, ex: Executor) -> tuple[list[ControlView], list[str], dict[int, str]]:
-        """-> (numbered controls, headings, number->ref map kept by the caller; the model only ever gets numbers)."""
-        raw = self.execute(ex, self.r_elements())
+    def view(self, ex: Executor, mx: int = 80) -> tuple[list[ControlView], list[str], dict[int, str]]:
+        """-> (numbered controls, headings, number->ref map kept by the caller; the model only ever gets numbers).
+        ``mx`` is how many controls are read before only action controls (add, +, -, pay, advance) are added: the page's
+        action controls always make the list, whatever the cap (the extension reads at most 120 + 20 of them)."""
+        raw = self.execute(ex, self.r_elements() if mx == 80 else self.r_elements(mx))
         out: list[ControlView] = []
         refs: dict[int, str] = {}
         num: dict[str, int] = {}
-        for i, r in enumerate(raw["elements"][:100], 1):
+        for i, r in enumerate(raw["elements"][:min(mx, 120) + 20], 1):
             # Every string from the page arrives fenced as untrusted text, ids too. An id must be the bare id: a fenced ref
             # never matched the extension's map (live 2026-12-21: every click 'stale_ref') and a fenced 'in' never
             # matched its card (every control 'inside' nothing, so 'no_add_control'). Any site.
@@ -185,8 +190,11 @@ class GenericShopper(MerchantAdapter):
             if r.get("kind") == "input" and not r.get("search_box"):
                 blocked = True  # free-text fields other than search are the user's or the wallet's, not the model's
             cls = str(r.get("class") or "")
+            opts = tuple(clean(o, 40) for o in (r.get("options") or [])[:15] if isinstance(o, str)) if r.get("kind") == "select" and not r.get("sensitive") else ()
             out.append(ControlView(i, str(r.get("kind", "button")), label, blocked, note, cls if cls in ("advance", "pay") else "",
-                                   num.get(str(r.get("in") or ""), 0), clean_image_url(r.get("image")), clean(r.get("price"), 30)))
+                                   num.get(str(r.get("in") or ""), 0), clean_image_url(r.get("image")), clean(r.get("price"), 30),
+                                   opts, clean(r.get("selected"), 40) if opts else "",
+                                   bool(r["checked"]) if r.get("kind") == "choice" and "checked" in r else None))
             refs[i] = str(r["ref"])
         heads = [("[suspicious text removed]" if looks_like_injection(h) else clean(h, 80)) for h in raw.get("headings", [])]
         return out, heads, refs
@@ -198,6 +206,25 @@ class GenericShopper(MerchantAdapter):
         if v.blocked or v.note in ("offsite",):
             raise RoutineFailed("click", f"control {n} is not available to the model ({v.note or 'blocked'})")
         self.execute(ex, Routine("click", self._spec("click", target={"ref": refs[n]}, deny_label=FINAL_PAY_RE, deny_action=ACTION_DENY_RE)))
+
+    def select_numbered(self, ex: Executor, views: list[ControlView], refs: dict[int, str], n: int, value: str) -> str:
+        """Choose one option of a numbered <select>. -> the option's own text. The routine refuses sensitive selects and any select
+        in a form that holds a pay control; the option must be one the page listed."""
+        v = next((x for x in views if x.n == n), None)
+        if v is None or n not in refs or v.kind != "select":
+            raise RoutineFailed("select", "not a select")
+        if v.blocked or v.note in ("offsite", "disabled"):
+            raise RoutineFailed("select", f"control {n} is not available to the model ({v.note or 'blocked'})")
+        t = clean(value, 60)
+        if not t or _SECRETISH.search(t) or looks_like_injection(t):
+            raise RoutineFailed("select", "text looks like a secret or an instruction")
+        if v.options and t.lower() not in {o.lower() for o in v.options} and not any(o.lower().startswith(t.lower()) for o in v.options):
+            raise RoutineFailed("select", "no such option")
+        raw = self.execute(ex, Routine("select", self._spec("select", target={"ref": refs[n]}, value=t, deny_label=FINAL_PAY_RE, deny_action=ACTION_DENY_RE)))
+        return clean(raw.get("selected"), 60)
+
+    def scroll(self, ex: Executor, direction: str = "down") -> None:
+        self.execute(ex, Routine("scroll", self._spec("scroll", dir="up" if direction == "up" else "down")))
 
     def plan_search_text(self, views: list[ControlView], refs: dict[int, str], n: int, text: str) -> TypeRequest:
         """Validates a typing request for nimbusd's existing typing path. The routines themselves cannot type."""
@@ -213,12 +240,12 @@ class GenericShopper(MerchantAdapter):
     def r_lines(self, mx: int = 150) -> Routine:
         return Routine("page_lines", self._spec("page_lines", max=mx))
 
-    def lines(self, ex: Executor) -> list[str]:
+    def lines(self, ex: Executor, mx: int = 150) -> list[str]:
         """Visible text of the page as short, sanitised lines: injection-looking lines are replaced; digit runs of five or
         more are masked by the caller before the model sees them. Used to read a cart; the model answers with line numbers."""
-        raw = self.execute(ex, self.r_lines())
+        raw = self.execute(ex, self.r_lines(mx))
         out = []
-        for t in list(raw.get("lines") or [])[:150]:
+        for t in list(raw.get("lines") or [])[:mx]:
             t = clean(t, 100)
             out.append("[suspicious text removed]" if looks_like_injection(t) else t)
         return out

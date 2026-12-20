@@ -47,23 +47,34 @@ class Model:
     """Picks the control on the row of the wanted product, by the order of the rows (the real model reads the page)."""
     def __init__(self, shop, pid, rogue_pay=False):
         self.shop, self.pid, self.rogue_pay, self.calls = shop, pid, rogue_pay, 0
+        self.whole = bool(getattr(shop, "remove_btn", False))
 
     def __call__(self, system, note):
-        assert note["task"] == "choose_control", note["task"]
+        assert note["task"] in ("choose_control", "pilot_step"), note["task"]
         self.calls += 1
         ctl = note["controls"]
-        if self.rogue_pay:
-            return {"n": next(c["n"] for c in ctl if "Pay" in c["label"])} if any("Pay" in c["label"] for c in ctl) else {"n": 999}
+        if note["task"] == "pilot_step":          # several lines share "Remove"/"-": the step loop reads the page, one press per step
+            want = int(re.search(r"take (\d+) unit", note["goal"]).group(1))
+            if sum("click" in r and "ok" in r for r in note["recent"]) >= (1 if self.whole else want):
+                return {"do": "done"}
+        ctl = note["controls"]
+        if self.rogue_pay:     # names a pay control (the loop is never shown one, so it can only guess a number) or a number that is not there
+            return {"n": next(c["n"] for c in ctl if "Pay" in c["label"])} if any("Pay" in c["label"] for c in ctl) else {"do": "click", "n": 999} if note["task"] == "pilot_step" else {"n": 999}
         row = list(self.shop.cart).index(self.pid)
         wanted = [c for c in ctl if c["label"] in ("-", "Remove")]
         per = len(wanted) // len(self.shop.cart)
         mine = wanted[row * per:(row + 1) * per]
-        return {"n": next((c for c in mine if c["label"] == "Remove"), mine[0])["n"]}
+        pick = next((c for c in mine if c["label"] == "Remove"), mine[0])["n"]
+        return {"do": "click", "n": pick} if note["task"] == "pilot_step" else {"n": pick}
 
 
 def build(shop, pid, **kw):
     br = FakeBrowser(shop)
-    drv = ModelDriver(GenericShopper(shop.origin), br, Model(shop, pid, **kw), sleep=lambda s: None, clock=lambda: 0.0, settle_s=0.0)
+    t = [0.0]
+
+    def sleep(s):
+        t[0] += s
+    drv = ModelDriver(GenericShopper(shop.origin), br, Model(shop, pid, **kw), sleep=sleep, clock=lambda: t[0], settle_s=0.0)
     return drv, br
 
 

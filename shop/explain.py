@@ -77,6 +77,10 @@ _WHAT = {
     "no_answer": ("I did not hear back from you in time", "ask me again"),
     "no_pay_token": ("the payment step was not approved", "ask me again"),
     "no_tab": ("the shop tab is not open any more", "ask me again"),
+    "ai_step_limit": ("I went through many steps on the page and did not reach the end", "finish it in your browser"),
+    "ai_slow": ("my reading of the page took too long", "try again in a moment"),
+    "ai_stuck": ("I got stuck on the same page", "finish that step in your browser, then ask me again"),
+    "ai_pay_attempts": ("I kept reaching for the pay button, which only you can press", "nothing was charged; finish it in your browser"),
 }
 
 
@@ -85,6 +89,9 @@ def plain_reason(reason: str, state: str = "") -> tuple[str, str]:
     if r.startswith("site_says:"):
         said = r.split(":", 1)[1].strip().rstrip(".")
         return f"the shop says \u201c{said}\u201d", "it is in your cart; try again later or finish it in your browser"
+    if r.startswith("ai_stop:"):
+        said = r.split(":", 1)[1].strip().rstrip(".")
+        return f"I had to stop: {said}", "do that step in your browser, then ask me again"
     if r.startswith("not_found"):
         return "I could not find that on the shop's page", "check the spelling, or name the brand and size"
     if r.startswith("approval_refused"):

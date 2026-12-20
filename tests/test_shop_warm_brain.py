@@ -38,6 +38,24 @@ class WarmShopBrain(unittest.TestCase):
                 d.shop_decide("rules", {"x": 1})
         self.assertEqual(FakeBrain.made, 1)
 
+    def test_a_screenshot_goes_as_an_image_block_and_never_into_the_text(self):
+        d = nimbusd.Daemon.__new__(nimbusd.Daemon)
+        d.cfg, d.model = {}, "m"
+        d._shop_brain, d._shop_brain_uses, d._shop_brain_lock, d._shop_spare = None, 0, threading.Lock(), None
+        seen = []
+
+        class Brain(FakeBrain):
+            def ask(self, msgs):
+                seen.append(msgs)
+                return {"do": "wait"}
+        with mock.patch.object(nimbusd, "make_brain", side_effect=lambda *a, **k: Brain()):
+            d.shop_decide("rules", {"goal": "g", "_image": "Zm9v"})
+            d.shop_decide("rules", {"goal": "g"})
+        self.assertEqual([m["type"] for m in seen[0]], ["text", "image"])
+        self.assertEqual(seen[0][1]["source"]["data"], "Zm9v")
+        self.assertNotIn("Zm9v", seen[0][0]["text"])
+        self.assertEqual([m["type"] for m in seen[1]], ["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

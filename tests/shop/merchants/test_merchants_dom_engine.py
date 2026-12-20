@@ -188,8 +188,10 @@ class RoutineTests(unittest.TestCase):
             self.assertEqual(engine.run(p, {"op": op, "target": {"loc": L("input")}, "text": "x"})["reason"], "unknown_op")
         js = open(os.path.join(os.path.dirname(engine.__file__), "routines.js"), encoding="utf-8").read()
         import re
-        # the only code that may write into a field is typeSearch (search boxes only); nothing else in the file does
-        a, b = js.index("  function typeSearch("), js.index("  function run(spec, doc)")
+        # the only code that may write into a field is selectOp (an option of a plain drop-down) and typeSearch (search boxes
+        # only); nothing else in the file does
+        a, b = js.index("  const fold = "), js.index("  function run(spec, doc)")
+        self.assertLess(js.index("  function selectOp("), js.index("  function typeSearch("))
         outside = js[:a] + js[b:]
         for bad in (r"\.value\s*=", r"dispatchEvent", r"execCommand", r"innerHTML", r"eval\(", r"new Function", r"XMLHttpRequest", r"fetch\(", r"postMessage"):
             self.assertIsNone(re.search(bad, outside), bad)

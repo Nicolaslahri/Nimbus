@@ -9,7 +9,7 @@ Every shop (Blinkit, Zepto, Instamart, Amazon.in, Flipkart, or any site or URL t
 | `base.py` | `MerchantAdapter` (identity, origin gate, look-alike check), typed bounded results, money/fee/injection helpers, `FINAL_PAY_RE` and the other site-independent label rules |
 | `sites.py` | `SiteHint`: **non-selector facts only** for shops Nimbus has met: display name, exact origins, search URL template, login mode. A hint only makes an order stop sooner when it is wrong |
 | `__init__.py` | `KnownSite` (a hint as identity, no rules), `all_adapters`, `get_adapter`, `adapter_for_origin` |
-| `routines.js` | the engine the extension runs in each frame (copy: `extension/wallet/routines.js`). Ops: `elements`, `page_lines`, `read`, `click`, `reveal`, `find_control`, `press`, `type_search` |
+| `routines.js` | the engine the extension runs in each frame (copy: `extension/wallet/routines.js`). Ops: `elements`, `page_lines`, `read`, `click`, `reveal`, `find_control`, `press`, `type_search`, `select` (a plain drop-down option), `scroll`. Pay controls are refused by every click/select/type, built-in, whatever the spec says |
 | `engine.py`, `dom.py` | Python reference of the same engine and selector subset (tests, `MiniBrowser`); `tests/shop/merchants/test_merchants_js_parity.py` runs both in headless Chromium and compares |
 | `driver.py` | `AdapterDriver`: adapter + browser host, the post-confirmation half of `shop.flow.Driver` (origin, pay control, handoff, result) |
 | `../generic.py` | `GenericShopper`: bounded numbered view of the page's controls, blocked pay/sensitive controls, page lines, search-only typing, no wallet fill without an exact origin binding |

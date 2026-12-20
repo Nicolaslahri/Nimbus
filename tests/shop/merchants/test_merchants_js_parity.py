@@ -134,6 +134,51 @@ class ParityTests(unittest.TestCase):
         ]
         self.compare("engine-page", html, specs)
 
+    PILOT_PAGE = (
+        '<header><a href="/">Shop</a></header>'
+        '<div class="c"><a href="/p/1">Amul Milk</a><span>\u20b929</span><button id="a1">Add to cart</button></div>'
+        '<div class="c"><a href="/p/2">Dahi</a><span>\u20b921</span><span>\u20b922</span><span>\u20b923</span><span>\u20b924</span><button>x</button></div>'
+        '<span id="lbl">Place your order</span><button id="lb" aria-labelledby="lbl"></button>'
+        '<button id="ov" style="opacity:0.01">Add</button><button id="inv" style="opacity:0.0005">Hidden add</button>'
+        '<select id="size" aria-label="Size"><option>Select size</option><option>500 ml</option><option disabled>Sold out</option><option>1 L</option></select>'
+        '<select id="qty" aria-label="Quantity"><option>1</option><option selected>2</option></select>'
+        '<select id="cc" name="cardExpiryMonth"><option>01</option></select>'
+        '<input type="radio" aria-label="UPI" checked><input type="radio" aria-label="COD">'
+        '<form action="/find" onsubmit="return false"><input id="q" type="text" name="q" placeholder="Search"><button type="submit">Go</button></form>'
+        '<form action="/spc/place"><input id="q2" type="text" name="q" placeholder="Search"><select id="emi" aria-label="EMI"><option>3</option><option>6</option></select>'
+        '<button id="pay" type="submit"><span id="inner">now</span> Place your order</button></form>'
+        '<form action="/c"><input id="q3" type="text" name="q" placeholder="Search"><input type="password" name="pw"></form>'
+        '<div id="fill">' + "".join(f'<a href="/x/{i}">Link {i}</a>' for i in range(150)) + '</div>'
+        '<div role="button" id="late">ADD</div><button id="late2" aria-label="Add to cart"></button>')
+
+    def test_pilot_features_agree(self):
+        """Controls the AI step loop works with: drop-down options, radio state, price in the card, aria-labelledby, the near-invisible
+        overlay, action controls past the cap, and the refusals (pay control and everything inside one, selects and typing)."""
+        el = {"op": "elements", "max": 80, "pay_re": FINAL_PAY_RE, "advance_re": ADVANCE_RE, "advance_deny": ADVANCE_DENY_RE}
+        t = lambda i: {"loc": {"css": f"#{i}"}}  # noqa: E731
+        specs = [el, {**el, "max": 120}, {"op": "page_lines", "max": 150}]
+        specs += [{"op": "select", "target": t("size"), "value": "1 l"}, {"op": "select", "target": t("size"), "value": "sold out"},
+                  {"op": "select", "target": t("size"), "value": "huge"}, {"op": "select", "target": t("qty"), "value": "1"},
+                  {"op": "select", "target": t("cc"), "value": "01"}, {"op": "select", "target": t("a1"), "value": "x"},
+                  {"op": "select", "target": t("emi"), "value": "6"}]
+        specs += [{"op": "click", "target": t(i)} for i in ("pay", "inner", "lb", "a1")]
+        specs += [{"op": "type_search", "target": t(i), "text": "milk"} for i in ("q", "q2", "q3")]
+        specs += [{"op": "scroll", "dir": "down"}, {"op": "key", "key": "Enter"}]
+        html = f"<html><body>{self.PILOT_PAGE}</body></html>"
+        py_page = engine.Page(html, "https://x.test/p")
+        want = [norm(engine.run(py_page, s)) for s in specs]
+        got = [norm(r) for r in run_in_browser(html, specs)]
+        for i, (w, g) in enumerate(zip(want, got)):
+            self.assertEqual(w, g, f"spec {i} ({specs[i]['op']} {specs[i].get('target', '')} {specs[i].get('value', '')})")
+        rows = {r["label"]: r for r in want[0]["elements"] if r["kind"] in ("select", "choice")}
+        self.assertEqual(rows["Size"]["options"], ["Select size", "500 ml", "1 L"])
+        self.assertEqual((rows["Quantity"]["selected"], rows["UPI"]["checked"], rows["COD"]["checked"]), ("2", True, False))
+        self.assertEqual(rows["[sensitive field]"]["kind"], "select")
+        labels = [r["label"] for r in want[1]["elements"]]
+        self.assertIn("Add", labels)
+        self.assertIn("Add to cart", labels)                    # past the cap, action controls are still listed
+        self.assertNotIn("Hidden add", labels)
+
     def test_product_photos_agree(self):
         cards = ('<div><div class="c"><img src="https://cdn.shop.example/amul.jpg"><a href="https://shop.example/p/1">Amul Taaza Toned Milk 500 ml</a><div>\u20b929</div><button>ADD</button></div>'
                  '<div class="c"><a href="https://shop.example/p/3">Nandini Milk 1 L</a><div>\u20b952</div><button>ADD</button></div>'

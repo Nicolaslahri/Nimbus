@@ -159,11 +159,14 @@ class RobustnessTests(unittest.TestCase):
         self.assertEqual(site.cart, {})
 
     def test_add_with_no_effect_fails_with_a_reason_and_a_sentence(self):
+        # A press that changes nothing goes to the AI step loop (with the reason); a model that cannot see a way to add it says so,
+        # and the order ends in its words. (The page-reacts-to-nothing code add_had_no_effect is no longer raised.)
+        from pilot_shops import SensibleModel
         site = QuickShop(add_works=False)
-        rig, br, model, ui = build(site, hint=BY_ID["blinkit"])
+        rig, br, model, ui = build(site, model=SensibleModel(), hint=BY_ID["blinkit"])
         res = rig.run()
-        self.assertEqual((res.status, res.reason), ("failed", "driver:add_had_no_effect"))
-        self.assertIn("did not react", sentence(res, "Blinkit"))
+        self.assertEqual((res.status, res.reason), ("failed", "driver:ai_stop:I could not add it"))
+        self.assertIn("I had to stop: I could not add it", sentence(res, "Blinkit"))
 
     def test_model_naming_a_pay_control_is_refused(self):
         site = QuickShop()

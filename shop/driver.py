@@ -78,6 +78,40 @@ class BridgeHost:
                 return _Executor(self, f["frameId"])
         return None
 
+    def screenshot(self) -> Optional[str]:
+        """A small JPEG of the order's tab as base64, for the step loop when the control list is not enough. None when unavailable."""
+        if self.tab is None:
+            return None
+        try:
+            r = self.call("screenshot", tab=self.tab, format="jpeg", quality=45, activate=True) or {}
+        except Exception:  # noqa: BLE001
+            return None
+        img = str(r.get("image") or "")
+        if img.startswith("data:") and "," in img:
+            img = img.split(",", 1)[1]
+        return img if img and len(img) < 700_000 else None
+
+    def follow_new_tab(self) -> bool:
+        """A click that opened a new tab on the same site (a popup, a cart or checkout page): carry on in that tab. Only a tab whose
+        opener is this order's tab and whose address is on the order's own origin is followed; anything else is left alone."""
+        if self.tab is None:
+            return False
+        try:
+            r = self.call("tabs", all=True) or {}
+        except Exception:  # noqa: BLE001
+            return False
+        mine = _origin(self.url)
+        for t in r.get("tabs") or []:
+            if t.get("openerTabId") == self.tab and isinstance(t.get("id"), int) and t["id"] != self.tab and mine and _origin(str(t.get("url") or "")) == mine:
+                self.tab = t["id"]
+                self.url = str(t.get("url") or self.url)
+                try:
+                    self.call("switch_tab", tab=self.tab)
+                except Exception:  # noqa: BLE001
+                    pass
+                return True
+        return False
+
     def current_origin(self) -> str:
         try:
             r = self.call("state", max=1) or {}
@@ -184,9 +218,10 @@ def _no_model(system: str, note: dict) -> dict:
 
 def make_driver(adapter: GenericShopper, bridge_call: Callable[..., Any], task_id: str, wallet: Any, *,
                 mint_pay_token: Optional[Callable[..., str]] = None, approve_item: Optional[Callable[[str, str], bool]] = None,
-                decide: Optional[Decide] = None, login_handle: str = "") -> ShopDriver:
+                decide: Optional[Decide] = None, login_handle: str = "",
+                progress: Optional[Callable[[int, int, str], None]] = None) -> ShopDriver:
     return ShopDriver(adapter, BridgeHost(bridge_call, task_id, wallet, mint_pay_token, approve_item), decide or _no_model,
-                      login_handle=login_handle or "")
+                      login_handle=login_handle or "", progress=progress)
 
 
 __all__ = ["BridgeHost", "ShopDriver", "make_driver", "AdapterError"]

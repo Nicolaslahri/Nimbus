@@ -375,7 +375,7 @@ def decls_hide(d: dict) -> bool:
     op = d.get("opacity")
     if op is not None:
         try:
-            if float(op) <= 0.01:
+            if float(op) <= 0.001:
                 return True
         except ValueError:
             pass

@@ -221,7 +221,7 @@ async function opCloseTab(args, ctx) {
 
 function tabRow(t) {
   return { id: t.id, windowId: t.windowId, index: t.index, active: !!t.active, title: clip(t.title || "", 80), url: clip(t.url || t.pendingUrl || "", 200),
-    status: t.status, pinned: !!t.pinned, audible: !!t.audible, ...(t.groupId > 0 ? { groupId: t.groupId } : {}), ...(opened.has(t.id) ? { openedByNimbus: true } : {}) };
+    status: t.status, pinned: !!t.pinned, audible: !!t.audible, ...(t.groupId > 0 ? { groupId: t.groupId } : {}), ...(opened.has(t.id) ? { openedByNimbus: true } : {}), ...(Number.isInteger(t.openerTabId) ? { openerTabId: t.openerTabId } : {}) };
 }
 
 async function opTabs(args) {

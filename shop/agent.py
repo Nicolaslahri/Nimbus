@@ -14,6 +14,11 @@ What the model sees and does
   * Its answers are numbers and short strings that code checks (``n`` must exist and not be blocked; a price must appear on the
     page). The deterministic matcher (``shop.cart.pick_best``) and the cart diff (``verify_cart``) still run on what it chose.
 
+Hybrid: the word lists stay for what is instant and unambiguous (one ADD on a card, one "Proceed", the cart link). When a rule does not
+clearly apply (a size to pick, a popup or offer after adding, several "Proceed" controls, a payment method to choose, a cart whose lines
+share one "Remove") ``shop.pilot.Pilot`` drives: the model sees every control and the page text, answers ONE JSON action per step, code
+checks and runs it, up to 25 steps. See that module for the hard rules, which are code and never the model's.
+
 Safety stays outside the model: pay controls are found by label text (``FINAL_PAY_RE``) and can be pressed only through
 ``press_pay(permit)`` after the user's yes; ``click`` routines refuse pay-like labels and form actions in the page itself;
 every routine result passes the origin gate; the only text typed is a search query into a plain search box.
@@ -27,6 +32,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 from .generic import ControlView, GenericShopper
+from .pilot import Pilot
 from .merchants.base import AdapterError, FINAL_PAY_RE, PayControl, RoutineFailed, looks_like_injection, mask_digits, parse_money
 from .merchants.driver import AdapterDriver, BrowserHost, _guarded
 
@@ -48,6 +54,8 @@ MINUS_RE = re.compile(r"^(-|\u2212|\u2013|minus|decrease( quantity)?|reduce( qua
 SEARCH_OPENER_RE = re.compile(r"^search\b", re.I)
 SEARCH_GO_RE = re.compile(r"^(search|go)$", re.I)
 SUBMIT_LOGIN_RE = re.compile(r"^(log ?in|sign ?in|continue|submit|next)$", re.I)
+DECLINE_RE = re.compile(r"\b(no,? thanks?|no thank you|skip|not now|maybe later|decline|continue without|dismiss|close|cancel)\b", re.I)
+OFFER_RE = re.compile(r"\b(protect|protection|warranty|insurance|assurance|add[- ]?on|gift ?wrap|membership|subscribe|donat)", re.I)
 ADV_STEP_RE = re.compile(r"^(proceed|checkout|continue|next|select address|confirm address|save|deliver here|use this address|deliver to|use this payment method|use this method|select (a )?payment method)", re.I)
 BUSY_RE = re.compile(r"\b(loading|please wait|fetching|searching)\b|\u2026$|\.\.\.$", re.I)
 OUT_OF_STOCK_RE = re.compile(r"out of stock|sold out|notify me|currently unavailable|unavailable", re.I)
@@ -151,8 +159,11 @@ class ModelDriver(AdapterDriver):
 
     def __init__(self, adapter: GenericShopper, host: BrowserHost, decide: Decide, *, login_handle: str = "",
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
-                 settle_s: float = SETTLE_S, poll_s: float = POLL_S):
+                 settle_s: float = SETTLE_S, poll_s: float = POLL_S, progress: Optional[Callable[[int, int, str], None]] = None):
         super().__init__(adapter, host)
+        self.progress = progress              # (step, of, text): the UI shows "step 7/25: click Continue"
+        self._cap = 80                        # controls read per page; the step loop reads more (pilot.CONTROL_CAP)
+        self.payment_pref = ""                # what the user said about paying, given to the step loop as a hint (never a number)
         self.adapter: GenericShopper = adapter
         self.decide, self.login_handle = decide, login_handle
         self.sleep, self.clock, self.settle_s, self.poll_s = sleep, clock, settle_s, poll_s
@@ -161,11 +172,28 @@ class ModelDriver(AdapterDriver):
 
     # ---- seeing the page
     def _look(self) -> tuple[list[ControlView], list[str], dict[int, str]]:
-        return self.adapter.view(self.host.executor())
+        return self.adapter.view(self.host.executor(), self._cap)
 
     @staticmethod
     def _sig(views: Sequence[ControlView]) -> str:
-        return hashlib.sha1("\n".join(f"{v.kind}|{v.label}|{v.inside}" for v in views).encode()).hexdigest()[:16]
+        return hashlib.sha1("\n".join(f"{v.kind}|{v.label}|{v.inside}|{v.selected}|{v.checked}" for v in views).encode()).hexdigest()[:16]
+
+    def set_context(self, **kw: Any) -> None:
+        """What the order says that the step loop may use as a hint. Called by the flow before it starts."""
+        pp = str(kw.get("payment_pref") or "")
+        self.payment_pref = {"site_saved": "the card or method the shop has saved", "upi_app": "UPI"}.get(pp, pp.split(":", 1)[0][:20])
+
+    def _pilot(self, kind: str, facts: Mapping[str, Any], *, check_final: Optional[Callable[[], bool]] = None, max_steps: Optional[int] = None):
+        """The AI step loop (shop.pilot) for a part of the order no word list covers. A stop, a limit or a slow model ends the order
+        with a plain reason; the safety rules live in the pilot and in the page routines, never in the model."""
+        out = Pilot(self, progress=self.progress).run(kind, {"payment": self.payment_pref, **facts}, check_final=check_final, max_steps=max_steps)
+        if out.status in ("done", "final"):
+            return out
+        if out.status == "stop":
+            if out.reason == "login_required":
+                raise _fail("login_required")
+            raise _fail("ai_stop:" + re.sub(r"[^A-Za-z0-9 ,.'-]+", "", out.reason)[:44])
+        raise _fail({"limit": "ai_step_limit", "slow": "ai_slow", "stuck": "ai_stuck", "pay_attempts": "ai_pay_attempts"}.get(out.status, "ai_stuck"))
 
     def _wait_view(self, *, until: Optional[Callable[[tuple], bool]] = None, require_change_from: str = "", limit: Optional[float] = None):
         """Polls the page's controls until it has stopped changing (two equal reads in a row), for a few seconds at most. With
@@ -463,6 +491,7 @@ class ModelDriver(AdapterDriver):
                 a, hops = (by[a].inside if a in by else 0), hops + 1
             return False
         adds = [v for v in adds if not _nested(v)]
+        facts = {"product": c.title, "unit": c.unit, "quantity": quantity}
         if len(adds) == 1:
             first = adds[0]
         elif adds:
@@ -475,15 +504,20 @@ class ModelDriver(AdapterDriver):
             views, heads, refs = self._wait_view(require_change_from=before)
             pool = [v for v in views if v.kind in ("button", "link", "input") and not v.blocked and v.note not in ("disabled", "offsite")
                     and (ADD_RE.search(v.label) or re.search(r"\badd to (cart|bag|basket)\b", v.label, re.I))]
-            first = pool[0] if len(pool) == 1 else self._choose(views, heads, f'add the product "{c.title}" to the cart', lambda v: v in pool) if pool else None
-            if first is None:
-                raise _fail("no_add_control")
-        before = self._sig(views)
+            if len(pool) != 1 or self._has_variants(views):   # the word list does not clearly apply (a size to pick, two add buttons, none): the AI drives
+                self._pilot("add", {**facts, "note": "You are on the product's page."})
+                return
+            first = pool[0]
+        before, was = self._sig(views), {v.label for v in views}
         self._click(views, refs, first)
         views, heads, refs = self._wait_view(require_change_from=before)
-        if self._sig(views) == before:
-            raise _fail("add_had_no_effect")
-        for _ in range(max(0, quantity - 1)):             # the + stepper (or the same add control again) once per extra unit
+        if self._sig(views) == before:                    # pressed, nothing happened: a choice or a location is probably missing
+            self._pilot("add", {**facts, "note": "The add control was pressed once and the page did not react."})
+            return
+        if self._offer_appeared(was, views):              # a popup or an offer came up: the AI declines it and confirms the item is in
+            self._pilot("add", {**facts, "note": "The add control was pressed; a popup or an offer may be open."})
+            return
+        for done in range(1, max(1, quantity)):           # the + stepper (or the same add control again) once per extra unit
             card2 = self._find_card(views, refs, c)
             scope = self._within(views, card2.n) if card2 is not None else views
             plus = [v for v in scope if PLUS_RE.search(v.label) and not v.blocked and v.note != "disabled"]
@@ -492,10 +526,33 @@ class ModelDriver(AdapterDriver):
                 again = [v for v in scope if ADD_RE.search(v.label) and not v.blocked and v.note != "disabled"]
                 nxt = again[0] if len(again) == 1 else None
             if nxt is None:
-                raise _fail("quantity_not_reached")
+                self._pilot("add", {**facts, "note": f"{done} of {quantity} units are in the cart already: raise the quantity to {quantity}."})
+                return
             before = self._sig(views)
             self._click(views, refs, nxt)
             views, heads, refs = self._wait_view(require_change_from=before)
+
+    def _plain_step(self, views: Sequence[ControlView]) -> bool:
+        """A page whose one "Continue" can be pressed without a choice: no options to pick, or the shop already ticked one and the
+        user named no preference. Radio options with none ticked, or a payment preference to honour, are the AI's to decide."""
+        choices = [v for v in views if v.kind == "choice" and not v.blocked and v.note != "disabled"]
+        if not choices:
+            return True
+        return not self.payment_pref and any(v.checked for v in choices)
+
+    @staticmethod
+    def _has_variants(views: Sequence[ControlView]) -> bool:
+        """A product page that asks for a choice (a size, a colour, a pack) before it can be added: any drop-down that is not
+        just a quantity, or a group of radio options."""
+        sel = [v for v in views if v.kind == "select" and not v.blocked and v.note != "disabled" and not re.search(r"qty|quantit", v.label, re.I)]
+        radios = [v for v in views if v.kind == "choice" and not v.blocked and v.note != "disabled"]
+        return bool(sel) or len(radios) >= 2
+
+    @staticmethod
+    def _offer_appeared(before: set, views: Sequence[ControlView]) -> bool:
+        """After pressing add: a control that was not there before and that dismisses something or sells something extra."""
+        return any(v.label not in before and v.kind in ("button", "link") and not v.blocked and (DECLINE_RE.search(v.label) or OFFER_RE.search(v.label))
+                   for v in views)
 
     # ---- address, slot, checkout
     @_guarded
@@ -552,7 +609,12 @@ class ModelDriver(AdapterDriver):
             if not pool:
                 raise _fail("no_remove_control")
             kind = "its remove control or its minus control" if whole_line else "its minus (decrease quantity) control"
-            pick = self._choose(views, heads, f"take one unit out of {goal_line}: choose {kind}", lambda v: v in pool)
+            if len(pool) == 1:
+                pick = pool[0]
+            else:                                         # several lines have the same "Remove"/"-": the AI reads the page and picks the right line's
+                self._pilot("remove", {"product": name, "quantity": left,
+                                       "note": "Use its remove control: the whole line goes." if whole_line else "Use its minus (decrease quantity) control once per unit."})
+                return
             if pick is None:
                 raise _fail("no_remove_control")
             before = self._sig(views)
@@ -636,28 +698,33 @@ class ModelDriver(AdapterDriver):
 
     @_guarded
     def read_cart(self) -> Mapping:
+        """Reads the final review page. Words first: a single "Proceed"/"Continue" is pressed at once. Anything else (no such control,
+        several, an offer in the way, a choice to make) goes to the AI step loop, which ends only on a page where code finds a usable
+        pay control. Then the cart is read from that page's lines."""
         parsed: Optional[dict] = None
-        for step in range(MAX_ADVANCE + 1):
-            lines = self._wait_lines()
-            parsed = self._parse_cart(lines)
-            self._pay = self._pay_control() if parsed is not None else None
-            if parsed is not None and self._pay is not None:
-                return parsed
+        lines: list[str] = []
+        rule_steps = 0
+        for rnd in range(MAX_ADVANCE + 4):
+            pay = self._pay_control()
+            if pay is not None:
+                lines = self._wait_lines()
+                parsed = self._parse_cart(lines)
+                self._pay = self._pay_control() if parsed is not None else None
+                if parsed is not None and self._pay is not None:
+                    return parsed
+                if rnd >= 1 and parsed is None:
+                    break
             views, heads, refs = self._wait_view()
-            adv = next((v for v in views if v.cls == "advance" and ADV_STEP_RE.search(v.label) and not v.blocked and v.note not in ("disabled", "offsite")), None)
-            if adv is None and step < MAX_ADVANCE:
-                # Hybrid: the word list did not find the next step (every shop words it its own way), so the AI picks it
-                # from the page. It never sees a pay control (blocked in the page, and refused again below), and it may
-                # answer that there is none.
-                adv = self._choose(views, heads, "the control that moves this order one step forward toward the final review "
-                                   "page (choose address, choose delivery, choose payment method, continue). NEVER a control "
-                                   "that pays, places or confirms the order. Answer null if there is none.",
-                                   lambda v: v.cls != "pay" and not FINAL_PAY.search(v.label) and v.kind in ("button", "link", "choice"))
-            if adv is None or step == MAX_ADVANCE:
+            advs = [v for v in views if v.cls == "advance" and ADV_STEP_RE.search(v.label) and not v.blocked and v.note not in ("disabled", "offsite")]
+            if len(advs) == 1 and rule_steps < MAX_ADVANCE and self._plain_step(views):
+                before = self._sig(views)
+                rule_steps += 1
+                self._click(views, refs, advs[0])      # "Proceed"/"Continue": a plain step, never anything that looks like paying
+                self._wait_view(require_change_from=before)
+                continue
+            if pay is not None:
                 break
-            before = self._sig(views)
-            self._click(views, refs, adv)          # "Proceed"/"Continue": a plain step, never anything that looks like paying
-            self._wait_view(require_change_from=before)
+            self._pilot("checkout", {}, check_final=lambda: self._pay_control() is not None)
         said = _blocking_line(lines) if parsed is not None else ""
         if said:   # the shop itself says why it cannot take the order (live: Blinkit "No delivery partners available" at 2:41 am)
             raise _fail("site_says:" + said[:48])

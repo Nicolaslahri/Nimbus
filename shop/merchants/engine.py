@@ -60,6 +60,10 @@ class Page:
         self.focused: Node | None = None
         self.typed: list = []
         self.on_type = None
+        self.selected: list = []
+        self.on_select = None
+        self.scrolls: list = []
+        self._ids: dict | None = None
 
     def ref(self, node: Node) -> str:
         r = self._rev.get(id(node))
@@ -180,25 +184,71 @@ def _fingerprint(page: Page, n: Node, label: str) -> tuple[str, str]:
     return fp, action
 
 
+def _by_id(page: Page, ident: str):
+    if page._ids is None:
+        page._ids = {}
+        for d in page.doc.root.descendants():
+            i = d.attrs.get("id")
+            if i and i not in page._ids:
+                page._ids[i] = d
+    return page._ids.get(ident)
+
+
+def _labelled_by(page: Page, n: Node) -> str:
+    """The text of the elements an aria-labelledby names (same as labelledBy in routines.js)."""
+    ids = [x for x in n.attrs.get("aria-labelledby", "").split() if x][:4]
+    return clean(" ".join(_all_text(e) for e in (_by_id(page, i) for i in ids) if e is not None), 120)
+
+
 def _all_labels(page: Page, n: Node) -> list[str]:
     """Every name a control can have: visible text, aria-label, title, value. A deny rule must hold for each of them."""
-    return [x for x in (_text_of(page, n), n.attrs.get("aria-label", ""), n.attrs.get("title", ""), n.attrs.get("value", "")) if x]
+    return [x for x in (_text_of(page, n), n.attrs.get("aria-label", ""), n.attrs.get("title", ""), n.attrs.get("value", ""), _labelled_by(page, n)) if x]
 
 
 def _action_of(page: Page, n: Node) -> str:
     return _fingerprint(page, n, "")[1]
 
 
-def _denied(page: Page, n: Node, spec: dict) -> bool:
-    if spec.get("deny_label"):
-        rx = _re(spec["deny_label"])
-        if any(rx.search(l) for l in _all_labels(page, n)):
-            return True
-    if spec.get("deny_action"):
-        act = _action_of(page, n)
-        if act and _re(spec["deny_action"]).search(urlsplit(act).path):
+_PAYISH_ANCESTOR = parse_selector("button, a[href], [role=button], input[type=submit], input[type=button], input[type=image]")
+_SUBMITTERS = "button, input[type=submit], input[type=image], input[type=button], [role=button]"
+
+
+def _default_denies() -> tuple[str, str]:
+    from .base import ACTION_DENY_RE, FINAL_PAY_RE   # late: base imports this module
+    return FINAL_PAY_RE, ACTION_DENY_RE
+
+
+def _denied_self(page: Page, n: Node, spec: dict) -> bool:
+    """Same as deniedSelf in routines.js: the built-in pay rules always apply, the spec's come on top."""
+    pay, act_re = _default_denies()
+    rxs = [_re(pay)] + ([_re(spec["deny_label"])] if spec.get("deny_label") else [])
+    if any(rx.search(l) for l in _all_labels(page, n) for rx in rxs):
+        return True
+    act = _action_of(page, n)
+    if act:
+        path = urlsplit(act).path
+        if _re(act_re).search(path) or (spec.get("deny_action") and _re(spec["deny_action"]).search(path)):
             return True
     return False
+
+
+def _denied(page: Page, n: Node, spec: dict) -> bool:
+    """A control is a pay control if it is one, or sits (up to 6 levels) inside one."""
+    if _denied_self(page, n, spec):
+        return True
+    for i, a in enumerate(n.ancestors()):
+        if i >= 6:
+            break
+        if matches(a, _PAYISH_ANCESTOR) and _denied_self(page, a, spec):
+            return True
+    return False
+
+
+def _form_has_pay(page: Page, n: Node, spec: dict) -> bool:
+    f = n.closest("form")
+    if f is None:
+        return False
+    return any(is_visible(page.doc, b) and _denied_self(page, b, spec) for b in select_all(f, _SUBMITTERS))
 
 
 def _disabled(n: Node) -> bool:
@@ -251,6 +301,8 @@ _STRONG = "a[href], button, input, select, textarea, [role=button], [role=link],
 _STRONG_NO_TAB = "a[href], button, input, select, textarea, [role=button], [role=link], [onclick]"
 _WEAK = "div, span, p, li, label"
 _ACT_TEXT = re.compile(r"^(add( to (cart|bag|basket))?|\+|\u2212|\u2013|-|plus|minus)$", re.I)
+_ACTION_LABEL = re.compile(r"^(add( to (cart|bag|basket|trolley))?|\+|\u2212|\u2013|-|buy now|add)$|\badd to (cart|bag|basket|trolley)\b", re.I)
+_MONEY = re.compile(r"(?:\u20b9|rs\.?\s|inr\s)\s?[0-9][0-9,]*(?:\.[0-9]{1,2})?", re.I)
 _SECRETISH = re.compile(r"[0-9][0-9 \-]{8,}[0-9]|\b(?:cvv|cvc|otp|pin|password|passwd)\b", re.I)
 _P_STRONG, _P_STRONG_NO_TAB = parse_selector(_STRONG), parse_selector(_STRONG_NO_TAB)
 
@@ -291,11 +343,49 @@ def _image_of(page: Page, n: Node) -> str:
     return ""
 
 
+def _price_of(n: Node) -> str:
+    """The price printed in the same product card as a control (nearest ancestor showing exactly one price, up to 8 levels)."""
+    a = n
+    for _ in range(8):
+        if a.parent is None or a.parent.tag == "#document":
+            break
+        a = a.parent
+        if a.tag in ("body", "html"):
+            break
+        t = _all_text(a)
+        if len(t) > 1500:
+            break
+        m = _MONEY.findall(t)
+        if m:
+            return clean(m[0], 30) if len(m) <= 3 else ""
+    return ""
+
+
+def _opt_value(o: Node) -> str:
+    return o.attrs["value"] if "value" in o.attrs else _WS.sub(" ", _all_text(o)).strip()
+
+
+def _options(n: Node) -> list[Node]:
+    return select_all(n, "option")
+
+
+def _selected_index(opts: list[Node]) -> int:
+    for i, o in enumerate(opts):
+        if "selected" in o.attrs:
+            return i
+    return next((i for i, o in enumerate(opts) if "disabled" not in o.attrs), -1)
+
+
 def _elements(page: Page, spec: dict) -> dict:
     pay_re, adv_re = _re(spec["pay_re"]), _re(spec["advance_re"])
     rows = []
     row_of: dict[int, str] = {}
+    cap = min(int(spec.get("max", 80)), 120)
     for n in select_all(page.doc.root, _STRONG + ", " + _WEAK):
+        if len(rows) >= cap:   # past the cap only action controls are looked at, and cheaply first
+            quick = clean(n.attrs.get("value") or n.attrs.get("aria-label") or _labelled_by(page, n) or ("" if len(n.elements()) > 4 else _all_text(n)), 40)
+            if not _ACTION_LABEL.search(quick):
+                continue
         strong = matches(n, _P_STRONG)
         if not strong:
             full = _all_text(n)
@@ -309,10 +399,12 @@ def _elements(page: Page, spec: dict) -> dict:
         if n.tag == "input" and t in ("hidden", "image"):
             continue
         ac, name = n.attrs.get("autocomplete", ""), n.attrs.get("name", "") + " " + n.attrs.get("id", "")
-        sensitive = n.tag in ("input", "textarea") and (t == "password" or bool(_SENSITIVE_AC.search(ac)) or bool(_SENSITIVE_NAME.search(name)))
+        sensitive = (n.tag in ("input", "textarea") and (t == "password" or bool(_SENSITIVE_AC.search(ac)) or bool(_SENSITIVE_NAME.search(name)))) \
+            or (n.tag == "select" and (bool(_SENSITIVE_AC.search(ac)) or bool(_SENSITIVE_NAME.search(name))))
         if n.tag in ("input", "textarea", "select"):
             kind = "choice" if t in ("checkbox", "radio") else ("button" if t in ("submit", "button", "reset") else "select" if n.tag == "select" else "input")
-            label = n.attrs.get("value") if kind == "button" else (n.attrs.get("aria-label") or n.attrs.get("placeholder") or n.attrs.get("name") or "")
+            label = (n.attrs.get("value") or n.attrs.get("aria-label") or _labelled_by(page, n) or n.attrs.get("title") or "") if kind == "button" \
+                else (n.attrs.get("aria-label") or _labelled_by(page, n) or n.attrs.get("placeholder") or n.attrs.get("name") or "")
             if sensitive:
                 label = "[sensitive field]"
         else:
@@ -339,23 +431,33 @@ def _elements(page: Page, spec: dict) -> dict:
             row["href_origin"] = f"{sp.scheme}://{sp.netloc}".lower() if sp.scheme in ("http", "https") else ""
         if kind in ("link", "button"):
             row["image"] = _image_of(page, n)
-        rows.append(row)
-        if len(rows) >= min(int(spec.get("max", 80)), 120):
+            row["price"] = _price_of(n)
+        if kind == "choice":
+            row["checked"] = "checked" in n.attrs
+        if kind == "select" and not sensitive:
+            opts = _options(n)
+            row["options"] = [clean(_all_text(o), 40) for o in opts if "disabled" not in o.attrs and clean(_all_text(o), 40)][:15]
+            si = _selected_index(opts)
+            row["selected"] = clean(_all_text(opts[si]), 40) if si >= 0 else ""
+        if len(rows) < cap or _ACTION_LABEL.search(label) or cls:    # a page's action controls always make the list
+            rows.append(row)
+        if len(rows) >= cap + 20:
             break
     heads = [clean(_text_of(page, h), 80) for h in select_all(page.doc.root, "h1, h2, h3") if is_visible(page.doc, h)][:6]
     return {"elements": rows, "headings": heads}
 
 
 def _all_text(n: Node) -> str:
-    out = []
-    stack = [n]
-    while stack:
-        x = stack.pop()
+    """textContent: every text node below ``n``, in document order (hidden or not)."""
+    out: list[str] = []
+
+    def walk(x: Node) -> None:
         for c in x.children:
             if c.tag == "#text":
                 out.append(c.text)
             else:
-                stack.append(c)
+                walk(c)
+    walk(n)
     return "".join(out)
 
 
@@ -395,13 +497,55 @@ def _type_search(page: Page, spec: dict, base: dict) -> dict:
         return {**base, "ok": False, "reason": "bad_text"}
     if _disabled(n) or "readonly" in n.attrs:
         return {**base, "ok": False, "reason": "disabled"}
-    if _denied(page, n, spec):
+    if _denied(page, n, spec) or _form_has_pay(page, n, spec):
         return {**base, "ok": False, "reason": "pay_control_denied"}
+    f = n.closest("form")
+    if f is not None:
+        for x in select_all(f, "input, textarea"):
+            xt = x.attrs.get("type", "").lower()
+            if xt == "password" or _SENSITIVE_AC.search(x.attrs.get("autocomplete", "")) or _SENSITIVE_NAME.search(x.attrs.get("name", "") + " " + x.attrs.get("id", "")):
+                return {**base, "ok": False, "reason": "not_a_search_box"}
     page.focused = n
     page.typed.append((n, text))
     if page.on_type:
         page.on_type(n, text)
     return {**base, "ok": True, "typed": 1}
+
+
+def _fold(x) -> str:
+    return clean(x, 120).lower()
+
+
+def _select(page: Page, spec: dict, base: dict) -> dict:
+    nodes, err = _resolve(page, spec)
+    if err:
+        return {**base, "ok": False, "reason": err}
+    if len(nodes) != 1:
+        return {**base, "ok": False, "reason": "none" if not nodes else "ambiguous"}
+    n = nodes[0]
+    if n.tag != "select":
+        return {**base, "ok": False, "reason": "not_a_select"}
+    if _SENSITIVE_AC.search(n.attrs.get("autocomplete", "")) or _SENSITIVE_NAME.search(n.attrs.get("name", "") + " " + n.attrs.get("id", "")):
+        return {**base, "ok": False, "reason": "sensitive_field"}
+    if _disabled(n):
+        return {**base, "ok": False, "reason": "disabled"}
+    if _denied(page, n, spec) or _form_has_pay(page, n, spec):
+        return {**base, "ok": False, "reason": "pay_control_denied"}
+    want = _fold(spec.get("value"))
+    if not want or _SECRETISH.search(want):
+        return {**base, "ok": False, "reason": "bad_text"}
+    opts = _options(n)
+    hit = [o for o in opts if _fold(_all_text(o)) == want or _fold(_opt_value(o)) == want]
+    if not hit:
+        hit = [o for o in opts if _fold(_all_text(o)).startswith(want)]
+    if len(hit) != 1:
+        return {**base, "ok": False, "reason": "ambiguous_option" if hit else "no_such_option"}
+    if "disabled" in hit[0].attrs:
+        return {**base, "ok": False, "reason": "option_disabled"}
+    page.selected.append((n, hit[0]))
+    if page.on_select:
+        page.on_select(n, hit[0])
+    return {**base, "ok": True, "selected": clean(_all_text(hit[0]), 60)}
 
 
 def run(page: Page, spec: dict) -> dict:
@@ -426,6 +570,11 @@ def run(page: Page, spec: dict) -> dict:
         return {**base, "ok": True, **_lines(page, spec)}
     if op == "type_search":
         return _type_search(page, spec, base)
+    if op == "select":
+        return _select(page, spec, base)
+    if op == "scroll":
+        page.scrolls.append(spec.get("dir", "down"))
+        return {**base, "ok": True, "scrolled": 1}
     if op == "find_control":
         return {**base, "ok": True, **_find_control(page, spec)}
     if op in ("click", "reveal"):
