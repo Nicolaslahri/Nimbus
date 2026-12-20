@@ -1,5 +1,7 @@
 sounddevice
 faster-whisper
+onnxruntime>=1.17           # Silero voice-activity detector and endpointing (voice/listening)
+huggingface_hub>=0.23    # speech and talk-back model downloads
 # For GPU speech recognition on an NVIDIA card (optional, about 1 GB; without them Nimbus falls back to the CPU):
 #   pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
 soundcard

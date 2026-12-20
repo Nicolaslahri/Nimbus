@@ -1848,6 +1848,10 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
     tui = terminal_apps.match(low)  # "open btop": in the user's terminal, no model, no question
     if tui:
         return tui
+    if re.match(r"^(?:show|list|what are|open)\s+(?:me\s+)?(?:all\s+)?(?:my\s+)?(?:saved\s+)?(?:cards|passwords|logins|"
+                r"payment (?:cards|methods)|wallet(?: items)?)(?:\s+in\s+(?:the\s+)?wallet)?$", low) \
+            and re.search(r"\b(?:my|saved|wallet)\b", low):
+        return "Your wallet", [{"do": "wallet_list"}]
     m = re.match(r"^(?:open|launch|start|show)(?:\s+(?:the|my))?\s+(.+?)(?:\s+app)?$", low)
     if m and (len(m.group(1).split()) > 4 or re.search(r"\b(?:and|then|click|press|type|close)\b|,", m.group(1))):
         m = None  # "open X and click Y": more than opening, the model plans it
@@ -1859,7 +1863,9 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
             return f"Opening {m.group(1)}", [{"do": "open", "target": m.group(1)}]
         except ValueError:
             # speed-live: a plain program name that is nowhere on this machine: say so now, the model would only search
-            if not is_deictic(m.group(1)) and not site_url(low) and instant_cmds.app_missing(m.group(1)):
+            # "show my orders", "show my saved cards": the user's things, not a program that is missing
+            if not re.match(r"^show\b|^\w+\s+my\b", low) and not is_deictic(m.group(1)) and not site_url(low) \
+                    and instant_cmds.app_missing(m.group(1)):
                 return instant_cmds.missing_say(m.group(1)), []
             return None
 

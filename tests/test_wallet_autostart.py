@@ -52,3 +52,23 @@ class WalletAutostart(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShowMyWallet(unittest.TestCase):
+    def fp(self, t):
+        return nimbusd.fast_path(t, nimbusd._NoBridge())
+
+    def test_saved_cards_lists_the_wallet(self):
+        for t in ("show my saved cards", "list my passwords", "show my wallet", "what are my saved logins"):
+            r = self.fp(t)
+            self.assertIsNotNone(r, t)
+            self.assertEqual(r[1], [{"do": "wallet_list"}], t)
+
+    def test_show_my_thing_is_never_a_missing_app(self):
+        for t in ("show my orders", "show my zzqx things", "open my zzqx stuff"):
+            r = self.fp(t)
+            self.assertFalse(r and "is not installed" in r[0], (t, r))
+
+    def test_missing_program_still_said(self):
+        r = self.fp("open zzqxprog")
+        self.assertTrue(r and "is not installed" in r[0], r)

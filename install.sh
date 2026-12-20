@@ -33,11 +33,23 @@ have_qs() { have qs || have quickshell; }
 QS_FIX=""
 
 # ---------------------------------------------------------------- system packages
+# One package that a distro does not carry must not abort the whole install: try the lot, then one by one.
+pm_each() {  # usage: pm_each <install command words...> -- <packages...>
+  local cmd=() pk=()
+  while [ "$1" != "--" ]; do cmd+=("$1"); shift; done; shift; pk=("$@")
+  do_ "${cmd[@]}" "${pk[@]}" && return 0
+  warn "One of those packages did not install; trying them one at a time"
+  for p in "${pk[@]}"; do do_ "${cmd[@]}" "$p" || warn "Could not install $p (some features may be missing)"; done
+}
+# Needed by the daemon (system python3), the screen/clipboard/audio tools it calls, the phone bridge (cryptography,
+# openssl, qrencode), the scheduler (dateutil, tzlocal), the wallet (argon2, pynacl, keyring) and video editing (ffmpeg).
 if have pacman; then
   PM=pacman
-  PKGS=(python python-pillow python-packaging python-numpy grim ydotool wtype wl-clipboard libpulse dbus python-argon2-cffi python-pynacl python-keyring)
+  PKGS=(python python-pip python-pillow python-packaging python-numpy python-cryptography python-dateutil python-tzlocal python-yaml python-pypdf python-psutil python-evdev
+        grim slurp ydotool wtype wl-clipboard libpulse libnotify xdg-utils dbus ffmpeg git openssl qrencode tesseract tesseract-data-eng
+        python-argon2-cffi python-pynacl python-keyring)
   missing=(); for p in "${PKGS[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || missing+=("$p"); done
-  if [ ${#missing[@]} -gt 0 ]; then say "Installing: ${missing[*]}"; do_ sudo pacman -S --needed --noconfirm "${missing[@]}"; fi
+  if [ ${#missing[@]} -gt 0 ]; then say "Installing: ${missing[*]}"; pm_each sudo pacman -S --needed --noconfirm -- "${missing[@]}"; fi
   if ! have_qs; then
     QS_FIX="install the AUR package quickshell (for example: paru -S quickshell)"
     if have paru; then do_ paru -S --needed --noconfirm quickshell
@@ -46,17 +58,42 @@ if have pacman; then
 elif have apt-get; then
   PM=apt
   say "Installing system packages (apt)"
-  do_ sudo apt-get install -y python3 python3-venv python3-pil python3-numpy python3-packaging grim ydotool wtype wl-clipboard pulseaudio-utils dbus python3-argon2 python3-nacl python3-keyring
+  pm_each sudo apt-get install -y -- python3 python3-pip python3-venv python3-pil python3-numpy python3-packaging python3-cryptography python3-dateutil python3-tzlocal python3-yaml python3-pypdf python3-psutil python3-evdev \
+    grim slurp ydotool wtype wl-clipboard pulseaudio-utils libnotify-bin xdg-utils dbus ffmpeg git openssl qrencode tesseract-ocr \
+    python3-argon2 python3-nacl python3-keyring
   have_qs || QS_FIX="build it from https://quickshell.org (it is not packaged for this distro)"
 elif have dnf; then
   PM=dnf
   say "Installing system packages (dnf)"
-  do_ sudo dnf install -y python3 python3-pillow python3-numpy python3-packaging grim ydotool wtype wl-clipboard pulseaudio-utils dbus-tools
+  pm_each sudo dnf install -y -- python3 python3-pip python3-pillow python3-numpy python3-packaging python3-cryptography python3-dateutil python3-tzlocal python3-pyyaml python3-pypdf python3-psutil python3-evdev \
+    grim slurp ydotool wtype wl-clipboard pulseaudio-utils libnotify xdg-utils dbus-tools ffmpeg-free git openssl qrencode tesseract \
+    python3-argon2-cffi python3-pynacl python3-keyring
   have_qs || QS_FIX="install it from the Fedora COPR errornointernet/quickshell, or https://quickshell.org"
 else
   PM=none
-  warn "Unknown package manager: install python3 (with Pillow, numpy), grim, ydotool, wl-clipboard and parec yourself"
+  warn "Unknown package manager: install python3 (with Pillow, numpy, cryptography, dateutil, tzlocal, argon2-cffi, pynacl, keyring), grim, slurp, ydotool, wl-clipboard, ffmpeg, git and parec yourself"
   have_qs || QS_FIX="build it from https://quickshell.org"
+fi
+
+# Python modules the daemon (system python3) needs that the distro did not give us: pip into the user site as a fallback.
+# pyrage (encrypted wallet backups) is not packaged by distros, so it always comes from pip. Safe to repeat.
+if have python3; then
+  pipmiss=()
+  for pair in cryptography:cryptography dateutil:python-dateutil tzlocal:tzlocal yaml:pyyaml argon2:argon2-cffi nacl:pynacl keyring:keyring \
+              pypdf:pypdf psutil:psutil PIL:pillow numpy:numpy packaging:packaging pyrage:pyrage; do
+    python3 -c "import ${pair%%:*}" 2>/dev/null || pipmiss+=("${pair##*:}")
+  done
+  if [ ${#pipmiss[@]} -gt 0 ]; then
+    if python3 -m pip --version >/dev/null 2>&1; then
+      say "Installing Python packages with pip (user): ${pipmiss[*]}"
+      for p in "${pipmiss[@]}"; do
+        do_ python3 -m pip install -q --user --break-system-packages "$p" 2>/dev/null \
+          || do_ python3 -m pip install -q --user "$p" || warn "Could not pip install $p (some features may be missing)"
+      done
+    else
+      warn "These Python packages are missing and pip is not available: ${pipmiss[*]}"
+    fi
+  fi
 fi
 
 # ---------------------------------------------------------------- input (ydotool needs /dev/uinput)
@@ -172,6 +209,25 @@ else
   if [ ! -f "$AUTO" ]; then
     say "Adding $AUTO (starts Nimbus at login)"
     [ "$DRY" = 1 ] || { mkdir -p "$(dirname "$AUTO")"; printf '[Desktop Entry]\nType=Application\nName=Nimbus\nExec=%s\n' "$START" > "$AUTO"; }
+  fi
+fi
+
+# ---------------------------------------------------------------- browser extension (wallet native host)
+# The Chrome id comes from the "key" in extension/manifest.json, so it is the same on every machine. Browsers whose
+# profile folder does not exist yet are skipped; run this installer again after installing one.
+if have python3 && [ -f "$DIR/extension/manifest.json" ]; then
+  EXTID="$(python3 -c '
+import base64, hashlib, json, sys
+k = json.load(open(sys.argv[1], encoding="utf-8")).get("key")
+if k:
+    h = hashlib.sha256(base64.b64decode(k)).hexdigest()[:32]
+    print("".join(chr(ord("a") + int(c, 16)) for c in h))
+' "$DIR/extension/manifest.json" 2>/dev/null || true)"
+  if [ -n "$EXTID" ]; then
+    say "Registering the Nimbus browser extension host (Chrome, Chromium, Brave, Edge)"
+    do_ bash -c 'cd "$1" && python3 -m wallet.host.install install --chrome-extension-id "$2" >/dev/null' _ "$DIR" "$EXTID" \
+      || warn "No browser registered yet (none found, or it failed): install Chrome/Chromium/Brave/Edge, then run this installer again"
+    say "Load the extension once: open chrome://extensions, turn on Developer mode, Load unpacked, pick $DIR/extension"
   fi
 fi
 

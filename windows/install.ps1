@@ -244,6 +244,9 @@ function Pip([string[]]$pkgs) {
     }
 }
 Pip @('-r', (Join-Path $Here 'requirements.txt'))           # the updater installs from the same lists
+# The wallet's own list too (argon2, pynacl, keyring ...), so a dependency added there never needs a second edit here.
+$WalletReq = Join-Path $Repo 'wallet\requirements.txt'
+if (Test-Path $WalletReq) { Pip @('-r', $WalletReq) }
 # An NVIDIA card makes speech recognition several times faster: take the CUDA libraries when one is there.
 if (-not $NoVoice -and -not $Cuda) {
     $nv = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*NVIDIA*' }
@@ -375,8 +378,27 @@ if ($ClaudeNew -and $OpenClaudeSignin -and -not $DryRun -and -not $NoSignIn) {
 # whatever slipped through.
 if (-not $DryRun) {
     $verified = $false
-    try { & $VenvPy -c 'import PySide6, psutil' 2>&1 | Out-Null; $verified = ($LASTEXITCODE -eq 0) } catch { }
-    if (-not $verified) { throw "The Python environment in $Venv is missing or incomplete (cannot import PySide6); the install did not finish." }
+    try { & $VenvPy -c 'import PySide6, psutil, cryptography, argon2, nacl' 2>&1 | Out-Null; $verified = ($LASTEXITCODE -eq 0) } catch { }
+    if (-not $verified) { throw "The Python environment in $Venv is missing or incomplete (cannot import PySide6, cryptography or the wallet packages); the install did not finish." }
+}
+
+# ---------------------------------------------------------------- wallet: native-messaging host for the browser extension
+# Registers (HKCU, no admin) the host that hands wallet secrets to the Nimbus Hands extension, for every Chromium browser
+# found. The extension id is derived from the "key" in extension\manifest.json, so it is the same on every machine.
+# Not fatal: without it only the browser wallet fill is off, and the command can be re-run by hand.
+if (-not $DryRun) {
+    try {
+        $idPy = "import sys,json,base64,hashlib; k=json.load(open(sys.argv[1],encoding='utf-8'))['key']; h=hashlib.sha256(base64.b64decode(k)).hexdigest()[:32]; print(''.join(chr(ord('a')+int(c,16)) for c in h))"
+        $extId = (& $VenvPy -c $idPy (Join-Path $Repo 'extension\manifest.json') 2>$null | Select-Object -First 1)
+        if ($LASTEXITCODE -eq 0 -and $extId -match '^[a-p]{32}$') {
+            $browsers = @()
+            foreach ($b in @('chrome', 'edge', 'brave', 'chromium')) { $browsers += '--browser', $b }
+            Push-Location $Repo
+            try { & $VenvPy -m wallet.host.install install --chrome-extension-id $extId @browsers | Out-Null; $hostCode = $LASTEXITCODE } finally { Pop-Location }
+            if ($hostCode -eq 0) { Say 'Registered the wallet native-messaging host for the browser extension' }
+            else { Warn 'The wallet native-messaging host was not registered for every browser (a browser may simply be missing); re-run: python -m wallet.host.install install' }
+        } else { Warn 'Could not work out the extension id; wallet browser fill is not registered (python -m wallet.host.install install).' }
+    } catch { Warn "Could not register the wallet native-messaging host ($($_.Exception.Message))." }
 }
 
 # ---------------------------------------------------------------- hand-off to the first-run wizard

@@ -14,12 +14,17 @@ imageio-ffmpeg>=0.4.9         # a bundled ffmpeg for video editing, when ffmpeg 
 tzdata>=2024.1                # Windows has no system time-zone database; zoneinfo (the scheduler) needs this
 tzlocal>=5.0                  # the PC's own time zone name for the scheduler
 python-dateutil>=2.9          # repeat rules ("every Monday") in the scheduler
+dateparser>=1.2               # scheduler fallback for phrases the grammar misses
+cryptography>=42              # phone bridge: pairing signatures, TLS certificate, web push (phone/auth.py, tls.py, push.py)
+pyyaml>=6.0                   # YAML API specs (apiconnect.py) and sentence packs (sentences.py)
+pypdf>=4.0                    # PDF text for finance and quiz features
 
 # Windows only
 pycaw>=20240210; sys_platform == "win32"            # volume and per-app audio (WASAPI)
 comtypes>=1.4; sys_platform == "win32"              # COM, used by pycaw and UI Automation
 monitorcontrol>=3.1; sys_platform == "win32"        # monitor brightness over DDC/CI
 pyvda>=0.5; sys_platform == "win32"                 # virtual desktops
+uiautomation>=2.0; sys_platform == "win32"          # UI Automation: click by name, read the focused window (voice_click, a11y, checkout)
 winrt-runtime>=2.0; sys_platform == "win32"
 winrt-Windows.Foundation>=2.0; sys_platform == "win32"
 winrt-Windows.Foundation.Collections>=2.0; sys_platform == "win32"
@@ -36,6 +41,7 @@ winrt-Windows.Data.Xml.Dom>=2.0; sys_platform == "win32"
 argon2-cffi>=23.1
 pynacl>=1.5
 keyring>=25
+pyrage>=1.1                   # encrypted wallet backups (wallet/backends/local.py)
 
 # Optional, not installed by default:
 #   dxcam   DXGI desktop duplication, only used with NIMBUS_CAPTURE=dxcam (needs a GPU output)
