@@ -730,6 +730,7 @@ class Session:
     i: int = 0
     profile: dict = field(default_factory=dict)
     draft: Draft | None = None
+    draft_saved: str | None = None  # the folder the current draft was saved to
     tone: str = ""
     instruction: str = ""
     pending: dict | None = None  # waiting for a yes/no
@@ -812,6 +813,7 @@ def _finish(s: Session) -> dict:
 def _advance(s: Session) -> dict:
     s.i += 1
     s.draft, s.pending, s.tone, s.instruction = None, None, "", ""
+    s.draft_saved = None
     if not s.cur:
         return _finish(s)
     return {"say": _speak_thread(s), "card": _card_thread(s)}
@@ -944,17 +946,20 @@ def _command(s: Session, m, t: str, ctx: dict) -> dict:
         w = (m.group("tone_w") or m.group("tone_w2") or "").lower()
         s.tone = TONE_WORD.get(w, w)
         return _show_draft(s)
-    if kind == "save":
+    if kind == "save":  # drafts save themselves when written; "save" / "looks good" just moves on
         if not s.draft:
             return {"say": "There is no draft yet. Say: reply, then what to say"}
-        folder = s.backend.save_draft(s.draft)
-        s.done["drafts"] += 1
+        saved = getattr(s, "draft_saved", None)
+        if not saved:
+            saved = s.backend.save_draft(s.draft)
+            s.done["drafts"] += 1
         r = _advance(s)
-        return {**r, "say": f"Saved to {folder}. It is not sent. " + r["say"]}
+        return {**r, "say": f"Draft is in {saved}. It is not sent. " + r["say"]}
     if kind == "discard":
         had = s.draft is not None
-        s.draft, s.instruction, s.tone = None, "", ""
-        return {"say": "Draft dropped" if had else "Nothing to drop"}
+        kept = s.draft_saved
+        s.draft, s.instruction, s.tone, s.draft_saved = None, "", "", None
+        return {"say": ("Draft dropped here. The saved copy stays in " + kept + ", delete it there if you do not want it" if kept else "Draft dropped") if had else "Nothing to drop"}
     if kind == "todo":
         acts = extract_actions(th.msgs)
         if not acts["todos"] and not acts["event"]:
@@ -1004,5 +1009,12 @@ def _show_draft(s: Session) -> dict:
     s.draft = draft_reply(s.instruction, th.last, s.profile, s.tone)
     tone = f" ({s.tone})" if s.tone else ""
     preview = s.draft.body.replace("\n\n", " / ").replace("\n", " ")
-    return {"say": f"Draft{tone}: {preview[:240]}. Say save to keep it as a draft, or make it formal, friendly, brief.",
+    try:  # saved at once as a draft (never sent); the user can discard or reword it
+        s.draft_saved = s.backend.save_draft(s.draft)
+        s.done["drafts"] += 1
+        tail = f"Saved to {s.draft_saved}, not sent. Say make it formal, friendly or brief to redo it, discard to drop it, or next."
+    except Exception as e:  # noqa: BLE001
+        s.draft_saved = None
+        tail = f"I could not save it ({e}). Say save to try again, or make it formal, friendly, brief."
+    return {"say": f"Draft{tone}: {preview[:240]}. {tail}",
             "card": {"type": "info", "icon": "edit_note", "title": f"Draft to {th.who}{tone}", "text": s.draft.body[:600]}}

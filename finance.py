@@ -872,6 +872,7 @@ def ask(question: str, cfg: dict | None = None, today: dt.date | None = None, us
 RECEIPT_PROMPT = ('Read this receipt or payment screenshot. Reply with JSON only: {"merchant": str, "date": "YYYY-MM-DD" or null, '
                   '"total": number, "currency": "INR"|"USD"|"EUR"|"GBP"|null}. total is the final amount paid.')
 _pending: dict = {}
+_last_logged: dict = {}
 
 
 def read_receipt(image_path: str, cfg: dict | None = None) -> dict:
@@ -924,6 +925,23 @@ def cancel_pending() -> bool:
     return had
 
 
+def undo_last_logged() -> dict | None:
+    """Remove the expense a receipt just logged (the undo for 'log this expense'). None: nothing to undo."""
+    if not _last_logged:
+        return None
+    r = dict(_last_logged)
+    _last_logged.clear()
+    con = connect()
+    try:
+        with _lock:
+            con.execute("DELETE FROM txns WHERE rowid = (SELECT MAX(rowid) FROM txns WHERE source='receipt' AND date=? "
+                        "AND amount_cents=?)", (r["row"]["date"], r["row"]["amount_cents"]))
+            con.commit()
+    finally:
+        con.close()
+    return r
+
+
 # ================================================================ quick.py entry
 
 def run_quick(a: dict, emit, shoot=None) -> dict:
@@ -958,15 +976,20 @@ def run_quick(a: dict, emit, shoot=None) -> dict:
             r = read_receipt(path)
         except Exception as e:  # noqa: BLE001
             return {"say": str(e)}
-        stage_receipt(r)
         line = f"{money(r['amount_cents'], r['currency'])} at {r['merchant']} on {r['date']}"
-        return {"say": f"Log {line}? Say 'yes log it' or 'cancel'.",
-                "card": {"type": "info", "icon": "receipt_long", "title": "Log this expense?", "text": line + "\nThe screenshot was sent to your vision model."}}
+        row = add_expense(r["amount_cents"], r["merchant"], r["date"], source="receipt", currency=r.get("currency"))
+        _last_logged.clear()
+        _last_logged.update(r, row=row)
+        return {"say": f"Logged {line}. Say 'undo that expense' to remove it.",
+                "card": {"type": "info", "icon": "receipt_long", "title": "Expense logged", "text": line + "\nThe screenshot was sent to your vision model."}}
     if what == "confirm":
         r = confirm_pending()
         return {"say": f"Logged {money(r['amount_cents'], r['currency'])} at {r['merchant']}."} if r else {"say": "Nothing waiting to log."}
     if what == "cancel":
-        return {"say": "Cancelled." if cancel_pending() else "Nothing to cancel."}
+        if cancel_pending():
+            return {"say": "Cancelled."}
+        u = undo_last_logged()
+        return {"say": f"Removed {money(u['amount_cents'], u['currency'])} at {u['merchant']}."} if u else {"say": "Nothing to cancel."}
     if what == "export":
         dest = os.path.join(HOME, "Documents", time.strftime("nimbus-transactions-%Y-%m-%d.csv"))
         os.makedirs(os.path.dirname(dest), exist_ok=True)

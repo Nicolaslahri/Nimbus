@@ -88,7 +88,7 @@ class Calendar(Base):
         self.assertEqual(evs[0]["title"], "Review")
         self.assertEqual(evs[0]["where"], "Room 4")
 
-    def test_add_event_waits_for_yes(self):
+    def test_add_event_just_happens(self):
         mailcal.add_imap_account("me@fastmail.com", "pw", caldav="https://cal.example/dav/")
         c = mailcal.load_conf()
         c["accounts"]["me@fastmail.com"]["calendar_url"] = "https://cal.example/dav/me/"
@@ -96,9 +96,7 @@ class Calendar(Base):
         calls = []
         with mock.patch.object(mailcal, "http", lambda m, u, h=None, d=None, timeout=12: calls.append((m, u)) or (201, b"")):
             r = mailcal.draft_event("Meeting", dt.datetime.now() + dt.timedelta(days=1))
-            self.assertEqual(calls, [])  # a draft writes nothing
-            self.assertIn("Say yes", r["say"])
-            mailcal.confirm()
+            self.assertIn("Added", r["say"])  # no 'say yes' step: it is on the calendar
         self.assertEqual(calls[0][0], "PUT")
         self.assertTrue(calls[0][1].endswith(".ics"))
 

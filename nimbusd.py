@@ -9240,6 +9240,44 @@ class Daemon:
         self.end_run(run, "done", verified=True)
         return True
 
+    BUSY_QUEUE_MAX = 5
+
+    def queue_request(self, o: dict, run: str) -> bool:
+        """A new request while a task runs waits its turn and runs right after (never cancels the running one).
+        Phone requests keep the old 'already busy' answer (the phone queue retries them itself). False: not queued."""
+        text = str(o.get("text", "")).strip()
+        if not text or o.get("read_only") or o.get("mode") == "dry-run" or o.get("source") == "phone":
+            return False
+        q = self.__dict__.setdefault("busy_queue", [])
+        if len(q) >= self.BUSY_QUEUE_MAX:
+            emit("say", "Too many requests are waiting. Say stop to clear them.")
+            self.end_run(run, "failed", plain="Too many requests are waiting.")
+            return True
+        q.append(dict(o))
+        emit("queue", {"items": [str(x.get("text", ""))[:80] for x in q]})
+        emit("say", f"Queued: {text[:60]}. It runs right after this one.")
+        self.end_run(run, "queued")
+        return True
+
+    def run_next_queued(self, finished: "Task") -> None:
+        """Called when a task ends: start the next waiting request. A stopped task clears the line (stop means stop)."""
+        q = self.__dict__.get("busy_queue")
+        if not q:
+            return
+        if finished.stopped:
+            n = len(q)
+            q.clear()
+            emit("queue", {"items": []})
+            emit("say", f"Dropped {n} waiting request{'s' if n != 1 else ''}.")
+            return
+        nxt = q.pop(0)
+        emit("queue", {"items": [str(x.get("text", ""))[:80] for x in q]})
+        try:
+            self.start(nxt)
+        except Exception as e:  # noqa: BLE001
+            log_error("queued start")
+            self.command_failed(e)
+
     def end_run(self, run: str, outcome: str, error: str = "", plain: str = "", verified=None, raw: str = "") -> None:
         """A request that ended before a Task existed (or was turned away): the same fail + exit the Task sends."""
         if outcome == "failed":
@@ -9419,6 +9457,8 @@ class Daemon:
                 return
             if not o.get("read_only") and self.side_lane(str(o.get("text", "")), run):  # "volume 50" while a task runs
                 return
+            if self.queue_request(o, run):
+                return
             self.end_run(run, "failed", raw="already busy")
             return
         if diagnose.wants_diagnose(str(o.get("text", ""))):  # "test my setup": a card, no model involved
@@ -9491,6 +9531,7 @@ class Daemon:
                 self.task_done(t, "(a secret)" if getattr(t, "secret", False) else t.text)
                 if t.said and not t.stopped:
                     self.converse.after_answer("answer")
+                self.run_next_queued(t)
         threading.Thread(target=go, daemon=True).start()
 
     def force_end(self, t: "Task", message: str) -> None:
