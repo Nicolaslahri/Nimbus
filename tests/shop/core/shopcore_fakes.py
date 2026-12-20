@@ -163,17 +163,12 @@ class FakeUi:
         self.cards = []
         self.picks_shown = []
         self.ask_answer = None          # callable(ranked) -> candidate
-        self.notice_answer = True
         self.handoff_answer = True
         self.on_confirm = None          # callable(card) run before answering (simulate page changes / delays)
         self.answers = []               # optional queue of UserAnswer
 
     def show_intent(self, intent):
         self.events.append("intent")
-
-    def merchant_notice(self, origin, name, text):
-        self.events.append("notice")
-        return self.notice_answer
 
     def show_pick(self, item, chosen):
         self.picks_shown.append((item.query, chosen.title, chosen.unit_price_paise))
@@ -213,7 +208,7 @@ def make_intent(items=None, max_total=60000, **kw):
 class Rig:
     """One order flow wired with fakes. `rig.run()` returns the FlowResult."""
 
-    def __init__(self, tmp=None, intent=None, driver=None, ui=None, limits=None, allowed=(ORIGIN,), history_rows=(),
+    def __init__(self, tmp=None, intent=None, driver=None, ui=None, limits=None, history_rows=(),
                  audit=None, address=ADDR, **gate_kw):
         self.tmp = tmp or tempfile.mkdtemp()
         self.clock = Clock()
@@ -223,7 +218,7 @@ class Rig:
         self.history = OrderHistory(os.path.join(self.tmp, "orders.json"), clock=self.clock)
         for r in history_rows:
             self.history.add(r)
-        self.policy = Policy(limits or Limits(), allowed)
+        self.policy = Policy(limits or Limits())
         self.gate = PayGate(audit=self.audit, clock=self.clock, wall=self.clock, **gate_kw)
         self.frozen = freeze(intent or make_intent())
         self.events = []

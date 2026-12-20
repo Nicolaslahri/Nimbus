@@ -27,10 +27,10 @@ OTP, 3-D Secure and UPI approval yourself. Read `SECURITY.md` for the guarantees
    Lines are sanitised (injection-looking lines replaced, long digit runs masked). Quantities, prices, fees, discounts, pre-ticked
    extras, the total and the address then go through `verify_cart` and are compared with the frozen intent. Surprises (an extra item, a quantity or price jump,
    a new fee, a different address) are shown on the card with reasons.
-8. Policy runs: per-order and daily limits, first-merchant and allow-list checks, look-alike refusal.
+8. Policy runs: per-order and daily limits, first-merchant check, look-alike refusal.
 9. The confirmation card appears with the exact total and a hash of the cart. Pay is a button in your window.
 10. You say yes. A phone or MCP "yes" is refused unless you enabled `remote_pay_yes`. Extra checks (over the limit, first
-    order, off the allow-list) need a second yes on this computer.
+    order) need a second yes on this computer.
 11. After the yes the cart is read again. If its hash differs, nothing is bought and you are told why.
 12. A single-use approval is exchanged for a signed pay token, bound to the cart hash, total, origin, tab and frame.
 13. The extension verifies the token and re-checks the total and the control, then presses the one control it classified as the final
@@ -76,8 +76,15 @@ Confirmation answers are commands of the form `confirm` with `id`, `ok`, `action
 - The shopper was tested against fake pages that share no markup, and the mock shop. Live site markup, A/B variants, location
   prompts and anti-bot pages have not been tested. Real orders have never been placed by this code. A failure is told to you in one
   sentence (the step and what to do) and the order ends as failed; nothing is bought.
-- Shop terms of service may restrict automated ordering. Nimbus shows a notice; whether any specific use breaches a shop's
-  terms has not been checked, and you are responsible for it.
 - The MCP server and phone dispatch are not in this branch. `remote_blocked` and `answer_allowed` in `nimbusd.py` are the rules they must call.
 - The risk gate and the action guard (other branches) are optional imports. When absent, the daemon's own checks still apply.
 - The Windows named-pipe transport for the wallet service has not been run on Windows.
+
+## Which one? (variants and photos)
+
+When a search has several real answers (500 ml or 1 L, brands, packs), Nimbus lists the top few options from the page as a
+numbered list on the orb's choice pill and says it in one short sentence. Answer by clicking a row or by voice: "2", "number 2",
+"the second one", "ek/do/teen/char", a size or brand ("1 litre", "the Amul one"), or something else ("no, get Mother Dairy toned
+milk", "actually curd"), which searches again on the same shop. "Cancel" or "stop" ends the order. One clear match asks nothing.
+The product's own photo (read from the same card on the page, https only, fetched like a cover and never saved) turns in the ring
+while you choose and on the final confirmation card.

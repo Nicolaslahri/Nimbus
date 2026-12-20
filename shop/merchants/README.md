@@ -43,6 +43,6 @@ Every shop (Blinkit, Zepto, Instamart, Amazon.in, Flipkart, or any site or URL t
 Do not add selectors or class names. If a site needs help, improve the generic text rules in `base.py`/`generic.py`, the prompts in `agent.py`, or a `SiteHint`.
 Keep regexes free of lookbehind and named groups (JS and Python must agree).
 
-## Live behaviour is UNVERIFIED
+## Test coverage
 
 Tested against fake pages that share no markup, a mock shop and Chromium parity of the routines. Not yet run on the real sites; see the live check list in the commit message.

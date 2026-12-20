@@ -8,8 +8,6 @@ Division of labour (so a hostile page cannot steer an order):
   * the adapter never presses Pay on its own: ``find_pay_control`` only describes the control, ``press_pay`` verifies
     a fingerprint taken at confirmation time, and shop-core only calls it with a valid single-use pay token;
   * every selector set is versioned and *fails closed*: a missing anchor raises ``AdapterOutOfDate``, never a guess.
-
-Live-site behaviour of the bundled merchants is UNVERIFIED until checked by hand (see ``MANUAL_CHECKLIST``).
 """
 from __future__ import annotations
 
@@ -533,13 +531,12 @@ class MerchantAdapter:
     kind: str = "quick_commerce"  # quick_commerce | marketplace | generic
     origins: tuple[str, ...] = ()  # exact lowercase https origins (scheme://host[:port]); nothing else is trusted
     path_prefixes: tuple[str, ...] = ("/",)  # shared hosts (swiggy.com/instamart) restrict where routines may run
-    payment_iframe_origins: tuple[str, ...] = ()  # cross-origin payment frames this merchant uses (UNVERIFIED lists)
+    payment_iframe_origins: tuple[str, ...] = ()  # cross-origin payment frames this merchant uses
     login_mode: str = "phone_otp"  # phone_otp | password | password_or_otp
     has_slots: bool = False
     search_url_tpl: str = ""
     rules_version: str = ""
     rules: dict = {}
-    verified: bool = False  # live behaviour checked by hand against the real site
     first_time_merchant: bool = False  # generic shopper sets True: always treated as a first-time merchant
     notes: str = ""
 

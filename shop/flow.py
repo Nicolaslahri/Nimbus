@@ -23,7 +23,7 @@ from .cart import (AddressExpectation, Candidate, CartParseError, CartSnapshot, 
 from .confirm import (ApprovalRefused, AuditFailure, CardRefused, ConfirmationCard, PayGate, PayPermit, build_card)
 from .history import HistItem, HistoryError, LimitExceeded, OrderHistory
 from .intent import FrozenIntent, IntentError, ItemSpec, OrderIntent, clean_text, format_money
-from .policy import MERCHANT_NOTICE, OVER_DAY_LIMIT, Policy
+from .policy import OVER_DAY_LIMIT, Policy
 
 # What the model may call. Nothing here pays, confirms, or fills a secret.
 MODEL_TOOLS = ("shop.order", "shop.status", "shop.cancel")
@@ -106,6 +106,16 @@ class UserAnswer:
 
 
 @dataclass(frozen=True)
+class Refine:
+    """The user answered a variant question with something else ("no, get Mother Dairy toned milk"): search this instead,
+    on the same site, and ask again if there is still a real choice."""
+    query: str
+
+
+MAX_REFINES = 3
+
+
+@dataclass(frozen=True)
 class FlowResult:
     status: str                  # placed | unconfirmed | blocked | cancelled | failed
     reason: str = ""
@@ -140,9 +150,8 @@ class Driver(Protocol):
 
 class ShopUi(Protocol):
     def show_intent(self, intent: OrderIntent) -> None: ...
-    def merchant_notice(self, origin: str, name: str, text: str) -> bool: ...
     def show_pick(self, item: ItemSpec, chosen: Candidate) -> None: ...
-    def ask_pick(self, item: ItemSpec, ranked: Sequence[Any]) -> Optional[Candidate]: ...
+    def ask_pick(self, item: ItemSpec, ranked: Sequence[Any]) -> "Optional[Candidate | Refine]": ...
     def confirm(self, card: ConfirmationCard) -> UserAnswer: ...
     def cart_changed(self, findings: Sequence[Finding], reasons: Sequence[str]) -> None: ...
     def handoff(self, kind: str, merchant: str) -> bool: ...
@@ -182,11 +191,10 @@ class OrderFlow:
                  gate: PayGate, audit: Any, address_for: Callable[[str], Optional[AddressExpectation]],
                  payment_hint: Callable[[Optional[str]], str] = lambda h: "",
                  emit: Callable[[str, dict], None] = lambda ev, data: None,
-                 on_merchant_opt_in: Callable[[str], None] = lambda origin: None,
                  wall: Callable[[], float] = time.time) -> None:
         self.frozen, self.driver, self.ui, self.policy, self.history = frozen, driver, ui, policy, history
         self.gate, self.audit, self.address_for, self.payment_hint = gate, audit, address_for, payment_hint
-        self.emit, self.on_opt_in, self.wall = emit, on_merchant_opt_in, wall
+        self.emit, self.wall = emit, wall
         self.state = S.INTENT
         self.trail: list[FlowState] = [S.INTENT]
         self.picks: dict[int, PickedProduct] = {}
@@ -281,13 +289,7 @@ class OrderFlow:
         ui.show_intent(intent)
         self._log("order_started", mode=intent.source)
 
-        # merchant allow-list and notice
         self._goto(S.MERCHANT)
-        if not self.policy.merchant_allowed(intent.merchant_origin):
-            if not ui.merchant_notice(intent.merchant_origin, intent.merchant_name, MERCHANT_NOTICE):
-                raise self._stop("cancelled", "merchant_not_allowed")
-            self.policy.allow_merchant(intent.merchant_origin)
-            self.on_opt_in(intent.merchant_origin)
         self._checkpoint()
 
         self._goto(S.NAVIGATE)
@@ -312,19 +314,29 @@ class OrderFlow:
         # search, pick (always shown), add
         running = 0
         for idx, item in enumerate(intent.items):
-            self._goto(S.SEARCH, item.query)
-            cands = parse_candidates(drv.search(item.query))
-            dec: PickDecision = pick_best(item, cands)
-            if dec.kind == "none":
-                raise self._stop("failed", f"not_found:{idx}")
-            if dec.kind == "ask":
-                chosen = ui.ask_pick(item, dec.ranked)
+            want = item
+            for attempt in range(MAX_REFINES + 1):
+                if attempt == 0:
+                    self._goto(S.SEARCH, want.query)
+                cands = parse_candidates(drv.search(want.query))
+                dec: PickDecision = pick_best(want, cands)
+                if dec.kind == "none":
+                    raise self._stop("failed", f"not_found:{idx}")
+                if dec.kind != "ask":
+                    chosen = dec.chosen
+                    break
+                chosen = ui.ask_pick(want, dec.ranked)
+                self._checkpoint()
+                if isinstance(chosen, Refine):                       # something else entirely: a new search on this site
+                    if attempt >= MAX_REFINES:
+                        raise self._stop("cancelled", "no_pick")
+                    want = ItemSpec(query=chosen.query, quantity=item.quantity, max_unit_price_paise=item.max_unit_price_paise)
+                    continue
                 if chosen is None:
                     raise self._stop("cancelled", "no_pick")
                 if chosen not in [c for c, _ in dec.ranked]:
                     raise self._stop("failed", "pick_not_offered")
-            else:
-                chosen = dec.chosen
+                break
             assert chosen is not None
             ui.show_pick(item, chosen)
             running += chosen.unit_price_paise * item.quantity
@@ -332,7 +344,7 @@ class OrderFlow:
                 raise self._stop("blocked", "items_over_cap")
             self._goto(S.CART)
             drv.add_to_cart(chosen.product_id, item.quantity)
-            self.picks[idx] = PickedProduct(idx, chosen.product_id, chosen.title, chosen.unit_price_paise, item.quantity)
+            self.picks[idx] = PickedProduct(idx, chosen.product_id, chosen.title, chosen.unit_price_paise, item.quantity, chosen.image)
             self._require_origin()
             self._checkpoint()
 
@@ -370,7 +382,11 @@ class OrderFlow:
 
             self._goto(S.CONFIRM)
             self.gate.present(card, self.frozen, tab=snap.tab, frame=snap.frame, picks=self.picks, address=addr, fee_baseline=None)
-            self.emit("confirm_card", card.to_event())
+            ev = card.to_event()
+            img = next((p.image for _, p in sorted(self.picks.items()) if p.image), "")
+            if img:
+                ev["image"] = img                                   # the product's own photo for the orb's cover; not part of the card hash
+            self.emit("confirm_card", ev)
             answer = self.ui.confirm(card)
             if not answer.yes:
                 raise self._stop("cancelled", "user_declined", card_id=card.card_id)

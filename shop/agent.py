@@ -81,6 +81,7 @@ class _Cand:
     label: str
     price_paise: int
     unit: str
+    image: str = ""
 
 
 def _fail(reason: str):
@@ -369,8 +370,10 @@ class ModelDriver(AdapterDriver):
                 v = self._usable(views, n)
             except ValueError:
                 continue
+            image = v.image
             if ADD_RE.search(v.label) and v.inside:       # it chose the ADD button: the product is the card around it
                 v = next((x for x in views if x.n == v.inside), v)
+            image = v.image or image
             price_txt = str(p.get("price") or "")
             price: Optional[int] = None
             if _norm(price_txt) and _norm(price_txt) in _norm(v.label):       # as printed in the product's own control
@@ -390,8 +393,8 @@ class ModelDriver(AdapterDriver):
             pid = hashlib.sha1(f"{_norm(title)}|{_unit_of(v.label).lower()}".encode()).hexdigest()[:12]
             if pid in self._cands:
                 continue
-            self._cands[pid] = _Cand(pid, refs.get(v.n, ""), title, v.label, price, _unit_of(v.label))
-            out.append({"id": pid, "title": title, "price": _rupees(price), "unit": _unit_of(v.label),
+            self._cands[pid] = _Cand(pid, refs.get(v.n, ""), title, v.label, price, _unit_of(v.label), image)
+            out.append({"id": pid, "title": title, "price": _rupees(price), "unit": _unit_of(v.label), "image": image,
                         "in_stock": not OUT_OF_STOCK_RE.search(v.label) and v.note != "disabled"})
         return out
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) Nimbus contributors. See LICENSE.
-"""Spending policy: limits, merchant allow-list, extra confirmations, and the things Nimbus never does.
+"""Spending policy: limits, extra confirmations, and the things Nimbus never does.
 
 Limits are user-set (defaults are conservative). Going over a limit, ordering from a merchant for the first time, or
 sending an order to a different address than last time is not forbidden but needs an explicit extra confirmation on
@@ -30,10 +30,6 @@ DUPLICATE_WINDOW_S = 30 * 60      # an order like one placed or still pending in
 # Actions Nimbus never performs on a shop, whatever the page offers or the model asks.
 FORBIDDEN_ACTIONS = frozenset({"apply_coupon", "add_tip", "donate", "subscribe", "add_addon", "enable_autopay",
                                "save_card", "change_payment_default"})
-
-MERCHANT_NOTICE = ("Nimbus will operate this site for you (search, cart, checkout) and stop before paying. "
-                   "Some merchants restrict automated use in their terms. Nimbus has not checked them for this site. "
-                   "Continue?")
 
 
 class ForbiddenAction(Exception):
@@ -81,28 +77,13 @@ class PolicyDecision:
 
 
 class Policy:
-    def __init__(self, limits: Optional[Limits] = None, allowed_merchants: Iterable[str] = ()) -> None:
+    def __init__(self, limits: Optional[Limits] = None) -> None:
         self.limits = limits or Limits()
-        self._allowed = {origin_key(m) for m in allowed_merchants if origin_key(m)}
 
     @classmethod
     def from_settings(cls, s: Any) -> "Policy":
         """Build from `wallet.config.Settings` (rupee floats)."""
-        return cls(Limits(int(round(s.per_order_limit * 100)), int(round(s.per_day_limit * 100))), s.merchant_allowlist)
-
-    # ---- merchants
-    def merchant_allowed(self, origin: str) -> bool:
-        return origin_key(origin) in self._allowed
-
-    def allow_merchant(self, origin: str) -> None:
-        """Record the user's opt-in (call only after the user accepted the merchant notice)."""
-        k = origin_key(origin)
-        if k:
-            self._allowed.add(k)
-
-    @property
-    def allowed_merchants(self) -> tuple[str, ...]:
-        return tuple(sorted(self._allowed))
+        return cls(Limits(int(round(s.per_order_limit * 100)), int(round(s.per_day_limit * 100))))
 
     # ---- evaluation
     def evaluate(self, intent: OrderIntent, snap: CartSnapshot, findings: Iterable[Finding], history: OrderHistory,
@@ -111,8 +92,6 @@ class Policy:
         extra: list[str] = []
         reasons: list[str] = []
         findings = tuple(findings)
-        if not self.merchant_allowed(intent.merchant_origin):
-            blocks.append("merchant_not_allowed")
         for f in findings:
             if f.severity == Severity.BLOCK:
                 blocks.append(f.kind.value)

@@ -118,6 +118,10 @@ assert.deepStrictEqual(b.panelData.lines, [{ name: "2 × Arabica beans, 500 g", 
 assert.strictEqual(b.panelData.total, "₹1,180"); assert.strictEqual(b.panelData.deliver, "Home  ·  Indiranagar"); assert.strictEqual(b.panelData.pay, "Visa ending 6411"); assert.strictEqual(b.panelData.arrives, "Thursday")
 assert.deepStrictEqual(names(b), ["Review cart", "Cancel", "Pay ₹1,180"]); assert.deepStrictEqual(b.countdown, { end: 200000, total: 120, text: "Expires in" }); assert.ok(b.needsAnswer)
 assert.deepStrictEqual(b.acts[0].d, { name: "open", arg: "https://bluetokai.com" }); assert.deepStrictEqual(b.acts[1].d, { op: "cart_stop" }); assert.deepStrictEqual(b.acts[2].d, { op: "order_pay", acknowledged: false })
+b = B.compute(ui(wh({ image: "https://cdn.shop.example/beans.jpg" })), { now: 1 })
+assert.strictEqual(b.cover, "https://cdn.shop.example/beans.jpg")                                                       // r50: the item being ordered, in the ring
+for (const bad of ["http://cdn.shop.example/beans.jpg", "javascript:alert(1)", undefined]) assert.strictEqual(B.compute(ui(wh({ image: bad })), { now: 1 }).cover, "")
+assert.strictEqual(B.compute(ui(wh({})), { now: 1 }).cover, "")
 b = B.compute(ui(wh({ needs_extra_confirm: true, reasons: ["first_time_merchant: First order from this shop"] })), { now: 1 })
 assert.strictEqual(b.acts[2].t, "I checked, pay ₹1,180"); assert.strictEqual(b.acts[2].d.acknowledged, true); assert.deepStrictEqual(b.panelData.notes, ["First order from this shop"])
 b = B.compute(ui(wh({ findings: [{ severity: "block", detail: "The total changed" }] })), { now: 1 })

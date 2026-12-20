@@ -135,6 +135,53 @@ class ShopAnySite(unittest.TestCase):
         self.assertIn("did not react", spoken[0])
         self.assertTrue(spoken[1].startswith("Order placed"))
 
+    def test_failure_card_has_a_plain_title_and_sentence_never_a_code(self):
+        """r50: 'Payment did not complete' / 'driver:product_moved' for an order stopped before any payment."""
+        import re
+        from shop.explain import _WHAT, TITLE_PAYMENT, TITLE_STOPPED
+        from shop.flow import FlowResult
+        for reason in list(_WHAT) + ["driver:product_moved", "driver:weird_new_code", "not_found:0", "approval_refused:x", "page_blocked"]:
+            for state in ("failed", "search", "add_to_cart", "verify", "confirm", "blocked"):
+                for status in ("failed", "blocked"):
+                    said = []
+                    ui = nimbusd._ShopUi(mock.Mock(), "t1", "local", "Blinkit")
+                    with mock.patch.object(nimbusd, "emit", side_effect=lambda ev, d: said.append((ev, d))):
+                        ui.show_result(FlowResult(status, reason, state))
+                    st = [d for ev, d in said if ev == "shop_state"][0]
+                    self.assertFalse(re.search(r"driver:|[a-z]+_[a-z_]+", st["message"].replace("a safety rule stopped it", "")), st["message"])
+                    self.assertTrue(st["message"].startswith("I stopped"), st["message"])
+                    want = TITLE_PAYMENT if reason == "payment_failed" else TITLE_STOPPED
+                    self.assertEqual(st["title"], want, (reason, state))
+        said = []
+        ui = nimbusd._ShopUi(mock.Mock(), "t1", "local", "Blinkit")
+        with mock.patch.object(nimbusd, "emit", side_effect=lambda ev, d: said.append((ev, d))):
+            ui.show_result(FlowResult("failed", "driver:product_moved", "failed"))
+        st = [d for ev, d in said if ev == "shop_state"][0]
+        self.assertEqual(st["title"], "Order stopped")
+        self.assertIn("the product moved on the page", st["message"])
+        self.assertNotIn("driver:", st["message"])
+        self.assertIn("Nothing was bought", st["message"])
+
+    def test_cancelled_and_cart_changed_texts_are_plain(self):
+        from shop.flow import FlowResult
+        said = []
+        ui = nimbusd._ShopUi(mock.Mock(), "t1", "local", "Blinkit")
+        with mock.patch.object(nimbusd, "emit", side_effect=lambda ev, d: said.append((ev, d))):
+            ui.show_result(FlowResult("cancelled", "user_declined", "confirm"))
+            ui.cart_changed((), ("cart_changed", "origin_mismatch"))
+        states = [d for ev, d in said if ev == "shop_state"]
+        self.assertEqual(states[0]["title"], "Stopped")
+        self.assertNotIn("user_declined", states[0]["message"])
+        self.assertEqual(states[1]["title"], "Order stopped")
+        self.assertNotIn("origin_mismatch", states[1]["message"])
+        self.assertNotIn("cart_changed", states[1]["message"].replace("The cart changed", ""))
+
+    def test_a_payment_that_was_attempted_keeps_the_payment_title(self):
+        from shop.explain import title
+        from shop.flow import FlowResult
+        self.assertEqual(title(FlowResult("failed", "payment_failed", "pay")), "Payment did not complete")
+        self.assertEqual(title(FlowResult("unconfirmed", "x", "pay")), "Not sure it went through")
+
 
 if __name__ == "__main__":
     unittest.main()

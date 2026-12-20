@@ -196,6 +196,30 @@ class RoutineTests(unittest.TestCase):
         for bad in (r"execCommand", r"innerHTML", r"eval\(", r"new Function", r"XMLHttpRequest", r"fetch\(", r"postMessage"):
             self.assertIsNone(re.search(bad, js), bad)
 
+
+    CARDS = ('<div class="grid">'
+             '<div class="c"><img src="https://cdn.shop.example/amul.jpg" alt="x"><a href="/p/1">Amul Taaza Toned Milk 500 ml</a><div>\u20b929</div><button>ADD</button></div>'
+             '<div class="c"><img src="/rel/dairy.jpg"><a href="/p/2">Mother Dairy Milk 1 L</a><div>\u20b956</div><button>ADD</button></div>'
+             '<div class="c"><a href="/p/3">Nandini Milk 1 L</a><div>\u20b952</div><button>ADD</button></div>'
+             '<div role="button" id="9"><img src="data:image/gif;base64,R0lGOD" data-src="https://cdn.shop.example/lazy.jpg"><div>Lazy Curd 400 g</div><div>ADD</div></div>'
+             '<div class="c"><img src="http://insecure.example/x.jpg"><a href="/p/4">Insecure Photo Milk</a><button>ADD</button></div>'
+             '<div class="c"><img src="https://cdn.shop.example/hidden.jpg" style="display:none"><a href="/p/5">Hidden Photo Milk</a><button>ADD</button></div>'
+             '</div>')
+
+    def test_elements_op_returns_the_product_photo_of_the_card(self):
+        """r50: the generic shopper reads a product's own image from the same control/card; https only; none when the card has none."""
+        from shop.merchants.base import ADVANCE_RE
+        r = engine.run(self.page(self.CARDS), {"op": "elements", "max": 80, "pay_re": FINAL_PAY_RE, "advance_re": ADVANCE_RE, "advance_deny": ADVANCE_DENY_RE})
+        by = {e["label"]: e.get("image") for e in r["elements"] if e["kind"] in ("link", "button")}
+        self.assertEqual(by["Amul Taaza Toned Milk 500 ml"], "https://cdn.shop.example/amul.jpg")
+        self.assertEqual(by["Mother Dairy Milk 1 L"], "https://x.test/rel/dairy.jpg")      # a relative path on the page's own host
+        self.assertEqual(by["Nandini Milk 1 L"], "")                                      # no photo: never a neighbour's
+        self.assertEqual(by["Insecure Photo Milk"], "")                                   # http is refused
+        self.assertEqual(by["Hidden Photo Milk"], "")                                     # a hidden image is not shown
+        lazy = next(e for e in r["elements"] if "Lazy Curd" in e["label"])
+        self.assertEqual(lazy["image"], "https://cdn.shop.example/lazy.jpg")              # data: placeholder skipped, data-src used
+        self.assertTrue(all("image" not in e for e in r["elements"] if e["kind"] not in ("link", "button")))
+
     def test_elements_op_masks_sensitive_and_classifies(self):
         html = ('<input type="search" name="q" placeholder="Search milk"><input name="cardnumber" autocomplete="cc-number" placeholder="1234 5678">'
                 '<input type="password" aria-label="Your password"><input name="otp"><button>Pay ₹30</button><button>Proceed</button><a href="https://evil.test/x">Offer</a>'
@@ -229,7 +253,7 @@ class AdapterRuleLintTests(unittest.TestCase):
     def test_named_shops_carry_no_rules_at_all(self):
         for a in all_adapters():
             self.assertEqual(a.rules, {}, a.id)
-            self.assertFalse(a.verified, a.id)
+            self.assertFalse(hasattr(a, "verified"), a.id)
 
     def test_site_hints_are_exact_https_origins(self):
         for a in all_adapters():

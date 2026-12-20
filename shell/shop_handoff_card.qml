@@ -39,7 +39,7 @@ Rectangle {
         case "waiting_user_3ds": return "Finish the bank check"
         case "waiting_user_cvv": return "Type your CVV"
         case "confirming_result": return "Checking your order"
-        case "done": return placed ? "Order placed" : (model && model.message ? "Payment did not complete" : "Finished")
+        case "done": return placed ? "Order placed" : (model && model.title ? String(model.title) : (model && model.message ? "Payment did not complete" : "Finished"))
         case "unconfirmed": return "Not sure it went through"
         case "cancelled": return "Stopped"
         }

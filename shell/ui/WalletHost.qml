@@ -206,7 +206,7 @@ QtObject {
         const msg = placed ? "Order placed." : String(d.message || "")
         handoff = { task: String(d.task || ""), merchant: String((handoff && handoff.merchant) || d.merchant || ""),
                     state: st === "cancelled" ? "cancelled" : st === "unknown" ? "unconfirmed" : "done",
-                    message: msg, cancellable: false, at: Date.now() / 1000, total: d.total, finishedAt: Date.now() }
+                    message: msg, title: String(d.title || ""), cancellable: false, at: Date.now() / 1000, total: d.total, finishedAt: Date.now() }
         attention()
     }
 

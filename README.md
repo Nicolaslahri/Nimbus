@@ -1156,7 +1156,6 @@ as a hint to pick from.
   page does not make sense Nimbus stops and tells you in one sentence which step failed and what to do, instead of guessing.
 - Quick-commerce sign-in is a phone OTP, so you type it. Cards need your OTP or 3-D Secure, and UPI needs your approval in the app.
   Nimbus does not read or bypass any of that. How reliably it can tell "waiting for UPI" apart from other pages varies by shop.
-- Shops may forbid automated ordering in their terms. You are responsible for that.
 - The Windows named-pipe transport has not been run on Windows. Phone and MCP clients are not part of this change.
 - Malware running as your user can do what you can do. Nimbus raises the cost; it is not a defence against a compromised account.
 

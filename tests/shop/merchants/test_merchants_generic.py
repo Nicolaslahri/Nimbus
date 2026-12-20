@@ -32,7 +32,7 @@ class GenericTests(unittest.TestCase):
 
     def test_always_a_first_time_merchant_with_no_adapter_trust(self):
         self.assertTrue(self.g.first_time_merchant)   # policy/history decide the extra confirmation, never the page
-        self.assertFalse(self.g.verified)
+        self.assertFalse(hasattr(self.g, "verified"))
         self.assertEqual(self.g.origins, (SITE,))
         self.assertEqual(self.g.login_mode, "unknown")
         self.assertFalse(hasattr(GenericShopper, "set_first_time"))
@@ -146,6 +146,17 @@ class GenericTests(unittest.TestCase):
         self.assertEqual((len(adds), by[adds[0].inside].label.startswith("Amul")), (1, True))
         self.assertEqual([v.label for v in views if v.inside == cards[1].n], ["-", "+"])
         self.assertIn("Search the store", [v.label for v in views])
+
+    def test_the_product_photo_rides_on_the_control_and_never_reaches_the_model(self):
+        html = ('<div role="button" id="4021"><img src="https://cdn.shop.example/amul.jpg"><div>Amul Taaza Toned Fresh Milk</div><div>\u20b929</div><div>ADD</div></div>'
+                '<div role="button" id="4022"><img src="http://cdn.shop.example/x.jpg"><div>Mother Dairy Milk</div><div>\u20b928</div><div>ADD</div></div>')
+        views, _, _ = self.g.view(ex(html))
+        cards = {v.label.split(" \u20b9")[0][:12]: v for v in views if "Milk" in v.label and v.inside == 0}
+        self.assertEqual(cards["Amul Taaza T"].image, "https://cdn.shop.example/amul.jpg")
+        self.assertEqual(cards["Mother Dairy"].image, "")
+        from shop.agent import ModelDriver
+        shown = ModelDriver._prompt_controls(views)
+        self.assertNotIn("cdn.shop.example", json.dumps(shown))
 
     def test_lines_are_sanitised_and_hidden_text_is_never_read(self):
         lines = self.g.lines(ex(PAGE))

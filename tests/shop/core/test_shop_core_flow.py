@@ -474,18 +474,16 @@ class Limits_(unittest.TestCase):
         self.assertEqual(res.status, "placed")
         self.assertEqual(rig.history.spent_today(), 25600)
 
-    def test_merchant_not_allowed_needs_opt_in(self):
-        rig = K.Rig(allowed=())
-        rig.ui.notice_answer = False
+    def test_no_merchant_notice_or_opt_in_any_shop_just_runs(self):
+        """r50: no per-merchant opt-in or terms notice. An unknown shop goes straight to the shop; the pay gate stays."""
+        rig = K.Rig()
         res = rig.run()
-        self.assertEqual((res.status, res.reason), ("cancelled", "merchant_not_allowed"))
-        self.assertEqual(rig.driver.calls, [])                              # the shop was never opened
-        rig = K.Rig(allowed=())
-        opted = []
-        rig.flow.on_opt_in = opted.append
-        self.assertEqual(rig.run().status, "placed")
-        self.assertEqual(opted, [K.ORIGIN])
-        self.assertTrue(rig.policy.merchant_allowed(K.ORIGIN))
+        self.assertEqual(res.status, "placed")
+        self.assertNotIn("notice", rig.ui.events)
+        self.assertFalse(hasattr(rig.policy, "merchant_allowed"))
+        self.assertFalse(hasattr(rig.ui, "merchant_notice"))
+        from shop import policy as pol
+        self.assertFalse(hasattr(pol, "MERCHANT_NOTICE"))
 
     def test_corrupt_history_blocks_ordering(self):
         rig = K.Rig()
