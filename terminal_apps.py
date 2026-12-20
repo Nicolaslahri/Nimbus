@@ -137,7 +137,11 @@ def _is_it(c: dict, app: str) -> bool:
                for k in ("class", "title", "initialClass", "initialTitle"))
 
 
-def launch(app: str, cfg: dict | None = None, run=None, clients=None, wait: float = 4.0) -> str:
+# terminals whose argv_for() names the window after the program; for any other the window class is the terminal's own
+_TITLED = ("foot", "footclient", "kitty", "alacritty", "ghostty", "xterm", "gnome-terminal", "kgx")
+
+
+def launch(app: str, cfg: dict | None = None, run=None, clients=None, wait: float = 4.0, settle: float = 0.5) -> str:
     """Start `app` in the user's terminal. `run(cmd_string)` starts a command through the compositor (desktop.hypr_exec).
     Where the window list can be read, a window for `app` must appear within `wait` seconds: a program that exits at once
     or a terminal that never opens is an error with a plain reason, never "done"."""
@@ -161,8 +165,14 @@ def launch(app: str, cfg: dict | None = None, run=None, clients=None, wait: floa
     end = time.monotonic() + wait
     while True:
         now = get() or []
-        if any(c.get("address") not in seen and _is_it(c, app) for c in now):
-            return f"opened {app} in {tname}"
+        hit = [c for c in now if c.get("address") not in seen
+               and (_is_it(c, app) or (tname not in _TITLED and _is_it(c, tname.replace("-", ""))))]
+        if hit:
+            # a program that quits at once can still flash a window: it must still be there a moment later
+            time.sleep(settle)
+            if any(c.get("address") == hit[0].get("address") for c in (get() or [])):
+                return f"opened {app} in {tname}"
+            raise RuntimeError(f"{app} opened in {tname} but quit at once")
         if time.monotonic() >= end:
             break
         time.sleep(0.2)

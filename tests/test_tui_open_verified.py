@@ -37,9 +37,23 @@ class TuiOpenIsVerified(unittest.TestCase):
             terminal_apps.launch("btop", {"terminal": "foot"}, lambda c: None, clients=lambda: next(lists), wait=0.3)
 
     def test_window_that_appears_is_done(self):
-        lists = iter([[], [{"address": "0x9", "class": "btop", "title": "btop"}]])
-        r = terminal_apps.launch("btop", {"terminal": "foot"}, lambda c: None, clients=lambda: next(lists), wait=1)
+        w = {"address": "0x9", "class": "btop", "title": "btop"}
+        lists = iter([[], [w], [w]])
+        r = terminal_apps.launch("btop", {"terminal": "foot"}, lambda c: None, clients=lambda: next(lists), wait=1, settle=0)
         self.assertEqual(r, "opened btop in foot")
+
+    def test_window_that_flashes_and_quits_is_an_error(self):
+        lists = iter([[], [{"address": "0x9", "class": "btop", "title": "btop"}], []])
+        with self.assertRaises(RuntimeError) as cm:
+            terminal_apps.launch("btop", {"terminal": "foot"}, lambda c: None, clients=lambda: next(lists), wait=1, settle=0)
+        self.assertIn("quit at once", str(cm.exception))
+
+    def test_terminal_without_title_flag_accepts_its_own_new_window(self):
+        w = {"address": "0x9", "class": "org.kde.konsole", "title": "Shell"}
+        lists = iter([[], [w], [w]])
+        with mock.patch.object(terminal_apps, "detect_terminal", return_value="konsole"):
+            r = terminal_apps.launch("btop", {}, lambda c: None, clients=lambda: next(lists), wait=1, settle=0)
+        self.assertEqual(r, "opened btop in konsole")
 
     def test_cannot_check_outside_hyprland_stays_done(self):
         with mock.patch.object(terminal_apps, "_clients", return_value=None):
