@@ -175,3 +175,25 @@ class Gate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowsDefault(unittest.TestCase):
+    def test_default_differs_from_tap_to_talk_and_os_keys(self):
+        import hotkeys
+        d = ptt.default("windows")
+        self.assertNotEqual(d["key"], "Super+Space")
+        self.assertNotIn(d["key"], hotkeys.defaults("windows").values())
+        self.assertEqual(ptt.default("linux"), ptt.DEFAULT)
+
+    def test_old_windows_super_space_moves_to_the_new_default(self):
+        real = sys.platform
+        sys.platform = "win32"
+        try:
+            self.assertEqual(ptt.clean({"key": "Super+Space"})["key"], ptt.WINDOWS_KEY)
+            self.assertEqual(ptt.clean({"key": "Ctrl+Alt+J"})["key"], "Ctrl+Alt+J")
+        finally:
+            sys.platform = real
+
+    def test_conflict_with_a_hotkey(self):
+        self.assertIn("Tap to talk", ptt.conflict("alt+ctrl+space", {"talk": "Ctrl+Alt+Space"}, {"talk": "Tap to talk"}))
+        self.assertEqual(ptt.conflict("Ctrl+Alt+H", {"talk": "Ctrl+Alt+Space", "stop": ""}), "")

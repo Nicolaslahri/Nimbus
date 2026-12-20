@@ -79,7 +79,7 @@ _RESERVED_COMMON = {"Ctrl+C": "copies", "Ctrl+V": "pastes", "Ctrl+X": "cuts", "C
                     "Ctrl+Shift+Z": "redoes", "Ctrl+Backspace": "deletes a word"}
 
 _ALTERNATIVES = {
-    "windows": ["Ctrl+Alt+Space", "Ctrl+Shift+Space", "Ctrl+Alt+J", "Ctrl+Alt+K", "Ctrl+Shift+Alt+Space", "Ctrl+Alt+M"],
+    "windows": ["Ctrl+Alt+Space", "Ctrl+Shift+Space", "Ctrl+Alt+J", "Ctrl+Alt+K", "Ctrl+Shift+Alt+Space", "Ctrl+Alt+G"],
     "linux": ["Super+Alt+Z", "Super+Alt+Space", "Super+Shift+Space", "Ctrl+Alt+Space", "Super+Alt+J", "Super+Alt+K"],
 }
 

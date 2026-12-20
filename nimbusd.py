@@ -10601,7 +10601,7 @@ class Daemon:
                     threading.Thread(target=self._restart_when_idle, daemon=True).start()
                     return
                 emit("update_status", {**updater.status(self.cfg), "busy": "applying"})
-                new = updater.check_and_apply(self.cfg)
+                new = updater.check_and_apply(self.cfg, manual=True)
                 st = updater.status(self.cfg)
                 if new:
                     self._update_pending = True
@@ -10676,6 +10676,12 @@ class Daemon:
         cur = ptt.load()
         try:
             if isinstance(o.get("set"), dict):
+                if o["set"].get("key"):  # the hold-to-talk key must not also be one of the Hotkeys page chords
+                    import hotkeys
+                    why = ptt.conflict(o["set"]["key"], hotkeys.load(),
+                                       {a[0]: a[1] for a in hotkeys.ACTIONS})
+                    if why:
+                        raise ValueError(why)
                 new = ptt.save({**cur, **o["set"]})
                 ptt.apply_settings(new, cur)
                 cur = new
@@ -10693,7 +10699,7 @@ class Daemon:
             be, shell = hotkeys.make_backend(), os.path.join(os.path.dirname(os.path.abspath(__file__)), "shell")
             if o.get("cmd") == "hotkeys_set":
                 st = hotkeys.set_binding(str(o.get("action", "")), o.get("chord"), be, force=o.get("force") is True,
-                                         shell_dir=shell)
+                                         swap=o.get("swap") is True, shell_dir=shell)
             else:
                 cur = hotkeys.load()
                 note = ""

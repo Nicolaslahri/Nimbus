@@ -11,7 +11,12 @@ replace at a time with the originals backed up, and any failure (or a crash, fou
 `python updater.py --rollback` restores the last backup. Files the user edited are saved to .update/local/ first.
 
 A git checkout (a developer's) is left alone unless the config says "auto_update": true; then it only fast-forwards
-a clean checkout of the branch, so local work is never touched. "auto_update": false turns updating off everywhere.
+a clean checkout of the branch, so local work is never touched.
+
+Pinning: "auto_update": false (Settings > Behaviour > Install updates automatically), NIMBUS_NO_AUTO_UPDATE=1 in the
+environment, or a pin file (update.pin: %LOCALAPPDATA%\\nimbus\\update.pin on Windows, $XDG_STATE_HOME/nimbus/update.pin
+elsewhere) all keep the installed build as it is: Nimbus still looks for a newer version and shows an "Update available"
+card, but installs nothing until the user presses Update now (check_and_apply(cfg, manual=True)).
 """
 from __future__ import annotations
 
@@ -177,13 +182,38 @@ def descends(repo: str, base: str, head: str) -> bool:  # winfix-r6:updater
 
 
 def mode(cfg: dict) -> str:
-    """'copy' (installed), 'git' (a checkout that opted in) or '' (no updating)."""
+    """'copy' (installed), 'git' (a checkout that opted in) or '' (not an updatable copy). Turning "auto_update" off
+    does not change this: the copy is still checked, it just is not installed (see pin_reason)."""
     setting = cfg.get("auto_update")
-    if setting is False:
-        return ""
     if (ROOT / ".git").exists():
         return "git" if setting is True else ""
     return "copy" if version() else ""
+
+
+def pin_path() -> Path:
+    """update.pin: its presence keeps this build as it is (nothing is installed on its own)."""
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "nimbus" / "update.pin"
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "nimbus" / "update.pin"
+
+
+def pin_reason(cfg: dict) -> str:
+    """'' when updates may install on their own, else why they may not (shown to the user)."""
+    if os.environ.get("NIMBUS_NO_AUTO_UPDATE", "").strip().lower() not in ("", "0", "false", "no", "off"):
+        return "NIMBUS_NO_AUTO_UPDATE is set"
+    try:
+        if pin_path().exists():
+            return f"this build is pinned ({pin_path()} exists)"
+    except OSError:
+        pass
+    if cfg.get("auto_update") is False:
+        return "Install updates automatically is off"
+    return ""
+
+
+def auto_install(cfg: dict) -> bool:
+    """Would a newer version be installed without asking? (what the Behaviour toggle shows)"""
+    return bool(mode(cfg)) and not pin_reason(cfg)
 
 
 def latest(repo: str = REPO, branch: str = BRANCH) -> str:
@@ -980,19 +1010,23 @@ def _config_path() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nimbus" / "config.json"
 
 
-def check_and_apply(cfg: dict) -> str:
+def check_and_apply(cfg: dict, manual: bool = False) -> str:
     """Update if there is something newer. Returns the new short version, or '' when nothing changed.
-    The outcome (also for failures, which do not raise) is left in LAST for card()."""
+    The outcome (also for failures, which do not raise) is left in LAST for card(). Pinned (see pin_reason): a newer
+    version is only reported (status "available"), never installed, unless the user asked for it (manual=True)."""
     LAST.clear()
     LAST.update(status="current")
     m = mode(cfg)
+    pinned = "" if manual else pin_reason(cfg)
     applied = 0
-    if m == "copy":  # leftovers of an earlier update: locked files and the side venv
+    if m == "copy" and not pinned:  # leftovers of an earlier update: locked files and the side venv
         applied = apply_pending_files() + int(apply_pending_venv())
     # winfix-r6:updater  an explicit config branch wins; else the branch the build came from; else main
     repo, branch = cfg.get("update_repo", REPO), cfg.get("update_branch") or build_branch() or BRANCH
     try:
         check_inputs(repo, branch)
+        if pinned and m == "git":
+            return ""
         if m == "git":
             if _apply_git(branch, LAST):
                 LAST["status"] = "updated"
@@ -1016,6 +1050,9 @@ def check_and_apply(cfg: dict) -> str:
                 return "pending" if applied else ""
         elif build_branch() and build_branch() != branch:
             return "pending" if applied else ""
+        if pinned:
+            LAST.update(status="available", version=sha, message=f"Version {sha[:7]} is available but not installed: {pinned}.")
+            return ""
         LAST["version"] = sha
         with _Lock():
             _apply_copy(sha, repo, LAST)
@@ -1052,6 +1089,7 @@ def status(cfg: dict) -> dict:
             cur = ""
     repo, branch = _target(cfg)
     return {"current": cur[:7] if SHA_RE.match(cur) else cur, "branch": branch, "repo": repo, "mode": mode(cfg),
+            "autoInstall": auto_install(cfg), "pinned": pin_reason(cfg),
             "canRollback": can_rollback(), "checkedAt": CHECKED.get("at", 0), "checkOk": CHECKED.get("ok"),
             "message": CHECKED.get("message", "")}
 
@@ -1104,6 +1142,9 @@ def card(res: dict | None = None) -> dict | None:
             bits.append(f"{len(r['local'])} files you had edited were replaced; your copies are in {r.get('local_dir')}.")
         bits.append("Nimbus restarts by itself when it is idle.")
         return {"type": "info", "icon": "system_update", "title": "Update downloaded", "text": " ".join(bits)}
+    if st == "available":
+        return {"type": "info", "icon": "system_update", "title": "Update available",
+                "text": (r.get("message") or f"Version {v} is available.") + " Settings > System > Updates installs it."}
     if st in ("failed", "rolled_back", "skipped"):
         title = {"failed": "Update failed", "rolled_back": "Update undone", "skipped": "Update skipped"}[st]
         return {"type": "info", "icon": "error" if st != "skipped" else "info", "title": title,

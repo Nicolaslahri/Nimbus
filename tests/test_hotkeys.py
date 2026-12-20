@@ -279,3 +279,61 @@ class Daemon(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoDuplicateDefaults(unittest.TestCase):
+    """Round 20: Ctrl+Alt+T was both read-aloud and a talk alternative; Win+Space was a second push to talk."""
+
+    def test_defaults_are_unique_on_both_platforms(self):
+        for plat in ("windows", "linux"):
+            chords = [c for c in hk.defaults(plat).values() if c]
+            self.assertEqual(len(chords), len(set(chords)), plat)
+            self.assertEqual(hk.find_conflicts(hk.defaults(plat), plat=plat), {}, plat)
+
+    def test_windows_alternatives_and_ptt_default_are_free(self):
+        import ptt
+        from nimbus_onboarding import cmd_hotkey
+        used = set(hk.defaults("windows").values())
+        key = ptt.default("windows")["key"]
+        self.assertNotIn(key, used)
+        self.assertEqual(hk.check_chord(key, "windows"), "")
+        self.assertEqual(hk.defaults("windows")["read_selection"], "Ctrl+Alt+E")
+        alts = [a for a in cmd_hotkey._ALTERNATIVES["windows"] if a not in ("Ctrl+Alt+Space", "Ctrl+Shift+Space")]
+        self.assertFalse(set(alts) & (used | {key}), alts)
+
+    def test_talk_is_labelled_tap(self):
+        self.assertEqual(next(a[1] for a in hk.ACTIONS if a[0] == "talk"), "Tap to talk")
+
+
+class SwapOffer(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.cdir = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.cdir, True)
+        self.be = hk.ManualBackend()
+
+    def test_taken_chord_offers_swap_then_swaps(self):
+        st = hk.set_binding("stop", "Ctrl+Alt+R", self.be, cdir=self.cdir, plat="windows", ptt_key="")
+        self.assertIn("already used", st["error"])
+        self.assertTrue(st["canSwap"])
+        self.assertEqual((st["swapWith"], st["swapChord"]), ("repeat", "Ctrl+Alt+S"))
+        self.assertEqual(hk.load(self.cdir, "windows")["stop"], "Ctrl+Alt+S")   # nothing saved yet
+        st = hk.set_binding("stop", "Ctrl+Alt+R", self.be, cdir=self.cdir, plat="windows", swap=True, ptt_key="")
+        self.assertEqual(st["error"], "")
+        cur = hk.load(self.cdir, "windows")
+        self.assertEqual((cur["stop"], cur["repeat"]), ("Ctrl+Alt+R", "Ctrl+Alt+S"))
+        self.assertEqual(hk.find_conflicts(cur, plat="windows"), {})
+
+    def test_swap_with_unbound_action_switches_other_off(self):
+        hk.set_binding("stop", "", self.be, cdir=self.cdir, plat="windows", ptt_key="")
+        st = hk.set_binding("note", "Ctrl+Alt+R", self.be, cdir=self.cdir, plat="windows", swap=True, ptt_key="")
+        cur = hk.load(self.cdir, "windows")
+        self.assertEqual((cur["note"], cur["repeat"]), ("Ctrl+Alt+R", "Ctrl+Alt+N"))
+        st = hk.set_binding("stop", "Ctrl+Alt+R", self.be, cdir=self.cdir, plat="windows", swap=True, ptt_key="")
+        cur = hk.load(self.cdir, "windows")
+        self.assertEqual((cur["stop"], cur["note"]), ("Ctrl+Alt+R", ""))
+
+    def test_hold_to_talk_key_is_not_reusable(self):
+        st = hk.set_binding("stop", "Ctrl+Alt+H", self.be, cdir=self.cdir, plat="windows", ptt_key="Ctrl+Alt+H")
+        self.assertIn("Hold to talk", st["error"])
+        self.assertFalse(st.get("canSwap"))

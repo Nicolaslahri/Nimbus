@@ -25,7 +25,7 @@ HOME = os.path.expanduser("~")
 # id, label, what it does, default chord on Linux, default chord on Windows
 ACTIONS = [
     ("toggle", "Open the bar", "Show or fold the prompt bar", "Super+Alt+X", "Ctrl+Space"),
-    ("talk", "Push to talk", "Tap to talk, tap again to send (or hold while speaking)", "Super+Alt+Z", "Ctrl+Alt+Space"),
+    ("talk", "Tap to talk", "Tap once to start listening, tap again to send. (Holding a key while you speak is the separate Hold to talk key below.)", "Super+Alt+Z", "Ctrl+Alt+Space"),
     ("stop", "Stop the task", "Stop what Nimbus is doing right now", "Super+Alt+C", "Ctrl+Alt+S"),
     ("repeat", "Repeat last request", "Run your last request again", "Super+Alt+R", "Ctrl+Alt+R"),
     ("askscreen", "What is this?", "Look at the screen and explain what is on it", "Super+Alt+A", "Ctrl+Alt+A"),
@@ -35,7 +35,7 @@ ACTIONS = [
     ("dictate_talk", "Push to dictate", "Hold, speak, release: the words are typed into the focused field", "Super+Alt+S", ""),
     ("actions", "Actions on the selection", "Rewrite, translate, summarise or search the text you selected", "Super+Alt+M", "Ctrl+Alt+M"),
     ("rewrite", "Rewrite selected text", "Proofread the selected text and paste it back (say \"undo that\" to restore it)", "Super+Alt+W", "Ctrl+Alt+W"),
-    ("read_selection", "Read selection aloud", "Speak the selected text", "Super+Alt+T", "Ctrl+Alt+T"),
+    ("read_selection", "Read selection aloud", "Speak the selected text", "Super+Alt+T", "Ctrl+Alt+E"),
     ("mute", "Mute or unmute listening", "Stop Nimbus listening, or bring it back", "Super+Alt+U", "Ctrl+Alt+U"),
     ("listen_only", "Listen to me only", "Answer only your voice, or everyone again (off by default: set a key)", "", ""),
 ]
@@ -528,8 +528,24 @@ def state(bindings: dict[str, str], backend: Backend, plat: str | None = None, s
             "note": note or backend.note(), "error": error, "canForce": can_force, "actions": acts}
 
 
+def _holder(trial: dict[str, str], action: str, chord: str) -> str:
+    """The other action that already has this chord ('' when none)."""
+    return next((a for a in ACTION_IDS if a != action and chord and trial.get(a) == chord), "")
+
+
+def _ptt_key() -> str:
+    """The hold-to-talk key (ptt.py) as a chord, '' when it is off or unreadable."""
+    try:
+        import ptt
+        cfg = ptt.load()
+        return normalize(cfg["key"]) or "" if cfg.get("enabled") else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def set_binding(action: str, chord: str | None, backend: Backend, force: bool = False, cdir: str | None = None,
-                plat: str | None = None, shell_dir: str = "<nimbus>/shell") -> dict:
+                plat: str | None = None, shell_dir: str = "<nimbus>/shell", swap: bool = False,
+                ptt_key: str | None = None) -> dict:
     """Change one action ('' switches it off, None resets it), check it, save it and apply it. Returns the page state;
     on a refusal nothing is saved and state['error'] says why (canForce: it is only another program's key)."""
     plat = plat or platform()
@@ -543,10 +559,24 @@ def set_binding(action: str, chord: str | None, backend: Backend, force: bool = 
         if new is None:
             return state(cur, backend, plat, shell_dir, error="That is not a key combination")
     trial = {**cur, action: new}
+    labels = {a[0]: a[1] for a in ACTIONS}
     if new:
         why = check_chord(new, plat)
         if why:
             return state(cur, backend, plat, shell_dir, error=why)
+        other = _holder(cur, action, new)
+        if other and swap:
+            # "Swap": the other action takes the key this one had (or is switched off when this one had none)
+            trial[other] = cur.get(action, "")
+        elif other:
+            st = state(cur, backend, plat, shell_dir,
+                       error=f"{new} is already used for \u201c{labels[other]}\u201d.")
+            st.update(canSwap=True, swapWith=other, swapWithLabel=labels[other], swapChord=cur.get(action, ""))
+            return st
+        if ptt_key is None:
+            ptt_key = _ptt_key()
+        if ptt_key and ptt_key == new:
+            return state(cur, backend, plat, shell_dir, error=f"{new} is already your Hold to talk key. Change that one first.")
         c = find_conflicts(trial, backend.external_binds(), plat).get(action)
         if c and c["level"] == "block":
             return state(cur, backend, plat, shell_dir, error=c["why"])

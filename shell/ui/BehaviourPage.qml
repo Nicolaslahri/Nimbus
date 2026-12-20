@@ -341,8 +341,8 @@ Item {
                 ToggleRow {
                     Layout.fillWidth: true
                     name: "autoUpdate"
-                    title: qsTr("Update Nimbus automatically")
-                    description: qsTr("Check for a new version every hour and install it when you are idle.")
+                    title: qsTr("Install updates automatically")
+                    description: qsTr("On: a new version is installed when you are idle. Off: Nimbus only tells you one is available and keeps this build until you press Update now.")
                     value: root.autoUpdate
                     onToggled: on => root.setValue("auto_update", on)
                 }
