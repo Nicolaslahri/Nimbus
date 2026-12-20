@@ -351,6 +351,7 @@ class Gateway:
         self.stopping = False
         self.started = False
         self.serve_url: str | None = None
+        self.lan_seen = False                     # a phone really connected over the home network (the only proof the firewall is open)
         self.trust_proxy = self.cfg["tls"] == "serve"
         self.ip_rl = RateLimiter(300, 60)         # signed API + websocket upgrades per address
         self.static_rl = RateLimiter(600, 60)
@@ -398,7 +399,7 @@ class Gateway:
             self.allowed_hosts.add(ip.lower())
             self.servers.append(srv)
             self.listeners.append({"ip": ip, "port": actual, "kind": kind, "tls": plan.ctx is not None, "host": plan.host,
-                                   "note": plan.note, "fingerprint": plan.fingerprint})
+                                   "note": plan.note, "fingerprint": plan.fingerprint, "cert": plan.kind})
             threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.2}, name=f"phone-gw-{ip}", daemon=True).start()
         if not self.servers:
             raise OSError("phone gateway could not listen on any address")
@@ -585,6 +586,11 @@ class Gateway:
 
     def _limited(self, retry: int) -> Response:
         return Response.json(429, {"error": "slow_down", "retry_after": retry}, {"Retry-After": retry})
+
+    def note_peer(self, req: Request) -> None:
+        if req.listener == "lan" and not req.peer.startswith("127.") and req.peer != next(
+                (l["ip"] for l in self.listeners if l["kind"] == "lan"), ""):
+            self.lan_seen = True
 
     def handle(self, req: Request) -> Response:
         if not is_local_client(req.ip):

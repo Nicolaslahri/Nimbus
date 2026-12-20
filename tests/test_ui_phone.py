@@ -31,6 +31,7 @@ Item {
     QtObject {
         id: ui
         property var phoneDevices: null
+        property var phoneReach: null
         property var phonePair: null
         property var dispatchState: null
         function toClient(m) { var a = JSON.parse(top.sentJson); a.push(m); top.sentJson = JSON.stringify(a) }
@@ -74,8 +75,71 @@ class PhonePage(unittest.TestCase):
     def texts(self):
         return self.s.shown_texts()
 
+    # ---- can a phone really get here (phone/reach.py)
+    def reach(self, **kw):
+        path_home = {"id": "home", "label": "At home", "state": "probably_blocked", "level": "bad", "title": "Probably blocked by this computer's firewall",
+                     "detail": "The ufw firewall drops it.", "url": "https://192.168.0.61:8790", "cert": "selfsigned",
+                     "cert_note": "Safari will say \"This Connection Is Not Private\". Tap Show Details.", "action": {"id": "fix_firewall", "label": "Fix it"}, "qr": False}
+        path_ts = {"id": "tailscale", "label": "Anywhere (Tailscale)", "state": "phone_offline", "level": "warn", "title": "Open Tailscale on your phone",
+                   "detail": "iPhone has not been online on Tailscale (18 days ago).", "url": "https://pc.tail1.ts.net:8443", "cert": "trusted",
+                   "action": {"id": "open_tailscale_phone", "label": "Open Tailscale on your phone"}, "qr": False}
+        d = {"headline": {"level": "bad", "title": "A phone cannot reach Nimbus yet", "text": "At home: blocked."}, "paths": [path_ts, path_home],
+             "qr_path": None, "firewall": {"kind": "ufw", "port": "probably_blocked", "nimbus_rule": False}, "last": None}
+        d.update(kw)
+        return d
+
+    def test_blocked_says_so_and_never_the_green_line(self):
+        self.host(phoneDevices=PHONES, phoneReach=self.reach())
+        t = self.texts()
+        self.assertIn("A phone cannot reach Nimbus yet", t)
+        self.assertNotIn("A phone can reach Nimbus", t)
+        self.assertEqual(self.s.find("phoneStatus").property("severity"), "danger")
+        self.assertIn("Probably blocked by this computer's firewall", t)
+        self.assertIn("Open Tailscale on your phone", t)
+        self.assertIn("https://192.168.0.61:8790", t)
+        self.assertTrue(any("This Connection Is Not Private" in x for x in t))
+
+    def test_fix_it_button_asks_for_the_firewall_change(self):
+        self.host(phoneDevices=PHONES, phoneReach=self.reach())
+        self.clear()
+        self.act("phonePathAction_home", "click")
+        self.assertIn({"cmd": "phone", "what": "reach_fix"}, self.sent())
+
+    def test_no_pairing_until_a_path_works(self):
+        self.host(phoneDevices=PHONES, phoneReach=self.reach())
+        self.assertFalse(self.s.find("phonePairStart").property("enabled"))
+        ok = self.reach(headline={"level": "ok", "title": "A phone can reach Nimbus", "text": "At home: works."}, qr_path="home")
+        ok["paths"][1].update(state="ok", level="ok", qr=True, action=None, title="Works", cert_note="")
+        self.host(phoneReach=ok)
+        self.assertEqual(self.s.find("phoneStatus").property("severity"), "success")
+        self.assertIn("A phone can reach Nimbus", self.texts())
+        self.assertTrue(self.s.find("phonePairStart").property("enabled"))
+
+    def test_open_tailscale_button_rechecks(self):
+        self.host(phoneDevices=PHONES, phoneReach=self.reach())
+        self.clear()
+        self.act("phonePathAction_tailscale", "click")
+        self.assertIn({"cmd": "phone", "what": "reach_check"}, self.sent())
+
+    def test_result_of_the_fix_and_terminal_fallback(self):
+        r = self.reach(last={"ok": False, "message": "Changing the firewall needs your password.", "needs_terminal": "sudo ufw allow 8790", "detail": ""})
+        self.host(phoneDevices=PHONES, phoneReach=r)
+        self.assertTrue(self.s.find("phoneReachResult").isVisible())
+        self.assertTrue(any("sudo ufw allow 8790" in x for x in self.texts()))
+
+    def test_close_again_only_when_nimbus_opened_something(self):
+        self.host(phoneDevices=PHONES, phoneReach=self.reach())
+        it = self.s.find("phoneReachClose")
+        self.assertTrue(it is None or not it.isVisible())
+        r = self.reach(firewall={"kind": "ufw", "port": "open", "nimbus_rule": True})
+        self.host(phoneReach=r)
+        self.clear()
+        self.act("phoneReachClose", "click")
+        self.assertIn({"cmd": "phone", "what": "reach_close"}, self.sent())
+
     def test_attach_asks_the_daemon_for_state(self):
         self.assertIn({"cmd": "phone", "what": "refresh"}, self.sent())
+        self.assertIn({"cmd": "phone", "what": "reach_check"}, self.sent())
         self.assertIn({"cmd": "dispatch", "what": "status"}, self.sent())
 
     def test_everything_is_off_until_the_daemon_says_otherwise(self):

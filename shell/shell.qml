@@ -1052,6 +1052,8 @@ ShellRoot {
             else { root.phonePair = Object.assign({ recv: Date.now() }, d); root.showPhone = false; root.expanded = true }
         } else if (o.ev === "phone_devices") {
             root.phoneDevices = d || null
+        } else if (o.ev === "phone_reach") {
+            root.phoneReach = d || null
         } else if (o.ev === "dispatch") {
             root.dispatchState = d || null
         } else if (o.ev === "behaviour_state") {
@@ -1315,6 +1317,7 @@ ShellRoot {
     // ---- phone access (PhonePairCard / PhoneDevices / PhoneIndicator), driven by phone_* events from nimbusd (phone/bridge.py)
     property var phonePair: null              // phone_pair_card payload + recv (ms), null = no pairing going on
     property var phoneDevices: null           // phone_devices payload
+    property var phoneReach: null             // phone_reach payload: can a phone really get here (firewall, Tailscale, certificate)
     property var phoneIndicator: null         // phone_indicator payload; shown while active is true
     property bool showPhone: false            // the Phone access card is open
     readonly property bool reduceMotion: reducedMotion   // the name the phone cards use
@@ -1328,7 +1331,7 @@ ShellRoot {
         root.expanded = true
         wizard.openWizard(step && step !== "all" ? { mode: "single", step: step } : { mode: "full", showAll: step === "all" })
     }
-    function phoneReset() { root.phoneIndicator = null; root.phonePair = null; root.phoneDevices = null; root.dispatchState = null }
+    function phoneReset() { root.phoneIndicator = null; root.phonePair = null; root.phoneDevices = null; root.phoneReach = null; root.dispatchState = null }
     property var schedJobs: []       // scheduler rows for JobsPanel
     property int schedCount: 0
     property bool showJobs: false    // the Scheduled panel

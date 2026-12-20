@@ -20,6 +20,7 @@ Item {
     property var phoneSt: null        // phone_devices payload: {enabled, allow_lan, push, screen_view, max_devices, listening, devices[]}
     property var pair: null           // phone_pair_card payload (+ recv ms), null = no pairing going on
     property var dispatchSt: null     // dispatch payload: {on, url, note, devices[], keep_awake, pair{url,code,link,expires_in,qr}, recv}
+    property var reach: null          // phone_reach payload: {headline, paths[], qr_path, firewall, tailscale, last}
     property bool loading: false
 
     // ---- out ----
@@ -29,6 +30,11 @@ Item {
     readonly property var ph: phoneSt || ({})
     readonly property var phDevices: ph.devices || []
     readonly property bool phOn: ph.enabled === true
+    readonly property var rc: reach || ({})
+    readonly property var rcPaths: rc.paths || []
+    readonly property var rcHead: rc.headline || ({})
+    readonly property var rcLast: rc.last || null
+    readonly property var rcQrPath: { for (var i = 0; i < rcPaths.length; i++) if (rcPaths[i].qr) return rcPaths[i]; return null }
     readonly property var dp: dispatchSt || ({})
     readonly property var dpDevices: dp.devices || []
     readonly property bool dpOn: dp.on === true
@@ -44,6 +50,12 @@ Item {
     Accessible.name: qsTr("Phone settings")
 
     // ---- pure helpers (the tests call these) ----
+    function sevOf(level) { return level === "ok" ? "success" : level === "bad" ? "danger" : level === "warn" ? "warning" : "info" }
+    function pathAction(id) {         // what a path's button does
+        if (id === "fix_firewall") root.phone({ what: "reach_fix" })
+        else if (id === "enable_lan") root.toggleLan()
+        else if (id === "open_tailscale_phone") root.phone({ what: "reach_check" })
+    }
     function ago(ts, nowMs) {
         if (!ts) return qsTr("Never connected")
         var t = ts > 1e12 ? ts : ts * 1000
@@ -101,10 +113,12 @@ Item {
     Timer { id: disarm; interval: 3000; onTriggered: root.armed = "" }
     Timer { running: root.visible && root.dpOn; interval: 5000; repeat: true; onTriggered: root.dispatch({ what: "status" }) }
     Timer { running: root.visible && root.phOn; interval: 15000; repeat: true; onTriggered: root.phone({ what: "refresh" }) }
+    Timer { running: root.visible && root.phOn; interval: 20000; repeat: true; onTriggered: root.phone({ what: "reach_check" }) }
     Timer { running: root.visible; interval: 1000; repeat: true; onTriggered: root.now = Date.now() }
     onVisibleChanged: if (visible) { now = Date.now(); armed = ""; lanAsk = false; refresh() }
 
     function refresh() {
+        root.phone({ what: "reach_check" })
         root.phone({ what: "refresh" })
         root.dispatch({ what: "status" })
     }
@@ -152,14 +166,89 @@ Item {
 
             Label { Layout.fillWidth: true; text: qsTr("Phone"); role: "title"; Accessible.role: Accessible.Heading }
 
+            // The honest answer: green only when a path is verified. Off, or not yet checked, says so.
             Banner {
                 objectName: "phoneStatus"
                 Layout.fillWidth: true
-                severity: root.phOn || root.dpOn ? "success" : "info"
-                title: root.phOn || root.dpOn ? qsTr("A phone can reach Nimbus") : qsTr("Off until you turn it on")
-                text: root.phOn && root.ph.listening ? qsTr("Listening on %1. There is no cloud relay: the phone talks straight to this computer.").arg(root.ph.listening)
-                    : root.phOn || root.dpOn ? qsTr("There is no cloud relay: the phone talks straight to this computer.")
-                    : qsTr("Nothing listens for phones until you switch one of these on. Nimbus never uses the open internet for this: only this computer, your Tailscale network or, if you allow it, your home Wi-Fi.")
+                severity: !root.phOn && !root.dpOn ? "info" : root.phOn && root.reach ? root.sevOf(root.rcHead.level) : "info"
+                title: !root.phOn && !root.dpOn ? qsTr("Off until you turn it on")
+                    : root.phOn && root.reach ? qsTr(root.rcHead.title || "")
+                    : root.phOn ? qsTr("Checking whether a phone can reach this computer...") : qsTr("The quick task page is on")
+                text: !root.phOn && !root.dpOn ? qsTr("Nothing listens for phones until you switch one of these on. Nimbus never uses the open internet for this: only this computer, your Tailscale network or, if you allow it, your home Wi-Fi.")
+                    : root.phOn && root.reach ? qsTr(root.rcHead.text || "")
+                    : qsTr("There is no cloud relay: the phone talks straight to this computer.")
+            }
+
+            // one card per way a phone can get here, each with its own verdict, its address and the one button that fixes it
+            Repeater {
+                model: root.phOn ? root.rcPaths : []
+                delegate: Rectangle {
+                    id: pathCard
+                    required property var modelData
+                    objectName: "phonePath_" + pathCard.modelData.id
+                    Layout.fillWidth: true
+                    implicitHeight: pathCol.implicitHeight + Theme.sp.xl * 2
+                    radius: Theme.r.sm
+                    color: Theme.surfaceRaised
+                    border.width: 1; border.color: Theme.stroke
+                    ColumnLayout {
+                        id: pathCol
+                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.sp.xl }
+                        spacing: Theme.sp.sm
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: Theme.sp.md
+                            Icon {
+                                name: pathCard.modelData.level === "ok" ? "check_circle" : pathCard.modelData.level === "bad" ? "error"
+                                    : pathCard.modelData.level === "warn" ? "warning" : "info"
+                                size: 20
+                                color: pathCard.modelData.level === "ok" ? Theme.success : pathCard.modelData.level === "bad" ? Theme.danger
+                                    : pathCard.modelData.level === "warn" ? Theme.warning : Theme.accentText
+                            }
+                            Label { Layout.fillWidth: true; role: "bodyStrong"; text: pathCard.modelData.label }
+                            Label { visible: pathCard.modelData.qr === true; role: "caption"; dim: true; text: qsTr("Used for the pairing code") }
+                        }
+                        Label { objectName: "phonePathTitle_" + pathCard.modelData.id; Layout.fillWidth: true; text: pathCard.modelData.title || "" }
+                        Label { Layout.fillWidth: true; role: "caption"; dim: true; text: pathCard.modelData.detail || "" }
+                        Label {
+                            visible: !!pathCard.modelData.url
+                            Layout.fillWidth: true; role: "mono"
+                            text: pathCard.modelData.url || ""
+                        }
+                        Label {
+                            objectName: "phonePathCert_" + pathCard.modelData.id
+                            visible: !!pathCard.modelData.cert_note
+                            Layout.fillWidth: true; role: "caption"; dim: true
+                            text: pathCard.modelData.cert_note || ""
+                        }
+                        Flow {
+                            Layout.fillWidth: true; spacing: Theme.sp.md
+                            Button {
+                                objectName: "phonePathAction_" + pathCard.modelData.id
+                                visible: !!pathCard.modelData.action
+                                text: pathCard.modelData.action ? pathCard.modelData.action.label : ""
+                                variant: pathCard.modelData.action && pathCard.modelData.action.id === "fix_firewall" ? "primary" : "secondary"
+                                onClicked: root.pathAction(pathCard.modelData.action.id)
+                            }
+                        }
+                    }
+                }
+            }
+            Banner {
+                objectName: "phoneReachResult"
+                visible: root.phOn && root.rcLast !== null
+                Layout.fillWidth: true
+                severity: root.rcLast && root.rcLast.ok ? "success" : "danger"
+                title: root.rcLast ? (root.rcLast.message || "") : ""
+                text: root.rcLast && root.rcLast.needs_terminal ? qsTr("Run this in a terminal: %1").arg(root.rcLast.needs_terminal) : (root.rcLast && root.rcLast.detail ? root.rcLast.detail : "")
+            }
+            Flow {
+                visible: root.phOn && root.rc.firewall && root.rc.firewall.nimbus_rule === true
+                Layout.fillWidth: true; spacing: Theme.sp.md
+                Button {
+                    objectName: "phoneReachClose"
+                    text: qsTr("Close the firewall opening again"); iconName: "close"
+                    onClicked: root.phone({ what: "reach_close" })
+                }
             }
 
             // ------------------------------------------------ the phone app
@@ -350,8 +439,10 @@ Item {
                     Button {
                         objectName: "phonePairStart"
                         text: qsTr("Pair a phone"); variant: "primary"; iconName: "smartphone"
-                        enabled: root.phDevices.length < (root.ph.max_devices || 5) && !(root.pair && (root.pairPhase === "waiting" || root.pairPhase === "request"))
-                        reason: qsTr("Forget a phone first, or finish the pairing that is open")
+                        readonly property bool noPath: root.reach !== null && !root.rc.qr_path
+                        enabled: root.phDevices.length < (root.ph.max_devices || 5) && !(root.pair && (root.pairPhase === "waiting" || root.pairPhase === "request")) && !noPath
+                        reason: noPath ? qsTr("Fix the connection above first: no way for a phone to reach this computer works yet")
+                            : qsTr("Forget a phone first, or finish the pairing that is open")
                         onClicked: root.phone({ what: "pair_start" })
                     }
                 }

@@ -447,6 +447,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._reply(Response.json(411, {"error": "length_required"}), close=True)
             query = dict(parse_qsl(parts.query, keep_blank_values=True, max_num_fields=20))
             req = Request(method, self.path, path, query, headers, body, ip, peer, srv.listener, srv.secure)
+            note = getattr(app, "note_peer", None)
+            if note:
+                note(req)
             if route.kind == "ws":
                 return self._upgrade(app, req)
             resp = app.handle(req)
