@@ -99,6 +99,10 @@ def warm() -> None:
         if _L.has_service("matcher"):
             _L.service("matcher").warm()
         _L.service("concepts").expand("pause", "")
+        from learning.core import make_turn_ctx   # a turn context that is never begun: nothing is recorded
+        _L.host.focused_window()
+        for t in ("pause", "play"):
+            _L.match(make_turn_ctx(t))
     except Exception:  # noqa: BLE001
         pass
 

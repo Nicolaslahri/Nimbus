@@ -120,4 +120,4 @@ class FirstCommandWarmUp(unittest.TestCase):
         em.assert_not_called()
 
     def test_started_from_main(self):
-        self.assertIn('target=warm_first_command', read("nimbusd.py"))
+        self.assertIn("target=warm_loop", read("nimbusd.py"))

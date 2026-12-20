@@ -10901,18 +10901,25 @@ def warm_first_command(d) -> None:
     session manager and front-window lookup), so the first "pause" after a start is as fast as the second. Read-only:
     nothing here acts, speaks or records a turn."""
     t = time.perf_counter()
-    for step in (lh.warm,
-                 lambda: routing.classify("pause", quick_match=quick.match),
-                 lambda: sentences.rewrite("pause"),
-                 lambda: fast_path("pause", _NoBridge(), False, ""),
-                 lambda: fast_path("volume 50", _NoBridge(), False, ""),
-                 lambda: visible_player(mpris_players()) if WIN else None,
-                 lambda: fast_path("pause", d.bridge, False, "", ctx=screen_ctx(d.bridge))):   # read-only page state
+    steps = [lh.warm, lambda: visible_player(mpris_players()) if WIN else None]
+    # Each phrase takes its own route (instant pattern, simple step, quick rule...): warm every common one, with the
+    # live page state, as the real command does (round 12: "play" still paid 100+ ms in classify after "pause" was warm).
+    for p in ("pause", "play", "next", "volume 50", "mute", "what time is it", "switch to chrome"):
+        steps += [lambda p=p: routing.classify(p, quick_match=quick.match), lambda p=p: sentences.rewrite(p),
+                  lambda p=p: fast_path(p, d.bridge, False, "", ctx=screen_ctx(d.bridge))]   # read-only
+    for step in steps:
         try:
             step()
         except Exception:  # noqa: BLE001
             pass
     log_line(f"first-command warm-up {round((time.perf_counter() - t) * 1000)} ms")
+
+
+def warm_loop(d) -> None:
+    """At boot, then again once the browser extension has had time to connect (its first page-state call is cold)."""
+    for delay in (0, 20, 60):
+        time.sleep(delay)
+        warm_first_command(d)
 
 
 def main() -> None:
@@ -10939,7 +10946,7 @@ def main() -> None:
     d = Daemon()
     d.wallet.autostart = True
     threading.Thread(target=d.wallet.ensure_running, name="wallet-start", daemon=True).start()
-    threading.Thread(target=warm_first_command, args=(d,), name="first-cmd-warm", daemon=True).start()
+    threading.Thread(target=warm_loop, args=(d,), name="first-cmd-warm", daemon=True).start()
     d.loop()
 
 
