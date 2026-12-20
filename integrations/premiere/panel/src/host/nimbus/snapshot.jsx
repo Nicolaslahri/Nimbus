@@ -329,8 +329,12 @@ function _snapDropEmptyBin() {
             var ok = _nimbusTry(function () { return old.children.numItems; }, 1);
             if (ok > 0) return false;
         }
-        if (typeof app.project.deleteAsset !== "function") return false;
-        app.project.deleteAsset(bin);
+        // ProjectItem.deleteBin() is the scripting call for a bin; app.project.deleteAsset does not exist on Premiere 27.0.1
+        // (typeof "undefined"), so the empty bin was always left behind. Keep deleteAsset as the fallback.
+        if (old && typeof old.deleteBin === "function") _nimbusTry(function () { return old.deleteBin(); }, null);
+        if (typeof bin.deleteBin === "function") bin.deleteBin();
+        else if (typeof app.project.deleteAsset === "function") app.project.deleteAsset(bin);
+        else return false;
         return !_snapFindBin(root, NIMBUS_SNAP_BIN);
     } catch (e) { return false; }
 }

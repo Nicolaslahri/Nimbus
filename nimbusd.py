@@ -4830,6 +4830,9 @@ class _Lazy:
         return v
 
 
+OWN_ANSWER_FAIL = ("PREMIERE: ", "VIDEO: ", "MESSAGES: ", "AE: ")   # a tool's own refusal: the run failed, say why
+
+
 class Task:
     page = None   # class defaults for a Task built without __init__ (tests); __init__ sets the real ones
     ui = None
@@ -7455,6 +7458,11 @@ class Task:
                 if res is not None and not res.ok:
                     self.close_step(sid, "fail", "NO EFFECT: " + res.why)
                     results.append(f"{label}: {r}. NO EFFECT: {res.why}{took}")
+                elif isinstance(r, str) and r.startswith(OWN_ANSWER_FAIL):
+                    # "PREMIERE: Couldn't do that ..." is the tool's own refusal: a failed step, and kept unprefixed so the
+                    # run's outcome check (startswith) sees it; with "<label>: " in front, every refusal exited ok.
+                    self.close_step(sid, "fail", r.split(": ", 1)[1])
+                    results.append(r + took)
                 else:
                     self.close_step(sid, "ok")
                     results.append(f"{label}: {r}{took}")
@@ -7704,8 +7712,8 @@ class Task:
             self.total = None
             if self.stopped:
                 self.finish("stopped", t0)
-            elif any(r.startswith(("PREMIERE: ", "VIDEO: ", "MESSAGES: ", "AE: ")) for r in res):  # its own answer; clicking around would not help
-                self.finish("failed", t0, plain=next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: ", "MESSAGES: ", "AE: "))).split(": ", 1)[1])
+            elif any(r.startswith(OWN_ANSWER_FAIL) for r in res):  # its own answer; clicking around would not help
+                self.finish("failed", t0, plain=next(r for r in res if r.startswith(OWN_ANSWER_FAIL)).split(": ", 1)[1])
             elif any("said no" in r for r in res):  # the user answered no (or not at all): nothing more to try
                 self.declined(t0)
             elif getattr(self, "tell", ""):   # nothing playing, wallet locked: the reply is the answer
