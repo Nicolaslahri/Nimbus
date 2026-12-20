@@ -4134,8 +4134,55 @@ class WalletLink:
     """The daemon's two views of the wallet service. `daemon` can list hints, authorise fills and audit; it never
     gets a secret value. `ui` (unlock, store, forget) is used only by commands that come from the bar itself."""
 
-    def __init__(self) -> None:
+    SPAWN_GAP = 5.0   # seconds between start attempts, so a broken wallet cannot respawn in a tight loop
+
+    def __init__(self, autostart: bool = False) -> None:
         self._c: dict = {}
+        self.autostart = autostart          # main() turns this on; tests and --once runs never start a real wallet
+        self._mu = threading.Lock()
+        self._last_spawn = 0.0
+        self.proc = None
+
+    def _alive(self) -> bool:
+        try:
+            self._c.pop("daemon", None)
+            self._client("daemon").call("status")
+            return True
+        except Exception:  # noqa: BLE001  (no token file, stale socket, old token from a dead service)
+            self._c.clear()
+            return False
+
+    def ensure_running(self, wait: float = 8.0) -> bool:
+        """Start the wallet service (python -m wallet.service) if it is not answering. It runs in its own session
+        and outlives a daemon restart, so a running wallet (and its unlock state) is reused, never doubled."""
+        with self._mu:
+            if self._alive():
+                return True
+            now = time.monotonic()
+            if now - self._last_spawn < self.SPAWN_GAP:
+                return False
+            self._last_spawn = now
+            kw: dict = {"cwd": os.path.dirname(os.path.abspath(__file__)), "stdin": subprocess.DEVNULL,
+                        "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+            if WIN:
+                kw["creationflags"] = win_proc.NO_WINDOW | 0x00000200   # CREATE_NEW_PROCESS_GROUP
+            else:
+                kw["start_new_session"] = True
+            try:
+                self.proc = subprocess.Popen([sys.executable, "-m", "wallet.service"], **kw)
+            except OSError:
+                log_error("wallet start")
+                return False
+            end = time.monotonic() + wait
+            while time.monotonic() < end:
+                if self.proc.poll() is not None:
+                    log_line(f"wallet service exited at start (code {self.proc.returncode})")
+                    return False
+                time.sleep(0.1)
+                if self._alive():
+                    log_line("wallet service started")
+                    return True
+            return False
 
     def _client(self, role: str):
         if role in self._c:
@@ -4151,7 +4198,18 @@ class WalletLink:
         """Returns the result, or raises RuntimeError with a short safe message. `_as` picks the service role
         (a field role such as "password" is an ordinary keyword and goes through to the service)."""
         try:
-            return self._client(_as).call(method, **params)
+            try:
+                return self._client(_as).call(method, **params)
+            except Exception as e:  # noqa: BLE001
+                # Not running, a stale socket, or a token from a service that has since restarted: start it, retry once.
+                down = isinstance(e, FileNotFoundError) or e.__class__.__name__ == "BackendUnavailable" \
+                    or getattr(e, "code", None) == "auth"
+                if not (down and self.autostart):
+                    raise
+                self._c.clear()
+                if not self.ensure_running():
+                    raise FileNotFoundError("wallet") from e
+                return self._client(_as).call(method, **params)
         except FileNotFoundError as e:
             raise RuntimeError("the wallet is not running") from e
         except Exception as e:  # noqa: BLE001
@@ -10783,7 +10841,10 @@ def main() -> None:
     if not win_proc.acquire_single_instance():  # a second daemon would fight the first over the bar's pipe and the mic
         log_line("another nimbusd is already running; exiting")
         sys.exit(0)
-    Daemon().loop()
+    d = Daemon()
+    d.wallet.autostart = True
+    threading.Thread(target=d.wallet.ensure_running, name="wallet-start", daemon=True).start()
+    d.loop()
 
 
 if __name__ == "__main__":
