@@ -190,9 +190,8 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }   # usually preinstalled
-          & $iscc "/DNimbusVersion=${{ github.sha }}" windows\nimbus.iss
+          & windows\build-setup.ps1 -Version '${{ github.sha }}' -Iscc $iscc   # winfix-r5: one script stamps the version
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Get-Item dist\Nimbus-Setup.exe
 
       - name: Test the setup (silent install, then uninstall)
         shell: pwsh

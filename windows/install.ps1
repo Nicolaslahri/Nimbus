@@ -47,6 +47,7 @@ $ErrorActionPreference = 'Stop'
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Split-Path -Parent $Here
+. (Join-Path $Here 'install-helpers.ps1')   # winfix-r5: junction / sign-in task helpers
 $Data = if ($env:NIMBUS_DATA) { $env:NIMBUS_DATA } else { Join-Path $env:LOCALAPPDATA 'nimbus' }   # NIMBUS_DATA: a separate install (docs\WINDOWS.md)
 $Venv = if ($env:NIMBUS_VENV) { $env:NIMBUS_VENV } else { Join-Path $Data 'venv' }
 # winfix-r2:bar-install  A NIMBUS_DATA install is a separate one: its sign-in task and shortcuts carry a short hash of
@@ -60,6 +61,7 @@ if ($env:NIMBUS_DATA) {
 }
 $TaskName = "Nimbus$Sfx"
 $LnkName = "Nimbus$Sfx.lnk"
+$Interactive = (-not $NoSignIn) -and (-not $env:CI)   # winfix-r5: false for a silent setup: nobody is there to answer a UAC prompt
 
 # Everything this run prints also goes to install.log, and a failure says what went wrong instead of the window
 # just closing.
@@ -67,6 +69,10 @@ New-Item -ItemType Directory -Force -Path $Data | Out-Null
 # A dry run must not overwrite the log of the real install; a real run appends, so an earlier failure stays readable.
 $Log = Join-Path $Data $(if ($DryRun) { 'install-dry.log' } else { 'install.log' })
 try { Start-Transcript -Path $Log -Append | Out-Null } catch { }
+# winfix-r5: install-ok.json is written only when everything below worked. The setup (nimbus.iss) requires it next to a
+# zero exit code, so a run that dies without a non-zero exit still shows up as a failed install.
+$OkMarker = Join-Path $Data 'install-ok.json'
+if (-not $DryRun) { Remove-Item -Force -ErrorAction SilentlyContinue $OkMarker }
 trap {
     Write-Host ''
     Write-Host "!!  Nimbus could not finish installing: $($_.Exception.Message)" -ForegroundColor Red
@@ -113,17 +119,21 @@ if ($Uninstall) {
     }
     if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
         Do-It 'unregister the Nimbus sign-in task' {
-            try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop }
-            catch { Warn "The administrator sign-in task needs an administrator to remove it: run  schtasks /Delete /TN $TaskName /F  in an elevated terminal." }
+            if (-not (Remove-OldTask $TaskName $Interactive)) {
+                Warn "The administrator sign-in task needs an administrator to remove it: run  schtasks /Delete /TN $TaskName /F  in an elevated terminal."
+            }
         }
     }
+    # winfix-r5: Remove-TreeSafe takes uv's python\cpython-3.12-... junctions out as links first, so a stale one cannot make the delete walk elsewhere or fail.
     foreach ($d in @($Venv, "$Venv.new", "$Venv.old", (Join-Path $Data 'uv'), (Join-Path $Data 'python'))) {  # winfix-r3:updater
-        Do-It "delete $d" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $d }
+        Do-It "delete $d" { Remove-TreeSafe $d }
     }
     # Files Nimbus itself generates (not the user's): the QML build, its cache, state, window position, error logs.
     # winfix-r2:bar-install  also what the daemon and voice write beside the logs, so the folder can go when empty.
     foreach ($d in @('qml', 'qmlcache', 'state', 'position.json', 'elevated-task-error.txt', 'cache', 'nimbus-agent',
-                     'nimbus-last-version', 'nimbus-places.json', 'transcripts', 'media-tools')) {
+                     'nimbus-last-version', 'nimbus-places.json', 'transcripts', 'media-tools',
+                     'first-run.json', 'listening.hb', 'nimbus-daemon.json', 'nimbus-listen-starts.json', 'nimbus-voice-status.json',
+                     'weather.json', 'apps', 'timeline', 'install-ok.json')) {   # winfix-r5: what a real Windows 11 run left behind
         Do-It "delete $d" { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Data $d) }
     }
     Do-It "delete $Venv.pending" { Remove-Item -Force -ErrorAction SilentlyContinue "$Venv.pending" }  # winfix-r3:updater
@@ -203,8 +213,21 @@ if ((Test-Path $VenvPy) -and -not $DryRun) {
 if (-not (Test-Path $VenvPy)) {
     Say "Creating the Python environment in $Venv (uv downloads Python 3.12 if needed)"
     Do-It "uv venv --python 3.12 $Venv" {
+        # winfix-r5: a stale minor-version junction in uv's python folder makes uv fail with "os error 448" on every
+        # run (and the old script then went on without a venv). Dead links go first; if uv still fails, every link there
+        # goes (uv makes them again) and uv gets one more try.
+        $gone = Clear-PythonLinks $env:UV_PYTHON_INSTALL_DIR
+        if ($gone) { Say "Removed stale Python links: $($gone -join ', ')" }
         & $Uv venv --python 3.12 --seed $Venv
-        if ($LASTEXITCODE -ne 0) { throw 'uv could not create the Python environment' }
+        if ($LASTEXITCODE -ne 0) {
+            Warn 'uv could not create the Python environment; clearing its Python links and trying once more.'
+            $gone = Clear-PythonLinks $env:UV_PYTHON_INSTALL_DIR -All
+            if ($gone) { Say "Removed Python links: $($gone -join ', ')" }
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Venv
+            & $Uv venv --python 3.12 --seed $Venv
+            if ($LASTEXITCODE -ne 0) { throw "uv could not create the Python environment (exit code $LASTEXITCODE)" }
+        }
+        if (-not (Test-Path $VenvPy)) { throw "uv reported success but there is no Python in $Venv" }
     }
 } else { Say "Python environment already there: $Venv" }
 
@@ -320,7 +343,9 @@ if (-not $NoStartup -and -not $Elevated) {
     if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
         Do-It 'unregister the old Nimbus sign-in task (the shortcut replaces it)' {
             try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop }
-            catch { Warn "An old administrator sign-in task is still there and would start Nimbus twice: run  schtasks /Delete /TN $TaskName /F  in an elevated terminal." }
+            catch {   # winfix-r5: needs admin; an interactive run asks Windows once (Remove-OldTask)
+                if (-not (Remove-OldTask $TaskName $Interactive)) { Warn "An old administrator sign-in task is still there (it is harmless if Disabled): run  schtasks /Delete /TN $TaskName /F  in an elevated terminal." }
+            }
         }
     }
     Shortcut $StartupLnk
@@ -343,6 +368,15 @@ if ($ClaudeNew -and $OpenClaudeSignin -and -not $DryRun -and -not $NoSignIn) {
     # Opt-in only (scripted installs). Normally the first-run wizard inside Nimbus does the sign-in.
     Say 'Opening Claude Code so you can sign in with your Claude account (Pro or Max). Close that window when done.'
     Start-Process -FilePath 'cmd.exe' -ArgumentList '/k', 'title Sign in to Claude for Nimbus && claude'
+}
+
+# ---------------------------------------------------------------- did it really work?
+# winfix-r5: never report success without a working venv. A failed step above throws (exit code 1); this is the net for
+# whatever slipped through.
+if (-not $DryRun) {
+    $verified = $false
+    try { & $VenvPy -c 'import PySide6, psutil' 2>&1 | Out-Null; $verified = ($LASTEXITCODE -eq 0) } catch { }
+    if (-not $verified) { throw "The Python environment in $Venv is missing or incomplete (cannot import PySide6); the install did not finish." }
 }
 
 # ---------------------------------------------------------------- hand-off to the first-run wizard
@@ -399,5 +433,9 @@ Write-Host @"
 Write-Host ''
 if ($Launch -and -not $DryRun) { Say 'Nimbus is open. Press Ctrl+Alt+Space to talk.' }
 else { Say 'Nimbus is installed. Start it from the Start menu, then press Ctrl+Alt+Space to talk.' }
+if (-not $DryRun) {
+    try { (@{ ok = $true; at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } | ConvertTo-Json) | Set-Content -Path $OkMarker -Encoding UTF8 }
+    catch { Warn "Could not write $OkMarker ($($_.Exception.Message))." }
+}
 try { Stop-Transcript | Out-Null } catch { }
 exit 0

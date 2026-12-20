@@ -14,14 +14,29 @@
 ;   ISCC /Ssigntool="signtool.exe sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f cert.pfx /p $p $f"
 ; and uncomment SignTool=signtool and SignedUninstaller=yes below.
 
+; winfix-r5: without /DNimbusVersion the version comes from a VERSION file at the repo root (first line), and only
+; then falls back to "dev". windows\build-setup.ps1 always passes the full commit, which the updater needs in .version.
 #ifndef NimbusVersion
-  #define NimbusVersion "dev"
+  #if FileExists(SourcePath + "..\VERSION")
+    #define VersionFile FileOpen(SourcePath + "..\VERSION")
+    #define NimbusVersion Trim(FileRead(VersionFile))
+    #expr FileClose(VersionFile)
+    #undef VersionFile
+  #else
+    #define NimbusVersion "dev"
+  #endif
+#endif
+; The wizard, Add/Remove Programs and the registry show a short form of a 40-character commit.
+#if Len(NimbusVersion) == 40
+  #define NimbusShown Copy(NimbusVersion, 1, 7)
+#else
+  #define NimbusShown NimbusVersion
 #endif
 
 [Setup]
 AppId={{6C1F4E2B-9F0A-4C55-9B7B-3E5D8C1A7E1B}
 AppName=Nimbus
-AppVersion={#NimbusVersion}
+AppVersion={#NimbusShown}
 AppPublisher=Nimbus
 AppPublisherURL=https://github.com/Nicolaslahri/Nimbus
 DefaultDirName={localappdata}\Nimbus\app
@@ -91,11 +106,33 @@ Type: files; Name: "{localappdata}\nimbus\nimbus-last-version"
 Type: files; Name: "{localappdata}\nimbus\nimbus-places.json"
 Type: files; Name: "{localappdata}\nimbus\nimbus-voice.log*"
 Type: files; Name: "{localappdata}\nimbus\position.json"
+; winfix-r5: left behind by a real Windows 11 run (settings.json and %APPDATA%\nimbus memory are NOT in this list)
+Type: files; Name: "{localappdata}\nimbus\first-run.json"
+Type: files; Name: "{localappdata}\nimbus\listening.hb"
+Type: files; Name: "{localappdata}\nimbus\nimbus-daemon.json"
+Type: files; Name: "{localappdata}\nimbus\nimbus-listen-starts.json"
+Type: files; Name: "{localappdata}\nimbus\nimbus-voice-status.json"
+Type: files; Name: "{localappdata}\nimbus\weather.json"
+Type: files; Name: "{localappdata}\nimbus\install-ok.json"
+Type: filesandordirs; Name: "{localappdata}\nimbus\apps"
+Type: filesandordirs; Name: "{localappdata}\nimbus\timeline"
 Type: dirifempty; Name: "{localappdata}\nimbus"
 
 [Code]
 var
   SetupFailed: Boolean;
+
+// winfix-r5: lets setup end with a non-zero exit code when the install failed (a silent run has no message box).
+procedure ExitProcess(uExitCode: Cardinal);
+  external 'ExitProcess@kernel32.dll stdcall';
+
+// Where install.ps1 puts its data: NIMBUS_DATA when that is set, else %LOCALAPPDATA%\nimbus.
+function DataDir: String;
+begin
+  Result := GetEnv('NIMBUS_DATA');
+  if Result = '' then
+    Result := ExpandConstant('{localappdata}\nimbus');
+end;
 
 procedure InitializeWizard;
 begin
@@ -174,6 +211,9 @@ begin
       Params := Params + ' -NoSignIn';
     if not Exec('powershell.exe', Params, '', SW_SHOW, ewWaitUntilTerminated, Code) then
       Code := -1;
+    // install.ps1 writes install-ok.json as its last step: a zero exit without it is still a failure.
+    if (Code = 0) and not FileExists(DataDir + '\install-ok.json') then
+      Code := -2;
     if Code <> 0 then
     begin
       SetupFailed := True;
@@ -183,6 +223,13 @@ begin
                'Run Nimbus-Setup again. If it fails again, open an issue on GitHub and attach that file.', mbError, MB_OK);
     end;
   end;
+end;
+
+// A silent run reports a failed install through the exit code (the default is 0 because the files were copied).
+procedure DeinitializeSetup;
+begin
+  if SetupFailed and WizardSilent then
+    ExitProcess(9);
 end;
 
 // The last page is short and has no options: Nimbus is already open and shows its own setup.
@@ -203,6 +250,28 @@ begin
   end;
 end;
 
+// uv keeps junctions (python\cpython-3.12-...) in its install dir. Take them out as links first, so the folder delete
+// that follows never has to cope with one (a stale one can make it fail, or walk to somewhere else).
+procedure DropPythonLinks;
+var
+  FR: TFindRec;
+  Dir: String;
+  Code: Integer;
+begin
+  Dir := ExpandConstant('{localappdata}\nimbus\python\');
+  if FindFirst(Dir + '*', FR) then
+  try
+    repeat
+      if ((FR.Attributes and $400) <> 0) and (FR.Name <> '.') and (FR.Name <> '..') then  // FILE_ATTRIBUTE_REPARSE_POINT
+        // Directory.Delete(path, false) removes a junction or symlink itself, never what it points at.
+        Exec('powershell.exe', '-NoProfile -Command "try { [IO.Directory]::Delete(' + PsQuote(Dir + FR.Name) + ', $false) } catch { }"',
+             '', SW_HIDE, ewWaitUntilTerminated, Code);
+    until not FindNext(FR);
+  finally
+    FindClose(FR);
+  end;
+end;
+
 function InitializeUninstall: Boolean;
 begin
   StopNimbus;
@@ -211,6 +280,8 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  if CurUninstallStep = usUninstall then
+    DropPythonLinks;
   // The user's own data stays unless they say otherwise (never when silent): settings in %LOCALAPPDATA%\nimbus
   // (settings.json, next to the logs the uninstaller already removed) and memory/connections in %APPDATA%\nimbus.
   if CurUninstallStep = usPostUninstall then
